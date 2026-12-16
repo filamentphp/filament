@@ -167,6 +167,27 @@ Application::configure()
 
 Keep the verification route in the `web` group. To send signed-out visitors back through the originating panel's login page, let the helper handle guests before redirecting them to an application login page.
 
+### Making email verification optional
+
+Use `requires_email_verification(false)` after `email_verification()` to send verification links without blocking access to the panel. If your user model has an `is_admin` field, use `.requires_email_verification(|user: &User| user.is_admin)` to require verification only for administrators.
+
+## Disabling password reveal buttons
+
+Use `revealable_passwords(false)` to hide the reveal buttons on the panel's built-in password fields. You may override this setting on an individual field with `revealable(true)`:
+
+```rust
+use filament::Panel;
+
+use crate::models::User;
+
+Panel::new("projects")
+    .login::<User>()
+    .can_access_panel(true)
+    .revealable_passwords(false)
+```
+
+<DynamicSetting language="rust" methods="revealable_passwords()" expressions="none" />
+
 ## Customizing the authentication pages
 
 Use `login_page()` to change a panel's login page. To customize one field without replacing the form, pass a callback to the field's method:
@@ -184,9 +205,49 @@ Panel::new("projects")
     })
 ```
 
-Keep the field names the authentication handler expects. Adding fields or validation rules to the schema doesn't change what the handler validates or saves.
+Filament validates the form and applies [field transformations](../forms/overview#changing-a-fields-submitted-value) before running the built-in operation. Keep the field names it expects. Adding a field doesn't automatically save it.
 
-The form posts directly to the panel's authentication route. Live updates, component methods and `submit_using()` don't run on these pages. Use fixed options for selects and leave out file uploads and repeaters, which require server updates.
+Leave passwords unhashed when using the built-in operations. Laravel checks the original password and hashes new passwords for the `PasswordHash` column.
+
+Use one visible form per page. It posts directly to the panel's authentication route without syncing a draft. Live updates, component methods and model persistence aren't available. Use fixed options for selects and leave out file uploads and repeaters.
+
+### Replacing the submission handler
+
+Use `form_content_component()` to customize the form without changing the page layout. Set `submit_using()` on the form to replace the built-in operation. For example, use `request_password_reset_page()` to send reset links through your application's `PasswordRecovery` service:
+
+```rust
+use filament::Panel;
+use filament::forms::BoxFuture;
+use serde::Deserialize;
+
+use crate::models::User;
+
+pub trait PasswordRecovery: Send + Sync {
+    fn send_link(&self, email: String) -> BoxFuture<'_, ()>;
+}
+
+#[derive(Deserialize)]
+struct RequestPasswordReset {
+    email: String,
+}
+
+Panel::new("projects")
+    .login::<User>()
+    .can_access_panel(true)
+    .password_reset()
+    .request_password_reset_page(|page| {
+        page.form_content_component(|form| {
+            form.submit_using(|_, data: RequestPasswordReset| async move {
+                let recovery = laravel::resolve::<dyn PasswordRecovery>().await?;
+                recovery.send_link(data.email).await
+            })
+        })
+    })
+```
+
+Bind `dyn PasswordRecovery` to your implementation in Laravel's service container. Your handler receives validated form data and takes responsibility for the operation, including checking panel access before sending a link or signing a user in.
+
+Filament keeps the panel's routes and redirects and skips the built-in success message. Return an [`InvalidInput`](../forms/overview#returning-validation-errors-from-the-submit-handler) error to display errors. The handler's return value doesn't change the redirect.
 
 ### Customizing the page layout
 
@@ -249,7 +310,7 @@ To remove the card, place `form` directly in `Center`. The form uses your `form(
 
 Use `title()` to set the browser title. The heading defaults to the title, as does the submit label on login and registration pages. You may use `header()` and `submit_action_label()` without changing the layout.
 
-### Choosing a page to customize
+### Choosing a page to extend
 
 Each page accepts the same settings. Customizing a page doesn't enable the feature. For example, enable `password_reset()` and use `reset_password_page()` to change only the page that opens from the email.
 

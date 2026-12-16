@@ -46,7 +46,6 @@ use filament::{
     IconSize, Page, Panel, Schema, TextSize, Upload, Width,
 };
 use laravel::http::client::Attachment;
-use laravel::model::Users;
 use laravel::storage;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -4646,6 +4645,7 @@ fn projects() -> Panel<User> {
         .brand_name("Projects")
         .login::<User>()
         .can_access_panel(true)
+        .revealable_passwords(false)
         .login_page(|page| {
             page.form(|fields| {
                 (
@@ -4653,8 +4653,18 @@ fn projects() -> Panel<User> {
                         .email
                         .label("Work email")
                         .helper_text("Use your company address."),
-                    fields.password.revealable(false),
+                    fields.password,
                 )
+            })
+            .form_content_component(|form| {
+                form.submit_using(|_, data: Value| async move {
+                    if data["email"] != "asha@example.com" {
+                        return Err(InvalidInput::new()
+                            .with("email", "Use your company address.")
+                            .into());
+                    }
+                    Ok(())
+                })
             })
             .content(|header, form| {
                 Schema::new((
@@ -4691,10 +4701,7 @@ async fn every_conformance_case_passes() {
             .to_string();
         let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
-        let app = common::configure([fixture(), navigation()])
-            .with_auth(|auth, _| {
-                auth.session::<Users<User>>();
-            })
+        let app = user::configure([fixture(), navigation()])
             .with_providers(|providers| {
                 providers.add(
                     Panel::new("staff")

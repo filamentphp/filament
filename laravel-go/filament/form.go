@@ -177,6 +177,9 @@ func (f *FormBase[Self]) Persistence[T any](persistence *ModelPersistence[T]) Se
 func (f *formSettings) bound(ctx context.Context, key string) (*Context, error) {
 	here := rootPersistenceContext(newContext(ctx, nil))
 	if f.persistence != nil {
+		if memo := memoOf(ctx); memo != nil && memo.page != nil && memo.page.account {
+			return nil, errors.New("filament: use SubmitUsing instead of model persistence on an account form")
+		}
 		if f.fillUsing != nil || f.submitUsing != nil {
 			return nil, errors.New("filament: persistence cannot be combined with a form's fill or submit handler")
 		}
@@ -416,6 +419,29 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		SchemaLayout: f.childLayout.apply(f.schema.wireLayout()),
 		Surfaces:     surfaces,
 	}, err
+}
+
+// Account pages post once, without a component method, draft updates or a
+// reload. Only a form without a handler needs the route's default operation.
+func (f *formSettings) submitOnce(ctx context.Context, key string, input map[string]any) (*FormState, error) {
+	bound, state, _, err := f.requestTree(ctx, key, f.submittedSource(input, true))
+	if err != nil {
+		return nil, err
+	}
+
+	values := NewFormState(nil)
+	failure, err := f.handleSubmit(bound, key, state, values, &methodRequest{State: input}, nil, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	if failure != nil {
+		return nil, failure.inputError(key)
+	}
+	if f.submitUsing != nil {
+		return nil, nil
+	}
+
+	return values, nil
 }
 
 // handleSubmit validates state and passes the values of the enabled, visible
@@ -741,7 +767,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	}
 
 	// Parent validation collects the transformed values but never saves them.
-	if response == nil {
+	if response == nil && request.Method != "" {
 		return nil, nil
 	}
 
@@ -760,6 +786,11 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			writing.mount = arguments
 		}
 		result, err = f.submitUsing(writing)
+	}
+	// A direct POST needs the original validation errors, including the bag
+	// and every message, rather than a component method's response.
+	if response == nil {
+		return nil, err
 	}
 	// A failed handoff cannot undo a completed submission.
 	request.saved = err == nil && saving
@@ -806,6 +837,25 @@ type itemScope struct {
 // Each submitted list maps positions to item keys, including the field name
 // a simple repeater drops. Nested lists are keyed by their browser paths.
 type submittedLists map[string][]string
+
+func (s *submissionErrors) inputError(key string) error {
+	var invalid validation.Errors
+	for path, messages := range s.Errors {
+		switch messages := messages.(type) {
+		case string:
+			invalid.Add(path, messages)
+		case []string:
+			for _, message := range messages {
+				invalid.Add(path, message)
+			}
+		}
+	}
+	for _, message := range s.FormErrors {
+		invalid.Add(key, message)
+	}
+
+	return &web.InputError{Fields: invalid}
+}
 
 func (s submittedLists) validationErrors(err error) *submissionErrors {
 	inputError, ok := errors.AsType[*web.InputError](err)
@@ -1376,19 +1426,7 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 			return nil, err
 		}
 		if failure != nil {
-			var invalid validation.Errors
-			for path, messages := range failure.Errors {
-				switch messages := messages.(type) {
-				case string:
-					invalid.Add(path, messages)
-				case []string:
-					for _, message := range messages {
-						invalid.Add(path, message)
-					}
-				}
-			}
-
-			return nil, &web.InputError{Fields: invalid}
+			return nil, failure.inputError(key)
 		}
 		item, _ := values.Get(path).(map[string]any)
 		if item == nil {

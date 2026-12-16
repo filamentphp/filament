@@ -43,6 +43,8 @@ type Panel struct {
 	registration             bool
 	passwordReset            bool
 	verification             bool
+	requiresVerification     *bool
+	revealablePasswords      Prop[bool]
 	loginPage                func(*LoginPage)
 	registrationPage         func(*RegistrationPage)
 	requestPasswordResetPage func(*RequestPasswordResetPage)
@@ -56,9 +58,10 @@ type Panel struct {
 // name and one empty "Dashboard" page.
 func NewPanel(id string) *Panel {
 	return &Panel{
-		id:    id,
-		path:  normalizePath(id),
-		pages: []*Page{NewPage("dashboard")},
+		id:                  id,
+		path:                normalizePath(id),
+		pages:               []*Page{NewPage("dashboard")},
+		revealablePasswords: fixed(true),
 	}
 }
 

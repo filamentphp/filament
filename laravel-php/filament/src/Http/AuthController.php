@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Support\Timebox;
 use Illuminate\Validation\Rule;
@@ -45,26 +46,69 @@ class AuthController
         return $panel->renderAuth($request, $screen);
     }
 
-    public function login(Request $request, string $filamentPanel): RedirectResponse
+    /** @param 'login' | 'register' | 'forgotPassword' | 'resetPassword' | 'verifyEmail' $screen */
+    public function submit(Request $request, string $filamentPanel, string $screen): RedirectResponse
     {
-        abort_if(Auth::check(), 403);
+        abort_if($screen !== 'verifyEmail' && Auth::check(), 403);
         $panel = $this->panel($filamentPanel);
-        $credentials = $request->validate(['email' => ['required', 'string', 'email'], 'password' => ['required', 'string']]);
+
+        if ($screen === 'verifyEmail' && ($user = $request->user()) instanceof MustVerifyEmail && $user->hasVerifiedEmail()) {
+            return $panel->redirectAfterLogin($request);
+        }
+
+        try {
+            $data = $panel->submitAuth($request, $screen);
+
+            if ($data !== null) {
+                match ($screen) {
+                    'login' => $this->login($panel, $data),
+                    'register' => $this->register($panel, $filamentPanel, $data),
+                    'forgotPassword' => $this->forgotPassword($panel, $filamentPanel, $data),
+                    'resetPassword' => $this->resetPassword($panel, $data, $request->post('token')),
+                    'verifyEmail' => Notification::send($request->user(), app(VerifyEmail::class, ['panel' => $filamentPanel])),
+                };
+            }
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson() || $exception->getResponse() !== null) {
+                throw $exception;
+            }
+
+            // Laravel's default redirect would flash custom credential fields into the session.
+            return back()->withErrors($exception->errors(), $exception->errorBag);
+        }
+
+        if (in_array($screen, ['login', 'register'], true) && ($user = Auth::user())) {
+            if ($data === null) {
+                abort_unless($panel->allowsAccess($user), 403);
+            }
+
+            $verification = $screen === 'login' ? $request->session()->pull("filament.{$filamentPanel}.verification") : null;
+
+            return is_string($verification) ? redirect($verification) : $panel->redirectAfterLogin($request);
+        }
+
+        $response = redirect($panel->authUrl($screen === 'resetPassword' ? 'login' : $screen));
+        $status = match ($screen) {
+            'forgotPassword' => 'If your account exists, we’ve emailed you a password reset link.',
+            'resetPassword' => 'Your password has been reset.',
+            'verifyEmail' => 'A new verification link has been sent.',
+            default => null,
+        };
+
+        return $data !== null && $status !== null ? $response->with("filament.{$filamentPanel}.status", $status) : $response;
+    }
+
+    /** @param array<array-key, mixed> $data */
+    private function login(Panel $panel, array $data): void
+    {
+        $credentials = Validator::make($data, ['email' => ['required', 'string', 'email'], 'password' => ['required', 'string']])->validate();
 
         /** @var SessionGuard $guard */
         $guard = Auth::guard();
 
-        if (! $guard->attemptWhen($credentials, $panel->allowsAccess(...), $request->boolean('remember'))) {
+        if (! $guard->attemptWhen($credentials, $panel->allowsAccess(...), (bool) ($data['remember'] ?? false))) {
             throw ValidationException::withMessages(['email' => 'These credentials do not match our records.']);
         }
-
-        $verification = $request->session()->pull("filament.{$filamentPanel}.verification");
-
-        if (is_string($verification)) {
-            return redirect($verification);
-        }
-
-        return $panel->redirectAfterLogin($request);
     }
 
     public function logout(Request $request, string $filamentPanel): RedirectResponse
@@ -78,19 +122,18 @@ class AuthController
         return redirect($this->panel($filamentPanel)->authUrl('login'));
     }
 
-    public function register(Request $request, string $filamentPanel): RedirectResponse
+    /** @param array<array-key, mixed> $input */
+    private function register(Panel $panel, string $filamentPanel, array $input): void
     {
-        abort_if(Auth::check(), 403);
-        $panel = $this->panel($filamentPanel);
         $provider = config()->string('auth.guards.' . Auth::getDefaultDriver() . '.provider');
         /** @var class-string<Model&Authenticatable> $model */
         $model = config()->string("auth.providers.{$provider}.model");
         /** @var array{name: string, email: string, password: string} $data */
-        $data = $request->validate([
+        $data = Validator::make($input, [
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique($model)],
             'password' => ['required', 'string', 'confirmed', PasswordRule::defaults()],
-        ]);
+        ])->validate();
 
         $user = app($model);
 
@@ -106,7 +149,7 @@ class AuthController
             });
         } catch (UniqueConstraintViolationException $exception) {
             // Another registration may have claimed the email since validation.
-            $request->validate(['email' => [Rule::unique($model)]]);
+            Validator::make($data, ['email' => [Rule::unique($model)]])->validate();
 
             throw $exception;
         }
@@ -118,15 +161,12 @@ class AuthController
         }
 
         Auth::login($user);
-
-        return $panel->redirectAfterLogin($request);
     }
 
-    public function forgotPassword(Request $request, string $filamentPanel): RedirectResponse
+    /** @param array<array-key, mixed> $data */
+    private function forgotPassword(Panel $panel, string $filamentPanel, array $data): void
     {
-        abort_if(Auth::check(), 403);
-        $panel = $this->panel($filamentPanel);
-        $credentials = $request->validate(['email' => ['required', 'string', 'email']]);
+        $credentials = Validator::make($data, ['email' => ['required', 'string', 'email']])->validate();
 
         app(Timebox::class)->call(static function () use ($panel, $filamentPanel, $credentials): void {
             // A denied request must not replace a reset token issued by another panel.
@@ -143,19 +183,16 @@ class AuthController
                 }
             });
         }, config()->integer('auth.timebox_duration', 200_000));
-
-        return redirect($panel->authUrl('forgotPassword'))->with("filament.{$filamentPanel}.status", 'If your account exists, we’ve emailed you a password reset link.');
     }
 
-    public function resetPassword(Request $request, string $filamentPanel): RedirectResponse
+    /** @param array<array-key, mixed> $data */
+    private function resetPassword(Panel $panel, array $data, mixed $token): void
     {
-        abort_if(Auth::check(), 403);
-        $panel = $this->panel($filamentPanel);
-        $credentials = $request->validate([
+        $credentials = Validator::make([...$data, 'token' => $token], [
             'token' => ['required', 'string'],
             'email' => ['required', 'string', 'email'],
             'password' => ['required', 'string', 'confirmed', PasswordRule::defaults()],
-        ]);
+        ])->validate();
 
         $result = Password::reset($credentials, static function (Model & Authenticatable $user, string $password) use ($panel): void {
             abort_unless($panel->allowsAccess($user), 403);
@@ -169,22 +206,6 @@ class AuthController
         if ($result !== Password::PASSWORD_RESET) {
             throw ValidationException::withMessages(['email' => 'This password reset link is invalid or has expired.']);
         }
-
-        return redirect($panel->authUrl('login'))->with("filament.{$filamentPanel}.status", 'Your password has been reset.');
-    }
-
-    public function verifyEmail(Request $request, string $filamentPanel): RedirectResponse
-    {
-        $user = $request->user();
-        $panel = $this->panel($filamentPanel);
-
-        if ($user instanceof MustVerifyEmail && ! $user->hasVerifiedEmail()) {
-            Notification::send($user, app(VerifyEmail::class, ['panel' => $filamentPanel]));
-
-            return redirect($panel->authUrl('verifyEmail'))->with("filament.{$filamentPanel}.status", 'A new verification link has been sent.');
-        }
-
-        return $panel->redirectAfterLogin($request);
     }
 
     public function verify(EmailVerificationRequest $request, string $id, string $hash, string $filamentPanel): RedirectResponse

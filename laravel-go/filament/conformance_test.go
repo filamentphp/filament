@@ -2910,20 +2910,26 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			}
 
 			staff := loginPanel("staff").CanAccessPanel(true).BrandName("Staff")
-			projects := loginPanel("projects").CanAccessPanel(true).BrandName("Projects").LoginPage(func(page *filament.LoginPage) {
+			projects := loginPanel("projects").CanAccessPanel(true).BrandName("Projects").RevealablePasswords(false).LoginPage(func(page *filament.LoginPage) {
 				page.Form.Schema(filament.NewSchema(
 					page.Email.Label("Work email").HelperText("Use your company address."),
-					page.Password.Revealable(false),
+					page.Password,
 				))
 				page.Content(filament.NewSchema(
 					page.Header.Heading("Welcome back"),
 					page.Section.Schema(filament.NewSchema(
 						schemas.NewText("Sign in to view your projects."),
-						page.Form.SubmitActionLabel("Continue"),
+						page.Form.SubmitActionLabel("Continue").SubmitUsing(func(_ *filament.Context, values map[string]any) error {
+							if values["email"] != "asha@example.com" {
+								return &web.InputError{Fields: validation.Errors{{Field: "email", Messages: []string{"Use your company address."}}}}
+							}
+
+							return nil
+						}),
 					)),
 				).Columns(2))
 			})
-			client := newApp(t, true, conformanceFixture(), navigationConformancePanel(), staff, projects)
+			client := newApp(t, true, conformanceFixture(), navigationConformancePanel(), staff, projects).WithoutRedirects()
 			var uploaded string
 
 			for index, step := range testCase.Steps {

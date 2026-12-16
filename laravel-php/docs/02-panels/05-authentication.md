@@ -78,6 +78,38 @@ Panel::make('app')
 
 Filament sends a verification link on registration and lets signed-in users request another. Listen for `Filament\Auth\Events\Registered` for registrations through the panel and `Illuminate\Auth\Events\Verified` for successful verification.
 
+### Making email verification optional
+
+Use `emailVerification(isRequired: false)` to send verification links without blocking access to the panel. To require verification for some users, pass a callback to `requiresEmailVerification()`:
+
+```php
+use App\Models\User;
+use Filament\Panel;
+
+Panel::make('projects')
+    ->login()
+    ->canAccessPanel(true)
+    ->emailVerification()
+    ->requiresEmailVerification(static fn (User $user): bool => $user->can('manage-projects'))
+    ->register();
+```
+
+## Disabling password reveal buttons
+
+Use `revealablePasswords(false)` to hide the reveal buttons on the panel's built-in password fields. You may override this setting on an individual field with `revealable()`:
+
+```php
+use Filament\Panel;
+
+Panel::make('projects')
+    ->login()
+    ->canAccessPanel(true)
+    ->revealablePasswords(false)
+    ->register();
+```
+
+<DynamicSetting language="php" methods="revealablePasswords()" expressions="none" />
+
 ## Customizing the authentication pages
 
 Extend the page you want to change and pass its class to the panel. For example, to change the login form for one panel:
@@ -116,9 +148,42 @@ class Login extends BaseLogin
 }
 ```
 
-Keep the field names the authentication handler expects. Adding fields or validation rules to the schema doesn't change what the handler validates or saves.
+Filament validates the form and applies [field transformations](../forms/overview#changing-a-fields-submitted-value) before running the built-in operation. Keep the field names it expects. Adding a field doesn't automatically save it.
 
-The form posts directly to the panel's authentication route. Live updates, component methods and `submitUsing()` don't run on these pages. Use fixed options for selects and leave out file uploads and repeaters, which require server updates.
+Leave passwords unhashed when using the built-in operations. Laravel checks the original password and Filament hashes new passwords before saving them.
+
+Use one visible form per page. It posts directly to the panel's authentication route without syncing a draft. Live updates, component methods and model persistence aren't available. Use fixed options for selects and leave out file uploads and repeaters.
+
+### Replacing the submission handler
+
+Use `submitUsing()` on the form to replace the built-in operation. For example, pass this page to `passwordReset(requestAction: RequestPasswordReset::class)` to send reset links through your application's `PasswordRecovery` service:
+
+```php
+namespace App\Filament\Pages;
+
+use Filament\Auth\Pages\PasswordReset\RequestPasswordReset as BaseRequestPasswordReset;
+use Filament\Forms\Components\Form;
+
+interface PasswordRecovery
+{
+    public function sendLink(string $email): void;
+}
+
+class RequestPasswordReset extends BaseRequestPasswordReset
+{
+    public function getFormContentComponent(): Form
+    {
+        return parent::getFormContentComponent()
+            ->submitUsing(static function (PasswordRecovery $recovery, array $data): void {
+                $recovery->sendLink($data['email']);
+            });
+    }
+}
+```
+
+Bind `PasswordRecovery` to your implementation in Laravel's service container. Your handler receives validated form data and takes responsibility for the operation, including checking panel access before sending a link or signing a user in.
+
+Filament keeps the panel's routes and redirects and skips the built-in success message. Throw a `ValidationException` to display errors. Returning a response from the handler doesn't change the redirect.
 
 ### Customizing the page layout
 

@@ -25,7 +25,11 @@ The Inertia page `filament/Auth` receives `panel` with empty navigation and `aut
 
 On these pages, [`useField()`](custom-fields#binding-a-field-to-its-state) keeps changes local. Live updates and component methods aren't available.
 
-The form sends named controls in an Inertia POST to `submitUrl`. When replacing a field, give its input the field's `name` so the browser includes its value. The `resetPassword` screen includes `token` in the submission, and `status` displays a message from the server.
+The page's form sends named controls in an Inertia POST to `submitUrl`. When replacing a field, give its input the field's full `name`, including any dots in the state path.
+
+An enabled named checkbox sends `true` or `false`, even when unchecked. Filament clears password fields bound to `useField()` when submission starts.
+
+The server validates the form before running its submission handler. The `resetPassword` screen includes `token` in the submission, and `status` displays a message from the server.
 
 When the panel provides `panel.logoutUrl`, the sign-out button submits a POST to that URL.
 

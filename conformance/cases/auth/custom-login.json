@@ -38,6 +38,18 @@
                     "$etc": true
                 }
             }
+        },
+        {
+            "request": { "method": "POST", "path": "/projects/login", "json": { "email": "asha@example.com" } },
+            "response": { "status": 422 }
+        },
+        {
+            "request": { "method": "POST", "path": "/projects/login", "json": { "email": "ben@example.com", "password": "example" } },
+            "response": { "status": 422 }
+        },
+        {
+            "request": { "method": "POST", "path": "/projects/login", "json": { "email": "asha@example.com", "password": "example" } },
+            "response": { "status": 302 }
         }
     ]
 }

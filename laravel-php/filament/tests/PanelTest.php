@@ -147,6 +147,7 @@ it('respects field autofocus overrides on both password reset pages', function (
     Panel::make('staff')
         ->login()
         ->canAccessPanel(true)
+        ->revealablePasswords(static fn (Get $get): bool => ! $get('email'))
         ->passwordReset(StaffRequestPasswordReset::class, StaffResetPassword::class)
         ->register();
 
@@ -156,6 +157,8 @@ it('respects field autofocus overrides on both password reset pages', function (
         ->assertJsonMissingPath('props.authPage.schema.0.schema.0.schema.1.schema.0.props.autofocus');
     $this->get('/staff/password-reset/reset?email=asha@example.com', $headers)->assertOk()
         ->assertJsonPath('props.authPage.schema.1.schema.1.props.name', 'password')
+        ->assertJsonPath('props.authPage.schema.1.schema.1.props.revealable', true)
+        ->assertJsonPath('props.authPage.schema.1.schema.2.props.revealable', false)
         ->assertJsonMissingPath('props.authPage.schema.1.schema.1.props.autofocus');
 });
 
@@ -179,6 +182,21 @@ it('can customize just the reset page and fill its fields from the current reque
             ->assertJsonPath('props.authPage.schema.1.props.state.email', $email)
             ->assertJsonPath('props.authPage.schema.1.schema.0.props.readOnly', $email !== '')
             ->assertJsonPath('props.authPage.submitUrl', '/office/password-reset/reset');
+    }
+});
+
+it('sets the password reveal default across account forms on each request', function (): void {
+    Panel::make('staff')->login()->registration()->passwordReset()->canAccessPanel(true)
+        ->revealablePasswords(static fn (Request $request): bool => $request->hasHeader('X-Reveal'))->register();
+
+    foreach (['login' => [1], 'register' => [2, 3], 'password-reset/reset' => [1, 2]] as $path => $fields) {
+        foreach ([false, true] as $reveal) {
+            $response = $this->get("/staff/{$path}", ['X-Inertia' => 'true', ...($reveal ? ['X-Reveal' => 'yes'] : [])])->assertOk();
+
+            foreach ($fields as $index) {
+                $response->assertJsonPath("props.authPage.schema.0.schema.0.schema.1.schema.{$index}.props.revealable", $reveal);
+            }
+        }
     }
 });
 
@@ -530,7 +548,7 @@ class StaffResetPassword extends ResetPassword
 {
     protected function getPasswordFormComponent(): TextInput
     {
-        return parent::getPasswordFormComponent()->autofocus(false);
+        return parent::getPasswordFormComponent()->autofocus(false)->revealable();
     }
 
     public function getContent(): Schema

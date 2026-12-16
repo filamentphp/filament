@@ -5,13 +5,19 @@ mod common;
 #[path = "common/user.rs"]
 mod user;
 
+use std::sync::{Arc, Mutex};
+
 use filament::auth::Registration;
-use filament::forms::TextInput;
-use filament::schemas::Text;
-use filament::{Page, Panel};
-use laravel::auth::ResetPasswordEmail;
-use laravel::model::{Users, create, update};
+use filament::forms::{Form, TextInput};
+use filament::persistence::ModelPersistence;
+use filament::schemas::{Section, Text};
+use filament::{Context, Page, Panel, Subject};
+use laravel::auth::{Auth, ResetPasswordEmail, VerificationEmail};
+use laravel::foundation::ApplicationBuilder;
+use laravel::http::{Next, Request, Response, middleware};
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
+use laravel::validation::InvalidInput;
 use laravel::{db, mail};
 use serde_json::Value;
 
@@ -19,30 +25,32 @@ use user::User;
 
 db::migrations!(fn migrations = "tests/fixtures/authentication");
 
-fn app() -> Application {
-    let create_user = |Registration {
-                           name,
-                           email,
-                           password,
-                       }| {
-        create!(User {
-            name,
-            email,
-            password
-        })
-    };
-
-    common::configure([])
+fn configure() -> ApplicationBuilder {
+    user::configure([])
         .with_env("BCRYPT_ROUNDS", "4")
         .with_migrations(migrations())
-        .with_auth(|auth, _| {
-            auth.session::<Users<User>>();
-        })
+}
+
+async fn create_user(input: Registration) -> laravel::Result<User> {
+    create!(User {
+        name: input.name,
+        email: input.email,
+        password: input.password,
+    })
+    .await
+}
+
+fn app() -> Application {
+    configure()
         .with_providers(|providers| {
             providers.add(
                 Panel::new("staff")
                     .login::<User>()
                     .login_page(|page| page.title(""))
+                    .revealable_passwords(false)
+                    .revealable_passwords(|context: Context| async move {
+                        Ok(context.request().header("x-reveal").is_some())
+                    })
                     .can_access_panel(|_: &User| true)
                     .can_access_panel(false)
                     .registration(create_user)
@@ -68,6 +76,7 @@ fn app() -> Application {
                         page.header(|header| header.schema([Text::new("Choose a new password.")]))
                     })
                     .path("work")
+                    .revealable_passwords(true)
                     .can_access_panel(false)
                     .can_access_panel(|user: &User| user.name == "Asha")
                     .registration(create_user)
@@ -80,6 +89,388 @@ fn app() -> Application {
 
 fn registration() -> Value {
     json!({"name": "Asha", "email": "asha+projects@example.com", "password": "example password", "password_confirmation": "example password"})
+}
+
+#[laravel::test]
+async fn password_reveal_defaults_are_resolved_on_each_request() {
+    let app = app();
+    for (path, fields) in [
+        ("login", &[1][..]),
+        ("register", &[2, 3][..]),
+        ("password-reset/reset", &[1, 2][..]),
+    ] {
+        for reveal in [false, true] {
+            let mut request = app.get(format!("/staff/{path}"));
+            if reveal {
+                request = request.header("x-reveal", "yes");
+            }
+            let response = request.await;
+            for index in fields {
+                response.assert_inertia().equals(
+                    &format!("authPage.schema.0.schema.0.schema.1.schema.{index}.props.revealable"),
+                    reveal,
+                );
+            }
+        }
+    }
+}
+
+#[laravel::test]
+async fn registration_validates_and_transforms_the_configured_fields_before_creating_the_user() {
+    let app = configure()
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("team")
+                    .login::<User>()
+                    .can_access_panel(true)
+                    .registration(create_user)
+                    .registration_page(|page| {
+                        page.form(|fields| {
+                            (
+                                fields.name.submit_using(|_, value| async move {
+                                    Ok(value.as_str().expect("name").to_uppercase().into())
+                                }),
+                                fields.email,
+                                fields.password,
+                                fields.password_confirmation,
+                                TextInput::new("invitation").required(true),
+                            )
+                        })
+                    }),
+            );
+        })
+        .create();
+    let mut input = registration();
+    app.post("/team/register")
+        .json(input.clone())
+        .await
+        .assert_invalid(&["invitation"]);
+    app.assert_database_count("users", 0).await;
+    input["invitation"] = "Harbour".into();
+    app.post("/team/register")
+        .json(input)
+        .await
+        .assert_redirect_to("/team");
+    app.scope(async || {
+        assert_eq!(
+            User::query().first_or_fail().await.expect("user").name,
+            "ASHA"
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn the_rendered_login_form_handles_filtered_data_once_without_flashing_credentials() {
+    let submissions = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&submissions);
+    let app = configure()
+        .with_providers(move |providers| {
+            providers.add(
+                Panel::new("team")
+                    .login::<User>()
+                    .can_access_panel(true)
+                    .login_page(|page| {
+                        page.content(move |_, form| {
+                            let recorded = Arc::clone(&recorded);
+                            [Section::new("").key("card").schema([form
+                                .key("entry")
+                                .fill_using(|_| async { Err::<Value, _>(laravel::abort(500)) })
+                                .schema([
+                                    TextInput::new("code")
+                                        .required(true)
+                                        .min_length(5)
+                                        .submit_using(|_, value| async move {
+                                            Ok(value.as_str().expect("code").to_uppercase().into())
+                                        }),
+                                    TextInput::new("helper").submitted(false),
+                                ])
+                                .submit_using(move |context, values: Value| {
+                                    let recorded = Arc::clone(&recorded);
+                                    async move {
+                                        assert!(context.arguments().is_empty());
+                                        if values["code"] == "WRONG" {
+                                            return Err(InvalidInput::new()
+                                                .with("code", "Invalid code.")
+                                                .into());
+                                        }
+                                        recorded.lock().expect("submissions").push(values);
+                                        Ok("ignored")
+                                    }
+                                })])]
+                        })
+                    }),
+            );
+        })
+        .create();
+    for code in ["no", "wrong"] {
+        app.post("/team/login")
+            .from("/team/login")
+            .header("X-Inertia", "true")
+            .form([("code", code)])
+            .await
+            .assert_redirect_back_with_errors(&["code"])
+            .assert_session_missing("_old_input");
+    }
+    app.post("/team/login")
+        .json(json!({
+            "code": "harbour", "helper": "ignored", "extra": true, "method": "afterStateUpdated",
+            "arguments": {"id": 1},
+        }))
+        .await
+        .assert_status(302)
+        .assert_redirect_to("/team/login")
+        .assert_guest();
+    assert_eq!(
+        *submissions.lock().expect("submissions"),
+        [json!({"code": "HARBOUR"})]
+    );
+}
+
+#[middleware]
+async fn share_guard(
+    auth: Auth<User>,
+    mut request: Request,
+    next: Next,
+) -> laravel::Result<Response> {
+    request.extensions_mut().insert(auth);
+    Ok(next.run(request).await)
+}
+
+#[laravel::test]
+async fn a_custom_registration_that_signs_in_checks_access_and_returns_to_the_intended_page() {
+    let app = configure()
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("team")
+                    .middleware(share_guard)
+                    .login::<User>()
+                    .can_access_panel(|user: &User| user.name == "Asha")
+                    .registration(create_user)
+                    .registration_page(|page| {
+                        page.form_content_component(|form| {
+                            form.submit_using(|context, input: Registration| async move {
+                                let auth =
+                                    context.request().extension::<Auth<User>>().expect("guard");
+                                let user = create_user(input).await?;
+                                auth.login(&user).await
+                            })
+                        })
+                    }),
+            );
+        })
+        .create();
+
+    let guest = app.get("/team/dashboard").await;
+    app.post("/team/register")
+        .with_cookies_from(&guest)
+        .json(registration())
+        .await
+        .assert_authenticated()
+        .assert_redirect_to("/team/dashboard");
+    let mut denied = registration();
+    denied["name"] = "Ben".into();
+    denied["email"] = "ben@example.com".into();
+    app.post("/team/register")
+        .json(denied)
+        .await
+        .assert_forbidden();
+}
+
+#[laravel::test]
+async fn custom_registration_and_password_handlers_replace_the_operations_and_success_messages() {
+    let app = configure()
+        .with_providers(|providers| {
+            let handle = |form: Form| form.submit_using(|_, _: Value| async { Ok(()) });
+            providers.add(
+                Panel::new("team")
+                    .login::<User>()
+                    .can_access_panel(true)
+                    .registration(create_user)
+                    .registration_page(|page| page.form_content_component(handle))
+                    .password_reset()
+                    .request_password_reset_page(|page| {
+                        page.form_content_component(handle)
+                            .form(|fields| [fields.email.label("Account email")])
+                            .submit_action_label("Send link")
+                    })
+                    .reset_password_page(|page| page.form_content_component(handle)),
+            );
+        })
+        .create();
+
+    app.get("/team/password-reset/request")
+        .await
+        .assert_inertia()
+        .equals("authPage.schema.0.type", "center")
+        .equals("authPage.schema.0.schema.0.type", "section")
+        .equals("authPage.schema.0.schema.0.schema.0.type", "simple-header")
+        .equals(
+            "authPage.schema.0.schema.0.schema.1.props.submitActionLabel",
+            "Send link",
+        )
+        .equals(
+            "authPage.schema.0.schema.0.schema.1.schema.0.props.label",
+            "Account email",
+        );
+    app.post("/team/password-reset/request")
+        .json(json!({}))
+        .await
+        .assert_invalid(&["email"]);
+
+    for (page, destination) in [
+        ("register", "/team/register"),
+        ("password-reset/request", "/team/password-reset/request"),
+        ("password-reset/reset", "/team/login"),
+    ] {
+        app.post(format!("/team/{page}"))
+            .json(registration())
+            .await
+            .assert_redirect_to(destination)
+            .assert_guest()
+            .assert_session_missing("filament.team.status");
+    }
+    app.assert_database_count("users", 0).await;
+}
+
+#[laravel::test]
+async fn account_forms_reject_persistence_before_resolving_the_model() {
+    let app = configure()
+        .with_providers(|providers| {
+            let persistent = |form: Form| {
+                form.subject(
+                    Subject::of::<User>()
+                        .resolve_using(|_| async { Err::<User, _>(laravel::abort(404)) }),
+                )
+                .persistence(
+                    ModelPersistence::<User>::new().authorize_using(|_, _| async { Ok(()) }),
+                )
+            };
+            providers.add(
+                Panel::new("team")
+                    .login::<User>()
+                    .can_access_panel(true)
+                    .login_page(|page| page.form_content_component(persistent)),
+            );
+            providers.add(
+                Panel::new("public")
+                    .pages([Page::new("profile").content([persistent(Form::new("profile"))])]),
+            );
+        })
+        .create();
+
+    app.get("/public/profile").await.assert_not_found();
+    app.get("/team/login").await.assert_status(500);
+    app.post("/team/login")
+        .json(registration())
+        .await
+        .assert_status(500);
+}
+
+#[laravel::test]
+async fn only_one_visible_enabled_form_can_handle_an_account_submission() {
+    let app = configure()
+        .with_providers(|providers| {
+            let panel = |name| Panel::new(name).login::<User>().can_access_panel(true);
+            providers.add(panel("missing").login_page(|page| page.content(|header, _| [header])));
+            providers.add(panel("hidden").login_page(|page| {
+                page.content(|_, form| [Section::new("").hidden(true).schema([form])])
+            }));
+            providers.add(
+                panel("multiple")
+                    .login_page(|page| page.content(|_, form| [form, Form::new("other")])),
+            );
+            providers.add(panel("disabled").login_page(|page| {
+                page.content(|_, form| [Section::new("").disabled(true).schema([form])])
+            }));
+        })
+        .create();
+    for panel in ["missing", "hidden", "multiple"] {
+        app.post(format!("/{panel}/login"))
+            .json(json!({}))
+            .await
+            .assert_not_found();
+    }
+    app.post("/disabled/login")
+        .json(json!({}))
+        .await
+        .assert_forbidden();
+}
+
+#[laravel::test]
+async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_requirement() {
+    let app = configure()
+        .with_providers(|providers| {
+            let panel = |name| {
+                Panel::new(name)
+                    .login::<User>()
+                    .can_access_panel(true)
+                    .email_verification()
+            };
+            providers.add(
+                panel("team")
+                    .requires_email_verification(false)
+                    .registration(create_user),
+            );
+            providers.add(
+                panel("staff")
+                    .requires_email_verification(|user: &User| user.name == "Asha")
+                    .email_verification_page(|page| {
+                        page.content(|_, form| {
+                            [form
+                                .schema([TextInput::new("code").required(true)])
+                                .submit_using(|_, _: Value| async { Ok(()) })]
+                        })
+                    }),
+            );
+        })
+        .create();
+    let mail = app.scope(async || mail::fake()).await;
+    let signed_in = app.post("/team/register").json(registration()).await;
+    signed_in.assert_redirect_to("/team");
+    app.get("/team/dashboard")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_ok();
+    let prompt = "/team/email-verification/prompt";
+    app.get(prompt)
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_ok();
+    app.post(prompt)
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_redirect_to(prompt);
+    let staff = "/staff/email-verification/prompt";
+    app.get("/staff/dashboard")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_redirect_to(staff);
+    app.post(staff)
+        .with_cookies_from(&signed_in)
+        .json(json!({}))
+        .await
+        .assert_invalid(&["code"]);
+    app.post(staff)
+        .with_cookies_from(&signed_in)
+        .json(json!({"code": "harbour"}))
+        .await
+        .assert_redirect_to(staff)
+        .assert_session_missing("filament.staff.status");
+    let messages = mail.queued::<VerificationEmail>();
+    assert_eq!(messages.len(), 2);
+    app.get(&messages[0].mailable().url)
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_redirect_to("/team");
+    app.post(staff)
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_redirect_to("/staff/dashboard");
+    app.get("/staff/dashboard")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_ok();
 }
 
 #[laravel::test]

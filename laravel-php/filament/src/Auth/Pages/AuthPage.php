@@ -81,7 +81,7 @@ abstract class AuthPage extends SimplePage
     {
         return TextInput::make('password')
             ->password()
-            ->revealable()
+            ->revealable($this->panel->arePasswordsRevealable(...))
             ->autocomplete('new-password')
             ->required();
     }
@@ -91,7 +91,7 @@ abstract class AuthPage extends SimplePage
         return TextInput::make('password_confirmation')
             ->label('Confirm password')
             ->password()
-            ->revealable()
+            ->revealable($this->panel->arePasswordsRevealable(...))
             ->autocomplete('new-password')
             ->required();
     }

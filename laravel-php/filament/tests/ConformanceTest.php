@@ -71,7 +71,7 @@ it('passes the shared HTTP contract', function (string $name): void {
     ConformanceFixture::panel()->register();
     ConformanceFixture::navigationPanel()->register();
     Panel::make('staff')->brandName('Staff')->login()->canAccessPanel(true)->register();
-    Panel::make('projects')->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->register();
+    Panel::make('projects')->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->revealablePasswords(false)->register();
     $contract = json_decode(file_get_contents(__DIR__ . '/../../../conformance/contract.schema.json'), flags: JSON_THROW_ON_ERROR);
     $validator = new Validator;
 
@@ -149,7 +149,7 @@ class ConformanceLogin extends Login
     {
         return Schema::make()->components([
             $this->getEmailFormComponent()->label('Work email')->helperText('Use your company address.'),
-            $this->getPasswordFormComponent()->revealable(false),
+            $this->getPasswordFormComponent(),
         ]);
     }
 
@@ -159,7 +159,11 @@ class ConformanceLogin extends Login
             $this->getHeaderComponent()->heading('Welcome back'),
             Section::make()->schema([
                 Text::make('Sign in to view your projects.'),
-                $this->getFormContentComponent()->submitActionLabel('Continue'),
+                $this->getFormContentComponent()->submitActionLabel('Continue')->submitUsing(static function (array $data): void {
+                    if ($data['email'] !== 'asha@example.com') {
+                        throw ValidationException::withMessages(['email' => 'Use your company address.']);
+                    }
+                }),
             ]),
         ]);
     }

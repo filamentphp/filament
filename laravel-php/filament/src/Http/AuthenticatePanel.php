@@ -46,7 +46,7 @@ class AuthenticatePanel
                 abort(403);
             }
 
-            if (! $verification && ! $prompt && ! $user->hasVerifiedEmail()) {
+            if (! $verification && ! $prompt && ! $user->hasVerifiedEmail() && $panel->isEmailVerificationRequired()) {
                 abort_unless($visit, 403);
 
                 $request->session()->put("filament.{$id}.intended", '/' . ltrim($request->getRequestUri(), '/\\'));

@@ -12,6 +12,7 @@ type Page struct {
 	slug                 string
 	title                string
 	simple               bool
+	account              bool
 	heading              string
 	subheading           string
 	navigationLabel      string

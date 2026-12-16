@@ -18,7 +18,7 @@ filament.NewPanel("admin").
 	CanAccessPanel(func(user *models.User) bool { return user.IsAdmin })
 ```
 
-Call `CanAccessPanel()` immediately after `Login[models.User]()`. Other panel setters return `*Panel`, which doesn't have `CanAccessPanel()`.
+Call `CanAccessPanel()` after `Login[models.User]()` and before other panel settings, except when [configuring email verification per user](#making-email-verification-optional).
 
 Filament passes the user to the callback before signing them in and checks access again on each protected panel request. [Authorize the records](../security/authorizing-users) a user may see or change separately.
 
@@ -99,9 +99,46 @@ Filament sends a signed verification link on registration and lets signed-in use
 
 Laravel's default provider writes `email_verified_at`. If your model uses `EmailVerified bool` instead, supply a provider whose `MarkEmailAsVerified()` updates that flag.
 
+### Making email verification optional
+
+Use `EmailVerification().RequiresEmailVerification(false)` to send verification links without blocking access to the panel. To require verification for some users, pass a callback to `RequiresEmailVerification()` before calling `CanAccessPanel()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+filament.NewPanel("projects").
+	Login[models.User]().
+	EmailVerification().
+	RequiresEmailVerification(func(user *models.User) bool { return user.IsAdmin }).
+	CanAccessPanel(true)
+```
+
 ## Keeping application email routes
 
 If your application already names `password.reset` and `verification.verify` routes, register them in `Routes.Web`. Keep `{token}` in the reset path and `{id}` and `{hash}` in the verification path. Otherwise, the first panel that enables each feature supplies its route name.
+
+## Disabling password reveal buttons
+
+Use `RevealablePasswords(false)` to hide the reveal buttons on the panel's built-in password fields. You may override this setting on an individual field with `Revealable(true)`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+filament.NewPanel("projects").
+	Login[models.User]().
+	CanAccessPanel(true).
+	RevealablePasswords(false)
+```
+
+<DynamicSetting language="go" methods="RevealablePasswords()" expressions="none" />
 
 ## Customizing the authentication pages
 
@@ -138,9 +175,47 @@ func login(page *filament.LoginPage) {
 }
 ```
 
-Keep the field names the authentication handler expects. Adding fields or validation rules to the schema doesn't change what the handler validates or saves.
+Filament validates the form and applies [field transformations](../forms/overview#changing-a-fields-submitted-value) before running the built-in operation. Keep the field names it expects. Adding a field doesn't automatically save it.
 
-The form posts directly to the panel's authentication route. Live updates, component methods and `SubmitUsing()` don't run on these pages. Use fixed options for selects and leave out file uploads and repeaters, which require server updates.
+Leave passwords unhashed when using the built-in operations. Laravel checks the original password and hashes new passwords before they're saved.
+
+Use one visible form per page. It posts directly to the panel's authentication route without syncing a draft. Live updates, component methods and model persistence aren't available. Use fixed options for selects and leave out file uploads and repeaters.
+
+### Replacing the submission handler
+
+Use `SubmitUsing()` on the form to replace the built-in operation. For example, use `RequestPasswordResetPage()` to send reset links through your application's `PasswordRecovery` service:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+type PasswordRecovery interface {
+	SendLink(ctx context.Context, email string) error
+}
+
+func Projects(recovery PasswordRecovery) *filament.Panel {
+	return filament.NewPanel("projects").
+		Login[models.User]().
+		CanAccessPanel(true).
+		PasswordReset().
+		RequestPasswordResetPage(func(page *filament.RequestPasswordResetPage) {
+			page.Form.SubmitUsing(func(ctx *filament.Context, data struct {
+				Email string `json:"email"`
+			}) error {
+				return recovery.SendLink(ctx, data.Email)
+			})
+		})
+}
+```
+
+Your handler receives validated form data and takes responsibility for the operation, including checking panel access before sending a link or signing a user in.
+
+Filament keeps the panel's routes and redirects and skips the built-in success message. Return a [`*web.InputError`](../forms/overview#returning-validation-errors-from-the-submit-handler) to display errors. Returning a result from `SubmitResultUsing()` doesn't change the redirect.
 
 ### Customizing the page layout
 

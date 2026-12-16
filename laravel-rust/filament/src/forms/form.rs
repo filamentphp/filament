@@ -245,6 +245,11 @@ impl Form {
         context.form_key = Some(Arc::from(key));
 
         if let Some(persistence) = &self.persistence {
+            if context.is_account_page {
+                return Err(laravel::Error::msg(
+                    "use submit_using() instead of model persistence on an account form",
+                ));
+            }
             if self.fill_using.is_some() || self.submit_using.is_some() {
                 return Err(laravel::Error::msg(
                     "persistence cannot be combined with a form's fill or submit handler",
@@ -398,24 +403,27 @@ impl Form {
         F: Fn(Context, T) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
-        self.submit_using =
-            Some(Arc::new(move |context, values| {
-                match serde_json::from_value(Value::Object(values)) {
-                    Ok(input) => {
-                        let result = submit(context, input);
-                        Box::pin(async move {
-                            Ok(serde_json::to_value(result.await?)
-                                .map_err(ResultSerializationError)?)
-                        })
-                    }
-                    // The handler's type doesn't match the fields: a bug in the app, not invalid input.
-                    Err(error) => Box::pin(async move {
-                        Err(laravel::Error::msg(format!(
-                            "the form's state doesn't fit its submit handler's type: {error}"
-                        )))
-                    }),
+        self.submit_using = Some(Arc::new(move |context, values| {
+            match serde_json::from_value(Value::Object(values)) {
+                Ok(input) => {
+                    let ignore_result = context.is_account_page;
+                    let result = submit(context, input);
+                    Box::pin(async move {
+                        let result = result.await?;
+                        if ignore_result {
+                            return Ok(Value::Null);
+                        }
+                        Ok(serde_json::to_value(result).map_err(ResultSerializationError)?)
+                    })
                 }
-            }));
+                // The handler's type doesn't match the fields: a bug in the app, not invalid input.
+                Err(error) => Box::pin(async move {
+                    Err(laravel::Error::msg(format!(
+                        "the form's state doesn't fit its submit handler's type: {error}"
+                    )))
+                }),
+            }
+        }));
         self
     }
 
@@ -521,6 +529,34 @@ impl Form {
         })
     }
 
+    /// Submit a local account form without syncing or reloading its draft. Only a form
+    /// without a submit handler passes its fields on to the route's default operation.
+    pub(crate) async fn submit_once(
+        &self,
+        context: &Context,
+        key: &str,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<Option<Map<String, Value>>> {
+        let (bound, state, _) = self.resolve_request(context, key, input).await?;
+        let data = match self
+            .handle_submit(&bound, key, &state, input, None, None)
+            .await?
+        {
+            Submission::Accepted(data) => data,
+            Submission::AfterCommitFailed(error) => return Err(error),
+            Submission::Invalid(errors) => return Err(errors.into_input().into()),
+        };
+        let Value::Object(values) = data.result else {
+            unreachable!("validation returns the submitted fields");
+        };
+        let Some(submit) = &self.submit_using else {
+            return Ok(Some(values));
+        };
+
+        submit(bound.with_state(values.clone()).writing(), values).await?;
+        Ok(None)
+    }
+
     async fn validate_parent(
         &self,
         context: &Context,
@@ -582,13 +618,7 @@ impl Form {
                         _ => Map::new(),
                     }),
                     Submission::AfterCommitFailed(error) => Err(error),
-                    Submission::Invalid(errors) => {
-                        let mut invalid = InvalidInput::new();
-                        for (path, message) in errors.fields {
-                            invalid = invalid.with(path, message.as_str().unwrap_or_default());
-                        }
-                        Err(invalid.into())
-                    }
+                    Submission::Invalid(errors) => Err(errors.into_input().into()),
                 }
             })
         }))
@@ -1791,6 +1821,20 @@ struct SubmissionErrors {
 }
 
 impl SubmissionErrors {
+    fn into_input(self) -> InvalidInput {
+        let mut invalid = InvalidInput::new();
+        for (path, message) in self.fields {
+            if let Value::Array(messages) = message {
+                for message in messages.iter().filter_map(Value::as_str) {
+                    invalid.add(&path, message);
+                }
+            } else if let Value::String(message) = message {
+                invalid.add(path, message);
+            }
+        }
+        invalid
+    }
+
     fn from_input(input: &InvalidInput, lists: &HashMap<&str, SubmittedList<'_>>) -> Self {
         let mut errors = Self::default();
         for (path, messages) in input.errors() {

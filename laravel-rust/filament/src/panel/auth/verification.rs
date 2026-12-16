@@ -126,11 +126,11 @@ where
                     if user.has_verified_email() {
                         return handler.redirect(&request, &user);
                     }
-                    send(&verification, &user, &handler.panel.id).await?;
-                    Ok(Redirect::to(handler.panel.route(PROMPT)).with(
-                        handler.session_key("status"),
-                        "A new verification link has been sent.",
-                    ))
+                    handler
+                        .submit(PROMPT, request, async |_| {
+                            send(&verification, &user, &handler.panel.id).await
+                        })
+                        .await
                 }
             },
         )

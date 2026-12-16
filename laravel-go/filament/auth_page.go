@@ -77,6 +77,7 @@ func (p *Panel) authScreens(brand string) []authScreen {
 	var screens []authScreen
 	add := func(name, path, title string, fields ...Component) AuthPage {
 		page := NewSimplePage(path).Title(title)
+		page.account = true
 		defaultTitle := func(*Context) (string, error) { return page.displayTitle(), nil }
 		header := NewSimpleHeader(defaultTitle).Logo(brand)
 		form := &Form{}
@@ -95,7 +96,10 @@ func (p *Panel) authScreens(brand string) []authScreen {
 		return NewTextInput("email").Label("Email address").Email().Autocomplete("email").Required(true)
 	}
 	password := func(name string) *TextInput {
-		return NewTextInput(name).Password().Revealable(true).Autocomplete("new-password").Required(true)
+		input := NewTextInput(name).Password().Autocomplete("new-password").Required(true)
+		input.revealable = p.revealablePasswords
+
+		return input
 	}
 	confirmation := func() *TextInput { return password("password_confirmation").Label("Confirm password") }
 

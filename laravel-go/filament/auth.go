@@ -27,12 +27,13 @@ type panelAuthentication interface {
 // PanelLogin binds the panel's access decision to the application's session user type.
 type PanelLogin[U any] struct {
 	*Panel
-	allows func(*U) bool
+	allows                func(*U) bool
+	verificationCondition func(*U) bool
 }
 
 // Login adds a login page and POST logout to this panel. Use the user type
-// from auth.Session and call [PanelLogin.CanAccessPanel] immediately after
-// Login, as ordinary panel setters return *Panel.
+// from auth.Session and call [PanelLogin.CanAccessPanel] before returning
+// to ordinary panel setters, which return *Panel.
 func (p *Panel) Login[U any]() *PanelLogin[U] {
 	login := &PanelLogin[U]{Panel: p}
 	p.auth = login
@@ -51,6 +52,28 @@ func (a *PanelLogin[U]) CanAccessPanel[V bool | func(*U) bool](condition V) *Pan
 	}
 
 	return a.Panel
+}
+
+// EmailVerification enables [Panel.EmailVerification] and keeps the user
+// type for [PanelLogin.RequiresEmailVerification] and [PanelLogin.CanAccessPanel].
+func (a *PanelLogin[U]) EmailVerification() *PanelLogin[U] {
+	a.Panel.EmailVerification()
+
+	return a
+}
+
+// RequiresEmailVerification decides which users need to verify their email
+// address. Call it after EmailVerification and before CanAccessPanel.
+func (a *PanelLogin[U]) RequiresEmailVerification[V bool | func(*U) bool](condition V) *PanelLogin[U] {
+	switch decision := any(condition).(type) {
+	case bool:
+		a.Panel.RequiresEmailVerification(decision)
+	case func(*U) bool:
+		a.requiresVerification = nil
+		a.verificationCondition = decision
+	}
+
+	return a
 }
 
 // LoginPage customizes the page enabled by [Panel.Login].
@@ -95,9 +118,26 @@ func (p *Panel) ResetPasswordPage(configure func(*ResetPasswordPage)) *Panel {
 	return p
 }
 
-// EmailVerification requires a verified address to use this panel.
+// EmailVerification sends verification links and, by default, requires a
+// verified address to use this panel.
 func (p *Panel) EmailVerification() *Panel {
 	p.verification = true
+
+	return p.RequiresEmailVerification(true)
+}
+
+// RequiresEmailVerification makes verification optional when false. For a
+// per-user decision, use [PanelLogin.RequiresEmailVerification].
+func (p *Panel) RequiresEmailVerification(condition bool) *Panel {
+	p.requiresVerification = &condition
+
+	return p
+}
+
+// RevealablePasswords sets the reveal button default for account passwords.
+// Each field can override it with [TextInput.Revealable].
+func (p *Panel) RevealablePasswords[V bool | func(ctx *Context) (bool, error)](condition V) *Panel {
+	p.revealablePasswords = NewProp[bool](condition)
 
 	return p
 }
@@ -124,9 +164,20 @@ func (a *PanelLogin[U]) checkAuth() []error {
 		if _, supported := emailVerified(new(U)); !supported {
 			problems = append(problems, at.problem("EmailVerification requires EmailVerifiedAt on the user model, or EmailVerified bool with a custom auth.EmailVerifier"))
 		}
+		if a.requiresVerification == nil && a.verificationCondition == nil {
+			problems = append(problems, at.problem("RequiresEmailVerification needs a non-nil condition"))
+		}
 	}
 
 	return problems
+}
+
+func (a *PanelLogin[U]) verificationRequired(user *U) bool {
+	if a.requiresVerification != nil {
+		return *a.requiresVerification
+	}
+
+	return a.verificationCondition(user)
 }
 
 // Laravel reads these fields by name but its RequireVerifiedEmail middleware
@@ -173,11 +224,6 @@ func (a *PanelLogin[U]) registerRoutes(route *routing.Router, screens []authScre
 	assets := a.assets("node_modules/@filament-hq/ui/react/pages/auth.tsx")
 	name := "filament." + a.id + ".auth."
 	guest := route.Middleware(web.MiddlewareFunc(a.guest))
-	submit := map[string]web.Handler{
-		"login": controller.login, "register": controller.register,
-		"forgotPassword": controller.forgotPassword, "resetPassword": controller.resetPassword,
-		"verifyEmail": controller.resend,
-	}
 	for _, screen := range screens {
 		group := guest
 		if screen.name == "verifyEmail" {
@@ -185,7 +231,7 @@ func (a *PanelLogin[U]) registerRoutes(route *routing.Router, screens []authScre
 		}
 		path := a.authURL(screen.page.slug)
 		group.Get(path, a.show(screen)).Name(name + screen.name).Middleware(assets)
-		group.Post(path, submit[screen.name]).Name(name + screen.name + ".submit").Middleware(authThrottle(screen.name))
+		group.Post(path, controller.submit(screen)).Name(name + screen.name + ".submit").Middleware(authThrottle(screen.name))
 		if screen.name == "resetPassword" {
 			controller.reset = mailRoute(route, "password.reset", name+"reset", path+"/{token}")
 			guest.Get(controller.reset.path, a.show(screen)).Name(controller.reset.name).Middleware(assets)
@@ -216,15 +262,16 @@ func authThrottle(screen string) web.Middleware {
 	return web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
 		key := "filament.auth." + screen + "|" + r.IP()
 		if screen == "login" {
-			form, err := r.Bind[loginRequest]()
+			input, err := r.Bind[map[string]any]()
 			if err != nil {
-				return web.Fail(err)
+				return authFailure(r, err)
 			}
-			key += "|" + strings.ToLower(form.Email)
+			email, _ := input["email"].(string)
+			key += "|" + strings.ToLower(email)
 		}
 		if _, err := rate.Attempt(r, key, rate.PerMinute(6)); err != nil {
 			if limit, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok && r.Header.Get("X-Inertia") != "" {
-				return web.Fail(limit.On("rateLimit", "Too many attempts. Please try again in a minute."))
+				return authFailure(r, limit.On("rateLimit", "Too many attempts. Please try again in a minute."))
 			}
 
 			return web.Fail(err)
@@ -258,7 +305,7 @@ func (a *PanelLogin[U]) protect(screen string) web.Middleware {
 			if screen == "verifyEmail" && verified {
 				return a.afterLogin(r, user)
 			}
-			if screen == "" && !verified {
+			if screen == "" && !verified && a.verificationRequired(user) {
 				if r.Method != http.MethodGet || r.ExpectsJSON() {
 					return web.Abort(http.StatusForbidden)
 				}
@@ -277,7 +324,7 @@ func (a *PanelLogin[U]) protect(screen string) web.Middleware {
 
 func (a *PanelLogin[U]) afterLogin(r *web.Request, user *U) *web.Response {
 	if a.verification {
-		if verified, _ := emailVerified(user); !verified {
+		if verified, _ := emailVerified(user); !verified && a.verificationRequired(user) {
 			return web.Redirect(a.authURL(promptPath))
 		}
 	}

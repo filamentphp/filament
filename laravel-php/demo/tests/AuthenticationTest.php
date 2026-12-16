@@ -4,24 +4,31 @@ use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Auth\Notifications\ResetPassword;
 use Filament\Auth\Notifications\VerifyEmail;
+use Filament\Auth\Pages\Login;
+use Filament\Auth\Pages\Register;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
+use Filament\Schema as FilamentSchema;
+use Filament\Schemas\Components\Section;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 uses(DatabaseMigrations::class);
 
@@ -52,6 +59,54 @@ it('returns to the originating panel after registration and signed verification'
     $this->assertGuest();
     expect($this->get('/account/login')->assertOk()->viewData('page')['clearHistory'])->toBeTrue();
     $this->postJson('/account/dashboard')->assertUnauthorized();
+});
+
+it('sends optional verification links and checks the requirement on each request', function (): void {
+    Panel::make('projects')->login()->canAccessPanel(true)->registration()->emailVerification(isRequired: false)->register();
+    Panel::make('staff')->login()->canAccessPanel(true)->emailVerification()
+        ->requiresEmailVerification(static fn (User $user, Request $request): bool => $user->name === 'Asha' && $request->is('staff/*'))->register();
+    Route::getRoutes()->refreshNameLookups();
+
+    $this->post('/projects/register', $this->registration)->assertRedirect('/projects');
+    $user = User::sole();
+    $this->get('/projects/dashboard')->assertOk();
+    $this->get('/staff/dashboard')->assertRedirect('/staff/email-verification/prompt');
+    $this->get('/projects/email-verification/prompt')->assertOk();
+    $this->post('/projects/email-verification/prompt')->assertRedirect('/projects/email-verification/prompt');
+    Notification::assertSentToTimes($user, VerifyEmail::class, 2);
+    $this->get(Notification::sent($user, VerifyEmail::class)->first()->toMail($user)->actionUrl)->assertRedirect('/projects');
+    $this->get('/staff/dashboard')->assertOk();
+    $this->post('/projects/email-verification/prompt')->assertRedirect('/projects');
+    Notification::assertSentToTimes($user, VerifyEmail::class, 2);
+});
+
+it('validates the configured form and passes transformed fields to the default registration', function (): void {
+    Panel::make('projects')->login()->canAccessPanel(true)->registration(ProjectRegistration::class)->register();
+    $this->post('/projects/register', $this->registration)->assertSessionHasErrors('invitation');
+    $this->assertDatabaseCount('users', 0);
+    $this->post('/projects/register', [...$this->registration, 'invitation' => 'Harbour'])->assertRedirect('/projects');
+    expect(User::sole()->name)->toBe('ASHA');
+});
+
+it('runs only the configured `submitUsing()` with validated fields from the rendered form', function (): void {
+    Panel::make('projects')->login(ProjectLogin::class)->canAccessPanel(true)->register();
+    $this->postJson('/projects/login', ['code' => 'harbour'], ['X-Closed' => 'yes'])->assertNotFound();
+    $this->postJson('/projects/login', ['code' => 'harbour'], ['X-Paused' => 'yes'])->assertForbidden();
+    $this->post('/projects/login', ['code' => 'no'])->assertSessionHasErrors('code')->assertSessionMissing('_old_input');
+    expect(ProjectLogin::$submissions)->toBe([]);
+    $this->postJson('/projects/login', ['code' => ' harbour ', 'extra' => 'ignored'])->assertRedirect('/projects/login')->assertSessionHasNoErrors();
+    expect(ProjectLogin::$submissions)->toBe([['code' => ' HARBOUR ']]);
+    $this->postJson('/projects/login', ['code' => 'expired'])->assertUnprocessable()
+        ->assertJsonPath('errors.code', ['Expired code.', 'Request another code.']);
+    $this->assertGuest();
+});
+
+it('rejects model persistence before an account page loads or submits its form', function (): void {
+    Panel::make('projects')->login(PersistentLogin::class)->canAccessPanel(true)->register();
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->get('/projects/login'))->toThrow(LogicException::class, 'submitUsing()');
+    expect(fn () => $this->postJson('/projects/login', $this->credentials))->toThrow(LogicException::class, 'submitUsing()');
 });
 
 it('returns a signed-out user to the verification link and then their original page', function (): void {
@@ -184,3 +239,53 @@ it('checks registration against database defaults and rolls back a denied accoun
     $this->post('/members/register', $this->registration)->assertRedirect('/members');
     $this->assertAuthenticatedAs(User::sole());
 });
+
+class ProjectRegistration extends Register
+{
+    public function getForm(): FilamentSchema
+    {
+        return FilamentSchema::make()->components([
+            $this->getNameFormComponent()->submitUsing(static fn (string $state): string => strtoupper($state)),
+            $this->getEmailFormComponent(),
+            $this->getPasswordFormComponent(),
+            $this->getPasswordConfirmationFormComponent(),
+            TextInput::make('invitation')->required(),
+        ]);
+    }
+}
+
+class ProjectLogin extends Login
+{
+    /** @var list<array<string, mixed>> */
+    public static array $submissions = [];
+
+    public function getContent(): FilamentSchema
+    {
+        return FilamentSchema::make()->components([
+            Section::make()->key('card')
+                ->hidden(static fn (Request $request): bool => $request->hasHeader('X-Closed'))
+                ->disabled(static fn (Request $request): bool => $request->hasHeader('X-Paused'))
+                ->schema([
+                    $this->getFormContentComponent()->schema([
+                        TextInput::make('code')->password()->required()->minLength(5)->submitUsing(static fn (string $state): string => strtoupper($state)),
+                    ])->submitUsing(static function (array $data): void {
+                        if ($data['code'] === 'EXPIRED') {
+                            throw ValidationException::withMessages(['code' => ['Expired code.', 'Request another code.']]);
+                        }
+
+                        self::$submissions[] = $data;
+                    }),
+                ]),
+        ]);
+    }
+}
+
+class PersistentLogin extends Login
+{
+    public function getFormContentComponent(): Form
+    {
+        return parent::getFormContentComponent()
+            ->subject(User::class)
+            ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true));
+    }
+}

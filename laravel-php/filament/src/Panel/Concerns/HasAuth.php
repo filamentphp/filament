@@ -10,9 +10,13 @@ use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
 use Filament\Auth\Pages\PasswordReset\ResetPassword;
 use Filament\Auth\Pages\Register;
 use Filament\Context;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
 use Filament\Http\AuthController;
 use Filament\Http\AuthenticatePanel;
 use Filament\Schema;
+use Filament\Schemas\ResolvedComponent;
+use Filament\Schemas\Tree;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
@@ -29,6 +33,10 @@ trait HasAuth
     protected array $authPages = [];
 
     protected bool | Closure | null $canAccessPanel = null;
+
+    protected bool | Closure $isEmailVerificationRequired = false;
+
+    protected bool | Closure $arePasswordsRevealable = true;
 
     /** @param class-string<Login> | bool | null $action */
     public function login(string | bool | null $action = Login::class): static
@@ -59,11 +67,35 @@ trait HasAuth
     }
 
     /** @param class-string<EmailVerificationPrompt> | bool | null $promptAction */
-    public function emailVerification(string | bool | null $promptAction = EmailVerificationPrompt::class): static
+    public function emailVerification(string | bool | null $promptAction = EmailVerificationPrompt::class, bool | Closure $isRequired = true): static
     {
         $this->setAuthPage('verifyEmail', $promptAction === true ? EmailVerificationPrompt::class : $promptAction);
 
+        return $this->requiresEmailVerification($isRequired);
+    }
+
+    public function requiresEmailVerification(bool | Closure $condition = true): static
+    {
+        $this->isEmailVerificationRequired = $condition;
+
         return $this;
+    }
+
+    public function isEmailVerificationRequired(): bool
+    {
+        return $this->hasEmailVerification() && app(Context::class)->evaluateBoolean($this->isEmailVerificationRequired, parameters: ['user' => Auth::user()]);
+    }
+
+    public function revealablePasswords(bool | Closure $condition = true): static
+    {
+        $this->arePasswordsRevealable = $condition;
+
+        return $this;
+    }
+
+    public function arePasswordsRevealable(?Context $context = null, ?TextInput $component = null): bool
+    {
+        return ($context ?? app(Context::class))->evaluateBoolean($this->arePasswordsRevealable, $component);
     }
 
     /** @param class-string<AuthPage> | false | null $page */
@@ -171,9 +203,10 @@ trait HasAuth
                 ->defaults('screen', $screen)
                 ->name($screen);
 
-            Route::post($path, [AuthController::class, $screen])
+            Route::post($path, [AuthController::class, 'submit'])
                 ->middleware([...$middleware, 'throttle:filament-auth'])
                 ->defaults('filamentPanel', $this->id)
+                ->defaults('screen', $screen)
                 ->name($screen . '.submit');
         }
 
@@ -195,11 +228,25 @@ trait HasAuth
         return rtrim($this->path, '/') . '/' . $this->authPath($screen);
     }
 
+    private function authTree(Schema $content, Context $context): Tree
+    {
+        $tree = new Tree($content, $context, $context->state);
+
+        foreach ($tree->entries as $entry) {
+            if ($entry->component instanceof Form && $entry->component->getPersistence() !== null) {
+                throw new LogicException('Use `submitUsing()` instead of model persistence on an account form.');
+            }
+        }
+
+        return $tree;
+    }
+
     /** @internal */
     public function renderAuth(Request $request, string $screen): Response
     {
         $page = app($this->authPages[$screen], ['panel' => $this]);
         $content = $page->getContent();
+        $context = app(Context::class, ['request' => $request]);
         $status = $request->session()->get("filament.{$this->id}.status");
 
         return Inertia::render('filament/Auth', [
@@ -213,7 +260,7 @@ trait HasAuth
             'authPage' => [
                 'screen' => $screen,
                 'title' => $page->getTitle(),
-                'schema' => Schema::render($content, app(Context::class, ['request' => $request])),
+                'schema' => $this->authTree($content, $context)->render($context, $context->state),
                 ...$content->getLayoutProps(),
                 'submitUrl' => $this->authUrl($screen),
                 ...($screen === 'resetPassword' ? ['token' => $request->string('token')->toString()] : []),
@@ -225,12 +272,41 @@ trait HasAuth
         ]);
     }
 
+    /**
+     * @internal
+     *
+     * @return array<array-key, mixed> | null
+     */
+    public function submitAuth(Request $request, string $screen): ?array
+    {
+        $page = app($this->authPages[$screen], ['panel' => $this]);
+        $context = app(Context::class, ['request' => $request]);
+        $tree = $this->authTree($page->getContent(), $context);
+        $forms = array_filter($tree->entries, static fn (ResolvedComponent $entry): bool => $entry->component instanceof Form && ! $entry->isHidden($context, $context->state));
+
+        abort_unless(count($forms) === 1, 404);
+        [$entry] = array_values($forms);
+        abort_if($entry->isDisabled($context, $context->state), 403);
+
+        /** @var Form $form */
+        $form = $entry->component;
+
+        // As for component methods, preserve JSON field values before Laravel's trimming and null conversion.
+        $input = $request->isJson() ? json_decode($request->getContent(), associative: true, depth: 65) : $request->request->all();
+
+        if (! is_array($input)) {
+            abort(400);
+        }
+
+        return $form->submitOnce($context, $entry->key, array_filter($input, is_string(...), ARRAY_FILTER_USE_KEY));
+    }
+
     /** @internal */
     public function redirectAfterLogin(Request $request): RedirectResponse
     {
         $user = $request->user();
 
-        if ($this->hasEmailVerification() && $user instanceof MustVerifyEmail && ! $user->hasVerifiedEmail()) {
+        if ($user instanceof MustVerifyEmail && ! $user->hasVerifiedEmail() && $this->isEmailVerificationRequired()) {
             return redirect($this->authUrl('verifyEmail'));
         }
 

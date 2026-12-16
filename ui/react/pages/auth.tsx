@@ -21,10 +21,23 @@ import { Schema } from '../schema'
 import { fieldNames, reconcileValues, shownValues } from '../schema-values'
 import { SimpleLayout } from '../simple-layout'
 
+type FieldErrors = Record<string, string | string[]>
+
 interface AuthProps {
     panel: Panel
     authPage: AuthPage
-    errors?: Record<string, string | string[]>
+    errors?: Record<string, string | string[] | FieldErrors>
+}
+
+// A named control can shadow the form's own DOM methods.
+function formElements<T extends Element = Element>(
+    form: HTMLFormElement,
+    selector: string,
+) {
+    return Element.prototype.querySelectorAll.call(
+        form,
+        selector,
+    ) as NodeListOf<T>
 }
 
 // Enter must not fall through to another action when the primary one is hidden.
@@ -53,27 +66,41 @@ function submitActionKey(
 
 function AuthForm({
     authPage: auth,
-    errors = {},
+    errors,
     componentKey,
     state,
     schema,
     layout,
     extraAttributes,
     submitActionLabel,
-}: Omit<AuthProps, 'panel'> & SchemaFormProps) {
+}: SchemaFormProps & { authPage: AuthPage; errors: FieldErrors }) {
     const [values, setValues] = useState(state)
     const [summary, setSummary] = useState('')
     const status = useRef<HTMLParagraphElement>(null)
     const submitting = useRef(false)
+    const passwordNames = useRef(new Set<string>())
     const { primarySubmitters } = useContext(FormTargetsContext)!
     useFormTarget(componentKey, status)
+
+    // An expression may hide a password field between editing and submitting it.
+    useLayoutEffect(() => {
+        const form = status.current?.closest('form')
+        if (!form) return
+        for (const input of formElements<HTMLInputElement>(
+            form,
+            'input[type="password"][name], input[data-slot="password-input-control"][name]',
+        )) {
+            passwordNames.current.add(input.name)
+        }
+    }, [schema, values])
 
     // A field can be in the schema but absent from the current layout.
     useLayoutEffect(() => {
         const messages = new Set(Object.values(errors).flat())
         const form = status.current?.closest('form')
         if (messages.size && form) {
-            for (const error of form.querySelectorAll<HTMLElement>(
+            for (const error of formElements(
+                form,
                 '.fi-fo-field-wrp-error-message',
             )) {
                 messages.delete(error.textContent)
@@ -118,7 +145,8 @@ function AuthForm({
                 // Don't let a later invalid control take focus while the first one opens.
                 if (
                     field !==
-                    form.querySelector(
+                    Element.prototype.querySelector.call(
+                        form,
                         'input:invalid, select:invalid, textarea:invalid',
                     )
                 ) {
@@ -127,13 +155,13 @@ function AuthForm({
                 }
                 if (!reveals.length) return
                 event.preventDefault()
-                const focused = form.ownerDocument.activeElement
+                const focused = field.ownerDocument.activeElement
                 void Promise.all(reveals).then(() => {
                     if (
-                        form.isConnected &&
-                        form.contains(field) &&
+                        field.isConnected &&
+                        field.form === form &&
                         field.matches(':invalid') &&
-                        form.ownerDocument.activeElement === focused
+                        field.ownerDocument.activeElement === focused
                     ) {
                         field.reportValidity()
                     }
@@ -144,18 +172,47 @@ function AuthForm({
                 event.preventDefault()
                 event.stopPropagation()
             }}
-            transform={(data) => {
-                if (auth.screen === 'login' && names.has('remember'))
-                    return { ...data, remember: !!data.remember }
+            transform={() => {
+                // Inertia nests dotted names. Filament expects flat state paths and typed
+                // values, but text controls may have been autofilled outside React.
+                const form = status.current!.closest('form')!
+                const data: Record<string, FormValue> = Object.create(null)
+                for (const [name, text] of new FormData(form)) {
+                    if (typeof text !== 'string') continue
+                    const value = values[name]
+                    data[name] =
+                        value == null || typeof value === 'string'
+                            ? text
+                            : value
+                }
+                for (const input of formElements<HTMLInputElement>(
+                    form,
+                    'input[type="checkbox"][name]:enabled',
+                )) {
+                    data[input.name] = input.checked
+                }
+                // Removing the last selection also removes its last named input.
+                for (const field of formElements(
+                    form,
+                    '[data-fi-empty-multiple]',
+                )) {
+                    data[field.getAttribute('data-fi-empty-multiple')!] = []
+                }
                 if (auth.screen === 'resetPassword')
-                    return { ...data, token: auth.token }
-
+                    data.token = auth.token ?? ''
                 return data
             }}
             onStart={() => {
                 submitting.current = true
-                // The password inputs hide themselves on native submission.
-                update({ password: null, password_confirmation: null })
+                update(
+                    Object.fromEntries(
+                        Array.from(passwordNames.current, (name) => [
+                            name,
+                            null,
+                        ]),
+                    ),
+                )
+                passwordNames.current.clear()
             }}
             onFinish={() => {
                 submitting.current = false
@@ -229,6 +286,13 @@ function AuthForm({
 
 export default function Auth({ panel, authPage: auth, errors }: AuthProps) {
     const main = useRef<HTMLElement>(null)
+    // The single account form may receive a named Laravel validation bag.
+    const fieldErrors: FieldErrors = Object.create(null)
+    for (const [key, error] of Object.entries(errors ?? {})) {
+        if (typeof error === 'string' || Array.isArray(error))
+            fieldErrors[key] = error
+        else Object.assign(fieldErrors, error)
+    }
 
     useEffect(() => {
         const page = main.current
@@ -246,7 +310,7 @@ export default function Auth({ panel, authPage: auth, errors }: AuthProps) {
             <FormRendererContext.Provider
                 key={auth.screen}
                 value={(form) => (
-                    <AuthForm authPage={auth} errors={errors} {...form} />
+                    <AuthForm authPage={auth} errors={fieldErrors} {...form} />
                 )}
             >
                 <DisclosureScope panelId={panel.id} pageUrl={auth.submitUrl}>

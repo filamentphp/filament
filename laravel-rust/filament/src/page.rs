@@ -3,6 +3,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::context::ActionStop;
+use crate::forms::disabled_component;
 use crate::panel::MethodRequest;
 use crate::schemas::{
     Component, Dispatch, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
@@ -319,6 +320,37 @@ impl Page {
                 .unwrap_or_default()
         }
         maximum(&self.schema.components)
+    }
+
+    /// A local account page has no client-selected method or form key.
+    pub(crate) async fn submit_once(
+        &self,
+        context: &Context,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<Option<Map<String, Value>>> {
+        let tree = self.tree(context).await?;
+        let mut target = None;
+        for (index, entry) in tree.entries.iter().enumerate() {
+            let Some(form) = entry.form() else {
+                continue;
+            };
+            let (hidden, disabled) = tree
+                .hidden_disabled(index, context, context.state())
+                .await?;
+            if hidden {
+                continue;
+            }
+            if target.is_some() {
+                return Err(laravel::abort(404));
+            }
+            target = Some((form, entry.key.as_deref().expect("form key"), disabled));
+        }
+
+        let (form, key, disabled) = target.ok_or_else(|| laravel::abort(404))?;
+        if disabled {
+            return Err(disabled_component());
+        }
+        form.submit_once(context, key, input).await
     }
 
     // An explicit form takes precedence over overlapping dotted keys. Otherwise prefer

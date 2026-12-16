@@ -13,7 +13,8 @@ class FilamentServiceProvider extends ServiceProvider
     public function boot(): void
     {
         RateLimiter::for('filament-auth', static function (Request $request): Limit {
-            $action = $request->route()?->getActionMethod();
+            /** @var string $action */
+            $action = $request->route('screen');
             $email = $request->input('email');
             $key = $action === 'login' && is_string($email) ? mb_strtolower($email) : '';
 

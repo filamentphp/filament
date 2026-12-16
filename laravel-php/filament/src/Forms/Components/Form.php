@@ -153,6 +153,33 @@ class Form extends Component
         return $this;
     }
 
+    /**
+     * Submit without refreshing the draft. Return the values for the route's default operation
+     * unless the form's own `submitUsing()` handled the submission.
+     *
+     * @internal
+     *
+     * @param  array<string, mixed>  $input
+     * @return array<array-key, mixed> | null
+     */
+    public function submitOnce(Context $context, string $key, array $input): ?array
+    {
+        $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
+        $initial = null;
+        $state = $this->browserState($context, $key, $input, $initial);
+        $values = $this->submitUsing === null ? new FormState : null;
+        $errors = $this->handleSubmit($context, $state, $key, $input, $result, null, $values);
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages([
+                ...(array) ($errors['errors'] ?? []),
+                ...isset($errors['formErrors']) ? [$key => $errors['formErrors']] : [],
+            ]);
+        }
+
+        return $values?->all();
+    }
+
     /** @param string | Expression<string> | Closure | null $label */
     public function submitActionLabel(string | Expression | Closure | null $label): static
     {
@@ -1503,7 +1530,8 @@ class Form extends Component
                 throw new AfterSaveException("Form [{$key}] was saved but its handoff was rejected.", previous: $exception);
             }
 
-            if ($exception instanceof ActionInterrupted) {
+            // Only component methods map validation exceptions to draft field paths.
+            if ($exception instanceof ActionInterrupted || $context->wireRequest === null) {
                 throw $exception;
             }
 

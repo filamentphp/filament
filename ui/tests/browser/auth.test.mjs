@@ -567,6 +567,88 @@ test('a custom login schema lays out the header outside the section and keeps li
     expect(requests).toEqual([`https://filament.test${options.submitUrl}`])
 })
 
+test('a custom account form submits boolean fields and clears renamed passwords', async (context) => {
+    const options = {
+        schema: [
+            form('Continue', { passcode: '', updates: true, terms: false }, [
+                input('passcode', 'Access code', 'password', {
+                    revealable: true,
+                }),
+                {
+                    type: 'checkbox',
+                    key: 'form.updates',
+                    props: { name: 'updates', label: 'Email updates' },
+                },
+                {
+                    type: 'checkbox',
+                    key: 'form.terms',
+                    props: { name: 'terms', label: 'Accept terms' },
+                },
+            ]),
+        ],
+    }
+    const page = await start(context, account('register', options))
+    const code = page.getByLabel('Access code')
+    await code.fill(password)
+    await page.getByRole('button', { name: 'Show password' }).click()
+    await page.getByRole('checkbox', { name: 'Email updates' }).uncheck()
+    await page.getByRole('checkbox', { name: 'Accept terms' }).check()
+    await visit(
+        page,
+        'button',
+        'Continue',
+        '/admin/register',
+        account('register', options, {
+            registration: {
+                passcode: ['Invalid code.'],
+                account: 'Contact your administrator.',
+            },
+        }),
+        { passcode: password, updates: false, terms: true },
+    )
+    await expect(code).toHaveAccessibleDescription('Invalid code.')
+    await expect(page.locator('.fi-fo-actions-error')).toHaveText(
+        'Contact your administrator.',
+    )
+    await expect(code).toHaveValue('')
+    await expect(code).toHaveAttribute('type', 'password')
+})
+
+test('clearing a multiple account select submits an empty list without including unavailable fields', async (context) => {
+    const topics = (name, props = {}) => ({
+        type: 'select',
+        key: `form.${name}`,
+        props: {
+            name,
+            label: name,
+            multiple: true,
+            options: [{ value: 'draft', label: 'Draft' }],
+            ...props,
+        },
+    })
+    const options = {
+        schema: [
+            form('Continue', { topics: ['draft'], locked: [], other: [] }, [
+                topics('topics'),
+                topics('locked', { disabled: true }),
+                { ...topics('other'), hidden: true },
+            ]),
+        ],
+    }
+    const page = await start(context, account('register', options))
+    await page.getByRole('button', { name: 'Remove Draft' }).click()
+    await visit(
+        page,
+        'button',
+        'Continue',
+        '/admin/register',
+        account('register', options),
+        {
+            topics: [],
+        },
+    )
+})
+
 test('a static account select drives expressions locally and submits its native value', async (context) => {
     const options = {
         schema: [
@@ -640,8 +722,12 @@ test('account submit actions target their enclosing form or its key and respect 
     const options = {
         schema: [
             form(null, { email: null, password: null }, [
-                input('email', 'Email address', 'email'),
-                input('password', 'Password', 'password'),
+                input('email', 'Email address', 'email', {
+                    extraInputAttributes: { id: 'querySelector' },
+                }),
+                input('password', 'Password', 'password', {
+                    extraInputAttributes: { id: 'querySelectorAll' },
+                }),
                 {
                     type: 'button',
                     key: 'form.submit',
@@ -792,7 +878,9 @@ test('native account validation reveals collapsed fields and respects a later fo
                             collapsed: true,
                         },
                     },
-                    input('password', 'Password', 'password'),
+                    input('password', 'Password', 'password', {
+                        extraInputAttributes: { id: 'contains' },
+                    }),
                 ]),
             ],
         }),
@@ -833,9 +921,9 @@ test('native account validation reveals collapsed fields and respects a later fo
 test('the account error summary includes deduplicated registration errors for expression-hidden fields', async (context) => {
     const options = {
         schema: [
-            form('Register', { name: null, email }, [
+            form('Register', { code: null, email: '' }, [
                 {
-                    ...input('name', 'Name', 'text'),
+                    ...input('code', 'Invitation code', 'password'),
                     hiddenWhen: { filled: { state: 'email' } },
                 },
                 input('email', 'Email address', 'email'),
@@ -843,18 +931,23 @@ test('the account error summary includes deduplicated registration errors for ex
         ],
     }
     const page = await start(context, account('register', options))
-    await expect(page.getByLabel('Name')).toHaveCount(0)
+    const code = page.getByLabel('Invitation code')
+    await code.fill(password)
+    await page.getByLabel('Email address').fill(email)
+    await expect(code).toHaveCount(0)
     await visit(
         page,
         'button',
         'Register',
         '/admin/register',
         account('register', options, {
-            name: ['Enter a name.', 'Enter a name.'],
+            code: ['Enter a code.', 'Enter a code.'],
         }),
         { email },
     )
-    await expect(page.getByRole('alert')).toHaveText('Enter a name.')
+    await expect(page.getByRole('alert')).toHaveText('Enter a code.')
+    await page.getByLabel('Email address').clear()
+    await expect(code).toHaveValue('')
 })
 
 test('a sibling account action cannot resubmit while an Inertia response is pending', async (context) => {
@@ -902,16 +995,18 @@ test('a sibling account action cannot resubmit while an Inertia response is pend
 test('local account edits reconcile dynamic field types for expressions and native submission', async (context) => {
     const options = {
         schema: [
-            form('Continue', { mode: 'text', amount: ' 12.50 ' }, [
+            form('Continue', { mode: 'text', 'plan.amount': ' 12.50 ' }, [
                 input('mode', 'Input type', 'text'),
                 {
-                    ...input('amount', 'Amount', 'text'),
+                    ...input('plan.amount', 'Amount', 'text'),
                     expressions: { type: { state: 'mode' } },
                 },
                 {
                     ...text('Numeric value'),
                     hiddenWhen: {
-                        not: { eq: [{ state: 'amount' }, { value: 12.5 }] },
+                        not: {
+                            eq: [{ state: 'plan.amount' }, { value: 12.5 }],
+                        },
                     },
                 },
             ]),
@@ -923,6 +1018,14 @@ test('local account edits reconcile dynamic field types for expressions and nati
     await expect(notice).toHaveCount(0)
     await mode.fill('numeric')
     await expect(notice).toBeVisible()
+    await visit(
+        page,
+        'button',
+        'Continue',
+        '/admin/register',
+        account('register', options),
+        { mode: 'numeric', 'plan.amount': 12.5 },
+    )
     await mode.fill('text')
     await expect(notice).toHaveCount(0)
     await visit(
@@ -931,7 +1034,7 @@ test('local account edits reconcile dynamic field types for expressions and nati
         'Continue',
         '/admin/register',
         account('register', options),
-        { mode: 'text', amount: '12.5' },
+        { mode: 'text', 'plan.amount': '12.5' },
     )
 })
 

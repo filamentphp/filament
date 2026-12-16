@@ -309,6 +309,11 @@ impl Settings {
                 "{panel}: login() requires an explicit can_access_panel() decision"
             ));
         }
+        if accounts.is_some_and(|accounts| accounts.revealable_passwords.is_expression()) {
+            problems.push(format!(
+                "{panel}: revealable_passwords() takes a fixed value or a closure, not an expression"
+            ));
+        }
 
         let account_pages = accounts
             .into_iter()

@@ -10,13 +10,15 @@ use crate::props::Prop;
 use crate::schemas::{Center, Section, SimpleHeader};
 use crate::{Context, Page, Schema, Width};
 
-/// The presentation of an account page. Its POST handler and validation don't change.
+/// The content and form of an account page. A form's `submit_using()` replaces the
+/// built-in operation after field validation and transformation.
 #[derive(Clone)]
 pub struct AuthPage<Fields> {
     title: String,
     header: Arc<dyn Fn(SimpleHeader) -> SimpleHeader + Send + Sync>,
     form: Arc<dyn Fn(Fields) -> Schema + Send + Sync>,
     submit_action_label: Option<Prop<String>>,
+    form_content_component: Arc<dyn Fn(Form) -> Form + Send + Sync>,
     content: Arc<dyn Fn(SimpleHeader, Form) -> Schema + Send + Sync>,
 }
 
@@ -27,6 +29,7 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
             header: Arc::new(|header| header),
             form: Arc::new(Into::into),
             submit_action_label: None,
+            form_content_component: Arc::new(|form| form),
             content: Arc::new(|header, form| {
                 Schema::new([Center::new()
                     .max_width(Width::Medium)
@@ -71,6 +74,17 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
         self
     }
 
+    /// Customizes the form with its configured fields and submit label before the
+    /// default layout or `content()` places it on the page.
+    #[must_use]
+    pub fn form_content_component(
+        mut self,
+        configure: impl Fn(Form) -> Form + Send + Sync + 'static,
+    ) -> Self {
+        self.form_content_component = Arc::new(configure);
+        self
+    }
+
     /// Arranges the configured header and form instead of placing both in a centered section.
     #[must_use]
     pub fn content<S: Into<Schema>>(
@@ -95,6 +109,7 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
                     .unwrap_or_else(|| title.into()),
             );
 
+        let form = (self.form_content_component)(form);
         Arc::new(page.content((self.content)((self.header)(header), form)))
     }
 }
@@ -246,9 +261,21 @@ impl<User: Authenticatable> Panel<User> {
 }
 
 impl<User> Accounts<User> {
+    fn password(&self, name: &str) -> TextInput {
+        TextInput::new(name)
+            .password()
+            .revealable(self.revealable_passwords.clone())
+            .autocomplete("new-password")
+            .required(true)
+    }
+
     pub(in crate::panel) fn pages(&self, panel: &Settings) -> &[(&'static str, Arc<Page>)] {
         self.resolved.get_or_init(|| {
-            let mut login_password = password("password").autocomplete("current-password");
+            let password_confirmation = || {
+                self.password("password_confirmation")
+                    .label("Confirm password")
+            };
+            let mut login_password = self.password("password").autocomplete("current-password");
             if self.recipient.is_some() {
                 login_password = login_password.hint_action(
                     Action::new("requestPasswordReset")
@@ -294,7 +321,7 @@ impl<User> Accounts<User> {
                         .required(true)
                         .autofocus(true),
                     email: email(),
-                    password: password("password"),
+                    password: self.password("password"),
                     password_confirmation: password_confirmation(),
                 };
                 pages.push((
@@ -322,7 +349,7 @@ impl<User> Accounts<User> {
                         )
                         .read_only(has_email)
                         .autofocus(!Prop::from(has_email)),
-                    password: password("password").autofocus(has_email),
+                    password: self.password("password").autofocus(has_email),
                     password_confirmation: password_confirmation(),
                 };
                 pages.push((
@@ -365,16 +392,4 @@ fn email() -> TextInput {
         .email()
         .autocomplete("email")
         .required(true)
-}
-
-fn password(name: &str) -> TextInput {
-    TextInput::new(name)
-        .password()
-        .revealable(true)
-        .autocomplete("new-password")
-        .required(true)
-}
-
-fn password_confirmation() -> TextInput {
-    password("password_confirmation").label("Confirm password")
 }
