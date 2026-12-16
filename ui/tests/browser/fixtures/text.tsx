@@ -60,7 +60,6 @@ const schema: SchemaComponent[] = [
                     tooltip: 'Your secret recovery code',
                     copyable: true,
                     copyMessage: 'Code copied',
-                    copyMessageDuration: 1500,
                 },
                 expressions: {
                     fontFamily: {

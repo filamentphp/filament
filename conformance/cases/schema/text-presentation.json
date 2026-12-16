@@ -29,8 +29,7 @@
                                         "fontFamily": "mono",
                                         "tooltip": "Your secret recovery code",
                                         "copyable": true,
-                                        "copyMessage": "Code copied",
-                                        "copyMessageDuration": 1500
+                                        "copyMessage": "Code copied"
                                     }
                                 },
                                 {
@@ -56,8 +55,7 @@
                                         "badge": false,
                                         "tooltip": "Draft",
                                         "copyable": false,
-                                        "copyMessage": null,
-                                        "copyMessageDuration": 2000
+                                        "copyMessage": null
                                     }
                                 },
                                 {

@@ -600,7 +600,7 @@ TextEntry::new("domain")
 
 ## Allowing the text to be copied to the clipboard
 
-You may make the text copyable, so clicking it copies the text to the clipboard. Optionally specify a confirmation message and its duration in milliseconds:
+Use `copyable()` to let the user click the text to copy it to the clipboard. You may customize the confirmation message using `copy_message()`:
 
 ```rust
 use filament::infolists::TextEntry;
@@ -609,14 +609,13 @@ TextEntry::new("api_key")
     .label("API key")
     .copyable(true)
     .copy_message("API key copied")
-    .copy_message_duration(1500)
 ```
 
 By default, copying uses the displayed plain text, including the prefix and suffix, without Markdown or HTML tags. `copyable_state()` overrides it. Copying needs a secure (HTTPS) connection. A [URL](overview#presenting-the-value) or action on the value takes precedence.
 
 <DynamicSetting language="rust" methods="copyable() copy_message()" expressions="browser" />
 
-<DynamicSetting language="rust" methods="copyable_state() copy_message_duration()" expressions="none" />
+<DynamicSetting language="rust" methods="copyable_state()" expressions="none" />
 
 ## Adding suffix and prefix actions
 

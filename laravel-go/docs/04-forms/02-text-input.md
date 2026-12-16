@@ -274,7 +274,7 @@ The browser receives the value even while it's masked, so don't fill existing pa
 
 ## Allowing the text to be copied to the clipboard
 
-You may make the text copyable, such that clicking on a button next to the input copies the text to the clipboard, and optionally specify a custom confirmation message and duration in milliseconds:
+Use `Copyable()` to add a button next to the input that copies its text to the clipboard. You may customize the confirmation message using `CopyMessage()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -282,13 +282,12 @@ import "github.com/filamentphp/filament-laravel-go/forms"
 forms.NewTextInput("api_key").
 	Label("API key").
 	Copyable(true).
-	CopyMessage("Copied!").
-	CopyMessageDuration(1500)
+	CopyMessage("Copied!")
 ```
 
 The button copies the text in the input, without its affixes. A password must be revealed first.
 
-<DynamicSetting language="go" methods="Copyable() CopyMessage() CopyMessageDuration()" expressions="browser" />
+<DynamicSetting language="go" methods="Copyable() CopyMessage()" expressions="browser" />
 
 > [!WARNING]
 > Copying only works in a secure context, such as HTTPS.

@@ -5,13 +5,10 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{Component, CustomComponent, NodeProps};
+use super::{Component, CustomComponent};
 use crate::expression::Node;
 use crate::props::{Prop, Props, non_empty};
 use crate::{Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, IconSize, TextSize};
-
-/// How many milliseconds the copy message shows when [`Text::copy_message_duration`] isn't set.
-const COPY_MESSAGE_DURATION: usize = 2000;
 
 /// Shows a paragraph of text.
 #[derive(Clone, Debug)]
@@ -41,7 +38,6 @@ impl Text {
                 tooltip: None,
                 copyable: false.into(),
                 copy_message: None,
-                copy_message_duration: None,
             },
         }
     }
@@ -141,20 +137,12 @@ impl Text {
         self.settings.copy_message = Some(message.into());
         self
     }
-
-    /// Sets how many milliseconds the copy message shows: a count or a closure, not an
-    /// expression. Defaults to 2000. Zero fails at render time.
-    #[must_use]
-    pub fn copy_message_duration(mut self, milliseconds: impl Into<Prop<usize>>) -> Self {
-        self.settings.copy_message_duration = Some(milliseconds.into());
-        self
-    }
 }
 
 impl From<Text> for Component {
     fn from(text: Text) -> Self {
         let Text {
-            mut component,
+            component,
             settings,
         } = text;
 
@@ -168,16 +156,7 @@ impl From<Text> for Component {
             "text does not support child schemas"
         );
 
-        let component = if settings
-            .copy_message_duration
-            .as_ref()
-            .is_some_and(Prop::is_expression)
-        {
-            component.props = NodeProps::Invalid(
-                "a text's copy_message_duration() takes a duration or a closure, not an expression",
-            );
-            component
-        } else if let Some(props) = settings.fixed() {
+        let component = if let Some(props) = settings.fixed() {
             component.props(props)
         } else {
             let settings = Arc::new(settings);
@@ -260,7 +239,6 @@ struct Settings {
     tooltip: Option<Prop<String>>,
     copyable: Prop<bool>,
     copy_message: Option<Prop<String>>,
-    copy_message_duration: Option<Prop<usize>>,
 }
 
 impl Settings {
@@ -276,8 +254,8 @@ impl Settings {
         self.copyable.value() != Some(&false)
     }
 
-    /// The props when every setting is fixed. An unsupported icon size or a zero copy message
-    /// duration renders through [`Settings::props`], which fails.
+    /// The props when every setting is fixed. An unsupported icon size renders through
+    /// [`Settings::props`], which fails.
     fn fixed(&self) -> Option<TextProps> {
         #[expect(
             clippy::option_option,
@@ -294,16 +272,9 @@ impl Settings {
         supported_icon_size(&json!(icon_size)).ok()?;
 
         let copy = if self.sends_copy() {
-            let duration =
-                fixed(self.copy_message_duration.as_ref())?.unwrap_or(COPY_MESSAGE_DURATION);
-            if duration == 0 {
-                return None;
-            }
-
             Some(CopyProps {
                 copyable: *self.copyable.value()?,
                 copy_message: fixed(self.copy_message.as_ref())?,
-                copy_message_duration: duration,
             })
         } else {
             None
@@ -367,22 +338,11 @@ impl Settings {
             props = props.prop("tooltip", tooltip, context).await?;
         }
         if self.sends_copy() {
-            let duration = match &self.copy_message_duration {
-                Some(duration) => duration.resolve(context).await?,
-                None => COPY_MESSAGE_DURATION,
-            };
-            if duration == 0 {
-                return Err(laravel::Error::msg(
-                    "a text's copy message duration must be a positive number of milliseconds",
-                ));
-            }
-
             props = props.prop("copyable", &self.copyable, context).await?;
             props = match &self.copy_message {
                 Some(message) => props.prop("copyMessage", message, context).await?,
                 None => props.insert("copyMessage", None::<String>),
             };
-            props = props.insert("copyMessageDuration", duration);
         }
 
         Ok(props)
@@ -417,7 +377,6 @@ struct TextProps {
 struct CopyProps {
     copyable: bool,
     copy_message: Option<String>,
-    copy_message_duration: usize,
 }
 
 /// Fails for an icon size other than none, small, medium or large, the sizes a text's badge

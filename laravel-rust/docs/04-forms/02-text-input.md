@@ -274,7 +274,7 @@ The browser receives the value even while it's masked, so don't fill existing pa
 
 ## Allowing the text to be copied to the clipboard
 
-You may make the text copyable, such that clicking on a button next to the input copies the text to the clipboard, and optionally specify a custom confirmation message and duration in milliseconds:
+Use `copyable()` to add a button next to the input that copies its text to the clipboard. You may customize the confirmation message using `copy_message()`:
 
 ```rust
 use filament::forms::TextInput;
@@ -283,12 +283,11 @@ TextInput::new("api_key")
     .label("API key")
     .copyable(true)
     .copy_message("Copied!")
-    .copy_message_duration(1500)
 ```
 
 The button copies the text in the input, without its affixes. A password must be revealed first.
 
-<DynamicSetting language="rust" methods="copyable() copy_message() copy_message_duration()" expressions="browser" />
+<DynamicSetting language="rust" methods="copyable() copy_message()" expressions="browser" />
 
 > [!WARNING]
 > Copying only works in a secure context, such as HTTPS.

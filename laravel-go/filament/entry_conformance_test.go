@@ -46,7 +46,7 @@ func textEntriesConformancePage() *filament.Page {
 		infolists.NewTextEntry("status").Key("styled").Color(filament.ColorPrimary).Icon("heroicon-o-check").
 			IconColor(filament.ColorSuccess).IconPosition(filament.IconPositionAfter).Size(filament.TextSizeLarge).Weight(filament.FontWeightBold).
 			FontFamily(filament.FontFamilyMono).LineClamp(2).Wrap(false).
-			Copyable(true).CopyMessage("Done").CopyMessageDuration(500),
+			Copyable(true).CopyMessage("Done"),
 		infolists.NewTextEntry("none").State([]any{}).Placeholder("None"),
 		infolists.NewTextEntry("orders_count").Counts("orders"),
 		infolists.NewTextEntry("subtotal").Sum("orders", "total").Money("USD"),

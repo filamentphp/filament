@@ -61,9 +61,6 @@ class TextInput extends Field
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $copyMessage = null;
 
-    /** @var int | Expression<int> | Closure(mixed ...): int */
-    protected int | Expression | Closure $copyMessageDuration = 2000;
-
     /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float | null) | null */
     protected int | float | Expression | Closure | null $minValue = null;
 
@@ -332,16 +329,13 @@ class TextInput extends Field
     /**
      * @param  bool | Expression<bool> | Closure  $condition
      * @param  string | Expression<string> | Closure | null  $copyMessage
-     * @param  int | Expression<int> | Closure  $copyMessageDuration
      */
     public function copyable(
         bool | Expression | Closure $condition = true,
         string | Expression | Closure | null $copyMessage = null,
-        int | Expression | Closure $copyMessageDuration = 2000,
     ): static {
         $this->isCopyable = $condition;
         $this->copyMessage = $copyMessage;
-        $this->copyMessageDuration = $copyMessageDuration;
 
         return $this;
     }
@@ -494,7 +488,6 @@ class TextInput extends Field
             'revealable' => $this->evaluateBoolean($this->isRevealable, $context, 'revealable'),
             'copyable' => $this->evaluateBoolean($this->isCopyable, $context, 'copyable'),
             'copyMessage' => $this->evaluateText($this->copyMessage, $context, 'copyMessage') ?? static::DEFAULT_COPY_MESSAGE,
-            'copyMessageDuration' => $context->prop('copyMessageDuration', $this->copyMessageDuration, $this),
             'minValue' => $context->prop('minValue', $this->minValue, $this),
             'maxValue' => $context->prop('maxValue', $this->maxValue, $this),
             'step' => static::positiveStep($context->prop('step', $this->step, $this)),

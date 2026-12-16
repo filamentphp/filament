@@ -1966,16 +1966,13 @@
                 },
                 "copyable": {
                     "type": "boolean",
-                    "description": "Sent once copying is configured, with the message and its duration."
+                    "description": "Sent with the message when copying is configured."
                 },
                 "copyMessage": {
                     "type": [
                         "string",
                         "null"
                     ]
-                },
-                "copyMessageDuration": {
-                    "type": "number"
                 }
             },
             "required": [
@@ -2640,11 +2637,6 @@
                     "type": "string",
                     "description": "Sent while copying can be on."
                 },
-                "copyMessageDuration": {
-                    "type": "number",
-                    "description": "Defaults to 2000 milliseconds.",
-                    "minimum": 1
-                },
                 "listWithLineBreaks": {
                     "type": "boolean",
                     "description": "Puts each item on its own line even when bullets are off."
@@ -3253,10 +3245,6 @@
                 "copyMessage": {
                     "type": "string",
                     "description": "The text shown and announced after copying, `Copied` unless the developer sets another."
-                },
-                "copyMessageDuration": {
-                    "type": "number",
-                    "description": "Success feedback duration in milliseconds, 2000 by default; nonpositive values use the default."
                 },
                 "minValue": {
                     "type": [

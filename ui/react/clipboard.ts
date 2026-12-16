@@ -5,11 +5,9 @@ import { flushSync } from 'react-dom'
 export function useClipboard({
     disabled = false,
     copyMessage = 'Copied',
-    copyMessageDuration = 2000,
 }: {
     disabled?: boolean
     copyMessage?: string
-    copyMessageDuration?: number
 } = {}) {
     const [feedback, setFeedback] = useState('')
     const [pending, setPending] = useState(false)
@@ -56,13 +54,7 @@ export function useClipboard({
 
             // An expression may work out empty text, which the server replaces too.
             setFeedback(copyMessage || 'Copied')
-            const duration =
-                Number.isFinite(copyMessageDuration) &&
-                copyMessageDuration >= 1 &&
-                copyMessageDuration <= 2_147_483_647
-                    ? copyMessageDuration
-                    : 2000
-            timer.current = setTimeout(() => setFeedback(''), duration)
+            timer.current = setTimeout(() => setFeedback(''), 2000)
         } catch {
             if (operation.current === current) {
                 setFeedback(

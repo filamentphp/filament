@@ -118,7 +118,6 @@ pub struct TextInput {
     pub(super) revealable: Prop<bool>,
     pub(super) copyable: Prop<bool>,
     pub(super) copy_message: Prop<String>,
-    pub(super) copy_message_duration: Prop<usize>,
     pub(super) min_value: Prop<Option<f64>>,
     pub(super) max_value: Prop<Option<f64>>,
     pub(super) step: Prop<Option<f64>>,
@@ -150,7 +149,6 @@ impl TextInput {
             revealable: Prop::fixed(false),
             copyable: Prop::fixed(false),
             copy_message: Prop::fixed(DEFAULT_COPY_MESSAGE.to_owned()),
-            copy_message_duration: Prop::fixed(2000),
             min_value: Prop::fixed(None),
             max_value: Prop::fixed(None),
             step: Prop::fixed(None),
@@ -227,13 +225,6 @@ impl TextInput {
     #[must_use]
     pub fn copy_message(mut self, message: impl Into<Prop<String>>) -> Self {
         self.copy_message = message.into();
-        self
-    }
-
-    /// Sets how long the success message remains visible in milliseconds, `2000` by default.
-    #[must_use]
-    pub fn copy_message_duration(mut self, duration: impl Into<Prop<usize>>) -> Self {
-        self.copy_message_duration = duration.into();
         self
     }
 
@@ -417,7 +408,6 @@ impl Field for TextInput {
             && self.revealable.is_local()
             && self.copyable.is_local()
             && self.copy_message.is_local()
-            && self.copy_message_duration.is_local()
             && self.min_value.is_local()
             && self.max_value.is_local()
             && self.step.is_local()
@@ -474,8 +464,6 @@ impl Field for TextInput {
                 .prop_map("copyMessage", &self.copy_message, context, |message| {
                     non_empty(message).unwrap_or_else(|| DEFAULT_COPY_MESSAGE.to_owned())
                 })
-                .await?
-                .prop("copyMessageDuration", &self.copy_message_duration, context)
                 .await?
                 .prop("minValue", &self.min_value, context)
                 .await?

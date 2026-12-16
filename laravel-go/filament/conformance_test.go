@@ -1271,7 +1271,7 @@ func textInputsConformancePage() *filament.Page {
 		forms.NewForm("clipboard").Schema([]filament.Component{
 			forms.NewTextInput("mode").Live(true),
 			forms.NewTextInput("defaults"),
-			forms.NewTextInput("fixed").Copyable(true).CopyMessage("Reference copied").CopyMessageDuration(3500),
+			forms.NewTextInput("fixed").Copyable(true).CopyMessage("Reference copied"),
 			forms.NewTextInput("callback").
 				Copyable(func(ctx *filament.Context) (bool, error) { return ctx.String("mode") == "enabled", nil }).
 				CopyMessage(func(ctx *filament.Context) (string, error) {
@@ -1280,24 +1280,15 @@ func textInputsConformancePage() *filament.Page {
 					}
 
 					return "Waiting", nil
-				}).
-				CopyMessageDuration(func(ctx *filament.Context) (int, error) {
-					if ctx.String("mode") == "enabled" {
-						return 3000, nil
-					}
-
-					return 1000, nil
 				}),
 			forms.NewTextInput("expression").
 				Copyable(filament.State("mode").Is("enabled")).
-				CopyMessage(filament.When(filament.State("mode").Is("enabled"), "Ready", "Waiting")).
-				CopyMessageDuration(filament.When(filament.State("mode").Is("enabled"), 3000, 1000)),
+				CopyMessage(filament.When(filament.State("mode").Is("enabled"), "Ready", "Waiting")),
 			forms.NewTextInput("reset").
 				Copyable(func(*filament.Context) (bool, error) { panic("replaced clipboard callback ran") }).
 				CopyMessage(func(*filament.Context) (string, error) { panic("replaced message callback ran") }).
-				CopyMessageDuration(func(*filament.Context) (int, error) { panic("replaced duration callback ran") }).
-				Copyable(true).CopyMessage("").CopyMessageDuration(2000),
-			forms.NewTextInput("disabled").Copyable(true).CopyMessage("Kept").CopyMessageDuration(4000).Copyable(false).Disabled(true),
+				Copyable(true).CopyMessage(""),
+			forms.NewTextInput("disabled").Copyable(true).CopyMessage("Kept").Copyable(false).Disabled(true),
 		}),
 		forms.NewForm("affixes").Schema([]filament.Component{
 			forms.NewTextInput("mode").Live(true),
@@ -2003,7 +1994,7 @@ func conformanceSections() *filament.Page {
 func conformanceTextPresentation() *filament.Page {
 	return filament.NewPage("text-presentation").Content([]filament.Component{
 		schemas.NewText("28o.-AK%D").FontFamily(filament.FontFamilyMono).Tooltip("Your secret recovery code").
-			Copyable(true).CopyMessage("Code copied").CopyMessageDuration(1500),
+			Copyable(true).CopyMessage("Code copied"),
 		schemas.NewText("Warning").Color(filament.ColorWarning).Badge(true).
 			Icon(filament.HeroiconExclamationTriangle).IconPosition(filament.IconPositionAfter).IconSize(filament.IconSizeMedium),
 		schemas.NewText("Plain").

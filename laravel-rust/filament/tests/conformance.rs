@@ -1577,8 +1577,7 @@ fn text_inputs() -> Page {
             TextInput::new("defaults"),
             TextInput::new("fixed")
                 .copyable(true)
-                .copy_message("Reference copied")
-                .copy_message_duration(3500),
+                .copy_message("Reference copied"),
             TextInput::new("callback")
                 .copyable(|context: Context| async move {
                     Ok(context.get_string("mode").as_deref() == Some("enabled"))
@@ -1592,20 +1591,10 @@ fn text_inputs() -> Page {
                         }
                         .to_owned(),
                     )
-                })
-                .copy_message_duration(|context: Context| async move {
-                    Ok(
-                        if context.get_string("mode").as_deref() == Some("enabled") {
-                            3000
-                        } else {
-                            1000
-                        },
-                    )
                 }),
             TextInput::new("expression")
                 .copyable(state("mode").is("enabled"))
-                .copy_message(when(state("mode").is("enabled"), "Ready", "Waiting"))
-                .copy_message_duration(when(state("mode").is("enabled"), 3000_usize, 1000)),
+                .copy_message(when(state("mode").is("enabled"), "Ready", "Waiting")),
             TextInput::new("reset")
                 .copyable(|_: Context| async {
                     Err(laravel::Error::msg("replaced clipboard callback ran"))
@@ -1613,16 +1602,11 @@ fn text_inputs() -> Page {
                 .copy_message(|_: Context| async {
                     Err(laravel::Error::msg("replaced message callback ran"))
                 })
-                .copy_message_duration(|_: Context| async {
-                    Err(laravel::Error::msg("replaced duration callback ran"))
-                })
                 .copyable(true)
-                .copy_message("")
-                .copy_message_duration(2000),
+                .copy_message(""),
             TextInput::new("disabled")
                 .copyable(true)
                 .copy_message("Kept")
-                .copy_message_duration(4000)
                 .copyable(false)
                 .disabled(true),
         )),
@@ -2399,8 +2383,7 @@ fn text_presentation() -> Page {
             .font_family(FontFamily::Mono)
             .tooltip("Your secret recovery code")
             .copyable(true)
-            .copy_message("Code copied")
-            .copy_message_duration(1500),
+            .copy_message("Code copied"),
         Text::new("Warning")
             .color(Color::Warning)
             .badge(true)

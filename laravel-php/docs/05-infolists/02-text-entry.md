@@ -524,7 +524,7 @@ TextEntry::make('domain')
 
 ## Allowing the text to be copied to the clipboard
 
-You may make the text copyable, so clicking it copies the text to the clipboard. Optionally specify a confirmation message and its duration in milliseconds:
+Use `copyable()` to let the user click the text to copy it to the clipboard. You may customize the confirmation message using `copyMessage()`:
 
 ```php
 use Filament\Infolists\Components\TextEntry;
@@ -532,15 +532,14 @@ use Filament\Infolists\Components\TextEntry;
 TextEntry::make('api_key')
     ->label('API key')
     ->copyable()
-    ->copyMessage('API key copied')
-    ->copyMessageDuration(1500);
+    ->copyMessage('API key copied');
 ```
 
 By default, copying uses the displayed plain text, including the prefix and suffix, without Markdown or HTML tags. `copyableState()` overrides it. Copying needs a secure (HTTPS) connection. A [URL](overview#presenting-the-value) or action on the value takes precedence.
 
 <DynamicSetting language="php" methods="copyable() copyMessage()" expressions="browser" />
 
-<DynamicSetting language="php" methods="copyableState() copyMessageDuration()" expressions="none" />
+<DynamicSetting language="php" methods="copyableState()" expressions="none" />
 
 ## Adding suffix and prefix actions
 

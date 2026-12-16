@@ -65,7 +65,6 @@ export function Text({
     tooltip,
     copyable,
     copyMessage,
-    copyMessageDuration,
     extraAttributes,
 }: TextProps) {
     // A browser expression can restore the default after the initial render.
@@ -80,7 +79,6 @@ export function Text({
     const { copy, feedback } = useClipboard({
         disabled: !copyable || !hasText,
         copyMessage: copyMessage ?? undefined,
-        copyMessageDuration,
     })
     const semanticColor = semantic ? color : 'gray'
     weight = weight !== null && knownWeights.includes(weight) ? weight : null

@@ -200,7 +200,7 @@ Don't put information the user needs only in a tooltip.
 
 ## Allowing the text to be copied to the clipboard
 
-You may let the user copy the text to the clipboard by clicking it, using `copyable()`. `copyMessage()` and `copyMessageDuration()` change the confirmation message and how many milliseconds it shows:
+Use `copyable()` to let the user click the text to copy it to the clipboard. You may customize the confirmation message using `copyMessage()`:
 
 ```php
 use Filament\FontFamily;
@@ -209,15 +209,12 @@ use Filament\Schemas\Components\Text;
 Text::make('28o.-AK%D~xh*.:[4"3)zPiC')
     ->fontFamily(FontFamily::Mono)
     ->copyable()
-    ->copyMessage('Code copied')
-    ->copyMessageDuration(1500);
+    ->copyMessage('Code copied');
 ```
 
 Copying needs a secure (HTTPS) connection.
 
 <DynamicSetting language="php" methods="copyable() copyMessage()" expressions="browser" />
-
-<DynamicSetting language="php" methods="copyMessageDuration()" expressions="none" />
 
 ## Showing an unordered list
 

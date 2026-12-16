@@ -57,7 +57,6 @@ type TextEntry struct {
 	copyable              filament.Prop[bool]
 	copyableState         filament.Prop[string]
 	copyMessage           filament.Prop[string]
-	copyMessageDuration   filament.Prop[int]
 	listWithLineBreaks    filament.Prop[bool]
 	bulleted              filament.Prop[bool]
 	listLimit             filament.Prop[int]
@@ -582,13 +581,6 @@ func (e *TextEntry) CopyMessage[V string | func(ctx *filament.Context) (string, 
 	return e
 }
 
-// CopyMessageDuration sets how many milliseconds the copy message shows, 2000 by default.
-func (e *TextEntry) CopyMessageDuration[V int | func(ctx *filament.Context) (int, error)](milliseconds V) *TextEntry {
-	e.copyMessageDuration = filament.NewProp[int](milliseconds)
-
-	return e
-}
-
 // ListWithLineBreaks puts each item of a list on its own line.
 func (e *TextEntry) ListWithLineBreaks[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](lineBreaks V) *TextEntry {
 	e.listWithLineBreaks = filament.NewProp[bool](lineBreaks)
@@ -633,7 +625,7 @@ func (e *TextEntry) Node() filament.Node { return filament.Node{Type: "text-entr
 func (e *TextEntry) LocalItemSupport() filament.LocalItemSupport {
 	if e.HasEntryCallbacks() || !e.DisplaysStateInBrowser() || filament.HasCallbacks(
 		e.html, e.markdown, e.prose, e.color, e.icon, e.iconColor, e.iconPosition, e.badge, e.size, e.weight,
-		e.fontFamily, e.lineClamp, e.wrap, e.copyable, e.copyMessage, e.copyMessageDuration,
+		e.fontFamily, e.lineClamp, e.wrap, e.copyable, e.copyMessage,
 		e.listWithLineBreaks, e.bulleted, e.listLimit, e.expandableLimitedList,
 	) {
 		return filament.LocalItemSupport{}
@@ -787,11 +779,6 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 		}
 		props["copyMessage"] = filament.ResolvedProp(copyMessage, message)
 	}
-	copyMessageDuration, err := positive(ctx, e.copyMessageDuration, "copy message duration")
-	if err != nil {
-		return err
-	}
-	props["copyMessageDuration"] = filament.OptionalProp(cmp.Or(copyMessageDuration, 2000), e.copyMessageDuration, 2000)
 
 	lineBreaks, err := e.listWithLineBreaks.Resolve(ctx)
 	if err != nil {

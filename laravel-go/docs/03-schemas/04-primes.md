@@ -205,7 +205,7 @@ Don't put information the user needs only in a tooltip.
 
 ## Allowing the text to be copied to the clipboard
 
-You may let the user copy the text to the clipboard by clicking it, using `Copyable()`. `CopyMessage()` and `CopyMessageDuration()` change the confirmation message and how many milliseconds it shows:
+Use `Copyable()` to let the user click the text to copy it to the clipboard. You may customize the confirmation message using `CopyMessage()`:
 
 ```go
 import (
@@ -216,15 +216,12 @@ import (
 schemas.NewText(`28o.-AK%D~xh*.:[4"3)zPiC`).
 	FontFamily(filament.FontFamilyMono).
 	Copyable(true).
-	CopyMessage("Code copied").
-	CopyMessageDuration(1500)
+	CopyMessage("Code copied")
 ```
 
 Copying needs a secure (HTTPS) connection.
 
 <DynamicSetting language="go" methods="Copyable() CopyMessage()" expressions="browser" />
-
-<DynamicSetting language="go" methods="CopyMessageDuration()" expressions="none" />
 
 ## Showing an unordered list
 

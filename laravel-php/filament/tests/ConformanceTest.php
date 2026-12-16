@@ -459,23 +459,20 @@ class ConformanceFixture
                 Form::make('clipboard')->schema([
                     TextInput::make('mode')->live(),
                     TextInput::make('defaults'),
-                    TextInput::make('fixed')->copyable(true, copyMessage: 'Reference copied', copyMessageDuration: 3500),
+                    TextInput::make('fixed')->copyable(copyMessage: 'Reference copied'),
                     TextInput::make('callback')->copyable(
                         static fn (Get $get): bool => $get('mode') === 'enabled',
                         copyMessage: static fn (Get $get): string => $get('mode') === 'enabled' ? 'Ready' : 'Waiting',
-                        copyMessageDuration: static fn (Get $get): int => $get('mode') === 'enabled' ? 3000 : 1000,
                     ),
                     TextInput::make('expression')->copyable(
                         Expression::state('mode')->is('enabled'),
                         copyMessage: Expression::when(Expression::state('mode')->is('enabled'), then: 'Ready', otherwise: 'Waiting'),
-                        copyMessageDuration: Expression::when(Expression::state('mode')->is('enabled'), then: 3000, otherwise: 1000),
                     ),
                     TextInput::make('reset')->copyable(
                         static fn (): never => throw new LogicException('Replaced clipboard callback ran.'),
                         copyMessage: static fn (): never => throw new LogicException('Replaced message callback ran.'),
-                        copyMessageDuration: static fn (): never => throw new LogicException('Replaced duration callback ran.'),
                     )->copyable(),
-                    TextInput::make('disabled')->copyable()->copyable(false, copyMessage: 'Kept', copyMessageDuration: 4000)->disabled(),
+                    TextInput::make('disabled')->copyable()->copyable(false, copyMessage: 'Kept')->disabled(),
                 ]),
                 Form::make('affixes')->schema([
                     TextInput::make('mode')->live(),
@@ -724,7 +721,7 @@ class ConformanceFixture
             TextEntry::make('notes')->markdown(),
             TextEntry::make('status')->key('styled')->color('primary')->icon('heroicon-o-check')->iconColor('success')
                 ->iconPosition(IconPosition::After)->size(TextSize::Large)->weight(FontWeight::Bold)->fontFamily(FontFamily::Mono)->lineClamp(2)->wrap(false)
-                ->copyable()->copyMessage('Done')->copyMessageDuration(500),
+                ->copyable()->copyMessage('Done'),
             TextEntry::make('none')->state([])->placeholder('None'),
             TextEntry::make('orders_count')->counts('orders'),
             TextEntry::make('subtotal')->sum('orders', 'total')->money('USD'),
@@ -1466,7 +1463,7 @@ class ConformanceFixture
     {
         return Page::make('text-presentation')->content([
             Text::make('28o.-AK%D')->fontFamily(FontFamily::Mono)->tooltip('Your secret recovery code')
-                ->copyable()->copyMessage('Code copied')->copyMessageDuration(1500),
+                ->copyable()->copyMessage('Code copied'),
             Text::make('Warning')->color('warning')->badge()
                 ->icon(Heroicon::ExclamationTriangle)->iconPosition(IconPosition::After)->iconSize(IconSize::Medium),
             Text::make('Plain')->tooltip(static fn (): string => 'Draft')->copyable(static fn (): bool => false),

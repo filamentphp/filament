@@ -106,7 +106,6 @@
                                             "props": {
                                                 "copyable": false,
                                                 "copyMessage": "Copied",
-                                                "copyMessageDuration": 2000,
                                                 "datalist": [],
                                                 "disabled": false,
                                                 "helperText": null,
@@ -189,7 +188,6 @@
                                                     "props": {
                                                         "copyable": false,
                                                         "copyMessage": "Copied",
-                                                        "copyMessageDuration": 2000,
                                                         "datalist": [],
                                                         "disabled": false,
                                                         "helperText": null,

@@ -51,9 +51,6 @@ class Text extends Component
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $copyMessage = null;
 
-    /** @var int | Closure(mixed ...): (int | null) | null */
-    protected int | Closure | null $copyMessageDuration = null;
-
     /** @param string | Htmlable | Expression<string> | Closure | null $content */
     public function __construct(protected string | Htmlable | Expression | Closure | null $content) {}
 
@@ -143,13 +140,6 @@ class Text extends Component
         return $this;
     }
 
-    public function copyMessageDuration(int | Closure | null $duration): static
-    {
-        $this->copyMessageDuration = $duration;
-
-        return $this;
-    }
-
     public function getType(): string
     {
         return 'text';
@@ -200,13 +190,6 @@ class Text extends Component
         if ($this->isCopyable !== false) {
             $props['copyable'] = $this->evaluateBoolean($this->isCopyable, $context, 'copyable');
             $props['copyMessage'] = $context->prop('copyMessage', $this->copyMessage, $this);
-            $duration = $this->evaluate($this->copyMessageDuration, $context);
-
-            if (($duration !== null) && ($duration < 1)) {
-                throw new LogicException('A text\'s copy message duration must be a positive number of milliseconds.');
-            }
-
-            $props['copyMessageDuration'] = $duration ?? 2000;
         }
 
         return $props;

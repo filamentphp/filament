@@ -146,7 +146,9 @@ Pass all the field props to `useField()` so `field.id` respects the configured I
 
 ### Copying a value
 
-`useClipboard()` copies text and shows a message, as `TextInput`'s copy button does. Call `copy()` from the click handler, and render `feedback` in a status region that's mounted from the start:
+`useClipboard()` copies text and shows a confirmation for two seconds. If copying fails, the message stays visible so the user can copy the text manually or try again.
+
+Call `copy()` from the click handler, and render `feedback` in a status region that's mounted from the start:
 
 ```tsx
 import { Button, useClipboard } from '@filament-hq/ui/react'

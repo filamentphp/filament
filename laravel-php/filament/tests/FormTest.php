@@ -140,7 +140,7 @@ it('renders scoped expressions on built-in and custom props and validates their 
         'prefix' => '@', 'suffix' => '.com', 'prefixIcon' => null, 'suffixIcon' => null, 'prefixIconColor' => 'gray', 'suffixIconColor' => 'gray',
         'inlinePrefix' => false, 'inlineSuffix' => false, 'maxLength' => 40, 'minLength' => null, 'inputMode' => null, 'autocomplete' => null,
         'autocapitalize' => null, 'readOnly' => false, 'datalist' => [], 'revealable' => true,
-        'copyable' => false, 'copyMessage' => 'Copied', 'copyMessageDuration' => 2000,
+        'copyable' => false, 'copyMessage' => 'Copied',
         'minValue' => null, 'maxValue' => null, 'step' => null,
     ])->assertJsonPath('schema.1.schema.2.props.message', 'Ready');
 

@@ -80,25 +80,24 @@ type TextInput struct {
 	filament.FieldBase[*TextInput]
 	Affixes[*TextInput]
 
-	inputType           filament.Prop[InputType]
-	value               filament.Prop[string]
-	placeholder         filament.Prop[string]
-	length              filament.Prop[int]
-	maxLength           filament.Prop[int]
-	minLength           filament.Prop[int]
-	inputMode           filament.Prop[string]
-	autocomplete        filament.Prop[string]
-	autocapitalize      filament.Prop[string]
-	readOnly            filament.Prop[bool]
-	telRegex            filament.Prop[string]
-	datalist            filament.Prop[[]string]
-	revealable          filament.Prop[bool]
-	copyable            filament.Prop[bool]
-	copyMessage         filament.Prop[string]
-	copyMessageDuration filament.Prop[int]
-	minValue            filament.Prop[*float64]
-	maxValue            filament.Prop[*float64]
-	step                filament.Prop[float64]
+	inputType      filament.Prop[InputType]
+	value          filament.Prop[string]
+	placeholder    filament.Prop[string]
+	length         filament.Prop[int]
+	maxLength      filament.Prop[int]
+	minLength      filament.Prop[int]
+	inputMode      filament.Prop[string]
+	autocomplete   filament.Prop[string]
+	autocapitalize filament.Prop[string]
+	readOnly       filament.Prop[bool]
+	telRegex       filament.Prop[string]
+	datalist       filament.Prop[[]string]
+	revealable     filament.Prop[bool]
+	copyable       filament.Prop[bool]
+	copyMessage    filament.Prop[string]
+	minValue       filament.Prop[*float64]
+	maxValue       filament.Prop[*float64]
+	step           filament.Prop[float64]
 }
 
 var _ filament.Field = (*TextInput)(nil)
@@ -108,9 +107,8 @@ var _ filament.Field = (*TextInput)(nil)
 // is labelled "Site name".
 func NewTextInput(name string) *TextInput {
 	input := &TextInput{
-		inputType:           filament.NewProp[InputType](InputTypeText),
-		copyMessage:         filament.NewProp[string](DefaultCopyMessage),
-		copyMessageDuration: filament.NewProp[int](2000),
+		inputType:   filament.NewProp[InputType](InputTypeText),
+		copyMessage: filament.NewProp[string](DefaultCopyMessage),
 	}
 	input.FieldBase = filament.NewFieldBase(input, "text-input", name)
 	input.Affixes = NewAffixes(input)
@@ -196,14 +194,6 @@ func (t *TextInput) Copyable[V bool | func(ctx *filament.Context) (bool, error) 
 // or an [filament.Expression].
 func (t *TextInput) CopyMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *TextInput {
 	t.copyMessage = filament.NewProp[string](message)
-
-	return t
-}
-
-// CopyMessageDuration sets how long the success message remains visible in
-// milliseconds, 2000 by default: a number, a callback, or an [filament.Expression].
-func (t *TextInput) CopyMessageDuration[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](milliseconds V) *TextInput {
-	t.copyMessageDuration = filament.NewProp[int](milliseconds)
 
 	return t
 }
@@ -406,7 +396,7 @@ func (t *TextInput) Datalist[V []string | func(ctx *filament.Context) ([]string,
 // LocalItemSupport requires a fixed conversion and default for new items.
 func (t *TextInput) LocalItemSupport() filament.LocalItemSupport {
 	if filament.HasCallbacks(t.inputType, t.placeholder, t.length, t.maxLength, t.minLength, t.inputMode, t.autocomplete,
-		t.autocapitalize, t.readOnly, t.telRegex, t.datalist, t.revealable, t.copyable, t.copyMessage, t.copyMessageDuration, t.minValue, t.maxValue, t.step) || t.HasAffixCallbacks() {
+		t.autocapitalize, t.readOnly, t.telRegex, t.datalist, t.revealable, t.copyable, t.copyMessage, t.minValue, t.maxValue, t.step) || t.HasAffixCallbacks() {
 		return filament.LocalItemSupport{}
 	}
 	_, fixedType := t.inputType.Value()
@@ -547,22 +537,21 @@ func (t *TextInput) ValidateState(ctx *filament.Context, value any, field filame
 // revealable, which the form resolves for its state.
 func (t *TextInput) Props(*filament.Context, filament.ResolvedField) (any, error) {
 	props := map[string]any{
-		"type":                filament.MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
-		"placeholder":         filament.MapProp(t.placeholder, wire.TextOrNull),
-		"maxLength":           filament.MapProp(t.maxLength, positiveOrNull),
-		"minLength":           filament.MapProp(t.minLength, positiveOrNull),
-		"inputMode":           filament.MapProp(t.inputMode, wire.TextOrNull),
-		"autocomplete":        filament.MapProp(t.autocomplete, wire.TextOrNull),
-		"autocapitalize":      filament.MapProp(t.autocapitalize, wire.TextOrNull),
-		"readOnly":            t.readOnly,
-		"datalist":            filament.MapProp(t.datalist, listOrEmpty),
-		"revealable":          t.revealable,
-		"copyable":            t.copyable,
-		"copyMessage":         filament.MapProp(t.copyMessage, func(message string) any { return cmp.Or(message, DefaultCopyMessage) }),
-		"copyMessageDuration": t.copyMessageDuration,
-		"minValue":            t.minValue,
-		"maxValue":            t.maxValue,
-		"step":                filament.MapProp(t.step, positiveStepOrNull),
+		"type":           filament.MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
+		"placeholder":    filament.MapProp(t.placeholder, wire.TextOrNull),
+		"maxLength":      filament.MapProp(t.maxLength, positiveOrNull),
+		"minLength":      filament.MapProp(t.minLength, positiveOrNull),
+		"inputMode":      filament.MapProp(t.inputMode, wire.TextOrNull),
+		"autocomplete":   filament.MapProp(t.autocomplete, wire.TextOrNull),
+		"autocapitalize": filament.MapProp(t.autocapitalize, wire.TextOrNull),
+		"readOnly":       t.readOnly,
+		"datalist":       filament.MapProp(t.datalist, listOrEmpty),
+		"revealable":     t.revealable,
+		"copyable":       t.copyable,
+		"copyMessage":    filament.MapProp(t.copyMessage, func(message string) any { return cmp.Or(message, DefaultCopyMessage) }),
+		"minValue":       t.minValue,
+		"maxValue":       t.maxValue,
+		"step":           filament.MapProp(t.step, positiveStepOrNull),
 	}
 	if t.HasStateCleanup() {
 		props["hasStateCleanup"] = true

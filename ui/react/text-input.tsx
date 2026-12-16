@@ -81,8 +81,6 @@ export interface TextInputProps extends Partial<AffixProps> {
     copyable?: boolean
     /** The text shown and announced after copying, `Copied` by default. */
     copyMessage?: string
-    /** Success feedback duration in milliseconds. Defaults to 2000. */
-    copyMessageDuration?: number
     /** Values the browser suggests as the user types, which don't limit the value. */
     datalist?: string[]
     /** HTML attributes for the input element, under its own attributes except `class`, which joins them. */
@@ -96,16 +94,11 @@ function useInputClipboard({
     disabled,
     copyable,
     copyMessage,
-    copyMessageDuration,
-}: Pick<
-    TextInputProps,
-    'label' | 'disabled' | 'copyable' | 'copyMessage' | 'copyMessageDuration'
->) {
+}: Pick<TextInputProps, 'label' | 'disabled' | 'copyable' | 'copyMessage'>) {
     const inputRef = useRef<HTMLInputElement>(null)
     const { copy, feedback, pending } = useClipboard({
         disabled: disabled || !copyable,
         copyMessage,
-        copyMessageDuration,
     })
 
     return {
@@ -171,7 +164,6 @@ export function TextInput({
     datalist,
     copyable,
     copyMessage,
-    copyMessageDuration,
     extraInputAttributes,
     extraAttributes,
     wrapper,
@@ -199,7 +191,6 @@ export function TextInput({
         copyable:
             copyable && (type !== 'password' || (isRevealable && revealed)),
         copyMessage,
-        copyMessageDuration,
     })
 
     const commit = (nextValue: string) => {
@@ -418,7 +409,6 @@ function NumberInputField({
     autocapitalize,
     copyable,
     copyMessage,
-    copyMessageDuration,
     extraInputAttributes,
     extraAttributes,
     prefix,
@@ -450,7 +440,6 @@ function NumberInputField({
         disabled,
         copyable,
         copyMessage,
-        copyMessageDuration,
     })
 
     return (

@@ -546,10 +546,9 @@ export interface TextProps {
     iconPosition?: 'before' | 'after' | null
     iconSize?: 'sm' | 'md' | 'lg' | null
     tooltip?: string | null
-    /** Sent once copying is configured, with the message and its duration. */
+    /** Sent with the message when copying is configured. */
     copyable?: boolean
     copyMessage?: string | null
-    copyMessageDuration?: number
 }
 
 /** The label and empty state shared by scalar and collection entries. */
@@ -609,11 +608,6 @@ export interface TextEntryProps extends EntryProps {
     copyable?: boolean
     /** Sent while copying can be on. */
     copyMessage?: string
-    /**
-     * Defaults to 2000 milliseconds.
-     * @minimum 1
-     */
-    copyMessageDuration?: number
     /** Puts each item on its own line even when bullets are off. */
     listWithLineBreaks?: boolean
     bulleted?: boolean
@@ -921,8 +915,6 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
     copyable?: boolean
     /** The text shown and announced after copying, `Copied` unless the developer sets another. */
     copyMessage?: string
-    /** Success feedback duration in milliseconds, 2000 by default; nonpositive values use the default. */
-    copyMessageDuration?: number
     /** The lowest number a `numeric` or `integer` input accepts, or `null` for none. */
     minValue: number | null
     /** The highest number a `numeric` or `integer` input accepts, or `null` for none. */

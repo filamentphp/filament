@@ -27,7 +27,7 @@ const COPY_MESSAGE: &str = "Copied";
 ///
 /// The server resolves formats, limits, `prefix()`, `suffix()`, `copyable_state()`,
 /// `separator()`, `timezone()`, `html()`, `markdown()`, `line_clamp()`,
-/// `copy_message_duration()`, `limit_list()` and `expandable_limited_list()` once per render,
+/// `limit_list()` and `expandable_limited_list()` once per render,
 /// so they take fixed values or closures. An [`Expression`](crate::expression::Expression)
 /// for any of them fails at startup, or on render inside a `schema()` callback.
 #[derive(Clone, Debug)]
@@ -548,13 +548,6 @@ impl TextEntry {
         self
     }
 
-    /// Sets how many milliseconds the copy message shows. Defaults to 2000. Zero fails at render time.
-    #[must_use]
-    pub fn copy_message_duration(mut self, milliseconds: impl Into<Prop<usize>>) -> Self {
-        self.text().copy_message_duration = milliseconds.into();
-        self
-    }
-
     /// Sets whether each value of a list sits on its own line.
     #[must_use]
     pub fn list_with_line_breaks(mut self, enabled: impl Into<Prop<bool>>) -> Self {
@@ -749,7 +742,6 @@ pub(super) struct TextSettings {
     copyable: Prop<bool>,
     copyable_state: Option<Prop<String>>,
     copy_message: Prop<String>,
-    copy_message_duration: Prop<usize>,
     list_with_line_breaks: Prop<bool>,
     bulleted: Prop<bool>,
     limit_list: Prop<Option<usize>>,
@@ -842,10 +834,6 @@ impl TextSettings {
                 "a text entry's line_clamp() takes a count or a closure, not an expression",
             ),
             (
-                self.copy_message_duration.is_expression(),
-                "a text entry's copy_message_duration() takes a duration or a closure, not an expression",
-            ),
-            (
                 self.limit_list.is_expression(),
                 "a text entry's limit_list() takes a count or a closure, not an expression",
             ),
@@ -877,7 +865,6 @@ impl TextSettings {
             && self.wrap.is_local()
             && self.copyable.is_local()
             && self.copy_message.is_local()
-            && self.copy_message_duration.is_local()
             && self.list_with_line_breaks.is_local()
             && self.bulleted.is_local()
             && self.limit_list.is_local()
@@ -990,12 +977,6 @@ impl TextSettings {
         if line_clamp == Some(0) {
             return Err(laravel::Error::msg("a line clamp must be positive"));
         }
-        let copy_message_duration = self.copy_message_duration.resolve(context).await?;
-        if copy_message_duration == 0 {
-            return Err(laravel::Error::msg(
-                "a copy message duration must be positive",
-            ));
-        }
         let copyable = self.copyable.resolve(context).await?;
         let list_with_line_breaks = self.list_with_line_breaks.resolve(context).await?;
         let bulleted = self.bulleted.resolve(context).await?;
@@ -1026,7 +1007,6 @@ impl TextSettings {
                 .await?;
         }
         props = props
-            .insert("copyMessageDuration", copy_message_duration)
             .resolved(
                 "listWithLineBreaks",
                 list_with_line_breaks,
@@ -1307,7 +1287,6 @@ impl Default for TextSettings {
             copyable: false.into(),
             copyable_state: None,
             copy_message: COPY_MESSAGE.into(),
-            copy_message_duration: 2000.into(),
             list_with_line_breaks: false.into(),
             bulleted: false.into(),
             limit_list: Prop::fixed(None),
@@ -1317,7 +1296,7 @@ impl Default for TextSettings {
     }
 }
 
-fn default_props() -> [(&'static str, Value); 20] {
+fn default_props() -> [(&'static str, Value); 19] {
     [
         ("items", Value::Null),
         ("color", Value::Null),
@@ -1334,7 +1313,6 @@ fn default_props() -> [(&'static str, Value); 20] {
         ("markdown", json!(false)),
         ("prose", json!(false)),
         ("copyable", json!(false)),
-        ("copyMessageDuration", json!(2000)),
         ("listWithLineBreaks", json!(false)),
         ("bulleted", json!(false)),
         ("limitList", Value::Null),

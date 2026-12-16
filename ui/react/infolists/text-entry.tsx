@@ -41,7 +41,6 @@ export function TextEntry({
     prose = false,
     copyable = false,
     copyMessage,
-    copyMessageDuration,
     listWithLineBreaks = false,
     bulleted = false,
     limitList,
@@ -111,7 +110,6 @@ export function TextEntry({
             openUrlInNewTab={openUrlInNewTab}
             copyable={copyable}
             copyMessage={copyMessage}
-            copyMessageDuration={copyMessageDuration}
             action={action}
         />
     )
@@ -274,7 +272,6 @@ function TextEntryValue({
     openUrlInNewTab,
     copyable,
     copyMessage,
-    copyMessageDuration,
     action,
 }: Omit<TextEntryItem, 'text'> & {
     text: { html: string | null; plain: string }
@@ -283,14 +280,17 @@ function TextEntryValue({
     action?: ReactNode
 } & Pick<
         TextEntryProps,
-        'iconPosition' | 'badge' | 'size' | 'openUrlInNewTab' | 'copyable'
-    > &
-    Partial<Pick<TextEntryProps, 'copyMessage' | 'copyMessageDuration'>>) {
+        | 'iconPosition'
+        | 'badge'
+        | 'size'
+        | 'openUrlInNewTab'
+        | 'copyable'
+        | 'copyMessage'
+    >) {
     const reference = useComponentColor(badge ? null : color, textColors)
     const { copy, feedback } = useClipboard({
         disabled: !copyable,
         copyMessage,
-        copyMessageDuration,
     })
     const iconNode = icon && (
         <TextEntryIcon

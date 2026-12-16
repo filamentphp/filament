@@ -414,7 +414,7 @@ func TestAFieldsSettingsCanReadTheFormsState(t *testing.T) {
 			"prefix": nil, "suffix": nil, "prefixIcon": nil, "suffixIcon": nil, "prefixIconColor": "gray", "suffixIconColor": "gray", "inlinePrefix": false, "inlineSuffix": false,
 			"required": true, "disabled": false, "maxLength": nil, "datalist": []any{}, "revealable": false, "minValue": nil, "maxValue": nil, "step": nil,
 			"minLength": nil, "inputMode": nil, "autocomplete": nil, "autocapitalize": nil, "readOnly": false,
-			"copyable": false, "copyMessage": "Copied", "copyMessageDuration": 2000.0,
+			"copyable": false, "copyMessage": "Copied",
 			"live": map[string]any{"onBlur": true, "debounce": nil},
 		}).
 		// A hidden field keeps its place, without props.

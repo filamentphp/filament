@@ -192,8 +192,7 @@ pub(super) fn text() -> Page {
             .line_clamp(2)
             .wrap(false)
             .copyable(true)
-            .copy_message("Done")
-            .copy_message_duration(500),
+            .copy_message("Done"),
         TextEntry::new("none")
             .state(json!([]))
             .placeholder("None"),

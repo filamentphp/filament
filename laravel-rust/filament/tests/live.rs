@@ -489,7 +489,6 @@ async fn a_fields_settings_can_read_the_forms_state() {
                 "revealable": false,
                 "copyable": false,
                 "copyMessage": "Copied",
-                "copyMessageDuration": 2000,
                 "minValue": null,
                 "maxValue": null,
                 "step": null,

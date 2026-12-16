@@ -26,8 +26,7 @@
                             "props": {
                                 "$etc": true,
                                 "copyable": false,
-                                "copyMessage": "Copied",
-                                "copyMessageDuration": 2000
+                                "copyMessage": "Copied"
                             }
                         },
                         {
@@ -36,8 +35,7 @@
                             "props": {
                                 "$etc": true,
                                 "copyable": true,
-                                "copyMessage": "Reference copied",
-                                "copyMessageDuration": 3500
+                                "copyMessage": "Reference copied"
                             }
                         },
                         {
@@ -46,8 +44,7 @@
                             "props": {
                                 "$etc": true,
                                 "copyable": true,
-                                "copyMessage": "Ready",
-                                "copyMessageDuration": 3000
+                                "copyMessage": "Ready"
                             }
                         },
                         {
@@ -56,8 +53,7 @@
                             "props": {
                                 "$etc": true,
                                 "copyable": true,
-                                "copyMessage": "Ready",
-                                "copyMessageDuration": 3000
+                                "copyMessage": "Ready"
                             },
                             "expressions": {
                                 "copyable": {
@@ -77,18 +73,6 @@
                                         { "value": "Ready" },
                                         { "value": "Waiting" }
                                     ]
-                                },
-                                "copyMessageDuration": {
-                                    "if": [
-                                        {
-                                            "eq": [
-                                                { "state": "mode" },
-                                                { "value": "enabled" }
-                                            ]
-                                        },
-                                        { "value": 3000 },
-                                        { "value": 1000 }
-                                    ]
                                 }
                             }
                         },
@@ -98,8 +82,7 @@
                             "props": {
                                 "$etc": true,
                                 "copyable": true,
-                                "copyMessage": "Copied",
-                                "copyMessageDuration": 2000
+                                "copyMessage": "Copied"
                             }
                         },
                         {
@@ -109,8 +92,7 @@
                                 "$etc": true,
                                 "disabled": true,
                                 "copyable": false,
-                                "copyMessage": "Kept",
-                                "copyMessageDuration": 4000
+                                "copyMessage": "Kept"
                             }
                         }
                     ]
@@ -144,8 +126,7 @@
                             "props": {
                                 "$etc": true,
                                 "copyable": false,
-                                "copyMessage": "Waiting",
-                                "copyMessageDuration": 1000
+                                "copyMessage": "Waiting"
                             }
                         },
                         {
@@ -154,8 +135,7 @@
                             "props": {
                                 "$etc": true,
                                 "copyable": false,
-                                "copyMessage": "Waiting",
-                                "copyMessageDuration": 1000
+                                "copyMessage": "Waiting"
                             }
                         },
                         "$any",

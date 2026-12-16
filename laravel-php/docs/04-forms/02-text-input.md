@@ -279,14 +279,14 @@ The browser receives the value even while it's masked, so don't fill existing pa
 
 ## Allowing the text to be copied to the clipboard
 
-You may make the text copyable, such that clicking on a button next to the input copies the text to the clipboard, and optionally specify a custom confirmation message and duration in milliseconds:
+Use `copyable()` to add a button next to the input that copies its text to the clipboard. You may customize the confirmation message using the `copyMessage` argument:
 
 ```php
 use Filament\Forms\Components\TextInput;
 
 TextInput::make('api_key')
     ->label('API key')
-    ->copyable(copyMessage: 'Copied!', copyMessageDuration: 1500);
+    ->copyable(copyMessage: 'Copied!');
 ```
 
 The button copies the text in the input, without its affixes. A password must be revealed first.

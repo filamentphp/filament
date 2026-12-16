@@ -35,7 +35,7 @@ class TextEntry extends Entry
         'items' => null, 'color' => null, 'icon' => null, 'iconColor' => null, 'iconPosition' => 'before',
         'badge' => false, 'size' => null, 'weight' => null, 'fontFamily' => null, 'lineClamp' => null,
         'wrap' => true, 'html' => false, 'markdown' => false, 'prose' => false, 'copyable' => false,
-        'copyMessage' => null, 'copyMessageDuration' => 2000, 'listWithLineBreaks' => false,
+        'copyMessage' => null, 'listWithLineBreaks' => false,
         'bulleted' => false, 'limitList' => null, 'moreListItemsCount' => null,
     ];
 
@@ -94,8 +94,6 @@ class TextEntry extends Entry
 
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $copyMessage = null;
-
-    protected int | Closure | null $copyMessageDuration = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isListWithLineBreaks = false;
@@ -461,13 +459,6 @@ class TextEntry extends Entry
         return $this;
     }
 
-    public function copyMessageDuration(int | Closure | null $duration): static
-    {
-        $this->copyMessageDuration = $duration;
-
-        return $this;
-    }
-
     /** @param bool | Expression<bool> | Closure $condition */
     public function listWithLineBreaks(bool | Expression | Closure $condition = true): static
     {
@@ -661,7 +652,6 @@ class TextEntry extends Entry
             'prose' => $this->evaluateBoolean($this->isProse, $context, 'prose', $parameters),
             'copyable' => $isCopyable,
             'copyMessage' => $copyMessage,
-            'copyMessageDuration' => $this->resolvePositiveInteger($this->copyMessageDuration, $context, $parameters, 'copy message duration') ?? 2000,
             'listWithLineBreaks' => $isListWithLineBreaks,
             'bulleted' => $isBulleted,
         ];

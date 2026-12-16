@@ -483,8 +483,7 @@
                                         "lineClamp": 2,
                                         "wrap": false,
                                         "copyable": true,
-                                        "copyMessage": "Done",
-                                        "copyMessageDuration": 500
+                                        "copyMessage": "Done"
                                     }
                                 },
                                 {

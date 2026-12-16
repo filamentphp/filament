@@ -230,7 +230,7 @@ Don't put information the user needs only in a tooltip.
 
 ## Allowing the text to be copied to the clipboard
 
-You may let the user copy the text to the clipboard by clicking it, using `copyable()`. `copy_message()` and `copy_message_duration()` change the confirmation message and how many milliseconds it shows:
+Use `copyable()` to let the user click the text to copy it to the clipboard. You may customize the confirmation message using `copy_message()`:
 
 ```rust
 use filament::FontFamily;
@@ -240,14 +240,11 @@ Text::new("28o.-AK%D~xh*.:[4\"3)zPiC")
     .font_family(FontFamily::Mono)
     .copyable(true)
     .copy_message("Code copied")
-    .copy_message_duration(1500)
 ```
 
 Copying needs a secure (HTTPS) connection.
 
 <DynamicSetting language="rust" methods="copyable() copy_message()" expressions="browser" />
-
-<DynamicSetting language="rust" methods="copy_message_duration()" expressions="none" />
 
 ## Showing an unordered list
 

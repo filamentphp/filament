@@ -607,7 +607,7 @@ infolists.NewTextEntry("domain").
 
 ## Allowing the text to be copied to the clipboard
 
-You may make the text copyable, so clicking it copies the text to the clipboard. Optionally specify a confirmation message and its duration in milliseconds:
+Use `Copyable()` to let the user click the text to copy it to the clipboard. You may customize the confirmation message using `CopyMessage()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"
@@ -615,15 +615,14 @@ import "github.com/filamentphp/filament-laravel-go/infolists"
 infolists.NewTextEntry("api_key").
 	Label("API key").
 	Copyable(true).
-	CopyMessage("API key copied").
-	CopyMessageDuration(1500)
+	CopyMessage("API key copied")
 ```
 
 By default, copying uses the displayed plain text, including the prefix and suffix, without Markdown or HTML tags. `CopyableState()` overrides it. Copying needs a secure (HTTPS) connection. A [URL](overview#presenting-the-value) or action on the value takes precedence.
 
 <DynamicSetting language="go" methods="Copyable() CopyMessage()" expressions="browser" />
 
-<DynamicSetting language="go" methods="CopyableState() CopyMessageDuration()" expressions="none" />
+<DynamicSetting language="go" methods="CopyableState()" expressions="none" />
 
 ## Adding suffix and prefix actions
 
