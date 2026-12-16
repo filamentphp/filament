@@ -19,6 +19,7 @@ use Filament\Support\Components\Attributes\Exposed;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Concerns\HasExtraAlpineAttributes;
 use Filament\Support\Facades\FilamentAsset;
+use Filament\Support\Facades\FilamentColor;
 use Filament\Support\Facades\FilamentIcon;
 use Filament\Support\Icons\Heroicon;
 use Filament\Support\Services\RelationshipJoiner;
@@ -2156,7 +2157,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                         x-load
                         x-load-src="<?= e(FilamentAsset::getAlpineComponentSrc('select', 'filament/forms')) ?>"
                         x-data="selectFormComponent({
-                                    badgeClasses: <?= Js::from((new FilamentComponentAttributeBag)->color(BadgeComponent::class, 'primary')->get('class')) ?>,
+                                    badgeColorClasses: <?= Js::from(implode(' ', FilamentColor::getComponentClasses(BadgeComponent::class, 'primary'))) ?>,
                                     canOptionLabelsWrap: <?= Js::from($canOptionLabelsWrap) ?>,
                                     canSelectPlaceholder: <?= Js::from($canSelectPlaceholder) ?>,
                                     clearButtonLabel: <?= Js::from(__('filament-forms::components.select.actions.clear.label')) ?>,
