@@ -25,7 +25,6 @@ These capabilities belong in Filament's direction, but are not requirements of t
 | Capability | Intended scope |
 | --- | --- |
 | Long-running agent workflows | User-requested agent work that continues beyond a conversational response and can resume across later steps or human input. This is distinct from an ordinary background application action. |
-| History and safe rollback | Record changes, diffs, and activity timelines showing who changed what, with rollback through proposed changes rather than blindly restoring old data. |
 | Collaboration proposals and approvals | Suggest and preview changes without applying them; review, request changes, and approve them through recorded rounds. Approval rounds may also stand alone. This is broader than confirming a specific agent-invoked action, which remains in the initial scope. |
 
 ## Ideas still under consideration

@@ -8,7 +8,7 @@ This document defines the initial collaboration and agent experience. Approved l
 
 ## Initial collaboration scope
 
-**Real-time collaboration is part of the initial scope.** People and agents need to work with changing data without losing edits or bypassing each other's access boundaries. The scope below supports that experience without requiring a full history, approval, or work-management system. Its UI components are also usable independently.
+**Real-time collaboration is part of the initial scope.** People and agents need to work with changing data without losing edits or bypassing each other's access boundaries. The UI components are also usable independently.
 
 ### Included initially
 
@@ -17,6 +17,7 @@ This document defines the initial collaboration and agent experience. Approved l
 | Live data | Live tables, forms, stats, and badges preserve filters and unsaved input when data changes. |
 | Presence | Show participant presence and field-focus indicators. |
 | Concurrent-edit safety | Protect against stale saves and silent overwrites. Preserve the user's edits and communicate conflicts; sophisticated automatic merging is not required. |
+| [Record history and recovery](#record-history-and-recovery) | Show who changed a record and let users review and reverse changes. |
 | Collaborative rich text | Support collaborative editing as an optional capability, without mandating an editor technology or a general publishing-and-approval system. |
 | Page discussions | Support page-context user conversations with basic replies, mentions, and notifications. Database-backed conversations are an intentional first-release inclusion. |
 | Agent interaction | Support context-aware agent chat, permitted page interaction, and UI rendered within the conversation through tool calls. Conversation storage is acceptable. |
@@ -34,6 +35,19 @@ This document defines the initial collaboration and agent experience. Approved l
 | Change notifications are missed | Save-time protection must still work. |
 
 Comparison algorithms, locking, transport, and recovery UI details remain implementation-owned.
+
+### Record history and recovery
+
+Applications choose which records and fields to track. **Reversing a saved change is a new edit.** For example, a user can restore a customer's previous address without undoing a later change to their phone number.
+
+| Capability | Required behavior |
+| --- | --- |
+| Activity timeline | Show when tracked values changed, their previous and new values, and who made the change. For actions invoked by an agent, identify the requesting user and the agent's involvement. |
+| Access | Apply current record and field access to history and previews. Applications may restrict access to history further. |
+| Preview | Show how reversing a change would affect the current record. Preserve unrelated edits and make conflicts with later changes clear. |
+| Apply | Require [human confirmation](#human-confirmation) of the proposed changes, including when an agent requests recovery. Enforce current [write access](actions.md#write-access), validation, application rules, and [concurrent-edit protection](#live-editing-guarantees). Record the resulting change in the timeline. |
+
+Recovery does not undo external effects such as a payment or require stored proposals or approval rounds.
 
 ### Presence and field focus
 
@@ -57,9 +71,7 @@ Comparison algorithms, locking, transport, and recovery UI details remain implem
 
 Collaborative rich-text editing is an optional capability. Authorized participants can edit shared content together, but synchronizing edits does not itself publish or apply that content to the business record.
 
-The application controls saving or publishing through its existing authorization and application rules. Editor technology, synchronization, and draft storage remain implementation-owned. No history or approval system is implied.
-
-Conversations, ongoing work, and collaborative drafts may need storage. They are included because they support the initial collaboration experience; broader systems for recording business decisions and history are deferred. Storage and integration choices remain with each implementation.
+The application controls saving or publishing through its existing authorization and application rules. [Record history](#record-history-and-recovery) does not require a history of unsaved drafts. Editor technology, synchronization, and draft storage remain implementation-owned.
 
 ## Agent interfaces
 
@@ -105,7 +117,7 @@ This supports working together on an edit without introducing stored proposals o
 
 | Requirement | Boundary |
 | --- | --- |
-| Application policy | Applications configure which agent-invoked actions require human confirmation. Not every write must require it. |
+| Application policy | Where Filament does not already require confirmation, applications decide which agent-invoked actions require it. |
 | Specific proposal | Confirmation identifies the intended action, targets, and proposed inputs; it is not blanket permission for future work. |
 | Changed proposal | Material changes to the proposal require renewed confirmation. |
 | Existing safeguards | Confirmation does not override permissions, application rules, or stale-context checks. |

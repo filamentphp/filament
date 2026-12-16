@@ -24,7 +24,7 @@ Start here for the shared principles, then follow the topics in the order below 
 | [Schemas and components](schemas-and-components.md) | UI composition, forms, tables, infolists, widgets, component catalogues, and plugins. |
 | [Pages and navigation](pages-and-navigation.md) | Resource pages, custom pages, page composition, and navigation. |
 | [Notifications](notifications.md) | Shared content, transient and stored notifications, access, and delivery. |
-| [Collaboration and agents](collaboration-and-agents.md) | Live editing, presence, discussions, agent authority, confirmation, and UI within conversations. |
+| [Collaboration and agents](collaboration-and-agents.md) | Live editing, record history and recovery, presence, discussions, agent authority, confirmation, and UI within conversations. |
 | [Future scope and open questions](future-scope.md) | Approved later features, undecided ideas, and implementation-owned API design. |
 
 ### How the concepts fit together
@@ -69,6 +69,19 @@ Filament supports configuration whose values depend on current state or context,
 Dynamic values share one context, which includes the current caller and any current form state, rather than each component defining its own. Where relevant it adds more, such as the record a table row shows. Any component setting without side effects should be able to be dynamic, even choices such as whether a field accepts several values, which may differ between users. An implementation may keep fixed what identifies a component and where its value is kept, because other parts of the application rely on them. Each implementation decides how dynamic values are expressed, what else the context contains, and when values are recalculated. The specification does not prescribe a callback API.
 
 Dynamic configuration does not replace authorization, validation, or application rules. Form state used before submission, including by [component server calls](schemas-and-components.md#component-server-calls), comes from the user and has not been validated, so it never proves access; access decisions use the caller.
+
+## Inspecting application definitions
+
+**Developers can inspect and compare what an application declares in Filament without reading its source code.** For example, they can tell when a refund action previously available only in the UI becomes available to agents and whether it requires confirmation there.
+
+| Area | What developers can inspect |
+| --- | --- |
+| Structure | A panel's resources, relationships, pages, reads, and actions, including which interfaces expose each read and action. |
+| Safeguards | Declared access restrictions, validation, confirmation, and concurrent-edit protection, including differences between interfaces. |
+| [Dynamic configuration](#dynamic-configuration) | Which settings depend on context and how they resolve for a given context, including any relevant form state. |
+| Custom behavior | Where application code supplies behavior that Filament cannot describe, such as a refund handled by an external service. |
+
+Inspection distinguishes unknown behavior from an absent restriction. It does not execute actions or grant access to their data. Comparing definitions can reveal changes in configuration, but cannot establish what changed inside arbitrary application code.
 
 ## UI accessibility
 
