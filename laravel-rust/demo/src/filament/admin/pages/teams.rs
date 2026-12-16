@@ -255,6 +255,7 @@ fn members() -> Repeater {
     Repeater::new("members")
         .add_action_label("Add member")
         .add_between(true)
+        .cloneable(true)
         .max_items_for_processing(20)
         .add_action(|action: Action| action.icon(Heroicon::Plus))
         .add_between_action(|action: Action| action.label("Insert member").icon(Heroicon::Plus))

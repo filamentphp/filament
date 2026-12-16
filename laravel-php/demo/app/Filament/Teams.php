@@ -192,8 +192,9 @@ class Teams extends Page
 
         return Repeater::make('members')
             ->addActionLabel('Add member')
-            ->maxItemsForProcessing(20)
             ->addBetween()
+            ->cloneable()
+            ->maxItemsForProcessing(20)
             ->addAction(static fn (Action $action) => $action->icon(Heroicon::Plus))
             ->addBetweenAction(static fn (Action $action) => $action
                 ->label('Insert member')

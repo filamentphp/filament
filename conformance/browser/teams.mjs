@@ -182,7 +182,7 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         await expectOrder('Ada', 'Grace', 'Linus')
         await button(members, 'Move down item 1 of members').click()
         await expectOrder('Grace', 'Ada', 'Linus')
-        await button(members, 'Duplicate item 2 of members').click()
+        await button(members, 'Clone item 2 of members').click()
         await expectOrder('Grace', 'Ada', 'Ada', 'Linus')
         await names.nth(2).fill('Margaret')
         const remove = button(members, 'Remove item 4 of members')
