@@ -8,6 +8,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\FontFamily;
 use Filament\FontWeight;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
@@ -271,7 +272,7 @@ class ConformanceFixture
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
                 TextInput::make('weight')->numeric(),
             ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
-            static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            static::checkboxesPage(), static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
                 FileUpload::make('photos')->upload($documents)->multiple()->withFileNames()->reorderable()->panelLayout('grid')
@@ -1259,6 +1260,23 @@ class ConformanceFixture
         ]), Form::make('locked')->disabled()->schema([
             Select::make('owner')->default('0')->options($people)->editOptionForm($form),
         ])]);
+    }
+
+    protected static function checkboxesPage(): Page
+    {
+        return Page::make('checkboxes')->content([static::recordingForm('checkboxes', [
+            Checkbox::make('terms')->accepted(),
+            Checkbox::make('newsletter'),
+            Checkbox::make('minor')->declined(),
+            Checkbox::make('confirmed')->required(),
+            Checkbox::make('stacked')->inline(false),
+            Checkbox::make('strict'),
+            Checkbox::make('consent')->accepted(Expression::state('strict')->isTrue())->inline(Expression::state('strict')->isTrue()),
+            Checkbox::make('locked')->default(true)->disabled(),
+            Repeater::make('members')->defaultItems(0)->schema([
+                Checkbox::make('lead')->fixIndistinctState(),
+            ]),
+        ], ['newsletter' => 1, 'minor' => '0', 'confirmed' => null, 'stacked' => '1'])]);
     }
 
     protected static function selectsPage(): Page
