@@ -42,7 +42,7 @@ How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `r
 - Design light and dark values together for every color and elevation role. Derive hover, focus, invalid, disabled and selected states from roles, not component-specific palettes.
 - Use Tailwind `@apply` utilities for general dimensions and `var(--spacing, 0.25rem)` in native calculations. Text sizes use Tailwind's `--text-*` with Filament's length-valued line-height roles, not Tailwind's unitless ratios. `core/utilities.css` adds `@theme inline` aliases (`gap-fi-field`, `rounded-fi`) only for roles that `@apply` consumes.
 - `--fi-control-density` and `--fi-layout-density` (`0.5`–`1.5`, default `1`) are read only in `tokens.css`. Control density scales control and option padding and gaps; layout density scales field, schema, section, group, action and page spacing. Icons, badges, embedded clear/remove targets, the topbar, breakpoints, typography, focus, strokes and width limits stay outside density. Single-line controls keep a `1.75rem` floor, sized around their text, icons and badges, and a `2.75rem` floor for outer controls, navigation, options and search on a coarse pointer. Embedded actions are inset without block margins, so they never make the row taller.
-- Override shared foundations on `:root`, since derived roles resolve where they're declared; for local changes, override the consumed role or hook. The token reference and theme recipes live in [Themes](docs/08-themes.md). When you add a token or use a new foundation value, such as a font weight, add it there and to `tests/token-policy.test.mjs`.
+- Override shared foundations on `:root`, since derived roles resolve where they're declared; for local changes, override the consumed role or hook. Document new tokens and foundations in [Themes](docs/08-themes.md). Give every public token a root default and every optional foundation a fallback so components work without an app theme.
 
 ### Owning and composing styles
 
@@ -57,7 +57,8 @@ How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `r
 
 - Build a component from existing tokens and hooks. A new shared decision gets a token in `tokens.css`, and an alias in `utilities.css` only if `@apply` needs one. Check existing consumers when changing a shared role.
 - Review a new component beside existing fields, buttons and surfaces in all three demos: light and dark, desktop and mobile, RTL, each applicable state (hover, keyboard focus, press, invalid, disabled, loading, selected, empty, open overlay), long labels and nested corners. Check it with a different accent, font and corner baseline too.
-- The AST policy checks and browser tests catch broken variables and density leaks, not whether a role fits or the result looks right. Judge those in context.
+- `tests/token-policy.test.mjs` checks variable references, cycles, root defaults, the public token list and clamped density reads. Update its density map when a role starts or stops scaling. `tests/css-build.js` compiles both CSS entries with Tailwind and checks runtime overrides and density in a browser.
+- Review colors, type, spacing, shape, elevation and motion in context. Check that shared decisions respond to theme overrides and that local constants really are local details. A valid utility or variable name doesn't tell you whether the role fits.
 - Bring changes to the overall visual direction for review with rendered comparisons; don't hide a redesign inside a component or token cleanup.
 
 ## Tests
