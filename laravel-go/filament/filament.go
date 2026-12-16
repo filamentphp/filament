@@ -13,8 +13,8 @@
 // Callbacks, such as a select's options, receive one [*Context], which is the
 // request's context.Context and holds the form's current values in
 // ctx.State, so they can depend on the logged-in user, through
-// auth.User[U](ctx), and on other fields. Panels have no access control of
-// their own: protect them with [Panel.Middleware].
+// auth.User[U](ctx), and on other fields. Protect a panel with [Panel.Login]
+// and [PanelLogin.CanAccessPanel], or with [Panel.Middleware].
 //
 // # Schemas
 //

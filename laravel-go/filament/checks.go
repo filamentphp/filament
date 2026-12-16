@@ -14,7 +14,7 @@ import (
 // the order they're defined, or nil when it can. Each problem is listed once,
 // however many times it repeats. laravel-go names the package in front of the
 // error, so the problems don't.
-func (p *Panel) check(filesystems config.Filesystems) (map[*Page]int64, error) {
+func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map[*Page]int64, error) {
 	var problems []error
 	uploadLimits := map[*Page]int64{}
 
@@ -28,9 +28,20 @@ func (p *Panel) check(filesystems config.Filesystems) (map[*Page]int64, error) {
 		}
 	}
 
+	pages := slices.Clip(p.pages)
 	slugs := map[string]int{}
+	if p.auth != nil {
+		list(p.auth.checkAuth()...)
+		for _, screen := range screens {
+			pages = append(pages, screen.page)
+		}
+		slugs["logout"] = 1
+	} else if p.registration || p.passwordReset || p.verification || p.loginPage != nil || p.registrationPage != nil ||
+		p.requestPasswordResetPage != nil || p.resetPasswordPage != nil || p.emailVerificationPage != nil {
+		list(location{"panel", p.id}.problem("built-in account pages require Login"))
+	}
 
-	for _, page := range p.pages {
+	for _, page := range pages {
 		pageAt := location{"panel", p.id}.and("page", page.slug)
 
 		if slugs[page.slug]++; slugs[page.slug] == 2 {

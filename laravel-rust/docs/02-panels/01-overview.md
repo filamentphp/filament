@@ -65,6 +65,8 @@ Panel::new("app")
 
 Middleware runs on every request to the panel, but it doesn't authorize the data a page shows. [Authorize that too](../security/authorizing-users).
 
+To give the panel its own login page instead, enable [authentication](authentication).
+
 ### Replacing the middleware group
 
 To use a different middleware group, pass a native `MiddlewareGroup` to `middleware_group()`, such as one your app's bootstrap code builds:
@@ -85,7 +87,7 @@ The group replaces `web` for this panel only, so it needs what `web` provided: c
 
 ## Calling component methods
 
-Each page has a `GET` route that renders it and a `POST` route at the same URL that runs component methods and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.
+Each ordinary panel page has a `GET` route that renders it and a `POST` route at the same URL that runs component methods and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.
 
 A client of your own sends JSON to the page's `methodsUrl`, with the CSRF token and without the `X-Inertia` header, and names the component by its absolute key, with its form's key as `form`. The URL keeps the page's query string, which is untrusted, so resolve and authorize records from it on every request. A request body may be up to 512 KiB, with 64 levels of nesting and as many values as the app's `server.max_input_vars`, 1,000 by default.
 
@@ -97,4 +99,4 @@ When your app boots, it fails on a duplicate panel ID, page slug or component ke
 panel "admin", page "settings", form "settings", field "owner": a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values
 ```
 
-Callbacks don't run at startup, so a duplicate key that a `schema()` callback returns fails its request instead.
+Filament evaluates request-dependent component callbacks when rendering the page, so a duplicate key returned by a `schema()` callback fails its request instead.

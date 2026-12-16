@@ -5,6 +5,7 @@ export interface Panel {
     id: string
     path: string
     brandName: string
+    logoutUrl?: string
     /** Ungrouped pages first, then each group in the order of its first page. */
     navigation: NavigationGroup[]
 }
@@ -112,6 +113,22 @@ export interface Page {
     schemaLayout?: SchemaLayout
 }
 
+/** A standalone account page. Submissions go directly to the host session routes. */
+export interface AuthPage {
+    screen:
+        | 'login'
+        | 'register'
+        | 'forgotPassword'
+        | 'resetPassword'
+        | 'verifyEmail'
+    title: string
+    schema: SchemaComponent[]
+    schemaLayout?: SchemaLayout
+    submitUrl: string
+    token?: string
+    status?: string
+}
+
 /**
  * Each built-in schema component `type` that Filament backends send,
  * and the `props` of the React component that renders it. Custom components
@@ -119,6 +136,7 @@ export interface Page {
  */
 export interface SchemaComponentProps {
     section: SectionProps
+    'simple-header': SimpleHeaderProps
     /** A named child schema. Its key and state scope include the slot name. */
     slot: {
         /** @pattern ^[a-zA-Z][a-zA-Z0-9_-]*$ */
@@ -134,6 +152,7 @@ export interface SchemaComponentProps {
     'repeatable-item': Record<string, never>
     'unordered-list': UnorderedListProps
     form: FormProps
+    checkbox: FieldProps
     'text-input': TextInputFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
@@ -298,6 +317,13 @@ export interface MethodResponse<Result = unknown> {
 
 /** A semantic HTML heading level. */
 export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
+
+/** A centered heading with optional logo text and a child schema for the subheading. */
+export interface SimpleHeaderProps {
+    heading: string
+    logo?: string
+    extraAttributes?: ExtraAttributes
+}
 
 /** Shared disclosure configuration for mounted, presentation-only collapsing. */
 export interface DisclosureProps {

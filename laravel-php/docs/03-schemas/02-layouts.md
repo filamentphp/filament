@@ -6,6 +6,23 @@ title: Layouts
 
 Schemas arrange their components in a responsive grid. You may set the [columns](#grid-system) of a component, how many columns each child [spans](#grid-column-spans), and the [spacing](#controlling-spacing-between-components) between them.
 
+## Adding a simple header
+
+Use `SimpleHeader` for a centered page heading. You may add a text logo above it with `logo()` and components below it with `schema()`:
+
+```php
+use Filament\Schemas\Components\SimpleHeader;
+use Filament\Schemas\Components\Text;
+
+SimpleHeader::make('Welcome back')
+    ->logo('Workspace')
+    ->schema([
+        Text::make('Sign in to view your projects.'),
+    ]);
+```
+
+<DynamicSetting language="php" methods="heading() logo()" expressions="browser" />
+
 ## Grid system
 
 Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `columns()`. With `columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:

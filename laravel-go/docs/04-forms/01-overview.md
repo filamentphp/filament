@@ -55,6 +55,7 @@ To load and save a Laravel Go model instead, use [persistence](persistence). To 
 Filament provides these fields:
 
 - [Text input](text-input)
+- [Checkbox](#adding-a-checkbox)
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)
@@ -62,6 +63,17 @@ Filament provides these fields:
 You may also build your own [custom fields](custom-fields).
 
 A field's name is its [state path](../schemas/overview#nesting-state) relative to the components around it, and its [key](../schemas/overview#setting-component-keys) unless you set another.
+
+### Adding a checkbox
+
+Use `Checkbox` for a boolean value. It starts unchecked unless you set `Default(true)`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewCheckbox("send_updates").
+	Label("Email me project updates")
+```
 
 ## Validating fields
 
@@ -243,7 +255,7 @@ forms.NewTextInput("site_name").
 	Default("Acme Inc.")
 ```
 
-Text inputs and selects take a typed value, such as a `string`, and other fields take any value their state holds. A [repeater](repeater#setting-default-items) takes its starting items, and custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
+Text inputs, checkboxes and selects take a typed value, such as a `string` or `bool`, and other fields take any value their state holds. A [repeater](repeater#setting-default-items) takes its starting items, and custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
 ## Disabling a field
 

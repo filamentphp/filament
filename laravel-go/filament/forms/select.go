@@ -555,13 +555,13 @@ func (s *Select) BrowserState(ctx *filament.Context, value any) (any, error) {
 	case !isList && multiple && (value == nil || value == ""):
 		return []any{}, nil
 	case !isList && multiple:
-		return []any{textOf(value)}, nil
+		return []any{wire.TextOf(value)}, nil
 	case !isList:
-		return textOf(value), nil
+		return wire.TextOf(value), nil
 	case !multiple && len(items) == 0:
 		return nil, nil
 	case !multiple:
-		return textOf(items[0]), nil
+		return wire.TextOf(items[0]), nil
 	}
 
 	// A value chosen twice counts once, as the browser can't choose it
@@ -570,7 +570,7 @@ func (s *Select) BrowserState(ctx *filament.Context, value any) (any, error) {
 	seen := map[string]bool{}
 
 	for _, item := range items {
-		item = textOf(item)
+		item = wire.TextOf(item)
 
 		if text, isText := item.(string); isText {
 			if seen[text] {

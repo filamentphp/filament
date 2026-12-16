@@ -1,0 +1,164 @@
+---
+title: Authentication
+---
+
+## Introduction
+
+Use `login()` to give a panel a login page and a sign-out button. You must also specify who may use the panel with `canAccessPanel()`:
+
+```php
+use App\Models\User;
+use Filament\Panel;
+
+Panel::make('admin')
+    ->login()
+    ->canAccessPanel(static fn (User $user): bool => $user->can('access-admin'))
+    ->register();
+```
+
+Filament passes the user to the callback before signing them in and checks access again on each protected panel request. [Authorize the records](../security/authorizing-users) a user may see or change separately.
+
+All panels use Laravel's default session guard. A user who signs in to one panel can open any other panel that allows them, and signing out ends the application session. Keep the `remember_token` column on your users table for the "Remember me" checkbox.
+
+Serve the panel over HTTPS or localhost so Inertia can encrypt its browser history. If your application already has routes such as `/login` and `/logout`, give the panel its own path, such as `/admin`, to avoid route conflicts.
+
+If your application requires a custom sign-in flow, such as a second factor, keep using your [application's middleware](overview#protecting-a-panel) instead of enabling `login()`. The built-in login page checks an email address and password and doesn't run your application's login controller.
+
+## Enabling registration
+
+Use `registration()` to let visitors create an account with their name, email address and password. Use `canAccessPanel(true)` only if every authenticated user may enter this panel:
+
+```php
+use Filament\Panel;
+
+Panel::make('app')
+    ->login()
+    ->canAccessPanel(true)
+    ->registration()
+    ->register();
+```
+
+Filament creates a user with the guard's Eloquent model and signs them in. Give the `email` column a unique index. If the panel denies access, Filament rolls back the registration.
+
+## Enabling password resets
+
+Use `passwordReset()` to add a link to the login page. Configure [Laravel's password broker](https://laravel.com/docs/passwords) for the same user provider as your session guard and set up mail delivery:
+
+```php
+use Filament\Panel;
+
+Panel::make('app')
+    ->login()
+    ->canAccessPanel(true)
+    ->passwordReset()
+    ->register();
+```
+
+Use the `Notifiable` trait on an Eloquent model that implements `Illuminate\Contracts\Auth\CanResetPassword`, as Laravel's default user does. For the database broker, run the migration that creates the `password_reset_tokens` table.
+
+The link in the email opens the panel that sent it. Changing a password changes it for the entire application.
+
+## Requiring email verification
+
+Implement [Laravel's `MustVerifyEmail` contract](https://laravel.com/docs/verification) on your user model, use the `Notifiable` trait and configure mail delivery. Use `emailVerification()` to require a verified email address before users may open the panel:
+
+```php
+use Filament\Panel;
+
+Panel::make('app')
+    ->login()
+    ->canAccessPanel(true)
+    ->registration()
+    ->passwordReset()
+    ->emailVerification()
+    ->register();
+```
+
+Filament sends a verification link on registration and lets signed-in users request another. Listen for `Filament\Auth\Events\Registered` for registrations through the panel and `Illuminate\Auth\Events\Verified` for successful verification.
+
+## Customizing the authentication pages
+
+Extend the page you want to change and pass its class to the panel. For example, to change the login form for one panel:
+
+```php
+use App\Filament\Pages\Login;
+use Filament\Panel;
+
+Panel::make('projects')
+    ->login(Login::class)
+    ->canAccessPanel(true)
+    ->register();
+```
+
+Override `getForm()` to choose the fields. This example changes the email label and helper text, disables the password reveal button and omits the "Remember me" checkbox:
+
+```php
+namespace App\Filament\Pages;
+
+use Filament\Auth\Pages\Login as BaseLogin;
+use Filament\Schema;
+
+class Login extends BaseLogin
+{
+    public function getForm(): Schema
+    {
+        return Schema::make()
+            ->components([
+                $this->getEmailFormComponent()
+                    ->label('Work email')
+                    ->helperText('Use your company address.'),
+                $this->getPasswordFormComponent()
+                    ->revealable(false),
+            ]);
+    }
+}
+```
+
+Keep the field names the authentication handler expects. Adding fields or validation rules to the schema doesn't change what the handler validates or saves.
+
+The form posts directly to the panel's authentication route. Live updates, component methods and `submitUsing()` don't run on these pages. Use fixed options for selects and leave out file uploads and repeaters, which require server updates.
+
+### Customizing the page layout
+
+Override `getContent()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. The form uses your `getForm()` schema and keeps its original submission route:
+
+```php
+use Filament\Auth\Pages\Login as BaseLogin;
+use Filament\Schema;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+
+class Login extends BaseLogin
+{
+    public function getContent(): Schema
+    {
+        return Schema::make()
+            ->components([
+                $this->getHeaderComponent()
+                    ->heading('Welcome back'),
+                Section::make()
+                    ->schema([
+                        Text::make('Sign in to view your projects.'),
+                        $this->getFormContentComponent()
+                            ->submitActionLabel('Continue'),
+                    ]),
+            ]);
+    }
+}
+```
+
+To put the header beside the form on larger screens, use `columns(2)` on the outer schema. To remove the card, place `getFormContentComponent()` directly in that schema.
+
+Override `getTitle()` to set the browser title. The heading defaults to the title, as does the submit label on login and registration pages. Override `getHeading()` or `getSubmitActionLabel()` to change either separately.
+
+### Choosing a page to extend
+
+Each page accepts the same `getContent()` and `getForm()` overrides. For example, `passwordReset(resetAction: ResetPassword::class)` replaces only the page that opens from the email.
+
+| Panel method | Page class |
+| --- | --- |
+| `login()` | `Filament\Auth\Pages\Login` |
+| `registration()` | `Filament\Auth\Pages\Register` |
+| `passwordReset(requestAction: ...)` | `Filament\Auth\Pages\PasswordReset\RequestPasswordReset` |
+| `passwordReset(resetAction: ...)` | `Filament\Auth\Pages\PasswordReset\ResetPassword` |
+| `emailVerification()` | `Filament\Auth\Pages\EmailVerification\EmailVerificationPrompt` |

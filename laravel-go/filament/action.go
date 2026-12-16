@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -10,6 +11,32 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/rate"
 )
+
+// Action is the builder shared by actions.NewAction and account page links.
+type Action struct{ ActionBase[*Action] }
+
+// WithoutModal clears the dialog without changing the action's schema, fill,
+// operation or confirmation condition.
+func (a *Action) WithoutModal() *Action { return a.WithoutSurface("modal") }
+
+// Modal replaces the dialog, or immediately customizes a copy of the current
+// or default dialog. Returning nil keeps that copy.
+func (a *Action) Modal[V *Modal | func(*Modal) *Modal | func(*Modal)](modal V) *Action {
+	if replacement, ok := any(modal).(*Modal); ok {
+		return a.ActionBase.Modal(replacement)
+	}
+
+	current := &Modal{}
+	current.ModalBase = NewActionModalBase(current, &a.ActionBase)
+	switch configure := any(modal).(type) {
+	case func(*Modal) *Modal:
+		current = cmp.Or(configure(current), current)
+	case func(*Modal):
+		configure(current)
+	}
+
+	return a.ActionBase.Modal(current)
+}
 
 type actionComponent interface {
 	ActionGroupItem

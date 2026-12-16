@@ -1,0 +1,43 @@
+{
+    "description": "A panel can move the login header outside the card, customize its fields and omit remember me while keeping the panel's login endpoint.",
+    "steps": [
+        {
+            "request": { "method": "GET", "path": "/projects/login", "headers": { "X-Inertia": "true" } },
+            "response": {
+                "status": 200,
+                "json": {
+                    "component": "filament/Auth",
+                    "props": {
+                        "authPage": {
+                            "screen": "login",
+                            "title": "Sign in",
+                            "submitUrl": "/projects/login",
+                            "schemaLayout": { "columns": { "lg": 2 } },
+                            "schema": [
+                                { "type": "simple-header", "props": { "heading": "Welcome back", "logo": "Projects" } },
+                                {
+                                    "type": "section",
+                                    "props": { "$etc": true },
+                                    "schema": [
+                                        { "type": "text", "props": { "content": "Sign in to view your projects.", "$etc": true } },
+                                        {
+                                            "type": "form",
+                                            "key": "form",
+                                            "props": { "state": { "email": "", "password": "" }, "submitActionLabel": "Continue" },
+                                            "schema": [
+                                                { "type": "text-input", "key": "form.email", "props": { "name": "email", "label": "Work email", "type": "email", "helperText": "Use your company address.", "$etc": true } },
+                                                { "type": "text-input", "key": "form.password", "props": { "name": "password", "type": "password", "autocomplete": "current-password", "revealable": false, "$etc": true } }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        }
+    ]
+}

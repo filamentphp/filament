@@ -1,6 +1,6 @@
 # Filament demo for Laravel PHP
 
-A Laravel application with two Filament panels: `/admin` is public, and `/app` requires a signed-in user. It uses the `filament/laravel` package in `../filament` and the shared frontend in `../../ui`. The feature tests in `tests/` show how to test panels over HTTP.
+A Laravel application with three Filament panels: `/admin` is public, `/app` uses Laravel's `auth` middleware, and `/account` includes login, registration, password reset and email verification. It uses the `filament/laravel` package in `../filament` and the shared frontend in `../../ui`. The feature tests in `tests/` show how to test panels over HTTP.
 
 > [!WARNING]
 > The demo includes a public panel for trying features. Add authentication and application authorization before using its examples with private data. Filament for Laravel PHP is unreleased and experimental, with no compatibility guarantees.
@@ -14,6 +14,10 @@ In an Amp orb, run this command from the monorepo root:
 ```
 
 For application setup, see the [installation guide](../docs/01-introduction/02-installation.md).
+
+## Trying authentication
+
+Open `/account/register` and create a test account. With Laravel's `log` mailer, open the verification link in `storage/logs/laravel.log` in the same browser. After signing out, use the password reset link on `/account/login` to request another email.
 
 ## Trying direct uploads to private S3
 

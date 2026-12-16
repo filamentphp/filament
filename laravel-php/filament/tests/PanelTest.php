@@ -1,5 +1,7 @@
 <?php
 
+use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
+use Filament\Auth\Pages\PasswordReset\ResetPassword;
 use Filament\Context;
 use Filament\Contracts\HasIcon;
 use Filament\Contracts\HasLabel;
@@ -14,6 +16,7 @@ use Filament\Schemas\Components\Text;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
 use Inertia\Middleware;
 
 it('registers the default dashboard and panel redirect', function (): void {
@@ -40,6 +43,96 @@ it('registers the default dashboard and panel redirect', function (): void {
     expect(route('filament.admin.home', absolute: false))->toBe('/admin');
     expect(route('filament.admin.pages.dashboard', absolute: false))->toBe('/admin/dashboard');
     expect(route('filament.admin.pages.dashboard.methods', absolute: false))->toBe('/admin/dashboard');
+});
+
+it('requires an access decision for built-in login and rejects conflicting page routes', function (): void {
+    expect(static fn () => Panel::make('staff')->login()->register())
+        ->toThrow(LogicException::class, 'canAccessPanel()');
+    expect(static fn () => Panel::make('staff')->login()->canAccessPanel(false)->login(false)->register())
+        ->toThrow(LogicException::class, 'login()');
+    expect(static fn () => Panel::make('staff')->login()->canAccessPanel(true)->pages([Page::make('login')])->register())
+        ->toThrow(LogicException::class, 'login');
+});
+
+it('keeps disabled account routes absent and runs application middleware on the remaining routes after caching', function (): void {
+    Panel::make('staff')
+        ->middleware([PanelAccessMiddleware::class])
+        ->login()
+        ->registration()->registration(false)
+        ->passwordReset()->passwordReset(false)
+        ->canAccessPanel(static fn (): bool => true)
+        ->register();
+
+    $routes = Route::getRoutes();
+
+    foreach ($routes as $route) {
+        $route->prepareForSerialization();
+    }
+    Route::setCompiledRoutes($routes->compile());
+
+    $this->get('/staff/login')->assertForbidden();
+    $this->post('/staff/login')->assertForbidden();
+    Inertia::share('auth', ['user' => null]);
+    $this->get('/staff/login', ['X-Panel-Access' => 'allowed', 'X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.auth', ['user' => null])
+        ->assertJsonPath('props.authPage.screen', 'login')
+        ->assertJsonMissingPath('props.authPage.schema.0.schema.0.schema')
+        ->assertJsonMissingPath('props.authPage.schema.0.schema.1.schema.1.schema');
+    $this->get('/staff/register')->assertNotFound();
+    $this->post('/staff/password-reset/request')->assertNotFound();
+});
+
+it('respects field autofocus overrides on both password reset pages', function (): void {
+    Panel::make('staff')
+        ->login()
+        ->canAccessPanel(true)
+        ->passwordReset(StaffRequestPasswordReset::class, StaffResetPassword::class)
+        ->register();
+
+    $headers = ['X-Inertia' => 'true'];
+    $this->get('/staff/password-reset/request', $headers)->assertOk()
+        ->assertJsonPath('props.authPage.schema.0.schema.1.schema.0.props.name', 'email')
+        ->assertJsonMissingPath('props.authPage.schema.0.schema.1.schema.0.props.autofocus');
+    $this->get('/staff/password-reset/reset?email=asha@example.com', $headers)->assertOk()
+        ->assertJsonPath('props.authPage.schema.1.schema.1.props.name', 'password')
+        ->assertJsonMissingPath('props.authPage.schema.1.schema.1.props.autofocus');
+});
+
+it('can customize just the reset page and fill its fields from the current request', function (): void {
+    Panel::make('staff')
+        ->passwordReset(resetAction: StaffResetPassword::class)
+        ->login()
+        ->canAccessPanel(true)
+        ->path('office')
+        ->register();
+
+    $headers = ['X-Inertia' => 'true'];
+    $this->get('/office/login', $headers)->assertOk()
+        ->assertJsonPath('props.authPage.schema.0.schema.1.schema.1.schema.0.schema.0.props.url', '/office/password-reset/request');
+    $this->get('/office/password-reset/request', $headers)->assertOk()
+        ->assertJsonPath('props.authPage.title', 'Forgot password?');
+
+    foreach (['asha@example.com', 'ben@example.com', ''] as $email) {
+        $this->get('/office/password-reset/reset?email=' . $email, $headers)->assertOk()
+            ->assertJsonPath('props.authPage.schema.0.props.heading', 'Choose a staff password')
+            ->assertJsonPath('props.authPage.schema.1.props.state.email', $email)
+            ->assertJsonPath('props.authPage.schema.1.schema.0.props.readOnly', $email !== '')
+            ->assertJsonPath('props.authPage.submitUrl', '/office/password-reset/reset');
+    }
+});
+
+it('limits repeated login submissions across panels and returns the error to the Inertia form', function (): void {
+    Panel::make('staff')->login()->canAccessPanel(true)->register();
+    Panel::make('app')->login()->canAccessPanel(true)->register();
+
+    foreach (range(1, 6) as $attempt) {
+        $this->postJson('/staff/login', ['email' => 'asha@example.com'])->assertUnprocessable();
+    }
+
+    $this->postJson('/app/login', ['email' => 'Asha@example.com'])->assertTooManyRequests();
+    $this->from('/app/login')->post('/app/login', ['email' => 'asha@example.com'], ['X-Inertia' => 'true'])
+        ->assertRedirect('/app/login')->assertSessionHasErrors('rateLimit');
+    $this->postJson('/app/login', ['email' => 'ben@example.com'])->assertUnprocessable();
 });
 
 it('keeps page query inputs in the advertised method URL for record resolution through cached routes', function (): void {
@@ -355,6 +448,30 @@ it('serves panel pages and request callbacks through Laravel cached routes', fun
             ->assertJsonPath('props.page.schema.0.props.content', $content);
     }
 });
+
+class StaffRequestPasswordReset extends RequestPasswordReset
+{
+    protected function getEmailFormComponent(): TextInput
+    {
+        return parent::getEmailFormComponent()->autofocus(false);
+    }
+}
+
+class StaffResetPassword extends ResetPassword
+{
+    protected function getPasswordFormComponent(): TextInput
+    {
+        return parent::getPasswordFormComponent()->autofocus(false);
+    }
+
+    public function getContent(): Schema
+    {
+        return Schema::make()->components([
+            $this->getHeaderComponent()->heading('Choose a staff password'),
+            $this->getFormContentComponent(),
+        ]);
+    }
+}
 
 class PanelAccessMiddleware
 {

@@ -23,10 +23,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::forms::CallbackFuture;
-use crate::panel::{MAX_ADDRESS_BYTES, limit_body};
+use crate::panel::{MAX_ADDRESS_BYTES, Settings, limit_body};
 use crate::props::Prop;
 use crate::schemas::{Component, Inner};
-use crate::{Context, Page, Panel};
+use crate::{Context, Page};
 
 const TEMPORARY_DIRECTORY: &str = "filament-uploads";
 const STAGING_LIFETIME: Duration = Duration::from_secs(300);
@@ -459,7 +459,7 @@ enum Operation {
 }
 
 pub(crate) struct UploadThrottle {
-    pub(crate) panel: Arc<Panel>,
+    pub(crate) panel: Arc<Settings>,
     pub(crate) page: Arc<Page>,
 }
 

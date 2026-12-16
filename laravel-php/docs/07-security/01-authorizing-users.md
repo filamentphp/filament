@@ -4,7 +4,7 @@ title: Authorizing users
 
 ## Introduction
 
-A panel's [middleware](../panels/overview#protecting-a-panel) decides who may open the panel and send its requests. It doesn't decide what each user may see or change inside it. Your callbacks decide that, from the request.
+Use [panel authentication](../panels/authentication) or your application's [middleware](../panels/overview#protecting-a-panel) to decide who may open the panel and send its requests. Your callbacks decide what each user may see or change inside it, from the request.
 
 ## Treating browser input as untrusted
 

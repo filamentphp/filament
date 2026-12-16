@@ -3,9 +3,11 @@
 namespace Filament;
 
 use BackedEnum;
+use Filament\Http\AuthenticatePanel;
 use Filament\Http\MethodController;
 use Filament\Http\PageController;
 use Filament\Navigation\NavigationGroup;
+use Filament\Panel\Concerns\HasAuth;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -16,6 +18,8 @@ use UnitEnum;
 
 class Panel
 {
+    use HasAuth;
+
     protected string $path;
 
     protected ?string $brandName = null;
@@ -94,7 +98,7 @@ class Panel
             throw new LogicException("More than one panel has the ID [{$this->id}]. Give one of them another ID.");
         }
 
-        $slugs = [];
+        $slugs = $this->validateAuth();
 
         foreach ($this->pages as $page) {
             if (isset($slugs[$page->getSlug()])) {
@@ -111,13 +115,22 @@ class Panel
             return;
         }
 
-        Route::middleware([$this->middlewareGroup, ...$this->middleware])
+        $middleware = [$this->middlewareGroup, ...$this->middleware];
+
+        if (isset($this->authPages['login'])) {
+            Route::middleware($middleware)->prefix($this->path)->name('filament.' . $this->id . '.auth.')->group($this->registerAuthRoutes(...));
+            $middleware[] = AuthenticatePanel::class;
+        }
+
+        Route::middleware($middleware)
             ->name('filament.' . $this->id)
             ->group(function (): void {
                 if ($this->pages !== []) {
                     // Like Classic, the panel's path goes to the first navigation item.
                     $first = $this->url($this->getNavigation()[0]['pages'][0] ?? $this->pages[0]);
-                    Route::get($this->path, static fn (): RedirectResponse => app(RedirectResponse::class, ['url' => $first]))->name('.home');
+                    Route::get($this->path, static fn (): RedirectResponse => app(RedirectResponse::class, ['url' => $first]))
+                        ->defaults('filamentPanel', $this->id)
+                        ->name('.home');
                 }
 
                 foreach ($this->pages as $page) {
@@ -281,7 +294,7 @@ class Panel
         ];
     }
 
-    /** @return array{id: string, path: string, brandName: string, navigation: list<array{label?: string, icon?: string, items: list<array{label: string, url: string, icon?: string, active: bool}>}>} */
+    /** @return array{id: string, path: string, brandName: string, logoutUrl?: string, navigation: list<array{label?: string, icon?: string, items: list<array{label: string, url: string, icon?: string, active: bool}>}>} */
     public function getProps(Page $current): array
     {
         $navigation = array_map(fn (array $group): array => [
@@ -304,6 +317,7 @@ class Panel
             'id' => $this->id,
             'path' => $this->path,
             'brandName' => $this->getBrandName(),
+            ...(isset($this->authPages['login']) ? ['logoutUrl' => $this->authUrl('logout')] : []),
             'navigation' => $navigation,
         ];
     }

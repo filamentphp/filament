@@ -16,6 +16,9 @@ type ActionGroupItem interface {
 	footerForm(primary string) string
 }
 
+// Modal is the dialog builder shared by schemas.NewModal and Action.Modal.
+type Modal struct{ ModalBase[*Modal, *Action] }
+
 // ModalBase shares the presentation, schema and footer of a mounted dialog.
 type ModalBase[Self, Button any] struct {
 	modalSettings

@@ -1,0 +1,55 @@
+.fi-simple-layout {
+    @apply text-fi-text flex min-h-dvh items-center justify-center;
+
+    padding: var(--fi-page-padding);
+    background-color: var(--fi-body-bg);
+}
+
+.fi-simple-main {
+    @apply w-full min-w-0 wrap-anywhere;
+
+    max-width: var(--container-md, 28rem);
+
+    &[data-wide] {
+        max-width: var(--fi-content-width);
+    }
+
+    & > form {
+        @apply mt-6 flex justify-center;
+    }
+}
+
+.fi-simple-page-content {
+    @media (width >= 40rem) {
+        &
+            > .fi-sc-item
+            > .fi-sc-section
+            > .fi-section:not(
+                .fi-compact,
+                .fi-divided,
+                .fi-section-not-contained,
+                .fi-section-has-header
+            )
+            > .fi-section-content-ctn
+            > .fi-section-content {
+            padding: calc(var(--fi-section-padding) * 2);
+        }
+    }
+
+    & .fi-fo-actions-message,
+    & .fi-fo-actions-error {
+        @apply text-center;
+
+        &:empty {
+            @apply sr-only;
+        }
+    }
+
+    & form > .fi-btn[type='submit'] {
+        @apply w-full;
+    }
+
+    & .fi-fo-field-wrp-hint .fi-btn-link {
+        @apply min-h-0;
+    }
+}

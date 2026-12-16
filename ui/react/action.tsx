@@ -33,7 +33,7 @@ import {
 } from './action-trigger'
 import { Button, type ButtonProps } from './button'
 import { useComponentMethod } from './component-methods'
-import { FormContext } from './form'
+import { FormContext, LocalFieldContext } from './form'
 import {
     blocksResubmission,
     failureMessage,
@@ -171,6 +171,7 @@ export function Action({
     const targets = useContext(FormTargetsContext)
     const activity = useContext(SurfaceActivityContext)
     const form = useContext(FormContext)
+    const enclosingForm = useContext(LocalFieldContext) ?? form
     const methods = useComponentMethod(action?.component ?? componentKey)
     const [pending, setPending] = useState(false)
     const [validating, setValidating] = useState(false)
@@ -202,7 +203,9 @@ export function Action({
     ])
 
     const formKey =
-        submit === true ? (form?.componentKey ?? activity?.applyForm) : submit
+        submit === true
+            ? (enclosingForm?.componentKey ?? activity?.applyForm)
+            : submit
     const primary =
         (scope.modalLabels || scope.footerForm) && address === 'footer.submit'
     const blocked =
@@ -211,8 +214,8 @@ export function Action({
         !!targets?.getBlock(address) ||
         (submit && !formKey && scope.submitBlocked) ||
         (formKey &&
-            formKey === form?.componentKey &&
-            (form.submitting || form.uploading)) ||
+            formKey === enclosingForm?.componentKey &&
+            (enclosingForm.submitting || form?.uploading)) ||
         (validateParentForm && form?.uploading)
     const unavailable =
         blocked ||

@@ -6,6 +6,7 @@ import type { ComponentRenderer } from './components'
 
 // Filament's Inertia pages, which the server renders as `filament/<Name>`.
 const pages: Record<string, () => Promise<{ default: ResolvedComponent }>> = {
+    'filament/Auth': () => import('./pages/auth'),
     'filament/Page': () => import('./pages/page'),
 }
 

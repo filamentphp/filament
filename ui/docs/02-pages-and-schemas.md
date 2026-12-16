@@ -8,10 +8,20 @@ Filament for Laravel PHP, Laravel Rust and Laravel Go send the same Inertia prop
 
 ## Rendering panel pages
 
-Every panel page renders the Inertia page `filament/Page`. It receives two props:
+An ordinary panel page renders the Inertia page `filament/Page`. It receives two props:
 
 - `panel`: the panel's `id`, `path`, `brandName` and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
 - `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout`, and the `methodsUrl` its components [call methods](custom-components#calling-methods-on-the-server) through.
+
+### Rendering authentication pages
+
+The Inertia page `filament/Auth` receives `panel` with empty navigation and `authPage` of type `AuthPage`. It renders `title`, `schema` and optional `schemaLayout`. A `simple-header` displays its `heading`, optional `logo` text and a child schema for the subheading. A `checkbox` binds a boolean value using `FieldProps`.
+
+On these pages, [`useField()`](custom-fields#binding-a-field-to-its-state) keeps changes local. Live updates and component methods aren't available.
+
+The form sends named controls in an Inertia POST to `submitUrl`. When replacing a field, give its input the field's `name` so the browser includes its value. The `resetPassword` screen includes `token` in the submission, and `status` displays a message from the server.
+
+When the panel provides `panel.logoutUrl`, the sign-out button submits a POST to that URL.
 
 ### Resolving Filament's pages
 

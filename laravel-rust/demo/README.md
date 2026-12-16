@@ -3,7 +3,7 @@
 A [Laravel Rust](https://laravel.com/rust) application demonstrating Filament panels, forms, custom fields and model persistence. It uses the `filament-laravel` crate in `../filament` and the shared frontend in `../../ui`.
 
 > [!WARNING]
-> This development demo is not a production access-control template. The `/admin` panel is public; `/app` requires a signed-in user. Filament for Laravel Rust is unreleased and experimental, with no compatibility guarantees.
+> This development demo is not a production access-control template. The `/admin` panel is public; `/app` requires a signed-in user. The `/account` panel allows registration and requires a verified email address. All panels share the application session. Filament for Laravel Rust is unreleased and experimental, with no compatibility guarantees.
 
 ## Running the demo
 
@@ -14,6 +14,8 @@ From the monorepo root in an Amp orb, run:
 ```
 
 For application setup, see the [installation guide](../docs/01-introduction/02-installation.md). The demo's `tests/` directory shows how to test its panels over HTTP.
+
+Visit `/account/login` to try [authentication](../docs/02-panels/05-authentication.md). The [account panel](src/filament/account.rs) uses the default login page and places the verification prompt's header outside the card. With the example environment's database queue and log mailer, run `cargo run -- queue:work` to write verification and password reset emails to the application log.
 
 ## Trying direct uploads to private S3
 

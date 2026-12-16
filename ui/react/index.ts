@@ -3,6 +3,7 @@
 export type {
     AffixProps,
     Alignment,
+    AuthPage,
     CollectionItemProps,
     Color,
     ActionGroupProps,
@@ -41,6 +42,7 @@ export type {
     SchemaLayout,
     SectionProps,
     SelectFieldProps,
+    SimpleHeaderProps,
     SelectOption,
     SelectOptionGroup,
     TableColumn,
@@ -57,6 +59,7 @@ export { UploadError } from '../core/upload'
 export { FileUpload } from './file-upload'
 export { useUpload } from './upload'
 export { canCloneFiles } from './upload-queue'
+export { CheckboxField } from './checkbox'
 export { Select, SelectField, type SelectProps } from './select'
 export { useComponentMethod, useField } from './component-methods'
 export { withInputAttributes } from './input-attributes'
@@ -84,6 +87,7 @@ export { ActionGroup } from './action-group'
 export { Confirmation } from './confirmation'
 export { SurfaceOwner, useSurface } from './use-surface'
 export { Section } from './section'
+export { SimpleHeader } from './simple-header'
 export { sanitizeRichContent } from './rich-content'
 export { Text } from './text'
 export { Entry, EntryLayout } from './infolists/entry'

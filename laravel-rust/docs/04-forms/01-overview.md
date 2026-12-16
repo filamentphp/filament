@@ -44,6 +44,7 @@ To load and save a model instead, use [persistence](persistence). To give callba
 Filament provides these fields:
 
 - [Text input](text-input)
+- [Checkbox](#adding-a-checkbox)
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)
@@ -51,6 +52,17 @@ Filament provides these fields:
 You may also build your own [custom fields](custom-fields).
 
 A field's name is its [state path](../schemas/overview#nesting-state) relative to the components around it, and its [key](../schemas/overview#setting-component-keys) unless you set another.
+
+### Adding a checkbox
+
+Use `Checkbox` for a boolean value. It starts unchecked unless you set `default(true)`:
+
+```rust
+use filament::forms::Checkbox;
+
+Checkbox::new("send_updates")
+    .label("Email me project updates")
+```
 
 ## Validating fields
 

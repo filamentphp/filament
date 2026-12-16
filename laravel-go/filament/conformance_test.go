@@ -2909,7 +2909,21 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				t.Fatalf("the case isn't JSON: %v", err)
 			}
 
-			client := newApp(t, true, conformanceFixture(), navigationConformancePanel())
+			staff := loginPanel("staff").CanAccessPanel(true).BrandName("Staff")
+			projects := loginPanel("projects").CanAccessPanel(true).BrandName("Projects").LoginPage(func(page *filament.LoginPage) {
+				page.Form.Schema(filament.NewSchema(
+					page.Email.Label("Work email").HelperText("Use your company address."),
+					page.Password.Revealable(false),
+				))
+				page.Content(filament.NewSchema(
+					page.Header.Heading("Welcome back"),
+					page.Section.Schema(filament.NewSchema(
+						schemas.NewText("Sign in to view your projects."),
+						page.Form.SubmitActionLabel("Continue"),
+					)),
+				).Columns(2))
+			})
+			client := newApp(t, true, conformanceFixture(), navigationConformancePanel(), staff, projects)
 			var uploaded string
 
 			for index, step := range testCase.Steps {
@@ -3069,7 +3083,11 @@ func checkConformance(request, expected map[string]any, response *webtest.Respon
 			page, _ := body.(map[string]any)
 			props, _ := page["props"].(map[string]any)
 			problems = conforms(contract, "Panel", props["panel"], "$.props.panel", problems)
-			problems = conforms(contract, "Page", props["page"], "$.props.page", problems)
+			if page["component"] == "filament/Auth" {
+				problems = conforms(contract, "AuthPage", props["authPage"], "$.props.authPage", problems)
+			} else {
+				problems = conforms(contract, "Page", props["page"], "$.props.page", problems)
+			}
 		}
 	}
 
@@ -3180,7 +3198,7 @@ func compileContract(t *testing.T, path string) map[string]*jsonschema.Schema {
 
 	types := map[string]*jsonschema.Schema{}
 
-	for _, name := range []string{"MethodResponse", "Panel", "Page", "UploadFile", "UploadTicket", "MultipartUploadTicket", "UploadDestination"} {
+	for _, name := range []string{"MethodResponse", "Panel", "Page", "AuthPage", "UploadFile", "UploadTicket", "MultipartUploadTicket", "UploadDestination"} {
 		if types[name], err = compiler.Compile("contract.schema.json#/definitions/" + name); err != nil {
 			t.Fatal(err)
 		}

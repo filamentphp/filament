@@ -46,5 +46,14 @@ class FilamentServiceProvider extends ServiceProvider
             ->middleware(['auth'])
             ->pages([Page::make('dashboard'), Posts::class])
             ->register();
+
+        Panel::make('account')
+            ->brandName('Workspace')
+            ->login()
+            ->canAccessPanel(true)
+            ->registration()
+            ->passwordReset()
+            ->emailVerification()
+            ->register();
     }
 }

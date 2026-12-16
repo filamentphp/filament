@@ -1,0 +1,62 @@
+<?php
+
+namespace Filament\Http;
+
+use Closure;
+use Filament\Panel;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\Response;
+
+class AuthenticatePanel
+{
+    /** @param Closure(Request): Response $next */
+    public function handle(Request $request, Closure $next): Response
+    {
+        /** @var string $id */
+        $id = $request->route('filamentPanel');
+        /** @var Panel $panel */
+        $panel = app('filament.panels.' . $id);
+        $user = Auth::user();
+        $verification = $request->routeIs("filament.{$id}.auth.verify");
+        $prompt = $request->routeIs("filament.{$id}.auth.verifyEmail*");
+        $visit = $request->isMethod('GET') && ! $request->expectsJson();
+
+        if (! $user) {
+            $login = $panel->getLoginUrl();
+
+            if (! $visit || ! $login) {
+                abort(401);
+            }
+
+            if (! $prompt) {
+                $key = $verification ? 'verification' : 'intended';
+                $request->session()->put("filament.{$id}.{$key}", '/' . ltrim($request->getRequestUri(), '/\\'));
+            }
+
+            return redirect($login);
+        }
+
+        abort_unless($panel->allowsAccess($user), 403);
+
+        if ($panel->hasEmailVerification()) {
+            if (! $user instanceof MustVerifyEmail) {
+                abort(403);
+            }
+
+            if (! $verification && ! $prompt && ! $user->hasVerifiedEmail()) {
+                abort_unless($visit, 403);
+
+                $request->session()->put("filament.{$id}.intended", '/' . ltrim($request->getRequestUri(), '/\\'));
+
+                return redirect($panel->authUrl('verifyEmail'));
+            }
+        }
+
+        Inertia::encryptHistory();
+
+        return $next($request);
+    }
+}

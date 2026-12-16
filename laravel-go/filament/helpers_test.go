@@ -53,7 +53,7 @@ func newApp(t testing.TB, rawInput bool, panels ...*filament.Panel) *laraveltest
 
 	return laraveltest.New(t, laravel.Options{
 		Packages:   packages,
-		Migrations: persistenceMigrations,
+		Migrations: append(persistenceMigrations, userMigration),
 		Middleware: func(stack *laravel.Middleware, _ *config.Config) {
 			stack.Web.Append(inertia.Middleware{})
 

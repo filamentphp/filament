@@ -40,7 +40,7 @@ import {
     reconcileValues,
     shownValues,
 } from './schema-values'
-import { FormTargetsContext, submitters } from './form-targets'
+import { FormTargetsContext, submitters, useFormTarget } from './form-targets'
 import { SurfaceOwner } from './use-surface'
 import {
     MethodTransportContext,
@@ -61,6 +61,48 @@ export interface FormWriteOptions extends WriteOptions {
 interface FocusRequest {
     focused: Element | null
     menuTrigger?: HTMLElement | null
+}
+
+/** Reveal invalid fields' disclosure ancestors before trying to focus the first one. */
+export function revealInvalidFields(
+    form: HTMLElement,
+    shouldFocus: () => boolean,
+) {
+    const invalidFields = form.querySelectorAll<HTMLElement>(
+        '[aria-invalid="true"]',
+    )
+    const reveals: Promise<void>[] = []
+
+    for (const invalid of invalidFields) {
+        invalid.dispatchEvent(
+            new CustomEvent('filament:reveal', {
+                bubbles: true,
+                detail: reveals,
+            }),
+        )
+    }
+
+    let cancelled = false
+
+    void Promise.all(reveals).then(() => {
+        if (cancelled || !shouldFocus()) return
+
+        for (const invalid of invalidFields) {
+            if (
+                !form.contains(invalid) ||
+                invalid.getAttribute('aria-invalid') !== 'true'
+            ) {
+                continue
+            }
+
+            invalid.focus()
+            if (invalid.ownerDocument.activeElement === invalid) break
+        }
+    })
+
+    return () => {
+        cancelled = true
+    }
 }
 
 interface FormContextValue {
@@ -114,6 +156,26 @@ interface FormContextValue {
 
 export const FormContext = createContext<FormContextValue | null>(null)
 
+type FieldState = Pick<
+    FormContextValue,
+    | 'componentKey'
+    | 'submitting'
+    | 'values'
+    | 'shownValues'
+    | 'errors'
+    | 'setValue'
+>
+
+// Local fields participate in expressions without exposing their values to component methods.
+export const LocalFieldContext = createContext<FieldState | null>(null)
+
+export function useFieldState() {
+    const form = useContext(FormContext)
+    const local = useContext(LocalFieldContext)
+
+    return local ?? form
+}
+
 export function useFormContext(): FormContextValue {
     const form = useContext(FormContext)
 
@@ -124,13 +186,30 @@ export function useFormContext(): FormContextValue {
     return form
 }
 
+export interface SchemaFormProps extends FormProps {
+    componentKey: string
+    schema: SchemaComponent[]
+    layout?: SchemaLayout
+    surfaces?: Record<string, ModalSurfaceDefinition>
+}
+
+export const FormRendererContext = createContext((props: SchemaFormProps) => (
+    <SyncedForm {...props} />
+))
+
+export function Form(props: SchemaFormProps) {
+    const render = useContext(FormRendererContext)
+
+    return render(props)
+}
+
 /**
  * A form from a page's schema, addressed by its absolute key `componentKey`: it
  * holds its fields' values by state path, sends their changes to the server
  * through {@link FormUpdates}, renders the `schema` it gets back, and submits
  * through its `submit` method.
  */
-export function Form({
+function SyncedForm({
     componentKey,
     extraAttributes,
     state,
@@ -139,17 +218,11 @@ export function Form({
     schema: initialSchema,
     layout,
     surfaces: initialSurfaces,
-}: FormProps & {
-    componentKey: string
-    schema: SchemaComponent[]
-    layout?: SchemaLayout
-    surfaces?: Record<string, ModalSurfaceDefinition>
-}) {
+}: SchemaFormProps) {
     const methodsUrl = useContext(MethodsUrlContext)
     const inheritedTransport = useContext(MethodTransportContext)
     const activity = useContext(SurfaceActivityContext)
-    const { forms, primarySubmitters, getBlock, block } =
-        useContext(FormTargetsContext)!
+    const { primarySubmitters, getBlock, block } = useContext(FormTargetsContext)!
     const submissionBlock = getBlock(componentKey)
     const send = useMemo<FormTransport>(
         () =>
@@ -246,18 +319,17 @@ export function Form({
     // update can't apply to a form that's gone.
     const updates = useRef<FormUpdates | null>(null)
 
+    useFormTarget(componentKey, element)
+
     useEffect(() => {
-        const target = element.current
-        if (target) forms.set(componentKey, target)
         activity?.dirty(
             baseline,
             () => !sameValue(latestValues.current, baseline.current),
         )
         return () => {
-            if (forms.get(componentKey) === target) forms.delete(componentKey)
             activity?.dirty(baseline, null)
         }
-    }, [forms, activity, componentKey])
+    }, [activity, componentKey])
 
     useEffect(() => {
         if (submissionBlock) return
@@ -328,7 +400,6 @@ export function Form({
         return () => clearTimeout(timer)
     }, [status])
 
-    // Reveal invalid fields' disclosure ancestors before trying to focus them.
     useEffect(() => {
         const request = revealsInvalidFields.current
         revealsInvalidFields.current = null
@@ -337,52 +408,13 @@ export function Form({
         const form = element.current
         if (!form) return
 
-        const invalidFields = form.querySelectorAll<HTMLElement>(
-            '[aria-invalid="true"]',
+        return revealInvalidFields(
+            form,
+            () =>
+                pendingFocus.current === request &&
+                (form.ownerDocument.activeElement === request.focused ||
+                    form.ownerDocument.activeElement === request.menuTrigger),
         )
-
-        const reveals: Promise<void>[] = []
-
-        for (const invalid of invalidFields) {
-            invalid.dispatchEvent(
-                new CustomEvent('filament:reveal', {
-                    bubbles: true,
-                    detail: reveals,
-                }),
-            )
-        }
-
-        let cancelled = false
-
-        void Promise.all(reveals).then(() => {
-            if (
-                cancelled ||
-                pendingFocus.current !== request ||
-                (form.ownerDocument.activeElement !== request.focused &&
-                    form.ownerDocument.activeElement !== request.menuTrigger)
-            ) {
-                return
-            }
-
-            for (const invalid of invalidFields) {
-                if (
-                    !form.contains(invalid) ||
-                    invalid.getAttribute('aria-invalid') !== 'true'
-                ) {
-                    continue
-                }
-
-                invalid.focus()
-
-                if (invalid.ownerDocument.activeElement === invalid) {
-                    break
-                }
-            }
-        })
-
-        return () => {
-            cancelled = true
-        }
     }, [errors])
 
     return (

@@ -1,14 +1,27 @@
-import { Head, Link } from '@inertiajs/react'
+import { Form, Head, Link } from '@inertiajs/react'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu'
 import { type ReactNode, useState } from 'react'
 
 import type { Page, Panel } from '../core/contract'
+import { Button } from './button'
 import { Icon } from './icon'
 
 export interface PanelLayoutProps {
     panel: Panel
     page: Page
     children: ReactNode
+}
+
+export function LogoutButton({ url }: { url: string }) {
+    return (
+        <Form action={url} method="post">
+            {({ processing }) => (
+                <Button type="submit" color="gray" disabled={processing}>
+                    Sign out
+                </Button>
+            )}
+        </Form>
+    )
 }
 
 function ItemContent({
@@ -138,6 +151,11 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                             )
                         })}
                     </ul>
+                    {panel.logoutUrl && (
+                        <div className="fi-topbar-end">
+                            <LogoutButton url={panel.logoutUrl} />
+                        </div>
+                    )}
                 </nav>
             </div>
             <div className="fi-main-ctn">

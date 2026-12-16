@@ -16,6 +16,8 @@ mod section_slots;
 mod select_defaults;
 #[path = "conformance/subjects.rs"]
 mod subjects;
+#[path = "common/user.rs"]
+mod user;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -44,6 +46,7 @@ use filament::{
     IconSize, Page, Panel, Schema, TextSize, Upload,
 };
 use laravel::http::client::Attachment;
+use laravel::model::Users;
 use laravel::storage;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -51,6 +54,8 @@ use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, Val
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+use user::User;
 
 /// The fixture panel, also built by `laravel-php/filament/tests/ConformanceTest.php` and
 /// `laravel-go/filament/conformance_test.go`. Its form fills
@@ -4622,6 +4627,34 @@ fn navigation() -> Panel {
         ])
 }
 
+fn projects() -> Panel<User> {
+    Panel::new("projects")
+        .brand_name("Projects")
+        .login::<User>()
+        .can_access_panel(true)
+        .login_page(|page| {
+            page.form(|fields| {
+                (
+                    fields
+                        .email
+                        .label("Work email")
+                        .helper_text("Use your company address."),
+                    fields.password.revealable(false),
+                )
+            })
+            .content(|header, form| {
+                Schema::new((
+                    header.heading("Welcome back"),
+                    Section::new("").schema((
+                        Text::new("Sign in to view your projects."),
+                        form.submit_action_label("Continue"),
+                    )),
+                ))
+                .columns(2)
+            })
+        })
+}
+
 #[laravel::test]
 async fn every_conformance_case_passes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
@@ -4644,7 +4677,20 @@ async fn every_conformance_case_passes() {
             .to_string();
         let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
-        let app = common::app([fixture(), navigation()]);
+        let app = common::configure([fixture(), navigation()])
+            .with_auth(|auth, _| {
+                auth.session::<Users<User>>();
+            })
+            .with_providers(|providers| {
+                providers.add(
+                    Panel::new("staff")
+                        .brand_name("Staff")
+                        .login::<User>()
+                        .can_access_panel(true),
+                );
+                providers.add(projects());
+            })
+            .create();
         let steps = case["steps"].as_array_mut().expect("steps");
         if steps
             .iter()
@@ -4809,11 +4855,16 @@ fn check(
                 "$.props.panel",
                 &mut problems,
             );
+            let (definition, key) = if body["component"] == "filament/Auth" {
+                ("AuthPage", "authPage")
+            } else {
+                ("Page", "page")
+            };
             conforms(
                 schema,
-                "Page",
-                &body["props"]["page"],
-                "$.props.page",
+                definition,
+                &body["props"][key],
+                &format!("$.props.{key}"),
                 &mut problems,
             );
         }

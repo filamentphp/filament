@@ -3,6 +3,7 @@
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Alignment;
+use Filament\Auth\Pages\Login;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
@@ -67,6 +68,8 @@ dataset('conformance cases', static function (): iterable {
 it('passes the shared HTTP contract', function (string $name): void {
     ConformanceFixture::panel()->register();
     ConformanceFixture::navigationPanel()->register();
+    Panel::make('staff')->brandName('Staff')->login()->canAccessPanel(true)->register();
+    Panel::make('projects')->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->register();
     $contract = json_decode(file_get_contents(__DIR__ . '/../../../conformance/contract.schema.json'), flags: JSON_THROW_ON_ERROR);
     $validator = new Validator;
 
@@ -125,9 +128,11 @@ it('passes the shared HTTP contract', function (string $name): void {
             $schema->{'$ref'} = '#/definitions/' . $type;
             expect($validator->validate(json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR), $schema)->isValid())->toBeTrue("Invalid {$type}");
         } elseif ($response->status() === 200 && ($headers['X-Inertia'] ?? null) === 'true') {
-            $props = json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR)->props;
+            $visit = json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR);
+            $props = $visit->props;
+            $types = $visit->component === 'filament/Auth' ? ['AuthPage' => $props->authPage] : ['Page' => $props->page];
 
-            foreach (['Panel' => $props->panel, 'Page' => $props->page] as $type => $value) {
+            foreach (['Panel' => $props->panel, ...$types] as $type => $value) {
                 $schema = clone $contract;
                 $schema->{'$ref'} = '#/definitions/' . $type;
                 expect($validator->validate($value, $schema)->isValid())->toBeTrue("Invalid {$type} props");
@@ -135,6 +140,28 @@ it('passes the shared HTTP contract', function (string $name): void {
         }
     }
 })->with('conformance cases');
+
+class ConformanceLogin extends Login
+{
+    public function getForm(): Schema
+    {
+        return Schema::make()->components([
+            $this->getEmailFormComponent()->label('Work email')->helperText('Use your company address.'),
+            $this->getPasswordFormComponent()->revealable(false),
+        ]);
+    }
+
+    public function getContent(): Schema
+    {
+        return Schema::make()->columns(2)->components([
+            $this->getHeaderComponent()->heading('Welcome back'),
+            Section::make()->schema([
+                Text::make('Sign in to view your projects.'),
+                $this->getFormContentComponent()->submitActionLabel('Continue'),
+            ]),
+        ]);
+    }
+}
 
 class ConformanceFixture
 {

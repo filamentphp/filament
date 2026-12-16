@@ -22,6 +22,7 @@ import { evaluate } from '../core/expression'
 import { ownValue, validationMessages } from '../core/object'
 import { Action } from './action'
 import { ActionGroup } from './action-group'
+import { CheckboxField } from './checkbox'
 import {
     type ComponentRenderer,
     type ComponentRendererContext,
@@ -29,7 +30,7 @@ import {
     registerBuiltIns,
 } from './components'
 import { FileUpload } from './file-upload'
-import { Form, FormContext } from './form'
+import { Form, LocalFieldContext, useFieldState } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
 import { withAttributes } from './input-attributes'
@@ -41,11 +42,17 @@ import { RepeaterField, RepeaterItem } from './repeater'
 import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
+import { SimpleHeader } from './simple-header'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
 import { UnorderedList } from './unordered-list'
 import { canCloneFiles } from './upload-queue'
 import { type SurfaceAnchor, SurfaceOwner, SurfaceTrigger } from './use-surface'
+
+// These controls require a server-managed draft, not just local field state.
+function SyncedField({ children }: { children: ReactNode }) {
+    return useContext(LocalFieldContext) ? null : children
+}
 
 registerBuiltIns({
     slot: Object.assign(
@@ -61,6 +68,13 @@ registerBuiltIns({
                 {children}
             </Section>
         )) satisfies ComponentRenderer<SchemaComponentProps['section']>,
+        { layoutOnly: true },
+    ),
+    'simple-header': Object.assign(
+        (
+            props: SchemaComponentProps['simple-header'],
+            { children }: ComponentRendererContext,
+        ) => <SimpleHeader {...props}>{children}</SimpleHeader>,
         { layoutOnly: true },
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
@@ -134,6 +148,9 @@ registerBuiltIns({
         )) satisfies ComponentRenderer<SchemaComponentProps['form']>,
         { ownsSurfaces: true, ownsSlots: true },
     ),
+    checkbox: (props: SchemaComponentProps['checkbox'], { slots }) => (
+        <CheckboxField {...props} slots={slots} />
+    ),
     'text-input': Object.assign(
         ((props, { slots }) => (
             <TextInputField {...props} slots={slots} />
@@ -142,7 +159,9 @@ registerBuiltIns({
     ),
     'file-upload': Object.assign(
         ((props, { key, slots }) => (
-            <FileUpload {...props} componentKey={key} slots={slots} />
+            <SyncedField>
+                <FileUpload {...props} componentKey={key} slots={slots} />
+            </SyncedField>
         )) satisfies ComponentRenderer<SchemaComponentProps['file-upload']>,
         { canCloneValue: canCloneFiles },
     ),
@@ -161,14 +180,16 @@ registerBuiltIns({
     ),
     repeater: Object.assign(
         ((props, { children, schema, key, slots }) => (
-            <RepeaterField
-                {...props}
-                componentKey={key}
-                schema={schema}
-                slots={slots}
-            >
-                {children}
-            </RepeaterField>
+            <SyncedField>
+                <RepeaterField
+                    {...props}
+                    componentKey={key}
+                    schema={schema}
+                    slots={slots}
+                >
+                    {children}
+                </RepeaterField>
+            </SyncedField>
         )) satisfies ComponentRenderer<SchemaComponentProps['repeater']>,
         { preserveEmptySlots: true },
     ),
@@ -364,7 +385,7 @@ export function gridStyle(
 
 /** Applies the same visibility rules to raw schema rows and ordinary components. */
 export function useSchemaVisibility() {
-    const values = useContext(FormContext)?.shownValues ?? noValues
+    const values = useFieldState()?.shownValues ?? noValues
 
     return function isVisible(node: SchemaComponent): node is Node {
         if (
@@ -403,7 +424,7 @@ export function Schema({
     /** Render directly into a parent that owns the layout, such as a table body. */
     unwrapped?: boolean
 }) {
-    const form = useContext(FormContext)
+    const form = useFieldState()
     const values = form?.shownValues ?? noValues
     const isVisible = useSchemaVisibility()
     const ids = useContext(IdScope)

@@ -130,13 +130,17 @@ type pageProps struct {
 	SchemaLayout schemaLayout `json:"schemaLayout,omitzero"`
 }
 
-func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
+func (p *Page) render(ctx context.Context) ([]wireNode, error) {
 	resolved, err := resolveTree(p.content, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
 	if err != nil {
-		return pageProps{}, err
+		return nil, err
 	}
 
-	schema, err := resolved.renderRoots(ctx, NewFormState(nil))
+	return resolved.renderRoots(ctx, NewFormState(nil))
+}
+
+func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
+	schema, err := p.render(ctx)
 	title := p.displayTitle()
 
 	return pageProps{

@@ -2,6 +2,8 @@
    Include popup roots: the browser's top layer doesn't change CSS inheritance. */
 :where(
     .fi-layout,
+    .fi-simple-layout,
+    .fi-simple-header,
     .fi-sc,
     .fi-fo,
     .fi-section,

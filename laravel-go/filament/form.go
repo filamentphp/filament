@@ -16,6 +16,9 @@ import (
 	"go.laravel.com/web"
 )
 
+// Form is the form builder shared by forms.NewForm and account pages.
+type Form struct{ FormBase[*Form] }
+
 // FormBase lets a custom builder add settings to a form while keeping the
 // built-in form renderer, state and submission methods.
 type FormBase[Self any] struct {

@@ -6,6 +6,27 @@ title: Layouts
 
 Schemas arrange their components in a responsive grid. You may set the [columns](#grid-system) of a component, how many columns each child [spans](#grid-column-spans), and the [spacing](#controlling-spacing-between-components) between them.
 
+## Adding a simple header
+
+Use `SimpleHeader` for a centered page heading. You may add a text logo above it with `Logo()` and components below it with `Schema()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSimpleHeader("Welcome back").
+	Logo("Workspace").
+	Schema([]filament.Component{
+		schemas.NewText("Sign in to view your projects."),
+	})
+```
+
+<DynamicSetting language="go" methods="Heading() Logo()" expressions="browser" />
+
+Use `WithoutLogo()` to remove the logo from an existing header.
+
 ## Grid system
 
 Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `Columns()`. With `Columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:

@@ -14,6 +14,7 @@ import (
 	"weak"
 
 	laravel "go.laravel.com"
+	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/inertia"
 	"go.laravel.com/routing"
@@ -32,14 +33,23 @@ const pageComponent = "node_modules/@filament-hq/ui/react/pages/page.tsx"
 // Panel is a set of pages under one path, such as /admin. Install each panel
 // with laravel.Options.Packages.
 type Panel struct {
-	id              string
-	path            string
-	brandName       string
-	viteTheme       string
-	middlewareGroup *web.Stack
-	middleware      []web.Middleware
-	pages           []*Page
-	groups          []*NavigationGroup
+	id                       string
+	path                     string
+	brandName                string
+	viteTheme                string
+	middlewareGroup          *web.Stack
+	middleware               []web.Middleware
+	auth                     panelAuthentication
+	registration             bool
+	passwordReset            bool
+	verification             bool
+	loginPage                func(*LoginPage)
+	registrationPage         func(*RegistrationPage)
+	requestPasswordResetPage func(*RequestPasswordResetPage)
+	resetPasswordPage        func(*ResetPasswordPage)
+	emailVerificationPage    func(*AuthPage)
+	pages                    []*Page
+	groups                   []*NavigationGroup
 }
 
 // NewPanel returns a panel served at /{id}, with the app's name as its brand
@@ -96,7 +106,6 @@ func (p *Panel) MiddlewareGroup(middleware web.Stack) *Panel {
 
 // Middleware appends middleware to every route of the panel, after its base
 // middleware group, such as auth.Authenticate{} to let only logged-in users in.
-// Panels have no access control of their own.
 func (p *Panel) Middleware(middleware ...web.Middleware) *Panel {
 	p.middleware = append(p.middleware, middleware...)
 
@@ -132,7 +141,8 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		return location{"panel", p.id}.problem("another panel has the same ID")
 	}
 
-	uploadLimits, err := p.check(app.Config().Filesystems)
+	screens := p.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
+	uploadLimits, err := p.check(app.Config().Filesystems, screens)
 	if err != nil {
 		return err
 	}
@@ -142,19 +152,19 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		stack.Global.Prepend(web.MiddlewareFunc(p.decodeUploadState))
 	})
 
+	var accountRoutes *routing.Router
 	register := func(route *routing.Router, _ *config.Config) {
 		if p.middlewareGroup != nil {
 			route = route.Middleware((*p.middlewareGroup)...)
 		}
 		route = route.Middleware(p.middleware...)
-		name := "filament." + p.id
-		assets := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
-			return next(r.WithContext(context.WithValue(r.Context(), panelAssetsKey{}, panelAssets{
-				theme: cmp.Or(p.viteTheme, defaultTheme),
-				page:  pageComponent,
-			})))
-		})
+		if p.auth != nil {
+			accountRoutes = route
+			route = route.Middleware(p.auth.protect(""))
+		}
 
+		name := "filament." + p.id
+		assets := p.assets(pageComponent)
 		if len(p.pages) > 0 {
 			// The panel's path goes to the first navigation item, or the first
 			// page when every page is left out of the navigation.
@@ -201,8 +211,24 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	} else {
 		app.Bare(register)
 	}
+	if p.auth != nil {
+		// Laravel registers application web routes after package web routes.
+		// Wait for their mail route names, retaining this panel's web stack.
+		app.Bare(func(*routing.Router, *config.Config) {
+			p.auth.registerRoutes(accountRoutes, screens)
+		})
+	}
 
 	return nil
+}
+
+func (p *Panel) assets(component string) web.Middleware {
+	return web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+		return next(r.WithContext(context.WithValue(r.Context(), panelAssetsKey{}, panelAssets{
+			theme: cmp.Or(p.viteTheme, defaultTheme),
+			page:  component,
+		})))
+	})
 }
 
 // panelIDs holds the IDs of each app's panels. Packages share no state
@@ -260,6 +286,7 @@ type panelProps struct {
 	Path       string            `json:"path"`
 	BrandName  string            `json:"brandName"`
 	Navigation []navigationGroup `json:"navigation"`
+	LogoutURL  string            `json:"logoutUrl,omitempty"`
 }
 
 type navigationGroup struct {
@@ -276,12 +303,20 @@ type navigationItem struct {
 }
 
 func (p *Panel) props(ctx context.Context, current *Page) panelProps {
-	return panelProps{
+	props := panelProps{
 		ID:         p.id,
 		Path:       p.path,
 		BrandName:  cmp.Or(p.brandName, config.From(ctx).App.Name),
-		Navigation: p.navigation(current),
+		Navigation: []navigationGroup{},
 	}
+	if current != nil {
+		props.Navigation = p.navigation(current)
+	}
+	if p.auth != nil && (current != nil || auth.Check(ctx)) {
+		props.LogoutURL = p.authURL("logout")
+	}
+
+	return props
 }
 
 // navigation returns the panel's navigation with current active. Pages

@@ -54,7 +54,7 @@ Each panel needs its own ID and path. Its routes are named `filament.{id}.home` 
 
 ## Protecting a panel
 
-A panel uses your app's `web` middleware group, which must include your Inertia middleware. To add middleware, such as authentication, use `Middleware()`:
+A panel uses your app's `web` middleware group, which must include your Inertia middleware. You may enable [Filament's authentication pages](authentication) or keep your application's sign-in flow and use `Middleware()`:
 
 ```go
 import (
@@ -90,7 +90,7 @@ The group replaces `web` for this panel only, so it needs what `web` provided: c
 
 ## Calling component methods
 
-Each page has a `GET` route that renders it and a `POST` route at the same URL, named `filament.{id}.pages.{slug}.methods`, that runs component methods and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.
+Each ordinary panel page has a `GET` route that renders it and a `POST` route at the same URL, named `filament.{id}.pages.{slug}.methods`, that runs component methods and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.
 
 A client of your own sends JSON to the page's `methodsUrl`, with the CSRF token and without the `X-Inertia` header, and names the component by its absolute key, with its form's key as `form`. The URL keeps the page's query string, which is untrusted, so resolve and authorize records from it on every request. A request body may be up to 512 KiB, with 64 levels of nesting and 1,000 values.
 
@@ -102,4 +102,4 @@ When your app starts, it fails on a duplicate panel ID, page slug or component k
 panel "admin", page "settings", form "settings", field "owner": it must configure GetSearchResultsUsing and GetOptionLabelsUsing together; the label callback validates chosen values
 ```
 
-Callbacks don't run at startup, so a duplicate key that a `Schema()` callback returns fails its request instead.
+Filament evaluates request-dependent component callbacks when rendering the page, so a duplicate key returned by a `Schema()` callback fails its request instead.

@@ -1,6 +1,8 @@
 # Filament demo for Laravel Go
 
-A Laravel Go app with two Filament panels: `/admin` is public, and `/app` requires a logged-in user. It uses the Go module in `../filament` and the shared frontend in `../../ui`. The feature tests show how to test panels over HTTP.
+A Laravel Go app with three Filament panels: `/admin` is public, `/app` requires a logged-in user, and `/account` has [authentication pages](../docs/02-panels/05-authentication.md) and requires a verified email address. It uses the Go module in `../filament` and the shared frontend in `../../ui`. The feature tests show how to test panels over HTTP.
+
+Register at `/account/register`. The default database queue needs a worker (`go run . queue:work` from the demo directory), and the default `log` mailer writes verification and password reset emails to the application log.
 
 ## Starting the demo
 
