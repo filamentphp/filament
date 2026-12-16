@@ -33,7 +33,7 @@ use crate::actions::ParentForm;
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
-use crate::{Context, Subject, Upload};
+use crate::{Alignment, Context, Subject, Upload};
 
 pub use badge::Badge;
 pub use button::Button;
@@ -53,7 +53,7 @@ pub use modal::{FooterAction, Modal, ModalConfiguration};
 pub use section::{HeadingLevel, Section};
 pub(crate) use surface::{Dispatch, Surface, Surfaces};
 pub use table_column::{TableColumn, TableColumnWidth};
-pub use text::Text;
+pub use text::{Text, TextContent};
 #[doc(hidden)]
 pub use trigger::TriggerChange;
 pub(crate) use trigger::Triggers;
@@ -128,6 +128,36 @@ impl Schema {
     #[must_use]
     pub fn new(components: impl Into<Self>) -> Self {
         components.into()
+    }
+
+    /// Aligns the content to the start of the line.
+    #[must_use]
+    pub fn start<Kind>(components: impl Into<SchemaContent<Kind>>) -> Self {
+        Self::aligned(components, Alignment::Start)
+    }
+
+    /// Centers the content on the line.
+    #[must_use]
+    pub fn center<Kind>(components: impl Into<SchemaContent<Kind>>) -> Self {
+        Self::aligned(components, Alignment::Center)
+    }
+
+    /// Aligns the content to the end of the line.
+    #[must_use]
+    pub fn end<Kind>(components: impl Into<SchemaContent<Kind>>) -> Self {
+        Self::aligned(components, Alignment::End)
+    }
+
+    /// Distributes the content across the line with space between components.
+    #[must_use]
+    pub fn between<Kind>(components: impl Into<SchemaContent<Kind>>) -> Self {
+        Self::aligned(components, Alignment::Between)
+    }
+
+    fn aligned<Kind>(components: impl Into<SchemaContent<Kind>>, alignment: Alignment) -> Self {
+        let mut schema = components.into().0;
+        schema.layout.alignment = Some(alignment);
+        schema
     }
 
     fn from_components(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
@@ -260,6 +290,47 @@ schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11,
 schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, M 12, N 13, O 14);
 schema_from_tuple!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, M 12, N 13, O 14, P 15);
 
+/// Fixed slot content: text, a component, a list of either, or a schema. `Kind` is inferred.
+#[derive(Debug)]
+pub struct SchemaContent<Kind>(pub(crate) Schema, PhantomData<fn() -> Kind>);
+
+impl<Components: Into<Schema>> From<Components> for SchemaContent<()> {
+    fn from(components: Components) -> Self {
+        Self(components.into(), PhantomData)
+    }
+}
+
+impl<C: Into<Component>> From<C> for SchemaContent<Component> {
+    fn from(component: C) -> Self {
+        Self(Schema::new([component]), PhantomData)
+    }
+}
+
+impl<Item: Into<String>, const N: usize> From<[Item; N]> for SchemaContent<String> {
+    fn from(items: [Item; N]) -> Self {
+        Vec::from(items).into()
+    }
+}
+
+impl<Item: Into<String>> From<Vec<Item>> for SchemaContent<String> {
+    fn from(items: Vec<Item>) -> Self {
+        let texts = items.into_iter().map(|item| Text::new(item.into()));
+        Self(Schema::from_components(texts), PhantomData)
+    }
+}
+
+impl From<&str> for SchemaContent<String> {
+    fn from(text: &str) -> Self {
+        Self(Schema::new([Text::new(text)]), PhantomData)
+    }
+}
+
+impl From<String> for SchemaContent<String> {
+    fn from(text: String) -> Self {
+        Self(Schema::new([Text::new(text)]), PhantomData)
+    }
+}
+
 /// A fixed schema or a server callback accepted by component `schema()` builders.
 /// `Kind` is inferred; browser expressions aren't accepted.
 #[derive(Clone, Debug)]
@@ -281,12 +352,10 @@ impl<Item: Into<String>, const N: usize> From<[Item; N]> for ComponentSchema<Str
 /// Text items, such as an [`UnorderedList`]'s, each become a [`Text`].
 impl<Item: Into<String>> From<Vec<Item>> for ComponentSchema<String> {
     fn from(items: Vec<Item>) -> Self {
-        let items: Vec<Text> = items
-            .into_iter()
-            .map(|item| Text::new(item.into()))
-            .collect();
-
-        Self(Prop::fixed(items.into()), PhantomData)
+        Self(
+            Prop::fixed(SchemaContent::<String>::from(items).0),
+            PhantomData,
+        )
     }
 }
 
@@ -319,7 +388,7 @@ where
 /// Adds the builders that every component shares, which
 /// [`CustomComponent`](crate::schemas::CustomComponent) has, to `$type`: `key()`, `state_path()`,
 /// `column_span()`, `column_span_full()`, `schema()`, `columns()`, `gap()`, `after_state_updated()`,
-/// `extra_attributes()`, `merge_extra_attributes()`, `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
+/// `id()`, `without_id()`, `extra_attributes()`, `merge_extra_attributes()`, `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
 /// its props with [`CustomComponent::props`](crate::schemas::CustomComponent::props) when it
 /// converts into a [`Component`](crate::schemas::Component). They're inherent methods, so apps
 /// call them without importing a trait. Filament's [`Section`](crate::schemas::Section) and
@@ -420,6 +489,20 @@ macro_rules! component_builders {
     };
     (@scope $type:ty) => {
         impl $type {
+            /// Sets the outer element's HTML ID, as [`CustomComponent::id`]($crate::schemas::CustomComponent::id) does.
+            #[must_use]
+            pub fn id(mut self, id: impl Into<$crate::props::Prop<String>>) -> Self {
+                self.component = self.component.id(id);
+                self
+            }
+
+            /// Clears the HTML ID set by `id()`.
+            #[must_use]
+            pub fn without_id(mut self) -> Self {
+                self.component = self.component.without_id();
+                self
+            }
+
             /// Replaces a named modal owned by this component.
             #[must_use]
             pub fn surface(mut self, name: impl Into<String>, modal: $crate::schemas::Modal) -> Self {
@@ -642,6 +725,7 @@ pub struct CustomComponent {
     pub(crate) columns: Option<Responsive<usize>>,
     pub(crate) spacing: Spacing,
     pub(crate) slots: Vec<Component>,
+    pub(crate) id: Option<Box<Prop<String>>>,
     /// Shared, so the attributes few components set don't grow every component.
     pub(crate) extra_attributes: Arc<Vec<Prop<BTreeMap<String, Value>>>>,
     pub(crate) methods: BTreeMap<String, Method>,
@@ -669,6 +753,8 @@ pub struct CustomComponent {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ActionNode {
     pub(crate) parent_form: Option<ParentForm>,
+    /// Whether disabling the owner also blocks reads such as opening the action's form.
+    pub(crate) requires_enabled_owner: bool,
     /// For an action group, whether it draws its actions in a dropdown menu, as it does unless
     /// it's a button group or has no dropdown.
     pub(crate) menu: Option<bool>,
@@ -757,6 +843,7 @@ impl CustomComponent {
             columns: None,
             spacing: Spacing::default(),
             slots: Vec::new(),
+            id: None,
             extra_attributes: Arc::default(),
             methods: BTreeMap::new(),
             surfaces: Surfaces::default(),
@@ -981,6 +1068,20 @@ impl CustomComponent {
     #[must_use]
     pub fn props<Kind>(mut self, props: impl Into<ComponentProps<Kind>>) -> Self {
         self.props = props.into().0;
+        self
+    }
+
+    /// Sets the outer element's HTML ID to text or a closure's result, without changing the key.
+    #[must_use]
+    pub fn id(mut self, id: impl Into<Prop<String>>) -> Self {
+        self.id = Some(Box::new(id.into()));
+        self
+    }
+
+    /// Clears the HTML ID set by `id()`.
+    #[must_use]
+    pub fn without_id(mut self) -> Self {
+        self.id = None;
         self
     }
 

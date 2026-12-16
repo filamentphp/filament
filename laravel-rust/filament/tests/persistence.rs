@@ -175,6 +175,154 @@ async fn persistence_loads_and_writes_fields_in_root_and_related_section_slots()
 }
 
 #[laravel::test]
+async fn repeater_wrapper_fields_load_and_save_on_the_parent_record() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let mapping = ModelPersistence::<Article>::new()
+        .authorize_using(|_, _| async { Ok(()) })
+        .mutate_data_before_fill_using(|_, mut data| async move {
+            for name in ["title", "owner"] {
+                if let Some(Value::String(value)) = data.get_mut(name) {
+                    value.make_ascii_uppercase();
+                }
+            }
+            Ok(data)
+        });
+    let notes = Repeater::new("notes")
+        .relationship(Article::notes)
+        .below_content(|context: Context| async move {
+            if context.get("title").is_null()
+                || TextEntry::new("showOwner").resolve_state(&context).await? != true
+            {
+                return Ok(Schema::default());
+            }
+            Ok(Schema::new([TextInput::new(Article::owner)]))
+        })
+        .schema([TextInput::new(Note::body)]);
+    let form = Form::new("settings")
+        .subject(selected_article(&selected))
+        .persistence(mapping)
+        .schema((
+            Repeater::new("tags")
+                .default_items(0)
+                .above_content((
+                    TextInput::new(Article::title),
+                    Section::new("Details")
+                        .relationship(Article::details)
+                        .schema([TextInput::new(Details::summary)]),
+                ))
+                .schema([TextInput::new("name")]),
+            Section::new("Notes")
+                .subject(json!({"showOwner": true}))
+                .schema([notes]),
+        ));
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("Ada")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        let note = article.notes().create().body("Note").await.expect("note");
+        let details = Details::create()
+            .article_id(article.id)
+            .summary("Summary")
+            .await
+            .expect("details");
+        let mut state = json!({"title": "ORIGINAL", "owner": "ADA", "details.summary": "Summary",
+            "tags": [], "notes": ["0"], "notes.0._record": note.id, "notes.0.body": "Note"});
+        app.get(PAGE)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.schema.0.props.state", state.clone());
+        state["title"] = json!("Changed");
+        state["owner"] = json!("Grace");
+        state["details.summary"] = json!("Updated");
+        app.post(METHODS)
+            .json(common::submit(state))
+            .await
+            .assert_submitted();
+        let article = Article::find_or_fail(article.id).await.expect("article");
+        assert_eq!(article.title, "Changed");
+        assert_eq!(article.owner, "Grace");
+        let details = Details::find_or_fail(details.id).await.expect("details");
+        assert_eq!(details.summary, "Updated");
+        let note = Note::find_or_fail(note.id).await.expect("note");
+        assert_eq!(note.body, "Note");
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn conditional_row_slots_apply_fill_mutations_and_remove_relationships_with_the_row() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let notes = Repeater::new("notes")
+        .relationship(Article::notes)
+        .relationship_persistence(
+            ModelPersistence::<Note>::new().mutate_data_before_fill_using(
+                |_, mut data| async move {
+                    if let Some(position) = data.get_mut("position") {
+                        *position = json!(position.as_i64().expect("position") + 10);
+                    }
+                    Ok(data)
+                },
+            ),
+        )
+        .schema([
+            TextInput::new(Note::id).submitted(false),
+            TextInput::new(Note::body).below_content(|context: Context| async move {
+                if context.get("body") == "Ordered" && !context.get("id").is_null() {
+                    return Ok(Schema::new((
+                        TextInput::new(Note::position).integer(),
+                        Section::new("Annotation")
+                            .relationship(Note::annotation)
+                            .schema([TextInput::new(Annotation::content)]),
+                    )));
+                }
+                Ok(Schema::default())
+            }),
+        ]);
+    let form = Form::new("settings")
+        .subject(selected_article(&selected))
+        .persistence(mapping())
+        .schema([notes]);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Article")
+            .owner("server")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        let note = article
+            .notes()
+            .create()
+            .body("Ordered")
+            .position(7)
+            .await
+            .expect("note");
+        note.annotation().create().content("Stored").await.expect("annotation");
+        let mut state = json!({"notes": ["0"], "notes.0._record": note.id, "notes.0.id": note.id.to_string(),
+            "notes.0.body": "Ordered", "notes.0.position": 17, "notes.0.annotation.content": "Stored"});
+        app.get(PAGE).await.assert_ok().assert_inertia().equals("page.schema.0.props.state", state.clone());
+        state["notes.0.annotation.content"] = json!("Edited");
+        app.post(METHODS).json(common::submit(state)).await.assert_submitted();
+        let annotation = Annotation::query().first_or_fail().await.expect("annotation");
+        assert_eq!(annotation.content, "Edited");
+        app.post(METHODS).json(common::submit(json!({"notes": []}))).await.assert_submitted();
+        assert_eq!(Annotation::query().count().await.expect("annotations"), 0);
+    })
+    .await;
+}
+
+#[laravel::test]
 async fn relationship_item_selectors_are_visible_only_to_the_item_schema_and_its_subject() {
     let notes =
         Repeater::new("notes")

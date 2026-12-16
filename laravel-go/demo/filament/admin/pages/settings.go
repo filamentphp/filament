@@ -1,7 +1,7 @@
 package pages
 
 import (
-	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,7 +52,7 @@ const (
 	settingsLifetime = 10 * 365 * 24 * time.Hour
 )
 
-func loadSettings(ctx context.Context) (siteSettings, error) {
+func loadSettings(ctx *filament.Context) (siteSettings, error) {
 	settings, found, err := cache.Get[siteSettings](ctx, settingsKey)
 	if err != nil || found {
 		return settings, err
@@ -101,17 +101,16 @@ func cities(country string) []forms.SelectOption {
 func Settings() *filament.Page {
 	return filament.NewPage("settings").Title("Settings").Content([]filament.Component{
 		forms.NewForm("settings").
-			FillUsing(func(ctx *filament.Context) (any, error) {
-				return loadSettings(ctx)
-			}).
+			FillUsing(loadSettings).
 			SubmitUsing(func(ctx *filament.Context, submitted siteSettings) error {
 				return cache.Put(ctx, settingsKey, submitted, settingsLifetime)
 			}).
 			Schema([]filament.Component{
 				schemas.NewSection("General").Schema([]filament.Component{
-					forms.NewTextInput("site_name").Label("Site name").Required(true).MaxLength(255),
+					forms.NewTextInput("site_name").Label("Site name").Trim(true).Required(true).MaxLength(255),
 					forms.NewTextInput("support_email").
 						Label("Support email").
+						Trim(true).
 						Email().
 						HelperText("Customers reply to this address."),
 					rating.New("satisfaction").
@@ -171,10 +170,8 @@ func Settings() *filament.Page {
 						GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 							var matches []forms.SelectOption
 							for _, person := range people {
-								for _, value := range values {
-									if person.Value == value {
-										matches = append(matches, person)
-									}
+								if slices.Contains(values, person.Value) {
+									matches = append(matches, person)
 								}
 							}
 

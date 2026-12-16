@@ -527,7 +527,7 @@ class ImportColumn extends Component
             return $this->resolvedRelatedRecords[$state] = $resolveUsing;
         }
 
-        if (! (is_array($resolveUsing) || is_string($resolveUsing))) {
+        if (! is_array($resolveUsing) && ! is_string($resolveUsing)) {
             return null;
         }
 
@@ -595,7 +595,7 @@ class ImportColumn extends Component
             return $resolveUsing;
         }
 
-        if (! (is_array($resolveUsing) || is_string($resolveUsing))) {
+        if (! is_array($resolveUsing) && ! is_string($resolveUsing)) {
             return null;
         }
 

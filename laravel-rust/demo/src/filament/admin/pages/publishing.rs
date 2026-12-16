@@ -1,14 +1,31 @@
+use std::collections::BTreeMap;
+
+use filament::actions::Action;
 use filament::expression::{state, when};
-use filament::forms::{Form, Select, SelectOption};
+use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schemas::Section;
-use filament::{Context, Page};
+use filament::{Context, HtmlString, Page};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
-const PEOPLE: [(&str, &str); 3] = [
-    ("1", "Ada Lovelace"),
-    ("2", "Alan Turing"),
-    ("3", "Grace Hopper"),
-];
+#[derive(Deserialize)]
+struct Reviewer {
+    name: String,
+}
+
+fn reviewers(context: &Context) -> laravel::Result<BTreeMap<String, String>> {
+    Ok(context
+        .request()
+        .session()?
+        .get("reviewers")
+        .unwrap_or_else(|| {
+            BTreeMap::from([
+                ("1".to_owned(), "Ada Lovelace".to_owned()),
+                ("2".to_owned(), "Alan Turing".to_owned()),
+                ("3".to_owned(), "Grace Hopper".to_owned()),
+            ])
+        }))
+}
 
 pub fn page() -> Page {
     Page::new("publishing")
@@ -35,7 +52,10 @@ pub fn page() -> Page {
                 .schema([
                     Select::new("status").required(true).options([
                         SelectOption::new("draft", "Draft"),
-                        SelectOption::new("review", "In review"),
+                        SelectOption::new(
+                            "review",
+                            HtmlString::new("<strong>In review</strong> · Awaiting feedback"),
+                        ),
                         SelectOption::new("published", "Published").disabled(true),
                     ]),
                     Select::new("country")
@@ -72,23 +92,48 @@ pub fn page() -> Page {
                                     && context.get_string("country").as_deref() == Some("fr"))
                             },
                         ),
-                    Select::new("reviewer")
-                        .placeholder("Search for a reviewer")
-                        .get_search_results_using(|_, search: String| async move {
-                            let search = search.to_lowercase();
-
-                            Ok(PEOPLE
-                                .iter()
-                                .filter(|(_, name)| name.to_lowercase().contains(&search))
-                                .map(|(id, name)| SelectOption::new(*id, *name))
-                                .collect())
-                        })
-                        .get_option_labels_using(|_, values: Vec<String>| async move {
-                            Ok(PEOPLE
-                                .iter()
-                                .filter(|(id, _)| values.iter().any(|value| value == id))
-                                .map(|(id, name)| SelectOption::new(*id, *name))
-                                .collect())
-                        }),
+                    reviewer(),
                 ])])])
+}
+
+fn reviewer() -> Select {
+    Select::new("reviewer")
+        .placeholder("Search for a reviewer")
+        .loading_placeholder("Loading reviewers…")
+        .get_search_results_using(|context, search| async move {
+            let search = search.to_lowercase();
+            Ok(reviewers(&context)?
+                .into_iter()
+                .filter(|(_, name)| name.to_lowercase().contains(&search))
+                .map(SelectOption::from)
+                .collect())
+        })
+        .get_option_labels_using(|context, values| async move {
+            Ok(reviewers(&context)?
+                .into_iter()
+                .filter(|(id, _)| values.contains(id))
+                .map(SelectOption::from)
+                .collect())
+        })
+        .manage_option_form([TextInput::new("name").required(true).max_length(100)])
+        .create_option_modal_heading("Add reviewer")
+        .edit_option_modal_heading("Edit reviewer")
+        .create_option_action(|action: Action| action.label("Add reviewer"))
+        .edit_option_action(|action: Action| action.label("Edit reviewer"))
+        .create_option_using(|context, data: Reviewer| async move {
+            let mut people = reviewers(&context)?;
+            let id = people.len() + 1;
+            people.insert(id.to_string(), data.name);
+            context.request().session()?.put("reviewers", people);
+            Ok(id)
+        })
+        .fill_edit_option_action_form_using(|context, value| async move {
+            Ok(json!({"name": reviewers(&context)?[&value]}))
+        })
+        .update_option_using(|context, value, data: Reviewer| async move {
+            let mut people = reviewers(&context)?;
+            people.insert(value, data.name);
+            context.request().session()?.put("reviewers", people);
+            Ok(())
+        })
 }

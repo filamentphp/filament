@@ -21,11 +21,17 @@
 }
 
 .fi-fo-field-label-ctn {
-    @apply flex items-start gap-x-3;
+    @apply flex flex-wrap items-start gap-x-3 gap-y-1;
 
     /* After-label content and the hint sit at the end of the row. */
     & > .fi-fo-field-label + * {
         @apply ms-auto;
+    }
+
+    &
+        > .fi-fo-field-label
+        + .fi-sc:has(> .fi-sc-item > .fi-sc[data-alignment]) {
+        @apply ms-0 grow;
     }
 }
 
@@ -52,8 +58,12 @@
     )
     > .fi-sc
     > .fi-sc-item
-    > .fi-sc {
-    @apply flex flex-wrap items-center gap-x-3 gap-y-1;
+    > .fi-sc:not([data-columns]) {
+    @apply flex flex-wrap items-center;
+
+    &:not([data-gap]) {
+        @apply gap-x-3 gap-y-1;
+    }
 }
 
 .fi-fo-field-wrp-hint,

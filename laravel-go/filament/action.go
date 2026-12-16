@@ -43,7 +43,7 @@ type ActionBase[Self any] struct {
 	parentForm                                      *string
 	hiddenTrigger                                   bool
 	requiresConfirmation                            *Prop[bool]
-	actionSchema                                    *Schema
+	actionSchema                                    *Prop[*Schema]
 	fill                                            map[string]any
 	fillUsing                                       func(*Context) (any, error)
 }
@@ -321,9 +321,10 @@ func (a *ActionBase[Self]) CancelParentActionsOnClose[V bool | string](target V)
 }
 
 // Schema sets read-only modal content or a required form for a writing action.
-// A typed nil removes the schema without changing FillForm.
-func (a *ActionBase[Self]) Schema[V []Component | *Schema](schema V) Self {
-	a.actionSchema = fixedSchema(schema)
+// A callback reads the opening owner's draft when the modal mounts.
+func (a *ActionBase[Self]) Schema[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](schema V) Self {
+	setting := schemaSetting(schema)
+	a.actionSchema = &setting
 
 	return a.self
 }
@@ -524,9 +525,9 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 		if modal.apply != nil || modal.fill != nil || modal.hasBody() {
 			return nil, errors.New("filament: configure the schema, fill and handler on the action or the modal, not both")
 		}
+		modal.schema = *a.actionSchema
 		if a.handler.writes {
-			modal.schema = Prop[*Schema]{}
-			modal.actionForm = a.actionSchema
+			modal.hasActionForm = true
 			modal.fillUsing = a.fillUsing
 			modal.applyForm = "form"
 			modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {
@@ -535,8 +536,6 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 			if len(a.fill) > 0 {
 				modal.fill = map[string]map[string]any{"form": a.fill}
 			}
-		} else {
-			modal.schema = fixed(a.actionSchema)
 		}
 	} else {
 		modal.operation = a.hasOperation()

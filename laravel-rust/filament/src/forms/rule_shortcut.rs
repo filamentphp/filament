@@ -3,7 +3,7 @@ use std::any::{Any, TypeId};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::future::{self, Future};
+use std::future::Future;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -28,6 +28,7 @@ use serde_json::{Map, Value};
 use super::{CallbackFuture, FieldBase, ResolvedField, get_path, relative};
 use crate::Context;
 use crate::props::Prop;
+use crate::tree::Tree;
 
 type BuildFn = Arc<dyn Fn(Context, Target) -> CallbackFuture<Vec<Rule>> + Send + Sync>;
 
@@ -418,9 +419,10 @@ impl RuleShortcut {
 
     /// The rules for the field's place in `context`, with `fields` naming the shortcut's fields as
     /// the rules read them, worded by the field's `validation_messages()` in `resolved`.
-    pub(crate) async fn resolve(
+    pub(super) async fn resolve(
         &self,
         context: Context,
+        siblings: &SiblingValues,
         fields: Vec<String>,
         base: &FieldBase,
         resolved: &ResolvedField,
@@ -436,6 +438,7 @@ impl RuleShortcut {
             context,
             Target {
                 fields,
+                siblings: siblings.clone(),
                 #[cfg(feature = "database")]
                 database: base.database_rules.as_deref().cloned().unwrap_or_default(),
                 name: base.name.clone(),
@@ -468,6 +471,7 @@ impl fmt::Debug for RuleShortcut {
 /// What a shortcut's rules are built for.
 struct Target {
     fields: Vec<String>,
+    siblings: SiblingValues,
     #[cfg(feature = "database")]
     database: DatabaseRuleSettings,
     /// The field's name, relative to its container.
@@ -599,6 +603,13 @@ async fn passes(rule: Rule, value: Value) -> laravel::Result<bool> {
     }
 }
 
+/// When validating one item, its siblings haven't gone through cleanup and conversion.
+#[derive(Clone)]
+pub(super) enum SiblingValues {
+    Checked(Arc<Map<String, Value>>),
+    Unchecked(Arc<Tree>),
+}
+
 /// Requires a value that the same field in the parent repeater's other items doesn't hold.
 struct Distinct {
     context: Context,
@@ -606,26 +617,35 @@ struct Distinct {
 }
 
 impl ValidationRule for Distinct {
-    fn validate(
-        &self,
-        field: &RuleField<'_>,
-    ) -> impl Future<Output = Result<(), RuleError>> + Send {
-        future::ready(self.check(field))
-    }
-}
-
-impl Distinct {
-    fn check(&self, field: &RuleField<'_>) -> Result<(), RuleError> {
+    async fn validate(&self, field: &RuleField<'_>) -> Result<(), RuleError> {
         let value = field.value.map_or(Value::Null, json);
 
         if crate::expression::blank(&value) {
             return Ok(());
         }
 
-        let siblings: Vec<Value> = sibling_repeater_item_states(&self.context, &self.target.name)
-            .into_iter()
-            .map(|(_, sibling)| sibling)
-            .collect();
+        let context = match &self.target.siblings {
+            SiblingValues::Checked(values) => self.context.with_state(Arc::clone(values)),
+            SiblingValues::Unchecked(_) => self.context.clone(),
+        };
+        let mut siblings = Vec::new();
+        for (path, mut sibling) in sibling_repeater_item_states(&context, &self.target.name) {
+            if let SiblingValues::Unchecked(tree) = &self.target.siblings
+                && let Some((index, other)) = tree
+                    .fields_at(&path)
+                    .filter(|(_, other)| other.item_schema().is_none())
+                    .last()
+            {
+                let at = tree.at(&context.with_state(context.state().snapshot()), index);
+                if other.base().has_state_cleanup()
+                    && let Value::String(text) = &mut sibling
+                {
+                    other.base().clean_state(&at, text).await?;
+                }
+                sibling = other.submitted_state(&at, sibling).await?;
+            }
+            siblings.push(sibling);
+        }
 
         let failure = match &value {
             Value::Bool(selected) => {
@@ -690,8 +710,8 @@ pub(crate) fn sibling_repeater_item_states(context: &Context, name: &str) -> Vec
         return Vec::new();
     };
 
-    match context.state().get(repeater) {
-        Value::Object(items) => items
+    match get_path(&context.state().snapshot(), repeater) {
+        Some(Value::Object(items)) => items
             .iter()
             .filter(|(item, _)| *item != key)
             .filter_map(|(item, values)| {

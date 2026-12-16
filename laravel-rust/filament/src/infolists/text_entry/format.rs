@@ -44,10 +44,10 @@ const THREE_DECIMAL_CURRENCIES: [&str; 6] = ["BHD", "JOD", "KWD", "LYD", "OMR", 
 
 const FOUR_DECIMAL_CURRENCIES: [&str; 2] = ["CLF", "UYW"];
 
-/// The number in a JSON number or a numeric string, as PHP's `is_numeric()` accepts it.
-pub(super) fn numeric(value: &Value) -> Option<f64> {
+/// Retains the original digits of a JSON number or numeric string for arithmetic and rounding.
+pub(super) fn decimal(value: &Value) -> Option<BigDecimal> {
     match value {
-        Value::Number(number) => number.as_f64(),
+        Value::Number(number) => BigDecimal::from_str(&number.to_string()).ok(),
         Value::String(text) => {
             let text = text.trim_matches([' ', '\t', '\n', '\r', '\u{b}', '\u{c}']);
             if text.is_empty()
@@ -57,18 +57,22 @@ pub(super) fn numeric(value: &Value) -> Option<f64> {
             {
                 return None;
             }
-            text.parse::<f64>().ok().filter(|number| number.is_finite())
+            // Check the range before expanding exponents, including values that underflow to zero.
+            match text.parse::<f64>().ok()? {
+                0.0 => Some(BigDecimal::default()),
+                number if number.is_finite() => BigDecimal::from_str(text).ok(),
+                _ => None,
+            }
         }
         _ => None,
     }
 }
 
-/// Groups thousands with commas and rounds half to even, keeping at least `min` and at most
-/// `max` decimal places.
-pub(super) fn number(number: f64, min: usize, max: usize) -> String {
-    let decimal = BigDecimal::from_str(&number.to_string()).expect("a finite number");
-    // No `f64` has more decimal places than this, so a larger maximum changes nothing.
-    let max = i64::try_from(max.min(1074)).expect("a small scale");
+/// Rounds half to even, keeping at least `min` and at most `max` decimal places.
+pub(super) fn digits(decimal: &BigDecimal, min: usize, max: usize, grouped: bool) -> String {
+    let max = i64::try_from(max)
+        .unwrap_or(i64::MAX)
+        .min(decimal.fractional_digit_count().max(0));
     let rounded = decimal
         .with_scale_round(max, RoundingMode::HalfEven)
         .to_plain_string();
@@ -89,7 +93,7 @@ pub(super) fn number(number: f64, min: usize, max: usize) -> String {
         text.push('-');
     }
     for (index, digit) in integer.chars().enumerate() {
-        if index > 0 && (integer.len() - index).is_multiple_of(3) {
+        if grouped && index > 0 && (integer.len() - index).is_multiple_of(3) {
             text.push(',');
         }
         text.push(digit);
@@ -101,9 +105,8 @@ pub(super) fn number(number: f64, min: usize, max: usize) -> String {
     text
 }
 
-/// Writes an amount of `currency`, an uppercase ISO 4217 code, with its English symbol or code.
-pub(super) fn money(amount: f64, currency: &str, decimal_places: Option<usize>) -> String {
-    let decimal_places = decimal_places.unwrap_or(if NO_DECIMAL_CURRENCIES.contains(&currency) {
+pub(super) fn currency_places(currency: &str) -> usize {
+    if NO_DECIMAL_CURRENCIES.contains(&currency) {
         0
     } else if THREE_DECIMAL_CURRENCIES.contains(&currency) {
         3
@@ -111,11 +114,14 @@ pub(super) fn money(amount: f64, currency: &str, decimal_places: Option<usize>) 
         4
     } else {
         2
-    });
-    let text = number(amount, decimal_places, decimal_places);
+    }
+}
+
+/// Writes an amount of `currency`, an uppercase ISO 4217 code, with its English symbol or code.
+pub(super) fn money(text: &str, currency: &str) -> String {
     let (sign, digits) = match text.strip_prefix('-') {
         Some(digits) => ("-", digits),
-        None => ("", text.as_str()),
+        None => ("", text),
     };
 
     let symbol = SYMBOLS
@@ -196,11 +202,9 @@ fn since(date: &ZonedDateTime, now: &ZonedDateTime) -> laravel::Result<String> {
 }
 
 /// Shortens text longer than `limit` characters, trimming trailing whitespace before `end`.
-pub(super) fn limit(text: &str, limit: usize, end: &str) -> String {
-    match text.char_indices().nth(limit) {
-        Some((index, _)) => format!("{}{end}", php_rtrim(&text[..index])),
-        None => text.to_owned(),
-    }
+pub(super) fn limit(text: &str, limit: usize, end: &str) -> Option<String> {
+    let (index, _) = text.char_indices().nth(limit)?;
+    Some(format!("{}{end}", php_rtrim(&text[..index])))
 }
 
 /// Keeps the first `words` words of text with more, trimming trailing whitespace before `end`.

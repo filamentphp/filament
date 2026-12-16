@@ -5,18 +5,15 @@ namespace Filament\Forms\Components\Concerns;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Schemas\Slot;
-use Illuminate\Support\Arr;
 use LogicException;
 
 trait HasAffixes
 {
-    /** @var array<string, list<Action | Closure>> */
-    protected array $affixActions = [];
-
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $prefixLabel = null;
 
@@ -66,13 +63,13 @@ trait HasAffixes
     }
 
     /** @param bool | Expression<bool> | Closure $isInline */
-    public function prefixAction(Action | Closure $action, bool | Expression | Closure $isInline = false): static
+    public function prefixAction(Action | ActionGroup | Closure $action, bool | Expression | Closure $isInline = false): static
     {
         return $this->prefixActions([$action], $isInline);
     }
 
     /**
-     * @param  list<Action | Closure>  $actions
+     * @param  list<Action | ActionGroup | Closure>  $actions
      * @param  bool | Expression<bool> | Closure  $isInline
      */
     public function prefixActions(array $actions, bool | Expression | Closure $isInline = false): static
@@ -84,13 +81,13 @@ trait HasAffixes
     }
 
     /** @param bool | Expression<bool> | Closure $isInline */
-    public function suffixAction(Action | Closure $action, bool | Expression | Closure $isInline = false): static
+    public function suffixAction(Action | ActionGroup | Closure $action, bool | Expression | Closure $isInline = false): static
     {
         return $this->suffixActions([$action], $isInline);
     }
 
     /**
-     * @param  list<Action | Closure>  $actions
+     * @param  list<Action | ActionGroup | Closure>  $actions
      * @param  bool | Expression<bool> | Closure  $isInline
      */
     public function suffixActions(array $actions, bool | Expression | Closure $isInline = false): static
@@ -101,30 +98,21 @@ trait HasAffixes
         return $this;
     }
 
-    /** @param list<Action | Closure> $actions */
+    /** @param list<Action | ActionGroup | Closure> $actions */
     protected function addAffixActions(string $name, array $actions): void
     {
         if ($actions === []) {
             return;
         }
 
-        $this->affixActions[$name] = [...($this->affixActions[$name] ?? []), ...$actions];
         $this->slots[$name] ??= app(Slot::class, ['name' => $name, 'owner' => $this])
             ->key($this->getActionSlotKey($name))
             ->smallActionTriggers()
-            ->statePath('')
-            ->schema(function (Context $context) use ($name): array {
-                $resolved = [];
-                $context = $context->forComponent($this);
+            ->statePath('');
 
-                foreach ($this->affixActions[$name] as $action) {
-                    foreach (Arr::wrap($this->evaluate($action, $context)) as $item) {
-                        $resolved[] = $item;
-                    }
-                }
-
-                return $resolved;
-            });
+        foreach ($actions as $action) {
+            $this->slots[$name]->appendActions($action instanceof Closure ? $action : [$action]);
+        }
     }
 
     /** @param bool | Expression<bool> | Closure $isInline */

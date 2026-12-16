@@ -6,13 +6,18 @@ import (
 	"strings"
 )
 
+// Hooks can reorder a dynamic schema, and fields with different keys can share a path.
+type hookIdentity struct {
+	key, path string
+}
+
 // runHooks runs the after-state-updated hooks of the fields at the state
 // paths in updated, in the order of their last change, each with ctx and so
 // with the values the ones before it set, and with its field's value in old
 // as ctx.Old. Hooks of fields that are disabled or hidden for the current
 // values, or that aren't in the form, are skipped. The hooks of the
 // components around them run once these did, with [formSettings.runBubbled].
-func (f *formSettings) runHooks(ctx *Context, key string, updated []string, old map[string]any) error {
+func (f *formSettings) runHooks(ctx *Context, key string, updated []string, old map[string]any, direct map[hookIdentity]bool) error {
 	var resolved *tree
 
 	for _, path := range updated {
@@ -62,6 +67,7 @@ func (f *formSettings) runHooks(ctx *Context, key string, updated []string, old 
 				if err := hook(here); err != nil {
 					return err
 				}
+				direct[hookIdentity{resolved.entries[index].key, path}] = true
 
 				// The hook changed the state in place, so the next field's
 				// hidden and disabled are worked out again.
@@ -146,7 +152,7 @@ func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
 // components with hooks around a change fail the request. The form's own
 // hooks run last, once a request, after a change inside it: formHookRan
 // remembers that they did.
-func (f *formSettings) runBubbled(ctx *Context, key string, changed []change, formHookRan *bool) error {
+func (f *formSettings) runBubbled(ctx *Context, key string, changed []change, direct map[hookIdentity]bool, formHookRan *bool) error {
 	runs, limit := 0, -1
 	anyChange := false
 
@@ -191,6 +197,10 @@ func (f *formSettings) runBubbled(ctx *Context, key string, changed []change, fo
 			}
 			for level, index := range held.chain {
 				entry := &resolved.entries[index]
+				// A slot edit must not repeat its owner's direct hook. A write is a separate change.
+				if len(changed[held.change].components) == 0 && direct[hookIdentity{entry.key, entry.path}] {
+					continue
+				}
 				if slices.Contains(changed[held.change].ran, [2]int{held.start, level}) {
 					continue
 				}

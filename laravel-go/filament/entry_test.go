@@ -1198,6 +1198,189 @@ func TestTextEntriesFormatNativeTimesTimestampsAndRelativeDatesOnTheServer(t *te
 	}
 }
 
+func TestTextEntriesSummarizeOnlyTheSelectedRowsOnTheCurrentSubject(t *testing.T) {
+	type order struct {
+		Total *int
+		Note  string
+	}
+	type account struct {
+		Paid []order
+	}
+	var calls int
+	paid := func(ctx *filament.Context) (any, error) {
+		calls++
+		subject, err := ctx.Subject[account]()
+		if err != nil || subject == nil {
+			return nil, err
+		}
+
+		return subject.Paid, nil
+	}
+	column := func(*filament.Context) (string, error) { return "Total", nil }
+	schema := filament.NewSchema(
+		infolists.NewTextEntry("pending").Counts("pending").Default(8),
+		infolists.NewTextEntry("empty").Avg("returns", "total"),
+		infolists.NewTextEntry("discount").Sum("orders", "discount"),
+		infolists.NewTextEntry("replaced").Counts(paid).State(15),
+		infolists.NewTextEntry("total").State(7).Sum("orders", "total").Numeric().NumericLocale("de-DE"),
+		schemas.NewSection("Account").Schema(filament.NewSchema(
+			infolists.NewTextEntry("orders_count").Counts("orders"),
+			infolists.NewTextEntry("paid_total").Sum(paid, column).Money("EUR").MoneyDivideBy(100).MoneyLocale("de-DE"),
+		).Subject(filament.NewSubject[account]().ResolveUsing(func(*filament.Context) (*account, error) {
+			return &account{Paid: []order{{Total: new(123450), Note: "private"}, {Total: nil}}}, nil
+		}))),
+	).Subject(filament.NewMapSubject(map[string]any{
+		"pending": []order(nil),
+		"returns": []order{},
+		"orders":  []map[string]any{{"total": 9007199254740991, "discount": nil}, {"total": "2", "discount": nil}},
+	}))
+	newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(schema))).Get(editPage).
+		AssertOK().AssertDontSee("private").
+		AssertProp("page.schema.0.props.state", 8).
+		AssertProp("page.schema.1.props.state", nil).
+		AssertProp("page.schema.2.props.state", nil).
+		AssertProp("page.schema.3.props.state", 15).
+		AssertProp("page.schema.4.props.items.0.text", "9007199254740993").
+		AssertProp("page.schema.5.schema.0.props.state", nil).
+		AssertProp("page.schema.5.schema.1.props.items.0.text", "1234.50").
+		AssertProp("page.schema.5.schema.1.props.items.0.numberLocale", "de-DE").
+		AssertProp("page.schema.5.schema.1.props.items.0.currency", "EUR")
+	if calls != 1 {
+		t.Fatalf("got %d calls to the paid orders source, want 1", calls)
+	}
+}
+
+func TestTextEntriesKeepExactFractionalTotalsWithoutTurningOrdinarySummariesIntoStrings(t *testing.T) {
+	schema := filament.NewSchema(
+		infolists.NewTextEntry("total").Sum("orders", "total"),
+		infolists.NewTextEntry("amount").Sum("orders", "total").Money("EUR").MoneyLocale("de-DE"),
+		infolists.NewTextEntry("tax").Sum("orders", "tax"),
+		infolists.NewTextEntry("average").Avg("orders", "quantity"),
+	).Subject(filament.NewMapSubject(map[string]any{
+		"orders": []map[string]any{
+			{"total": "9007199254740992", "tax": "0.10", "quantity": 1},
+			{"total": "0.25", "tax": "0.20", "quantity": 0},
+			{"total": nil, "tax": nil, "quantity": 0},
+		},
+	}))
+	newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(schema))).Get(editPage).
+		AssertOK().AssertProp("page.schema.0.props.state", "9007199254740992.25").
+		AssertProp("page.schema.1.props.items.0.text", "9007199254740992.25").
+		AssertProp("page.schema.2.props.state", 0.3).
+		AssertProp("page.schema.3.props.state", 1.0/3)
+}
+
+func TestTextEntriesRejectIncompleteOrNonnumericSummaryColumns(t *testing.T) {
+	for _, row := range []map[string]any{{}, {"total": "unknown"}, {"total": false}, {"total": math.Inf(1)}, {"total": math.NaN()}} {
+		entry := infolists.NewTextEntry("total").Sum(func(*filament.Context) (any, error) {
+			return []map[string]any{{"total": 12}, row}, nil
+		}, "total")
+		newPage(t, entry).Get(editPage).AssertInternalServerError()
+	}
+}
+
+func TestTextEntriesSendOnlyRoundedDecimalDigitsForLocalizedNumbersAndMoney(t *testing.T) {
+	locale := func(ctx *filament.Context) (string, error) {
+		switch ctx.EntryState() {
+		case "1234.565", 123450:
+			return "de-DE", nil
+		case "9007199254740993":
+			return "en-IN", nil
+		}
+
+		return "", errors.New("unexpected locale callback")
+	}
+	newPage(t,
+		infolists.NewTextEntry("numbers").State([]string{"1234.565", "9007199254740993", "n/a"}).
+			Numeric().NumericDecimalPlaces(2).NumericLocale(locale),
+		infolists.NewTextEntry("amount").State(123450).Money("eur").MoneyDivideBy(100).MoneyDecimalPlaces(3).MoneyLocale(locale),
+		infolists.NewTextEntry("large").State(9007199254740993).Money("USD").MoneyDivideBy(100).MoneyLocale("fr-FR"),
+		infolists.NewTextEntry("partial").State(987654).Money("EUR").MoneyLocale("de-DE").Limit(2),
+		infolists.NewTextEntry("whole").State(1234).NumericLocale("de-DE").Numeric().Limit(20),
+		infolists.NewTextEntry("reset").State(1234.5).Numeric().NumericLocale("de-DE").
+			NumericDecimalSeparator(locale).NumericThousandsSeparator("").
+			WithoutNumericDecimalSeparator().WithoutNumericThousandsSeparator(),
+	).Get(editPage).AssertOK().AssertDontSee("1234.565").AssertDontSee("987654").
+		AssertProp("page.schema.0.props.state", nil).
+		AssertProp("page.schema.0.props.items.0.text", "1234.56").
+		AssertProp("page.schema.0.props.items.0.numberLocale", "de-DE").
+		AssertPropMissing("page.schema.0.props.items.0.currency").
+		AssertProp("page.schema.0.props.items.1.text", "9007199254740993.00").
+		AssertProp("page.schema.0.props.items.1.numberLocale", "en-IN").
+		AssertProp("page.schema.0.props.items.2.text", "n/a").
+		AssertPropMissing("page.schema.0.props.items.2.numberLocale").
+		AssertProp("page.schema.1.props.state", nil).
+		AssertProp("page.schema.1.props.items.0.text", "1234.500").
+		AssertProp("page.schema.1.props.items.0.numberLocale", "de-DE").
+		AssertProp("page.schema.1.props.items.0.currency", "EUR").
+		AssertProp("page.schema.2.props.items.0.text", "90071992547409.93").
+		AssertProp("page.schema.3.props.items.0.text", "98...").
+		AssertPropMissing("page.schema.3.props.items.0.numberLocale").
+		AssertPropMissing("page.schema.3.props.items.0.currency").
+		AssertProp("page.schema.4.props.items.0.numberLocale", "de-DE").
+		AssertProp("page.schema.5.props.items.0.text", "1234.5").
+		AssertProp("page.schema.5.props.items.0.numberLocale", "de-DE")
+}
+
+func TestTextEntriesSkipOverriddenLocaleCallbacksAndFormats(t *testing.T) {
+	unused := func(*filament.Context) (string, error) { return "", errors.New("unused locale evaluated") }
+	literal := filament.HTMLString("<b>Long text</b>")
+	newPage(t,
+		infolists.NewTextEntry("custom").State(1234.5).Numeric().NumericThousandsSeparator(" ").
+			NumericDecimalSeparator(unused).WithoutNumericDecimalSeparator().NumericLocale(unused),
+		infolists.NewTextEntry("number").State(1234.5).Numeric().NumericLocale(unused).WithoutNumericLocale(),
+		infolists.NewTextEntry("price").State(1234.5).Money("EUR").MoneyLocale(unused).WithoutMoneyLocale(),
+		infolists.NewTextEntry("plain").State(1234).Money("USD").MoneyLocale(unused).WithoutFormatStateUsing(),
+		infolists.NewTextEntry("label").State("private").Numeric().NumericLocale(unused).
+			FormatStateUsing(func(*filament.Context, any) (filament.HTMLString, error) {
+				return "<strong>Paid &amp; settled</strong>", nil
+			}).Limit(2).Words(1),
+		infolists.NewTextEntry("raw").State(literal).Limit(7),
+		infolists.NewTextEntry("amount").State(literal).Numeric().Words(1),
+		infolists.NewTextEntry("date").State(literal).Date().Limit(7),
+		infolists.NewTextEntry("decimal").State(1234.5).Numeric().NumericDecimalSeparator(":").
+			NumericThousandsSeparator(unused).WithoutNumericThousandsSeparator().NumericLocale(unused),
+	).Get(editPage).AssertOK().AssertDontSee("numberLocale").AssertDontSee("private").
+		AssertProp("page.schema.0.props.items.0.text", "1 234.5").
+		AssertProp("page.schema.1.props.items.0.text", "1,234.5").
+		AssertProp("page.schema.2.props.items.0.text", "€1,234.50").
+		AssertProp("page.schema.3.props.state", 1234).
+		AssertProp("page.schema.4.props.state", nil).
+		AssertProp("page.schema.4.props.items.0.text.html", "<strong>Paid &amp; settled</strong>").
+		AssertProp("page.schema.4.props.items.0.text.plain", "Paid & settled").
+		AssertProp("page.schema.5.props.items.0.text", "<b>Long...").
+		AssertProp("page.schema.6.props.items.0.text", "<b>Long...").
+		AssertProp("page.schema.7.props.items.0.text", "<b>Long...").
+		AssertProp("page.schema.8.props.items.0.text", "1,234:5")
+}
+
+type subtotal struct{ *infolists.TextEntry }
+
+var (
+	_ filament.Component = (*subtotal)(nil)
+	_ filament.Renderer  = (*subtotal)(nil)
+)
+
+func (s *subtotal) Node() filament.Node { return filament.Node{Type: "subtotal"} }
+
+func (s *subtotal) Render(ctx *filament.Context) (filament.Node, error) {
+	node, err := s.TextEntry.Render(ctx)
+	node.Type = s.Node().Type
+
+	return node, err
+}
+
+func TestACustomEntryCanReuseTextEntrySummariesAndFormatting(t *testing.T) {
+	entry := &subtotal{infolists.NewTextEntry("subtotal").Sum("orders", "total").Money("EUR")}
+	schema := filament.NewSchema(entry).Subject(filament.NewMapSubject(map[string]any{
+		"orders": []map[string]any{{"total": 12}, {"total": "0.50"}},
+	}))
+	newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(schema))).Get(editPage).
+		AssertOK().AssertProp("page.schema.0.type", "subtotal").
+		AssertProp("page.schema.0.props.state", nil).
+		AssertProp("page.schema.0.props.items.0.text", "€12.50")
+}
+
 func TestTextEntriesRejectMapsAndNestedListsAndOmitOptionalPropsThatFollowAnExpression(t *testing.T) {
 	for _, state := range []any{map[string]any{"name": "Ada"}, []any{[]any{"Ada"}}} {
 		newPage(t, infolists.NewTextEntry("profile").State(state)).Get(editPage).AssertInternalServerError()

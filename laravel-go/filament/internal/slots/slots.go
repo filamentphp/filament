@@ -14,5 +14,9 @@ var BindLabel func(component, label any)
 // AddActions appends an action setting to a field's affix slot.
 var AddActions func(field any, name string, setting any)
 
+// SetSuffixActions registers the built-in actions for startup checks and
+// resolves the available actions after user suffix actions on each request.
+var SetSuffixActions func(field, declared, resolve any)
+
 // AppendEntryActions adds components if the entry already has this affix slot.
 var AppendEntryActions func(entry any, name string, setting any) bool

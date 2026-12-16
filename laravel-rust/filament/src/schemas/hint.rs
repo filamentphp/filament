@@ -109,7 +109,7 @@ impl Hint {
 
     /// The hint actions in registration order.
     pub(crate) fn actions_slot(&self, key: String) -> Option<Component> {
-        actions_slot("hintActions", key, &self.actions)
+        actions_slot("hintActions", key, &self.actions, false)
     }
 }
 
@@ -117,6 +117,7 @@ pub(crate) fn actions_slot(
     name: &str,
     key: String,
     registrations: &[Prop<Schema>],
+    static_only: bool,
 ) -> Option<Component> {
     if registrations.is_empty() {
         return None;
@@ -126,6 +127,15 @@ pub(crate) fn actions_slot(
         .key(key)
         .small_action_triggers(name);
     slot.schema = action_schema(registrations);
+    if static_only && slot.schema.value().is_none() {
+        // Startup walks fixed children alongside the dynamic schema: check their keys,
+        // but defer partial render targets that a callback may supply.
+        slot.slots = registrations
+            .iter()
+            .filter_map(Prop::value)
+            .flat_map(|schema| schema.components.iter().cloned())
+            .collect();
+    }
 
     Some(slot.into())
 }

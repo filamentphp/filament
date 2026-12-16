@@ -95,6 +95,16 @@ func TestARepeaterFillsFromAListAndNestsItsItemsKeysAndStatePaths(t *testing.T) 
 	}), "members.0.name")
 }
 
+func TestARepeaterReportsInvalidGridCallbackResultsAsErrors(t *testing.T) {
+	for _, columns := range []filament.Columns{{"md": 0}, {"unknown": 2}} {
+		repeater := members().Grid(func(*filament.Context) (filament.Columns, error) { return columns, nil })
+		client := newPage(t, forms.NewForm("form").Schema([]filament.Component{repeater}))
+		client.Get(editPage).AssertInternalServerError().AssertErrorWhere(func(err error) bool {
+			return strings.Contains(err.Error(), `repeater "members" grid:`)
+		})
+	}
+}
+
 func TestRepeaterTablesKeepHiddenCellsAndSeparateRequiredHeadingsFromValidation(t *testing.T) {
 	columns := []schemas.TableColumn{
 		schemas.NewTableColumn("Member").MarkAsRequired(true).Width("12rem"),
@@ -881,14 +891,26 @@ func TestARepeaterLabelsEachItemAndCloneableOnlyWhenItsSettingDependsOnTheItem(t
 		AssertPropMissing("page.schema.0.schema.2.schema.0.props.label")
 }
 
+type uppercaseMemberCode struct{ *conformanceBag }
+
+var _ filament.Field = (*uppercaseMemberCode)(nil)
+
+func (*uppercaseMemberCode) SubmittedState(_ *filament.Context, value any) (any, error) {
+	text, _ := value.(string)
+
+	return strings.ToUpper(text), nil
+}
+
 func TestParentRepeaterItemStateValidatesOnlyTheActionsItemAndItsSnapshotSkipsValidation(t *testing.T) {
 	var captured []map[string]any
+	var cleanedNames, cleanedEmails, submittedNames []string
 	capture := func(validate bool) filament.Method {
 		return filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
-			state, err := ctx.ParentRepeaterItemStateSnapshot()
+			read := ctx.ParentRepeaterItemStateSnapshot
 			if validate {
-				state, err = ctx.ParentRepeaterItemState()
+				read = ctx.ParentRepeaterItemState
 			}
+			state, err := read()
 			if err != nil {
 				return nil, err
 			}
@@ -899,16 +921,33 @@ func TestParentRepeaterItemStateValidatesOnlyTheActionsItemAndItsSnapshotSkipsVa
 	}
 	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"members": map[string]any{
-			"ada":   map[string]any{"name": "Ada", "email": ""},
-			"grace": map[string]any{"name": "Grace", "email": "grace@example.com"},
+			"ada":   map[string]any{"name": "Ada", "email": "", "code": "A-1"},
+			"grace": map[string]any{"name": "Grace", "email": "grace@example.com", "code": "b-2"},
 		}}, nil
 	}).Schema([]filament.Component{
 		forms.NewTextInput("team").Required(true),
 		forms.NewRepeater("members").
 			ExtraItemActions([]*actions.Action{actions.NewAction("validated").Action(capture(true)), actions.NewAction("snapshot").Action(capture(false))}).
 			Schema([]filament.Component{
-				forms.NewTextInput("name").SubmitUsing(func(_ *filament.Context, value any) (any, error) { return strings.ToUpper(value.(string)), nil }),
-				forms.NewTextInput("email").Required(true),
+				&uppercaseMemberCode{newConformanceBag("code").StripCharacters("-").Distinct()},
+				forms.NewTextInput("rank").Integer().Trim(true).Distinct(),
+				forms.NewTextInput("name").StripCharacters(func(ctx *filament.Context) (string, error) {
+					cleanedNames = append(cleanedNames, ctx.ParentRepeaterItemKey())
+					if ctx.String("email") == "" {
+						return "#", nil
+					}
+
+					return "-", nil
+				}).Trim(true).Distinct().SubmitUsing(func(ctx *filament.Context, value any) (any, error) {
+					submittedNames = append(submittedNames, ctx.ParentRepeaterItemKey())
+
+					return strings.ToUpper(value.(string)), nil
+				}),
+				forms.NewTextInput("email").Required(true).Trim(func(ctx *filament.Context) (bool, error) {
+					cleanedEmails = append(cleanedEmails, ctx.ParentRepeaterItemKey())
+
+					return true, nil
+				}),
 			}),
 	}))
 
@@ -917,6 +956,7 @@ func TestParentRepeaterItemStateValidatesOnlyTheActionsItemAndItsSnapshotSkipsVa
 		return client.PostJSON(methodsURL, call("form.members."+item+".@extraItemActions."+action, "action", map[string]any{}, state))
 	}
 
+	state["members.ada.rank"], state["members.grace.rank"] = "1.5", "1"
 	run("grace", "validated").AssertOK()
 	run("ada", "validated").AssertUnprocessable().AssertInvalid("members.ada.email").AssertValid("team", "members.grace.email")
 	run("ada", "snapshot").AssertOK()
@@ -924,6 +964,21 @@ func TestParentRepeaterItemStateValidatesOnlyTheActionsItemAndItsSnapshotSkipsVa
 	if len(captured) != 2 {
 		t.Fatalf("got %d captured states, want 2", len(captured))
 	}
-	assertJSONEqual(t, captured[0], map[string]any{"name": "GRACE", "email": "grace@example.com"})
+	assertJSONEqual(t, captured[0], map[string]any{"name": "GRACE", "email": "grace@example.com", "code": "B2", "rank": 1})
 	assertJSONEqual(t, captured[1]["name"], "ADA")
+	assertJSONEqual(t, captured[1]["rank"], "1.5")
+
+	cleanedNames, cleanedEmails, submittedNames = nil, nil, nil
+	state["members.ada.rank"] = "2"
+	state["members.ada.name"], state["members.grace.name"] = "# Grace #", "Gra-ce"
+	state["members.grace.code"] = "a-1"
+	run("ada", "validated").AssertUnprocessable().
+		AssertInvalid("members.ada.name", "members.ada.email", "members.ada.code").
+		AssertValid("members.grace.name", "members.grace.email", "members.grace.code")
+	run("ada", "snapshot").AssertOK()
+	assertJSONEqual(t, captured[2]["name"], "GRACE")
+	assertJSONEqual(t, cleanedNames, []string{"ada", "grace", "ada"})
+	assertJSONEqual(t, cleanedEmails, nil)
+	assertJSONEqual(t, submittedNames, []string{"ada"})
+	assertErrors(t, submit(client, state), "team", "members.ada.email", "members.ada.name", "members.grace.name", "members.ada.code", "members.grace.code")
 }

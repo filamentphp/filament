@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
+	"go.laravel.com/middleware"
 
 	"app/database/migrations"
 	"app/database/schema"
@@ -37,10 +38,11 @@ func Options() laravel.Options {
 		Routes: laravel.Routes{
 			Health: "/up",
 		},
-		Middleware: func(middleware *laravel.Middleware, _ *config.Config) {
-			middleware.Web.Append(auth.Session[models.User]{})
-
-			middleware.Web.Append(inertia.Middleware{})
+		Middleware: func(stack *laravel.Middleware, _ *config.Config) {
+			// Only panels accept input here. Let each field decide how to clean it.
+			stack.Remove(middleware.TrimStrings{}, middleware.ConvertEmptyStrings{})
+			stack.Web.Append(auth.Session[models.User]{})
+			stack.Web.Append(inertia.Middleware{})
 		},
 		Views: resources.Views,
 

@@ -124,7 +124,7 @@ export function FieldWrapper({
     children,
 }: FieldWrapperProps) {
     const fallbackId = useId()
-    const labelId = `${field.id ?? fallbackId}-label`
+    const labelId = `${fallbackId}-label`
 
     // Only on mount, and only while nothing else has focus, so a field that
     // appears later, such as in a new repeater item, doesn't take it from the

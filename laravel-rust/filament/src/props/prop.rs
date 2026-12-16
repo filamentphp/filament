@@ -462,6 +462,12 @@ impl From<&str> for Prop<Vec<String>> {
     }
 }
 
+impl From<String> for Prop<Vec<String>> {
+    fn from(value: String) -> Self {
+        Self::fixed(vec![value])
+    }
+}
+
 impl<S: Into<String>> From<Vec<Option<S>>> for Prop<Vec<Option<String>>> {
     fn from(values: Vec<Option<S>>) -> Self {
         Self::fixed(

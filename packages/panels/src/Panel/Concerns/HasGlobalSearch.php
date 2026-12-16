@@ -71,7 +71,7 @@ trait HasGlobalSearch
             $platform = Platform::detect();
             $keyBindings = $panel->getGlobalSearchKeyBindings();
 
-            if (! $keyBindings) {
+            if ($keyBindings === []) {
                 return null;
             }
 

@@ -13,6 +13,7 @@ pub mod forms;
     reason = "the generated icon key lookup matches every Heroicon variant"
 )]
 mod heroicon;
+mod html_string;
 mod icon_position;
 mod icon_size;
 pub mod infolists;
@@ -38,6 +39,7 @@ pub use context::Context;
 pub use font_family::FontFamily;
 pub use font_weight::FontWeight;
 pub use heroicon::Heroicon;
+pub use html_string::HtmlString;
 pub use icon_position::IconPosition;
 pub use icon_size::IconSize;
 pub use page::Page;

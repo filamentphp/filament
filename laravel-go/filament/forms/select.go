@@ -23,12 +23,24 @@ type SelectOption struct {
 	Label    string
 	Disabled bool
 	Options  []SelectOption
+	rich     *optionLabel
 }
 
-// NewSelectOption returns an option with this value and label. For one that
-// the user sees but can't choose, and that the form rejects, set Disabled.
-func NewSelectOption(value, label string) SelectOption {
-	return SelectOption{Value: value, Label: label}
+type optionLabel struct {
+	HTML  string `json:"html"`
+	Plain string `json:"plain"`
+}
+
+// NewSelectOption accepts literal text or an explicit [filament.HTMLString].
+// Label always holds the plain text, including for DisableOptionWhen.
+func NewSelectOption[V string | filament.HTMLString](value string, label V) SelectOption {
+	if markup, ok := any(label).(filament.HTMLString); ok {
+		plain := markup.Plain()
+
+		return SelectOption{Value: value, Label: plain, rich: &optionLabel{HTML: string(markup), Plain: plain}}
+	}
+
+	return SelectOption{Value: value, Label: string(label)}
 }
 
 // NewSelectOptionGroup returns a group of options shown together under
@@ -45,12 +57,49 @@ func (o SelectOption) MarshalJSON() ([]byte, error) {
 		return json.Marshal(selectOptionGroupJSON{Label: o.Label, Options: o.Options})
 	}
 
-	return json.Marshal(selectOptionJSON{Value: o.Value, Label: o.Label, Disabled: o.Disabled})
+	return json.Marshal(selectOptionJSON{Value: o.Value, Label: o.wireLabel(), Disabled: o.Disabled})
+}
+
+// UnmarshalJSON restores labels when an options expression returns a group
+// or a list of options. Never take the plain text from the encoded label.
+func (o *SelectOption) UnmarshalJSON(data []byte) error {
+	var option struct {
+		Value    string          `json:"value"`
+		Label    json.RawMessage `json:"label"`
+		Disabled bool            `json:"disabled"`
+		Options  []SelectOption  `json:"options"`
+	}
+	if err := json.Unmarshal(data, &option); err != nil {
+		return err
+	}
+	if len(option.Label) > 0 && option.Label[0] == '{' {
+		var label optionLabel
+		if err := json.Unmarshal(option.Label, &label); err != nil {
+			return err
+		}
+		*o = NewSelectOption(option.Value, filament.HTMLString(label.HTML))
+	} else {
+		*o = SelectOption{Value: option.Value}
+		if err := json.Unmarshal(option.Label, &o.Label); err != nil {
+			return err
+		}
+	}
+	o.Disabled, o.Options = option.Disabled, option.Options
+
+	return nil
+}
+
+func (o SelectOption) wireLabel() any {
+	if o.rich != nil && o.Label == o.rich.Plain {
+		return *o.rich
+	}
+
+	return o.Label
 }
 
 type selectOptionJSON struct {
 	Value    string `json:"value"`
-	Label    string `json:"label"`
+	Label    any    `json:"label"`
 	Disabled bool   `json:"disabled,omitzero"`
 }
 
@@ -71,17 +120,20 @@ type Select struct {
 
 	// stateName is the name NewSelect took, which reads the select's value
 	// beside its sibling items'.
-	stateName      string
-	value          func(*filament.Context) (any, error)
-	dynamicDefault bool
-	placeholder    filament.Prop[string]
-	hasPlaceholder bool
-	multiple       filament.Prop[bool]
-	searchable     filament.Prop[bool]
-	options        filament.Prop[[]SelectOption]
-	search         func(ctx *filament.Context, search string) ([]SelectOption, error)
-	optionLabels   func(ctx *filament.Context, values []string) ([]SelectOption, error)
-	disableOption  func(ctx *filament.Context, value, label string) (bool, error)
+	stateName          string
+	value              func(*filament.Context) (any, error)
+	dynamicDefault     bool
+	placeholder        filament.Prop[string]
+	loadingPlaceholder filament.Prop[string]
+	native             filament.Prop[bool]
+	management         optionManagement
+	hasPlaceholder     bool
+	multiple           filament.Prop[bool]
+	searchable         filament.Prop[bool]
+	options            filament.Prop[[]SelectOption]
+	search             func(ctx *filament.Context, search string) ([]SelectOption, error)
+	optionLabels       func(ctx *filament.Context, values []string) ([]SelectOption, error)
+	disableOption      func(ctx *filament.Context, value, label string) (bool, error)
 	// disablesSiblingChoices is whether options chosen in the repeater's other
 	// items are disabled.
 	disablesSiblingChoices bool
@@ -113,6 +165,8 @@ var _ filament.Field = (*Select)(nil)
 func NewSelect(name string) *Select {
 	field := &Select{
 		stateName:      name,
+		native:         filament.NewProp[bool](true),
+		management:     optionManagement{createHeading: filament.NewProp[string]("Create"), editHeading: filament.NewProp[string]("Edit")},
 		searchDebounce: filament.NewProp[time.Duration](time.Second),
 		optionsLimit:   filament.NewProp[int](50),
 		searchLabels:   filament.NewProp[bool](true),
@@ -164,7 +218,11 @@ func NewSelect(name string) *Select {
 func (s *Select) Options[V []SelectOption | [][2]string | func(ctx *filament.Context) ([]SelectOption, error) | filament.Expression[[]SelectOption]](options V) *Select {
 	switch options := any(options).(type) {
 	case []SelectOption:
-		s.options = filament.NewProp[[]SelectOption](slices.Clone(options))
+		fixed := slices.Clone(options)
+		for index := range fixed {
+			fixed[index].Options = slices.Clone(fixed[index].Options)
+		}
+		s.options = filament.NewProp[[]SelectOption](fixed)
 	case [][2]string:
 		fixed := make([]SelectOption, len(options))
 		for index, pair := range options {
@@ -179,6 +237,24 @@ func (s *Select) Options[V []SelectOption | [][2]string | func(ctx *filament.Con
 
 	return s
 }
+
+// Native uses the browser's own select by default. Searchable and multiple
+// selects always use the enhanced control.
+func (s *Select) Native[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](native V) *Select {
+	s.native = filament.NewProp[bool](native)
+
+	return s
+}
+
+// LoadingPlaceholder sets the plain text shown while the enhanced control loads.
+func (s *Select) LoadingPlaceholder[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](placeholder V) *Select {
+	s.loadingPlaceholder = filament.NewProp[string](placeholder)
+
+	return s
+}
+
+// WithoutLoadingPlaceholder restores the default loading placeholder.
+func (s *Select) WithoutLoadingPlaceholder() *Select { return s.LoadingPlaceholder("") }
 
 // Searchable sets whether the user can filter the options by typing: a
 // bool, a callback, or an [filament.Expression] the browser follows. A select that searches
@@ -530,8 +606,8 @@ func (s *Select) SubmittedState(ctx *filament.Context, value any) (any, error) {
 // must be fixed to convert a new item's default to its browser representation.
 func (s *Select) LocalItemSupport() filament.LocalItemSupport {
 	messages := &s.messages
-	if s.search != nil || s.optionLabels != nil || s.disableOption != nil ||
-		filament.HasCallbacks(s.options, s.placeholder, s.multiple, s.searchable, s.searchDebounce,
+	if s.search != nil || s.optionLabels != nil || s.disableOption != nil || s.managesOptions() ||
+		filament.HasCallbacks(s.options, s.placeholder, s.native, s.loadingPlaceholder, s.multiple, s.searchable, s.searchDebounce,
 			s.optionsLimit, s.searchLabels, s.searchValues, s.wrapLabels, s.selectable, s.itemCount.min, s.itemCount.max,
 			messages.noOptions, messages.noSearchResults, messages.searchPrompt, messages.searching,
 			messages.maxItems) || s.HasAffixCallbacks() {
@@ -653,8 +729,8 @@ func (s *Select) Validate() error {
 		problems = append(problems, "its Options put a group inside a group; groups cannot contain groups")
 	}
 
-	if debounce, ok := s.searchDebounce.Value(); ok && debounce < 0 {
-		problems = append(problems, "its SearchDebounce is negative")
+	if debounce, ok := s.searchDebounce.Value(); ok && !validSearchDebounce(debounce) {
+		problems = append(problems, "its SearchDebounce must be zero or at least one millisecond")
 	}
 
 	if limit, ok := s.optionsLimit.Value(); ok && limit < 1 {
@@ -664,6 +740,10 @@ func (s *Select) Validate() error {
 	problems = append(problems, s.itemCount.problems()...)
 
 	return joinProblems(problems)
+}
+
+func validSearchDebounce(debounce time.Duration) bool {
+	return debounce == 0 || debounce >= time.Millisecond
 }
 
 // joinProblems joins each problem with a field's setup into one Validate error.
@@ -684,7 +764,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 		return nil, err
 	}
 
-	labels := map[string]string{}
+	labels := map[string]any{}
 
 	// The browser decides which values the state holds, and each label may
 	// query the database, so each value is looked up once, and only the
@@ -709,7 +789,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	available := enabledLabels(selectedOptions)
 	for _, option := range selectedOptions {
 		if _, exists := available[option.Value]; !exists {
-			available[option.Value] = option.Label
+			available[option.Value] = option.wireLabel()
 		}
 	}
 
@@ -727,7 +807,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 		return nil, err
 	}
 
-	if debounce < 0 || debounce > 0 && debounce < time.Millisecond {
+	if !validSearchDebounce(debounce) {
 		return nil, errors.New("filament: search debounce must be zero or at least one millisecond")
 	}
 
@@ -741,17 +821,19 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	}
 
 	props := map[string]any{
-		"searchDebounce":   debounce.Milliseconds(),
-		"optionsLimit":     filament.ResolvedProp(limit, s.optionsLimit),
-		"searchLabels":     s.searchLabels,
-		"searchValues":     s.searchValues,
-		"wrapOptionLabels": s.wrapLabels,
-		"placeholder":      s.placeholderProp(field),
-		"multiple":         s.multiple,
-		"searchable":       s.searchable,
-		"searchesServer":   s.search != nil,
-		"options":          filament.ResolvedProp(options, s.options),
-		"optionLabels":     labels,
+		"searchDebounce":     debounce.Milliseconds(),
+		"optionsLimit":       filament.ResolvedProp(limit, s.optionsLimit),
+		"searchLabels":       s.searchLabels,
+		"searchValues":       s.searchValues,
+		"wrapOptionLabels":   s.wrapLabels,
+		"placeholder":        s.placeholderProp(field),
+		"native":             s.native,
+		"loadingPlaceholder": filament.MapProp(s.loadingPlaceholder, wire.TextOrNull),
+		"multiple":           s.multiple,
+		"searchable":         s.searchable,
+		"searchesServer":     s.search != nil,
+		"options":            filament.ResolvedProp(options, s.options),
+		"optionLabels":       labels,
 
 		"selectablePlaceholder":  s.selectable,
 		"noOptionsMessage":       filament.OrIfBlank(s.messages.noOptions, "No options available."),
@@ -763,6 +845,9 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	maps.Copy(props, s.itemCount.props())
 	maps.Copy(props, s.AffixProps())
 
+	if s.managesOptions() {
+		props["managesOptions"] = true
+	}
 	if s.search != nil {
 		props["searchable"] = true
 	}
@@ -873,7 +958,7 @@ func (s *Select) selectedOptions(ctx *filament.Context, values []string) ([]Sele
 	matched := make(map[string]SelectOption, len(options))
 	for _, option := range options {
 		if requested[option.Value] {
-			if previous, exists := matched[option.Value]; exists && (previous.Label != option.Label || previous.Disabled != option.Disabled) {
+			if previous, exists := matched[option.Value]; exists && (previous.wireLabel() != option.wireLabel() || previous.Disabled != option.Disabled) {
 				return nil, errors.New("the select label callback returned conflicting options for the same value")
 			}
 			matched[option.Value] = option
@@ -1000,12 +1085,12 @@ func selectedValues(value any) []string {
 // enabledLabels returns the label of each enabled option by value, the first
 // one's where options share a value, so each chosen value's label is one
 // lookup.
-func enabledLabels(options []SelectOption) map[string]string {
-	labels := make(map[string]string, len(options))
+func enabledLabels(options []SelectOption) map[string]any {
+	labels := make(map[string]any, len(options))
 
 	for _, option := range options {
 		if _, seen := labels[option.Value]; !seen && !option.Disabled {
-			labels[option.Value] = option.Label
+			labels[option.Value] = option.wireLabel()
 		}
 	}
 

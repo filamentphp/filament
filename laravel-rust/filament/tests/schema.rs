@@ -12,7 +12,7 @@ use filament::props::{Prop, Props};
 use filament::schemas::{
     Breakpoint, Component, CustomComponent, DisplayItem, DisplayItems, Section, Span, Text,
 };
-use filament::{Context, Heroicon, IconSize, Page, Panel, Schema};
+use filament::{Context, Heroicon, HtmlString, IconSize, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
@@ -43,6 +43,56 @@ async fn a_section_and_text_render_with_their_props() {
             { "type": "section", "props": { "heading": "Empty", "description": null } },
         ]),
     );
+}
+
+#[laravel::test]
+async fn html_strings_serialize_the_original_markup_and_plain_text_in_custom_props() {
+    let markup = concat!(
+        "<h2>R&amp;D</h2><div>On<!-- note --><i>line</i></div>",
+        "<template><div>ignored</div><template>nested</template></template>",
+        "<script>let tag = '<template>';</script><style>b { color: red; }</style>",
+        "<noscript>ignored</noscript><svg><title>ignored</title></svg><math><mi>x</mi></math>",
+        "<table><tr><th>Due<td>&pound;10</table>Today<hr><ul><li>One<li>Two</ul>Done",
+    );
+    let plain = "R&D Online Due £10 Today One Two Done";
+    let content = HtmlString::new(markup);
+    assert_eq!(content.as_str(), markup);
+    assert_eq!(content.plain(), plain);
+
+    app([CustomComponent::new("summary", json!({ "title": content }))])
+        .get("/admin/home")
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.title",
+            json!({ "html": markup, "plain": plain }),
+        );
+}
+
+#[laravel::test]
+async fn text_accepts_contextual_html_and_clears_it_with_an_empty_string() {
+    let summary = Text::new(|context: Context| async move {
+        let count = context.get("count").as_u64().unwrap_or_default();
+        Ok(HtmlString::new(format!("<b>{count}</b> items")))
+    });
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({ "count": 2 })) })
+            .schema((
+                TextInput::new("count").numeric(),
+                summary.clone(),
+                summary.content(""),
+            )),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.1.props.content",
+            json!({ "html": "<b>2</b> items", "plain": "2 items" }),
+        )
+        .equals("page.schema.0.schema.2.props.content", json!(""));
 }
 
 #[laravel::test]

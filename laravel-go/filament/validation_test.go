@@ -627,6 +627,29 @@ func TestDistinctChecksTheSameFieldInTheRepeatersOtherItems(t *testing.T) {
 	}))
 }
 
+func TestDistinctRequiresOneTrueBooleanOnlyForRequiredFieldsWithSiblings(t *testing.T) {
+	var submitted map[string]any
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewRepeater("members").Schema([]filament.Component{
+			newConformanceBag("lead").Required(true).Distinct(),
+			newConformanceBag("backup").Distinct(),
+		}),
+	}))
+
+	assertSubmitted(t, submit(client, map[string]any{"members": []string{"one"}, "members.one.lead": false}))
+	state := map[string]any{
+		"members": []string{"one", "two"}, "members.one.lead": false, "members.two.lead": false,
+		"members.one.backup": false, "members.two.backup": false,
+	}
+	errors := assertErrors(t, submit(client, state), "members.one.lead", "members.two.lead")
+	assertJSONEqual(t, errors["members.one.lead"], "At least one lead field must be selected.")
+	state["members.one.lead"] = true
+	assertSubmitted(t, submit(client, state))
+	state["members.one.backup"], state["members.two.backup"] = true, true
+	errors = assertErrors(t, submit(client, state), "members.one.backup", "members.two.backup")
+	assertJSONEqual(t, errors["members.two.backup"], "Only one backup field must be selected.")
+}
+
 func TestCurrentPasswordFailsWithoutASignedInUser(t *testing.T) {
 	var submitted map[string]any
 

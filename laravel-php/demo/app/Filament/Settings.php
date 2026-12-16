@@ -13,6 +13,7 @@ use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 
 class Settings extends Page
@@ -92,11 +93,7 @@ class Settings extends Page
                                 self::PEOPLE,
                                 static fn (string $name): bool => str_contains(strtolower($name), strtolower($search)),
                             ))
-                            ->getOptionLabelsUsing(static fn (array $values): array => array_filter(
-                                self::PEOPLE,
-                                static fn (int $id): bool => in_array((string) $id, $values, true),
-                                ARRAY_FILTER_USE_KEY,
-                            )),
+                            ->getOptionLabelsUsing(static fn (array $values): array => Arr::only(self::PEOPLE, $values)),
                         Select::make('tags')->label('Tags')->multiple()->placeholder('Select tags')
                             ->options(['news' => 'News', 'guides' => 'Guides', 'releases' => 'Releases'])
                             ->disableOptionWhen(static fn (Get $get, string $value): bool => $value === 'releases' && $get('country') === 'fr'),

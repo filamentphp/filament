@@ -324,6 +324,21 @@ func TestRepeatableEntriesRejectInteractiveRowsAndMismatchedColumnsAtStartupOrRe
 	}
 }
 
+func TestEmptyGridCallbacksClearFixedColumnsOnRepeatersAndRepeatableEntries(t *testing.T) {
+	for _, columns := range []filament.Columns{nil, {}} {
+		emptyGrid := func(*filament.Context) (filament.Columns, error) { return columns, nil }
+		client := newPage(t,
+			forms.NewForm("form").Schema([]filament.Component{members().Grid(2).Grid(emptyGrid)}),
+			infolists.NewRepeatableEntry("teams").Grid(2).Grid(emptyGrid).
+				State([]map[string]any{{"name": "Design"}}).
+				Schema([]filament.Component{infolists.NewTextEntry("name")}),
+		)
+		client.Get(editPage).AssertOK().
+			AssertPropMissing("page.schema.0.schema.0.props.grid").
+			AssertPropMissing("page.schema.1.schemaLayout.columns")
+	}
+}
+
 func TestRepeatableEntriesResolveGridAndTableCallbacksAndCheckTheirColumns(t *testing.T) {
 	entry := func(columns ...schemas.TableColumn) *infolists.RepeatableEntry {
 		return infolists.NewRepeatableEntry("teams").
@@ -359,7 +374,9 @@ func TestRepeatableEntriesResolveGridAndTableCallbacksAndCheckTheirColumns(t *te
 		AssertProp("page.schema.0.schema.0.key", "aboveContent")
 	zero := infolists.NewRepeatableEntry("teams").Schema([]filament.Component{infolists.NewTextEntry("name")}).
 		Grid(func(*filament.Context) (filament.Columns, error) { return filament.Columns{"md": 0}, nil })
-	newClient(t, filament.NewPanel("admin").Pages(page(zero))).Get(editPage).AssertInternalServerError()
+	newClient(t, filament.NewPanel("admin").Pages(page(zero))).Get(editPage).AssertInternalServerError().AssertErrorWhere(func(err error) bool {
+		return strings.Contains(err.Error(), `repeatable entry "teams" grid:`)
+	})
 	newClient(t, filament.NewPanel("admin").Pages(page(entry(schemas.NewTableColumn("Team"), schemas.NewTableColumn("Role"))))).
 		Get(editPage).AssertInternalServerError()
 }

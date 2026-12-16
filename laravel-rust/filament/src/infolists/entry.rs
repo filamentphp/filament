@@ -37,7 +37,7 @@ impl Entry {
             component,
             settings: Settings {
                 presentation: Presentation::new(path.into()),
-                state: None,
+                state: State::Inherited,
                 default: Prop::fixed(Value::Null),
                 alignment: Alignment::Start.into(),
                 tooltip: Prop::fixed(String::new()),
@@ -67,8 +67,12 @@ impl Entry {
     /// Callbacks return a [`Value`]. The browser follows expressions unless the default
     /// is a callback. Every branch of a browser expression is visible to the user.
     #[must_use]
-    pub fn state(mut self, state: impl Into<Prop<Value>>) -> Self {
-        self.settings.state = Some(state.into());
+    pub fn state(self, state: impl Into<Prop<Value>>) -> Self {
+        self.with_state(State::Setting(state.into()))
+    }
+
+    pub(super) fn with_state(mut self, state: State) -> Self {
+        self.settings.state = state;
         self
     }
 
@@ -230,13 +234,17 @@ impl Entry {
     pub(super) fn into_text_component(mut self) -> Component {
         let text = self.settings.text.get_or_insert_default();
         // A fixed schema checks the problem at startup, a dynamic one when it renders.
-        if let Some(problem) = text.expression_problem() {
+        let problem = match self.settings.state {
+            State::Invalid(problem) => Some(problem),
+            _ => text.expression_problem(),
+        };
+        if let Some(problem) = problem {
             self.component.props = NodeProps::Invalid(problem);
             return self.component.into();
         }
         let settings = &self.settings;
         self.component.supports_local_items = settings.presentation.supports_local_items()
-            && settings.state.as_ref().is_none_or(Prop::is_local)
+            && !matches!(&settings.state, State::Setting(setting) if !setting.is_local())
             && settings.default.is_local()
             && settings.alignment.is_local()
             && settings.tooltip.is_local()
@@ -538,9 +546,16 @@ macro_rules! entry_builders {
 }
 
 #[derive(Clone, Debug)]
+pub(super) enum State {
+    Inherited,
+    Setting(Prop<Value>),
+    Invalid(&'static str),
+}
+
+#[derive(Clone, Debug)]
 pub(super) struct Settings {
     presentation: Presentation,
-    state: Option<Prop<Value>>,
+    state: State,
     default: Prop<Value>,
     alignment: Prop<Alignment>,
     pub(super) tooltip: Prop<String>,
@@ -557,8 +572,10 @@ pub(super) struct Settings {
 impl Settings {
     async fn resolve_state(&self, context: &Context) -> laravel::Result<ResolvedState> {
         let path = &self.presentation.path;
-        let (mut state, state_path) = if let Some(state) = &self.state {
+        let (mut state, state_path) = if let State::Setting(state) = &self.state {
             (state.resolve(context).await?, None)
+        } else if let State::Invalid(problem) = self.state {
+            return Err(laravel::Error::msg(problem));
         } else if context.entry_scope.from_state {
             let source = context.entry_state_at(path);
             if context.entry_scope.local_items.is_some() && source.1.is_none() {
@@ -619,10 +636,8 @@ impl Settings {
     ) -> Option<(Node, Node)> {
         let source = if let Some(path) = state_path {
             Node::State(path)
-        } else if let Some(expression) = self
-            .state
-            .as_ref()
-            .and_then(|state| state.expression_node_at(container))
+        } else if let State::Setting(state) = &self.state
+            && let Some(expression) = state.expression_node_at(container)
         {
             expression
         } else if used_default && self.default.is_expression() {

@@ -214,7 +214,7 @@ for (const [implementation, origin] of demos) {
         )
         await page.reload()
         await expectOrder('Grace', 'Ada', 'Margaret')
-        await expect(members.getByRole('combobox')).toHaveText([
+        await expect(members.locator('select option:checked')).toHaveText([
             'Member',
             'Team lead',
             'Team lead',
@@ -231,6 +231,8 @@ for (const [implementation, origin] of demos) {
         await expect(reset).toBeHidden()
         await page.reload()
         await expectOrder('Ada Lovelace')
-        await expect(members.getByRole('combobox')).toHaveText('Team lead')
+        await expect(members.locator('select option:checked')).toHaveText(
+            'Team lead',
+        )
     })
 }

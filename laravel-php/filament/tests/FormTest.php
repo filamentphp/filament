@@ -190,6 +190,83 @@ it('rejects an invalid fixed `telRegex()` at startup', function (): void {
         ->and(fn () => TextInput::make('phone')->tel()->telRegex('/^[0-9]+$/D')->validate())->not->toThrow(LogicException::class);
 });
 
+it('reports an invalid `telRegex()` callback when resolving the phone rules', function (): void {
+    $field = TextInput::make('phone')->tel()->telRegex(static fn (): string => '/^(/');
+    $field->validate();
+
+    expect(fn () => $field->getRules(new Context(Request::create('/'))))->toThrow(LogicException::class, 'telRegex()');
+});
+
+it('cleans defaults and hook writes once before validation without replacing the raw field value', function (): void {
+    $calls = 0;
+    $saved = [];
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')->schema([
+            TextInput::make('mode')->live()->afterStateUpdated(static fn (Set $set) => $set('name', '# Ada #')),
+            TextInput::make('name')->stripCharacters(static function (Get $get) use (&$calls): string {
+                $calls++;
+
+                return $get('mode') === 'on' ? '#' : '-';
+            })->trim()->length(3)->submitUsing(static fn (string $state, string $rawState): string => $state . ':' . $rawState),
+            TextInput::make('code')->default(' AB-CD ')->fillUsing(static fn (string $rawState): string => $rawState)->stripCharacters('-')->trim()->length(4),
+            TextInput::make('literal')->default(' # ')->trim()->trim(false)->stripCharacters('#')->stripCharacters(null),
+            TextInput::make('price')->numeric()->stripCharacters(['$', ','])->submitUsing(static fn (string $state, string $rawState): array => [$state, $rawState]),
+        ])->submitUsing(static function (array $data) use (&$saved): void {
+            $saved = $data;
+        }),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'profile', 'method' => 'submit', 'state' => ['mode' => 'on', 'price' => '$1,200.00'], 'updated' => ['mode'], 'old' => ['mode' => 'off'],
+    ])->assertOk()->assertJsonPath('state.name', '# Ada #');
+
+    expect($saved)->toMatchArray(['name' => 'Ada:# Ada #', 'code' => 'ABCD', 'literal' => ' # ', 'price' => ['1200', '$1,200.00']])
+        ->and($calls)->toBe(1);
+
+    $this->postJson('/admin/settings', [
+        'component' => 'profile', 'method' => 'submit', 'state' => ['price' => '$10,000,000,000,000,001'],
+    ])->assertOk()->assertJsonPath('errors.price', 'The price field must not have more than 15 significant digits.');
+});
+
+it('checks all significant digits for `distinct()` and `length()` on formatted numbers', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('prices')->schema([
+            TextInput::make('code')->numeric()->stripCharacters('$')->length(14)->validationMessages(['digits' => 'Use :digits digits.']),
+            Repeater::make('rows')->schema([TextInput::make('price')->numeric()->stripCharacters('$')->distinct()]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'prices', 'method' => 'submit', 'state' => [
+            'code' => '$12345678901234.1', 'rows' => ['a', 'b'],
+            'rows.a.price' => '$1.00000000000001', 'rows.b.price' => '$1.00000000000002',
+        ],
+    ])->assertOk()->assertJsonPath('errors', ['code' => 'Use 14 digits.']);
+});
+
+it('requires one selected boolean with `distinct()` only when there are siblings', function (): void {
+    $primary = new class('primary') extends Field
+    {
+        public function getType(): string
+        {
+            return 'toggle';
+        }
+    };
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('team')->schema([Repeater::make('members')->schema([$primary->required()->distinct()])]),
+    ])])->register();
+
+    $submit = fn (array $state) => $this->postJson('/admin/settings', ['component' => 'team', 'method' => 'submit', 'state' => $state])->assertOk();
+    $submit(['members' => ['a'], 'members.a.primary' => false])->assertJsonMissingPath('errors');
+    $submit(['members' => ['a', 'b'], 'members.a.primary' => true, 'members.b.primary' => false])->assertJsonMissingPath('errors');
+    $submit(['members' => ['a', 'b'], 'members.a.primary' => false, 'members.b.primary' => false])->assertJsonPath('errors', [
+        'members.a.primary' => 'At least one primary field must be selected.',
+        'members.b.primary' => 'At least one primary field must be selected.',
+    ]);
+});
+
 it('rejects non-boolean expression results instead of coercing protected-state flags', function (): void {
     $context = new Context(Request::create('/'));
     $expression = Expression::when(Expression::all(), then: 'yes', otherwise: 'no');
@@ -968,6 +1045,44 @@ it('runs hooks in last-change order, bubbles once inside out and isolates config
         'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['a', 'b', 'a'],
         'old' => ['a' => 23], 'state' => ['log' => '', 'a' => 'new', 'b' => 'new'],
     ])->assertOk()->assertJsonPath('state.log', 'b a:23 inner outer ')->assertJsonPath('schema.3.props.content', 'b a:23 inner outer ');
+});
+
+it('runs a slot owner hook once when the update moves the field in a dynamic schema', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')->schema([
+            TextInput::make('log'),
+            Section::make('Profile')->schema(static fn (Context $context): array => [
+                ...($context->get('log') ? [Text::make('Updated')] : []),
+                TextInput::make('name')
+                    ->afterStateUpdated(static fn (Context $context) => $context->set('log', $context->get('log') . 'updated'))
+                    ->belowContent(TextInput::make('alias')),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['name', 'alias'],
+        'state' => ['name' => 'Jane', 'alias' => 'J', 'log' => ''],
+    ])->assertOk()->assertJsonPath('state.log', 'updated');
+});
+
+it('bubbles slot edits to an owner enabled after its direct update was skipped', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')->schema([
+            TextInput::make('name')
+                ->disabled(static fn (Context $context): bool => $context->get('mode') === 'locked')
+                ->afterStateUpdated(static fn (Context $context) => $context->set('log', 'updated'))
+                ->belowContent(TextInput::make('alias')),
+            TextInput::make('unlock')->afterStateUpdated(static fn (Context $context) => $context->set('mode', 'open')),
+            TextInput::make('mode'),
+            TextInput::make('log'),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['name', 'unlock', 'alias'],
+        'state' => ['name' => 'Jane', 'alias' => 'J', 'unlock' => 'yes', 'mode' => 'locked', 'log' => ''],
+    ])->assertOk()->assertJsonPath('state.log', 'updated');
 });
 
 it('bounds dynamic schema resolution when updating many fields, with or without a hook', function (): void {

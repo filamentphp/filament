@@ -190,6 +190,15 @@
                         "compact",
                         "none"
                     ]
+                },
+                "alignment": {
+                    "type": "string",
+                    "enum": [
+                        "start",
+                        "center",
+                        "end",
+                        "between"
+                    ]
                 }
             },
             "additionalProperties": false,
@@ -1879,7 +1888,7 @@
                     "$ref": "#/definitions/ExtraAttributes"
                 },
                 "content": {
-                    "type": "string"
+                    "$ref": "#/definitions/TextContent"
                 },
                 "color": {
                     "$ref": "#/definitions/Color"
@@ -1978,6 +1987,30 @@
             ],
             "additionalProperties": false,
             "description": "The `props` of a `text` component."
+        },
+        "TextContent": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "html": {
+                            "type": "string"
+                        },
+                        "plain": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "html",
+                        "plain"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "Ordinary text, or explicit HTML with its plain-text equivalent."
         },
         "TextSize": {
             "type": "string",
@@ -2660,7 +2693,15 @@
                     ]
                 },
                 "text": {
-                    "type": "string"
+                    "$ref": "#/definitions/TextContent"
+                },
+                "numberLocale": {
+                    "type": "string",
+                    "description": "Localize already rounded, ungrouped decimal text in the browser."
+                },
+                "currency": {
+                    "type": "string",
+                    "description": "ISO 4217 code for a localized monetary amount."
                 },
                 "suffix": {
                     "type": [
@@ -2673,7 +2714,7 @@
                         "string",
                         "null"
                     ],
-                    "description": "Copied instead of `text`."
+                    "description": "Copied instead of the displayed plain text and affixes."
                 },
                 "color": {
                     "anyOf": [
@@ -3100,7 +3141,7 @@
                 },
                 "extraInputAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
-                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
@@ -3149,6 +3190,10 @@
                         "null"
                     ]
                 },
+                "hasStateCleanup": {
+                    "type": "boolean",
+                    "description": "Let the server clean up the raw text before applying length limits."
+                },
                 "maxLength": {
                     "anyOf": [
                         {
@@ -3158,7 +3203,7 @@
                             "type": "null"
                         }
                     ],
-                    "description": "The most characters the input takes, or `null` for no limit."
+                    "description": "The most Unicode code points the input takes, or `null` for no limit."
                 },
                 "minLength": {
                     "anyOf": [
@@ -3169,7 +3214,7 @@
                             "type": "null"
                         }
                     ],
-                    "description": "The fewest characters the input needs, or `null` for no minimum."
+                    "description": "The fewest Unicode code points the input needs, or `null` for no minimum."
                 },
                 "inputMode": {
                     "type": [
@@ -3371,7 +3416,7 @@
                 },
                 "extraInputAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
-                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
@@ -3789,7 +3834,7 @@
                 },
                 "extraInputAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
-                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
@@ -3825,6 +3870,21 @@
                         "null"
                     ]
                 },
+                "native": {
+                    "type": "boolean",
+                    "description": "Use the browser's single select when the options don't require the enhanced control."
+                },
+                "loadingPlaceholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text in place of the skeleton while the enhanced control loads."
+                },
+                "managesOptions": {
+                    "type": "boolean",
+                    "description": "Retain the query when leaving the list to create or edit an option."
+                },
                 "multiple": {
                     "type": "boolean"
                 },
@@ -3853,7 +3913,7 @@
                 "optionLabels": {
                     "type": "object",
                     "additionalProperties": {
-                        "type": "string"
+                        "$ref": "#/definitions/TextContent"
                     },
                     "description": "Labels of chosen values, using the ID itself for unresolved remote choices."
                 },
@@ -3946,11 +4006,13 @@
                 "inlineSuffix",
                 "label",
                 "live",
+                "loadingPlaceholder",
                 "maxItems",
                 "maxItemsMessage",
                 "minItems",
                 "multiple",
                 "name",
+                "native",
                 "noOptionsMessage",
                 "noSearchResultsMessage",
                 "optionLabels",
@@ -3984,7 +4046,7 @@
                     "type": "string"
                 },
                 "label": {
-                    "type": "string"
+                    "$ref": "#/definitions/TextContent"
                 },
                 "disabled": {
                     "type": "boolean"
@@ -4124,7 +4186,7 @@
                 },
                 "extraInputAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
-                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
@@ -5048,7 +5110,7 @@
                 },
                 "extraInputAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",
-                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes",

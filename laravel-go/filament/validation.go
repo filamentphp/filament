@@ -295,7 +295,7 @@ func (f *FieldBase[Self]) Prohibits(others ...string) Self {
 // Distinct requires a value that differs from the same field's in the other
 // items of the repeater around it, even through layout components. A bool
 // allows one item to be true, failing "distinct.only_one_must_be_selected"
-// otherwise, and when the field is required, needs one, failing
+// otherwise, and when required with sibling items, needs one, failing
 // "distinct.must_be_selected". A list fails "distinct" when it shares a
 // value with another item's. A blank value, or a field outside a repeater,
 // passes.
@@ -317,23 +317,55 @@ func (f *FieldBase[Self]) distinctWhen(condition Prop[bool]) Self {
 			return nil, err
 		}
 
-		siblings := slices.Collect(maps.Values(f.siblingRepeaterItemStates(ctx)))
-
 		required, err := settings.required.Resolve(ctx)
 		if err != nil {
 			return nil, err
 		}
 
 		return []validation.Rule{rule.Func(func(_ context.Context, field validation.Field) error {
-			return distinctFailure(field.Value, siblings, required)
+			if blank(field.Value) {
+				return nil
+			}
+			siblings := f.siblingRepeaterItemStates(ctx, ctx.where.validationValues)
+			if ctx.where.validatingItem {
+				if err := normalizeDistinctSiblings(ctx, siblings); err != nil {
+					return err
+				}
+			}
+
+			return distinctFailure(field.Value, slices.Collect(maps.Values(siblings)), required)
 		})}, nil
 	})
+}
+
+// An item action compares against the other items without validating or
+// submitting them. Resolve only the matching fields, using each item's schema.
+func normalizeDistinctSiblings(ctx *Context, siblings map[string]any) error {
+	resolved := ctx.where.tree
+	for path, value := range siblings {
+		for _, index := range resolved.fieldsAt(path) {
+			here := resolved.contextFor(ctx, index, ctx.State)
+			if here.repeater.path != ctx.repeater.path || here.repeater.field.base() != ctx.repeater.field.base() {
+				continue
+			}
+			field := resolved.entries[index].field
+			cleaned, err := field.normalizeState(here, value)
+			if err != nil {
+				return err
+			}
+			if siblings[path], err = field.toSubmitted(here, ctx.State, cleaned); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
 }
 
 // siblingRepeaterItemStates returns the field's value in each other item of
 // the repeater around it, even through layout components, keyed by the
 // field's state path in that item. Outside a repeater it's empty.
-func (f *FieldBase[Self]) siblingRepeaterItemStates(ctx *Context) map[string]any {
+func (f *FieldBase[Self]) siblingRepeaterItemStates(ctx *Context, state *FormState) map[string]any {
 	if ctx.ParentRepeater() == nil {
 		return nil
 	}
@@ -342,7 +374,7 @@ func (f *FieldBase[Self]) siblingRepeaterItemStates(ctx *Context) map[string]any
 	path := strings.TrimPrefix(cmp.Or(ctx.where.path, f.name), repeater+"."+itemKey+".")
 	states := map[string]any{}
 
-	items, _ := ctx.State.Get(repeater).(Items)
+	items, _ := state.Get(repeater).(Items)
 	for _, item := range items {
 		if item.Key != itemKey {
 			states[repeater+"."+item.Key+"."+path], _ = getPath(item.Values, path)
@@ -354,7 +386,7 @@ func (f *FieldBase[Self]) siblingRepeaterItemStates(ctx *Context) map[string]any
 
 // siblingField is a field built on [FieldBase], which internal/fields reaches.
 type siblingField interface {
-	siblingRepeaterItemStates(ctx *Context) map[string]any
+	siblingRepeaterItemStates(ctx *Context, state *FormState) map[string]any
 	distinctWhenCondition(condition Prop[bool])
 }
 
@@ -368,7 +400,7 @@ func init() {
 			return nil
 		}
 
-		return sibling.siblingRepeaterItemStates(c)
+		return sibling.siblingRepeaterItemStates(c, c.State)
 	}
 	fields.DistinctWhen = func(field any, condition any) {
 		sibling, isField := field.(siblingField)

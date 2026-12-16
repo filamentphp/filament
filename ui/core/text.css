@@ -4,6 +4,22 @@
     font-weight: var(--font-weight-normal, 400);
     color: var(--fi-sc-text-color);
 
+    & a {
+        @apply rounded-fi-small underline underline-offset-2;
+
+        color: inherit;
+        overflow-wrap: anywhere;
+
+        &:hover {
+            @apply decoration-2;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+    }
+
     &.fi-size-xs {
         @apply text-fi-caption;
     }

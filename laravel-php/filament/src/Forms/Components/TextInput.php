@@ -2,12 +2,13 @@
 
 namespace Filament\Forms\Components;
 
+use Brick\Math\BigDecimal;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Concerns\HasAffixes;
 use Filament\Forms\Rules\NumberValue;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Validator;
 use LogicException;
 
 class TextInput extends Field
@@ -47,9 +48,6 @@ class TextInput extends Field
 
     /** @var string | Closure(mixed ...): ?string | null */
     protected string | Closure | null $telRegex = null;
-
-    /** @var bool | Closure(mixed ...): bool */
-    protected bool | Closure $isTrimmed = false;
 
     /** @var array<string> | Expression<list<string>> | Closure(mixed ...): ?array<string> | null */
     protected array | Expression | Closure | null $datalist = null;
@@ -306,19 +304,13 @@ class TextInput extends Field
 
     public function getTelRegex(Context $context): string
     {
-        return $this->evaluate($this->telRegex, $context) ?? static::DEFAULT_TEL_REGEX;
-    }
+        $regex = $this->evaluate($this->telRegex, $context) ?? static::DEFAULT_TEL_REGEX;
 
-    public function trim(bool | Closure $condition = true): static
-    {
-        $this->isTrimmed = $condition;
+        if ($this->telRegex instanceof Closure) {
+            $this->validateTelRegex($regex);
+        }
 
-        return $this;
-    }
-
-    public function isTrimmed(Context $context): bool
-    {
-        return $this->evaluateBoolean($this->isTrimmed, $context);
+        return $regex;
     }
 
     /** @param array<string> | Expression<list<string>> | Closure(mixed ...): ?array<string> | null $options */
@@ -357,7 +349,7 @@ class TextInput extends Field
     public function toBrowser(Context $context, mixed $value): mixed
     {
         if ($this->isNumber($context)) {
-            return static::toNumber($value);
+            return $this->hasStateCleanup() ? $value : static::toNumber($value);
         }
 
         return match (true) {
@@ -367,11 +359,15 @@ class TextInput extends Field
         };
     }
 
-    /** Trims text when `trim()` is on, before validation, and submits empty text as `null`. */
     public function toSubmitted(Context $context, mixed $value): mixed
     {
-        if (is_string($value) && $this->isTrimmed($context)) {
-            $value = Str::trim($value);
+        if (is_string($value) && $this->hasStateCleanup() && $this->isNumber($context)) {
+            $number = static::toNumber($value);
+
+            // Never accept a rounded amount when converting formatted decimal text.
+            if ((is_int($number) || is_float($number)) && BigDecimal::of(trim($value))->isEqualTo(static::formatNumber($number))) {
+                return $number;
+            }
         }
 
         return $value === '' ? null : $value;
@@ -392,8 +388,15 @@ class TextInput extends Field
 
     public function validate(): void
     {
-        if (is_string($this->telRegex) && (@preg_match($this->telRegex, '') === false)) {
-            throw new LogicException("A text input's telRegex() [{$this->telRegex}] isn't a valid PHP regular expression.");
+        if (is_string($this->telRegex)) {
+            $this->validateTelRegex($this->telRegex);
+        }
+    }
+
+    protected function validateTelRegex(string $regex): void
+    {
+        if (@preg_match($regex, '') === false) {
+            throw new LogicException("A text input's telRegex() [{$regex}] isn't a valid PHP regular expression.");
         }
     }
 
@@ -419,27 +422,44 @@ class TextInput extends Field
     /**
      * Counts characters, or the digits of a number. A length that isn't positive sets no limit.
      *
-     * @return list<string>
+     * @return list<string | Closure>
      */
     protected function getLengthRules(Context $context): array
     {
         $isNumber = $this->isNumber($context);
 
         if (($length = static::positiveLength($this->evaluate($this->length, $context))) !== null) {
-            return [($isNumber ? 'digits:' : 'size:') . $length];
+            return [$isNumber ? $this->digitRule($context, "digits:{$length}") : "size:{$length}"];
         }
 
         $rules = [];
 
         if (($maxLength = static::positiveLength($this->evaluate($this->maxLength, $context))) !== null) {
-            $rules[] = ($isNumber ? 'max_digits:' : 'max:') . $maxLength;
+            $rules[] = $isNumber ? $this->digitRule($context, "max_digits:{$maxLength}") : "max:{$maxLength}";
         }
 
         if (($minLength = static::positiveLength($this->evaluate($this->minLength, $context))) !== null) {
-            $rules[] = ($isNumber ? 'min_digits:' : 'min:') . $minLength;
+            $rules[] = $isNumber ? $this->digitRule($context, "min_digits:{$minLength}") : "min:{$minLength}";
         }
 
         return $rules;
+    }
+
+    protected function digitRule(Context $context, string $rule): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($context, $rule): void {
+            // The native digit rules cast floats to strings at PHP's configured precision.
+            $validator = Validator::make(
+                ['value' => is_float($value) ? static::formatNumber($value) : $value],
+                ['value' => $rule],
+                $this->getValidationMessages($context),
+                ['value' => $this->getValidationAttribute($context)],
+            );
+
+            if ($validator->fails()) {
+                $fail($validator->errors()->first('value'));
+            }
+        };
     }
 
     public function getValidationMessages(Context $context): array
@@ -461,6 +481,7 @@ class TextInput extends Field
         return [
             ...parent::getProps($context),
             'type' => $type,
+            ...($this->hasStateCleanup() ? ['hasStateCleanup' => true] : []),
             'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder'),
             ...$this->getAffixProps($context),
             'maxLength' => static::positiveLength($context->prop('maxLength', $this->maxLength, $this)),

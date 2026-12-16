@@ -6,11 +6,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schemas::CustomComponent;
-use filament::{Color, Context};
+use filament::schemas::{CustomComponent, Modal, Section};
+use filament::{Color, Context, HtmlString, Schema};
 use laravel::testing::prelude::*;
+use serde::Deserialize;
 
 use common::{METHODS, PAGE, Submission, Submitted};
 
@@ -46,6 +48,8 @@ async fn a_select_sends_its_props_and_options() {
                 "helperText": null,
                 "required": true,
                 "disabled": false,
+                "native": true,
+                "loadingPlaceholder": null,
                 "multiple": false,
                 "searchable": true,
                 "searchesServer": false,
@@ -78,6 +82,439 @@ async fn a_select_sends_its_props_and_options() {
             },
         }),
     );
+}
+
+#[laravel::test]
+async fn grouped_html_labels_survive_expression_round_trips_without_changing_the_ids() {
+    let label = HtmlString::new("<b>Zoë &amp; Ada</b><br>Editors");
+    let option = SelectOption::from(("007", label));
+    assert_eq!(option.label(), "Zoë & Ada Editors");
+    let options = vec![SelectOption::group("Staff", [option])];
+    let submitted = Submitted::default();
+    let app = common::form_app(submitted.form().schema((
+        TextInput::new("role").default("staff"),
+        Select::new("owner").default("007").options(when(
+            state("role").is("staff"),
+            options,
+            Vec::new(),
+        )),
+    )));
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let props = page.prop("page.schema.0.schema.1.props").unwrap();
+    let expected = json!({"html":"<b>Zoë &amp; Ada</b><br>Editors", "plain":"Zoë & Ada Editors"});
+    assert_eq!(props["options"][0]["options"][0]["label"], expected);
+    assert_eq!(props["optionLabels"]["007"], expected);
+    app.post(METHODS)
+        .json(common::submit(json!({"role":"staff", "owner":"007"})))
+        .await
+        .assert_submitted();
+    app.post(METHODS)
+        .json(common::submit(json!({"role":"staff", "owner":"7"})))
+        .await
+        .assert_errors(&["owner"]);
+}
+
+#[laravel::test]
+async fn presentation_settings_follow_expressions_and_can_be_reset_independently() {
+    let app = common::form_app(
+        Form::new("settings").schema((
+            TextInput::new("mode").default("simple"),
+            Select::new("status")
+                .native(|_: Context| async { panic!("replaced") })
+                .native(state("mode").is("simple"))
+                .loading_placeholder(when(state("mode").is("simple"), "Loading…", "Wait…")),
+            Select::new("topic")
+                .native(|context: Context| async move { Ok(context.get("mode") != "simple") })
+                .loading_placeholder(|_: Context| async { panic!("cleared") })
+                .without_loading_placeholder()
+                .searching_message("Looking…"),
+        )),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let status = page.prop("page.schema.0.schema.1").unwrap();
+    assert_eq!(status["props"]["native"], true);
+    assert_eq!(status["props"]["loadingPlaceholder"], "Loading…");
+    assert_eq!(status["expressions"]["native"]["eq"][0]["state"], "mode");
+    assert_eq!(
+        status["expressions"]["loadingPlaceholder"]["if"][2]["value"],
+        "Wait…"
+    );
+    page.equals("page.schema.0.schema.2.props.native", false)
+        .equals(
+            "page.schema.0.schema.2.props.loadingPlaceholder",
+            json!(null),
+        )
+        .equals("page.schema.0.schema.2.props.searchingMessage", "Looking…");
+}
+
+#[laravel::test]
+async fn startup_checks_fixed_option_forms_without_resolving_actions_or_callbacks() {
+    let duplicate = [TextInput::new("name"), TextInput::new("name")];
+    let owner = Select::new("owner")
+        .disabled(|_: Context| async { panic!("disabled at startup") })
+        .options(|_: Context| async { panic!("options at startup") })
+        .manage_option_actions(|_: Action| -> Action { panic!("customized at startup") });
+    for (select, problem) in [
+        (
+            owner.clone().create_option_form(duplicate.clone()),
+            "form.name",
+        ),
+        (
+            owner.clone().edit_option_form(duplicate.clone()),
+            "form.name",
+        ),
+        (
+            owner
+                .clone()
+                .manage_option_form([Select::new("role").options_limit(0)]),
+            "options_limit() must be a positive integer",
+        ),
+    ] {
+        let error = common::form_app(Form::new("form").schema([select]))
+            .boot()
+            .await
+            .expect_err("invalid fixed option form")
+            .to_string();
+        assert!(error.contains(problem), "{error}");
+    }
+
+    let select = owner
+        .manage_option_form(duplicate)
+        .without_edit_option_form()
+        .create_option_form(|_: Context| async {
+            Err::<Schema, _>(laravel::Error::msg("resolved form at startup"))
+        });
+    common::form_app(Form::new("form").schema([select]))
+        .boot()
+        .await
+        .expect("only the final, dynamic declaration remains");
+}
+
+#[laravel::test]
+async fn option_actions_follow_later_fields_and_require_an_enabled_owner_to_open_or_apply() {
+    let select = Select::new("owner")
+        .default("0")
+        .disabled(state("title").is("locked"))
+        .options(when(
+            state("title").is_filled(),
+            vec![SelectOption::new("0", "Ada")],
+            Vec::new(),
+        ))
+        .manage_option_form([TextInput::new("name")])
+        .create_option_modal_heading(when(state("title").is("locked"), "Add owner", "Create"))
+        .edit_option_modal_heading(when(state("title").is("locked"), "Rename owner", "Edit"));
+    let app = common::form_app(
+        Form::new("form").schema((select, TextInput::new("title").default("locked"))),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let owner = page.prop("page.schema.0.schema.0").unwrap();
+    assert_eq!(owner["props"]["disabled"], true);
+    let actions = &owner["schema"][0]["schema"];
+    for (index, name, key, heading) in [
+        (0, "createOption", "modal", "Add owner"),
+        (1, "editOption", "editOption:0", "Rename owner"),
+    ] {
+        let component = format!("form.owner.@suffixActions.{name}");
+        let action = &actions[index];
+        assert_eq!(action["key"], component);
+        assert_eq!(action["props"]["disabled"], true);
+        assert_eq!(action["expressions"]["disabled"]["eq"][0]["state"], "title");
+        assert_eq!(action["surfaces"]["modal"]["props"]["heading"], heading);
+        let request = |method, title| {
+            common::call(
+                &component,
+                method,
+                json!({
+                    "surface":"modal", "key":key,
+                    "request":common::call("form", "submit", json!({}), json!({"name":"Ada"})),
+                }),
+                json!({"owner":"0", "title":title}),
+            )
+        };
+        for method in ["prepareSurface", "applySurface"] {
+            app.post(METHODS)
+                .json(request(method, "locked"))
+                .await
+                .assert_not_found();
+        }
+        app.post(METHODS)
+            .json(request("prepareSurface", "open"))
+            .await
+            .assert_ok();
+    }
+}
+
+#[laravel::test]
+async fn multiple_creation_treats_an_empty_scalar_as_no_selection_but_keeps_zero() {
+    let select = Select::new("members")
+        .multiple(true)
+        .options([("0", "Ada"), ("1", "Grace")])
+        .create_option_form([TextInput::new("name")])
+        .create_option_using(|_, data: Name| async move {
+            assert_eq!(data.name, "Grace");
+            Ok(1)
+        });
+    for (previous, limit, expected) in [("", 1, json!(["1"])), ("0", 2, json!(["0", "1"]))] {
+        let app = common::form_app(Form::new("form").schema([select.clone().max_items(limit)]));
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "form.members.@suffixActions.createOption",
+                "applySurface",
+                json!({
+                    "surface":"modal", "key":"modal",
+                    "request":common::call("form", "submit", json!({}), json!({"name":"Grace"})),
+                }),
+                json!({"members":previous}),
+            ))
+            .await;
+        assert_eq!(response.assert_ok().json()["state"]["members"], expected);
+    }
+}
+
+#[laravel::test]
+async fn option_actions_follow_custom_suffix_actions_and_keep_the_selected_modal_key() {
+    let managed = Select::new("owner")
+        .options([("0", "Ada"), ("1", "Grace")])
+        .default("0")
+        .manage_option_form([TextInput::new("name")])
+        .live(false)
+        .create_option_modal_heading("Unused")
+        .without_create_option_modal_heading()
+        .edit_option_modal_heading(|context: Context| async move {
+            Ok(format!("Edit {}", context.get_string("owner").unwrap()))
+        })
+        .edit_option_action(|action: Action| {
+            action
+                .label("Rename")
+                .modal(|modal: Modal| modal.key("wrong").submit_action_label("Rename"))
+        })
+        .manage_option_actions(|action: Action| action.color(Color::Success).label("Manage"))
+        .create_option_action(|_: Action| -> Action { panic!("cleared") })
+        .without_create_option_action()
+        .suffix_action(Action::new("help").icon("heroicon-m-plus").url("/help"));
+    let app = common::form_app(Form::new("form").schema([managed]));
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let owner = page.prop("page.schema.0.schema.0").unwrap();
+    assert!(owner["props"]["live"].is_object());
+    let actions = &owner["schema"][0]["schema"];
+    assert_eq!(actions[0]["key"], "form.owner.@suffixActions.help");
+    assert_eq!(actions[1]["props"]["label"], "Manage");
+    assert_eq!(actions[1]["props"]["trigger"], "iconButton");
+    assert_eq!(
+        actions[1]["surfaces"]["modal"]["props"]["heading"],
+        "Create"
+    );
+    assert_eq!(actions[2]["props"]["label"], "Rename");
+    assert_eq!(actions[2]["props"]["color"], "success");
+    let modal = &actions[2]["surfaces"]["modal"];
+    assert_eq!(modal["key"], "editOption:0");
+    assert_eq!(modal["props"]["heading"], "Edit 0");
+    assert_eq!(modal["props"]["submitActionLabel"], "Rename");
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Name {
+    name: String,
+}
+
+#[laravel::test]
+async fn editing_rechecks_the_enabled_choice_and_authorization_before_applying_typed_data() {
+    let app = common::form_app(
+        Form::new("form").schema((
+            Select::new("owner")
+                .options([("0", "Ada"), ("1", "Grace"), ("2", "Lin")])
+                .edit_option_form([TextInput::new("name").required(true)])
+                .disable_option_when(|_, value, _| async move { Ok(value == "2") })
+                .edit_option_action(
+                    |context: Context, action: Action, value: String| async move {
+                        Ok(action.authorize(value == "0" || context.get("mode") == "admin"))
+                    },
+                )
+                .fill_edit_option_action_form_using(|_, value| async move {
+                    assert_eq!(value, "0");
+                    Ok(json!({"name":"Ada"}))
+                })
+                .update_option_using(|context, value, data: Name| async move {
+                    assert_eq!(value, "0");
+                    context.set("title", data.name);
+                    Ok(())
+                }),
+            TextInput::new("mode"),
+            TextInput::new("title"),
+        )),
+    );
+    let component = "form.owner.@suffixActions.editOption";
+    let response = app
+        .post(METHODS)
+        .json(common::call(
+            component,
+            "prepareSurface",
+            json!({"surface":"modal", "key":"editOption:0"}),
+            json!({"owner":"0"}),
+        ))
+        .await;
+    assert_eq!(
+        response.assert_ok().json()["result"]["schema"][0]["props"]["state"]["name"],
+        "Ada"
+    );
+    let apply = |value: &str, key: &str, mode: &str, name: &str| {
+        common::call(
+            component,
+            "applySurface",
+            json!({
+                "surface":"modal", "key":format!("editOption:{key}"), "mount":{"value":"1"},
+                "request":common::call("form", "submit", json!({}), json!({"name":name})),
+            }),
+            json!({"owner":value,"mode":mode,"title":"Draft"}),
+        )
+    };
+    for (value, key, mode) in [
+        ("1", "0", "admin"),
+        ("1", "1", "guest"),
+        ("2", "2", "admin"),
+        ("00", "00", "admin"),
+    ] {
+        app.post(METHODS)
+            .json(apply(value, key, mode, "Changed"))
+            .await
+            .assert_not_found();
+    }
+    let response = app.post(METHODS).json(apply("0", "0", "guest", "")).await;
+    let invalid = response.assert_ok().json();
+    assert!(invalid["result"]["errors"]["name"].is_string());
+    assert!(invalid.get("state").is_none());
+    let response = app
+        .post(METHODS)
+        .json(apply("0", "0", "guest", "Ada Lovelace"))
+        .await;
+    assert_eq!(
+        response.assert_ok().json()["state"],
+        json!({"title":"Ada Lovelace"})
+    );
+}
+
+#[laravel::test]
+async fn create_resolves_the_form_on_open_and_applies_typed_data_in_the_field_scope() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let schemas = Arc::clone(&calls);
+    let select = Select::new("owners")
+        .options([("0", "Ada"), ("1", "Grace")])
+        .multiple(true)
+        .max_items(2)
+        .manage_option_form([TextInput::new("unused")])
+        .without_edit_option_form()
+        .create_option_form(move |context: Context| {
+            schemas.fetch_add(1, Ordering::SeqCst);
+            async move {
+                assert_eq!(context.get("title"), "Draft");
+                context.set("title", "isolated");
+                Ok(Schema::new([TextInput::new("name").required(true)]))
+            }
+        })
+        .create_option_using(|context, data: Name| async move {
+            assert_eq!(data.name, "Grace");
+            assert_eq!(context.get("title"), "Draft");
+            Ok(1)
+        })
+        .after_state_updated(|context| async move {
+            assert_eq!(context.get("owners"), json!(["0", "1"]));
+            context.set("title", "Changed");
+            Ok(())
+        });
+    let app = common::form_app(
+        Form::new("form").schema([Section::new("Team")
+            .state_path("team")
+            .schema((select, TextInput::new("title")))]),
+    );
+    let component = "form.owners.@suffixActions.createOption";
+    let state = json!({"team.owners":["0"], "team.title":"Draft"});
+    app.get(PAGE).await.assert_ok();
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let response = app
+        .post(METHODS)
+        .json(common::call(
+            component,
+            "prepareSurface",
+            json!({"surface":"modal"}),
+            state.clone(),
+        ))
+        .await;
+    let prepared = response.assert_ok().json();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let another = &prepared["result"]["schema"][1]["schema"][1]["props"];
+    assert_eq!(another["label"], "Create & create another");
+    assert_eq!(another["resetFormAfterSubmit"], json!([]));
+
+    let request = common::call(
+        "form",
+        "submit",
+        json!({}),
+        json!({"name":"Grace", "extra":"ignored"}),
+    );
+    let response = app
+        .post(METHODS)
+        .json(common::call(
+            component,
+            "applySurface",
+            json!({"surface":"modal", "key":"modal", "request":request}),
+            state,
+        ))
+        .await;
+    assert_eq!(
+        response.assert_ok().json()["state"],
+        json!({"team.owners":["0", "1"], "team.title":"Changed"})
+    );
+}
+
+#[laravel::test]
+async fn disabled_and_reset_forms_never_mount_and_remote_creations_respect_the_label_limit() {
+    let form = [TextInput::new("name")];
+    let app = common::form_app(
+        Form::new("form").schema(vec![
+            Select::new("locked")
+                .manage_option_form(form.clone())
+                .disabled(true),
+            Select::new("removed")
+                .manage_option_form(form.clone())
+                .without_manage_option_form(),
+            Select::new("many")
+                .get_search_results_using(|_, _| async { Ok(Vec::new()) })
+                .get_option_labels_using(|_, _| async { Ok(Vec::new()) })
+                .create_option_form(form.clone())
+                .multiple(true),
+            Select::new("restricted")
+                .manage_option_form(form)
+                .disabled(|_: Context| async { Ok(true) }),
+        ]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    for index in [0, 3] {
+        let owner = page.prop(&format!("page.schema.0.schema.{index}")).unwrap();
+        assert!(owner["schema"][0].get("schema").is_none());
+    }
+    let removed = page.prop("page.schema.0.schema.1").unwrap();
+    assert!(removed["props"].get("managesOptions").is_none());
+    assert!(removed["props"]["live"].is_null());
+    let many = page.prop("page.schema.0.schema.2").unwrap();
+    assert!(many["props"]["live"].is_object());
+    for name in ["locked", "restricted", "removed", "many"] {
+        app.post(METHODS)
+            .json(common::call(
+                &format!("form.{name}.@suffixActions.createOption"),
+                "prepareSurface",
+                json!({"surface":"modal"}),
+                json!({"many": vec!["a"; 100]}),
+            ))
+            .await
+            .assert_not_found();
+    }
 }
 
 #[laravel::test]

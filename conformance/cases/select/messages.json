@@ -42,6 +42,8 @@
                                                 "suffixIconColor": "gray",
                                                 "inlinePrefix": false,
                                                 "inlineSuffix": false,
+                                                "native": true,
+                                                "loadingPlaceholder": null,
                                                 "multiple": false,
                                                 "searchable": false,
                                                 "searchesServer": false,
@@ -72,6 +74,8 @@
                                             "key": "messages.worded",
                                             "props": {
                                                 "$etc": true,
+                                                "native": false,
+                                                "loadingPlaceholder": "Loading statuses…",
                                                 "selectablePlaceholder": false,
                                                 "noOptionsMessage": "No statuses yet.",
                                                 "noSearchResultsMessage": "No matching statuses.",

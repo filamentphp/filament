@@ -1,4 +1,5 @@
-import { createRoot } from 'react-dom/client'
+import { createRoot, hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server.browser'
 
 import type {
     Color,
@@ -7,7 +8,13 @@ import type {
     TextSize,
     FontWeight,
 } from '../../../core/contract'
-import { Badge, Schema, Select, Text } from '../../../react'
+import {
+    Badge,
+    sanitizeRichContent,
+    Schema,
+    Select,
+    Text,
+} from '../../../react'
 
 const defaults = {
     color: 'gray',
@@ -169,9 +176,56 @@ const schema: SchemaComponent[] = [
     },
 ]
 
+const notes = sanitizeRichContent(
+    '## Delivery\n\n**Ada** &amp; Sam<br>Monday\n\n- [View order](/orders)\n- Paid',
+    { markdown: true, links: false },
+)
+const notice = sanitizeRichContent(
+    '<p><strong class="notice" style="display:none" aria-hidden="true" data-test="notice">New</strong> <a href="/help" target="_blank">Help</a> <a href="mailto:team@example.com"><em>Email</em></a> <button>Close</button><script>ignored</script></p>',
+    { inline: true },
+)
+const policy = {
+    html: '<p>Read <a href="#terms"><strong>terms</strong></a></p><p>Fees &amp; taxes</p>',
+    plain: 'Read terms Fees & taxes',
+}
+
+const server = document.createElement('div')
+document.body.prepend(server)
+const terms = <Text {...defaults} content={policy} />
+server.innerHTML = renderToString(terms)
+server.dataset.fallback = server.textContent
+hydrateRoot(server, terms, {
+    onRecoverableError(error) {
+        server.dataset.fallback = String(error)
+    },
+})
+
 createRoot(document.getElementById('root')!).render(
     <main>
         <h1>Text colors</h1>
+        <article
+            aria-label={notes.plain}
+            dangerouslySetInnerHTML={{ __html: notes.html }}
+        />
+        <Text
+            {...defaults}
+            content={{
+                html: '<a href="/help"><img alt="Help"></a>',
+                plain: '',
+            }}
+        />
+        <Text {...defaults} content="" copyable />
+        <Text
+            {...defaults}
+            content={{ html: '<strong> </strong>', plain: '' }}
+            copyable
+        />
+        <Text {...defaults} content={policy} badge />
+        <Text {...defaults} content={policy} copyable />
+        <aside
+            aria-label={notice.plain}
+            dangerouslySetInnerHTML={{ __html: notice.html }}
+        />
         <section className="fi-section">
             <div className="fi-section-content">
                 {colors.map((color) => (

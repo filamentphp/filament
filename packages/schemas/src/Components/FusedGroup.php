@@ -298,7 +298,7 @@ class FusedGroup extends Component implements CanEntangleWithSingularRelationshi
                 'aria-labelledby' => $groupLabelId,
             ], escape: false)
             ->merge($this->getExtraAttributes(), escape: false)
-            ->merge(['aria-describedby' => $descriptionIds ? e(implode(' ', $descriptionIds)) : null], escape: false)
+            ->merge(['aria-describedby' => $descriptionIds !== [] ? e(implode(' ', $descriptionIds)) : null], escape: false)
             ->class(['fi-sc-fused-group']);
 
         $innerHtml = '<div ' . $innerAttributes->toHtml() . '>' . $this->getChildSchema()->toHtml() . '</div>';
@@ -427,7 +427,7 @@ class FusedGroup extends Component implements CanEntangleWithSingularRelationshi
                     <div
                         <?= (new FilamentComponentAttributeBag)->class([
                             'fi-fo-field-content-ctn',
-                            'fi-empty' => ! ($beforeContentSchema instanceof HtmlString || $afterContentSchema instanceof HtmlString),
+                            'fi-empty' => ! $beforeContentSchema instanceof HtmlString && ! $afterContentSchema instanceof HtmlString,
                         ])->toHtml() ?>
                     >
                         <?php if ($hasBeforeContentSchema) { ?>

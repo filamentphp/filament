@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"go.laravel.com/auth"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -579,6 +580,8 @@ func conformanceFixture() *filament.Panel {
 		}),
 		persistenceConformancePage(),
 		conformanceSelects(),
+		conformanceSelectActions(),
+		conformanceSelectLabels(),
 		conformanceSelectGroups(),
 		conformanceSelectSiblings(),
 		conformanceSelectCounts(),
@@ -593,6 +596,7 @@ func conformanceFixture() *filament.Panel {
 		schemaLayoutConformancePage(),
 		dynamicItemsConformancePage(),
 		sectionSlotsConformancePage(),
+		fieldSlotsConformancePage(),
 		sectionLabelsConformancePage(),
 		actionsConformancePage(),
 		entriesConformancePage(),
@@ -1325,6 +1329,33 @@ func textInputsConformancePage() *filament.Page {
 			forms.NewTextInput("plain").Email().Type(forms.InputTypeText),
 			forms.NewTextInput("pin").Numeric().MaxLength(3),
 		),
+		recordingConformanceForm("cleanup",
+			forms.NewTextInput("symbol").Length(1).ValidationMessages(map[string]string{"size": "Use one character."}),
+			forms.NewTextInput("amount").Numeric().StripCharacters([]string{"$", ","}).Trim(true).Length(4),
+			forms.NewTextInput("phone").Tel().StripCharacters("-").
+				TelRegex(func(ctx *filament.Context) (string, error) {
+					if ctx.String("symbol") == "🙂" {
+						return `^[0-9]{4}$`, nil
+					}
+
+					return `^[0-9]{3}$`, nil
+				}).ValidationMessages(map[string]string{"regex": "Check the phone number."}),
+			forms.NewTextInput("password").Password(),
+			forms.NewTextInput("note").StripCharacters("USD").Trim(true),
+			forms.NewRepeater("groups").DefaultItems(0).Schema([]filament.Component{
+				forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
+					newConformanceBag("code").StripCharacters(func(ctx *filament.Context) ([]string, error) {
+						if ctx.String("separator") == "#" {
+							return []string{"#"}, nil
+						}
+
+						return []string{"-"}, nil
+					}).Trim(true).Distinct().ValidationMessages(map[string]string{"distinct": "Use a different code."}),
+					forms.NewTextInput("separator"),
+					forms.NewSelect("roles").Multiple(true).Options([][2]string{{"a", "A"}, {"b", "B"}, {"c", "C"}}).Distinct(),
+				}),
+			}),
+		),
 		recordingConformanceForm("suggestions",
 			forms.NewTextInput("manufacturer").Datalist([]string{"BMW", "Ford", "Toyota"}).Live(true),
 			models(),
@@ -1687,6 +1718,73 @@ func conformanceRepeaterCounts() *filament.Page {
 	)})
 }
 
+func conformanceSelectLabels() *filament.Page {
+	owner := forms.NewSelectOption("7", filament.HTMLString("<strong>Ada &amp; Eve</strong><br>Owner"))
+
+	return filament.NewPage("select-labels").Content([]filament.Component{acceptingConformanceForm("form",
+		forms.NewSelect("local").Default("7").Options([]forms.SelectOption{owner, forms.NewSelectOption("8", "<b>Literal</b>")}).
+			DisableOptionWhen(func(_ *filament.Context, _, label string) (bool, error) { return label == "Ada & Eve Owner", nil }),
+		forms.NewSelect("remote").Multiple(true).Default([]string{"7", "9"}).
+			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return []forms.SelectOption{owner}, nil }).
+			GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+				if slices.Contains(values, owner.Value) {
+					return []forms.SelectOption{owner}, nil
+				}
+
+				return nil, nil
+			}),
+	)})
+}
+
+func conformanceSelectActions() *filament.Page {
+	people := []forms.SelectOption{
+		forms.NewSelectOption("0", "Ada"), forms.NewSelectOption("1", "Grace"),
+		forms.NewSelectOption("2", "Alan"), forms.NewSelectOption("3", "Lin"),
+	}
+	fields := []filament.Component{forms.NewTextInput("name").Required(true)}
+	type person struct {
+		Name string `json:"name"`
+	}
+
+	return filament.NewPage("select-actions").Content([]filament.Component{forms.NewForm("form").Schema([]filament.Component{
+		forms.NewSelect("owner").
+			Disabled(filament.State("title").Is("locked")).
+			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return people, nil }).
+			GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+				return slices.DeleteFunc(slices.Clone(people), func(person forms.SelectOption) bool {
+					return !slices.Contains(values, person.Value)
+				}), nil
+			}).
+			DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "2", nil }).
+			ManageOptionForm(fields).
+			EditOptionAction(func(_ *filament.Context, action *actions.Action, value string) (*actions.Action, error) {
+				return action.AuthorizeUsing(func(*filament.Context) error { return auth.Allow(value != "3") }), nil
+			}).
+			FillEditOptionActionFormUsing(func(_ *filament.Context, value string) (person, error) {
+				index, err := strconv.Atoi(value)
+
+				return person{Name: people[index].Label}, err
+			}).
+			CreateOptionUsing(func(_ *filament.Context, data person) (int, error) {
+				key := len(people)
+				people = append(people, forms.NewSelectOption(strconv.Itoa(key), data.Name))
+
+				return key, nil
+			}).
+			UpdateOptionUsing(func(_ *filament.Context, value string, data person) error {
+				index, err := strconv.Atoi(value)
+				people[index].Label = data.Name
+
+				return err
+			}),
+		forms.NewSelect("members").Multiple(true).Options(people).MaxItems(2).
+			ManageOptionForm(fields).CreateOptionUsing(func(*filament.Context, person) (string, error) { return "1", nil }),
+		forms.NewTextInput("title"),
+	}), forms.NewForm("locked").Disabled(true).Schema([]filament.Component{
+		forms.NewSelect("owner").Default("0").Options(people).EditOptionForm(fields),
+	})})
+}
+
 // conformanceSelects returns selects with fixed, callback, and expression messages.
 func conformanceSelects() *filament.Page {
 	portuguese := func() filament.Expression[bool] { return filament.State("mode").Is("pt") }
@@ -1696,6 +1794,8 @@ func conformanceSelects() *filament.Page {
 		forms.NewSelect("plain").Options([]forms.SelectOption{forms.NewSelectOption("a", "A")}),
 		forms.NewSelect("worded").
 			SelectablePlaceholder(false).
+			Native(false).
+			LoadingPlaceholder("Loading statuses…").
 			NoOptionsMessage("No statuses yet.").
 			NoSearchResultsMessage("No matching statuses.").
 			SearchPrompt("Type a status.").
@@ -1913,6 +2013,11 @@ func conformanceTextPresentation() *filament.Page {
 			schemas.NewText("Tables"),
 			schemas.NewText("Schemas").FontFamily(filament.FontFamilyMono),
 		}),
+		schemas.NewText(filament.HTMLString("<strong>A<em>da</em></strong>&nbsp;&amp; Lin<br>Owner<ul></ul>&#x2713;")),
+		schemas.NewText("Old").Content(func(*filament.Context) (filament.HTMLString, error) {
+			return `<p>Read <a href="/help">help</a></p><p>2 &lt; 3</p><script>ignored</script>`, nil
+		}).Copyable(true),
+		schemas.NewText(filament.HTMLString("<b>Old</b>")).Content("<b>Plain</b> &amp; text"),
 	})
 }
 
@@ -3121,10 +3226,63 @@ func entryWrapperConformancePage() *filament.Page {
 	).Subject(filament.NewMapSubject(map[string]any{"name": "Ada", "teams": []any{map[string]any{"name": "Design"}}})))
 }
 
+type fieldSlotPreview struct{ *schemas.Text }
+
+func (*fieldSlotPreview) Methods() map[string]filament.Method {
+	return map[string]filament.Method{"peek": filament.NewMethod(func(ctx *filament.Context, _ struct{}) ([]any, error) {
+		return []any{ctx.ParentRepeaterItemKey(), ctx.ParentRepeaterItemIndex(), ctx.Get("alias")}, nil
+	})}
+}
+
+func fieldSlotsConformancePage() *filament.Page {
+	logChange := func(name string) func(*filament.Context) error {
+		return func(ctx *filament.Context) error {
+			old, _ := ctx.Old.(string)
+			ctx.Set("log", ctx.String("log")+name+":"+old+":"+ctx.String(name)+";")
+
+			return nil
+		}
+	}
+
+	return filament.NewPage("field-slots").Content([]filament.Component{recordingConformanceForm("slots",
+		forms.NewRepeater("members").Schema([]filament.Component{
+			forms.NewTextInput("name").
+				FillUsing(func(_ *filament.Context, value any) (string, error) {
+					name, _ := value.(string)
+					return strings.ToUpper(name), nil
+				}).
+				AfterStateUpdated(logChange("name")).
+				BelowContent(func(ctx *filament.Context) ([]filament.Component, error) {
+					return []filament.Component{
+						&fieldSlotPreview{schemas.NewText("Name: " + ctx.String("name")).Key("preview")},
+						forms.NewTextInput("alias").Default(func(ctx *filament.Context) (string, error) { return ctx.String("name") + "!", nil }).Required(true).Live(true).
+							HelperText(func(ctx *filament.Context) (string, error) {
+								return ctx.String("name") + "/" + ctx.String("alias"), nil
+							}).
+							AfterStateUpdated(logChange("alias")),
+						actions.NewAction("copy").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) ([]any, error) {
+							ctx.Set("alias", ctx.Get("name"))
+
+							return []any{ctx.ItemKey(), ctx.ItemIndex(), ctx.Get("alias")}, nil
+						})),
+					}, nil
+				}),
+			forms.NewTextInput("log").Submitted(false),
+		}),
+		forms.NewTextInput("secret").Hidden(true).
+			BelowContent(func(*filament.Context) (string, error) { return "", errors.New("hidden slot evaluated") }).
+			AfterLabel([]filament.Component{actions.NewAction("show").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Hidden", nil }))}),
+	).FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"members": map[string]any{"first": map[string]any{"name": "Ada"}}}, nil
+	})})
+}
+
 func fieldWrapperConformancePage() *filament.Page {
 	return filament.NewPage("field-wrapper").Content([]filament.Component{
 		forms.NewForm("wrapper").Schema(filament.NewSchema(
 			forms.NewTextInput("name").
+				ID(func(ctx *filament.Context) (string, error) { return "name-" + ctx.String("status"), nil }).
+				ExtraInputAttributes(map[string]string{"id": "replaced", "aria-describedby": "note"}).
 				Hint("Max 20").
 				HintIcon(filament.HeroiconOutlinedInformationCircle).
 				HintIconTooltip("Shown publicly").
@@ -3142,7 +3300,7 @@ func fieldWrapperConformancePage() *filament.Page {
 				MergeExtraAttributes(map[string]string{"class": "two", "data-on": ""}).
 				ExtraFieldWrapperAttributes(map[string]string{"data-wrapper": "name"}).
 				AboveLabel("Above").
-				BelowContent([]filament.Component{schemas.NewText("Below"), schemas.NewText("More"), actions.NewAction("suggest")}).
+				BelowContent(filament.Between([]filament.Component{schemas.NewText("Below"), schemas.NewText("More"), actions.NewAction("suggest")})).
 				AfterLabel("Removed").
 				WithoutAfterLabel().
 				BelowErrorMessage(func(ctx *filament.Context) (string, error) {
@@ -3154,13 +3312,15 @@ func fieldWrapperConformancePage() *filament.Page {
 					return []filament.ActionGroupItem{actions.NewAction("check").Label("Check " + ctx.String("status")).Icon(filament.HeroiconCheckCircle)}, nil
 				}).InlinePrefix(true).
 				SuffixAction(actions.NewAction("reset").Icon(filament.HeroiconArrowPath).Action(filament.NewMethod(func(*filament.Context, struct{}) (any, error) { return "Reset", nil }))),
-			forms.NewSelect("category").SuffixActions([]filament.ActionGroupItem{actions.NewAction("add").Icon(filament.HeroiconPlus)}),
+			forms.NewSelect("category").ID("choice").
+				SuffixActions([]filament.ActionGroupItem{actions.NewAction("add").Icon(filament.HeroiconPlus)}).
+				SuffixAction(actions.NewActionGroup("options").Actions([]filament.Component{actions.NewAction("manage")})),
 		).InlineLabel(true)),
-		schemas.NewSection("Details").ExtraAttributes(map[string]string{"data-section": "details"}).
+		schemas.NewSection("Details").ID("details").ExtraAttributes(map[string]string{"data-section": "details"}).
 			AboveContent([]filament.Component{actions.NewAction("expand"), actions.NewActionGroup("tools").Actions([]filament.Component{actions.NewAction("export")})}).
 			Footer([]filament.Component{actions.NewAction("save")}).Schema([]filament.Component{
-			schemas.NewText("Note").ExtraAttributes(map[string]string{"data-text": "note"}),
-			schemas.NewUnorderedList([]string{"Terms"}).ExtraAttributes(map[string]string{"data-list": "terms"}),
+			schemas.NewText("Note").ID("note").ExtraAttributes(map[string]string{"data-text": "note"}),
+			schemas.NewUnorderedList([]string{"Terms"}).ID("removed").WithoutID().ExtraAttributes(map[string]string{"data-list": "terms"}),
 		}),
 	})
 }

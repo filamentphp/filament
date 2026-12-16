@@ -5,6 +5,7 @@ mod common;
 use std::future::Ready;
 use std::time::Duration;
 
+use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
 use filament::infolists::TextEntry;
@@ -125,6 +126,28 @@ async fn partial_render_targets_inside_dynamic_items_are_deferred_without_runnin
             )),
         ])])])
         .create()
+        .boot()
+        .await
+        .expect("dynamic targets are checked at runtime");
+    }
+}
+
+#[laravel::test]
+async fn dynamic_affix_targets_are_deferred_even_alongside_fixed_actions() {
+    let email = TextInput::new("email").suffix_action(|_: Context| async {
+        Err::<Action, _>(laravel::Error::msg("actions must not run at startup"))
+    });
+    for field in [email.clone(), email.suffix_action(Action::new("edit"))] {
+        common::form_app(
+            Form::new("settings").schema([
+                TextInput::new("trigger")
+                    .live(true)
+                    .partially_render_components_after_state_updated([
+                        "email.@suffixActions.inspect",
+                    ]),
+                field,
+            ]),
+        )
         .boot()
         .await
         .expect("dynamic targets are checked at runtime");
@@ -582,7 +605,7 @@ async fn a_simple_repeater_with_record_identity_is_reported() {
 #[laravel::test]
 async fn text_entry_settings_the_server_resolves_reject_expressions() {
     let wide = || state("wide").is_true();
-    for (entry, problem) in [
+    for (entry, problem) in vec![
         (
             TextEntry::new("bio").line_clamp(when(wide(), 1_usize, 2)),
             "line_clamp() takes a count or a closure",
@@ -614,6 +637,26 @@ async fn text_entry_settings_the_server_resolves_reject_expressions() {
         (
             TextEntry::new("price").money(when(wide(), "eur", "usd")),
             "money() takes text or a closure",
+        ),
+        (
+            TextEntry::new("price")
+                .numeric()
+                .numeric_locale(when(wide(), "en", "de")),
+            "numeric settings take values or closures",
+        ),
+        (
+            TextEntry::new("price")
+                .money("EUR")
+                .money_locale(when(wide(), "en", "de")),
+            "money settings take values or closures",
+        ),
+        (
+            TextEntry::new("count").counts(when(wide(), "orders", "returns")),
+            "a relationship summary takes names or closures",
+        ),
+        (
+            TextEntry::new("total").sum("orders", when(wide(), "total", "price")),
+            "a relationship summary takes names or closures",
         ),
     ] {
         let page = Page::new("settings").content(Schema::new([entry]));

@@ -123,6 +123,7 @@ use Filament\Forms\Components\Form;
 Form::make('import')
     ->schema([
         FileUpload::make('file')
+            ->required()
             ->acceptedFileTypes(['text/plain'])
             ->storeFiles(false),
     ])

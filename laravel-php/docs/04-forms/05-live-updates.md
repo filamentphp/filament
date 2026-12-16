@@ -46,7 +46,7 @@ They run when the server renders the field, not as the user types. A `null` or `
 
 ## Running a hook when a field changes
 
-You may run a hook after a field changes using the `afterStateUpdated()` method. If the field isn't live, the hook runs on the next live update, [component method](../schemas/custom-components#adding-server-methods) or submission.
+You may run a hook after a field changes using the `afterStateUpdated()` method. If the field isn't live, the hook runs on the next live update, [writing component method](../schemas/custom-components#changing-the-forms-state-from-a-method) or submission.
 
 <DynamicSetting language="php" methods="afterStateUpdated()" expressions="none" />
 

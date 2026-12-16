@@ -1,0 +1,84 @@
+{
+    "description": "A custom field compares cleaned codes in its own nested repeater. Errors identify both rows, even with different cleanup settings. Blank codes, empty lists and matching values in another group are allowed.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "cleanup",
+                    "method": "submit",
+                    "state": {
+                        "groups": ["east", "west"],
+                        "groups.east.members": [
+                            "first",
+                            "second",
+                            "third",
+                            "fourth"
+                        ],
+                        "groups.east.members.first.code": "# A1 #",
+                        "groups.east.members.first.separator": "#",
+                        "groups.east.members.first.roles": ["a", "b"],
+                        "groups.east.members.second.code": " A-1 ",
+                        "groups.east.members.second.roles": [],
+                        "groups.east.members.third.code": "- ",
+                        "groups.east.members.third.roles": ["b", "c"],
+                        "groups.east.members.fourth.code": " ",
+                        "groups.east.members.fourth.roles": [],
+                        "groups.west.members": ["other", "big1", "big2", "one", "padded"],
+                        "groups.west.members.big1.code": "900719925474099-2",
+                        "groups.west.members.big2.code": "900719925474099-3",
+                        "groups.west.members.one.code": "1",
+                        "groups.west.members.padded.code": "0-1",
+                        "groups.west.members.other.code": "A1",
+                        "groups.west.members.other.roles": ["a", "b"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "groups.east.members.first.code": "Use a different code.",
+                        "groups.east.members.second.code": "Use a different code.",
+                        "groups.west.members.one.code": "Use a different code.",
+                        "groups.west.members.padded.code": "Use a different code.",
+                        "groups.east.members.first.roles": "The roles field has a duplicate value.",
+                        "groups.east.members.third.roles": "The roles field has a duplicate value."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "cleanup",
+                    "method": "submit",
+                    "state": {
+                        "groups": ["east", "west"],
+                        "groups.east.members": ["a", "b", "c"],
+                        "groups.east.members.a.code": true,
+                        "groups.east.members.b.code": false,
+                        "groups.east.members.c.code": true,
+                        "groups.west.members": ["a", "b"],
+                        "groups.west.members.a.code": false,
+                        "groups.west.members.b.code": false
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "groups.east.members.a.code": "Only one code field must be selected.",
+                        "groups.east.members.c.code": "Only one code field must be selected."
+                    }
+                }
+            }
+        }
+    ]
+}

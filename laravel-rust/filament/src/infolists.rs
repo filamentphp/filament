@@ -19,7 +19,7 @@ use crate::schemas::Hint;
 
 pub use entry::Entry;
 pub use repeatable_entry::{RepeatableEntry, RepeatableState};
-pub use text_entry::TextEntry;
+pub use text_entry::{FormattedState, TextEntry};
 
 /// Adds the label-wrapper setters entries share to `$owner`, which keeps them in the
 /// [`Presentation`] at `$field`.
@@ -223,6 +223,7 @@ impl Presentation {
         }
         let attributes = attributes(
             &self.extra_entry_wrapper_attributes,
+            None,
             context,
             context.state(),
         )

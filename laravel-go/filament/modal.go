@@ -28,7 +28,7 @@ type modalSettings struct {
 	alignment                                *Prop[Alignment]
 	key                                      string
 	schema                                   Prop[*Schema]
-	actionForm                               *Schema
+	hasActionForm                            bool
 	fillUsing                                func(*Context) (any, error)
 	footer                                   *Schema
 	extraFooterActions                       []ActionGroupItem
@@ -257,7 +257,7 @@ func (m *ModalBase[Self, Button]) CancelActionLabel[V string | func(ctx *Context
 }
 
 func (m *modalSettings) hasBody() bool {
-	return m.actionForm != nil || m.schema.dynamic() || len(m.schema.value.children()) > 0
+	return m.hasActionForm || m.schema.dynamic() || len(m.schema.value.children()) > 0
 }
 
 func parentFormTarget[V bool | string](target V) *string {

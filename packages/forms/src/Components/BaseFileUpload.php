@@ -803,7 +803,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             $validator = Validator::make(
                 [$name => $files],
                 ["{$name}.*" => ['file', ...$fileRules]],
-                $validationMessages ? ["{$name}.*" => $validationMessages] : [],
+                $validationMessages !== [] ? ["{$name}.*" => $validationMessages] : [],
                 ["{$name}.*" => $this->getValidationAttribute()],
             );
 

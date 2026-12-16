@@ -10,6 +10,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Concerns\HasSubject;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\DisplayItems;
+use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use LogicException;
 
@@ -27,6 +28,8 @@ class Schema
 
     protected bool $isDense = false;
 
+    protected ?Alignment $alignment = null;
+
     protected ?bool $isFromState = null;
 
     protected ?bool $isLabelInline = null;
@@ -34,6 +37,39 @@ class Schema
     public static function make(): static
     {
         return app(static::class);
+    }
+
+    /** @param list<Component | string> | self | Component | string $components */
+    public static function start(array | self | Component | string $components): self
+    {
+        return static::aligned($components, Alignment::Start);
+    }
+
+    /** @param list<Component | string> | self | Component | string $components */
+    public static function center(array | self | Component | string $components): self
+    {
+        return static::aligned($components, Alignment::Center);
+    }
+
+    /** @param list<Component | string> | self | Component | string $components */
+    public static function end(array | self | Component | string $components): self
+    {
+        return static::aligned($components, Alignment::End);
+    }
+
+    /** @param list<Component | string> | self | Component | string $components */
+    public static function between(array | self | Component | string $components): self
+    {
+        return static::aligned($components, Alignment::Between);
+    }
+
+    /** @param list<Component | string> | self | Component | string $components */
+    protected static function aligned(array | self | Component | string $components, Alignment $alignment): self
+    {
+        $schema = $components instanceof self ? clone $components : static::make()->components(Slot::toContentComponents($components));
+        $schema->alignment = $alignment;
+
+        return $schema;
     }
 
     /** @param list<Component | string> $components */
@@ -140,11 +176,15 @@ class Schema
     /**
      * @internal
      *
-     * @return array{schemaLayout?: array{columns?: array<string, int>, gap?: string}}
+     * @return array{schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
      */
     public function getLayoutProps(): array
     {
         $layout = [];
+
+        if ($this->alignment !== null) {
+            $layout['alignment'] = $this->alignment->value;
+        }
 
         if (($columns = $this->getColumns()) !== []) {
             $layout['columns'] = $columns;

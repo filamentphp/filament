@@ -17,6 +17,7 @@ mod select_defaults;
 #[path = "conformance/subjects.rs"]
 mod subjects;
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::future;
@@ -39,8 +40,8 @@ use filament::schemas::{
     UnorderedList,
 };
 use filament::{
-    Alignment, Color, Context, FontFamily, FontWeight, Heroicon, IconPosition, IconSize, Page,
-    Panel, Schema, TextSize, Upload,
+    Alignment, Color, Context, FontFamily, FontWeight, Heroicon, HtmlString, IconPosition,
+    IconSize, Page, Panel, Schema, TextSize, Upload,
 };
 use laravel::http::client::Attachment;
 use laravel::storage;
@@ -202,6 +203,8 @@ fn fixture() -> Panel {
         Page::new("text-colors").content([text_colors()]),
         Page::new("custom-colors").content([custom_colors()]),
         selects(),
+        select_actions(),
+        select_labels(),
         select_groups(),
         select_siblings(),
         select_counts(),
@@ -209,6 +212,7 @@ fn fixture() -> Panel {
         option_predicates(),
         text_inputs(),
         field_bases(),
+        field_slots(),
         field_wrapper(),
         entry_wrapper(),
         Page::new("upload-access").content([
@@ -933,6 +937,106 @@ fn select_groups() -> Page {
     )])
 }
 
+fn select_labels() -> Page {
+    let label = || HtmlString::new("<strong>Ada &amp; Eve</strong><br>Owner");
+    Page::new("select-labels").content([accepting(
+        "form",
+        [
+            Select::new("local")
+                .default("7")
+                .options([
+                    SelectOption::new("7", label()),
+                    SelectOption::new("8", "<b>Literal</b>"),
+                ])
+                .disable_option_when(|_, _, label| async move { Ok(label == "Ada & Eve Owner") }),
+            Select::new("remote")
+                .multiple(true)
+                .default(["7", "9"])
+                .get_search_results_using(move |_, _| async move {
+                    Ok(vec![SelectOption::new("7", label())])
+                })
+                .get_option_labels_using(move |_, values| async move {
+                    Ok(values
+                        .into_iter()
+                        .filter(|value| value == "7")
+                        .map(|value| SelectOption::new(value, label()))
+                        .collect())
+                }),
+        ],
+    )])
+}
+
+#[derive(Deserialize)]
+struct Person {
+    name: String,
+}
+
+fn select_actions() -> Page {
+    let initial = [("0", "Ada"), ("1", "Grace"), ("2", "Alan"), ("3", "Lin")];
+    let people = Arc::new(Mutex::new(BTreeMap::from(
+        initial.map(|(id, name)| (id.to_owned(), name.to_owned())),
+    )));
+    let labels = Arc::clone(&people);
+    let fill = Arc::clone(&people);
+    let create = Arc::clone(&people);
+    let form = [TextInput::new("name").required(true)];
+
+    let locked = Form::new("locked")
+        .disabled(true)
+        .schema([Select::new("owner")
+            .default("0")
+            .options(initial)
+            .edit_option_form(form.clone())]);
+
+    Page::new("select-actions").content([
+        Form::new("form").schema((
+            Select::new("owner")
+                .disabled(state("title").is("locked"))
+                .get_search_results_using(move |_, _| async move {
+                    Ok(initial.map(SelectOption::from).to_vec())
+                })
+                .get_option_labels_using(move |_, values| {
+                    let people = labels.lock().expect("people");
+                    let options = values
+                        .iter()
+                        .filter_map(|value| {
+                            people.get(value).map(|name| SelectOption::new(value, name))
+                        })
+                        .collect();
+                    async move { Ok(options) }
+                })
+                .disable_option_when(|_, value, _| async move { Ok(value == "2") })
+                .manage_option_form(form.clone())
+                .edit_option_action(|_: Context, action: Action, value: String| async move {
+                    Ok(action.authorize(value != "3"))
+                })
+                .fill_edit_option_action_form_using(move |_, value| {
+                    let data = json!({"name": fill.lock().expect("people")[&value]});
+                    async move { Ok(data) }
+                })
+                .create_option_using(move |_, data: Person| {
+                    create
+                        .lock()
+                        .expect("people")
+                        .insert("4".to_owned(), data.name);
+                    async { Ok(4) }
+                })
+                .update_option_using(move |_, value, data: Person| {
+                    people.lock().expect("people").insert(value, data.name);
+                    async { Ok(()) }
+                }),
+            Select::new("members")
+                .multiple(true)
+                .options(initial)
+                .max_items(2)
+                .manage_option_form(form)
+                .create_option_using(|_, _: Value| async { Ok("1") }),
+            TextInput::new("title"),
+        )),
+        locked,
+    ])
+}
+
 /// Selects with fixed messages, callback messages, and expression messages.
 fn selects() -> Page {
     let portuguese = || state("mode").is("pt");
@@ -982,6 +1086,8 @@ fn selects() -> Page {
                 Select::new("plain").options([("a", "A")]),
                 Select::new("worded")
                     .selectable_placeholder(false)
+                    .native(false)
+                    .loading_placeholder("Loading statuses…")
                     .no_options_message("No statuses yet.")
                     .no_search_results_message("No matching statuses.")
                     .search_prompt("Type a status.")
@@ -1394,6 +1500,64 @@ fn text_input_settings_form() -> Component {
     .into()
 }
 
+fn text_input_cleanup_form() -> Form {
+    recording(
+        "cleanup",
+        vec![
+            TextInput::new("symbol")
+                .length(1)
+                .validation_messages([("size", "Use one character.")])
+                .into(),
+            TextInput::new("amount")
+                .numeric()
+                .strip_characters(["$", ","])
+                .trim(true)
+                .length(4)
+                .into(),
+            TextInput::new("phone")
+                .tel()
+                .strip_characters("-")
+                .tel_regex(|context: Context| async move {
+                    let length = if context.get("symbol") == "🙂" {
+                        4
+                    } else {
+                        3
+                    };
+                    Ok(format!("^[0-9]{{{length}}}$"))
+                })
+                .validation_messages([("regex", "Check the phone number.")])
+                .into(),
+            TextInput::new("password").password().into(),
+            TextInput::new("note")
+                .strip_characters("USD")
+                .trim(true)
+                .into(),
+            Repeater::new("groups")
+                .default_items(0)
+                .schema([Repeater::new("members").default_items(0).schema((
+                    Bag::new("code")
+                        .strip_characters(|context: Context| async move {
+                            let separator = if context.get("separator") == "#" {
+                                "#"
+                            } else {
+                                "-"
+                            };
+                            Ok(vec![separator.to_owned()])
+                        })
+                        .trim(true)
+                        .distinct()
+                        .validation_messages([("distinct", "Use a different code.")]),
+                    TextInput::new("separator"),
+                    Select::new("roles")
+                        .multiple(true)
+                        .options([("a", "A"), ("b", "B"), ("c", "C")])
+                        .distinct(),
+                ))])
+                .into(),
+        ],
+    )
+}
+
 /// The page for the `text-input` cases, whose models' datalist follows the manufacturer beside
 /// them.
 fn text_inputs() -> Page {
@@ -1464,6 +1628,7 @@ fn text_inputs() -> Page {
         )),
         affixes_form(),
         text_input_settings_form(),
+        text_input_cleanup_form(),
         recording(
             "suggestions",
             vec![
@@ -2249,6 +2414,17 @@ fn text_presentation() -> Page {
             Text::new("Tables"),
             Text::new("Schemas").font_family(FontFamily::Mono),
         )),
+        Text::new(HtmlString::new(
+            "<strong>A<em>da</em></strong>&nbsp;&amp; Lin<br>Owner<ul></ul>&#x2713;",
+        )),
+        Text::new("Old")
+            .content(|_: Context| async {
+                Ok(HtmlString::new(
+                    r#"<p>Read <a href="/help">help</a></p><p>2 &lt; 3</p><script>ignored</script>"#,
+                ))
+            })
+            .copyable(true),
+        Text::new(HtmlString::new("<b>Old</b>")).content("<b>Plain</b> &amp; text"),
     ))
 }
 
@@ -2414,6 +2590,87 @@ fn entry_wrapper() -> Page {
     )
 }
 
+fn field_slots() -> Page {
+    let log_edit = |name: &'static str| {
+        move |context: Context| async move {
+            let log = context.get_string("log").unwrap_or_default();
+            let old = context.old().as_str().unwrap_or_default();
+            let value = context.get_string(name).unwrap_or_default();
+            context.set("log", format!("{log}{name}:{old}:{value};"));
+            Ok(())
+        }
+    };
+    let name = TextInput::new("name")
+        .fill_using(|_, value| async move {
+            Ok(json!(value.as_str().unwrap_or_default().to_uppercase()))
+        })
+        .after_state_updated(log_edit("name"))
+        .below_content(move |context: Context| async move {
+            let name = context.get_string("name").unwrap_or_default();
+            Ok(Schema::new((
+                // Use the text renderer with a custom method for reading the row.
+                CustomComponent::new(
+                    "text",
+                    json!({
+                        "content": format!("Name: {name}"), "color": "gray",
+                        "size": null, "weight": null, "badge": false
+                    }),
+                )
+                .key("preview")
+                .method("peek", |context: Context, _: IgnoredAny| async move {
+                    Ok(json!([
+                        context.parent_repeater_item_key(),
+                        context.parent_repeater_item_index(),
+                        context.get("alias")
+                    ]))
+                }),
+                TextInput::new("alias")
+                    .default(|context: Context| async move {
+                        Ok(format!(
+                            "{}!",
+                            context.get_string("name").unwrap_or_default()
+                        ))
+                    })
+                    .required(true)
+                    .live(true)
+                    .helper_text(|context: Context| async move {
+                        let name = context.get_string("name").unwrap_or_default();
+                        let alias = context.get_string("alias").unwrap_or_default();
+                        Ok(format!("{name}/{alias}"))
+                    })
+                    .after_state_updated(log_edit("alias")),
+                Action::new("copy").action(Method::write(
+                    |context: Context, _: IgnoredAny| async move {
+                        context.set("alias", context.get("name"));
+                        Ok(json!([
+                            context.item_key(),
+                            context.item_index(),
+                            context.get("alias")
+                        ]))
+                    },
+                )),
+            )))
+        });
+    Page::new("field-slots").content([recording(
+        "slots",
+        vec![
+            Repeater::new("members")
+                .schema([name, TextInput::new("log").submitted(false)])
+                .into(),
+            TextInput::new("secret")
+                .hidden(true)
+                .below_content(|_| async {
+                    Err::<Schema, _>(laravel::Error::msg("hidden slot evaluated"))
+                })
+                .after_label(Action::new("show").action(Method::new(
+                    |_: Context, _: IgnoredAny| async { Ok("Hidden") },
+                )))
+                .into(),
+        ],
+    )
+    .fill_using(|_| async { Ok(json!({"members": {"first": {"name": "Ada"}}})) })])
+}
+
 /// Fields with every wrapper setting, as `fieldWrapperPage()` in Laravel PHP's fixture.
 fn field_wrapper() -> Page {
     Page::new("field-wrapper").content([
@@ -2422,6 +2679,16 @@ fn field_wrapper() -> Page {
                 Schema::new([
                     Component::from(
                         TextInput::new("name")
+                            .id(|context: Context| async move {
+                                Ok(format!(
+                                    "name-{}",
+                                    context.get_string("status").unwrap_or_default()
+                                ))
+                            })
+                            .extra_input_attributes([
+                                ("id", "replaced"),
+                                ("aria-describedby", "note"),
+                            ])
                             .hint("Max 20")
                             .hint_icon(Heroicon::OutlinedInformationCircle)
                             .hint_icon_tooltip("Shown publicly")
@@ -2437,11 +2704,11 @@ fn field_wrapper() -> Page {
                             .merge_extra_attributes(json!({ "class": "two", "data-on": true }))
                             .extra_field_wrapper_attributes([("data-wrapper", "name")])
                             .above_label("Above")
-                            .below_content([
-                                Component::from(Text::new("Below")),
-                                Text::new("More").into(),
-                                Action::new("suggest").into(),
-                            ])
+                            .below_content(Schema::between((
+                                Text::new("Below"),
+                                Text::new("More"),
+                                Action::new("suggest"),
+                            )))
                             .after_label("Removed")
                             .without_after_label()
                             .below_error_message(|context: Context| async move {
@@ -2469,13 +2736,16 @@ fn field_wrapper() -> Page {
                         ))
                         .into(),
                     Select::new("category")
+                        .id("choice")
                         .suffix_actions([Action::new("add").icon(Heroicon::Plus)])
+                        .suffix_action(ActionGroup::new("options").actions([Action::new("manage")]))
                         .into(),
                 ])
                 .inline_label(true),
             ),
         ),
         Section::new("Details")
+            .id("details")
             .extra_attributes([("data-section", "details")])
             .above_content([
                 Component::from(Action::new("expand")),
@@ -2485,8 +2755,14 @@ fn field_wrapper() -> Page {
             ])
             .footer([Action::new("save")])
             .schema([
-                Component::from(Text::new("Note").extra_attributes([("data-text", "note")])),
+                Component::from(
+                    Text::new("Note")
+                        .id("note")
+                        .extra_attributes([("data-text", "note")]),
+                ),
                 UnorderedList::new(["Terms"])
+                    .id("removed")
+                    .without_id()
                     .extra_attributes([("data-list", "terms")])
                     .into(),
             ])

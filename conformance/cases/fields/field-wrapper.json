@@ -34,6 +34,10 @@
                                                 "hintIcon": "heroicon-o-information-circle",
                                                 "hintIconTooltip": "Shown publicly",
                                                 "hintColor": "danger",
+                                                "extraInputAttributes": {
+                                                    "id": "name-draft",
+                                                    "aria-describedby": "note"
+                                                },
                                                 "extraAttributes": {
                                                     "class": "one two",
                                                     "data-on": true
@@ -63,6 +67,9 @@
                                                 {
                                                     "type": "slot",
                                                     "key": "wrapper.name.@belowContent",
+                                                    "schemaLayout": {
+                                                        "alignment": "between"
+                                                    },
                                                     "props": {
                                                         "slot": "belowContent"
                                                     },
@@ -197,6 +204,12 @@
                                         {
                                             "$etc": true,
                                             "key": "wrapper.category",
+                                            "props": {
+                                                "$etc": true,
+                                                "extraInputAttributes": {
+                                                    "id": "choice"
+                                                }
+                                            },
                                             "schema": [
                                                 {
                                                     "$etc": true,
@@ -212,6 +225,24 @@
                                                                 "trigger": "iconButton",
                                                                 "size": "sm"
                                                             }
+                                                        },
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "action-group",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "trigger": "iconButton",
+                                                                "size": "sm"
+                                                            },
+                                                            "schema": [
+                                                                {
+                                                                    "$etc": true,
+                                                                    "props": {
+                                                                        "$etc": true,
+                                                                        "trigger": "dropdownItem"
+                                                                    }
+                                                                }
+                                                            ]
                                                         }
                                                     ]
                                                 }
@@ -226,6 +257,7 @@
                                         "$etc": true,
                                         "heading": "Details",
                                         "extraAttributes": {
+                                            "id": "details",
                                             "data-section": "details"
                                         }
                                     },
@@ -282,6 +314,7 @@
                                                 "$etc": true,
                                                 "content": "Note",
                                                 "extraAttributes": {
+                                                    "id": "note",
                                                     "data-text": "note"
                                                 }
                                             }

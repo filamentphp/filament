@@ -9,10 +9,12 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\FontFamily;
 use Filament\FontWeight;
+use Filament\Html;
 use Filament\IconPosition;
 use Filament\IconSize;
 use Filament\Schemas\Concerns\HasIcon;
 use Filament\Schemas\Concerns\HasTextSize;
+use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
 
 class Text extends Component
@@ -52,17 +54,17 @@ class Text extends Component
     /** @var int | Closure(mixed ...): (int | null) | null */
     protected int | Closure | null $copyMessageDuration = null;
 
-    /** @param string | Expression<string> | Closure $content */
-    public function __construct(protected string | Expression | Closure $content) {}
+    /** @param string | Htmlable | Expression<string> | Closure | null $content */
+    public function __construct(protected string | Htmlable | Expression | Closure | null $content) {}
 
-    /** @param string | Expression<string> | Closure $content */
-    public static function make(string | Expression | Closure $content): static
+    /** @param string | Htmlable | Expression<string> | Closure | null $content */
+    public static function make(string | Htmlable | Expression | Closure | null $content): static
     {
         return app(static::class, ['content' => $content]);
     }
 
-    /** @param string | Expression<string> | Closure $content */
-    public function content(string | Expression | Closure $content): static
+    /** @param string | Htmlable | Expression<string> | Closure | null $content */
+    public function content(string | Htmlable | Expression | Closure | null $content): static
     {
         $this->content = $content;
 
@@ -156,9 +158,22 @@ class Text extends Component
     public function getProps(Context $context): array
     {
         $color = $context->prop('color', $this->color, $this) ?? 'gray';
+        $content = $this->content;
+
+        if ($content instanceof Expression) {
+            $content = $content->mapResults(static fn (mixed $value): string => is_string($value)
+                ? $value
+                : throw new LogicException('Text content expressions must return strings.'));
+        }
+
+        $content = $context->prop('content', $content, $this) ?? '';
+
+        if (! is_string($content) && ! ($content instanceof Htmlable)) {
+            throw new LogicException('Text content must be a string, an Htmlable or null.');
+        }
 
         $props = [
-            'content' => $context->prop('content', $this->content, $this),
+            'content' => Html::content($content),
             'color' => Color::resolveName($color, 'text'),
             'size' => $this->getSize($context),
             'weight' => FontWeight::resolve($this->weight, $context, 'weight', $this),

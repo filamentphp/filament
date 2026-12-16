@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/grid"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
@@ -56,14 +57,7 @@ func (e *RepeatableEntry) Default(value any) *RepeatableEntry {
 // breakpoint or a callback returning them, which reads the collection from
 // [filament.Context.EntryState]. Columns and Gap arrange each item's children.
 func (e *RepeatableEntry) Grid[V int | filament.Columns | func(ctx *filament.Context) (filament.Columns, error)](columns V) *RepeatableEntry {
-	switch columns := any(columns).(type) {
-	case int:
-		e.grid = filament.NewProp[filament.Columns](filament.NewColumns(columns))
-	case filament.Columns:
-		e.grid = filament.NewProp[filament.Columns](filament.NewColumns(columns))
-	default:
-		e.grid = filament.NewProp[filament.Columns](columns)
-	}
+	e.grid = grid.Setting(columns)
 
 	return e
 }
@@ -151,30 +145,11 @@ func (e *RepeatableEntry) DisplayItems(ctx *filament.Context) (filament.DisplayI
 		return filament.DisplayItems{}, fmt.Errorf("filament: repeatable entry %q holds %d items, more than its MaxItemsForProcessing of %d", e.EntryName(), items.Len(), limit)
 	}
 	// The grid callback reads the collection, as the entry's other presentation callbacks do.
-	grid, err := e.grid.Resolve(e.EntryValueContext(ctx, items.EntryState()))
-	if err != nil {
-		return filament.DisplayItems{}, err
-	}
-	if items.Columns, err = checkedColumns(grid); err != nil {
+	if items.Columns, err = e.grid.Resolve(e.EntryValueContext(ctx, items.EntryState())); err != nil {
 		return filament.DisplayItems{}, fmt.Errorf("filament: repeatable entry %q grid: %w", e.EntryName(), err)
 	}
 
 	return items, nil
-}
-
-// checkedColumns validates columns from a callback, reporting invalid counts
-// and breakpoints as an error instead of panicking during the request.
-func checkedColumns(columns filament.Columns) (checked filament.Columns, err error) {
-	if len(columns) == 0 {
-		return nil, nil
-	}
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			err = fmt.Errorf("%v", recovered)
-		}
-	}()
-
-	return filament.NewColumns(columns), nil
 }
 
 // Node returns the entry's type.

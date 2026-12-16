@@ -1045,7 +1045,7 @@ class Upload
             $segments = explode('.', $this->entry->path);
             $containerLength = $this->entry->container === '' ? 0 : substr_count($this->entry->container, '.') + 1;
 
-            foreach ($this->entry->ancestors as $ancestor) {
+            foreach ($this->entry->getStateAncestors() as $ancestor) {
                 if ($ancestor->isCollectionField()) {
                     $segments[substr_count($ancestor->path, '.') + 1] = '*';
                 }

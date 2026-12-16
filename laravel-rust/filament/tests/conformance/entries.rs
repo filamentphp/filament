@@ -5,7 +5,8 @@ use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::{Entry, RepeatableEntry, TextEntry};
 use filament::schemas::{Breakpoint, Component, CustomComponent, Section, TableColumn, Text};
 use filament::{
-    Alignment, Color, Context, FontFamily, FontWeight, IconPosition, Page, Schema, TextSize,
+    Alignment, Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, Page, Schema,
+    TextSize,
 };
 use laravel::str::Str;
 use serde_json::{Value, json};
@@ -115,11 +116,13 @@ pub(super) fn page() -> Page {
     Page::new("entries").content(schema)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the entries follow the shared text fixture in order"
+)]
 pub(super) fn text() -> Page {
-    let schema = Schema::new((
-        TextEntry::new("published_at")
-                .key("date")
-                .date(),
+    let schema = Schema::new(vec![
+        TextEntry::new("published_at").key("date").date(),
         TextEntry::new("published_at")
             .key("dateTime")
             .date_time()
@@ -194,11 +197,41 @@ pub(super) fn text() -> Page {
         TextEntry::new("none")
             .state(json!([]))
             .placeholder("None"),
-    ))
+        TextEntry::new("orders_count").counts("orders"),
+        TextEntry::new("subtotal").sum("orders", "total").money("USD"),
+        TextEntry::new("average").avg("orders", "total"),
+        TextEntry::new("lowest").min("orders", "total"),
+        TextEntry::new("highest").max("orders", "total"),
+        TextEntry::new("returns_count").counts("returns").default(42),
+        TextEntry::new("refunds").sum("returns", "total").placeholder("None"),
+        TextEntry::new("invoices_count").counts("invoices").placeholder("Not loaded"),
+        TextEntry::new("status")
+            .key("rich")
+            .limit(1)
+            .copyable(true)
+            .format_state_using(|_, state| async move {
+                let status = state
+                    .as_str()
+                    .unwrap_or_default()
+                    .replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;");
+                Ok(HtmlString::new(format!("<strong>{status}</strong>")))
+            }),
+        TextEntry::new("published_at")
+            .key("zoned")
+            .timezone("America/New_York")
+            .time()
+            .time_format("%H:%M")
+            .date_time_tooltip()
+            .date_time_tooltip_format("%Y-%m-%d %H:%M"),
+    ])
     .subject(json!({
         "published_at": "2026-03-04 05:06:07", "price": 123_456, "total": 1234.5, "status": "draft",
         "bio": "The quick brown fox jumps over the lazy dog", "tags": "red,green", "notes": "**Bold**",
-        "authors": ["Ada", "Grace", "Hedy", "Joan"]
+        "authors": ["Ada", "Grace", "Hedy", "Joan"],
+        "orders": [{"total": 0}, {"total": -2}, {"total": "12.50"}, {"total": null}],
+        "returns": []
     }));
 
     Page::new("text-entries").content(schema)

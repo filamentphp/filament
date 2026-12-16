@@ -1746,6 +1746,135 @@ async fn a_repeater_add_button_reads_its_parent_through_the_collection_scope() {
 }
 
 #[laravel::test]
+async fn startup_checks_fixed_affix_groups_alongside_dynamic_actions() {
+    let email = TextInput::new("email")
+        .suffix_action(|_: Context| async {
+            Err::<Action, _>(laravel::Error::msg("dynamic action evaluated"))
+        })
+        .suffix_action(
+            ActionGroup::new("tools").actions([Action::new("edit"), Action::new("edit")]),
+        );
+    let app = common::form_app(Form::new("settings").schema([email]));
+    let error = app.boot().await.expect_err("duplicate action key");
+    assert!(
+        error
+            .to_string()
+            .contains("settings.email.@suffixActions.tools.edit")
+    );
+}
+
+#[laravel::test]
+async fn a_repeater_keeps_protected_slot_fields_outside_the_add_buttons_collection_scope() {
+    let members = Repeater::new("members")
+        .record_identity(true)
+        .schema([TextInput::new("name")])
+        .below_content(TextInput::new("code").disabled(true))
+        .hint_action(Action::new("inspect").action(Method::new(
+            |context: Context, _: IgnoredAny| async move { Ok(context.get("code")) },
+        )))
+        .add_action(|context: Context, action: Action| async move {
+            let name = context.get_string("first.name").unwrap_or_default();
+            Ok(action
+                .label(format!("Add after {name}"))
+                .trigger(|button: Button| {
+                    button.badge(|context: Context| async move {
+                        Ok(context.get_string("first.name").unwrap_or_default())
+                    })
+                }))
+        });
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async {
+                Ok(json!({"team": {
+                    "code": "Server", "members": {"first": {"name": "Ada", "_record": 17}}
+                }}))
+            })
+            .schema([Section::new("Team").state_path("team").schema([members])]),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_ok().assert_inertia();
+    let form = page.prop("page.schema.0").unwrap();
+    let button = &form["schema"][0]["schema"][0]["schema"][2]["schema"][0]["props"];
+    assert_eq!(button["label"], "Add after Ada");
+    assert_eq!(button["badge"], "Ada");
+    let mut state = form["props"]["state"].clone();
+    assert_eq!(state["team.code"], "Server");
+    state["team.code"] = json!("Edited");
+    app.post(METHODS)
+        .json(common::call(
+            "settings.members.@hintActions.inspect",
+            "action",
+            json!({}),
+            state,
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Server");
+}
+
+#[laravel::test]
+async fn a_pending_edit_and_a_slot_action_are_separate_changes_to_the_owner() {
+    let name = TextInput::new("name")
+        .after_state_updated(|context: Context| async move {
+            let log = context.get_string("log").unwrap_or_default();
+            let name = context.get_string("name").unwrap_or_default();
+            context.set("log", format!("{log}{name};"));
+            Ok(())
+        })
+        .after_label(Action::new("reset").action(Method::write(
+            |context: Context, _: IgnoredAny| async move {
+                context.set("name", "Reset");
+                Ok(())
+            },
+        )));
+    let app = common::form_app(Form::new("settings").schema([name, TextInput::new("log")]));
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings.name.@afterLabel.reset", "method": "action",
+            "state": {"name": "Ada", "log": ""}, "updated": ["name"], "old": {"name": ""}
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("state.log", "Ada;Reset;");
+}
+
+#[laravel::test]
+async fn replacing_the_row_identity_in_a_pending_slot_hook_rejects_slot_writes() {
+    let copy = |context: Context, _: IgnoredAny| async move {
+        context.set("name", context.get("alias"));
+        Ok(())
+    };
+    let members = Repeater::new("members")
+        .record_identity(true)
+        .schema([TextInput::new("name").below_content((
+            TextInput::new("alias").after_state_updated(|context: Context| async move {
+                context.set("_record", 42);
+                Ok(())
+            }),
+            CustomComponent::new("tool", ())
+                .key("tool")
+                .write_method("copy", copy),
+            Action::new("copy").action(Method::write(copy)),
+        ))]);
+    let app = common::form_app(Form::new("settings").schema([members]));
+    for (component, method) in [("tool", "copy"), ("copy", "action")] {
+        let response = app
+            .post(METHODS)
+            .json(json!({
+                "component": format!("settings.members.same.name.@belowContent.{component}"),
+                "method": method,
+                "state": {
+                    "members": ["same"], "members.same._record": 17,
+                    "members.same.name": "Ada", "members.same.alias": "A"
+                },
+                "updated": ["members.same.alias"], "old": {"members.same.alias": ""}
+            }))
+            .await;
+        assert!(response.assert_status(422).json()["errors"]["arguments"].is_array());
+    }
+}
+
+#[laravel::test]
 async fn repeater_callbacks_replace_each_other_and_run_in_the_bound_item_scope() {
     let members = Repeater::new("members")
         .add_between(true)

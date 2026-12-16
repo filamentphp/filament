@@ -99,6 +99,8 @@ TextEntry::make('status')
 
 Other callbacks, such as `color()` and `tooltip()`, still receive the original `$state`. Formatting runs on the server, so a formatted entry doesn't follow a [browser expression](overview#showing-entries-alongside-fields).
 
+Each format method replaces the previous one. Use `formatStateUsing(null)` to remove the current format.
+
 <DynamicSetting language="php" methods="formatStateUsing()" expressions="none" />
 
 ### Date formatting
@@ -217,10 +219,20 @@ Use `divideBy` to convert stored minor units, such as cents:
 use Filament\Infolists\Components\TextEntry;
 
 TextEntry::make('price')
-    ->money('EUR', divideBy: 100);
+    ->money('EUR', divideBy: 100, locale: 'de-DE');
 ```
 
-You may also pass `locale` and `decimalPlaces`. Values that aren't numeric display unchanged.
+This displays `123450` as `1.234,50 €`. You may also pass `decimalPlaces` to override the currency's precision. Values that aren't numeric display unchanged.
+
+Both `numeric()` and `money()` accept a `locale` callback, so you can use the browser's preferred language:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+use Illuminate\Http\Request;
+
+TextEntry::make('price')
+    ->money('EUR', locale: static fn (Request $request): ?string => $request->getPreferredLanguage(['en', 'de']));
+```
 
 ### Rendering Markdown
 
@@ -251,6 +263,24 @@ Use `prose()` to give the rendered content typographic styles for headings, para
 <DynamicSetting language="php" methods="prose()" expressions="browser" />
 
 <DynamicSetting language="php" methods="markdown() html()" expressions="none" />
+
+#### Returning HTML from a formatter
+
+Strings display literally by default. To mark an individual result as HTML, return an `HtmlString` from `formatStateUsing()`:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+use Illuminate\Support\HtmlString;
+
+TextEntry::make('reference')
+    ->formatStateUsing(static fn (string $state): HtmlString => new HtmlString('<strong>' . e($state) . '</strong>'));
+```
+
+Escape values you insert into the markup. Filament sanitizes any `Htmlable` result, including an `HtmlString` or a Laravel view, without parsing it as Markdown.
+
+For rich editor content, render the document to HTML in your application first. Filament removes images and inline styles.
+
+Links inside the content become plain text when the entry has a URL, an action or copying enabled.
 
 ## Listing multiple values
 
@@ -318,6 +348,47 @@ TextEntry::make('tags')
 ```
 
 <DynamicSetting language="php" methods="limitList() expandableLimitedList() separator()" expressions="none" />
+
+## Aggregating relationships
+
+Use `counts()` to count records in a loaded relationship, or `sum()`, `avg()`, `min()` and `max()` to summarize a numeric column. Load only the rows the user may see on the [subject](overview#reading-a-subject-and-related-data):
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('orders_count')
+    ->counts('orders')
+    ->placeholder('Not loaded');
+
+TextEntry::make('subtotal')
+    ->sum('orders', 'total')
+    ->money('EUR');
+```
+
+Filament reads an array or eager `Collection` from the current subject's loaded Eloquent relationship, array key or public property. It doesn't run a query or iterate a lazy collection. For Eloquent rows, it uses the stored attributes before casts and accessors.
+
+An unloaded relationship has no value. An empty collection has a count of zero. Column summaries skip `null` and have no value if no numbers remain. Missing or nonnumeric columns raise a `LogicException`.
+
+You may return the rows from a callback, for example to summarize only paid orders. The column name may also come from a callback:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('paid_total')
+    ->sum(static fn (array $subject): array => array_filter($subject['orders'], static fn (array $order): bool => $order['paid']), 'total');
+```
+
+<DynamicSetting language="php" methods="counts() sum() avg() min() max()" expressions="none" />
+
+If you load one page of orders, the summary covers only that page. For a total across all authorized orders, calculate it in your query and pass the result through `state()` instead:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('total')
+    ->state(static fn (array $subject) => $subject['orders_sum_total'])
+    ->money('EUR');
+```
 
 ## Customizing the text size
 
@@ -395,6 +466,20 @@ TextEntry::make('description')
 
 <DynamicSetting language="php" methods="limit() words()" expressions="none" />
 
+The entry sends only the shortened text by default. If the user may see the full value, you can show it on hover and keyboard focus and let them copy it:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('description')
+    ->words(10)
+    ->tooltip(static fn (?string $state): ?string => $state)
+    ->copyable()
+    ->copyableState(static fn (string $state): string => $state);
+```
+
+Keep essential details visible in the entry or its helper text, since touch users may miss a tooltip.
+
 ### Limiting text to a specific number of lines
 
 You may clamp the text to a number of lines using `lineClamp()`:
@@ -405,6 +490,8 @@ use Filament\Infolists\Components\TextEntry;
 TextEntry::make('description')
     ->lineClamp(2);
 ```
+
+Clamping only changes what is visible. The browser still receives and copies the full text.
 
 ### Preventing text wrapping
 
@@ -449,7 +536,7 @@ TextEntry::make('api_key')
     ->copyMessageDuration(1500);
 ```
 
-`copyableState()` copies a different value from the one displayed. Copying needs a secure (HTTPS) connection, and an entry with a [URL](overview#presenting-the-value) opens the link instead.
+By default, copying uses the displayed plain text, including the prefix and suffix, without Markdown or HTML tags. `copyableState()` overrides it. Copying needs a secure (HTTPS) connection. A [URL](overview#presenting-the-value) or action on the value takes precedence.
 
 <DynamicSetting language="php" methods="copyable() copyMessage()" expressions="browser" />
 

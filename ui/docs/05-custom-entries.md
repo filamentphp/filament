@@ -37,3 +37,19 @@ registerComponents({
 For panel pages, pass the same renderer in the `components` option of [`createPageResolver()`](custom-components#introduction).
 
 `Entry` shows the placeholder when `state` is `null`, so `renderState` never receives `null`. Keep its output non-interactive, since the entry may wrap it in a link, and give it a readable text equivalent.
+
+## Reusing text formatting
+
+If your backend builds a custom text entry, pass its `TextEntryProps` to `TextEntry`. It displays formatted items even when `state` is `null`, sanitizes HTML and Markdown, and uses the displayed plain text for copying unless you override it:
+
+```tsx
+import { registerComponents, TextEntry, type TextEntryProps } from '@filament-hq/ui/react'
+
+registerComponents({
+    subtotal: (props: TextEntryProps, { children, slots }) => (
+        <TextEntry {...props} slots={slots}>
+            {children}
+        </TextEntry>
+    ),
+})
+```

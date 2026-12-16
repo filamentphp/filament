@@ -4,6 +4,7 @@ namespace Filament;
 
 use ArrayObject;
 use Closure;
+use Filament\Actions\ActionTrigger;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
@@ -12,6 +13,7 @@ use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Set;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\ResolvedComponent;
+use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Container\BindingResolutionException;
@@ -66,6 +68,12 @@ class Context
 
     /** @internal */
     public ?PendingUploadMoves $pendingUploadMoves = null;
+
+    /**
+     * @internal
+     * @var (Closure(string, mixed): mixed) | null
+     */
+    public ?Closure $resolveDistinctSibling = null;
 
     /** @var Closure(string): Upload | null */
     protected ?Closure $resolveUpload = null;
@@ -623,6 +631,7 @@ class Context
 
             if ($component instanceof Field) {
                 $named['state'] = $this->get($component->getName());
+                $named['rawState'] = $named['state'];
             }
         }
 
@@ -636,6 +645,25 @@ class Context
                 $named[$name] = $get ??= app(Get::class, ['context' => $this]);
             } elseif ($name === 'set' && ! array_key_exists($name, $named)) {
                 $named[$name] = $set ??= app(Set::class, ['context' => $this]);
+            } elseif ($name === 'state' && $component instanceof ActionTrigger && ! array_key_exists($name, $named)) {
+                $ancestors = $this->resolvedComponent->ancestors ?? [];
+
+                for ($index = count($ancestors) - 1; $index >= 0; $index--) {
+                    $owner = $ancestors[$index];
+
+                    if (! $owner->component instanceof Field) {
+                        continue;
+                    }
+
+                    // Only wrapper slots inherit the field's value, not repeater items or their controls.
+                    $child = $ancestors[$index + 1]->component ?? null;
+
+                    if ($child instanceof Slot && $child->getStatePath() === '') {
+                        $named[$name] = $this->state->get($owner->path);
+                    }
+
+                    break;
+                }
             }
 
             if (array_key_exists($name, $named)) {

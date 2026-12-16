@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize, Serializer};
 
+use crate::Alignment;
 use crate::props::Prop;
 
 /// The viewport width from which a column count or span applies.
@@ -207,6 +208,8 @@ impl<const N: usize> From<[(Breakpoint, Span); N]> for Responsive<Span> {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub(crate) struct SchemaLayout {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) alignment: Option<Alignment>,
     #[serde(skip_serializing_if = "Responsive::is_default")]
     pub(super) columns: Responsive<usize>,
     #[serde(rename = "gap", skip_serializing_if = "Spacing::is_default")]
@@ -220,12 +223,13 @@ impl SchemaLayout {
         spacing: Spacing,
     ) -> Self {
         Self {
+            alignment: self.alignment,
             columns: columns.unwrap_or(&self.columns).clone(),
             spacing: spacing.over(self.spacing),
         }
     }
 
     pub(crate) fn is_default(&self) -> bool {
-        self.columns.is_default() && self.spacing.is_default()
+        self.alignment.is_none() && self.columns.is_default() && self.spacing.is_default()
     }
 }

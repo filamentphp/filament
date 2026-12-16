@@ -231,7 +231,7 @@ class AttachAction extends Action
             $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
             $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table, $search);
 
-            if (! isset($relationshipQuery->getQuery()->limit)) {
+            if ($relationshipQuery->getQuery()->limit === null) {
                 $relationshipQuery->limit($optionsLimit);
             }
 

@@ -262,9 +262,9 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
                         <input
                             x-ref="button"
                             <?php if ((! $hasDate) || $isDisabled || $isReadOnly) { ?>
-                                x-on:keydown.enter.prevent.stop="if (<?= Js::from(! ($isDisabled || $isReadOnly)) ?>) { isOpen() ? selectDate() : togglePanelVisibility() }"
+                                x-on:keydown.enter.prevent.stop="if (<?= Js::from(! $isDisabled && ! $isReadOnly) ?>) { isOpen() ? selectDate() : togglePanelVisibility() }"
                             <?php } ?>
-                            <?php if (! ($isDisabled || $isReadOnly)) { ?>
+                            <?php if (! $isDisabled && ! $isReadOnly) { ?>
                                 x-on:click="togglePanelVisibility()"
                                 <?php if ($hasDate) { ?>
                                     x-on:keydown="handleTriggerKeydown($event)"

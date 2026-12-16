@@ -22,6 +22,26 @@ const memberColumn = {
     wrapHeader: false,
 }
 
+test('repeater add buttons keep physical alignment in RTL', async (context) => {
+    const page = await renderRepeater(context, undefined, {
+        direction: 'rtl',
+        state: { left: [], right: [] },
+        component: ['left', 'right'].map((side) =>
+            repeater([], {
+                name: side,
+                addActionAlignment: side,
+                addActionLabel: side,
+            }),
+        ),
+    })
+    await addTheme(page)
+    const left = page.getByRole('button', { name: 'left' })
+    const right = page.getByRole('button', { name: 'right' })
+    expect((await left.boundingBox()).x).toBeLessThan(
+        (await right.boundingBox()).x,
+    )
+})
+
 for (const [operation, item, expected] of [
     ['add', null, ['ada', 'grace', 'linus', 'added']],
     ['addBetween', 'ada', ['ada', 'added', 'grace', 'linus']],

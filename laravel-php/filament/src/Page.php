@@ -204,7 +204,7 @@ class Page
         return $tree->callComponent($context, $state, $request);
     }
 
-    /** @return array{title: string, heading: string, subheading?: string, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string}} */
+    /** @return array{title: string, heading: string, subheading?: string, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
     public function getProps(Context $context, string $url): array
     {
         $content = $this->getContent();

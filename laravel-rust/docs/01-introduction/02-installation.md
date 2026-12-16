@@ -35,6 +35,38 @@ Add the checkout's `filament-laravel` crate to the `[dependencies]` section of y
 filament-laravel = { path = "../filament/laravel-rust/filament" }
 ```
 
+## Preserving form input
+
+Laravel trims strings and converts empty strings to `null` before Filament receives them. This includes passwords in `state.password` and inside repeaters. A field's raw value is the value Filament receives, before [field cleanup](../forms/text-input#stripping-characters).
+
+If your application only serves panels, remove these two defaults in the `with_middleware()` callback in `src/app.rs`. Keep your other middleware:
+
+```rust
+use laravel::http::MiddlewareConfig;
+use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
+
+fn preserve_form_input(middleware: &mut MiddlewareConfig) {
+    middleware.remove::<TrimStrings>();
+    middleware.remove::<ConvertEmptyStringsToNull>();
+}
+```
+
+> [!WARNING]
+> Removing middleware affects every route. If your application also serves other routes, keep the defaults and add only the exact paths you need to each exception list. `state.members.first.name` matches only the item keyed `first`. Neither `state.*` nor `state.members.*.name` matches generated item keys. You can't preserve all such values with these exceptions.
+
+For example, to keep spaces in a password and a known member's name, and preserve empty strings for both, use these settings instead. Include your existing exceptions in each list, since `replace()` replaces earlier settings. Laravel still exempts top-level password fields from trimming.
+
+```rust
+use laravel::http::MiddlewareConfig;
+use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
+
+fn preserve_selected_input(middleware: &mut MiddlewareConfig) {
+    let paths = ["state.password", "state.members.first.name"];
+    middleware.replace(TrimStrings::except(paths));
+    middleware.replace(ConvertEmptyStringsToNull::except(paths));
+}
+```
+
 ## Installing the frontend
 
 Follow the [shared frontend setup](../../../ui/docs/01-overview.md#installing-the-frontend) to install the Vite plugin, Tailwind CSS, UI SDK, `dompurify` and `marked`, configure Vite and resolve Filament's Inertia pages.

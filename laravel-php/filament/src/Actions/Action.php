@@ -39,6 +39,9 @@ class Action extends ActionTrigger
 
     protected bool $hasHiddenTrigger = false;
 
+    /** @internal */
+    public bool $requiresEnabled = false;
+
     protected string | Expression | Closure | null $url = null;
 
     protected ?Method $action = null;

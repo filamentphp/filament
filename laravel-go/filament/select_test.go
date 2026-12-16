@@ -10,7 +10,9 @@ import (
 	gocmp "github.com/google/go-cmp/cmp"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 func TestASelectSendsItsProps(t *testing.T) {
@@ -35,6 +37,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 		AssertOK().
 		AssertProp("page.schema.0.schema.0", map[string]any{"type": "select", "key": "form.owner_id", "props": map[string]any{
 			"name": "owner_id", "live": nil, "label": "Owner id", "placeholder": "Select an option", "helperText": nil,
+			"native": true, "loadingPlaceholder": nil,
 			"required": false, "disabled": false, "multiple": false, "searchable": false, "searchesServer": false,
 			"options": []any{}, "optionLabels": map[string]any{},
 			"selectablePlaceholder": true, "noOptionsMessage": "No options available.", "noSearchResultsMessage": "No options match your search.",
@@ -44,6 +47,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 		}}).
 		AssertProp("page.schema.0.schema.1.props", map[string]any{
 			"name": "status", "live": nil, "label": "Status", "placeholder": "Pick one", "helperText": "Where the post is.",
+			"native": true, "loadingPlaceholder": nil,
 			"required": true, "disabled": true, "multiple": false, "searchable": true, "searchesServer": false,
 			"options": []map[string]any{
 				{"value": "draft", "label": "Draft"},
@@ -59,6 +63,197 @@ func TestASelectSendsItsProps(t *testing.T) {
 		AssertProp("page.schema.0.schema.3.props.placeholder", nil).
 		AssertProp("page.schema.0.schema.3.props.noOptionsMessage", "No options available.").
 		AssertProp("page.schema.0.schema.3.props.searchPrompt", "Type a name")
+}
+
+func TestSelectOptionActionsPreserveSuffixActionsAndOnlyRunTheCurrentCustomizers(t *testing.T) {
+	fields := []filament.Component{forms.NewTextInput("name")}
+	unused := func(*actions.Action) *actions.Action { panic("replaced customization ran") }
+	owner := forms.NewSelect("owner").Options([][2]string{{"0", "Ada"}, {"1", "Grace"}}).Default("0").
+		ManageOptionForm(fields).Live(false).
+		SuffixAction(actions.NewAction("help").Icon(filament.HeroiconPlus).URL("/help")).
+		CreateOptionAction(unused).WithoutCreateOptionAction().
+		CreateOptionModalHeading("New").WithoutCreateOptionModalHeading().
+		EditOptionModalHeading(filament.When(filament.State("owner").Is("0"), "Edit Ada", "Edit Grace")).
+		EditOptionAction(func(action *actions.Action) *actions.Action {
+			return action.Label("Rename").Modal(func(modal *schemas.Modal) { modal.Key("fixed").SubmitActionLabel("Rename") })
+		}).
+		ManageOptionActions(unused).
+		ManageOptionActions(func(action *actions.Action) *actions.Action { return action.Label("Manage") })
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		owner,
+		forms.NewSelect("plain").ManageOptionForm(fields).WithoutManageOptionForm().
+			Native(false).Native(true).LoadingPlaceholder("Wait").WithoutLoadingPlaceholder(),
+		forms.NewSelect("tags").Multiple(true).ManageOptionForm(fields).WithoutEditOptionForm(),
+		forms.NewSelect("locked").ManageOptionForm(fields).Disabled(true),
+	}))
+	const root = "page.schema.0.schema."
+	const suffix = root + "0.schema.0.schema."
+	client.Get(editPage).AssertOK().
+		AssertProp(root+"0.props.live.onBlur", false).
+		AssertProp(suffix+"0.key", "form.owner.@suffixActions.help").
+		AssertProp(suffix+"1.props.label", "Manage").
+		AssertProp(suffix+"1.surfaces.modal.props.heading", "Create").
+		AssertProp(suffix+"2.props.label", "Rename").
+		AssertProp(suffix+"2.surfaces.modal.key", "editOption:0").
+		AssertProp(suffix+"2.surfaces.modal.props.heading", "Edit Ada").
+		AssertProp(suffix+"2.surfaces.modal.props.submitActionLabel", "Rename").
+		AssertPropMissing(root+"1.props.managesOptions").AssertProp(root+"1.props.live", nil).
+		AssertProp(root+"1.props.native", true).AssertProp(root+"1.props.loadingPlaceholder", nil).
+		AssertProp(root+"2.props.live.onBlur", false)
+	client.PostJSON(methodsURL, call("form.owner.@suffixActions.editOption", "prepareSurface",
+		map[string]any{"surface": "modal", "key": "editOption:0"}, map[string]any{"owner": "1"})).AssertNotFound()
+	client.PostJSON(methodsURL, call("form.locked.@suffixActions.createOption", "prepareSurface",
+		map[string]any{"surface": "modal"}, nil)).AssertNotFound()
+	client.PostJSON(methodsURL, call("form.tags.@suffixActions.createOption", "prepareSurface",
+		map[string]any{"surface": "modal"}, nil)).AssertOK().
+		AssertJSONPath("result.schema.1.schema.1.props.submit", true).
+		AssertJSONPath("result.schema.1.schema.1.props.resetFormAfterSubmit", []string{})
+}
+
+func TestSelectOptionActionsFollowBrowserExpressionsButOnlyRunForEnabledFields(t *testing.T) {
+	fields := []filament.Component{forms.NewTextInput("name")}
+	locked := filament.State("title").Is("locked")
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("title").Default("locked"),
+		forms.NewSelect("owner").Disabled(locked).ManageOptionForm(fields).
+			Options([][2]string{{"0", "Ada"}}).Default("0").
+			SuffixAction(actions.NewAction("help").Icon(filament.HeroiconPlus).Modal(schemas.NewModal())),
+		forms.NewSelect("hidden").Hidden(locked).CreateOptionForm(fields),
+		forms.NewSelect("server").Disabled(func(*filament.Context) (bool, error) { return true, nil }).CreateOptionForm(fields),
+	}))
+	const root = "page.schema.0.schema."
+	const suffix = root + "1.schema.0.schema."
+	client.Get(editPage).AssertOK().
+		AssertProp(suffix+"1.props.disabled", true).
+		AssertProp(suffix+"1.expressions.disabled.eq.0.state", "title").
+		AssertProp(suffix+"2.expressions.disabled.eq.0.state", "title").
+		AssertProp(root+"2.hiddenWhen.eq.0.state", "title").
+		AssertProp(root+"2.schema.0.schema.0.key", "form.hidden.@suffixActions.createOption").
+		AssertPropMissing(root + "3.schema.0.schema.0")
+	state := map[string]any{"title": "locked", "owner": "0"}
+	client.PostJSON(methodsURL, call("form.owner.@suffixActions.help", "prepareSurface", map[string]any{"surface": "modal"}, state)).AssertOK()
+	for _, test := range []struct{ component, key string }{
+		{"form.owner.@suffixActions.createOption", "modal"},
+		{"form.owner.@suffixActions.editOption", "editOption:0"},
+		{"form.hidden.@suffixActions.createOption", "modal"},
+	} {
+		arguments := map[string]any{"surface": "modal", "key": test.key}
+		client.PostJSON(methodsURL, call(test.component, "prepareSurface", arguments, state)).AssertNotFound()
+		client.PostJSON(methodsURL, call(test.component, "prepareSurface", arguments, map[string]any{"title": "open", "owner": "0"})).AssertOK()
+		arguments["request"] = call("form", "submit", map[string]any{}, map[string]any{"name": "Grace"})
+		client.PostJSON(methodsURL, call(test.component, "applySurface", arguments, state)).AssertNotFound()
+	}
+}
+
+func TestSelectCreationKeepsAnExistingKeyWhenTheFieldBecomesMultiple(t *testing.T) {
+	field := forms.NewSelect("members").Multiple(filament.State("mode").Is("team")).MaxItems(2).
+		Options([][2]string{{"0", "Ada"}, {"1", "Grace"}}).
+		CreateOptionForm([]filament.Component{forms.NewTextInput("name").Required(true)}).
+		CreateOptionUsing(func(*filament.Context, map[string]string) (string, error) { return "1", nil })
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{field, forms.NewTextInput("mode")}))
+	client.PostJSON(methodsURL, call("form.members.@suffixActions.createOption", "applySurface", map[string]any{
+		"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, map[string]any{"name": "Grace"}),
+	}, map[string]any{"members": "0", "mode": "team"})).AssertOK().AssertJSONPath("state.members", []string{"0", "1"})
+}
+
+func TestSelectCreatesFromTypedDataAndBubblesTheSelectionInsideItsRepeaterItem(t *testing.T) {
+	type person struct {
+		Name string `json:"name"`
+	}
+	owner := forms.NewSelect("owner").Options([][2]string{{"0", "Ada"}}).
+		CreateOptionForm(func(ctx *filament.Context) ([]filament.Component, error) {
+			return []filament.Component{forms.NewTextInput("name").Required(ctx.String("title") == "Draft")}, nil
+		}).
+		CreateOptionUsing(func(ctx *filament.Context, data person) (int64, error) {
+			if ctx.String("title") != "Draft" || data.Name != "Ada" {
+				t.Errorf("got title %q and name %q, want Draft and Ada", ctx.String("title"), data.Name)
+			}
+
+			return 0, nil
+		}).
+		AfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.Set("title", ctx.String("title")+" by "+ctx.String("owner"))
+
+			return nil
+		})
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewRepeater("rows").Schema([]filament.Component{forms.NewTextInput("title"), owner}),
+	}))
+	state := map[string]any{"rows": []string{"first"}, "rows.first.title": "Draft", "rows.first.owner": nil}
+	client.PostJSON(methodsURL, call("form.rows.first.owner.@suffixActions.createOption", "applySurface", map[string]any{
+		"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, map[string]any{"name": "Ada"}),
+	}, state)).AssertOK().AssertJSONPath("state", map[string]any{"rows.first.owner": "0", "rows.first.title": "Draft by 0"})
+}
+
+func TestSelectExpressionsRestoreGroupedHTMLLabelsAndKeepPlainTextForCallbacks(t *testing.T) {
+	markup := filament.HTMLString("<strong>Ada</strong><br>Owner")
+	options := []forms.SelectOption{forms.NewSelectOptionGroup("People", forms.NewSelectOption("0", markup))}
+	advanced := filament.State("mode").Is("advanced")
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("mode").Default("advanced"),
+		forms.NewSelect("owner").Default("0").Native(advanced).
+			LoadingPlaceholder(filament.When(advanced, "Loading people", "Loading")).
+			Options(filament.When(advanced, options, []forms.SelectOption{})).
+			DisableOptionWhen(func(_ *filament.Context, value, label string) (bool, error) {
+				return value == "0" && label == "Ada Owner", nil
+			}),
+	}))
+	const root = "page.schema.0.schema.1."
+	client.Get(editPage).AssertOK().AssertProp(root+"expressions.native.eq.0.state", "mode").
+		AssertProp(root+"props.loadingPlaceholder", "Loading people").
+		AssertProp(root+"props.options.0.options.0.disabled", true).
+		AssertProp(root+"props.optionLabels.0", map[string]any{"html": string(markup), "plain": "Ada Owner"})
+}
+
+func TestSelectChecksFixedOptionFormsAtStartupWithoutRunningCustomizers(t *testing.T) {
+	fields := []filament.Component{forms.NewTextInput("name"), forms.NewTextInput("name")}
+	schema := filament.NewSchema(fields...)
+	owner := forms.NewSelect("owner").CreateOptionForm(fields).EditOptionForm(schema).
+		ManageOptionActions(func(*actions.Action) *actions.Action { panic("customizer ran at startup") })
+	fields[1] = forms.NewTextInput("other")
+	schema.Components(fields)
+	page := filament.NewPage("edit").Content([]filament.Component{forms.NewForm("form").Schema([]filament.Component{
+		owner,
+		forms.NewSelect("category").ManageOptionForm([]filament.Component{forms.NewSelect("kind").OptionsLimit(0)}),
+	})})
+	err := startupError(filament.NewPanel("admin").Pages(page))
+	if err == nil {
+		t.Fatal("expected invalid option forms to prevent startup")
+	}
+	for _, action := range []string{"createOption", "editOption"} {
+		for _, want := range []string{
+			`component "form.owner.@suffixActions.` + action + `", surface "modal": more than one component has the key "form.name"`,
+			`component "form.category.@suffixActions.` + action + `", surface "modal", form "form", field "kind": its OptionsLimit`,
+		} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("got %v, want error containing %q", err, want)
+			}
+		}
+	}
+}
+
+func TestSelectSkipsReplacedAndDynamicOptionFormsAtStartup(t *testing.T) {
+	field := forms.NewSelect("owner").
+		ManageOptionForm([]filament.Component{forms.NewTextInput("name"), forms.NewTextInput("name")}).
+		WithoutEditOptionForm().
+		CreateOptionForm(func(*filament.Context) ([]filament.Component, error) { panic("form ran at startup") }).
+		CreateOptionModalHeading(func(*filament.Context) (string, error) { panic("heading ran at startup") }).
+		CreateOptionAction(func(*actions.Action) *actions.Action { panic("customizer ran at startup") })
+	page := filament.NewPage("edit").Content([]filament.Component{forms.NewForm("form").Schema([]filament.Component{field})})
+	if err := startupError(filament.NewPanel("admin").Pages(page)); err != nil {
+		t.Fatalf("got %v, want successful startup", err)
+	}
+}
+
+func TestSelectRejectsInvalidFixedSearchDebounceAtStartup(t *testing.T) {
+	for _, delay := range []time.Duration{-time.Millisecond, time.Nanosecond} {
+		page := filament.NewPage("edit").Content([]filament.Component{
+			forms.NewForm("form").Schema([]filament.Component{forms.NewSelect("owner").SearchDebounce(delay)}),
+		})
+		if err := startupError(filament.NewPanel("admin").Pages(page)); err == nil || !strings.Contains(err.Error(), "SearchDebounce") {
+			t.Errorf("got %v for %s, want a SearchDebounce startup error", err, delay)
+		}
+	}
 }
 
 func TestSelectRejectsInvalidSearchDebounceCallbacks(t *testing.T) {
@@ -81,12 +276,22 @@ func TestSelectRejectsOptionsLimitsBelowOneFromCallbacksAndExpressions(t *testin
 }
 
 func TestASelectKeepsItsOwnCopyOfItsOptions(t *testing.T) {
-	options := []forms.SelectOption{forms.NewSelectOption("draft", "Draft")}
+	options := []forms.SelectOption{
+		forms.NewSelectOption("draft", "Draft"),
+		forms.NewSelectOptionGroup("Reviewed", forms.NewSelectOption("published", "Published")),
+		forms.NewSelectOptionGroup("Empty"),
+	}
 	selectField := forms.NewSelect("status").Options(options)
 	options[0] = forms.NewSelectOption("changed", "Changed")
+	options[1].Options[0].Disabled = true
 
 	newPage(t, forms.NewForm("form").Schema([]filament.Component{selectField})).
-		Get(editPage).AssertProp("page.schema.0.schema.0.props.options.0.value", "draft")
+		Get(editPage).AssertProp("page.schema.0.schema.0.props.options.0.value", "draft").
+		AssertPropMissing("page.schema.0.schema.0.props.options.1.options.0.disabled").
+		AssertProp("page.schema.0.schema.0.props.options.2.options", []any{})
+	if message := submitSelect(t, selectField, "published"); message != "" {
+		t.Errorf("got %q, want the original grouped option to remain enabled", message)
+	}
 }
 
 // submitSelect posts value as the select's value, and returns the field's

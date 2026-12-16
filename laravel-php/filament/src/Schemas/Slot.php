@@ -18,7 +18,7 @@ class Slot extends Component
 {
     protected bool $hasSmallActionTriggers = false;
 
-    /** @var list<list<Component> | Closure(mixed ...): (list<Component> | Schema)> */
+    /** @var list<list<Component> | Closure(Context): list<Component> | Closure(mixed ...): (list<Component> | Component | Schema | null)> */
     protected array $additionalActions = [];
 
     public function __construct(protected string $name, protected Component $owner)
@@ -37,7 +37,16 @@ class Slot extends Component
             return $components;
         }
 
-        return Schema::make()->components(is_array($components) ? $components : ($components === null ? [] : [$components]));
+        return Schema::make()->components(static::toContentComponents($components));
+    }
+
+    /**
+     * @param  list<Component | string> | Component | string | null  $components
+     * @return list<Component | string>
+     */
+    public static function toContentComponents(array | Component | string | null $components): array
+    {
+        return is_array($components) ? $components : ($components === null ? [] : [$components]);
     }
 
     public function smallActionTriggers(): static
@@ -47,10 +56,15 @@ class Slot extends Component
         return $this;
     }
 
-    /** @param list<Component> | Closure(mixed ...): (list<Component> | Schema) $actions */
+    /** @param list<Component> | Closure(Context): list<Component> | Closure(mixed ...): (list<Component> | Component | Schema | null) $actions */
     public function appendActions(array | Closure $actions): void
     {
         $this->additionalActions[] = $actions;
+    }
+
+    public function needsFieldIndex(): bool
+    {
+        return $this->name === 'suffixActions' && $this->additionalActions !== [];
     }
 
     public function hasDynamicSchema(): bool
@@ -71,10 +85,14 @@ class Slot extends Component
 
         foreach ($this->additionalActions as $actions) {
             if ($actions instanceof Closure) {
-                $actions = $context === null ? [] : Schema::from($this->evaluate($actions, $context, $parameters))->getComponents();
+                if ($context === null) {
+                    continue;
+                }
+
+                $actions = $this->evaluate($actions, $context->forComponent($this->owner), $parameters);
             }
 
-            array_push($components, ...$actions);
+            array_push($components, ...($actions instanceof Schema ? $actions->getComponents() : static::toContentComponents($actions)));
         }
 
         foreach ($components as $index => $component) {

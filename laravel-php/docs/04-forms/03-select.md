@@ -21,6 +21,34 @@ Select::make('status')
 
 The form submits the chosen value as a string, or `null` when nothing is chosen.
 
+## Enabling the JavaScript select
+
+By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, multiple selection and HTML option labels enable it automatically.
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('status')
+    ->options(['draft' => 'Draft', 'review' => 'In review'])
+    ->native(false);
+```
+
+<DynamicSetting language="php" methods="native()" expressions="browser" />
+
+### Customizing the loading placeholder
+
+Use `loadingPlaceholder()` to show text instead of a skeleton while the JavaScript select loads. Pass `null` to restore the skeleton. To change the message while searching for options, use [`searchingMessage()`](#setting-a-custom-searching-message).
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('author_id')
+    ->searchable()
+    ->loadingPlaceholder('Loading authors…');
+```
+
+<DynamicSetting language="php" methods="loadingPlaceholder()" expressions="browser" />
+
 ## Searching options
 
 You may enable a search input to allow easier access to many options, using the `searchable()` method:
@@ -92,12 +120,13 @@ Select::make('author_id')
 
 ### Setting a custom no options message
 
-You may change the message shown when the select has no options, using the `noOptionsMessage()` method:
+Use `noOptionsMessage()` to change the message shown when the JavaScript select has no options:
 
 ```php
 use Filament\Forms\Components\Select;
 
 Select::make('author_id')
+    ->native(false)
     ->noOptionsMessage('No authors available.');
 ```
 
@@ -260,14 +289,123 @@ Select::make('city')
 
 Every branch reaches the browser, so don't put options the user mustn't see in an expression.
 
+## Creating a new option in a modal
+
+Use `createOptionForm()` to add a button beside the select that opens a modal. Return the new option's key from `createOptionUsing()` as a non-empty string or an integer.
+
+[Authorize](../actions/overview#authorizing-and-controlling-execution) option creation and updates separately from the parent form.
+
+```php
+use App\Models\Category;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Illuminate\Support\Facades\Gate;
+
+Select::make('category_id')
+    ->options(fn () => Category::query()->pluck('name', 'id'))
+    ->createOptionForm([
+        TextInput::make('name')
+            ->required(),
+    ])
+    ->createOptionAction(fn (Action $action) => $action
+        ->authorize(fn () => Gate::allows('create', Category::class))
+        ->label('Add category'))
+    ->createOptionUsing(fn (array $data) => Category::query()->create($data)->getKey());
+```
+
+<DynamicSetting language="php" methods="createOptionForm() createOptionUsing()" expressions="none" />
+
+Filament selects the new option or appends it to a multiple select. Return it from `options()` or `getOptionLabelsUsing()` so Filament can display and validate it.
+
+On a multiple select, **Create & create another** resets the modal for the next option.
+
+## Editing the selected option in a modal
+
+Use `editOptionForm()` on a single select. `fillEditOptionActionFormUsing()` fills the form for the selected `$value`, and `updateOptionUsing()` receives that key and the validated `$data`.
+
+```php
+use App\Models\Category;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Modal;
+use Illuminate\Support\Facades\Gate;
+
+Select::make('category_id')
+    ->options(fn () => Category::query()->pluck('name', 'id'))
+    ->editOptionForm([
+        TextInput::make('name')
+            ->required(),
+    ])
+    ->editOptionAction(fn (Action $action, string $value) => $action
+        ->authorize(fn () => Gate::allows('update', Category::query()->findOrFail($value)))
+        ->label('Rename category')
+        ->modal(fn (Modal $modal) => $modal->submitActionLabel('Rename')))
+    ->fillEditOptionActionFormUsing(fn (string $value) => Category::query()->findOrFail($value)->only('name'))
+    ->updateOptionUsing(fn (string $value, array $data) => Category::query()->findOrFail($value)->update($data));
+```
+
+<DynamicSetting language="php" methods="editOptionForm() fillEditOptionActionFormUsing() updateOptionUsing()" expressions="none" />
+
+Only enabled choices returned by `options()` or `getOptionLabelsUsing()` can be edited. Restrict those queries to records the user may see. Filament checks authorization for the selected record again when the user saves.
+
+Use `manageOptionForm()` to set both forms at once. The callbacks that build and save either form may request its `Schema` as `$schema` or `$form`.
+
+An edit form, or a create form on a multiple select, makes the field [live](live-updates) even if you call `live(false)`. Filament also sends pending changes to refresh the buttons when a browser expression switches between single and multiple selection, changes the item limit on a multiple select, or enables or disables the selected option on a single select.
+
+Pass `null` to either form method to remove its button, or to `manageOptionForm()` to remove both. To clear a fill or save callback, pass `null` to its method instead.
+
+### Customizing the select action objects
+
+Customize each button and its modal in the same callback that authorizes the action, as shown above. Calling `createOptionAction()` or `editOptionAction()` again replaces that method's previous callback.
+
+On a select with option forms, `manageOptionActions()` runs before each action's own callback:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+
+function customizeCategorySelect(Select $select): Select
+{
+    return $select
+        ->createOptionModalHeading('Add category')
+        ->editOptionModalHeading('Rename category')
+        ->manageOptionActions(fn (Action $action) => $action->color('primary'));
+}
+```
+
+<DynamicSetting language="php" methods="createOptionModalHeading() editOptionModalHeading()" expressions="server" />
+<DynamicSetting language="php" methods="manageOptionForm() manageOptionActions() createOptionAction() editOptionAction()" expressions="none" />
+
+Pass `null` to an action method to clear its callback. Pass `null` to `createOptionModalHeading()` or `editOptionModalHeading()` to restore **Create** or **Edit**.
+
+## Using HTML in option labels
+
+Strings display as plain text. Pass an `HtmlString` or another `Htmlable` to format an option, including in custom search results and selected labels:
+
+```php
+use Filament\Forms\Components\Select;
+use Illuminate\Support\HtmlString;
+
+Select::make('author_id')
+    ->options([
+        '1' => new HtmlString('<strong>Ada</strong> · Owner'),
+        '2' => 'Grace',
+    ]);
+```
+
+Filament sanitizes inline HTML and removes links. Escape user input with `e()` before including it in HTML to prevent script injection. Local search, screen readers and `disableOptionWhen()` use the text without markup.
+
 ## Wrap or truncate option labels
 
-Labels that exceed the width of the select wrap onto multiple lines by default. Alternatively, you may choose to truncate overflowing labels:
+In the JavaScript select, long option labels wrap by default. You may truncate them instead:
 
 ```php
 use Filament\Forms\Components\Select;
 
 Select::make('truncate')
+    ->native(false)
     ->wrapOptionLabels(false);
 ```
 
@@ -364,6 +502,8 @@ Select::make('domain')
 
 <DynamicSetting language="php" methods="prefixIcon() suffixIcon()" expressions="browser" />
 
+Affix icons use the input's icon size and are decorative. If the icon conveys information, include it in the label, helper text or visible affix text.
+
 #### Setting the affix icon's color
 
 Affix icons are gray by default, but you may set a different color using the `prefixIconColor()` and `suffixIconColor()` methods:
@@ -385,7 +525,7 @@ Select::make('domain')
 
 ### Using actions as affixes
 
-Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger. Pass an `ActionGroup` to show several actions in a menu.
 
 Use `prefixAction()` or `suffixAction()` to place an [action](../actions/overview) before or after the select. Each call adds another action. Use `prefixActions()` or `suffixActions()` to add several at once:
 

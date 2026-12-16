@@ -27,7 +27,11 @@ function BoundExample() {
     const state = {
         mode: query.has('blank') ? 'single' : 'multiple',
         display: aliases ? 'closed' : 'shown',
-        [name]: inHeader ? ['published', 'draft'] : aliases ? [] : '',
+        [name]: inHeader
+            ? ['published', 'draft']
+            : aliases
+              ? []
+              : (query.get('selected') ?? ''),
     }
     const topics: SchemaComponent = {
         type: 'select',
@@ -38,7 +42,7 @@ function BoundExample() {
             label: 'Topics',
             options,
             placeholder: 'Choose topics',
-            searchable: true,
+            searchable: !query.has('native'),
         },
         expressions: {
             multiple: { eq: [{ state: 'mode' }, { value: 'multiple' }] },
@@ -189,6 +193,7 @@ function LocalExample() {
             >
                 <Select
                     name="status"
+                    native={false}
                     label="Status"
                     options={options}
                     defaultValue={initiallyEmpty ? undefined : 'draft'}
@@ -216,6 +221,7 @@ function LocalExample() {
                 />
                 <Select
                     name="controlledStatus"
+                    native={false}
                     label="Controlled status"
                     options={controlledOptions}
                     value={single}
@@ -288,6 +294,7 @@ function MessagesExample() {
             />
             <Select
                 name="status"
+                native={false}
                 label="Status"
                 options={options}
                 value={status}
@@ -297,6 +304,7 @@ function MessagesExample() {
             />
             <Select
                 name="kept"
+                native={false}
                 label="Kept"
                 options={options}
                 defaultValue="draft"
@@ -329,6 +337,73 @@ function MessagesExample() {
                 {...translated}
             />
             <output aria-label="Status value">{JSON.stringify(status)}</output>
+        </main>
+    )
+}
+
+function PresentationExample() {
+    const [searchable, setSearchable] = useState(false)
+    const [selected, setSelected] = useState<string | string[] | null>(null)
+    const [controlled, setControlled] = useState<string | string[] | null>(
+        'draft',
+    )
+    const author = {
+        value: '007',
+        label: {
+            html: '<a href="/author"><strong>Ada &amp; Eve</strong></a><br>Owner',
+            plain: 'Ada & Eve Owner',
+        },
+    }
+
+    return (
+        <main>
+            <form onReset={() => setControlled('published')}>
+                <Select
+                    name="controlled"
+                    label="Controlled"
+                    options={options}
+                    value={controlled}
+                    onValueChange={setControlled}
+                />
+                <Select
+                    name="archived"
+                    label="Archived"
+                    options={options}
+                    defaultValue="missing"
+                />
+                <Select
+                    name="state"
+                    label="State"
+                    required
+                    placeholder="Choose state"
+                    defaultValue="draft"
+                    options={[{ label: 'Statuses', options }]}
+                    searchable={searchable}
+                    helperText="Publication state"
+                />
+                <button type="reset">Reset</button>
+            </form>
+            <button onClick={() => setSearchable(!searchable)}>
+                Toggle search
+            </button>
+            <Select
+                name="owner"
+                label="Owner"
+                options={[author, { value: '8', label: '<b>Literal</b>' }]}
+                loadingPlaceholder="Loading authors…"
+                searchable={searchable}
+                onValueChange={setSelected}
+            />
+            <Select
+                name="writers"
+                label="Writers"
+                multiple
+                searchable
+                searchDebounce={0}
+                search={async () => [author]}
+                onValueChange={setSelected}
+            />
+            <output aria-label="Selection">{JSON.stringify(selected)}</output>
         </main>
     )
 }
@@ -483,6 +558,7 @@ function AffixesExample() {
         <main>
             <Select
                 name="labelled"
+                native={false}
                 label="Labelled"
                 options={options}
                 defaultValue="draft"
@@ -492,6 +568,7 @@ function AffixesExample() {
             />
             <Select
                 name="inlineStatus"
+                native={false}
                 label="Inline status"
                 options={options}
                 prefixIcon="heroicon-m-magnifying-glass"
@@ -510,6 +587,7 @@ function AffixesExample() {
             />
             <Select
                 name="invalid"
+                native={false}
                 label="Invalid"
                 options={options}
                 prefix="Status"
@@ -556,6 +634,8 @@ createRoot(document.getElementById('root')!).render(
         <AffixesExample />
     ) : location.pathname === '/local' ? (
         <LocalExample />
+    ) : location.pathname === '/presentation' ? (
+        <PresentationExample />
     ) : location.pathname === '/messages' ? (
         <MessagesExample />
     ) : location.pathname === '/tuning' ? (

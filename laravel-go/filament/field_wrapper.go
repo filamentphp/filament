@@ -9,6 +9,7 @@ import (
 // fieldWrapper is what the wrapper around every field's input shows besides
 // its hint: label placement, required mark, attributes and content slots.
 type fieldWrapper struct {
+	id               Prop[string]
 	extraAttributes  []Prop[map[string]string]
 	extraWrapper     []Prop[map[string]string]
 	hiddenLabel      Prop[bool]
@@ -17,9 +18,23 @@ type fieldWrapper struct {
 	markedAsRequired *Prop[bool]
 	contentSlots     []*slot
 	affixActions     map[string][]Prop[[]ActionGroupItem]
+	suffixActions    []Component
+	resolveSuffix    func(*Context) ([]Component, error)
 }
 
 func init() {
+	slots.SetSuffixActions = func(field, declared, resolve any) {
+		wrapper := &field.(Field).base().fieldWrapper
+		wrapper.suffixActions = declared.([]Component)
+		wrapper.resolveSuffix = resolve.(func(*Context) ([]Component, error))
+		if len(wrapper.affixActions["suffixActions"]) == 0 {
+			if len(wrapper.suffixActions) == 0 {
+				wrapper.contentSlots = slices.DeleteFunc(wrapper.contentSlots, func(child *slot) bool { return child.name == "suffixActions" })
+			} else {
+				wrapper.setContentSlot("suffixActions", actionsSlot("suffixActions", "", nil))
+			}
+		}
+	}
 	slots.AddActions = func(field any, name string, setting any) {
 		wrapper := &field.(Field).base().fieldWrapper
 		if wrapper.affixActions == nil {
@@ -34,6 +49,18 @@ func init() {
 // schema, or a callback returning one of them.
 type slotContent interface {
 	string | []Component | *Schema | func(ctx *Context) (string, error) | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)
+}
+
+// ID sets the HTML ID of the field's control independently of its name or key.
+func (f *FieldBase[Self]) ID[V string | func(ctx *Context) (string, error)](id V) Self {
+	f.id = NewProp[string](id)
+
+	return f.self
+}
+
+// WithoutID removes the ID setting, leaving any ID in ExtraInputAttributes intact.
+func (f *FieldBase[Self]) WithoutID() Self {
+	return f.ID("")
 }
 
 // ExtraAttributes sets HTML attributes for the field's outer element, such
@@ -257,7 +284,7 @@ func contentSchema[V slotContent](content V) Prop[*Schema] {
 
 // hasCallbacks reports whether a wrapper setting needs the server.
 func (f *fieldWrapper) hasCallbacks() bool {
-	if HasCallbacks(f.hiddenLabel, f.autofocus) ||
+	if HasCallbacks(f.id, f.hiddenLabel, f.autofocus) ||
 		f.inlineLabel != nil && f.inlineLabel.hasCallback() || f.markedAsRequired != nil && f.markedAsRequired.hasCallback() {
 		return true
 	}

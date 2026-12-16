@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use laravel::validation::InvalidInput;
@@ -22,7 +22,8 @@ impl Form {
         key: &str,
         updated: &[String],
         old: &Map<String, Value>,
-    ) -> laravel::Result<()> {
+    ) -> laravel::Result<HashMap<String, HashSet<String>>> {
+        let mut ran = HashMap::new();
         for path in updated {
             // The hooks before may have changed which fields there are.
             let tree = self.tree(context, key, context.state()).await?;
@@ -58,11 +59,14 @@ impl Form {
                         None => Value::Null,
                     };
                     hook.run(here.with_old(old)).await?;
+                    ran.entry(path.clone())
+                        .or_insert_with(HashSet::new)
+                        .insert(entry.key.clone().expect("a field has a key"));
                 }
             }
         }
 
-        Ok(())
+        Ok(ran)
     }
 
     /// Runs the hooks of the components around what `changed`, once each, those deepest inside
@@ -84,6 +88,7 @@ impl Form {
         context: &Context,
         key: &str,
         changed: &[Changed],
+        direct: &HashMap<String, HashSet<String>>,
         pending_action: Option<&str>,
         form_hook_ran: &mut bool,
     ) -> laravel::Result<Vec<usize>> {
@@ -116,6 +121,15 @@ impl Form {
             for (change, start, chain) in &chains {
                 for (level, index) in chain.iter().copied().enumerate() {
                     let entry = &tree.entries[index];
+
+                    // A slot edit must not repeat its owner's direct hook, even if it
+                    // moved as the schema changed. A writing method is a separate change.
+                    if matches!(changed[*change], Changed::Path(_))
+                        && let (Some(path), Some(key)) = (&entry.path, &entry.key)
+                        && direct.get(path).is_some_and(|keys| keys.contains(key))
+                    {
+                        continue;
+                    }
 
                     if ran.contains(&(*change, *start, level))
                         || matches!(&changed[*change], Changed::Component { bubbled, .. } if bubbled.contains(&level))

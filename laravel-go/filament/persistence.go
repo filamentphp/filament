@@ -572,7 +572,7 @@ func (t *tree) checkRelationshipPaths(start int) error {
 
 		owner := entry.parent
 		for paths[owner] == nil {
-			owner = t.entries[owner].parent
+			owner = t.stateParent(owner)
 		}
 		path := cmp.Or(entry.path, strings.Join(entry.container, "."))
 		if paths[owner][path] {
@@ -1362,22 +1362,16 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 							state.Set(fieldPath, value)
 							delete(nativePaths, fieldPath)
 						}
-						if p.reconstruct && !p.deleting {
-							continue
-						}
-						submitted, err := settings.submitted.resolve(here, state)
-						if err != nil {
-							return err
-						}
-						if submitted {
-							if columnError != nil {
+						if p.deleting {
+							submitted, err := settings.submitted.resolve(here, state)
+							if err != nil {
+								return err
+							}
+							if submitted && columnError != nil {
 								return columnError
 							}
 						}
-
-						continue
-					}
-					if loading && record != nil {
+					} else if loading && record != nil {
 						column, err := persistenceColumn[T](attribute.column)
 						if err != nil {
 							fieldContainer := base
@@ -1392,32 +1386,44 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 							if submitted {
 								return err
 							}
-							if _, present := getPath(state, join(base, path)); present {
-								continue
+							if _, present := getPath(state, join(base, path)); !present {
+								value, err := settings.defaultState(field, here)
+								if err != nil {
+									return err
+								}
+								if _, present := getPath(state, join(base, path)); !present {
+									state.Set(join(base, path), value)
+								}
 							}
-							value, err := settings.defaultState(field, here)
+						} else {
+							value, err := normalize(column.Value(reflect.ValueOf(record).Elem()).Interface())
 							if err != nil {
 								return err
 							}
+							local.loaded.Set(path, value)
 							if _, present := getPath(state, join(base, path)); !present {
 								state.Set(join(base, path), value)
 							}
-
-							continue
 						}
-						value, err := normalize(column.Value(reflect.ValueOf(record).Elem()).Interface())
+					} else if !loading {
+						local.attributes = append(local.attributes, attribute)
+					}
+				}
+				// A slot sees its owner's loaded value, but maps fields on the enclosing record, not its related rows.
+				if len(settings.contentSlots) > 0 {
+					hidden := schemasHidden
+					if !p.deleting && !hidden && ownHidden.expr == nil {
+						hidden, err = ownHidden.resolve(scoped, state)
 						if err != nil {
 							return err
 						}
-						local.loaded.Set(path, value)
-						if _, present := getPath(state, join(base, path)); !present {
-							state.Set(join(base, path), value)
-						}
+						ownHidden = fixed(hidden)
 					}
-					if !loading {
-						local.attributes = append(local.attributes, attribute)
+					if err := walk(scoped, nil, settings.contentSlots, container, address, hidden, maySubmitWhenHidden || settings.maySubmitWhenHidden()); err != nil {
+						return err
 					}
-
+				}
+				if relationship == nil {
 					continue
 				}
 				itemSchema = field.ItemSchema()

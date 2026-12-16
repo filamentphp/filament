@@ -190,6 +190,10 @@ type where struct {
 	entryState any
 	// Only the hidden field's own `ValidateState()` can inspect its uploads.
 	validatingHidden bool
+	// Distinct reads these after every sibling has converted its own value.
+	validationValues *FormState
+	// When only this item validates, its siblings haven't run cleanup.
+	validatingItem bool
 	// rendersHidden is whether a component around it is hidden by a
 	// setting the browser can't follow, so it renders hidden; locked
 	// whether one is disabled by such a setting, or the form is; and

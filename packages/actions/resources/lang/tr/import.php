@@ -75,7 +75,7 @@ return [
 
     'failure_csv' => [
         'file_name' => 'import-:import_id-:csv_name-failed-rows',
-        'error_header' => 'error',
+        'error_header' => 'hata',
         'system_error' => 'Sistem hatası, lütfen destek ekibiyle iletişime geçin.',
         'column_mapping_required_for_new_record' => ':attribute sütunu dosyadaki bir sütun ile eşleştirilmedi, fakat bu sütun yeni kayıt oluşturmak için gerekli bir sütun.',
     ],

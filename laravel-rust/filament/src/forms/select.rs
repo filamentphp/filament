@@ -1,3 +1,5 @@
+mod actions;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
@@ -13,15 +15,51 @@ use serde_json::{Map, Value};
 use super::item_count::ItemCount;
 use super::rule_shortcut::{scalar_text, sibling_repeater_item_states};
 use super::{Affixes, BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, to_text};
-use crate::Context;
 use crate::expression::Expression;
 use crate::props::{Prop, Props, non_empty};
 use crate::schemas::Method;
+use crate::{Context, HtmlString};
+use actions::OptionActions;
+
+pub use actions::SelectActionCustomizer;
 
 type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
 type ResolveFn =
     Arc<dyn Fn(Context, Vec<String>) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
 type DisableOptionFn = Arc<dyn Fn(Context, String, String) -> CallbackFuture<bool> + Send + Sync>;
+
+/// An option's literal text or explicitly marked HTML. Pass strings or [`HtmlString`]
+/// directly to [`SelectOption::new`] or as the label in a tuple.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum SelectOptionLabel {
+    /// Literal text, including any markup.
+    Text(String),
+    /// HTML with a plain text equivalent for matching and callbacks.
+    Html(#[serde(deserialize_with = "deserialize_html")] HtmlString),
+}
+
+impl<T: Into<String>> From<T> for SelectOptionLabel {
+    fn from(label: T) -> Self {
+        Self::Text(label.into())
+    }
+}
+
+impl From<HtmlString> for SelectOptionLabel {
+    fn from(label: HtmlString) -> Self {
+        Self::Html(label)
+    }
+}
+
+fn deserialize_html<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<HtmlString, D::Error> {
+    #[derive(Deserialize)]
+    struct Label {
+        html: String,
+    }
+    Ok(HtmlString::new(Label::deserialize(deserializer)?.html))
+}
 
 /// One option of a [`Select`]: the value the form submits and the label the user sees, or a
 /// [group](SelectOption::group) of options under a label.
@@ -33,15 +71,15 @@ type DisableOptionFn = Arc<dyn Fn(Context, String, String) -> CallbackFuture<boo
 #[serde(try_from = "SelectOptionData")]
 pub struct SelectOption {
     pub(super) value: String,
-    pub(super) label: String,
+    pub(super) label: SelectOptionLabel,
     pub(super) disabled: bool,
     pub(super) options: Option<Vec<SelectOption>>,
 }
 
 impl SelectOption {
-    /// Creates an option.
+    /// Creates an option with literal text or an [`HtmlString`].
     #[must_use]
-    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
+    pub fn new(value: impl Into<String>, label: impl Into<SelectOptionLabel>) -> Self {
         Self {
             value: value.into(),
             label: label.into(),
@@ -60,7 +98,7 @@ impl SelectOption {
     ) -> Self {
         Self {
             value: String::new(),
-            label: label.into(),
+            label: SelectOptionLabel::Text(label.into()),
             disabled: false,
             options: Some(options.into_iter().map(Into::into).collect()),
         }
@@ -80,10 +118,13 @@ impl SelectOption {
         &self.value
     }
 
-    /// The label the user sees.
+    /// The option's plain text, also passed to [`Select::disable_option_when`].
     #[must_use]
     pub fn label(&self) -> &str {
-        &self.label
+        match &self.label {
+            SelectOptionLabel::Text(text) => text,
+            SelectOptionLabel::Html(html) => html.plain(),
+        }
     }
 
     /// Whether the user can't choose the option.
@@ -123,14 +164,17 @@ impl TryFrom<SelectOptionData> for SelectOption {
 
     fn try_from(data: SelectOptionData) -> Result<Self, Self::Error> {
         match (data.options, data.value) {
-            (Some(options), _) => Ok(Self::group(data.label, options)),
+            (Some(options), _) => match data.label {
+                SelectOptionLabel::Text(label) => Ok(Self::group(label, options)),
+                SelectOptionLabel::Html(_) => Err("a select option group needs a text label"),
+            },
             (None, Some(value)) => Ok(Self::new(value, data.label).disabled(data.disabled)),
             (None, None) => Err("a select option needs a value, or options for a group"),
         }
     }
 }
 
-impl<V: Into<String>, L: Into<String>> From<(V, L)> for SelectOption {
+impl<V: Into<String>, L: Into<SelectOptionLabel>> From<(V, L)> for SelectOption {
     fn from((value, label): (V, L)) -> Self {
         Self::new(value, label)
     }
@@ -140,7 +184,7 @@ impl<V: Into<String>, L: Into<String>> From<(V, L)> for SelectOption {
 #[derive(Deserialize)]
 struct SelectOptionData {
     value: Option<String>,
-    label: String,
+    label: SelectOptionLabel,
     #[serde(default)]
     disabled: bool,
     options: Option<Vec<SelectOption>>,
@@ -181,6 +225,9 @@ pub struct Select {
     pub(super) default: Option<Prop<Value>>,
     pub(super) placeholder: Option<Prop<String>>,
     pub(super) affixes: Affixes,
+    native: Prop<bool>,
+    loading_placeholder: Prop<String>,
+    actions: OptionActions,
     pub(super) multiple: Prop<bool>,
     pub(super) searchable: Prop<bool>,
     pub(super) options: Prop<Vec<SelectOption>>,
@@ -240,6 +287,9 @@ impl Select {
             default: None,
             placeholder: None,
             affixes: Affixes::default(),
+            native: Prop::fixed(true),
+            loading_placeholder: Prop::fixed(String::new()),
+            actions: OptionActions::default(),
             multiple: Prop::fixed(false),
             searchable: Prop::fixed(false),
             options: Prop::fixed(Vec::new()),
@@ -256,6 +306,27 @@ impl Select {
             item_count: ItemCount::default(),
             messages: Messages::default(),
         }
+    }
+
+    /// Uses a native select by default. Searchable selects, multiple selects and HTML
+    /// option labels always use the enhanced control.
+    #[must_use]
+    pub fn native(mut self, native: impl Into<Prop<bool>>) -> Self {
+        self.native = native.into();
+        self
+    }
+
+    /// Sets the plain text shown while the enhanced control loads, before any search.
+    #[must_use]
+    pub fn loading_placeholder(mut self, text: impl Into<Prop<String>>) -> Self {
+        self.loading_placeholder = text.into();
+        self
+    }
+
+    /// Restores the enhanced control's default loading placeholder.
+    #[must_use]
+    pub fn without_loading_placeholder(self) -> Self {
+        self.loading_placeholder("")
     }
 
     /// Sets whether the user can return a single select to its placeholder, nothing chosen,
@@ -593,7 +664,7 @@ impl Select {
                 option.disabled = disable(
                     context.with_state(context.state().snapshot()),
                     option.value.clone(),
-                    option.label.clone(),
+                    option.label().to_owned(),
                 )
                 .await?;
             }
@@ -673,14 +744,12 @@ impl Select {
         };
         let mut labels = enabled_labels(&selected_options);
         for option in &selected_options {
-            labels
-                .entry(option.value.as_str())
-                .or_insert(option.label.as_str());
+            labels.entry(option.value.as_str()).or_insert(&option.label);
         }
 
         for value in values {
             if let Some(label) = labels.get(value) {
-                option_labels.insert(value.to_owned(), Value::String((*label).to_owned()));
+                option_labels.insert(value.to_owned(), serde_json::to_value(label)?);
             } else if self.search.is_some() {
                 // Override any label remembered from an earlier search.
                 option_labels.insert(value.to_owned(), Value::String(value.to_owned()));
@@ -747,10 +816,17 @@ impl Field for Select {
         &mut self.field
     }
 
+    fn configure(&mut self) {
+        self.configure_option_actions();
+    }
+
     fn supports_local_items(&self) -> bool {
         self.search.is_none()
             && self.get_option_labels.is_none()
             && self.disable_option.is_none()
+            && !self.actions.enabled()
+            && self.native.is_local()
+            && self.loading_placeholder.is_local()
             && self.options.is_local()
             && self.affixes.is_local()
             && self.multiple.is_local()
@@ -803,6 +879,15 @@ impl Field for Select {
                 .await?
                 .prop_map("placeholder", &placeholder, context, non_empty)
                 .await?
+                .prop("native", &self.native, context)
+                .await?
+                .prop_map(
+                    "loadingPlaceholder",
+                    &self.loading_placeholder,
+                    context,
+                    non_empty,
+                )
+                .await?
                 .prop(
                     "selectablePlaceholder",
                     &self.selectable_placeholder,
@@ -836,7 +921,10 @@ impl Field for Select {
                 .await?
                 .prop_map("maxItemsMessage", &messages.max_items, context, non_empty)
                 .await?;
-            let props = self.item_count.props(props, context).await?;
+            let mut props = self.item_count.props(props, context).await?;
+            if self.actions.enabled() {
+                props = props.insert("managesOptions", true);
+            }
 
             let props = if self.search.is_some() {
                 props.insert("searchable", true)
@@ -1193,13 +1281,11 @@ const MAX_LABELS: usize = 100;
 
 /// The label of each enabled option, by value, so a list of chosen values finds theirs without
 /// scanning the options for each. The first enabled option with a value gives its label.
-fn enabled_labels(options: &[SelectOption]) -> HashMap<&str, &str> {
+fn enabled_labels(options: &[SelectOption]) -> HashMap<&str, &SelectOptionLabel> {
     let mut labels = HashMap::new();
 
     for option in options.iter().filter(|option| !option.disabled) {
-        labels
-            .entry(option.value.as_str())
-            .or_insert(option.label.as_str());
+        labels.entry(option.value.as_str()).or_insert(&option.label);
     }
 
     labels

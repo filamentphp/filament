@@ -181,14 +181,20 @@
 .fi-fo-repeater-add {
     @apply flex justify-center;
 
-    &[data-align='start'],
-    &[data-align='left'] {
+    &[data-align='start'] {
         @apply justify-start;
     }
 
-    &[data-align='end'],
-    &[data-align='right'] {
+    &[data-align='end'] {
         @apply justify-end;
+    }
+
+    &[data-align='left'] {
+        justify-content: left;
+    }
+
+    &[data-align='right'] {
+        justify-content: right;
     }
 }
 

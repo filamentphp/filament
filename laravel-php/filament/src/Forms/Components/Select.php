@@ -8,24 +8,28 @@ use Filament\Context;
 use Filament\Contracts\HasLabel;
 use Filament\Expression;
 use Filament\Forms\Components\Concerns\HasAffixes;
+use Filament\Forms\Components\Concerns\ManagesOptions;
 use Filament\Forms\Concerns\CanLimitItemCount;
 use Filament\Forms\Rules\SelectValue;
 use Filament\Forms\SelectOption;
+use Filament\Html;
 use Filament\Schemas\Method;
 use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use stdClass;
 use UnitEnum;
 
 /**
- * @phpstan-type SelectOptionData array{value: string, label: string, disabled?: bool}
+ * @phpstan-type SelectOptionData array{value: string, label: string | array{html: string, plain: string}, disabled?: bool}
  * @phpstan-type SelectOptionGroupData array{label: string, options: list<SelectOptionData>}
  */
 class Select extends Field
 {
     use CanLimitItemCount;
     use HasAffixes;
+    use ManagesOptions;
 
     public const int MAX_LABELS = 100;
 
@@ -42,6 +46,12 @@ class Select extends Field
 
     /** @var bool | Expression<bool> | Closure */
     protected bool | Expression | Closure $isSearchable = false;
+
+    /** @var bool | Expression<bool> | Closure */
+    protected bool | Expression | Closure $isNative = true;
+
+    /** @var string | Expression<string> | Closure | null */
+    protected string | Expression | Closure | null $loadingPlaceholder = null;
 
     /** @var bool | Expression<bool> | Closure */
     protected bool | Expression | Closure $canSelectPlaceholder = true;
@@ -95,8 +105,34 @@ class Select extends Field
 
     public function supportsLocalItems(bool $fromState): bool
     {
-        return static::class === self::class && $this->hasFixedItemSettings() && ($this->options instanceof Expression || is_string($this->options) || $this->options === null
+        return static::class === self::class && ! $this->hasCreateOptionActionFormSchema() && ! $this->hasEditOptionActionFormSchema() && $this->hasFixedItemSettings() && ($this->options instanceof Expression || is_string($this->options) || $this->options === null
             || (is_array($this->options) && array_all($this->options, static fn (mixed $option): bool => ! $option instanceof SelectOption || $option::class === SelectOption::class)));
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function native(bool | Expression | Closure $condition = true): static
+    {
+        $this->isNative = $condition;
+
+        return $this;
+    }
+
+    public function isNative(Context $context): bool
+    {
+        return $this->evaluateBoolean($this->isNative, $context, 'native');
+    }
+
+    /** @param string | Expression<string> | Closure | null $loadingPlaceholder */
+    public function loadingPlaceholder(string | Expression | Closure | null $loadingPlaceholder): static
+    {
+        $this->loadingPlaceholder = $loadingPlaceholder;
+
+        return $this;
+    }
+
+    public function getLoadingPlaceholder(Context $context): ?string
+    {
+        return $this->evaluateText($this->loadingPlaceholder, $context, 'loadingPlaceholder');
     }
 
     public function dependsOnSiblingItems(): bool
@@ -114,7 +150,7 @@ class Select extends Field
             || (is_array($this->default) && array_is_list($this->default) && array_all($this->default, static fn (mixed $value): bool => is_scalar($value)));
     }
 
-    /** @param array<array-key, string | array<array-key, string> | SelectOption> | Arrayable<array-key, mixed> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
+    /** @param array<array-key, string | Htmlable | array<array-key, string | Htmlable | SelectOption> | SelectOption> | Arrayable<array-key, mixed> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
     public function options(array | Arrayable | string | Expression | Closure | null $options): static
     {
         $this->options = $options instanceof Arrayable ? $options->toArray() : $options;
@@ -439,7 +475,7 @@ class Select extends Field
             }
         }
 
-        return $this->disableOptions($context, $ordered);
+        return $this->disableOptions($context, $ordered, $this->getSiblingRepeaterItemValues($context));
     }
 
     /**
@@ -465,19 +501,20 @@ class Select extends Field
      */
     protected function applyOptionDisabling(Context $context, array $options): array
     {
+        $siblingValues = $this->getSiblingRepeaterItemValues($context);
+
         return array_map(fn (array $option): array => array_key_exists('options', $option)
-            ? ['label' => $option['label'], 'options' => $this->disableOptions($context, $option['options'])]
-            : $this->disableOptions($context, [$option])[0], $options);
+            ? ['label' => $option['label'], 'options' => $this->disableOptions($context, $option['options'], $siblingValues)]
+            : $this->disableOptions($context, [$option], $siblingValues)[0], $options);
     }
 
     /**
      * @param  list<SelectOptionData>  $options
+     * @param  list<string>  $siblingValues
      * @return list<SelectOptionData>
      */
-    protected function disableOptions(Context $context, array $options): array
+    protected function disableOptions(Context $context, array $options, array $siblingValues): array
     {
-        $siblingValues = $this->getSiblingRepeaterItemValues($context);
-
         if ($this->disableOptionWhen === null && $siblingValues === []) {
             return $options;
         }
@@ -500,7 +537,8 @@ class Select extends Field
             $isolated = clone $context;
             $isolated->state = clone $context->state;
 
-            if ($this->evaluate($this->disableOptionWhen, $isolated, ['value' => $option['value'], 'label' => $option['label']])) {
+            $label = $option['label'];
+            if ($this->evaluate($this->disableOptionWhen, $isolated, ['value' => $option['value'], 'label' => is_string($label) ? $label : $label['plain']])) {
                 $option['disabled'] = true;
             }
         }
@@ -551,7 +589,7 @@ class Select extends Field
 
     /**
      * @param  list<SelectOptionData>  $options
-     * @return array<string, string>
+     * @return array<string, string | array{html: string, plain: string}>
      */
     public function getEnabledLabels(array $options): array
     {
@@ -572,6 +610,12 @@ class Select extends Field
             return $this->toText(is_array($value) && array_is_list($value) ? ($value[0] ?? null) : $value);
         }
 
+        return $this->toMultiple($value);
+    }
+
+    /** @return list<mixed> */
+    private function toMultiple(mixed $value): array
+    {
         if ($value === null || $value === '') {
             return [];
         }
@@ -677,6 +721,9 @@ class Select extends Field
                 ? ($this->isDisabled($context) ? null : 'Select an option')
                 : $this->evaluateText($this->placeholder, $context, 'placeholder'),
             ...$this->getAffixProps($context),
+            'native' => $this->isNative($context),
+            'loadingPlaceholder' => $this->getLoadingPlaceholder($context),
+            ...($this->hasCreateOptionActionFormSchema() || $this->hasEditOptionActionFormSchema() ? ['managesOptions' => true] : []),
             'multiple' => $this->evaluateBoolean($this->isMultiple, $context, 'multiple'),
             'searchable' => $this->searchesServer() || $this->evaluateBoolean($this->isSearchable, $context, 'searchable'),
             'searchesServer' => $this->searchesServer(),
@@ -743,9 +790,13 @@ class Select extends Field
                 $option = $option->jsonSerialize();
             } elseif ($option instanceof stdClass) {
                 $option = (array) $option;
-            } elseif (is_array($option) && ! array_key_exists('options', $option) && ! (array_key_exists('value', $option) && array_key_exists('label', $option))) {
-                // A nested value-to-label array is a group, keyed by its label, as in Classic.
-                $option = ['label' => (string) $value, 'options' => $option];
+            } elseif (is_array($option) && ! is_array($option['options'] ?? null)) {
+                // In a named group, `value` and `label` are ordinary option values. Lists may contain option records.
+                $isRecord = isset($option['value'], $option['label']) && (is_bool($option['disabled'] ?? null) || (is_int($value) && count($option) === 2));
+
+                if (! $isRecord) {
+                    $option = ['label' => (string) $value, 'options' => $option];
+                }
             }
 
             if (! (is_array($option) && array_key_exists('options', $option))) {
@@ -777,14 +828,27 @@ class Select extends Field
             $option = $option->jsonSerialize();
         } elseif ($option instanceof stdClass) {
             $option = (array) $option;
-        } elseif (is_string($option)) {
+        } elseif (is_string($option) || $option instanceof Htmlable) {
             $option = ['value' => (string) $value, 'label' => $option];
         }
 
-        if (! is_array($option) || ! is_string($option['value'] ?? null) || ! is_string($option['label'] ?? null) || (isset($option['disabled']) && ! is_bool($option['disabled']))) {
-            throw new LogicException('Each select option must have a string value and label, and an optional boolean disabled flag. Groups cannot contain groups.');
+        if (! is_array($option) || ! is_string($option['value'] ?? null) || (isset($option['disabled']) && ! is_bool($option['disabled']))) {
+            throw new LogicException('Each select option must have a string value and an optional boolean disabled flag. Groups cannot contain groups.');
         }
 
-        return ['value' => $option['value'], 'label' => $option['label'], ...(($option['disabled'] ?? false) ? ['disabled' => true] : [])];
+        $label = $option['label'] ?? null;
+        if ($label instanceof stdClass) {
+            $label = (array) $label;
+        }
+
+        if (is_string($label) || $label instanceof Htmlable) {
+            $label = Html::content($label);
+        } elseif (is_array($label) && is_string($label['html'] ?? null) && is_string($label['plain'] ?? null)) {
+            $label = ['html' => $label['html'], 'plain' => $label['plain']];
+        } else {
+            throw new LogicException('Each select option must have a text or HTML label.');
+        }
+
+        return ['value' => $option['value'], 'label' => $label, ...(($option['disabled'] ?? false) ? ['disabled' => true] : [])];
     }
 }
