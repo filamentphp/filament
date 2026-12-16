@@ -112,7 +112,7 @@ class ReplaceLegacyMenuItemsRector extends AbstractRector
 
                 // Built-in customizations are deferred. Do not move eager
                 // side effects into their configuration callback.
-                if ($special && (! $argument->value instanceof Scalar) && (! $argument->value instanceof Variable) && (! $argument->value instanceof Closure) && (! $argument->value instanceof ArrowFunction) && (! $argument->value instanceof Expr\ConstFetch) && (! $argument->value instanceof Expr\ClassConstFetch) && (! ((($argument->value instanceof Expr\UnaryMinus) || ($argument->value instanceof Expr\UnaryPlus)) && ($argument->value->expr instanceof Scalar)))) {
+                if ($special && (! $argument->value instanceof Scalar) && (! $argument->value instanceof Variable) && (! $argument->value instanceof Closure) && (! $argument->value instanceof ArrowFunction) && (! $argument->value instanceof Expr\ConstFetch) && (! $argument->value instanceof Expr\ClassConstFetch) && (! $argument->value instanceof Expr\UnaryMinus && ! $argument->value instanceof Expr\UnaryPlus || ! $argument->value->expr instanceof Scalar)) {
                     return null;
                 }
 

@@ -630,7 +630,7 @@ class MigrateLegacyConfigurationHooksRector extends AbstractRector
                 return false;
             }
 
-            return (! $candidate instanceof StaticCall) || (! $candidate->class instanceof Name) || (! $this->isName($candidate->class, 'parent')) || $candidate->isFirstClassCallable() || (bool) $candidate->args || ((! ($retainsLegacy && $class instanceof Class_)) && (! in_array($candidate, $hookStaticCalls, true)));
+            return (! $candidate instanceof StaticCall) || (! $candidate->class instanceof Name) || (! $this->isName($candidate->class, 'parent')) || $candidate->isFirstClassCallable() || (bool) $candidate->args || ((! $retainsLegacy || ! $class instanceof Class_) && (! in_array($candidate, $hookStaticCalls, true)));
         });
     }
 
@@ -885,7 +885,7 @@ class MigrateLegacyConfigurationHooksRector extends AbstractRector
 
         // Ordinary filter reads most often select a key from the array. Handle
         // these too, but not array writes, references, or property probes.
-        if (! $reads) {
+        if ($reads === []) {
             return null;
         }
 

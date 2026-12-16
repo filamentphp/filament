@@ -81,13 +81,13 @@ class RenameApiPropertiesRector extends AbstractRector implements ConfigurableRe
                 continue;
             }
 
-            if ((! ($isRelative && $context?->isTrait())) && (! $rename->getObjectType()->isSuperTypeOf($type)->yes())) {
+            if ((! $isRelative || ! $context?->isTrait()) && (! $rename->getObjectType()->isSuperTypeOf($type)->yes())) {
                 continue;
             }
 
             $classes = $type->getObjectClassReflections();
 
-            if (! $classes) {
+            if ($classes === []) {
                 continue;
             }
 

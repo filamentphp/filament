@@ -22,7 +22,7 @@ class PropertyRenameGuard
             ? $this->traitConsumerResolver->getConsumers($class, $currentFilePath)
             : [$class];
 
-        if (! $consumers) {
+        if ($consumers === []) {
             return false;
         }
 
@@ -39,7 +39,7 @@ class PropertyRenameGuard
 
                     $traitConsumers = $this->traitConsumerResolver->getConsumers($trait, $currentFilePath);
 
-                    if (! $traitConsumers) {
+                    if ($traitConsumers === []) {
                         return false;
                     }
 

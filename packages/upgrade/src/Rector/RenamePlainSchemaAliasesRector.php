@@ -133,7 +133,7 @@ class RenamePlainSchemaAliasesRector extends AbstractRector
     {
         $type = $this->getType($receiver);
 
-        if ((! ($receiver instanceof MethodCall || $receiver instanceof NullsafeMethodCall)) || (! $receiver->name instanceof Identifier) || $receiver->isFirstClassCallable()) {
+        if ((! $receiver instanceof MethodCall && ! $receiver instanceof NullsafeMethodCall) || (! $receiver->name instanceof Identifier) || $receiver->isFirstClassCallable()) {
             return $type;
         }
 

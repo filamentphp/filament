@@ -107,9 +107,7 @@ async fn publishing_filters_reviewers_and_checks_the_city_and_topics_against_the
 
 #[laravel::test]
 async fn creating_and_renaming_a_reviewer_changes_only_this_sessions_options(app: Application) {
-    let reviewer_form = |name: &str| {
-        json!({"component":"form", "method":"submit", "arguments":{}, "state":{"name":name}})
-    };
+    let reviewer_form = |name: &str| json!({"component":"form", "method":"submit", "arguments":{}, "state":{"name":name}});
     let create = app.post("/admin/publishing").json(json!({
         "component": "publishing.reviewer.@suffixActions.createOption", "method": "applySurface",
         "state": {"reviewer": "1"},

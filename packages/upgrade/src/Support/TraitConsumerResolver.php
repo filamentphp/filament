@@ -208,7 +208,7 @@ class TraitConsumerResolver
                     if (! $hasPublicHook) {
                         $contexts = $context?->isTrait() ? $this->getConsumers($context, $path) : [$context];
 
-                        if (! $contexts) {
+                        if ($contexts === []) {
                             continue;
                         }
 
@@ -234,7 +234,7 @@ class TraitConsumerResolver
                     $classes = $type->getObjectClassReflections();
                 }
 
-                if ($classes) {
+                if ($classes !== []) {
                     $receivers[] = TypeCombinator::union(...array_values(array_map(static fn (ClassReflection $receiver): ObjectType => new ObjectType($receiver->getName()), $classes)));
                 }
             }

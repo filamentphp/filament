@@ -66,7 +66,7 @@ class ParameterRenameGuard
 
         $consumers = $class->isTrait() ? $this->traitConsumerResolver->getConsumers($class, $currentFilePath) : [];
 
-        if (! $consumers) {
+        if ($consumers === []) {
             return false;
         }
 

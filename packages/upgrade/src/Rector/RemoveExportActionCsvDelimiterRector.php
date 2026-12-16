@@ -101,7 +101,7 @@ class RemoveExportActionCsvDelimiterRector extends AbstractRector
 
             // The callback runs immediately. Reference captures also preserve
             // mutations made by a delimiter factory's reference parameters.
-            if ($uses) {
+            if ($uses !== []) {
                 $callback = new Closure(['uses' => array_values($uses), 'stmts' => [new Return_($delimiter)]]);
             }
         }
@@ -115,7 +115,7 @@ class RemoveExportActionCsvDelimiterRector extends AbstractRector
     {
         $type = $this->getType($receiver);
 
-        if ($this->isExportType($type) || (! ($receiver instanceof MethodCall || $receiver instanceof NullsafeMethodCall)) || (! $receiver->name instanceof Identifier) || $receiver->isFirstClassCallable()) {
+        if ($this->isExportType($type) || (! $receiver instanceof MethodCall && ! $receiver instanceof NullsafeMethodCall) || (! $receiver->name instanceof Identifier) || $receiver->isFirstClassCallable()) {
             return $type;
         }
 

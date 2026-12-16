@@ -162,7 +162,7 @@ class RenameApiParametersRector extends AbstractRector
 
         $legacyNames = $this->getLegacyParameterNames($node);
 
-        if (! $legacyNames) {
+        if ($legacyNames === []) {
             return null;
         }
 
@@ -183,7 +183,7 @@ class RenameApiParametersRector extends AbstractRector
             $renames = array_filter($renames, fn (string $newName, string $oldName): bool => $this->parameterRenameGuard->canRename($owner, $originalMethod, $oldName, $newName, $this->getFile()->getFilePath())
                 && $this->canRename($type, $owner, $method, $oldName, $newName), ARRAY_FILTER_USE_BOTH);
 
-            if (! $renames) {
+            if ($renames === []) {
                 return null;
             }
 
@@ -361,7 +361,7 @@ class RenameApiParametersRector extends AbstractRector
 
             $consumers = $class->isTrait() ? $this->traitConsumerResolver->getConsumers($class, $this->getFile()->getFilePath()) : [];
 
-            if (! $consumers) {
+            if ($consumers === []) {
                 return false;
             }
 

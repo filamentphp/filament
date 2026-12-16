@@ -439,7 +439,12 @@ test('`TextInputField` caps typing, paste and completed composition by code poin
                 key: 'limits',
                 props: {
                     submitActionLabel: 'Save',
-                    state: { symbol: '', code: '', amount: null, email: 'a@b.com' },
+                    state: {
+                        symbol: '',
+                        code: '',
+                        amount: null,
+                        email: 'a@b.com',
+                    },
                 },
                 schema: [symbol, code, amount, email],
             },

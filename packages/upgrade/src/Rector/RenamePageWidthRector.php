@@ -137,7 +137,7 @@ class RenamePageWidthRector extends AbstractRector
             $classes = $type->getObjectClassReflections();
         }
 
-        if (! $classes) {
+        if ($classes === []) {
             return null;
         }
 
@@ -158,7 +158,7 @@ class RenamePageWidthRector extends AbstractRector
         $consumers = $class->isTrait() ? $this->traitConsumerResolver->getConsumers($class, $path) : [$class];
         $pageType = TypeCombinator::union(new ObjectType(SimplePage::class), new ObjectType(EditProfile::class));
 
-        if (! $consumers) {
+        if ($consumers === []) {
             return false;
         }
 
@@ -202,7 +202,7 @@ class RenamePageWidthRector extends AbstractRector
                     if ($this->usesLegacyWidth($trait)) {
                         $traitConsumers = $this->traitConsumerResolver->getConsumers($trait, $path);
 
-                        if (! $traitConsumers) {
+                        if ($traitConsumers === []) {
                             return false;
                         }
 

@@ -623,7 +623,7 @@ class RenameDeprecatedForwardingMethodsRector extends AbstractRector
             }
         }
 
-        if ((! ($receiver instanceof MethodCall || $receiver instanceof NullsafeMethodCall)) || (! $receiver->name instanceof Identifier) || $receiver->isFirstClassCallable()) {
+        if ((! $receiver instanceof MethodCall && ! $receiver instanceof NullsafeMethodCall) || (! $receiver->name instanceof Identifier) || $receiver->isFirstClassCallable()) {
             return $receiverType;
         }
 

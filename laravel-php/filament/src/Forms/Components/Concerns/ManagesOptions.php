@@ -176,12 +176,10 @@ trait ManagesOptions
         $index = $suffix === null ? count($slots) : array_search($suffix, $slots, true);
         $slot = $suffix === null ? app(Slot::class, ['name' => 'suffixActions', 'owner' => $this])
             ->key($this->getActionSlotKey('suffixActions'))->smallActionTriggers()->statePath('') : clone $suffix;
-        $slot->appendActions(function (Context $context): array {
-            return array_values(array_filter([
-                $this->getCreateOptionAction($context->at(clone $context->state, $context->getContainer())),
-                $this->getEditOptionAction($context),
-            ]));
-        });
+        $slot->appendActions(fn (Context $context): array => array_values(array_filter([
+            $this->getCreateOptionAction($context->at(clone $context->state, $context->getContainer())),
+            $this->getEditOptionAction($context),
+        ])));
         $slots[$index] = $slot;
 
         return array_values($slots);

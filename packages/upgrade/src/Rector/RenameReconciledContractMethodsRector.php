@@ -109,7 +109,7 @@ class RenameReconciledContractMethodsRector extends AbstractRector
             if (! $hasPublicHook) {
                 $contexts = $context?->isTrait() ? $this->traitConsumerResolver->getConsumers($context, $this->getFile()->getFilePath()) : [$context];
 
-                if (! $contexts) {
+                if ($contexts === []) {
                     return null;
                 }
 
@@ -200,7 +200,7 @@ class RenameReconciledContractMethodsRector extends AbstractRector
         if ($class->isTrait()) {
             $consumers = $this->traitConsumerResolver->getConsumers($class, $this->getFile()->getFilePath());
 
-            if (! $consumers) {
+            if ($consumers === []) {
                 return false;
             }
 
