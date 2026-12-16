@@ -1,5 +1,5 @@
 use filament::forms::{Form, Repeater, TextInput};
-use filament::schemas::{CustomComponent, Section};
+use filament::schemas::{Component, CustomComponent, Section};
 use filament::{Context, Page, Panel, Subject};
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -13,15 +13,12 @@ fn editor() -> Application {
             return Ok(Vec::new());
         }
         Ok(vec![
-            TextInput::new("display")
-                .default("full")
-                .submitted(false)
-                .into(),
+            TextInput::new("display").default("full").submitted(false),
         ])
     });
     let fields = Section::new("Editor").schema(|context: Context| async move {
         if context.get_string("display").as_deref() != Some("full") {
-            return Ok(Vec::new());
+            return Ok(Vec::<Component>::new());
         }
         Ok(vec![
             TextInput::new("headline")
@@ -53,7 +50,7 @@ fn editor() -> Application {
                 if context.get_string("/mode").as_deref() != Some("show") {
                     return Ok(Vec::new());
                 }
-                Ok(vec![TextInput::new(Note::body).default("New note").into()])
+                Ok(vec![TextInput::new(Note::body).default("New note")])
             });
     let trigger = TextInput::new("trigger")
         .submitted(false)

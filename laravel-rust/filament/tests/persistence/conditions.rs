@@ -315,8 +315,7 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
                                     .disabled(move |_: Context| {
                                         let disabled = disabled.load(Ordering::SeqCst);
                                         async move { Ok(disabled) }
-                                    })
-                                    .into(),
+                                    }),
                             ])
                         }
                     }),

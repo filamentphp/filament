@@ -8,12 +8,14 @@ A schema is a list of components that make up a page's content, or the content o
 
 ```rust
 use filament::Page;
-use filament::schemas::{Section, Text};
+use filament::schemas::Section;
 
 Page::new("dashboard")
     .content([Section::new("Welcome")
-        .schema([Text::new("Choose a page from the navigation to get started.")])])
+        .schema(["Choose a page from the navigation to get started."])])
 ```
+
+You may mix strings, [`HtmlString`](primes#rendering-html) values and components in a schema. Each string becomes a [`Text`](primes) component and stays plain text unless you use `HtmlString`.
 
 Filament provides these components:
 
@@ -28,7 +30,7 @@ You may also build your own [custom components](custom-components), and arrange 
 
 Schema components live in `filament::schemas`; forms and fields live in `filament::forms`.
 
-Anything that takes a schema accepts a tuple of up to 16 components. For a longer list, or one you build up in a `Vec`, convert each component with `Component::from()` or `.into()`.
+Use an array or a `Vec` for items of the same type, or a tuple for up to 16 items of different types. For a mixed vector, start with `Component::from()` so Rust can infer the type for subsequent `.into()` calls.
 
 ## Setting component keys
 
@@ -145,7 +147,7 @@ Its fields keep their values, and their writing methods, such as a repeater's `a
 
 ## Working out components from the form's state
 
-To work out the components of a section, unordered list or custom component from the form's state, pass a closure to `schema()`. It returns a `Vec<Component>` or a `Schema`:
+To work out the components of a section, unordered list or custom component from the form's state, pass a closure to `schema()`. It may return an array, a vector, a tuple or a `Schema`:
 
 ```rust
 use filament::Context;

@@ -13,8 +13,8 @@ use crate::expression::Operand;
 use crate::forms::Form;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
-    Component, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps, Responsive,
-    Schema, Span, Triggers,
+    Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
+    Responsive, Schema, Span, Triggers,
 };
 use crate::tree::lock;
 use crate::{Color, Context};
@@ -549,10 +549,11 @@ impl Action {
         self
     }
 
-    /// Sets fixed modal content, or an isolated input schema for a writing action.
+    /// Sets modal content, or an isolated input schema for a writing action. A closure
+    /// receives the opening [`Context`] and returns the schema.
     #[must_use]
-    pub fn schema(self, schema: impl Into<Schema>) -> Self {
-        self.form_schema(Prop::fixed(schema.into()))
+    pub fn schema<Kind>(self, schema: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.form_schema(schema.into().0)
     }
 
     pub(crate) fn form_schema(mut self, schema: Prop<Schema>) -> Self {

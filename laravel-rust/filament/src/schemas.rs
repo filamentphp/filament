@@ -123,8 +123,8 @@ pub struct Schema {
 }
 
 impl Schema {
-    /// Creates a one-column schema from an array or `Vec` of components, or a tuple of up to 16
-    /// components of different types.
+    /// Creates a one-column schema from an array, a vector or a tuple of up to 16 items.
+    /// Strings and [`HtmlString`](crate::HtmlString) values become [`Text`] components.
     #[must_use]
     pub fn new(components: impl Into<Self>) -> Self {
         components.into()
@@ -306,31 +306,6 @@ impl<C: Into<Component>> From<C> for SchemaContent<Component> {
     }
 }
 
-impl<Item: Into<String>, const N: usize> From<[Item; N]> for SchemaContent<String> {
-    fn from(items: [Item; N]) -> Self {
-        Vec::from(items).into()
-    }
-}
-
-impl<Item: Into<String>> From<Vec<Item>> for SchemaContent<String> {
-    fn from(items: Vec<Item>) -> Self {
-        let texts = items.into_iter().map(|item| Text::new(item.into()));
-        Self(Schema::from_components(texts), PhantomData)
-    }
-}
-
-impl From<&str> for SchemaContent<String> {
-    fn from(text: &str) -> Self {
-        Self(Schema::new([Text::new(text)]), PhantomData)
-    }
-}
-
-impl From<String> for SchemaContent<String> {
-    fn from(text: String) -> Self {
-        Self(Schema::new([Text::new(text)]), PhantomData)
-    }
-}
-
 /// A fixed schema or a server callback accepted by component `schema()` builders.
 /// `Kind` is inferred; browser expressions aren't accepted.
 #[derive(Clone, Debug)]
@@ -342,27 +317,12 @@ impl<Components: Into<Schema>> From<Components> for ComponentSchema<()> {
     }
 }
 
-/// Text items, such as an [`UnorderedList`]'s, each become a [`Text`].
-impl<Item: Into<String>, const N: usize> From<[Item; N]> for ComponentSchema<String> {
-    fn from(items: [Item; N]) -> Self {
-        Vec::from(items).into()
-    }
-}
-
-/// Text items, such as an [`UnorderedList`]'s, each become a [`Text`].
-impl<Item: Into<String>> From<Vec<Item>> for ComponentSchema<String> {
-    fn from(items: Vec<Item>) -> Self {
-        Self(
-            Prop::fixed(SchemaContent::<String>::from(items).0),
-            PhantomData,
-        )
-    }
-}
-
-impl<Callback, CallbackFuture> From<Callback> for ComponentSchema<(CallbackFuture, Vec<Component>)>
+impl<Callback, CallbackFuture, Components> From<Callback>
+    for ComponentSchema<(CallbackFuture, Components)>
 where
     Callback: Fn(Context) -> CallbackFuture + Send + Sync + 'static,
-    CallbackFuture: Future<Output = laravel::Result<Vec<Component>>> + Send + 'static,
+    CallbackFuture: Future<Output = laravel::Result<Components>> + Send + 'static,
+    Components: Into<Schema>,
 {
     fn from(callback: Callback) -> Self {
         Self(
@@ -372,16 +332,6 @@ where
             }),
             PhantomData,
         )
-    }
-}
-
-impl<Callback, CallbackFuture> From<Callback> for ComponentSchema<(CallbackFuture, Schema)>
-where
-    Callback: Fn(Context) -> CallbackFuture + Send + Sync + 'static,
-    CallbackFuture: Future<Output = laravel::Result<Schema>> + Send + 'static,
-{
-    fn from(callback: Callback) -> Self {
-        Self(Prop::from(callback), PhantomData)
     }
 }
 
@@ -1303,7 +1253,7 @@ impl CustomComponent {
     }
 
     /// Sets the components inside this one: an array, a vector, a tuple of up to 16 components of
-    /// different types, a [`Schema`], or a closure that returns `Vec<Component>` or [`Schema`] from the
+    /// different types, a [`Schema`], or a closure that returns any of these from the
     /// [`Context`] each time the form renders, submits or runs a method, such as different fields for
     /// each type of account. Make the fields the closure reads `live()` to show the change at once.
     ///
@@ -1384,7 +1334,7 @@ impl CustomComponent {
         self.with_slot(name, components.into().0, true)
     }
 
-    fn with_slot(mut self, name: &str, components: Prop<Schema>, small: bool) -> Self {
+    pub(crate) fn with_slot(mut self, name: &str, components: Prop<Schema>, small: bool) -> Self {
         assert!(
             name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
                 && name

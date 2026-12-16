@@ -76,9 +76,9 @@ pub fn page() -> Page {
     let help = Action::new("help")
         .label("Who gets invoices?")
         .modal(Modal::new().heading("Invoice delivery").lazy(false))
-        .schema([Text::new(
+        .schema([
             "Only the billing email receives invoices. Changing it does not change your sign-in email.",
-        )]);
+        ]);
 
     Page::new("billing").title("Billing").content((
         Form::new("billing")
@@ -140,9 +140,9 @@ pub fn page() -> Page {
                             Text::new("Annual billing").visible(state("plan").is("annual")),
                         ])),
                 ))
-                .footer([Text::new(HtmlString::new(
+                .footer(HtmlString::new(
                     r#"<strong>Prices exclude tax.</strong> Check your <a href="/admin/contact">contact details</a> before ordering."#,
-                ))])]),
+                ))]),
         Section::new("Recent invoices").columns(3).schema(invoices),
         invoice_settings(),
     ))

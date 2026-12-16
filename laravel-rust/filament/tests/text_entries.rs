@@ -527,6 +527,43 @@ async fn shortcuts_align_entries_and_fill_named_slots() {
 }
 
 #[laravel::test]
+async fn entry_slots_replace_or_remove_content_and_keep_callback_alignment() {
+    let schema = render((
+        TextEntry::new("name")
+            .key("name")
+            .below_label("Office")
+            .above_content(|_| async { Ok("unused") })
+            .without_above_content()
+            .after_label(HtmlString::new("<b>New</b>"))
+            .below_label(|_| async { Ok(vec!["0", "Office"]) })
+            .below_content(|_| async {
+                Ok(Schema::end(("Hours", HtmlString::new("<b>9–5</b>"))))
+            }),
+        RepeatableEntry::new("teams")
+            .above_label("Old")
+            .without_above_label()
+            .below_label(|_| async { Ok("Directory") }),
+    ))
+    .await;
+
+    let slots = &schema[0]["schema"];
+    assert_eq!(slots.as_array().expect("slots").len(), 3);
+    assert_eq!(slots[0]["props"]["slot"], "belowLabel");
+    assert_eq!(slots[0]["schema"][0]["props"]["content"], "0");
+    assert_eq!(slots[0]["schema"][1]["props"]["content"], "Office");
+    assert_eq!(
+        slots[1]["schema"][0]["props"]["content"]["html"],
+        "<b>New</b>"
+    );
+    assert_eq!(slots[2]["schemaLayout"]["alignment"], "end");
+    assert_eq!(slots[2]["schema"][1]["props"]["content"]["plain"], "9–5");
+    assert_eq!(
+        schema[1]["schema"][0]["schema"][0]["props"]["content"],
+        "Directory"
+    );
+}
+
+#[laravel::test]
 async fn grid_callbacks_read_the_collection_and_reject_zero_columns() {
     let grid = |context: Context| async move {
         let count = context

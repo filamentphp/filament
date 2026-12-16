@@ -616,7 +616,7 @@ async fn a_field_that_appears_in_a_locked_repeaters_item_gets_its_default_not_th
     let submitted = Submitted::default();
     let extra = Section::new("Extra").schema(|context: Context| async move {
         Ok(if context.get_string("/mode").as_deref() == Some("extra") {
-            vec![TextInput::new("secret").into()]
+            vec![TextInput::new("secret")]
         } else {
             Vec::new()
         })

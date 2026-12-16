@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
@@ -189,6 +190,36 @@ impl From<Text> for Component {
         };
 
         component.into()
+    }
+}
+
+impl From<&str> for Component {
+    fn from(text: &str) -> Self {
+        Text::new(text).into()
+    }
+}
+
+impl From<&String> for Component {
+    fn from(text: &String) -> Self {
+        text.as_str().into()
+    }
+}
+
+impl From<Cow<'_, str>> for Component {
+    fn from(text: Cow<'_, str>) -> Self {
+        text.into_owned().into()
+    }
+}
+
+impl From<String> for Component {
+    fn from(text: String) -> Self {
+        Text::new(text).into()
+    }
+}
+
+impl From<HtmlString> for Component {
+    fn from(html: HtmlString) -> Self {
+        Text::new(html).into()
     }
 }
 

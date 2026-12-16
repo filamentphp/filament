@@ -117,8 +117,7 @@ fn reactive() -> Form {
                                 context.get_string("first").unwrap_or_default(),
                                 "b".to_owned(),
                             ])
-                        })
-                        .into(),
+                        }),
                 ])
             }),
     ))

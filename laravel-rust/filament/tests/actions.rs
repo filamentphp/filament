@@ -524,7 +524,7 @@ async fn mandatory_modals_never_evaluate_or_advertise_a_confirmation_condition()
             Action::new("info")
                 .column_span(2)
                 .column_span_full()
-                .schema(Schema::new([Text::new("Details")]).columns(2).dense(true))
+                .schema(|_| async { Ok(Schema::new(["Details", "0"]).columns(2).dense(true)) })
                 .modal(Modal::new().lazy(false))
                 .requires_confirmation(unused),
             Action::new("visit")
@@ -567,6 +567,7 @@ async fn mandatory_modals_never_evaluate_or_advertise_a_confirmation_condition()
     assert_eq!(info["action"], false);
     assert!(info["applyForm"].is_null());
     assert_eq!(info["content"]["schema"][0]["props"]["content"], "Details");
+    assert_eq!(info["content"]["schema"][1]["props"]["content"], "0");
 }
 
 #[laravel::test]
@@ -690,11 +691,7 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
     let details = Section::new("Details")
         .key("details")
         .schema(|_: Context| async {
-            Ok(vec![
-                Form::new("editor")
-                    .schema([TextInput::new("title").default("Other")])
-                    .into(),
-            ])
+            Ok([Form::new("editor").schema([TextInput::new("title").default("Other")])])
         });
     let edit = Action::new("edit").modal(
         Modal::new()
@@ -882,11 +879,17 @@ async fn an_action_decodes_transformed_input_separately_from_mount_and_method_ar
     let action = Action::new("rename")
         .schema([TextInput::new("previous")])
         .modal(Modal::new().heading("Replaced"))
-        .schema([TextInput::new("title")
-            .required(true)
-            .submit_using(|_, value| async move {
-                Ok(json!(value.as_str().unwrap_or_default().to_uppercase()))
-            })])
+        .schema(|context: Context| async move {
+            assert_eq!(context.arguments()["title"], "mount");
+            Ok((
+                "Choose a new title",
+                TextInput::new("title")
+                    .required(true)
+                    .submit_using(|_, value| async move {
+                        Ok(json!(value.as_str().unwrap_or_default().to_uppercase()))
+                    }),
+            ))
+        })
         .without_modal()
         .action(Method::write(|context: Context, data: Rename| async move {
             context.set("title", data.title);

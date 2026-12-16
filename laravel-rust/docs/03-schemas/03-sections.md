@@ -250,7 +250,7 @@ Section::new("")
 
 When the label is missing or blank, Filament hides both label slots. Fields in these slots skip validation and submission unless you opt in with `submitted_when_hidden(true)`.
 
-Each of these six positions accepts plain text, a single component, multiple components or a `Schema`. You may also pass a closure returning `String`, `Vec<Component>` or `Schema`. Each position has a remover, such as `without_after_label()`.
+Each of these six positions accepts plain text, an [`HtmlString`](primes#rendering-html), a component, a list of these, a `Schema` or a closure returning any of these. Each position has a remover, such as `without_after_label()`.
 
 The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `after_header()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
 

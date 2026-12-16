@@ -41,9 +41,14 @@ async fn keyed_subject_items_have_distinct_scopes_and_render_only_selected_value
                     parent["account"]["teams"][context.item_key().expect("item key")],
                     *item
                 );
-                Ok(Schema::new([TextEntry::new("name").key("name")])
-                    .columns(3)
-                    .gap(false))
+                Ok(Schema::new([TextEntry::new("name").key("name").below_label(
+                    |context: Context| async move {
+                        let team = context.subject::<Value>()?.expect("team");
+                        Ok(team["name"].as_str().expect("name").to_owned())
+                    },
+                )])
+                .columns(3)
+                .gap(false))
             }
         });
     let page = Page::new("settings").content(
@@ -83,6 +88,10 @@ async fn keyed_subject_items_have_distinct_scopes_and_render_only_selected_value
             );
             assert_eq!(
                 item["schema"][0]["props"]["state"],
+                ["North", "South"][index]
+            );
+            assert_eq!(
+                item["schema"][0]["schema"][0]["schema"][0]["props"]["content"],
                 ["North", "South"][index]
             );
         }

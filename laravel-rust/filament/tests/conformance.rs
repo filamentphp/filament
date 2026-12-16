@@ -430,7 +430,7 @@ fn fixture() -> Panel {
                     Section::new("Details")
                         .schema(|context: Context| async move {
                             if context.get("phase") != "review" {
-                                return Ok(Vec::new());
+                                return Ok(Vec::<Component>::new());
                             }
 
                             Ok(vec![
@@ -444,7 +444,7 @@ fn fixture() -> Panel {
                                 Section::new("Choice")
                                     .schema(|context: Context| async move {
                                         if context.get("secondary_choice").is_null() {
-                                            return Ok(Vec::new());
+                                            return Ok(Vec::<Component>::new());
                                         }
                                         Ok(vec![
                                             TextInput::new("choice")
@@ -500,7 +500,7 @@ fn fixture() -> Panel {
                     Section::new("Details")
                         .schema(|context: Context| async move {
                             if context.get("phase") != "review" {
-                                return Ok(Vec::new());
+                                return Ok(Vec::<Component>::new());
                             }
                             Ok(vec![
                                 TextInput::new("choice")
@@ -517,7 +517,7 @@ fn fixture() -> Panel {
                                 Section::new("Converted")
                                     .schema(|context: Context| async move {
                                         if context.get("mode") != "7" {
-                                            return Ok(Vec::new());
+                                            return Ok(Vec::<Component>::new());
                                         }
                                         Ok(vec![
                                             TextInput::new("after_conversion")
@@ -667,7 +667,7 @@ fn fixture() -> Panel {
                     Section::new("Details")
                         .schema(|context: Context| async move {
                             if context.get("mode") != "review" {
-                                return Ok(Vec::new());
+                                return Ok(Vec::<Component>::new());
                             }
 
                             Ok(vec![
@@ -1374,7 +1374,7 @@ fn dynamic_writer() -> Form {
                     }
                 }),
             };
-            Ok(vec![tool.into()])
+            Ok([tool])
         }),
     ))
 }
@@ -2411,12 +2411,12 @@ fn text_presentation() -> Page {
             .tooltip(|_: Context| async { Ok("Draft".to_owned()) })
             .copyable(|_: Context| async { Ok(false) }),
         UnorderedList::new((
-            Text::new("Tables"),
+            "Tables",
             Text::new("Schemas").font_family(FontFamily::Mono),
         )),
-        Text::new(HtmlString::new(
+        HtmlString::new(
             "<strong>A<em>da</em></strong>&nbsp;&amp; Lin<br>Owner<ul></ul>&#x2713;",
-        )),
+        ),
         Text::new("Old")
             .content(|_: Context| async {
                 Ok(HtmlString::new(
@@ -2431,7 +2431,7 @@ fn text_presentation() -> Page {
 fn unordered_list() -> Page {
     Page::new("unordered-list").content((
         UnorderedList::new(Vec::<Component>::new()),
-        UnorderedList::new(["Terms"])
+        UnorderedList::new(|_: Context| async { Ok(["Terms"]) })
             .size(TextSize::Medium)
             .columns(2),
         recording(
@@ -2465,7 +2465,7 @@ fn unordered_list() -> Page {
 
                     Ok(match context.get_string("tier").as_deref() {
                         Some("none") => vec![],
-                        Some("plus") => vec![access.into(), reports.into()],
+                        Some("plus") => vec![Component::from(access), reports.into()],
                         _ => vec![reports.into(), access.into()],
                     })
                 })
@@ -2559,9 +2559,7 @@ fn entry_wrapper() -> Page {
                     )))
                     .after_label([Action::new("details")])
                     .suffix_action(Action::new("inspect").icon(Heroicon::MagnifyingGlass))
-                    .prefix_actions(|_: Context| async {
-                        Ok(vec![Action::new("first").button().into()])
-                    })
+                    .prefix_actions(|_: Context| async { Ok([Action::new("first").button()]) })
                     .suffix_action(Action::new("open").button())
                     .prefix_action(Action::new("second").button())
                     .helper_text(|context: Context| async move {
@@ -4064,9 +4062,9 @@ fn paths() -> Form {
                 }),
             Section::new("Twins").schema(|context: Context| async move {
                 Ok(if context.get_string("dup").as_deref() == Some("yes") {
-                    vec![TextInput::new("twin").into(), TextInput::new("twin").into()]
+                    vec![TextInput::new("twin"), TextInput::new("twin")]
                 } else {
-                    vec![TextInput::new("twin").into()]
+                    vec![TextInput::new("twin")]
                 })
             }),
         ),
@@ -4502,7 +4500,7 @@ fn customs() -> Form {
             CustomComponent::new("card", json!({}))
                 .key("card")
                 .state_path("card")
-                .schema(|_| async { Ok(vec![TextInput::new("title").default("Untitled").into()]) })
+                .schema(|_| async { Ok([TextInput::new("title").default("Untitled")]) })
                 .into(),
             CustomComponent::new("cloak", json!({}))
                 .key("cloak")

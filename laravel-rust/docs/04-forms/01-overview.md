@@ -326,18 +326,14 @@ You may use these slots alongside hints and helper text. Each accepts plain text
 - `above_error_message()`
 - `below_error_message()`
 
-Pass text, a component, or an array of components:
+You may pass plain text, an [`HtmlString`](../schemas/primes#rendering-html), a component, a list of these, a `Schema` or a closure returning any of these:
 
 ```rust
 use filament::actions::Action;
 use filament::forms::TextInput;
-use filament::schemas::{Component, Text};
 
 TextInput::new("name")
-    .below_content([
-        Component::from(Text::new("This is the user's full name.")),
-        Action::new("generate").into(),
-    ])
+    .below_content(("This is the user's full name.", Action::new("generate")))
 ```
 
 <DynamicSetting language="rust" methods="above_label() below_content()" expressions="none" />

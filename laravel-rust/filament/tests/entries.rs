@@ -1074,13 +1074,10 @@ async fn type_only_schema_replacements_stay_in_their_original_state_container() 
             ))
         });
         let schema = Schema::new((choose, name)).subject(Subject::of::<Contact>());
-        Ok(vec![
-            Section::new("Contact")
-                .key("contact")
-                .state_path(path)
-                .schema(schema)
-                .into(),
-        ])
+        Ok([Section::new("Contact")
+            .key("contact")
+            .state_path(path)
+            .schema(schema)])
     });
     let app = common::form_app(Form::new("settings").schema((TextInput::new("mode"), profile)));
 

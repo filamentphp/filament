@@ -610,7 +610,7 @@ async fn retained_relationships_keep_record_ownership_and_scope_slot_and_body_su
                             "Body"
                         );
                         assert!(context.parent_subject::<Annotation>()?.is_some());
-                        Ok(vec![TextInput::new(Annotation::content).into()])
+                        Ok([TextInput::new(Annotation::content)])
                     });
                     Ok(Schema::new([editor]).subject(json!({"plan": "Body"})))
                 });
@@ -660,7 +660,7 @@ async fn type_only_item_schemas_keep_each_related_record_as_their_parent_when_lo
                         context.parent_subject::<Note>()?.expect("owner").id,
                         note_id
                     );
-                    Ok(vec![TextInput::new(Note::body).into()])
+                    Ok([TextInput::new(Note::body)])
                 });
                 Ok(Schema::new([editor]).subject(Subject::of::<Annotation>()))
             });
@@ -1777,7 +1777,7 @@ async fn persistence_freezes_the_validated_dynamic_schema_before_projection_and_
                         if context.get_string("driver").as_deref() == Some("shown")
                             && context.get_string("mode").as_deref() == Some("shown")
                         {
-                            vec![TextInput::new(Article::title).required(true).into()]
+                            vec![TextInput::new(Article::title).required(true)]
                         } else {
                             Vec::new()
                         },
@@ -1791,14 +1791,11 @@ async fn persistence_freezes_the_validated_dynamic_schema_before_projection_and_
                     context.parent_subject::<Article>()?;
                     Ok(
                         if context.get_string("driver").as_deref() == Some("alias") {
-                            vec![
-                                TextInput::new("caption")
-                                    .attribute(Note::body)
-                                    .required(true)
-                                    .into(),
-                            ]
+                            [TextInput::new("caption")
+                                .attribute(Note::body)
+                                .required(true)]
                         } else {
-                            vec![TextInput::new(Note::body).required(true).into()]
+                            [TextInput::new(Note::body).required(true)]
                         },
                     )
                 }),
@@ -2807,7 +2804,7 @@ async fn reopening_a_nested_collection_keeps_drafts_only_for_the_same_parent_rec
                 return Ok(Vec::new());
             }
             Ok(vec![
-                TextInput::new(Note::body).default("New").into(),
+                Component::from(TextInput::new(Note::body).default("New")),
                 Repeater::new("annotations")
                     .default_items(0_usize)
                     .relationship(Note::annotations)
@@ -3082,8 +3079,7 @@ async fn omitted_items_reconstruct_native_values_and_defaults_before_recursive_d
                                     },
                                 ),
                             )
-                            .schema([TextInput::new(Annotation::content)])
-                            .into(),
+                            .schema([TextInput::new(Annotation::content)]),
                     ])
                 }
             }),
@@ -3334,7 +3330,7 @@ async fn collection_transforms_can_reorder_items_with_dynamic_schemas() {
             Repeater::new("notes")
                 .relationship(Article::notes)
                 .schema([Section::new("Dynamic")
-                    .schema(|_: Context| async { Ok(vec![TextInput::new(Note::body).into()]) })])
+                    .schema(|_: Context| async { Ok([TextInput::new(Note::body)]) })])
                 .submit_using(|_, mut value: Value| async move {
                     value.as_array_mut().expect("submitted items").reverse();
                     Ok(value)
@@ -3383,7 +3379,7 @@ async fn transform_created_item_schemas_receive_their_own_key_and_submitted_inde
                     } else {
                         "first"
                     };
-                    Ok(vec![TextInput::new(name).attribute(Note::body).into()])
+                    Ok([TextInput::new(name).attribute(Note::body)])
                 })
                 .submit_using(|_, mut value: Value| async move {
                     value
@@ -3504,7 +3500,7 @@ async fn transform_created_items_never_borrow_an_existing_records_dynamic_schema
                             } else {
                                 TextInput::new(Note::body)
                             };
-                            Ok(vec![field.into()])
+                            Ok(vec![field])
                         }),
                     ))
                     .submit_using(|_, mut value: Value| async move {
@@ -3663,13 +3659,10 @@ async fn relationships_beneath_plain_collections_fail_before_subject_or_writing(
             .schema([
                 Repeater::new("groups").schema([Section::new("Dynamic").schema(
                     |_: Context| async {
-                        Ok(vec![
-                            Section::new("Details")
-                                .state_path("details")
-                                .relationship(Article::details)
-                                .schema([TextInput::new(Details::summary)])
-                                .into(),
-                        ])
+                        Ok([Section::new("Details")
+                            .state_path("details")
+                            .relationship(Article::details)
+                            .schema([TextInput::new(Details::summary)])])
                     },
                 )]),
             ]),

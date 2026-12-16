@@ -259,17 +259,18 @@ use filament::schemas::UnorderedList;
 UnorderedList::new(["Tables", "Schemas", "Actions", "Notifications"])
 ```
 
-You may pass `Text` components to format each item, in a tuple when the items have different types. Any other component, such as a section, is also one item:
+You may mix strings, [`HtmlString`](#rendering-html) values and components in a tuple. Each component counts as one item:
 
 ```rust
-use filament::TextSize;
+use filament::{HtmlString, TextSize};
 use filament::schemas::{Text, UnorderedList};
 
-UnorderedList::new([
-    Text::new("Daily backups"),
+UnorderedList::new((
+    "Daily backups",
+    HtmlString::new("<strong>Unlimited</strong> projects"),
     Text::new("Priority support")
         .size(TextSize::Large),
-])
+))
     .size(TextSize::Large)
 ```
 
@@ -277,7 +278,23 @@ The list's `size()` sets the bullets' size, separately from each item's [text si
 
 <DynamicSetting language="rust" methods="size()" expressions="browser" />
 
-You may pass an [async closure](overview#working-out-components-from-the-forms-state) to work out the items. Give each item a stable [key](overview#setting-component-keys), such as `key("backups")`, so it keeps its identity when items move.
+You may pass an [async closure](overview#working-out-components-from-the-forms-state) that returns the same kinds of items:
+
+```rust
+use filament::Context;
+use filament::schemas::UnorderedList;
+
+UnorderedList::new(|context: Context| async move {
+    let mut benefits = vec!["Daily backups"];
+    if context.get("plan") == "pro" {
+        benefits.push("Priority support");
+    }
+
+    Ok(benefits)
+})
+```
+
+For items that move, use components with stable [keys](overview#setting-component-keys), such as `Text::new("Daily backups").key("backups")`.
 
 Fields may be items too. The list doesn't display named slots, but fields inside them still validate and submit.
 

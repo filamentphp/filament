@@ -203,6 +203,8 @@ Action::new("editTitle")
 
 `context.get()` and `context.set()` read and write the surrounding draft. To [preview fields](../infolists/overview#showing-entries-alongside-fields) in the editor, pass a schema with `from_state(true)` to `schema()`.
 
+<DynamicSetting language="rust" methods="schema()" expressions="none" />
+
 ### Filling the form on the server
 
 Pass a callback to `fill_form()` to apply the form's normal fill transformations instead of [copying browser values](modals#initializing-from-the-current-owner-draft):
@@ -246,7 +248,7 @@ Use `context.replace_action()` with a sibling action's key and opening arguments
 ```rust
 use filament::{Context, Heroicon};
 use filament::forms::TextInput;
-use filament::schemas::{Method, Modal, Text};
+use filament::schemas::{Method, Modal};
 use filament::actions::{Action, ActionGroup};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -270,11 +272,11 @@ ActionGroup::new("tools")
             .hidden_trigger(true)
             .modal(Modal::new()
                 .heading("Invitation preview")
-                .icon(Heroicon::Envelope)
-                .schema(|context: Context| async move {
-                    let email = context.arguments().get("email").and_then(Value::as_str).unwrap_or_default();
-                    Ok(vec![Text::new(format!("Prepared for {email}")).into()])
-                })),
+                .icon(Heroicon::Envelope))
+            .schema(|context: Context| async move {
+                let email = context.arguments().get("email").and_then(Value::as_str).unwrap_or_default();
+                Ok([format!("Prepared for {email}")])
+            }),
     ])
 ```
 

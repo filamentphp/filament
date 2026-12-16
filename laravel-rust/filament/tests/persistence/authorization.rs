@@ -413,7 +413,7 @@ async fn child_custom_saves_without_an_authorizer_do_not_grant_reused_or_standal
                             .schema([TextInput::new(Details::summary)]),
                     )),
                 };
-                Ok(vec![form.into()])
+                Ok([form])
             }
         }),
     ])])])

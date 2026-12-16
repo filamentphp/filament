@@ -3,7 +3,7 @@ use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
-use filament::schemas::{Button, Method, Modal, Section, TableColumn, Text};
+use filament::schemas::{Button, Method, Modal, Section, TableColumn};
 use filament::{Color, Context, Heroicon, Page, Schema, Size, Width};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -108,8 +108,8 @@ pub fn page() -> Page {
         .open_from_url(true)
         .modal(Modal::new().heading("Working with team drafts").lazy(false))
         .schema([
-            Text::new("Member editors update only your unsaved team draft. The nested name editor updates only the member editor."),
-            Text::new("Apply the member changes, then choose Save teams to keep them. Cancel an editor to leave its owner draft unchanged."),
+            "Member editors update only your unsaved team draft. The nested name editor updates only the member editor.",
+            "Apply the member changes, then choose Save teams to keep them. Cancel an editor to leave its owner draft unchanged.",
         ]);
 
     Page::new("teams")
@@ -151,19 +151,21 @@ fn tools() -> ActionGroup {
             Ok(())
         }))
         .success_notification_title("Invitation prepared");
-    let review = Action::new("review").hidden_trigger(true).modal(
-        Modal::new()
-            .heading("Invitation preview")
-            .icon(Heroicon::Envelope)
-            .schema(|context: Context| async move {
-                let email = context
-                    .arguments()
-                    .get("email")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                Ok(vec![Text::new(format!("Prepared for {email}")).into()])
-            }),
-    );
+    let review = Action::new("review")
+        .hidden_trigger(true)
+        .modal(
+            Modal::new()
+                .heading("Invitation preview")
+                .icon(Heroicon::Envelope),
+        )
+        .schema(|context: Context| async move {
+            let email = context
+                .arguments()
+                .get("email")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            Ok([format!("Prepared for {email}")])
+        });
     let more = ActionGroup::new("more")
         .label("More")
         .actions([Action::new("guide")
@@ -285,9 +287,7 @@ fn removal_confirmation() -> Modal {
             "This removes a team lead. Save the form to apply the change.",
             "Save the form to apply the change.",
         ))
-        .schema([Text::new(
-            "Only this member is removed. The rest of your unsaved team draft is kept.",
-        )])
+        .schema(["Only this member is removed. The rest of your unsaved team draft is kept."])
         .cancel_action_label("Keep member")
         .cancel_action(|action: Action| action.link())
         .submit_action_label("Remove member")

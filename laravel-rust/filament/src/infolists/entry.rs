@@ -498,34 +498,33 @@ macro_rules! entry_builders {
             }
         }
         $crate::entry_builders!(@slots $type,
-            /// Replaces the `aboveLabel` slot.
-            above_label,
-            /// Replaces the `belowLabel` slot.
-            below_label,
-            /// Replaces the `beforeLabel` slot.
-            before_label,
-            /// Replaces the `afterLabel` slot.
-            after_label,
-            /// Replaces the `aboveContent` slot.
-            above_content,
-            /// Replaces the `belowContent` slot.
-            below_content,
-            /// Replaces the `beforeContent` slot.
-            before_content,
-            /// Replaces the `afterContent` slot.
-            after_content,
+            above_label, without_above_label,
+            below_label, without_below_label,
+            before_label, without_before_label,
+            after_label, without_after_label,
+            above_content, without_above_content,
+            below_content, without_below_content,
+            before_content, without_before_content,
+            after_content, without_after_content,
         );
     };
-    (@slots $type:ty, $(#[doc = $description:literal] $method:ident,)+) => {
+    (@slots $type:ty, $($method:ident, $remove:ident,)+) => {
         impl $type {
             $(
-                #[doc = $description]
+                #[doc = concat!("Sets the content of the `", stringify!($method), "` slot.")]
                 #[must_use]
                 pub fn $method<Kind>(
                     mut self,
-                    components: impl Into<$crate::schemas::ComponentSchema<Kind>>,
+                    content: impl Into<$crate::forms::ContentSlot<Kind>>,
                 ) -> Self {
-                    self.component = self.component.$method(components);
+                    self.component = self.component.$method(content);
+                    self
+                }
+
+                #[doc = concat!("Removes the content set by `", stringify!($method), "()`.")]
+                #[must_use]
+                pub fn $remove(mut self) -> Self {
+                    self.component = self.component.$remove();
                     self
                 }
             )+

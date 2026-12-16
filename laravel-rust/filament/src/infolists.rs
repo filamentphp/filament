@@ -24,12 +24,19 @@ pub use text_entry::{FormattedState, TextEntry};
 /// Adds the label-wrapper setters entries share to `$owner`, which keeps them in the
 /// [`Presentation`] at `$field`.
 macro_rules! presentation_builders {
-    (@slots $($method:ident => $name:literal),+) => {
+    (@slots $($method:ident, $remove:ident => $name:literal),+) => {
         $(
             #[doc = concat!("Replaces the `", $name, "` slot.")]
             #[must_use]
-            pub fn $method<Kind>(mut self, components: impl Into<crate::schemas::ComponentSchema<Kind>>) -> Self {
-                self.component = self.component.small_slot($name, components);
+            pub fn $method<Kind>(mut self, content: impl Into<crate::forms::ContentSlot<Kind>>) -> Self {
+                self.component = self.component.with_slot($name, content.into().0, true);
+                self
+            }
+
+            #[doc = concat!("Removes the `", $name, "` slot.")]
+            #[must_use]
+            pub fn $remove(mut self) -> Self {
+                self.component = self.component.without_slot($name);
                 self
             }
         )+
@@ -37,14 +44,14 @@ macro_rules! presentation_builders {
     ($owner:ty, $($field:ident).+) => {
         impl $owner {
             super::presentation_builders!(@slots
-                above_label => "aboveLabel",
-                below_label => "belowLabel",
-                before_label => "beforeLabel",
-                after_label => "afterLabel",
-                above_content => "aboveContent",
-                below_content => "belowContent",
-                before_content => "beforeContent",
-                after_content => "afterContent"
+                above_label, without_above_label => "aboveLabel",
+                below_label, without_below_label => "belowLabel",
+                before_label, without_before_label => "beforeLabel",
+                after_label, without_after_label => "afterLabel",
+                above_content, without_above_content => "aboveContent",
+                below_content, without_below_content => "belowContent",
+                before_content, without_before_content => "beforeContent",
+                after_content, without_after_content => "afterContent"
             );
 
             /// Sets the text shown under the value: text, a closure that works it out from the

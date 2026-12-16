@@ -151,8 +151,7 @@ async fn submitting_a_mode_that_adds_a_stricter_repeater_limits_the_shared_rows(
             vec![
                 Repeater::new("members")
                     .key("strict")
-                    .max_items_for_processing(2)
-                    .into(),
+                    .max_items_for_processing(2),
             ]
         } else {
             Vec::new()
@@ -298,7 +297,7 @@ async fn a_forms_fields_with_items_hold_at_most_its_max_items_for_processing_tog
     // values.
     let inner = Section::new("Tags").schema(|context: Context| async move {
         Ok(if context.get_string("/mode").as_deref() == Some("tags") {
-            vec![Repeater::new("inner").into()]
+            vec![Repeater::new("inner")]
         } else {
             Vec::new()
         })

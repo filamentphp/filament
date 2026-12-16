@@ -1121,7 +1121,7 @@ async fn a_hook_can_set_a_repeaters_items_as_a_list_or_an_object_of_their_values
             // Reads the items before the walk reaches the repeater, so it sees them keyed.
             Section::new("Summary").schema(|context: Context| async move {
                 Ok(if context.get("members").is_object() {
-                    vec![TextInput::new("notice").default("has members").into()]
+                    vec![TextInput::new("notice").default("has members")]
                 } else {
                     Vec::new()
                 })

@@ -376,18 +376,20 @@ Form::new("edit")
 
 ## Adding extra content to an entry
 
-Entries contain many "slots" where you can insert content. Each one accepts a list of components, a schema or a server callback:
+Each entry slot accepts plain text, an [`HtmlString`](../schemas/primes#rendering-html), a component, a list of these, a `Schema` or a closure returning any of these:
 
 ```rust
+use filament::Schema;
 use filament::infolists::TextEntry;
-use filament::schemas::Text;
 
 TextEntry::new("contact")
     .key("contact")
     .state("Ada")
-    .below_label([Text::new("Primary contact")])
-    .after_content([Text::new("Available on weekdays")])
+    .below_label("Primary contact")
+    .after_content(Schema::end("Available on weekdays"))
 ```
+
+To empty a slot, use its remover, such as `without_below_label()`.
 
 The slots are `above_label()`, `before_label()`, `after_label()` and `below_label()` around the label, and `above_content()`, `before_content()`, `after_content()` and `below_content()` around the value. Components passed to `schema()` follow `below_content()`. The usual [slot and key rules](../schemas/sections#adding-a-label-above-the-section) apply, and fields in a slot still belong to the surrounding form.
 

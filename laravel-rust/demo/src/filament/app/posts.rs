@@ -74,8 +74,7 @@ pub fn page() -> Page {
                                 .schema([TextInput::new(PostNote::body)
                                     .label("Note")
                                     .required(true)]),
-                        ))
-                        .into(),
+                        )),
                 ])
             }),
         ])

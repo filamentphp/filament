@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -11,6 +12,7 @@ use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
 use filament::schemas::{
     Breakpoint, Component, CustomComponent, DisplayItem, DisplayItems, Section, Span, Text,
+    UnorderedList,
 };
 use filament::{Context, Heroicon, HtmlString, IconSize, Page, Panel, Schema};
 use laravel::testing::prelude::*;
@@ -43,6 +45,48 @@ async fn a_section_and_text_render_with_their_props() {
             { "type": "section", "props": { "heading": "Empty", "description": null } },
         ]),
     );
+}
+
+#[laravel::test]
+async fn schemas_and_lists_keep_plain_text_html_and_components_in_order() {
+    let items = || {
+        (
+            "<i>Plain</i>",
+            "0".to_owned(),
+            HtmlString::new("<strong>A &amp; B</strong>"),
+            Text::new("Last").badge(true),
+        )
+    };
+    let label = "Outside".to_owned();
+    let response = app((
+        &label,
+        Section::new("Fixed").schema(items()),
+        Section::new("Dynamic").schema(move |_| async move { Ok(items()) }),
+        UnorderedList::new(items()),
+        UnorderedList::new(move |_| async move { Ok(items()) }),
+        UnorderedList::new([Cow::Borrowed("Borrowed")]),
+    ))
+    .get("/admin/home")
+    .header("X-Inertia", "true")
+    .await
+    .assert_ok()
+    .json();
+
+    let schema = &response["props"]["page"]["schema"];
+    assert_eq!(schema[0]["props"]["content"], "Outside");
+    assert_eq!(schema[5]["schema"][0]["props"]["content"], "Borrowed");
+    for index in 1..=4 {
+        let children = &schema[index]["schema"];
+        assert_eq!(children[0]["props"]["content"], "<i>Plain</i>");
+        assert_eq!(children[1]["props"]["content"], "0");
+        assert_eq!(
+            children[2]["props"]["content"],
+            json!({
+                "html": "<strong>A &amp; B</strong>", "plain": "A & B"
+            })
+        );
+        assert_eq!(children[3]["props"]["badge"], true);
+    }
 }
 
 #[laravel::test]
@@ -960,14 +1004,12 @@ async fn rendering_reuses_the_schema_resolved_for_the_request() {
 
 #[laravel::test]
 async fn two_components_a_schema_callback_returns_with_one_key_fail_the_request() {
-    let app = common::form_app(Submitted::default().form().schema([
-        CustomComponent::new("group", json!({})).schema(|_| async {
-            Ok(vec![
-                TextInput::new("name").into(),
-                TextInput::new("name").into(),
-            ])
-        }),
-    ]));
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .schema([CustomComponent::new("group", json!({}))
+                .schema(|_| async { Ok([TextInput::new("name"), TextInput::new("name")]) })]),
+    );
 
     app.post(METHODS)
         .json(common::submit(json!({})))

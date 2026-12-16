@@ -162,7 +162,7 @@ RepeatableEntry::new("contacts")
     })
 ```
 
-The `schema()` callback runs once per item and returns a `Vec<Component>` or a `Schema`. `context.item_key()` returns the item's key as a string and `context.item_index()` its zero-based position.
+The `schema()` callback runs once per item and may return an array, a vector, a tuple or a `Schema`. `context.item_key()` returns the item's key as a string and `context.item_index()` its zero-based position.
 
 `default()` supplies items when the source is missing or empty, and `placeholder()` displays text when there are still none. Even `state(Value::Null)` skips the lookup.
 

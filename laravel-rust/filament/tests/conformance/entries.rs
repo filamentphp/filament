@@ -3,7 +3,7 @@ use std::sync::Arc;
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::{Entry, RepeatableEntry, TextEntry};
-use filament::schemas::{Breakpoint, Component, CustomComponent, Section, TableColumn, Text};
+use filament::schemas::{Breakpoint, Component, CustomComponent, Section, TableColumn};
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, Page, Schema,
     TextSize,
@@ -50,7 +50,7 @@ pub(super) fn page() -> Page {
         })
         .url("/customers/42")
         .open_url_in_new_tab(true)
-        .slot("belowLabel", [Text::new("Primary contact")]);
+        .below_label("Primary contact");
 
     let schema = Schema::new([
         Component::from(customer),
@@ -241,7 +241,7 @@ pub(super) fn repeatable() -> Page {
     let teams = RepeatableEntry::new("account.teams")
         .grid(2)
         .columns(2)
-        .above_label([Text::new("Our teams")])
+        .above_label("Our teams")
         .schema((
             TextEntry::new("name"),
             RepeatableEntry::new("members")
@@ -278,13 +278,11 @@ pub(super) fn repeatable() -> Page {
                     .as_object()
                     .is_some_and(|items| !items.is_empty())
                 {
-                    Ok(vec![
-                        RepeatableEntry::new("teams")
-                            .schema([TextEntry::new("name")])
-                            .into(),
-                    ])
+                    Ok(Schema::new([
+                        RepeatableEntry::new("teams").schema([TextEntry::new("name")])
+                    ]))
                 } else {
-                    Ok(vec![Text::new("Empty").into()])
+                    Ok(Schema::new(["Empty"]))
                 }
             }),
         ))

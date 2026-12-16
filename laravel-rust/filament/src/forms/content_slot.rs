@@ -3,12 +3,11 @@ use std::future::Future;
 use std::marker::PhantomData;
 
 use crate::props::Prop;
-use crate::schemas::{Component, SchemaContent};
+use crate::schemas::SchemaContent;
 use crate::{Context, Schema};
 
-/// A field or section slot accepts text, a component, a list of either or a [`Schema`].
-/// Text becomes a [`Text`](crate::schemas::Text). A closure receives the owner's [`Context`] and returns
-/// `String`, `Vec<Component>` or `Schema`. `Kind` is inferred.
+/// A field, entry or section slot accepts text, a component, a list of either or a [`Schema`].
+/// A closure receives the owner's [`Context`] and returns any of these. `Kind` is inferred.
 pub struct ContentSlot<Kind>(pub(crate) Prop<Schema>, PhantomData<fn() -> Kind>);
 
 impl<Kind> ContentSlot<Kind> {
@@ -29,38 +28,17 @@ impl<Kind, Components: Into<SchemaContent<Kind>>> From<Components> for ContentSl
     }
 }
 
-impl<Callback, CallbackFuture> From<Callback> for ContentSlot<(CallbackFuture, Vec<Component>)>
+impl<Callback, CallbackFuture, Components, Kind> From<Callback>
+    for ContentSlot<(CallbackFuture, Components, Kind)>
 where
     Callback: Fn(Context) -> CallbackFuture + Send + Sync + 'static,
-    CallbackFuture: Future<Output = laravel::Result<Vec<Component>>> + Send + 'static,
+    CallbackFuture: Future<Output = laravel::Result<Components>> + Send + 'static,
+    Components: Into<SchemaContent<Kind>>,
 {
     fn from(callback: Callback) -> Self {
         Self::new(Prop::from(move |context| {
             let future = callback(context);
-            async move { future.await.map(Schema::new) }
-        }))
-    }
-}
-
-impl<Callback, CallbackFuture> From<Callback> for ContentSlot<(CallbackFuture, Schema)>
-where
-    Callback: Fn(Context) -> CallbackFuture + Send + Sync + 'static,
-    CallbackFuture: Future<Output = laravel::Result<Schema>> + Send + 'static,
-{
-    fn from(callback: Callback) -> Self {
-        Self::new(Prop::from(callback))
-    }
-}
-
-impl<Callback, CallbackFuture> From<Callback> for ContentSlot<(CallbackFuture, String)>
-where
-    Callback: Fn(Context) -> CallbackFuture + Send + Sync + 'static,
-    CallbackFuture: Future<Output = laravel::Result<String>> + Send + 'static,
-{
-    fn from(callback: Callback) -> Self {
-        Self::new(Prop::from(move |context| {
-            let future = callback(context);
-            async move { future.await.map(|text| SchemaContent::from(text).0) }
+            async move { future.await.map(|content| content.into().0) }
         }))
     }
 }
