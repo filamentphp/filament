@@ -17,8 +17,11 @@ use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
 use Rector\Config\RectorConfig;
 use Rector\DeadCode\Rector\Assign\RemoveUnusedVariableAssignRector;
 use Rector\DeadCode\Rector\Class_\RemoveParentDelegatingClassMethodRector;
+use Rector\DeadCode\Rector\ClassMethod\RemoveReturnTagIncompatibleWithNativeTypeRector;
 use Rector\DeadCode\Rector\ClassMethod\RemoveUnusedPrivateMethodRector;
 use Rector\DeadCode\Rector\Concat\RemoveConcatAutocastRector;
+use Rector\DeadCode\Rector\FunctionLike\NarrowWideUnionReturnTypeRector;
+use Rector\DeadCode\Rector\If_\RemoveAlwaysTrueIfConditionRector;
 use Rector\DeadCode\Rector\If_\UnwrapFutureCompatibleIfPhpVersionRector;
 use Rector\DeadCode\Rector\MethodCall\RemoveNullArgOnNullDefaultParamRector;
 use Rector\DeadCode\Rector\MethodCall\RemoveNullNamedArgOnNullDefaultParamRector;
@@ -34,12 +37,15 @@ use Rector\Php80\Rector\Class_\ClassPropertyAssignToConstructorPromotionRector;
 use Rector\Php84\Rector\Param\ExplicitNullableParamTypeRector;
 use Rector\TypeDeclaration\Rector\ArrowFunction\AddArrowFunctionReturnTypeRector;
 use Rector\TypeDeclaration\Rector\ClassLike\AddVoidReturnTypeWhereNoReturnRector;
+use Rector\TypeDeclaration\Rector\ClassMethod\BoolReturnTypeFromBooleanConstAndStrictReturnsRector;
+use Rector\TypeDeclaration\Rector\ClassMethod\ReturnTypeFromStrictTypedCallRector;
 use Rector\TypeDeclaration\Rector\Closure\ClosureReturnTypeRector;
 use Rector\TypeDeclaration\Rector\FuncCall\AddArrayAnyAllClosureParamTypeRector;
 use Rector\TypeDeclaration\Rector\FuncCall\AddArrayFunctionClosureParamTypeRector;
 use Rector\TypeDeclaration\Rector\FunctionLike\AddClosureParamTypeForArrayMapRector;
 use Rector\TypeDeclaration\Rector\FunctionLike\AddClosureParamTypeForArrayReduceRector;
 use Rector\TypeDeclaration\Rector\StmtsAwareInterface\SafeDeclareStrictTypesRector;
+use Rector\TypeDeclarationDocblocks\Rector\ClassMethod\AddReturnDocblockForCommonObjectDenominatorRector;
 
 return RectorConfig::configure()
     ->withPaths([
@@ -104,6 +110,10 @@ return RectorConfig::configure()
             __DIR__ . '/packages/panels/src/Http/Middleware/Authenticate.php',
             __DIR__ . '/packages/panels/src/Http/Middleware/AuthenticateSession.php',
         ],
+        // Preserve notification subclasses whose `shouldSend()` override has no native return type.
+        BoolReturnTypeFromBooleanConstAndStrictReturnsRector::class => [
+            __DIR__ . '/packages/panels/src/Auth/Notifications/Concerns/HasIntendedMailRecipient.php',
+        ],
         // Testing macros accept parameters on their returned closures.
         RemoveExtraParametersRector::class,
         // Applied only to a part of the code, see #21363.
@@ -125,9 +135,15 @@ return RectorConfig::configure()
         ],
         // Getters in render methods mirror the other affix components, and inline HTML reads `$loop`.
         RemoveUnusedVariableAssignRector::class,
-        // Checks the PHP version of the project being upgraded, not of Filament.
-        UnwrapFutureCompatibleIfPhpVersionRector::class => [
-            __DIR__ . '/packages/upgrade/src/check-compatibility.php',
+        // Preserve compatibility checks for supported Laravel versions and projects being upgraded.
+        UnwrapFutureCompatibleIfPhpVersionRector::class,
+        // Reference-captured values can change after a closure is created.
+        NarrowWideUnionReturnTypeRector::class,
+        RemoveAlwaysTrueIfConditionRector::class,
+        // Larastan's `view-string` is a valid subtype of `string`.
+        RemoveReturnTagIncompatibleWithNativeTypeRector::class => [
+            __DIR__ . '/packages/support/src/Components/ViewComponent.php',
+            __DIR__ . '/packages/actions/src/ActionGroup.php',
         ],
         // Test fixtures, kept on purpose to test exposed and inherited methods.
         RemoveUnusedPrivateMethodRector::class => [
@@ -136,9 +152,17 @@ return RectorConfig::configure()
         RemoveParentDelegatingClassMethodRector::class => [
             __DIR__ . '/tests/src/Support/Attributes/UnexposedTest.php',
         ],
-        // Tests the `null` content explicitly.
-        RemoveNullArgOnNullDefaultParamRector::class => [
+        // The untyped method is a fixture for return-type-based exposure checks.
+        ReturnTypeFromStrictTypedCallRector::class => [
+            __DIR__ . '/tests/src/Support/Attributes/UnexposedTest.php',
+        ],
+        // Anonymous extension classes have no usable PHPDoc class name.
+        AddReturnDocblockForCommonObjectDenominatorRector::class => [
             __DIR__ . '/tests/src/Forms/Components/RichEditor/RichContentRendererTest.php',
+        ],
+        // Preserve explicit `null` inputs in regression tests.
+        RemoveNullArgOnNullDefaultParamRector::class => [
+            __DIR__ . '/tests',
         ],
         // Kept uninitialized on purpose to test unset properties.
         RestoreDefaultNullToNullableTypePropertyRector::class => [
