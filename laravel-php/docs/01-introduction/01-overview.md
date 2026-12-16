@@ -4,27 +4,30 @@ title: Overview
 
 ## Introduction
 
-Filament for Laravel PHP builds admin panels for [Laravel](https://laravel.com) applications. You describe each page in PHP as a list of components, such as sections, forms and fields, and Filament renders it with React through [Inertia](https://inertiajs.com):
+Filament for Laravel PHP builds admin panels for [Laravel](https://laravel.com) applications. Define a page by extending `Page` and returning its components from `getContent()`. Filament renders the page with React through [Inertia](https://inertiajs.com):
 
 ```php
+namespace App\Filament\Pages;
+
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
-use Filament\Panel;
+use Filament\Schema;
 
-Panel::make('admin')
-    ->pages([
-        Page::make('settings')
-            ->title('Settings')
-            ->content([
+class Settings extends Page
+{
+    public function getContent(): Schema
+    {
+        return Schema::make()
+            ->components([
                 Form::make('settings')
                     ->schema([
                         TextInput::make('site_name')
                             ->required(),
                     ]),
-            ]),
-    ])
-    ->register();
+            ]);
+    }
+}
 ```
 
 > [!WARNING]

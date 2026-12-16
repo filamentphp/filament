@@ -53,7 +53,9 @@ for path in files(["laravel-php"]):
 classes = {r"App\Filament\Forms\Rating": rating}
 origins = {snippet.name: example for example, snippet in sources}
 for name, (page, declaration) in {
-    r"App\Filament\Pages\Settings": ("02-panels/02-pages.md", r"namespace App\\Filament\\Pages"),
+    r"App\Filament\Pages\Dashboard": ("02-panels/02-pages.md", r"namespace App\\Filament\\Pages"),
+    r"App\Filament\Pages\Settings": ("01-introduction/03-quickstart.md", r"namespace App\\Filament\\Pages"),
+    r"App\Filament\Resources\Projects\ProjectResource": ("08-resources/01-overview.md", r"namespace App\\Filament\\Resources\\Projects"),
     "StatusCard": ("03-schemas/05-custom-components.md", "class StatusCard"),
     "MemberDirectory": ("03-schemas/05-custom-components.md", "class MemberDirectory"),
     r"App\Filament\Forms\Receipt": ("04-forms/11-upload-policies.md", "class Receipt"),

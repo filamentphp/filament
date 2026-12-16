@@ -4,32 +4,11 @@ title: Pages
 
 ## Introduction
 
-A page is served at its panel's path followed by its slug, such as `/admin/settings`. Add pages to a panel with [`pages()`](overview).
-
-Use `content()` to compose a page from [schema components](../schemas/overview):
-
-```php
-use Filament\Page;
-use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Text;
-
-Page::make('dashboard')
-    ->content([
-        Section::make('Welcome')
-            ->description('Everything you need to run the site.')
-            ->schema([
-                Text::make('Choose a page from the navigation to get started.'),
-            ]),
-    ]);
-```
-
-Filament renders every page with its shared `filament/Page` frontend page, so you don't need to write a React page.
-
-To [set the layout](../schemas/layouts#grid-system), pass a `Schema` to `content()` instead of an array, such as `Schema::make()->columns(2)->components([...])`.
+A page has its own URL and navigation item on a [panel](overview). Filament renders your [schema](../schemas/overview) with its shared `filament/Page` frontend page, so you don't need to write a React page.
 
 ## Defining a page class
 
-To define a page in its own class, extend `Page` and override its getters:
+Create `app/Filament/Pages/Dashboard.php`. Extend `Page` and return the page's schema from `getContent()`:
 
 ```php
 namespace App\Filament\Pages;
@@ -39,48 +18,60 @@ use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 
-class Settings extends Page
+class Dashboard extends Page
 {
-    public function getTitle(): string
-    {
-        return 'Site settings';
-    }
-
     public function getContent(): Schema
     {
         return Schema::make()
             ->components([
-                Section::make('Workspace')
+                Section::make('Welcome')
                     ->schema([
-                        Text::make('Configure your workspace.'),
+                        Text::make('Choose a page from the navigation to get started.'),
                     ]),
             ]);
     }
 }
 ```
 
-Register the class name in `pages()`, alongside any page instances:
+Register the class in `pages()`. Filament infers the slug `dashboard` from `Dashboard`, so the page is available at `/admin/dashboard`:
 
 ```php
-use App\Filament\Pages\Settings;
-use Filament\Page;
+use App\Filament\Pages\Dashboard;
 use Filament\Panel;
 
 Panel::make('admin')
+    ->pages([Dashboard::class])
+    ->register();
+```
+
+Filament resolves page classes through Laravel's container. To customize a page for one panel, you may pass an instance such as `Dashboard::make()->navigationLabel('Home')`. Overridden getters take precedence over instance settings.
+
+Registration reads the slug and content to add routes and check component keys, so keep them independent of the current request. Use [component callbacks](../forms/overview#field-callbacks) for content and visibility that depend on the request.
+
+## Defining a page inline
+
+For a simple page, you may pass `Page::make()` alongside page classes. Use `content()` to supply an array of components or a `Schema` with a [custom layout](../schemas/layouts#grid-system):
+
+```php
+use App\Filament\Pages\Dashboard;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Schemas\Components\Text;
+
+Panel::make('admin')
     ->pages([
-        Settings::class,
-        Page::make('help'),
+        Dashboard::class,
+        Page::make('help')
+            ->content([
+                Text::make('Contact your workspace administrator for help.'),
+            ]),
     ])
     ->register();
 ```
 
-Filament resolves page classes through Laravel's container. You may also pass `Settings::make()` with fluent setters.
-
-Registration reads the slug and content to add routes and check component keys, so keep them independent of the current request. Use [component callbacks](../forms/overview#field-callbacks) for content and visibility that depend on the request.
-
 ## Customizing the page title
 
-The title shows in the browser tab, and is the default heading and [navigation label](navigation#customizing-the-page-navigation-label). It defaults to the slug as a headline, so `site-settings` becomes "Site Settings". To change it, use `title()`:
+The title shows in the browser tab and is the default heading and [navigation label](navigation#customizing-the-page-navigation-label). It defaults to the slug as a headline, so `site-settings` becomes "Site Settings". Override `getTitle()` on your page class or use `title()` on an instance:
 
 ```php
 use Filament\Page;
@@ -107,7 +98,7 @@ class Settings extends Page
 
 ## Customizing the page heading
 
-The heading at the top of the page defaults to the title. To change it, use `heading()`:
+The heading at the top of the page defaults to the title. Override `getHeading()` on your page class or use `heading()` on an instance:
 
 ```php
 use Filament\Page;
@@ -118,7 +109,7 @@ Page::make('dashboard')
 
 ### Adding a page subheading
 
-To add text below the heading, use `subheading()`:
+To add text below the heading, override `getSubheading()` on your page class or use `subheading()` on an instance:
 
 ```php
 use Filament\Page;

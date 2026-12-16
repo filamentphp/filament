@@ -4,10 +4,12 @@ title: Overview
 
 ## Introduction
 
-A panel groups pages under one path, with branding and navigation. Register your panels in the `boot()` method of an application service provider:
+A panel groups [pages](pages) under one path, with branding and navigation. Register your page and [resource](../resources/overview) classes on the panel in the `boot()` method of an application service provider:
 
 ```php
-use Filament\Page;
+use App\Filament\Pages\Dashboard;
+use App\Filament\Pages\Settings;
+use App\Filament\Resources\Projects\ProjectResource;
 use Filament\Panel;
 use Illuminate\Support\ServiceProvider;
 
@@ -17,10 +19,12 @@ class FilamentServiceProvider extends ServiceProvider
     {
         Panel::make('admin')
             ->brandName('Acme Admin')
+            ->middleware(['auth'])
             ->pages([
-                Page::make('dashboard'),
-                Page::make('settings'),
+                Dashboard::class,
+                Settings::class,
             ])
+            ->resources([ProjectResource::class])
             ->register();
     }
 }
@@ -29,6 +33,8 @@ class FilamentServiceProvider extends ServiceProvider
 Add the provider to `bootstrap/providers.php`. Register the same panels for every user, and work out anything that depends on the request in [component callbacks](../forms/overview#field-callbacks).
 
 A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `pages()` replaces. The navigation lists the pages in order, unless they [set a sort](navigation#sorting-navigation-items), and the panel's path redirects to the first one.
+
+Registering `ProjectResource` lets you read projects through the panel without adding a page or navigation item.
 
 ## Changing the brand name
 

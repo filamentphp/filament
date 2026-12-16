@@ -4,22 +4,54 @@ title: Overview
 
 ## Introduction
 
-A resource lets you find a model by its primary key or retrieve a page of records. Use `attributes()` to choose which values to return alongside the key:
+A resource lets you find a model by its primary key or retrieve a page of records. You can use it without a page or table.
+
+## Defining a resource class
+
+Create `app/Filament/Resources/Projects/ProjectResource.php`. Extend `Resource` and return the attributes to include alongside the key from `getAttributes()`:
 
 ```php
-use App\Models\Project;
+namespace App\Filament\Resources\Projects;
+
 use Filament\Resources\Attribute;
 use Filament\Resources\Resource;
 
-$projects = Resource::make(Project::class)
-    ->attributes([
-        Attribute::make('name')
-            ->sortable(),
-        Attribute::make('status'),
-    ]);
+class ProjectResource extends Resource
+{
+    public function getAttributes(object $access): array
+    {
+        return [
+            Attribute::make('name')
+                ->sortable(),
+            Attribute::make('status'),
+        ];
+    }
+}
 ```
 
-This example allows every caller to read every project in the model's query. Without `attributes()`, callers still receive each record's key.
+Filament infers the model `App\Models\Project` from `ProjectResource` and the slug `projects` from the model. You may override `getModel()` or `getSlug()` to change these defaults.
+
+This example allows every caller to read every project in the model's query. Without attributes, callers still receive each record's key.
+
+## Registering a resource on a panel
+
+Pass the class to `resources()` on a [panel](../panels/overview). Filament resolves the class through Laravel's container:
+
+```php
+use App\Filament\Resources\Projects\ProjectResource;
+use Filament\Panel;
+
+Panel::make('staff')
+    ->pages([])
+    ->resources([ProjectResource::class])
+    ->register();
+
+$projects = app('filament.panels.staff')->getResource('projects');
+```
+
+`pages([])` removes the panel's default dashboard. Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint.
+
+Each call to `resources()` adds to the panel. Slugs must be unique within it.
 
 ## Finding a record and listing records
 
@@ -48,45 +80,24 @@ You may include Eloquent accessors, but only use database columns for filtering 
 
 `paginate()` returns a Laravel length-aware paginator, starting on page 1. You don't need to configure a list to use it.
 
-## Registering a resource on a panel
+## Defining a resource inline
 
-Pass your resource to `resources()` on a [panel](../panels/overview). Filament infers the slug `projects` from `Project`:
-
-```php
-use Filament\Panel;
-use Filament\Resources\Resource;
-
-function registerStaffPanel(Resource $projects): void
-{
-    Panel::make('staff')
-        ->pages([])
-        ->resources([$projects])
-        ->register();
-}
-```
-
-Call `registerStaffPanel($projects)` once after configuring the resource. You can then retrieve it with `app('filament.panels.staff')->getResource('projects')`. Each call to `resources()` adds to the panel. Slugs must be unique within it.
-
-`pages([])` removes the panel's default dashboard. Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint.
-
-### Using a resource class instead
-
-Alternatively, register a class with `->resources([ProjectResource::class])`. Filament infers `App\Models\Project` from the class name:
+You may also pass a resource instance to `resources()`. For example, you can define the same resource inline:
 
 ```php
+use App\Models\Project;
 use Filament\Resources\Attribute;
 use Filament\Resources\Resource;
 
-class ProjectResource extends Resource
-{
-    public function getAttributes(object $access): array
-    {
-        return [Attribute::make('name'), Attribute::make('status')];
-    }
-}
+$projects = Resource::make(Project::class)
+    ->attributes([
+        Attribute::make('name')
+            ->sortable(),
+        Attribute::make('status'),
+    ]);
 ```
 
-Overridden getters take precedence over instance settings. You may override `getModel()`, `getSlug()`, `getList()` or `getLists()` on the class. The following examples continue with the instance from the introduction.
+The following examples configure this instance before you register it with `->resources([$projects])`. You may also configure `ProjectResource::make()` for one panel. Overridden getters take precedence over instance settings.
 
 ## Restricting records
 
@@ -151,7 +162,7 @@ You may pass a callback receiving `$access` to `attributes()`, `readable()` or `
 
 ## Filtering and sorting a list
 
-Use `list()` to configure the default list. `Filter` compares an attribute with a scalar value. `SelectFilter` accepts only keys from its options:
+Override `getList()` on your resource class or use `list()` on an instance to configure the default list. `Filter` compares an attribute with a scalar value. `SelectFilter` accepts only keys from its options:
 
 ```php
 use Filament\Resources\Filters\Filter;
@@ -184,7 +195,7 @@ Callers can sort by any `sortable()` attribute. Use `sorts(['name'])` to limit t
 
 ## Defining named lists
 
-Use `lists()` to name variations of the default list. For example, after calling `restrictProjects($projects)`, `projectAttributes($projects)` and `projectList($projects)`, add a list of active projects:
+Override `getLists()` on your resource class or use `lists()` on an instance to name variations of the default list. For example, after calling `restrictProjects($projects)`, `projectAttributes($projects)` and `projectList($projects)`, add a list of active projects:
 
 ```php
 use Filament\Resources\RecordList;
