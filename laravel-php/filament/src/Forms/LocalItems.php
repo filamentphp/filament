@@ -25,7 +25,7 @@ class LocalItems
     /** @var array<string, bool> Whether to fill the scalar's default in the example. */
     private array $scalars = [];
 
-    /** @var array<string, array{limit: int, add: bool, root: string, defaultItems: int}> */
+    /** @var array<string, array{limit: int, add: bool, root: string, defaultItems: int, reorderOnly?: bool}> */
     private array $collections = [];
 
     /** @var array<string, bool> Outer collections without a template, and whether existing rows can move. */
@@ -85,7 +85,8 @@ class LocalItems
             $root = $collection['root'];
 
             if (isset($this->existingOnly[$root])) {
-                $fields[$path] = ['limit' => $collection['limit'], 'mode' => $this->existingOnly[$root] ? 'existing' : 'server'];
+                $mode = ($collection['reorderOnly'] ?? false) ? 'reorder' : 'existing';
+                $fields[$path] = ['limit' => $collection['limit'], 'mode' => $this->existingOnly[$root] ? $mode : 'server'];
 
                 continue;
             }
@@ -176,6 +177,11 @@ class LocalItems
             if ($component instanceof Field) {
                 if (isset($this->scalars[$path]) || isset($this->collections[$path]) || $path === '') {
                     return null;
+                }
+
+                if ($owner !== null && $component->dependsOnSiblingItems()) {
+                    $this->existingOnly[$root] ??= true;
+                    $this->collections[$owner]['reorderOnly'] = true;
                 }
 
                 if ($items !== null) {

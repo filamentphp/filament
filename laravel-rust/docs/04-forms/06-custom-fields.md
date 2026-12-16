@@ -157,6 +157,8 @@ Make `browser_state()` idempotent, since Filament also runs it on values already
 
 By default, a custom field needs the server to [create or clone a repeater item](repeater#editing-items-without-a-request). Return `true` from `supports_local_items()` only when the browser can reuse your field's rendering for any item without application callbacks or server-only data. For a scalar field, also return `true` from `has_fixed_default()` only when `default_state()` returns a constant browser value without running application code. Filament can then send that value to the browser even when no items exist.
 
+If adding, cloning or deleting a sibling item changes how your field renders, return `true` from `depends_on_sibling_items()`. Filament can still reorder items in the browser.
+
 ### Adding server methods
 
 You may give the field methods its React component calls by overriding `methods()`, which returns them by name. `Method::new()` makes one that only reads, and `Method::write()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-server-methods) explains.

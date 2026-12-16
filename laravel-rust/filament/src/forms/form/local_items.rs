@@ -204,6 +204,8 @@ impl LocalItems {
                 "create"
             } else if branch.server {
                 "server"
+            } else if branch.reorder_only.contains(&path) {
+                "reorder"
             } else {
                 "existing"
             };
@@ -255,6 +257,12 @@ impl LocalItems {
             Inner::Field(field) => {
                 let path = self.path(&**field, parent)?;
                 let base = field.base();
+                if field.depends_on_sibling_items()
+                    && let Some((owner, _)) = path.rsplit_once(".__fi__.")
+                {
+                    branch.existing_only = true;
+                    branch.reorder_only.insert(owner.to_owned());
+                }
                 branch.server |=
                     !editable(&base.hidden, &base.disabled) || !base.surfaces.is_empty();
                 branch.existing_only |= !field.supports_local_items()
@@ -323,6 +331,7 @@ impl LocalItems {
 struct Branch {
     /// Each collection's path, limit and fixed default item count.
     collections: Vec<(String, usize, Option<usize>)>,
+    reorder_only: HashSet<String>,
     preview: bool,
     existing_only: bool,
     server: bool,

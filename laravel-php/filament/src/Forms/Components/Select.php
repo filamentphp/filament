@@ -95,9 +95,13 @@ class Select extends Field
 
     public function supportsLocalItems(bool $fromState): bool
     {
-        // Sibling items' choices disable options, so new items need the server to render every item.
-        return static::class === self::class && (! $this->shouldDisableOptionsWhenSelectedInSiblingRepeaterItems) && $this->hasFixedItemSettings() && ($this->options instanceof Expression || is_string($this->options) || $this->options === null
+        return static::class === self::class && $this->hasFixedItemSettings() && ($this->options instanceof Expression || is_string($this->options) || $this->options === null
             || (is_array($this->options) && array_all($this->options, static fn (mixed $option): bool => ! $option instanceof SelectOption || $option::class === SelectOption::class)));
+    }
+
+    public function dependsOnSiblingItems(): bool
+    {
+        return $this->shouldDisableOptionsWhenSelectedInSiblingRepeaterItems;
     }
 
     public function hasLocalItemDefault(): bool

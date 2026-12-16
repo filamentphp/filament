@@ -326,6 +326,12 @@ abstract class Field extends Component
         return $this->fillUsing === null && ! $this->default instanceof Closure;
     }
 
+    /** Whether adding, cloning or removing a sibling item requires rendering this field again. */
+    public function dependsOnSiblingItems(): bool
+    {
+        return false;
+    }
+
     /** Whether a new item can use a constant browser value without running application code. */
     public function hasLocalItemDefault(): bool
     {

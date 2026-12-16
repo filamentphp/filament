@@ -164,6 +164,8 @@ By default, a custom field needs the server to [create or clone a repeater item]
 
 For a scalar field, set `FixedDefault` to `true` only if `DefaultState()` and `BrowserState()` produce a constant default without application callbacks, since Filament sends it to the browser even when the repeater is empty.
 
+If adding, cloning or deleting a sibling item changes how your field renders, return `true` from `DependsOnSiblingItems()`. Filament can still reorder items in the browser.
+
 ### Adding server methods
 
 You may give the field methods its React component calls by implementing `Methods()`, which returns them by name. `NewMethod()` makes one that only reads, and `NewWriteMethod()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-server-methods) explains.

@@ -599,6 +599,7 @@ Filament falls back to requests for a repeater when an edit depends on the serve
 - A callback on `addable()`, `deletable()`, `cloneable()`, `reorderable()`, `itemLabel()` or `maxItems()`, a customized button or an extra item action sends every edit to the server. Use [expressions](../schemas/expressions) to keep these settings in the browser.
 - A default callback or `fillUsing()` on a field inside the items makes adding request the server.
 - A [custom field](custom-fields#supporting-local-repeater-edits) without reusable rendering, a server search, a relationship or `fillUsing()` on the repeater makes adding and cloning request the server.
+- A select with `disableOptionsWhenSelectedInSiblingRepeaterItems()` refreshes its options on the server when you add, clone or delete an item.
 
 The page sends an example item to the browser even when the repeater is empty, so don't put protected information in item defaults or options.
 

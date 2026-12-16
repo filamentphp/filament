@@ -623,7 +623,11 @@ test('`RepeaterField` keeps server rows and their identities while editing anoth
     assert.equal(state[`members.${state.members[1]}.name`], 'Grace')
 })
 
-for (const reason of ['live', 'server controls']) {
+for (const [reason, mode] of [
+    ['live', 'create'],
+    ['server controls', 'server'],
+    ['sibling options', 'reorder'],
+]) {
     test(`\`RepeaterField\` refreshes ${reason} after deleting an item`, async (context) => {
         const requests = []
         const component = repeater(['ada', 'grace'], { addable: false })
@@ -650,19 +654,23 @@ for (const reason of ['live', 'server controls']) {
                 component,
                 localItems: {
                     limit: 5,
-                    fields: {
-                        members: {
-                            limit: 3,
-                            mode: reason === 'live' ? 'create' : 'server',
-                        },
-                    },
+                    fields: { members: { limit: 3, mode } },
                 },
             },
         )
         const add = page.getByRole('button', { name: 'Add member' })
         await expect(add).toHaveCount(0)
+        if (mode === 'reorder') {
+            await page
+                .getByRole('button', { name: 'Move up item 2 of members' })
+                .click()
+            await expect(page.getByRole('textbox').first()).toHaveValue('Grace')
+            assert.deepEqual(requests, [])
+        }
         await page
-            .getByRole('button', { name: 'Delete item 2 of members' })
+            .getByRole('button', {
+                name: `Delete item ${mode === 'reorder' ? 1 : 2} of members`,
+            })
             .click()
         await expect(add).toBeVisible()
         assert.deepEqual(

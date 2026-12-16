@@ -685,8 +685,8 @@ export interface LocalItems {
         {
             limit: number
             /** Most the browser can do: create from defaults, copy a row,
-             * move/remove existing rows, or just count them toward the limit. */
-            mode: 'create' | 'copy' | 'existing' | 'server'
+             * move/remove existing rows, reorder only, or just count them toward the limit. */
+            mode: 'create' | 'copy' | 'existing' | 'reorder' | 'server'
             /** How many empty items a new surrounding item starts this collection with. */
             defaultItems?: number
         }

@@ -559,7 +559,7 @@ func (s *Select) SubmittedState(ctx *filament.Context, value any) (any, error) {
 // must be fixed to convert a new item's default to its browser representation.
 func (s *Select) LocalItemSupport() filament.LocalItemSupport {
 	messages := &s.messages
-	if s.search != nil || s.optionLabels != nil || s.disableOption != nil || s.disablesSiblingChoices ||
+	if s.search != nil || s.optionLabels != nil || s.disableOption != nil ||
 		filament.HasCallbacks(s.options, s.placeholder, s.multiple, s.searchable, s.searchDebounce,
 			s.optionsLimit, s.searchLabels, s.searchValues, s.wrapLabels, s.selectable, s.itemCount.min, s.itemCount.max,
 			messages.noOptions, messages.noSearchResults, messages.searchPrompt, messages.searching,
@@ -570,6 +570,9 @@ func (s *Select) LocalItemSupport() filament.LocalItemSupport {
 
 	return filament.LocalItemSupport{Component: s, FixedDefault: !s.dynamicDefault && fixedMode}
 }
+
+// DependsOnSiblingItems refreshes options disabled by other items' choices.
+func (s *Select) DependsOnSiblingItems() bool { return s.disablesSiblingChoices }
 
 // DefaultState returns Default's value, or nothing chosen.
 func (s *Select) DefaultState(ctx *filament.Context) (any, error) {

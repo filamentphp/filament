@@ -140,6 +140,11 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         self.supports_local_items()
     }
 
+    /// Whether adding, cloning or removing a sibling item requires rendering this field again.
+    fn depends_on_sibling_items(&self) -> bool {
+        false
+    }
+
     /// Whether [`Self::default_state`] always returns the same browser value without
     /// running application code, so it can be sent as a default for new items.
     fn has_fixed_default(&self) -> bool {

@@ -751,9 +751,6 @@ impl Field for Select {
         self.search.is_none()
             && self.get_option_labels.is_none()
             && self.disable_option.is_none()
-            // Sibling items' choices disable options, so new items need the server to render
-            // every item.
-            && !self.disables_options_selected_in_sibling_items
             && self.options.is_local()
             && self.affixes.is_local()
             && self.multiple.is_local()
@@ -772,6 +769,10 @@ impl Field for Select {
             && self.messages.search_prompt.is_local()
             && self.messages.searching.is_local()
             && self.messages.max_items.is_local()
+    }
+
+    fn depends_on_sibling_items(&self) -> bool {
+        self.disables_options_selected_in_sibling_items
     }
 
     fn has_fixed_default(&self) -> bool {
