@@ -1,0 +1,128 @@
+{
+    "description": "HTML option labels carry plain text for callbacks, matching and accessibility. Ordinary strings remain literal. Search and resolving selected labels preserve the same IDs and reject unavailable choices.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/select-labels",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "7",
+                                                        "label": {
+                                                            "html": "<strong>Ada &amp; Eve</strong><br>Owner",
+                                                            "plain": "Ada & Eve Owner"
+                                                        },
+                                                        "disabled": true
+                                                    },
+                                                    {
+                                                        "value": "8",
+                                                        "label": "<b>Literal</b>"
+                                                    }
+                                                ],
+                                                "optionLabels": {
+                                                    "7": {
+                                                        "html": "<strong>Ada &amp; Eve</strong><br>Owner",
+                                                        "plain": "Ada & Eve Owner"
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "optionLabels": {
+                                                    "7": {
+                                                        "html": "<strong>Ada &amp; Eve</strong><br>Owner",
+                                                        "plain": "Ada & Eve Owner"
+                                                    },
+                                                    "9": "9"
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-labels",
+                "json": {
+                    "component": "form.remote",
+                    "method": "search",
+                    "arguments": { "search": "Ada" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": [
+                        {
+                            "value": "7",
+                            "label": {
+                                "html": "<strong>Ada &amp; Eve</strong><br>Owner",
+                                "plain": "Ada & Eve Owner"
+                            }
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-labels",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": { "local": "8", "remote": ["7"] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "submitted": "$any", "result": null }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-labels",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": { "local": "7", "remote": ["9"] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "local": "$any", "remote": "$any" }
+                }
+            }
+        }
+    ]
+}

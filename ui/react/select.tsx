@@ -1,39 +1,5 @@
-import { matchRanges } from '@ui-sdk/core/text-match'
-import { useAsyncOptions } from '@ui-sdk/react/async-options'
-import {
-    Combobox,
-    ComboboxChip,
-    ComboboxChipRemove,
-    ComboboxChips,
-    ComboboxContent,
-    ComboboxEmpty,
-    ComboboxGroup,
-    ComboboxGroupLabel,
-    ComboboxInput,
-    ComboboxItem,
-    ComboboxItemIndicator,
-    ComboboxItemText,
-    ComboboxList,
-    ComboboxStatus,
-    ComboboxValue,
-} from '@ui-sdk/react/combobox'
-import {
-    Select as SelectRoot,
-    SelectClear,
-    SelectContent,
-    SelectEmpty,
-    SelectGroup,
-    SelectGroupLabel,
-    SelectInput,
-    SelectItem,
-    SelectItemIndicator,
-    SelectItemText,
-    SelectList,
-    SelectStatus,
-    SelectTrigger,
-    SelectValue,
-} from '@ui-sdk/react/select'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { FieldControl } from '@ui-sdk/react/field'
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 import type {
@@ -43,16 +9,15 @@ import type {
     SelectFieldProps,
     SelectOption,
     SelectOptionGroup,
+    TextContent,
 } from '../core/contract'
 import { ownValue } from '../core/object'
-import { lcfirstPreservingAcronyms } from '../core/string'
 import { useComponentMethod, useField } from './component-methods'
 import {
     FieldWrapper,
     type FieldWrapperSettings,
     fieldWrapperSettings,
 } from './field-wrapper'
-import { Icon } from './icon'
 import { useFormContext } from './form'
 import { withInputAttributes } from './input-attributes'
 import { InputWrapper, inputClassName } from './input-wrapper'
@@ -63,6 +28,12 @@ export type SelectEntry = SelectOption | SelectOptionGroup
 export interface SelectProps extends Partial<AffixProps> {
     /** The field's hint, slots and other wrapper settings. */
     wrapper?: FieldWrapperSettings
+    /** Use a native single select unless the control needs search or multiple selection. */
+    native?: boolean
+    /** Text to show instead of a skeleton as the enhanced control loads. */
+    loadingPlaceholder?: string | null
+    /** Keep search text while creating and editing options. */
+    managesOptions?: boolean
     name: string
     label: string
     /** HTML attributes for the input element, under its own attributes except `class`, which joins them. */
@@ -78,7 +49,7 @@ export interface SelectProps extends Partial<AffixProps> {
     /** The options, some of which may be groups of options under a label. */
     options?: SelectEntry[]
     /** Resolved labels of chosen values, including those outside the current search results. */
-    optionLabels?: Record<string, string>
+    optionLabels?: Record<string, TextContent>
     /** The chosen value, or values with `multiple`. Pass it to control the select. */
     value?: string | string[] | null
     defaultValue?: string | string[] | null
@@ -123,247 +94,144 @@ export interface SelectProps extends Partial<AffixProps> {
     searchingMessage?: string | null
 }
 
-export function Select({
-    name,
-    label,
-    id,
-    descriptionId,
-    errorId,
-    options: initialOptions = [],
-    optionLabels = {},
-    value,
-    defaultValue,
-    onValueChange,
-    multiple = false,
-    searchable = false,
-    search,
-    searchDebounce = 1000,
-    optionsLimit = 50,
-    searchLabels = true,
-    searchValues = false,
-    wrapOptionLabels = true,
-    maxItems,
-    maxItemsMessage,
-    placeholder,
-    helperText,
-    error,
-    required,
-    disabled,
-    selectablePlaceholder = true,
-    noOptionsMessage,
-    noSearchResultsMessage,
-    searchPrompt,
-    searchingMessage,
-    extraInputAttributes,
-    extraAttributes,
-    wrapper,
-    ...affixes
-}: SelectProps) {
-    const { prefixActions, suffixActions } = wrapper?.slots ?? {}
-    const inputWrapper = { ...affixes, prefixActions, suffixActions }
-    const results = useAsyncOptions<SelectEntry>(
-        (query, { signal }) =>
-            search ? search(query, signal) : Promise.resolve([]),
-        {
-            debounce:
-                Number.isFinite(searchDebounce) && searchDebounce >= 0
-                    ? searchDebounce
-                    : 1000,
-            minLength: 1,
-        },
-    )
-    const [query, setQuery] = useState('')
-    const filterable = searchable || search !== undefined
-    // Switching between a select and a combobox mounts a fresh search input.
-    useEffect(() => {
-        setQuery('')
-    }, [multiple, filterable])
-    const remoteQuery = search ? query : ''
-    useEffect(() => {
-        results.setQuery(remoteQuery)
-    }, [remoteQuery])
-    // Remembers the labels of options the user chose, which a new search may not include.
-    const [chosenLabels, setChosenLabels] = useState<Record<string, string>>({})
-    const maxSelected =
-        maxItems != null && Number.isInteger(maxItems) && maxItems > 0
-            ? maxItems
-            : undefined
-    // Keep uncontrolled choices above both controls so changing `searchable` preserves them.
-    const [ownChoices, setOwnChoices] = useState<string[] | undefined>(
-        multiple ? (toList(defaultValue) ?? []) : undefined,
-    )
-    if (Boolean(multiple) !== (ownChoices !== undefined)) {
-        setOwnChoices(multiple ? (toList(defaultValue) ?? []) : undefined)
-    }
-    const choices = (value === undefined ? ownChoices : toList(value)) ?? []
-    // Its list opens under the whole row of badges, not only its button.
-    const [badges, setBadges] = useState<HTMLElement | null>(null)
-    const options = distinctOptions(initialOptions)
-    const matches = search
-        ? query.trim()
-            ? distinctOptions(results.items)
-            : options
-        : filterable
-          ? matchOptions(options, query, searchLabels, searchValues)
-          : options
-    const entries =
-        filterable && Number.isInteger(optionsLimit) && optionsLimit > 0
-            ? limitOptions(matches, optionsLimit)
-            : matches
-    const flatEntries = flattenOptions(entries)
-    // Local options can change in the browser independently of the last server response.
-    const labels: Record<string, string> = {
-        ...chosenLabels,
-        ...optionLabels,
-        ...Object.fromEntries(
-            flattenOptions(options).map((option) => [
-                option.value,
-                option.label,
-            ]),
-        ),
-    }
-    const selectedLabel = (chosen: string, fallback: string) =>
-        search ? (ownValue(optionLabels, chosen) ?? fallback) : fallback
-    const root = {
-        items: entries.map((entry) =>
-            isGroup(entry)
-                ? {
-                      type: 'group' as const,
-                      label: entry.label,
-                      items: entry.options,
-                  }
-                : entry,
-        ),
-        required,
-        itemToLabel: (chosen: string) => ownValue(labels, chosen) ?? chosen,
-        onValueChange: (next: string | string[] | null) => {
-            const chosen = [next ?? []].flat()
+const EnhancedSelect = lazy(async () => ({
+    default: (await import('./enhanced-select')).EnhancedSelect,
+}))
 
-            if (multiple && value === undefined) {
-                setOwnChoices(chosen)
-            }
-            setChosenLabels((current) => ({
-                ...current,
-                ...Object.fromEntries(
-                    flatEntries
-                        .filter((item) => chosen.includes(item.value))
-                        .map((item) => [item.value, item.label]),
-                ),
-            }))
-            onValueChange?.(next)
-        },
-        // The select matches and limits the options itself, and a server
-        // search matches its own.
-        filter: false as const,
-        status: search ? results.status : undefined,
-        onQueryChange: (next: string, details?: { composing?: boolean }) => {
-            // Text an input method is still composing keeps the current matches.
-            if (!details?.composing) {
-                setQuery(next)
-            }
-        },
+export function Select(props: SelectProps) {
+    const {
+        native = true,
+        searchable,
+        search,
+        multiple,
+        loadingPlaceholder,
+        value,
+        defaultValue,
+        onValueChange,
+    } = props
+    const [selection, setSelection] = useState(toSingle(defaultValue))
+    const single = value === undefined ? selection : toSingle(value)
+    const change = (next: string | string[] | null) => {
+        if (value === undefined && !multiple) {
+            setSelection(toSingle(next))
+        }
+        onValueChange?.(next)
     }
-    const containerClass = (modifier?: string) =>
-        [
-            'fi-select-input',
-            'fi-select-input-ctn',
-            modifier,
-            wrapOptionLabels
-                ? undefined
-                : 'fi-select-input-ctn-option-labels-not-wrapped',
-        ]
-            .filter(Boolean)
-            .join(' ')
-    // The panel renders outside the container, so it carries the label wrapping too.
-    const panelClass = wrapOptionLabels
-        ? 'fi-dropdown-panel'
-        : 'fi-dropdown-panel fi-select-input-ctn-option-labels-not-wrapped'
-    const maxItemsText = (count: number) =>
-        maxSelected !== undefined && count >= maxSelected
-            ? (maxItemsMessage || 'Only :count can be selected.').replaceAll(
-                  ':count',
-                  () => String(maxSelected),
-              )
-            : null
-    const selectList = (
-        <SelectList className="fi-select-input-options-ctn">
-            {(state) =>
-                renderEntries(
-                    state.items as ListEntries,
-                    (item) => (
-                        <SelectItem
-                            key={item.value}
-                            value={item.value}
-                            label={item.label}
-                            disabled={
-                                item.disabled ||
-                                (multiple &&
-                                    maxSelected !== undefined &&
-                                    choices.length >= maxSelected &&
-                                    !choices.includes(item.value))
-                            }
-                            className="fi-select-input-option"
-                        >
-                            <SelectItemText>{item.label}</SelectItemText>
-                            <SelectItemIndicator className="fi-select-input-option-indicator">
-                                ✓
-                            </SelectItemIndicator>
-                        </SelectItem>
-                    ),
-                    (group, children) => (
-                        <SelectGroup
-                            key={`group:${group}`}
-                            className="fi-select-input-option-group"
-                        >
-                            <SelectGroupLabel className="fi-dropdown-header">
-                                {group}
-                            </SelectGroupLabel>
-                            {children}
-                        </SelectGroup>
-                    ),
-                )
-            }
-        </SelectList>
-    )
-    const messages = (
-        empty: typeof SelectEmpty | typeof ComboboxEmpty,
-        status: typeof SelectStatus | typeof ComboboxStatus,
-    ) => {
-        const Empty = empty
-        const Status = status
 
+    if (
+        native &&
+        !searchable &&
+        !search &&
+        !multiple &&
+        flattenOptions(props.options ?? []).every(
+            (item) => typeof item.label === 'string',
+        ) &&
+        Object.values(props.optionLabels ?? {}).every(
+            (label) => typeof label === 'string',
+        )
+    ) {
         return (
-            <>
-                <Empty className="fi-select-input-message">
-                    {(state) =>
-                        !state.empty ||
-                        state.loading ||
-                        (search && results.status === 'error')
-                            ? null
-                            : search && !state.query
-                              ? searchPrompt || 'Start typing to search'
-                              : state.query
-                                ? noSearchResultsMessage ||
-                                  'No options match your search.'
-                                : noOptionsMessage || 'No options available.'
-                    }
-                </Empty>
-                {search && (
-                    <Status className="fi-select-input-message">
-                        {(state) =>
-                            state.loading
-                                ? searchingMessage || 'Searching...'
-                                : results.status === 'error'
-                                  ? 'The search failed. Try again.'
-                                  : state.count > 0
-                                    ? countMessage(state.count)
-                                    : null
-                        }
-                    </Status>
-                )}
-            </>
+            <NativeSelect
+                {...props}
+                selection={single ?? null}
+                onValueChange={change}
+            />
         )
     }
+
+    return (
+        <Suspense
+            fallback={
+                <div
+                    className="fi-async-component-loading"
+                    role="status"
+                    aria-busy="true"
+                >
+                    <span className="fi-sr-only">{props.label}: </span>
+                    {loadingPlaceholder || (
+                        <span className="fi-sr-only">Loading…</span>
+                    )}
+                </div>
+            }
+        >
+            <EnhancedSelect
+                {...props}
+                value={multiple ? value : (single ?? null)}
+                onValueChange={change}
+            />
+        </Suspense>
+    )
+}
+
+function NativeSelect(props: SelectProps & { selection: string | null }) {
+    const {
+        name,
+        label,
+        id,
+        descriptionId,
+        errorId,
+        error,
+        required,
+        disabled,
+        helperText,
+        wrapper,
+        extraAttributes,
+        extraInputAttributes,
+        placeholder,
+        selectablePlaceholder = true,
+        onValueChange,
+    } = props
+    const { prefixActions, suffixActions } = wrapper?.slots ?? {}
+    const options = distinctOptions(props.options ?? [])
+    const value = props.selection
+    const missing =
+        value &&
+        !flattenOptions(options).some((option) => option.value === value)
+    const select = useRef<HTMLSelectElement>(null)
+    const resetFrame = useRef(0)
+    const latest = useRef(props)
+    useLayoutEffect(() => {
+        latest.current = props
+    })
+    useLayoutEffect(() => {
+        const control = select.current
+        const form = control?.form
+        if (!form || !control) {
+            return
+        }
+
+        const reset = (event: Event) => {
+            cancelAnimationFrame(resetFrame.current)
+            resetFrame.current = requestAnimationFrame(() => {
+                if (event.defaultPrevented || select.current !== control) {
+                    return
+                }
+                // A controlled select's parent decides what reset means.
+                if (latest.current.value !== undefined) {
+                    control.value = latest.current.selection ?? ''
+                    return
+                }
+                const initial = toSingle(latest.current.defaultValue) || null
+                control.value = initial ?? ''
+                latest.current.onValueChange?.(initial)
+            })
+        }
+        form.addEventListener('reset', reset)
+        return () => {
+            cancelAnimationFrame(resetFrame.current)
+            form.removeEventListener('reset', reset)
+        }
+    }, [])
+
+    const renderOption = (option: SelectOption) => (
+        <option
+            key={option.value}
+            value={option.value}
+            disabled={option.disabled}
+        >
+            {plainLabel(option.label)}
+        </option>
+    )
 
     return (
         <FieldWrapper
@@ -374,321 +242,92 @@ export function Select({
             required={required}
             disabled={disabled}
             field={{ id, descriptionId, errorId, error }}
-            className="fi-fo-select"
+            className="fi-fo-select fi-fo-select-native"
         >
-            {multiple && filterable ? (
-                <Combobox<string, true>
-                    {...root}
-                    multiple
-                    maxSelected={maxSelected}
-                    value={choices}
-                    defaultValue={toList(defaultValue) ?? []}
+            <InputWrapper
+                {...props}
+                prefixActions={prefixActions}
+                suffixActions={suffixActions}
+            >
+                <div
+                    {...withInputAttributes(extraAttributes, {
+                        className: 'fi-select-input-ctn',
+                    })}
                 >
-                    <InputWrapper {...inputWrapper}>
-                        <ComboboxChips
-                            {...withInputAttributes(extraAttributes, {
-                                className: [
-                                    'fi-select-input-value-badges-ctn',
-                                    containerClass(
-                                        'fi-select-input-ctn-multiple',
-                                    ),
-                                ].join(' '),
-                            })}
-                        >
-                            <ComboboxValue>
-                                {(state) =>
-                                    (state.value as string[]).map(
-                                        (chosen, index) => {
-                                            const chosenLabel = selectedLabel(
-                                                chosen,
-                                                state.labels[index],
-                                            )
-                                            return (
-                                                <ComboboxChip
-                                                    key={chosen}
-                                                    value={chosen}
-                                                    aria-label={chosenLabel}
-                                                    className="fi-badge"
-                                                >
-                                                    {chosenLabel}
-                                                    <ComboboxChipRemove
-                                                        className="fi-badge-delete-btn"
-                                                        aria-label={`Remove ${chosenLabel}`}
-                                                    >
-                                                        <Icon
-                                                            alias="badge.delete-button"
-                                                            size="sm"
-                                                        />
-                                                    </ComboboxChipRemove>
-                                                </ComboboxChip>
-                                            )
-                                        },
-                                    )
-                                }
-                            </ComboboxValue>
-                            <ComboboxInput
-                                {...withInputAttributes(extraInputAttributes, {
-                                    id,
-                                    className: 'fi-input',
-                                    placeholder:
-                                        choices.length > 0
-                                            ? undefined
-                                            : placeholder,
-                                })}
-                            />
-                        </ComboboxChips>
-                    </InputWrapper>
-                    <ComboboxContent className={panelClass}>
-                        <ComboboxList className="fi-select-input-options-ctn">
-                            {(state) =>
-                                renderEntries(
-                                    state.items as ListEntries,
-                                    (item) => (
-                                        <ComboboxItem
-                                            key={item.value}
-                                            value={item.value}
-                                            label={item.label}
-                                            disabled={item.disabled}
-                                            className="fi-select-input-option"
-                                        >
-                                            <ComboboxItemText>
-                                                {item.label}
-                                            </ComboboxItemText>
-                                            <ComboboxItemIndicator className="fi-select-input-option-indicator">
-                                                ✓
-                                            </ComboboxItemIndicator>
-                                        </ComboboxItem>
-                                    ),
-                                    (group, children) => (
-                                        <ComboboxGroup
-                                            key={`group:${group}`}
-                                            className="fi-select-input-option-group"
-                                        >
-                                            <ComboboxGroupLabel className="fi-dropdown-header">
-                                                {group}
-                                            </ComboboxGroupLabel>
-                                            {children}
-                                        </ComboboxGroup>
-                                    ),
-                                )
-                            }
-                        </ComboboxList>
-                        {messages(ComboboxEmpty, ComboboxStatus)}
-                        <p
-                            className="fi-select-input-max-items-message"
-                            role="status"
-                        >
-                            {maxItemsText(choices.length)}
-                        </p>
-                    </ComboboxContent>
-                </Combobox>
-            ) : multiple ? (
-                <SelectRoot<string, true>
-                    {...root}
-                    multiple
-                    value={choices}
-                    defaultValue={toList(defaultValue) ?? []}
-                    onValueChange={(next) => {
-                        // Its options at the limit are disabled, but a keyboard
-                        // shortcut could still choose past it.
-                        const count = (next as string[]).length
-                        if (
-                            maxSelected === undefined ||
-                            count <= maxSelected ||
-                            count < choices.length
-                        ) {
-                            root.onValueChange(next)
-                        }
-                    }}
-                    placeholder={placeholder}
-                >
-                    <InputWrapper {...inputWrapper}>
-                        <div
-                            {...withInputAttributes(extraAttributes, {
-                                ref: setBadges,
-                                className: [
-                                    'fi-select-input-value-badges-ctn',
-                                    containerClass(
-                                        'fi-select-input-ctn-multiple',
-                                    ),
-                                ].join(' '),
-                            })}
-                        >
-                            {choices.map((chosen) => {
-                                const chosenLabel = selectedLabel(
-                                    chosen,
-                                    ownValue(labels, chosen) ?? chosen,
-                                )
-
-                                return (
-                                    <span key={chosen} className="fi-badge">
-                                        {chosenLabel}
-                                        {!disabled && (
-                                            <button
-                                                type="button"
-                                                className="fi-badge-delete-btn"
-                                                aria-label={`Remove ${chosenLabel}`}
-                                                onClick={() =>
-                                                    root.onValueChange(
-                                                        choices.filter(
-                                                            (other) =>
-                                                                other !==
-                                                                chosen,
-                                                        ),
-                                                    )
-                                                }
-                                            >
-                                                <Icon
-                                                    alias="badge.delete-button"
-                                                    size="sm"
-                                                />
-                                            </button>
-                                        )}
-                                    </span>
-                                )
-                            })}
-                            <SelectTrigger
-                                {...withInputAttributes(extraInputAttributes, {
-                                    id,
-                                    className: [
-                                        'fi-input',
-                                        'fi-select-input-btn',
-                                    ].join(' '),
-                                })}
-                            >
-                                <SelectValue className="fi-select-input-value-ctn">
-                                    {(state) =>
-                                        state.placeholder ? (
-                                            <span className="fi-select-input-placeholder">
-                                                {placeholder}
-                                            </span>
-                                        ) : null
-                                    }
-                                </SelectValue>
-                            </SelectTrigger>
-                        </div>
-                    </InputWrapper>
-                    <SelectContent
-                        className={panelClass}
-                        anchor={badges}
-                        alignItemWithTrigger={false}
-                    >
-                        {selectList}
-                        {messages(SelectEmpty, SelectStatus)}
-                        <p
-                            className="fi-select-input-max-items-message"
-                            role="status"
-                        >
-                            {maxItemsText(choices.length)}
-                        </p>
-                    </SelectContent>
-                </SelectRoot>
-            ) : (
-                <SelectRoot<string, false>
-                    {...root}
-                    value={toSingle(value)}
-                    defaultValue={toSingle(defaultValue)}
-                    placeholder={placeholder}
-                >
-                    <InputWrapper {...inputWrapper}>
-                        <div
-                            {...withInputAttributes(extraAttributes, {
-                                className: containerClass(
-                                    selectablePlaceholder
-                                        ? 'fi-select-input-ctn-clearable'
-                                        : undefined,
+                    <FieldControl
+                        render={<select ref={select} />}
+                        {...withInputAttributes(extraInputAttributes, {
+                            id,
+                            name,
+                            required,
+                            disabled,
+                            className: [
+                                inputClassName(
+                                    props,
+                                    !!prefixActions,
+                                    !!suffixActions,
                                 ),
-                            })}
+                                'fi-select-input',
+                                'fi-select-input-btn',
+                            ].join(' '),
+                            value: value ?? '',
+                        })}
+                        onChange={(event) => {
+                            cancelAnimationFrame(resetFrame.current)
+                            onValueChange?.(event.currentTarget.value || null)
+                        }}
+                    >
+                        <option
+                            value=""
+                            disabled={!selectablePlaceholder}
+                            hidden={!selectablePlaceholder}
                         >
-                            <SelectTrigger
-                                {...withInputAttributes(extraInputAttributes, {
-                                    id,
-                                    className: [
-                                        inputClassName(
-                                            affixes,
-                                            !!prefixActions,
-                                            !!suffixActions,
-                                        ),
-                                        'fi-select-input-btn',
-                                    ].join(' '),
-                                })}
-                            >
-                                <SelectValue className="fi-select-input-value-ctn">
-                                    {(state) =>
-                                        state.placeholder ? (
-                                            <span className="fi-select-input-placeholder">
-                                                {placeholder}
-                                            </span>
-                                        ) : (
-                                            <span className="fi-select-input-value-label">
-                                                {selectedLabel(
-                                                    state.value as string,
-                                                    state.label,
-                                                )}
-                                            </span>
-                                        )
-                                    }
-                                </SelectValue>
-                            </SelectTrigger>
-                            {selectablePlaceholder && (
-                                <SelectClear
-                                    className="fi-select-input-value-remove-btn"
-                                    aria-label={`Clear ${lcfirstPreservingAcronyms(label)}`}
-                                >
-                                    <Icon
-                                        alias="forms::components.select.actions.clear"
-                                        size="sm"
-                                    />
-                                </SelectClear>
-                            )}
-                        </div>
-                    </InputWrapper>
-                    <SelectContent className={panelClass}>
-                        {(searchable || search) && (
-                            <SelectInput
-                                className="fi-select-input-search-ctn"
-                                aria-label={`Search ${lcfirstPreservingAcronyms(label)}`}
-                                placeholder="Search…"
-                            />
+                            {placeholder}
+                        </option>
+                        {missing && (
+                            <option disabled value={value}>
+                                {plainLabel(
+                                    ownValue(props.optionLabels ?? {}, value) ??
+                                        value,
+                                )}
+                            </option>
                         )}
-                        {selectList}
-                        {messages(SelectEmpty, SelectStatus)}
-                    </SelectContent>
-                </SelectRoot>
-            )}
+                        {options.map((entry) =>
+                            isGroup(entry) ? (
+                                <optgroup
+                                    key={`group:${entry.label}`}
+                                    label={entry.label}
+                                >
+                                    {entry.options.map(renderOption)}
+                                </optgroup>
+                            ) : (
+                                renderOption(entry)
+                            ),
+                        )}
+                    </FieldControl>
+                </div>
+            </InputWrapper>
         </FieldWrapper>
     )
 }
 
-type ListEntries = (
-    SelectOption | { type: 'group'; label: string; items: SelectOption[] }
-)[]
+export function plainLabel(label: TextContent) {
+    return typeof label === 'string' ? label : label.plain
+}
 
-function isGroup(entry: SelectEntry): entry is SelectOptionGroup {
+export function isGroup(entry: SelectEntry): entry is SelectOptionGroup {
     return 'options' in entry
 }
 
-function flattenOptions(entries: SelectEntry[]): SelectOption[] {
+export function flattenOptions(entries: SelectEntry[]): SelectOption[] {
     return entries.flatMap((entry) =>
         isGroup(entry) ? entry.options : [entry],
     )
 }
 
-function renderEntries(
-    entries: ListEntries,
-    item: (option: SelectOption) => ReactNode,
-    group: (label: string, children: ReactNode) => ReactNode,
-) {
-    return entries.map((entry) =>
-        'type' in entry && entry.type === 'group'
-            ? group(entry.label, entry.items.map(item))
-            : item(entry as SelectOption),
-    )
-}
-
 // One choice per value, using the first enabled label as the server does.
 // A group keeps its place and holds only the choices that first appear in it.
-function distinctOptions(entries: SelectEntry[]): SelectEntry[] {
+export function distinctOptions(entries: SelectEntry[]): SelectEntry[] {
     const choices = new Map<string, SelectOption>()
 
     for (const option of flattenOptions(entries)) {
@@ -718,61 +357,8 @@ function distinctOptions(entries: SelectEntry[]): SelectEntry[] {
     })
 }
 
-// Local matching ignores case and accents in the user's language, as Classic does.
-function matchOptions(
-    entries: SelectEntry[],
-    query: string,
-    searchLabels: boolean,
-    searchValues: boolean,
-): SelectEntry[] {
-    const search = query.trim()
-
-    if (!search) {
-        return entries
-    }
-
-    const matches = (option: SelectOption) =>
-        (searchLabels &&
-            matchRanges(option.label, search, 'contains').length > 0) ||
-        (searchValues &&
-            matchRanges(option.value, search, 'contains').length > 0)
-
-    return entries.flatMap((entry): SelectEntry[] => {
-        if (!isGroup(entry)) {
-            return matches(entry) ? [entry] : []
-        }
-        const options = entry.options.filter(matches)
-
-        return options.length > 0 ? [{ label: entry.label, options }] : []
-    })
-}
-
-// At most `limit` options, counting those inside groups.
-function limitOptions(entries: SelectEntry[], limit: number): SelectEntry[] {
-    let left = limit
-
-    return entries.flatMap((entry): SelectEntry[] => {
-        if (left <= 0) {
-            return []
-        }
-        if (!isGroup(entry)) {
-            left--
-
-            return [entry]
-        }
-        const options = entry.options.slice(0, left)
-        left -= options.length
-
-        return [{ label: entry.label, options }]
-    })
-}
-
-function countMessage(count: number) {
-    return `${new Intl.NumberFormat('en').format(count)} ${count === 1 ? 'result' : 'results'}`
-}
-
 /** A multiple select's value: `undefined` stays uncontrolled. */
-function toList(value: string | string[] | null | undefined) {
+export function toList(value: string | string[] | null | undefined) {
     if (value === undefined || Array.isArray(value)) {
         return value
     }
@@ -781,7 +367,7 @@ function toList(value: string | string[] | null | undefined) {
 }
 
 /** A single select's value: `undefined` stays uncontrolled. */
-function toSingle(value: string | string[] | null | undefined) {
+export function toSingle(value: string | string[] | null | undefined) {
     return Array.isArray(value) ? (value[0] ?? null) : value
 }
 
@@ -820,8 +406,12 @@ export function SelectField({
     componentKey: string
     slots?: Record<string, ReactNode>
 }) {
-    const field = useField({ name, live })
-    const { applyingChange } = useFormContext()
+    const field = useField({
+        name,
+        live,
+        extraInputAttributes: props.extraInputAttributes,
+    })
+    const { applyingChange, flushChanges } = useFormContext()
     const { call } = useComponentMethod(componentKey)
     const held = field.value
     // A select holds text, or a list of it when it's multiple.
@@ -837,6 +427,30 @@ export function SelectField({
         flatOptions.map((option) => option.value),
     )
     const renderedOptions = useRef<string | SelectEntry[]>(optionValues)
+
+    // The browser can change these settings without a live field, but only
+    // the server can supply a newly available Create or Edit action.
+    const { multiple, maxItems, managesOptions } = props
+    const eligible =
+        managesOptions &&
+        !multiple &&
+        flatOptions.some((option) => option.value === value && !option.disabled)
+    const availability = { multiple, maxItems, eligible, value }
+    const previous = useRef<typeof availability | null>(null)
+    useLayoutEffect(() => {
+        const before = previous.current
+        previous.current = availability
+        if (
+            managesOptions &&
+            !applyingChange(name) &&
+            (!before ||
+                multiple !== before.multiple ||
+                (multiple && maxItems !== before.maxItems) ||
+                (value === before.value && eligible !== before.eligible))
+        ) {
+            flushChanges()
+        }
+    }, [multiple, maxItems, eligible, value, managesOptions])
 
     // When the form renders again with other options, drop chosen values that
     // they don't include, as the user's own change, so the server hears of it.

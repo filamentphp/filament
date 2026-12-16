@@ -10,7 +10,7 @@ import {
     DisclosureTrigger,
 } from './disclosure'
 import { hasIcon, Icon } from './icon'
-import { withInputAttributes } from './input-attributes'
+import { withAttributes } from './input-attributes'
 
 const iconColors: ColorMap = {
     authored: 'color',
@@ -145,7 +145,7 @@ export function Section({
                 componentKey={componentKey}
                 render={
                     <section
-                        {...withInputAttributes(extraAttributes, {
+                        {...withAttributes(extraAttributes, {
                             'aria-labelledby': hasHeading
                                 ? headingId
                                 : hasLabel

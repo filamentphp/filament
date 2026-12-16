@@ -1,4 +1,4 @@
-import { type FieldProps, FieldWrapper, useField } from '@filament-hq/ui/react';
+import { type FieldProps, FieldWrapper, useField, withInputAttributes } from '@filament-hq/ui/react';
 import type { ReactNode } from 'react';
 
 export interface RatingFieldProps extends FieldProps {
@@ -20,7 +20,7 @@ export function RatingField({ stars, ...props }: RatingFieldProps & { slots: Rec
     return (
         <FieldWrapper {...props} field={field} group className="demo-rating">
             <div
-                className="demo-rating-stars"
+                {...withInputAttributes(props.extraAttributes, { className: 'demo-rating-stars' })}
                 onBlur={(event) => {
                     if (!event.currentTarget.contains(event.relatedTarget)) field.blurred();
                 }}
@@ -28,7 +28,10 @@ export function RatingField({ stars, ...props }: RatingFieldProps & { slots: Rec
                 {Array.from({ length: stars }, (_, index) => index + 1).map((star) => (
                     <label key={star} className="demo-rating-star" data-active={star <= chosen ? '' : undefined}>
                         <input
-                            id={star === focusStar ? field.id : undefined}
+                            {...withInputAttributes(props.extraInputAttributes, {
+                                id: star === focusStar ? field.id : undefined,
+                                'aria-describedby': describedBy || undefined,
+                            })}
                             type="radio"
                             name={props.name}
                             value={star}
@@ -36,7 +39,6 @@ export function RatingField({ stars, ...props }: RatingFieldProps & { slots: Rec
                             onChange={() => choose(star)}
                             aria-label={`${star} of ${stars} stars`}
                             aria-invalid={field.error ? true : undefined}
-                            aria-describedby={describedBy || undefined}
                         />
                         <span aria-hidden="true">★</span>
                     </label>

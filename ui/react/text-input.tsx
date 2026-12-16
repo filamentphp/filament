@@ -186,16 +186,11 @@ export function TextInput({
     const [uncontrolledValue, setUncontrolledValue] = useState(
         defaultValue ?? '',
     )
-    const inputValue = value ?? uncontrolledValue
+    const [composition, setComposition] = useState<string | null>(null)
+    const committedValue = value ?? uncontrolledValue
+    const inputValue = composition ?? committedValue
     const inputDefaultValue =
         value === undefined ? (defaultValue ?? '') : defaultValue
-    const changeValue = (nextValue: string) => {
-        if (value === undefined) {
-            setUncontrolledValue(nextValue)
-        }
-
-        onValueChange?.(nextValue)
-    }
     const isRevealable = type === 'password' && revealable === true
     const [revealed, setRevealed] = useState(false)
     const { inputRef, copyButton } = useInputClipboard({
@@ -206,6 +201,56 @@ export function TextInput({
         copyMessage,
         copyMessageDuration,
     })
+
+    const commit = (nextValue: string) => {
+        const input = inputRef.current
+
+        // HTML length attributes count UTF-16 units. Limit the insertion, keeping
+        // the text after the caret intact, including when pasting over a selection.
+        if (input && maxLength !== undefined && nextValue.length > maxLength) {
+            const limit = Math.max(maxLength, Array.from(committedValue).length)
+            const excess = Array.from(nextValue).length - limit
+
+            if (excess > 0) {
+                // Email inputs don't expose the caret. Reject the edit rather
+                // than risk removing part of the existing address.
+                if (input.selectionStart === null && committedValue) {
+                    input.value = committedValue
+                    return
+                }
+
+                const end = input.selectionStart ?? nextValue.length
+                const before = Array.from(nextValue.slice(0, end))
+                const prefix = before.slice(0, -excess).join('')
+                nextValue = prefix + nextValue.slice(end)
+                input.value = nextValue
+                if (input.selectionStart !== null) {
+                    input.setSelectionRange(prefix.length, prefix.length)
+                }
+            }
+        }
+
+        if (nextValue === committedValue) return
+
+        if (value === undefined) {
+            setUncontrolledValue(nextValue)
+        }
+
+        onValueChange?.(nextValue)
+    }
+    const changeValue = composition === null ? commit : setComposition
+
+    useLayoutEffect(() => {
+        const length =
+            minLength || maxLength ? Array.from(inputValue).length : 0
+        inputRef.current?.setCustomValidity(
+            minLength && length && length < minLength
+                ? `Use at least ${minLength} characters.`
+                : maxLength && length > maxLength
+                  ? `Use at most ${maxLength} characters.`
+                  : '',
+        )
+    }, [inputRef, inputValue, isRevealable, maxLength, minLength])
 
     // A disabled input disables its toggle, and a type that changes away from a password may
     // change back, so either hides the password rather than leave it shown.
@@ -248,6 +293,14 @@ export function TextInput({
         <input
             {...withInputAttributes(extraInputAttributes, props)}
             defaultValue={undefined}
+            onCompositionStart={
+                maxLength ? () => setComposition(inputValue) : undefined
+            }
+            onCompositionEnd={(event) => {
+                if (composition === null) return
+                setComposition(null)
+                commit(event.currentTarget.value)
+            }}
         />
     )
 
@@ -288,8 +341,6 @@ export function TextInput({
                         onBlur={onBlur}
                         onKeyDown={onKeyDown}
                         placeholder={placeholder}
-                        maxLength={maxLength}
-                        minLength={minLength}
                         inputMode={
                             inputMode as HTMLAttributes<HTMLInputElement>['inputMode']
                         }
@@ -327,8 +378,6 @@ export function TextInput({
                         inputMode={
                             inputMode as HTMLAttributes<HTMLInputElement>['inputMode']
                         }
-                        maxLength={maxLength}
-                        minLength={minLength}
                         list={hasDatalist ? datalistId : undefined}
                         render={renderInput}
                     />
@@ -565,7 +614,11 @@ export function convertTextInputValue(
     if (isNumberType(previous.type) === isNumberType(next.type)) {
         return value
     }
-    if (isNumberType(next.type) && typeof value === 'string') {
+    if (
+        isNumberType(next.type) &&
+        !next.hasStateCleanup &&
+        typeof value === 'string'
+    ) {
         return numberValue(value, next.type === 'integer')
     }
     if (
@@ -611,6 +664,7 @@ export function TextInputField({
     // Without a step, a numeric input takes any decimal, which the SDK's number input would snap.
     if (
         isNumberType(props.type) &&
+        !props.hasStateCleanup &&
         (props.step !== null || props.type === 'integer') &&
         (field.value === null ||
             (typeof field.value === 'number' &&
@@ -651,6 +705,7 @@ function PlainTextInputField({
     helperText,
     maxLength,
     minLength,
+    hasStateCleanup,
     inputMode,
     autocapitalize,
     autocomplete,
@@ -666,7 +721,11 @@ function PlainTextInputField({
     wrapper: FieldWrapperSettings
 }) {
     const commitNumber = () => {
-        if (isNumberType(type) && typeof field.value === 'string') {
+        if (
+            !hasStateCleanup &&
+            isNumberType(type) &&
+            typeof field.value === 'string'
+        ) {
             const value = numberValue(field.value, type === 'integer')
             if (value !== field.value) {
                 field.commit(value)
@@ -685,10 +744,14 @@ function PlainTextInputField({
             placeholder={placeholder || undefined}
             helperText={helperText ?? undefined}
             maxLength={
-                isNumberType(type) ? undefined : (maxLength ?? undefined)
+                hasStateCleanup || isNumberType(type)
+                    ? undefined
+                    : (maxLength ?? undefined)
             }
             minLength={
-                isNumberType(type) ? undefined : (minLength ?? undefined)
+                hasStateCleanup || isNumberType(type)
+                    ? undefined
+                    : (minLength ?? undefined)
             }
             inputMode={
                 inputMode ??

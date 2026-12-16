@@ -482,7 +482,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
             ob_start(); ?>
 
             <div <?= $attributes->toHtml() ?>>
-                <?php if ($prefixActions) { ?>
+                <?php if ($prefixActions !== []) { ?>
                     <div class="fi-in-text-affix">
                         <?php foreach ($prefixActions as $prefixAction) { ?>
                             <?= $prefixAction->toHtml() ?>
@@ -572,7 +572,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                     </div>
                 <?php } ?>
 
-                <?php if ($suffixActions) { ?>
+                <?php if ($suffixActions !== []) { ?>
                     <div class="fi-in-text-affix">
                         <?php foreach ($suffixActions as $suffixAction) { ?>
                             <?= $suffixAction->toHtml() ?>

@@ -136,27 +136,6 @@ impl<T: Clone + Send + DeserializeOwned + 'static> Prop<T> {
     }
 }
 
-impl<T: Clone + DeserializeOwned + Send + 'static> Prop<T> {
-    /// The setting as one that may be unset, for a setter that takes the plain value of a
-    /// setting stored as an `Option`.
-    pub(crate) fn some(self) -> Prop<Option<T>> {
-        Prop(match self.0 {
-            Inner::Fixed(value) => Inner::Fixed(Some(value)),
-            Inner::Using(callback) => Inner::Using(Arc::new(move |context| {
-                let value = callback(context);
-                Box::pin(async move { value.await.map(Some) })
-            })),
-            Inner::Expression(node, _) => Inner::Expression(node, |value| {
-                serde_json::from_value(value).map_err(|error| {
-                    laravel::Error::msg(format!(
-                        "an expression's value doesn't fit its setting: {error}"
-                    ))
-                })
-            }),
-        })
-    }
-}
-
 impl Prop<String> {
     pub(crate) fn is_blank(&self) -> Prop<bool> {
         match &self.0 {
@@ -480,6 +459,12 @@ impl<S: Into<String>, const N: usize> From<[S; N]> for Prop<Vec<String>> {
 impl From<&str> for Prop<Vec<String>> {
     fn from(value: &str) -> Self {
         Self::fixed(vec![value.to_owned()])
+    }
+}
+
+impl From<String> for Prop<Vec<String>> {
+    fn from(value: String) -> Self {
+        Self::fixed(vec![value])
     }
 }
 

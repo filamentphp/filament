@@ -8,8 +8,11 @@ set -euo pipefail
 
 run_everything() {
     printf 'Running every job.\n'
-    printf '%s=true\n' php js ui laravel_php laravel_rust laravel_go docs >> "$GITHUB_OUTPUT"
-    echo 'neo_databases=["sqlite","mysql","mariadb","pgsql"]' >> "$GITHUB_OUTPUT"
+    {
+        printf '%s=true\n' php js ui laravel_php laravel_rust laravel_go docs teams
+        echo 'examples_only=false'
+        echo 'neo_databases=["sqlite","mysql","mariadb","pgsql"]'
+    } >> "$GITHUB_OUTPUT"
     exit 0
 }
 
@@ -32,33 +35,65 @@ fi
 changed_files="$(git diff --no-renames --name-only -z "$base" HEAD | tr '\0' '\n')"
 printf 'Changed files:\n%s\n' "$changed_files"
 
-# Documentation examples need the owning checks, but not extra database services.
-code_files="$(grep -Ev '^(laravel-(php|rust|go)|ui)/docs/|/README\.md$' <<< "$changed_files" || true)"
+php=false js=false ui=false docs=false teams=false
+laravel_php=false laravel_rust=false laravel_go=false
+examples_only=true
+databases='["sqlite"]'
 
-# Workflow and Node.js version changes run every job.
-shared='^\.github/(workflows|scripts)/|^\.node-version$'
-examples='^\.agents/skills/writing-neo-docs/(scripts|fixtures)/'
+while IFS= read -r path; do
+    case "$path" in
+        .github/workflows/ci.yml|.github/scripts/changed-paths.sh|.node-version) run_everything ;;
+        packages/*/docs/*.md) continue ;;
+        packages/*/resources/js/*|tests/js/*|bin/build.js) php=true js=true ;;
+        package.json|package-lock.json) php=true js=true ui=true ;;
+        packages/*|tests/*|bootstrap/*|composer.json|composer.lock|phpunit*.xml*|phpstan.neon.dist|testbench.yaml|postcss.config.cjs|bin/patch-pest-browser) php=true ;;
+    esac
 
-matches() {
-    if grep -Eq "$shared|$1" <<< "${2-$changed_files}"; then
-        echo true
-    else
-        echo false
-    fi
-}
+    # Each backend builds its demo. All three run the shared HTTP cases.
+    case "$path" in
+        laravel-php/*|.agents/demo|.agents/setup|.agents/resume|.amp/services.yaml|pint.json) laravel_php=true ;;
+        laravel-rust/*) laravel_rust=true ;;
+        laravel-go/*) laravel_go=true ;;
+        ui/core/*|ui/react/*|ui/vite-plugin/*|ui/package*.json|conformance/cases/*|conformance/contract*|conformance/browser/*|.github/scripts/test-teams.sh|bin/check|.agents/toolchain)
+            laravel_php=true laravel_rust=true laravel_go=true ;;
+    esac
+    case "$path" in
+        conformance/browser/*|.github/scripts/test-teams.sh|laravel-*/demo/*/[Tt]eams.*) teams=true ;;
+        ui/react/local-items.ts|ui/react/repeater*|ui/react/modal*|ui/react/select*) teams=true ;;
+        laravel-php/filament/src/Forms/Components/Repeater.php|laravel-php/filament/src/Forms/LocalItems.php) teams=true ;;
+        laravel-rust/filament/src/forms/repeater.rs|laravel-rust/filament/src/forms/form/local_items.rs) teams=true ;;
+        laravel-go/filament/forms/repeater.go|laravel-go/filament/local_items.go) teams=true ;;
+    esac
+
+    # Backend guides and source comments can contain TypeScript examples.
+    case "$path" in
+        ui/docs/08-themes.md) docs=true ui=true ;; # Also run the CSS token check.
+        laravel-*/docs/*|ui/docs/*|laravel-*/README.md|ui/README.md|ui/*/README.md) docs=true ui=true; continue ;;
+        bin/docs/check-*-examples.py|bin/docs/examples.py|bin/docs/fixtures/*)
+            docs=true ui=true laravel_php=true laravel_rust=true laravel_go=true; continue ;;
+        bin/docs/*) docs=true; continue ;;
+        bin/check) docs=true ui=true ;;
+        conformance/browser/*) ;;
+        ui/*|conformance/*|laravel-*/filament/*.php|laravel-*/filament/*.go|laravel-*/filament/*.rs) ui=true ;;
+    esac
+    examples_only=false
+
+    case "$path" in
+        laravel-*/demo/resources/css/*|laravel-*/demo/resources/js/*|laravel-*/demo/package*.json|laravel-*/demo/vite.config.*|laravel-*/demo/tsconfig*.json) ui=true ;;
+        laravel-rust/*|laravel-go/*|ui/core/contract.ts|conformance/cases/*|conformance/contract*|.agents/toolchain|bin/check)
+            databases='["sqlite","mysql","mariadb","pgsql"]' ;;
+    esac
+done <<< "$changed_files"
 
 {
-    echo "php=$(matches '^(packages|tests|bootstrap)/|^(composer\.(json|lock)|phpunit[^/]*\.xml(\.dist)?|phpstan\.neon\.dist|testbench\.yaml|package(-lock)?\.json|postcss\.config\.cjs|bin/build\.js)$')"
-    echo "js=$(matches '^packages/[^/]+/resources/js/|^tests/js/|^package(-lock)?\.json$')"
-    echo "docs=$(matches '^(laravel-(php|rust|go)|ui)/docs/|^(laravel-(php|rust|go)|ui)/([^/]+/)?README\.md$|^bin/docs/|^bin/check$')"
-    echo "laravel_php=$(matches "$examples|"'^(laravel-php|ui|conformance)/|^(\.agents/(toolchain|demo|setup|resume)|\.amp/services\.yaml|bin/check|pint\.json)$')"
-    echo "ui=$(matches "$examples|"'^(ui|conformance)/|^laravel-(php|rust|go)/(docs/|([^/]+/)?README\.md$|filament/.*\.(php|rs|go)$)|^laravel-(php|rust|go)/demo/resources/(css|js)/|^laravel-(php|rust|go)/demo/(package(-lock)?\.json|vite\.config\.[^/]+)$|^(bin/check|package(-lock)?\.json)$')"
-    # All three Neo backends run the shared conformance cases and build the shared UI.
-    echo "laravel_rust=$(matches "$examples|"'^(laravel-rust|ui|conformance)/|^(\.agents/toolchain|bin/check)$')"
-    echo "laravel_go=$(matches "$examples|"'^(laravel-go|ui|conformance)/|^(\.agents/toolchain|bin/check)$')"
-    if [[ "$(matches '^(laravel-(rust|go)|ui|conformance)/|^(\.agents/toolchain|bin/check)$' "$code_files")" == true ]]; then
-        echo 'neo_databases=["sqlite","mysql","mariadb","pgsql"]'
-    else
-        echo 'neo_databases=["sqlite"]'
-    fi
+    echo "php=$php"
+    echo "js=$js"
+    echo "ui=$ui"
+    echo "docs=$docs"
+    echo "laravel_php=$laravel_php"
+    echo "laravel_rust=$laravel_rust"
+    echo "laravel_go=$laravel_go"
+    echo "teams=$teams"
+    echo "examples_only=$examples_only"
+    echo "neo_databases=$databases"
 } | tee -a "$GITHUB_OUTPUT"

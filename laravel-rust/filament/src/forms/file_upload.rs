@@ -816,16 +816,6 @@ impl FileUpload {
         self
     }
 
-    /// The settings, or `None` while a closure decides one of them.
-    fn fixed_settings(&self) -> Option<Settings> {
-        macro_rules! fixed {
-            ($setting:expr) => {
-                $setting.value()?.clone()
-            };
-        }
-        Some(settings!(self, fixed))
-    }
-
     /// The settings for `context`, failing when a closure's result is invalid.
     async fn settings(&self, context: &Context) -> laravel::Result<Settings> {
         macro_rules! resolved {
@@ -834,7 +824,7 @@ impl FileUpload {
             };
         }
         let settings = settings!(self, resolved);
-        if let Some(problem) = settings.problems(&self.policy).into_iter().next() {
+        if let Some(problem) = settings.problems(&self.policy, None).into_iter().next() {
             return Err(laravel::Error::msg(problem));
         }
         Ok(settings)
@@ -907,9 +897,12 @@ impl Field for FileUpload {
         if self.has_expression() {
             return Err(vec!["file upload count, storage, layout and image settings take fixed values or closures, not expressions".to_owned()]);
         }
-        let problems = self
-            .fixed_settings()
-            .map_or_else(Vec::new, |settings| settings.problems(&self.policy));
+        macro_rules! fixed {
+            ($setting:expr) => {
+                $setting.value().cloned().unwrap_or_default()
+            };
+        }
+        let problems = settings!(self, fixed).problems(&self.policy, Some(self));
         if problems.is_empty() {
             Ok(())
         } else {
@@ -1122,7 +1115,15 @@ impl Settings {
         self.max_files.unwrap_or(if self.multiple { 30 } else { 1 })
     }
 
-    fn problems(&self, upload: &Upload) -> Vec<String> {
+    fn problems(&self, upload: &Upload, declaration: Option<&FileUpload>) -> Vec<String> {
+        // At startup, unknown flags are false and collections empty, so they cannot trigger
+        // a check. Guard any condition where the default itself could cause an error.
+        macro_rules! known {
+            ($name:ident) => {
+                declaration.is_none_or(|field| field.$name.value().is_some())
+            };
+        }
+
         let mut problems = Vec::new();
         let types = upload.file_types();
         for (extension, mime_type) in &self.mime_type_map {
@@ -1136,17 +1137,18 @@ impl Settings {
                 break;
             }
         }
-        if self.maximum() == 0 || (!self.multiple && self.maximum() != 1) {
+        let maximum_known = known!(max_files) && (self.max_files.is_some() || known!(multiple));
+        if self.maximum() == 0 || (known!(multiple) && !self.multiple && self.maximum() != 1) {
             problems
                 .push("max_files() must be positive and must be one for a single file".to_owned());
         }
-        if self.avatar && self.maximum() > 1 {
+        if self.avatar && maximum_known && self.maximum() > 1 {
             problems.push("avatar() allows at most one file".to_owned());
         }
-        if self.min_files > self.maximum() {
+        if maximum_known && self.min_files > self.maximum() {
             problems.push("min_files() must not exceed max_files()".to_owned());
         }
-        if self.max_parallel_uploads == 0 {
+        if known!(max_parallel_uploads) && self.max_parallel_uploads == 0 {
             problems.push("max_parallel_uploads() must be positive".to_owned());
         }
 
@@ -1161,10 +1163,16 @@ impl Settings {
                 "image aspect ratios must be \"W:H\" with positive, finite numbers".to_owned(),
             );
         }
-        if (image.crop || image.open_editor) && image.aspect_ratios.len() != 1 {
+        if (image.crop || image.open_editor)
+            && known!(image_aspect_ratio)
+            && image.aspect_ratios.len() != 1
+        {
             problems.push("automatically cropping or opening the editor for an aspect ratio requires exactly one image_aspect_ratio()".to_owned());
         }
-        if image.editable_svgs && (!image.editor || !types.iter().any(|mime| mime == "image/png")) {
+        if image.editable_svgs
+            && ((known!(image_editor) && !image.editor)
+                || !types.iter().any(|mime| mime == "image/png"))
+        {
             problems.push(
                 "editable_svgs(true) requires image_editor(true) and accepting image/png"
                     .to_owned(),
@@ -1184,8 +1192,8 @@ impl Settings {
         }
         if image.resize_width == Some(0)
             || image.resize_height == Some(0)
-            || image.viewport_width == 0
-            || image.viewport_height == 0
+            || (known!(image_editor_viewport_width) && image.viewport_width == 0)
+            || (known!(image_editor_viewport_height) && image.viewport_height == 0)
         {
             problems.push("resize and viewport dimensions must be positive".to_owned());
         }

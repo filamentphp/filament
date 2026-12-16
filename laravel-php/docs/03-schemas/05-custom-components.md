@@ -160,24 +160,46 @@ Both factories accept a `limit:`, `100` by default, and throw a `LogicException`
 
 ### Adding server methods
 
-You may add methods that the React renderer calls on the server using `methods()`. A `Method::make()` only reads the form's state and returns a result. A `Method::write()` changes the form's state, after the hooks of the user's pending changes run, and renders the form again:
+You may add methods that the React renderer calls on the server using `methods()`. `Method::make()` only reads the form's state and returns a result:
 
 ```php
 use Filament\Context;
-use Filament\Forms\Set;
 use Filament\Schemas\Method;
 
 app(StatusCard::class)
     ->key('status')
     ->methods([
         'preview' => Method::make(static fn (Context $context): string => $context->getString('name')),
-        'reset' => Method::write(static function (Set $set): void {
-            $set('name', 'Untitled');
+    ]);
+```
+
+### Changing the form's state from a method
+
+Use `Method::write()` to change the form's state. For example, add this template picker to a form with a `site_name` field and register its [React renderer](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method):
+
+```php
+use Filament\Forms\Set;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Method;
+
+class TemplatePicker extends Component
+{
+    public function getType(): string
+    {
+        return 'template-picker';
+    }
+}
+
+app(TemplatePicker::class)
+    ->key('template')
+    ->methods([
+        'apply' => Method::write(static function (Set $set): void {
+            $set('site_name', 'Acme Inc.');
         }),
     ]);
 ```
 
-Inside a form with a `name` field, these methods read and update that field. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`. Its React renderer calls a writing method with `useComponentMethod()`'s `write()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method) explains.
+A writing method runs after the hooks of the user's pending changes and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`.
 
 > [!WARNING]
 > The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains. Only the methods you register are callable.

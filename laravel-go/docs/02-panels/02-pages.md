@@ -28,7 +28,7 @@ Filament renders every page with its shared `filament/Page` frontend page, so yo
 
 To [set the layout](../schemas/layouts#grid-system), pass a `*filament.Schema` to `Content()` instead of a slice, such as `filament.NewSchema(components...).Columns(2)`.
 
-## Defining a page in its own file
+## Defining a page function
 
 To define a page in its own file, write a function that returns it, such as `Settings()` in `filament/admin/pages/settings.go`:
 

@@ -35,6 +35,9 @@ class Tree
     /** @var array<string, list<ResolvedComponent>> */
     private array $children = [];
 
+    /** @var list<array{ResolvedComponent, Context, Context}> */
+    private array $deferredSlots = [];
+
     /** @var array<string, int> */
     private array $maxItemsForProcessingByPath = [];
 
@@ -73,6 +76,13 @@ class Tree
         $schema = Schema::from($components);
         $container = $entryFields === null ? '' : $context->getContainer();
         $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state, $container), $root, $container), $state, $root, $container, [], '');
+
+        // A suffix action can depend on an option expression over a later field.
+        foreach ($this->deferredSlots as [$entry, $scope, $bound]) {
+            $this->resolveChildren($entry, $scope, $bound, $state);
+        }
+        $this->deferredSlots = [];
+
         $keys = [];
 
         foreach ($this->entries as $entry) {
@@ -134,22 +144,23 @@ class Tree
                 throw new LogicException('A simple collection cannot have item identity, which needs items that are arrays.');
             }
 
+            $key = trim($parentKey . '.' . $component->getKey(), '.');
+            $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
+            $componentLocation = $location . '/' . ($component instanceof Item ? 'item:' . $component->getKey() : $index);
+            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $componentLocation, $this->entryFields ?? $this, inDisplayItem: $this->entryFields !== null);
             $isRelationship = $component->getRelationship() !== null;
 
             if ($isRelationship) {
-                foreach ($ancestors as $ancestor) {
+                foreach ($entry->getStateAncestors() as $ancestor) {
                     if ($ancestor->isAttributeCollection()) {
                         throw new LogicException('A relationship cannot be nested inside a collection stored as an attribute.');
                     }
                 }
             }
-            $key = trim($parentKey . '.' . $component->getKey(), '.');
-            $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
-            $componentLocation = $location . '/' . ($component instanceof Item ? 'item:' . $component->getKey() : $index);
+
             // A layout's `subject()` changes its callbacks, not the record that owns a relationship.
             $binding = $isRelationship && $owner !== null ? $context->withSubjectScope($owner) : $context;
             $bound = $component instanceof Form ? $context : $component->bindSubjectContext($binding->at(clone $state, $container), $key . '/' . $componentLocation);
-            $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $componentLocation, $this->entryFields ?? $this, inDisplayItem: $this->entryFields !== null);
             $entry->subject = ($isRelationship && $component instanceof Field ? $context : $bound)->getSubjectScope();
             $entry->entryScope = $bound->getEntryScope();
             $entry->persistenceOwner = $owner;
@@ -175,7 +186,8 @@ class Tree
             }
 
             if (! $component instanceof Item) {
-                $this->resolve($component->getSlots(), $bound, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
+                // A field owns its slots' keys, but their values live alongside its own.
+                $this->resolve($component->getSlots(), $bound, $state, $key, $component instanceof Field ? $container : $path, [...$ancestors, $entry], $entry->location . '/slots');
             }
 
             // Display rows are built only when rendering, after all previewable fields are known.
@@ -227,25 +239,40 @@ class Tree
                 continue;
             }
 
-            // An opt-in needs the same protected fields during fill, updates and submission.
-            $resolve = ! $entry->isServerHidden($context, $state) || ($component instanceof Item && $entry->maySubmitWhenHidden());
-            $children = $component->getSchema($resolve ? $entry->context($context, $state, resolvingSchema: true) : null);
-            $entry->schemaLayoutProps = $children->getLayoutProps();
-            $childContext = $children->scopeContext($bound, $key . '/' . $entry->location, $path, $component instanceof Item ? $component : null);
+            if ($component instanceof Slot && $component->needsFieldIndex()) {
+                $this->deferredSlots[] = [$entry, $context, $bound];
 
-            if ($component instanceof Item && $parent !== null) {
-                $parent->itemSubjects[$path] = $entry->subject = $childContext->getSubjectScope();
-                $entry->entryScope = $childContext->getEntryScope();
-
-                if ($entry->entryScope !== null) {
-                    $parent->itemEntryScopes[$path] = $entry->entryScope;
-                }
-
-                $this->resolve($component->getSlots(), $childContext, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
+                continue;
             }
 
-            $this->resolve($children->getComponents(), $childContext, $state, $key, $path, [...$ancestors, $entry], $entry->location);
+            $this->resolveChildren($entry, $context, $bound, $state);
         }
+    }
+
+    private function resolveChildren(ResolvedComponent $entry, Context $context, Context $bound, FormState $state): void
+    {
+        $component = $entry->component;
+        $parent = $entry->ancestors[array_key_last($entry->ancestors)] ?? null;
+        $ancestors = [...$entry->ancestors, $entry];
+        $path = $entry->path;
+        // An opt-in needs the same protected fields during fill, updates and submission.
+        $resolve = ! $entry->isServerHidden($context, $state) || ($component instanceof Item && $entry->maySubmitWhenHidden());
+        $children = $component->getSchema($resolve ? $entry->context($context, $state, resolvingSchema: true) : null);
+        $entry->schemaLayoutProps = $children->getLayoutProps();
+        $childContext = $children->scopeContext($bound, $entry->key . '/' . $entry->location, $path, $component instanceof Item ? $component : null);
+
+        if ($component instanceof Item && $parent !== null) {
+            $parent->itemSubjects[$path] = $entry->subject = $childContext->getSubjectScope();
+            $entry->entryScope = $childContext->getEntryScope();
+
+            if ($entry->entryScope !== null) {
+                $parent->itemEntryScopes[$path] = $entry->entryScope;
+            }
+
+            $this->resolve($component->getSlots(), $childContext, $state, $entry->key, $path, $ancestors, $entry->location . '/slots');
+        }
+
+        $this->resolve($children->getComponents(), $childContext, $state, $entry->key, $path, $ancestors, $entry->location);
     }
 
     /** @return list<ResolvedComponent> */
@@ -266,7 +293,7 @@ class Tree
 
             // A plain repeater sharing a relationship's path cannot supply its rows, selectors or child records.
             yield array_find($entries, static fn (ResolvedComponent $entry): bool => ! $entry->isAttributeCollection()
-                && ! array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => $ancestor->isAttributeCollection())) ?? $entries[0];
+                && ! array_any($entry->getStateAncestors(), static fn (ResolvedComponent $ancestor): bool => $ancestor->isAttributeCollection())) ?? $entries[0];
         }
     }
 

@@ -11,7 +11,7 @@ import shutil
 import sys
 
 sys.dont_write_bytecode = True
-from examples import examples, files, fixtures, report, repository, run, workspace
+from examples import examples, files, fixtures, named_example, report, repository, run, workspace
 
 directory = workspace("rust")
 (directory / "src").mkdir()
@@ -33,31 +33,34 @@ serde_json = "1"
 ''')
 
 
-def page_blocks(relative):
-    return list(examples(repository / "laravel-rust/docs" / relative))
+origins = {}
+quickstart = "laravel-rust/docs/01-introduction/03-quickstart.md"
+fields = "laravel-rust/docs/04-forms/06-custom-fields.md"
+custom_field = named_example(fields, "rust", "impl Field for Rating")
 
 
-quickstart = page_blocks("01-introduction/03-quickstart.md")
-quickstart = [example.source for example in quickstart if example.tag == "rust"]
-custom_field = next(
-    example.source
-    for example in page_blocks("04-forms/06-custom-fields.md")
-    if example.tag == "rust"
-)
+def write(filename, example, source):
+    (directory / "src" / filename).write_text(source)
+    origins[filename] = example
 
-# Real documented modules are linked together, not replaced by signature stubs.
-application = "\n".join(
-    [
-        "mod models {\n" + (fixtures / "models.rs").read_text() + "\n}",
-        "mod settings {\n" + quickstart[1] + "\n}",
-        "mod filament { pub mod pages { pub mod settings {\n"
-        + quickstart[2]
-        + "\n}}\n"
-        + quickstart[0]
-        + "\n}",
-    ]
-)
-standalone, contextual, functions = [], [], []
+
+for filename, declaration in {
+    "panel.rs": "pub fn panel",
+    "settings.rs": "pub struct Settings",
+    "page.rs": "pub fn page",
+}.items():
+    example = named_example(quickstart, "rust", declaration)
+    write(filename, example, example.source)
+
+shutil.copy(fixtures / "models.rs", directory / "src")
+modules = ['''#![allow(unused)]
+mod models;
+mod settings;
+mod filament {
+    pub mod pages { pub mod settings { include!("page.rs"); } }
+    include!("panel.rs");
+}''']
+standalone, contextual = [], []
 for path in files(["laravel-rust"]):
     if path.suffix == ".rs":
         if sys.argv[1:]:
@@ -73,36 +76,30 @@ for path in files(["laravel-rust"]):
                 f"{example.location}: unsupported guide fence {example.tag!r}; add explicit validation"
             )
         source = example.source
-        if source.startswith("fn "):
-            name = re.match(r"fn (\w+)", source)[1]
-            # Replace one method in the documented Field implementation.
-            start = custom_field.find("    fn " + name)
-            if start >= 0:
-                opening = custom_field.index("{", start)
-                depth, end = 1, opening + 1
-                while depth:
-                    depth += (custom_field[end] == "{") - (custom_field[end] == "}")
-                    end += 1
-                source = custom_field[:start] + source + custom_field[end:]
-            else:
-                source = custom_field.replace(
-                    "impl Field for Rating {", "impl Field for Rating {\n" + source
-                )
+        if source.startswith("impl Rating {"):
+            source = custom_field.source + "\n" + source
+            contextual.append(example)
+        elif method := re.match(r"fn (props|validate_state|validate)\b", source):
+            # Let Rust skip the original method rather than parsing its body here.
+            base = custom_field.source
+            if method[1] == "props":
+                base = re.sub(r"\bfn props\b", "#[cfg(any())]\nfn props", base)
+            source = base.replace("impl Field for Rating {", "impl Field for Rating {\n" + source)
+            if source == base:
+                raise SystemExit(f"{custom_field.location}: expected impl Field for Rating {{")
             contextual.append(example)
         elif "crate::" in source:
             contextual.append(example)
         else:
             standalone.append(example)
-        functions.append(
-            f"// {example.location}\nmod example_{len(functions)} {{ fn check() {{ let _ = {{\n{source}\n}}; }} }}"
-        )
+        name = f"example_{len(modules)}"
+        write(name + ".rs", example, "fn check() { let _ = {\n" + source + "\n}; }")
+        modules.append(f"mod {name};")
 
-(directory / "src/lib.rs").write_text(
-    "#![allow(unused)]\n" + application + "\n" + "\n".join(functions)
-)
+(directory / "src/lib.rs").write_text("\n".join(modules))
 report(standalone, contextual, "Rust compilation")
 run(
     ["cargo", "check", "--quiet", "--target-dir", repository / "laravel-rust/target"],
     directory,
+    origins,
 )
-shutil.rmtree(directory)

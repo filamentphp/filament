@@ -3,9 +3,17 @@ import { chromium } from 'playwright'
 import { expect as playwrightExpect } from 'playwright/test'
 
 const expect = playwrightExpect.configure({ timeout: 30_000 })
-const origins = process.argv.slice(2)
-if (origins.length !== 3) {
-    throw new Error('Pass the Laravel PHP, Rust and Go demo URLs, in order.')
+const args = process.argv.slice(2)
+const implementations = ['PHP', 'Rust', 'Go']
+const demos = new Map()
+if (args.length === 3) {
+    implementations.forEach((name, index) => demos.set(name, args[index]))
+} else if (args.length === 2 && implementations.includes(args[0])) {
+    demos.set(args[0], args[1])
+} else {
+    throw new Error(
+        'Pass three demo URLs in PHP, Rust, Go order, or PHP|Rust|Go and one URL.',
+    )
 }
 
 function button(owner, name) {
@@ -16,9 +24,9 @@ function memberNames(owner) {
     return owner.getByRole('textbox', { name: 'Member name' })
 }
 
-for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
+for (const [implementation, origin] of demos) {
     test(`Laravel ${implementation}: open team tools and prepare successive invitations`, async (context) => {
-        const url = new URL('/admin/teams', origins[index])
+        const url = new URL('/admin/teams', origin)
         const browser = await chromium.launch()
         context.after(() => browser.close())
         const page = await browser.newPage()
@@ -109,7 +117,7 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
     })
 
     test(`Laravel ${implementation}: edit, organize and save team members`, async (context) => {
-        const url = new URL('/admin/teams', origins[index]).href
+        const url = new URL('/admin/teams', origin).href
         const browser = await chromium.launch()
         context.after(() => browser.close())
         const page = await browser.newPage()
@@ -206,7 +214,7 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         )
         await page.reload()
         await expectOrder('Grace', 'Ada', 'Margaret')
-        await expect(members.getByRole('combobox')).toHaveText([
+        await expect(members.locator('select option:checked')).toHaveText([
             'Member',
             'Team lead',
             'Team lead',
@@ -223,6 +231,8 @@ for (const [index, implementation] of ['PHP', 'Rust', 'Go'].entries()) {
         await expect(reset).toBeHidden()
         await page.reload()
         await expectOrder('Ada Lovelace')
-        await expect(members.getByRole('combobox')).toHaveText('Team lead')
+        await expect(members.locator('select option:checked')).toHaveText(
+            'Team lead',
+        )
     })
 }

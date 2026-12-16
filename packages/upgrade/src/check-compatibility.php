@@ -234,7 +234,7 @@ foreach ($plugins as $plugin) {
     }
 }
 
-if ($incompatiblePlugins) {
+if ($incompatiblePlugins !== []) {
     $pluginList = implode(', ', $incompatiblePlugins);
 
     render('<p class="text-red font-bold mt-1">Incompatible plugins found!</p>');

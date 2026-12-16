@@ -395,25 +395,98 @@ test('`TextInputField` follows and removes minimum length expressions for text a
     const code = page.getByLabel('Code', { exact: true })
     const password = page.getByLabel('Password', { exact: true })
 
-    await expect(code).toHaveAttribute('minlength', '3')
-    await expect(password).toHaveAttribute('minlength', '3')
-    await code.fill('abcd')
-    await password.fill('secret')
+    const valid = (input) => input.evaluate((element) => element.validity.valid)
+    await code.fill('🙂a')
+    await password.fill('🙂a')
+    assert.equal(await valid(code), false)
+    assert.equal(await valid(password), false)
+    await code.fill('🙂e\u0301')
+    await password.fill('abcd')
+    assert.equal(await valid(code), true)
+    assert.equal(await valid(password), true)
     await page.getByLabel('Length mode').fill('long')
-    await expect(code).toHaveAttribute('minlength', '6')
-    await expect(password).toHaveAttribute('minlength', '6')
+    assert.equal(await valid(code), false)
+    assert.equal(await valid(password), false)
     await page.getByRole('button', { name: 'Show password' }).click()
     await expect(password).toHaveAttribute('type', 'text')
-    await expect(password).toHaveAttribute('minlength', '6')
-    await expect(code).toHaveValue('abcd')
-    await expect(password).toHaveValue('secret')
+    assert.equal(await valid(password), false)
     await assertAccessible(page)
 
     await page.getByLabel('Length mode').fill('off')
-    await expect(code).not.toHaveAttribute('minlength')
-    await expect(password).not.toHaveAttribute('minlength')
-    await expect(code).toHaveValue('abcd')
-    await expect(password).toHaveValue('secret')
+    assert.equal(await valid(code), true)
+    assert.equal(await valid(password), true)
+    await expect(code).toHaveValue('🙂e\u0301')
+    await expect(password).toHaveValue('abcd')
+})
+
+test('`TextInputField` caps typing, paste and completed composition by code point and leaves cleanup to the server', async (context) => {
+    const symbol = numberField('symbol', 'Symbol', 'text', null, null, null)
+    const code = numberField('code', 'Code', 'password', null, null, null)
+    const email = numberField('email', 'Email', 'email', null, null, null)
+    const amount = numberField('amount', 'Amount', 'integer', null, null, 1)
+    email.props.maxLength = 7
+    symbol.props.maxLength = 1
+    code.props.maxLength = 3
+    code.props.revealable = true
+    amount.props.hasStateCleanup = true
+    amount.props.maxLength = 4
+    const submitted = Promise.withResolvers()
+    const page = await renderTextInputField(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'limits',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: { symbol: '', code: '', amount: null, email: 'a@b.com' },
+                },
+                schema: [symbol, code, amount, email],
+            },
+        ],
+        (request) => {
+            submitted.resolve(request.state)
+            return { result: null }
+        },
+    )
+    const input = page.getByLabel('Symbol')
+    await input.focus()
+    await page.keyboard.insertText('🙂')
+    await page.keyboard.type('a')
+    await expect(input).toHaveValue('🙂')
+    await input.fill('')
+    const session = await page.context().newCDPSession(page)
+    await session.send('Input.imeSetComposition', {
+        text: 'nihon',
+        selectionStart: 5,
+        selectionEnd: 5,
+    })
+    await expect(input).toHaveValue('nihon')
+    await session.send('Input.insertText', { text: '日本' })
+    await expect(input).toHaveValue('日')
+
+    const raw = page.getByLabel('Amount')
+    await raw.fill('🙂extra')
+    await raw.selectText()
+    await page.keyboard.press('Control+c')
+    const password = page.getByLabel('Code', { exact: true })
+    await password.fill('a1b')
+    await password.evaluate((element) => element.setSelectionRange(1, 2))
+    await page.keyboard.press('Control+v')
+    await expect(password).toHaveValue('a🙂b')
+    const address = page.getByLabel('Email')
+    await address.focus()
+    await page.keyboard.press('Home')
+    await page.keyboard.type('x')
+    await expect(address).toHaveValue('a@b.com')
+    await page.getByLabel('Amount').fill('$1,200')
+    await page.getByRole('button', { name: 'Save' }).click()
+    assert.deepEqual(await submitted.promise, {
+        symbol: '日',
+        code: 'a🙂b',
+        email: 'a@b.com',
+        amount: '$1,200',
+    })
 })
 
 test('`TextInputField` keeps partial numbers while typing, steps, clamps and snaps them, and submits numbers', async (context) => {

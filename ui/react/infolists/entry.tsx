@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import type { EntryLabelProps, EntryProps } from '../../core/contract'
 import { ButtonScope } from '../action'
 import { Hint } from '../field-wrapper'
-import { withInputAttributes } from '../input-attributes'
+import { withAttributes } from '../input-attributes'
 
 export interface EntryComponentProps extends EntryProps {
     children?: ReactNode
@@ -174,7 +174,7 @@ export function EntryLayout({
 
     return (
         <div
-            {...withInputAttributes(extraEntryWrapperAttributes, {
+            {...withAttributes(extraEntryWrapperAttributes, {
                 className: [
                     'fi-in-entry',
                     isInline && 'fi-in-entry-has-inline-label',
@@ -217,7 +217,7 @@ export function EntryLayout({
                 <div className="fi-in-entry-content-ctn">
                     {slots.beforeContent}
                     <div
-                        {...withInputAttributes(extraAttributes, {
+                        {...withAttributes(extraAttributes, {
                             className: `fi-in-entry-content fi-align-${alignment ?? 'start'}`,
                         })}
                     >

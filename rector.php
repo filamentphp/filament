@@ -56,7 +56,7 @@ return RectorConfig::configure()
     ->withPhpSets()
     ->withTypeCoverageLevel(0)
     ->withDeadCodeLevel(0)
-    ->withCodeQualityLevel(0)
+    ->withPreparedSets(codeQuality: true)
     ->withRules([
         ScopePestTestHelpersRector::class,
         MovePestTestClassesToEndRector::class,

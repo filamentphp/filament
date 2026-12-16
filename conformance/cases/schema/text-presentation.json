@@ -1,5 +1,5 @@
 {
-    "description": "Text sends Classic's font family, tooltip, copy and badge icon settings only when they are set, and evaluates callbacks for them on the server. An unordered list made from strings renders each one as text.",
+    "description": "Text resolves presentation settings and HTML callbacks, derives plain labels from markup and leaves replacement strings untouched. An unordered list made from strings renders each one as text.",
     "steps": [
         {
             "request": {
@@ -88,6 +88,34 @@
                                             }
                                         }
                                     ]
+                                },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "$etc": true,
+                                        "content": {
+                                            "html": "<strong>A<em>da</em></strong>&nbsp;&amp; Lin<br>Owner<ul></ul>&#x2713;",
+                                            "plain": "Ada & Lin Owner ✓"
+                                        }
+                                    }
+                                },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "$etc": true,
+                                        "content": {
+                                            "html": "<p>Read <a href=\"/help\">help</a></p><p>2 &lt; 3</p><script>ignored</script>",
+                                            "plain": "Read help 2 < 3"
+                                        },
+                                        "copyable": true
+                                    }
+                                },
+                                {
+                                    "type": "text",
+                                    "props": {
+                                        "$etc": true,
+                                        "content": "<b>Plain</b> &amp; text"
+                                    }
                                 }
                             ]
                         }

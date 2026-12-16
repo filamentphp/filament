@@ -41,7 +41,7 @@ Persistence fills and submits the form, so you can't combine it with the form's 
 
 Use `Subject()` to resolve an existing root through a scoped model query. For example, in an authenticated application whose posts belong to users:
 
-<DynamicSetting language="go" methods="Subject() AuthorizeUsing()" expressions="none" />
+<DynamicSetting language="go" methods="AuthorizeUsing()" expressions="none" />
 
 ```go
 import (
@@ -463,28 +463,21 @@ When it deletes a repeater item, Filament works out the item's schema from its s
 
 ## Continuing after a save
 
-After a save, the form fills from the saved record. You may run code once the transaction commits using the `AfterSave()` method:
+After a save, the form fills from the saved record. Use `AfterSave()` to run code once the transaction commits, such as clearing a cached list of recent posts:
 
 <DynamicSetting language="go" methods="AfterSave()" expressions="none" />
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/cache"
 
 	"app/models"
 )
 
 filament.NewModelPersistence[models.Post]().
 	AfterSave(func(ctx *filament.Context) error {
-		post, err := ctx.Subject[models.Post]()
-		if err != nil {
-			return err
-		}
-
-		// Use `post`...
-		_ = post
-
-		return nil
+		return cache.Forget(ctx, "posts.recent")
 	})
 ```
 

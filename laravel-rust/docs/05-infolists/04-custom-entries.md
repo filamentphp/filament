@@ -52,3 +52,16 @@ Score::new("rating")
 `props()` replaces the custom props but keeps the shared entry settings, and reusing a shared name such as `state` or `label` fails the request. A props callback can read the value with `context.entry_state()` instead of resolving it again.
 
 Register the matching [React renderer for `score`](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [server methods](../schemas/custom-components#adding-server-methods) as other schema components. Add server methods to the `CustomComponent` before passing it to `Entry::custom()`.
+
+## Reusing text formatting
+
+Use `TextEntry::custom()` instead of `Entry::custom()` to reuse [formatting and relationship summaries](text-entry). Pass the props to the [React `TextEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-text-formatting):
+
+```rust
+use filament::infolists::TextEntry;
+use filament::schemas::CustomComponent;
+
+TextEntry::custom("subtotal", CustomComponent::new("subtotal", ()))
+    .sum("orders", "total")
+    .money("EUR")
+```

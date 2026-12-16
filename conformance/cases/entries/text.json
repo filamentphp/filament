@@ -500,6 +500,102 @@
                                         "url": null,
                                         "openUrlInNewTab": false
                                     }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "Orders count",
+                                        "state": 4
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "items": [
+                                            { "$etc": true, "text": "$10.50" }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "Average",
+                                        "state": 3.5
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "Lowest",
+                                        "state": -2
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "Highest",
+                                        "state": 12.5
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "Returns count",
+                                        "state": 0
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "placeholder": "None"
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "placeholder": "Not loaded"
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "key": "rich",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "copyable": true,
+                                        "items": [
+                                            {
+                                                "$etc": true,
+                                                "text": {
+                                                    "html": "<strong>draft</strong>",
+                                                    "plain": "draft"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "text-entry",
+                                    "key": "zoned",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "tooltip": "2026-03-04 00:06",
+                                        "items": [
+                                            { "$etc": true, "text": "00:06" }
+                                        ]
+                                    }
                                 }
                             ]
                         }

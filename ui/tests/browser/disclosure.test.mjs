@@ -97,7 +97,14 @@ async function renderDisclosure(
     await page.route('http://filament.test/**', (route) =>
         route.fulfill({
             contentType: 'text/html',
-            body: `<!doctype html><html lang="en"><title>Disclosures</title><style>${compiler.build([])}</style><body><div id="root"></div><script>window.exampleSchema=${JSON.stringify(schema)}</script><script>${bundle.outputFiles.find((file) => file.path.endsWith('.js')).text}</script></body></html>`,
+            body: `<!doctype html><html lang="en"><title>Disclosures</title><style>${compiler.build([])}</style><body><div id="root"></div><script>window.exampleSchema=${JSON.stringify(schema)}</script><script src="/disclosure.js"></script></body></html>`,
+        }),
+    )
+    await page.route('http://filament.test/disclosure.js', (route) =>
+        route.fulfill({
+            contentType: 'text/javascript',
+            body: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
+                .text,
         }),
     )
     await page.goto('http://filament.test/')

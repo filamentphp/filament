@@ -40,6 +40,7 @@ aws-config = { version = "1.13", default-features = false, optional = true }
 aws-sdk-s3 = { version = "1", default-features = false, optional = true }
 aws-smithy-http-client = { version = "1.5", default-features = false, features = ["rustls-ring"], optional = true }
 bigdecimal = "0.4"
+html5gum = "0.9"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 infer = "0.19"
 jiff = "1.1"

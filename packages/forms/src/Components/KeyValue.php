@@ -167,7 +167,7 @@ class KeyValue extends Field implements HasEmbeddedView
             ], merge: true);
         }
 
-        return $action;
+        return $action->extraAttributes(['x-sortable-handle' => true], merge: true);
     }
 
     public function reorderAction(?Closure $callback): static
@@ -433,7 +433,6 @@ class KeyValue extends Field implements HasEmbeddedView
                                             x-text="rowDescription(row, index)"
                                         ></span>
                                         <div
-                                            x-sortable-handle
                                             class="fi-fo-key-value-table-row-sortable-handle"
                                         >
                                             <?= $reorderAction->toHtml() ?>

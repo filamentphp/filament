@@ -178,6 +178,7 @@ impl<T: Serialize> IntoProps for T {
 /// become text.
 pub(crate) async fn attributes(
     registrations: &[Prop<BTreeMap<String, Value>>],
+    id: Option<&Prop<String>>,
     context: &Context,
     state: &FormState,
 ) -> laravel::Result<Map<String, Value>> {
@@ -206,6 +207,19 @@ pub(crate) async fn attributes(
                 (_, value) => value,
             };
             attributes.insert(name, value);
+        }
+    }
+
+    if let Some(id) = id {
+        let mut id = id.resolve_in(context, state).await?;
+        id.retain(|character| {
+            !matches!(
+                character,
+                '\0'..=' ' | '\x7f' | '<' | '>' | '"' | '\'' | '`'
+            )
+        });
+        if !id.is_empty() {
+            attributes.insert("id".to_owned(), Value::String(id));
         }
     }
 

@@ -103,6 +103,6 @@ class NumberValue implements ValidationRule
     /** How many significant digits `$number` has, written as the shortest text that reads back as it. */
     protected static function significantDigits(int | float $number): int
     {
-        return max(strlen(trim(str_replace('.', '', TextInput::formatNumber(abs((float) $number))), '0')), 1);
+        return max(strlen(trim(str_replace('.', '', TextInput::formatNumber($number)), '-0')), 1);
     }
 }

@@ -83,6 +83,7 @@ export type Responsive<Value> = Partial<
 export interface SchemaLayout {
     columns?: Responsive<ColumnCount>
     gap?: 'compact' | 'none'
+    alignment?: 'start' | 'center' | 'end' | 'between'
 }
 
 export type ColumnSpan = Responsive<ColumnCount | 'full'>
@@ -529,10 +530,13 @@ export interface ActionProps extends ActionTriggerProps {
     close?: boolean
 }
 
+/** Ordinary text, or explicit HTML with its plain-text equivalent. */
+export type TextContent = string | { html: string; plain: string }
+
 /** The `props` of a `text` component. */
 export interface TextProps {
     extraAttributes?: ExtraAttributes
-    content: string
+    content: TextContent
     color: Color
     size: TextSize | null
     weight: FontWeight | null
@@ -629,9 +633,13 @@ export interface TextEntryProps extends EntryProps {
 /** One displayed value of a `text-entry`, with its own decorations. */
 export interface TextEntryItem {
     prefix: string | null
-    text: string
+    text: TextContent
+    /** Localize already rounded, ungrouped decimal text in the browser. */
+    numberLocale?: string
+    /** ISO 4217 code for a localized monetary amount. */
+    currency?: string
     suffix: string | null
-    /** Copied instead of `text`. */
+    /** Copied instead of the displayed plain text and affixes. */
     copyableState: string | null
     color: Color | null
     icon: string | null
@@ -738,7 +746,7 @@ export interface FieldProps extends HintProps {
     /**
      * HTML attributes for the field's input element, by attribute name, sent
      * only when there are some. `true` adds an attribute without a value. The
-     * field's own attributes win, except `class`, which joins them, and event
+     * field's own attributes win, except `class` and `aria-describedby`, which join, and event
      * handler attributes are ignored.
      */
     extraInputAttributes?: ExtraAttributes
@@ -885,9 +893,11 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
      */
     type: 'email' | 'integer' | 'numeric' | 'password' | 'tel' | 'text' | 'url'
     placeholder: string | null
-    /** The most characters the input takes, or `null` for no limit. */
+    /** Let the server clean up the raw text before applying length limits. */
+    hasStateCleanup?: boolean
+    /** The most Unicode code points the input takes, or `null` for no limit. */
     maxLength: TextInputLength | null
-    /** The fewest characters the input needs, or `null` for no minimum. */
+    /** The fewest Unicode code points the input needs, or `null` for no minimum. */
     minLength: TextInputLength | null
     /** The `inputmode` attribute, such as `decimal`, or `null` for the type's own keyboard. */
     inputMode: string | null
@@ -930,7 +940,7 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
 /** One option of a select. */
 export interface SelectOption {
     value: string
-    label: string
+    label: TextContent
     disabled?: boolean
 }
 
@@ -943,6 +953,12 @@ export interface SelectOptionGroup {
 /** The `props` of a `select` component. */
 export interface SelectFieldProps extends FieldProps, AffixProps {
     placeholder: string | null
+    /** Use the browser's single select when the options don't require the enhanced control. */
+    native: boolean
+    /** Text in place of the skeleton while the enhanced control loads. */
+    loadingPlaceholder: string | null
+    /** Retain the query when leaving the list to create or edit an option. */
+    managesOptions?: boolean
     multiple: boolean
     /** Whether the user can filter the options by typing. */
     searchable: boolean
@@ -951,7 +967,7 @@ export interface SelectFieldProps extends FieldProps, AffixProps {
     /** The full local list, or the initial options shown while a server search is empty. */
     options: (SelectOption | SelectOptionGroup)[]
     /** Labels of chosen values, using the ID itself for unresolved remote choices. */
-    optionLabels: Record<string, string>
+    optionLabels: Record<string, TextContent>
     /** How long typing must pause before a server search runs. */
     searchDebounce: SelectSearchDebounce
     /**

@@ -2,6 +2,8 @@
 
 namespace Filament\Forms;
 
+use Filament\Html;
+use Illuminate\Contracts\Support\Htmlable;
 use JsonSerializable;
 
 class SelectOption implements JsonSerializable
@@ -11,9 +13,9 @@ class SelectOption implements JsonSerializable
     /** @var list<SelectOption> | null */
     protected ?array $options = null;
 
-    public function __construct(protected string $value, protected string $label) {}
+    public function __construct(protected string $value, protected string | Htmlable $label) {}
 
-    public static function make(string $value, string $label): static
+    public static function make(string $value, string | Htmlable $label): static
     {
         return app(static::class, ['value' => $value, 'label' => $label]);
     }
@@ -21,13 +23,13 @@ class SelectOption implements JsonSerializable
     /**
      * A group of options under a label.
      *
-     * @param  array<array-key, string | SelectOption>  $options
+     * @param  array<array-key, string | Htmlable | SelectOption>  $options
      */
     public static function group(string $label, array $options): static
     {
         $group = app(static::class, ['value' => '', 'label' => $label]);
         $group->options = array_map(
-            static fn (string | SelectOption $option, int | string $value): SelectOption => is_string($option) ? static::make((string) $value, $option) : $option,
+            static fn (string | Htmlable | SelectOption $option, int | string $value): SelectOption => $option instanceof SelectOption ? $option : static::make((string) $value, $option),
             $options,
             array_keys($options),
         );
@@ -49,7 +51,9 @@ class SelectOption implements JsonSerializable
 
     public function getLabel(): string
     {
-        return $this->label;
+        $content = Html::content($this->label);
+
+        return is_string($content) ? $content : $content['plain'];
     }
 
     public function isDisabled(): bool
@@ -63,13 +67,13 @@ class SelectOption implements JsonSerializable
         return $this->options;
     }
 
-    /** @return array{value: string, label: string, disabled?: true} | array{label: string, options: list<SelectOption>} */
+    /** @return array{value: string, label: string | array{html: string, plain: string}, disabled?: true} | array{label: string, options: list<SelectOption>} */
     public function jsonSerialize(): array
     {
         if ($this->options !== null) {
             return ['label' => $this->getLabel(), 'options' => $this->options];
         }
 
-        return ['value' => $this->getValue(), 'label' => $this->getLabel(), ...($this->isDisabled() ? ['disabled' => true] : [])];
+        return ['value' => $this->getValue(), 'label' => $this->label instanceof Htmlable ? Html::content($this->label) : $this->getLabel(), ...($this->isDisabled() ? ['disabled' => true] : [])];
     }
 }

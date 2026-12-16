@@ -44,6 +44,8 @@ export type {
     SelectOption,
     SelectOptionGroup,
     TableColumn,
+    TextContent,
+    TextEntryProps,
     TextInputFieldProps,
     TextProps,
     TextSize,
@@ -55,7 +57,7 @@ export { UploadError } from '../core/upload'
 export { FileUpload } from './file-upload'
 export { useUpload } from './upload'
 export { canCloneFiles } from './upload-queue'
-export { Select, type SelectProps } from './select'
+export { Select, SelectField, type SelectProps } from './select'
 export { useComponentMethod, useField } from './component-methods'
 export { withInputAttributes } from './input-attributes'
 export type { ItemEdit } from './local-items'
@@ -82,6 +84,7 @@ export { ActionGroup } from './action-group'
 export { Confirmation } from './confirmation'
 export { SurfaceOwner, useSurface } from './use-surface'
 export { Section } from './section'
+export { sanitizeRichContent } from './rich-content'
 export { Text } from './text'
 export { Entry, EntryLayout } from './infolists/entry'
 export { RepeatableEntry } from './infolists/repeatable-entry'

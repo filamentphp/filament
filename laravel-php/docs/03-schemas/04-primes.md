@@ -12,9 +12,48 @@ use Filament\Schemas\Components\Text;
 Text::make('Choose a page from the navigation to get started.');
 ```
 
-You may change the text's content using `content()`.
+You may change the text's content using `content()`, or clear it with `content(null)`.
 
 <DynamicSetting language="php" methods="content()" expressions="browser" />
+
+## Rendering HTML
+
+Pass an `HtmlString` to `make()` or `content()` to include links and emphasis:
+
+```php
+use Filament\Schemas\Components\Text;
+use Illuminate\Support\HtmlString;
+
+Text::make(new HtmlString('<strong>Warning:</strong> Read the <a href="/terms">terms</a>.'));
+```
+
+The browser sanitizes every `Htmlable`, including `HtmlString`. It keeps `strong`, `b`, `em`, `i`, `br`, `code` and `a` with an HTTP, HTTPS or relative `href`. Only `href` on links survives. Badges and copy buttons keep link text without making it interactive.
+
+Only send content the user may see. Escape interpolated values and check link destinations before including them in HTML:
+
+```php
+use Filament\Context;
+use Filament\Schemas\Components\Text;
+use Illuminate\Support\HtmlString;
+
+Text::make(static fn (Context $context): HtmlString => new HtmlString(
+    'Billing contact: <strong>' . e($context->getString('name')) . '</strong>',
+));
+```
+
+Expressions return plain strings. For copying, Filament strips tags, skips scripts, styles, templates, `noscript`, SVG and MathML, decodes entities and collapses whitespace, including line breaks, to spaces.
+
+For [custom components](../../../ui/docs/03-custom-components.md#rendering-formatted-content), pass the value through `Filament\Html::content()` in `getProps()`.
+
+### Rendering Markdown
+
+You may convert inline Markdown to an `HtmlString` using Laravel's `str()` helper:
+
+```php
+use Filament\Schemas\Components\Text;
+
+Text::make(str('**Warning:** Read the [terms](/terms).')->inlineMarkdown()->toHtmlString());
+```
 
 ## Coloring text
 

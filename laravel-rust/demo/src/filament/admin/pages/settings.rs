@@ -130,10 +130,12 @@ pub fn page() -> Page {
                 Section::new("General").schema((
                     TextInput::new("site_name")
                         .label("Site name")
+                        .trim(true)
                         .required(true)
                         .max_length(255),
                     TextInput::new("support_email")
                         .label("Support email")
+                        .trim(true)
                         .email()
                         .helper_text("Customers reply to this address."),
                     Rating::new("satisfaction")

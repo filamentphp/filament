@@ -222,7 +222,8 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		}
 		node.ItemsFrom = itemsFrom
 		node.ColumnSpan = component.componentBase().columnSpan
-		attributes, err := resolveAttributes(at(here, here.where, state), component.componentBase().extraAttributes)
+		settings := component.componentBase()
+		attributes, err := resolveAttributesWithID(at(here, here.where, state), settings.extraAttributes, settings.id)
 		if err != nil {
 			return wireNode{}, err
 		}
@@ -263,8 +264,8 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		return wireNode{}, err
 	}
 	indexes := entry.children
-	if len(entry.buttons) > 0 {
-		indexes = slices.Concat(entry.buttons, indexes)
+	if len(entry.slots) > 0 || len(entry.buttons) > 0 {
+		indexes = slices.Concat(entry.slots, entry.buttons, indexes)
 	}
 	children, err := t.renderAll(ctx, indexes, state)
 	if err != nil {
@@ -413,7 +414,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	var live *liveProps
 
 	if !locked {
-		isLive, err := f.live.resolve(ctx, ctx.State)
+		isLive, err := f.IsLive(ctx)
 		if err != nil {
 			return wireNode{}, err
 		}
@@ -451,7 +452,14 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		props["itemIdentity"] = identity
 	}
 
-	for name, settings := range map[string][]Prop[map[string]string]{"extraInputAttributes": f.extraInput, "extraAttributes": f.extraAttributes, "extraFieldWrapperAttributes": f.extraWrapper} {
+	input, err := resolveAttributesWithID(ctx, f.extraInput, f.id)
+	if err != nil {
+		return wireNode{}, err
+	}
+	if len(input) > 0 {
+		props["extraInputAttributes"] = input
+	}
+	for name, settings := range map[string][]Prop[map[string]string]{"extraAttributes": f.extraAttributes, "extraFieldWrapperAttributes": f.extraWrapper} {
 		attributes, err := resolveAttributes(ctx, settings)
 		if err != nil {
 			return wireNode{}, err

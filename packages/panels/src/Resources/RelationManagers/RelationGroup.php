@@ -108,7 +108,7 @@ class RelationGroup extends Component
         $ownerRecord = $this->getOwnerRecord();
         $pageClass = $this->getPageClass();
 
-        if (! ($ownerRecord instanceof Model && $pageClass)) {
+        if (! $ownerRecord instanceof Model || ! $pageClass) {
             return $this->managers;
         }
 

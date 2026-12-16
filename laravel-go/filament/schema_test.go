@@ -267,6 +267,32 @@ func TestTextCanBeKeyedHiddenAndShownByAnExpression(t *testing.T) {
 		AssertProp("page.schema.0.schema.2", map[string]any{"type": "text", "hidden": true, "props": map[string]any{}})
 }
 
+func TestTextUsesOnlyTheLastContentSetting(t *testing.T) {
+	formatted := func(ctx *filament.Context) (filament.HTMLString, error) {
+		return filament.HTMLString("<strong>" + ctx.String("name") + "</strong>"), nil
+	}
+	expression := filament.When(filament.State("name").IsFilled(), "<b>Ready</b>", "Missing")
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("name").Default("Ada"),
+		schemas.NewText(expression).Content(formatted),
+		schemas.NewText(formatted).Content(expression),
+		schemas.NewText(formatted).Content(func(ctx *filament.Context) (string, error) {
+			return "<strong>" + ctx.String("name") + "</strong>", nil
+		}),
+		schemas.NewText(func(*filament.Context) (filament.HTMLString, error) {
+			panic("cleared callback ran")
+		}).Content(""),
+	}))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.1.props.content", map[string]any{"html": "<strong>Ada</strong>", "plain": "Ada"}).
+		AssertPropMissing("page.schema.0.schema.1.expressions").
+		AssertProp("page.schema.0.schema.2.props.content", "<b>Ready</b>").
+		AssertProp("page.schema.0.schema.2.expressions.content.if.0.filled.state", "name").
+		AssertProp("page.schema.0.schema.3.props.content", "<strong>Ada</strong>").
+		AssertProp("page.schema.0.schema.4.props.content", "")
+}
+
 func TestTextRejectsUnsupportedStylingWithTheValueInTheError(t *testing.T) {
 	ctx := &filament.Context{Context: context.Background(), State: filament.NewFormState(nil)}
 	for _, test := range []struct {

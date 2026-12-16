@@ -26,7 +26,7 @@ type Profile struct {
 filament.NewPage("settings").
 	Content([]filament.Component{
 		forms.NewForm("settings").
-			FillUsing(func(ctx *filament.Context) (any, error) {
+			FillUsing(func(ctx *filament.Context) (Profile, error) {
 				user := auth.User[models.User](ctx)
 
 				return Profile{Name: user.Name, Email: user.Email}, nil
@@ -203,7 +203,7 @@ forms.NewTextInput("password").
 	HintColor(filament.ColorWarning)
 ```
 
-You may add [actions](../actions/overview) to the hint using the `HintAction()` method. Each call adds another action, and `HintActions()` adds several:
+The tooltip appears when you hover over the icon or focus it with the keyboard. You may also add [actions](../actions/overview) or action groups to the hint using `HintAction()`. Each call adds another action, and `HintActions()` adds several:
 
 ```go
 import (
@@ -214,6 +214,8 @@ import (
 forms.NewTextInput("slug").
 	HintAction(actions.NewAction("generate"))
 ```
+
+<DynamicSetting language="go" methods="HintActions()" expressions="none" />
 
 ## Adding helper text
 
@@ -322,7 +324,16 @@ forms.NewTextInput("name").
 
 ## Adding extra content to a field
 
-Fields have slots where you may add text, [schema components](../schemas/overview) and [actions](../actions/overview):
+To add a short explanation below a label, pass the text to `BelowLabel()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("company").
+	BelowLabel("Use the name on your tax records.")
+```
+
+You may use these slots alongside hints and helper text. Each accepts plain text, [schema components](../schemas/overview), [actions](../actions/overview) and action groups:
 
 - `AboveLabel()`
 - `BeforeLabel()`
@@ -356,11 +367,64 @@ forms.NewTextInput("name").
 
 To empty a slot, use its remover, such as `WithoutAfterLabel()`.
 
-The `AboveErrorMessage()` and `BelowErrorMessage()` slots show only while the field has a validation error.
+The `AboveErrorMessage()` and `BelowErrorMessage()` slots show only while the field has a validation error. Avoid required inputs there, since validation runs even when the slot isn't shown.
+
+The slot callback can read the field's state using `ctx.Get()` with the field's name. Give each field in the slot a distinct name. Its value lives alongside the owner's, but the owner still controls visibility and submission and receives bubbled updates.
+
+Fields in a repeater's own slots store their values alongside the repeater. Place them in the item schema to store a value for each row instead.
+
+### Aligning extra content
+
+Use `filament.Start()`, `filament.Center()`, `filament.End()` or `filament.Between()` to align content. By default, `AfterLabel()` aligns to the end and other slots align to the start:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewTextInput("email").
+	BelowContent(filament.Between([]filament.Component{
+		schemas.NewText("Use your work address."),
+		actions.NewAction("help").
+			Modal(schemas.NewModal().Lazy(false)).
+			Schema([]filament.Component{schemas.NewText("Your team uses this address for invoices.")}),
+	}))
+```
+
+This help dialog opens without a request. To choose the content dynamically, return the aligned schema from the slot callback.
+
+## Setting a component's HTML ID
+
+Use `ID()` to name a field's control or the outer element of a layout or text component. Use `WithoutID()` to undo it. An ID does not change the component's key or the field's name.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewTextInput("email").
+	ID("billing-email").
+	BelowContent([]filament.Component{
+		schemas.NewText("Use your work address.").
+			ID("email-note"),
+	}).
+	ExtraInputAttributes(map[string]string{"aria-describedby": "email-note"})
+```
+
+<DynamicSetting language="go" methods="ID()" expressions="none" />
+
+Choose unique IDs. `ID()` takes precedence over an ID in the same element's extra attributes. Within each repeater item, Filament scopes IDs and local references in `for`, `aria-describedby`, `aria-labelledby` and `aria-controls`.
+
+Filament adds `aria-describedby` references to the helper text and validation errors. Hints and other slot content do not describe the field unless you reference them explicitly. For conditional instructions, include the reference only while the instructions are present.
 
 ## Adding extra HTML attributes to a field
 
-You may pass extra HTML attributes to the field's outer element using the `ExtraAttributes()` method. The component's own attributes take precedence, except `class`, which is merged, and event handler attributes are ignored. An empty value adds an attribute without a value:
+Use `ExtraAttributes()` for the field's outer element. The component's own attributes take precedence and event handlers are ignored. Use the field's settings for its value, disabled state and required state. An empty value adds an attribute without a value:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -369,7 +433,7 @@ forms.NewTextInput("name").
 	ExtraAttributes(map[string]string{"title": "Text input"})
 ```
 
-Calling `ExtraAttributes()` again replaces the previous attributes. Use `MergeExtraAttributes()` to add to them instead.
+Calling `ExtraAttributes()` again replaces the previous attributes. Use `MergeExtraAttributes()` to combine classes and keep the latest value for each other attribute.
 
 <DynamicSetting language="go" methods="ExtraAttributes()" expressions="none" />
 
@@ -400,6 +464,10 @@ forms.NewTextInput("categories").
 <DynamicSetting language="go" methods="ExtraFieldWrapperAttributes()" expressions="none" />
 
 Use `MergeExtraInputAttributes()` and `MergeExtraFieldWrapperAttributes()` to add to earlier attributes, as with `ExtraAttributes()`.
+
+For a repeater, the outer element and wrapper share a fieldset. Input attributes apply to the Add button, or to the fieldset when there is no Add button.
+
+To change the markup, [register a custom field renderer or replace the wrapper](../../../ui/docs/04-custom-fields.md#replacing-the-field-wrapper).
 
 ## Field callbacks
 
@@ -564,6 +632,8 @@ forms.NewTextInput("password").
 		return hash.Make(ctx, value.(string))
 	})
 ```
+
+For fields that [strip characters or trim whitespace](text-input#stripping-characters), `value` holds the cleaned and converted value. Use `ctx.Get("password")` in the field's callback to read its value after request middleware and hooks, before Filament cleans it. The form's submit handler receives the result of the field's callback.
 
 ### Leaving a field out of the submission
 

@@ -247,6 +247,7 @@ impl LocalItems {
                     || node.subject_binding().is_some()
                     || !node.slots.is_empty()
                     // A template can't evaluate an attribute callback for each new item.
+                    || node.id.as_ref().is_some_and(|id| id.value().is_none())
                     || node.extra_attributes.iter().any(|attributes| attributes.value().is_none());
                 let nested = container(node, parent)?;
                 for slot in &node.slots {
@@ -273,6 +274,7 @@ impl LocalItems {
                     || !base.helper_text.is_local()
                     || !base.required.is_local()
                     || !base.has_fixed_live()
+                    || base.wrapper.id.as_ref().is_some_and(|id| id.value().is_none())
                     || base.wrapper.autofocus.value().is_none()
                     || !base.wrapper.hidden_label.is_local()
                     || [&base.wrapper.inline_label, &base.wrapper.marked_as_required]

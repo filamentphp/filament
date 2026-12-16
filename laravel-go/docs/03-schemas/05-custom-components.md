@@ -254,11 +254,6 @@ func (*MarkdownPreview) Methods() map[string]filament.Method {
 		}) (map[string]string, error) {
 			return map[string]string{"html": html.EscapeString(strings.ToUpper(preview.Text))}, nil
 		}),
-		"reset": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
-			ctx.Set("text", "")
-
-			return nil, nil
-		}),
 	}
 }
 ```
@@ -267,7 +262,44 @@ This example only uppercases and escapes the text; a real Markdown preview must 
 
 Arguments that don't fit the type fail with a `422`. Each field is required unless it's a pointer or tagged `omitempty` or `omitzero`. A method without arguments takes `struct{}`.
 
-A reading method may run alongside the form's other requests, so it only reads the form's state. A writing method runs after the hooks of the user's pending changes, and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`. Its React renderer calls a writing method with `useComponentMethod()`'s `write()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method) explains.
+A reading method may run alongside the form's other requests, so it only reads the form's state.
+
+### Changing the form's state from a method
+
+Use `NewWriteMethod()` to change the form's state. For example, add `NewTemplatePicker()` to a form with a `site_name` field and register its [React renderer](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method):
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+type TemplatePicker struct {
+	filament.ComponentBase[*TemplatePicker]
+}
+
+var _ filament.MethodComponent = (*TemplatePicker)(nil)
+
+func NewTemplatePicker() *TemplatePicker {
+	picker := &TemplatePicker{}
+	picker.ComponentBase = filament.NewComponentBase(picker)
+
+	return picker.Key("template")
+}
+
+func (*TemplatePicker) Node() filament.Node {
+	return filament.Node{Type: "template-picker", Props: map[string]any{}}
+}
+
+func (*TemplatePicker) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"apply": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			ctx.Set("site_name", "Acme Inc.")
+
+			return nil, nil
+		}),
+	}
+}
+```
+
+A writing method runs after the hooks of the user's pending changes and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`.
 
 > [!WARNING]
 > The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains.

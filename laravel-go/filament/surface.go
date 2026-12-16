@@ -104,14 +104,14 @@ func newModalForm(key string) *modalForm {
 
 func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree, error) {
 	body := schema.snapshot()
-	if m.actionForm != nil {
-		form := newModalForm("form").Schema(m.actionForm).SubmitActionLabel("")
+	if m.hasActionForm {
+		form := newModalForm("form").Schema(schema).SubmitActionLabel("")
 		if m.fillUsing != nil && owner != nil {
 			form.FillUsing(func(*Context) (any, error) {
 				return m.fillUsing(owner.Clone())
 			})
 		}
-		body.components = []Component{form}
+		body = NewSchema(form)
 	}
 
 	// Leave only references in the footer so each action is resolved, rendered
@@ -196,6 +196,9 @@ func (m *modalSettings) mount(ctx *Context, mount map[string]any) (*Context, *tr
 	}
 	if index := resolved.indexOf(m.applyForm); m.apply != nil && (index < 0 || resolved.entries[index].form() == nil) {
 		return nil, nil, schemaLayout{}, errors.New("filament: ApplyUsing must address a local form")
+	}
+	if m.hasActionForm {
+		return local, resolved, schemaLayout{}, nil
 	}
 
 	return local, resolved, schema.wireLayout(), nil

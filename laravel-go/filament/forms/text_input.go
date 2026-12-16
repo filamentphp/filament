@@ -91,7 +91,6 @@ type TextInput struct {
 	autocapitalize      filament.Prop[string]
 	readOnly            filament.Prop[bool]
 	telRegex            filament.Prop[string]
-	trim                filament.Prop[bool]
 	datalist            filament.Prop[[]string]
 	revealable          filament.Prop[bool]
 	copyable            filament.Prop[bool]
@@ -224,9 +223,10 @@ func (t *TextInput) Numeric() *TextInput { return t.Type(InputTypeNumeric) }
 func (t *TextInput) Integer() *TextInput { return t.Type(InputTypeInteger) }
 
 // MinValue sets the lowest number a numeric or integer input accepts, which
-// it also validates: a number, a callback, or an [filament.Expression] the
-// browser follows. Steps count from it.
-func (t *TextInput) MinValue[V int | float64 | func(ctx *filament.Context) (float64, error) | filament.Expression[float64]](min V) *TextInput {
+// it also validates: a number, a callback returning a float64 or a *float64
+// (nil for no minimum), or an [filament.Expression] the browser follows.
+// Steps count from it.
+func (t *TextInput) MinValue[V int | float64 | func(ctx *filament.Context) (float64, error) | func(ctx *filament.Context) (*float64, error) | filament.Expression[float64]](min V) *TextInput {
 	t.minValue = optionalNumber(min)
 
 	return t
@@ -234,7 +234,7 @@ func (t *TextInput) MinValue[V int | float64 | func(ctx *filament.Context) (floa
 
 // MaxValue sets the highest number a numeric or integer input accepts, and
 // takes what MinValue takes.
-func (t *TextInput) MaxValue[V int | float64 | func(ctx *filament.Context) (float64, error) | filament.Expression[float64]](max V) *TextInput {
+func (t *TextInput) MaxValue[V int | float64 | func(ctx *filament.Context) (float64, error) | func(ctx *filament.Context) (*float64, error) | filament.Expression[float64]](max V) *TextInput {
 	t.maxValue = optionalNumber(max)
 
 	return t
@@ -265,6 +265,8 @@ func optionalNumber(value any) filament.Prop[*float64] {
 		return filament.NewProp[*float64](&number)
 	case float64:
 		return filament.NewProp[*float64](&value)
+	case func(ctx *filament.Context) (*float64, error):
+		return filament.NewProp[*float64](value)
 	case func(ctx *filament.Context) (float64, error):
 		return filament.NewProp[*float64](func(ctx *filament.Context) (*float64, error) {
 			number, err := value(ctx)
@@ -376,15 +378,6 @@ func (t *TextInput) TelRegex[V string | func(ctx *filament.Context) (string, err
 	return t
 }
 
-// Trim removes the whitespace around a text value before it's validated and
-// submitted, so a value of only whitespace submits as nil: a bool, or a
-// callback that works it out from ctx each time the form submits.
-func (t *TextInput) Trim[V bool | func(ctx *filament.Context) (bool, error)](trim V) *TextInput {
-	t.trim = filament.NewProp[bool](trim)
-
-	return t
-}
-
 // Validate reports a fixed TelRegex that isn't a valid RE2 pattern.
 func (t *TextInput) Validate() error {
 	if regex, fixed := t.telRegex.Value(); fixed && regex != "" {
@@ -413,7 +406,7 @@ func (t *TextInput) Datalist[V []string | func(ctx *filament.Context) ([]string,
 // LocalItemSupport requires a fixed conversion and default for new items.
 func (t *TextInput) LocalItemSupport() filament.LocalItemSupport {
 	if filament.HasCallbacks(t.inputType, t.placeholder, t.length, t.maxLength, t.minLength, t.inputMode, t.autocomplete,
-		t.autocapitalize, t.readOnly, t.telRegex, t.trim, t.datalist, t.revealable, t.copyable, t.copyMessage, t.copyMessageDuration, t.minValue, t.maxValue, t.step) || t.HasAffixCallbacks() {
+		t.autocapitalize, t.readOnly, t.telRegex, t.datalist, t.revealable, t.copyable, t.copyMessage, t.copyMessageDuration, t.minValue, t.maxValue, t.step) || t.HasAffixCallbacks() {
 		return filament.LocalItemSupport{}
 	}
 	_, fixedType := t.inputType.Value()
@@ -422,8 +415,7 @@ func (t *TextInput) LocalItemSupport() filament.LocalItemSupport {
 	return filament.LocalItemSupport{Component: t, FixedDefault: fixedType && fixedDefault}
 }
 
-// DefaultState returns the value Default sets, as a number for a numeric
-// or integer input.
+// DefaultState returns the value Default sets in its browser representation.
 func (t *TextInput) DefaultState(ctx *filament.Context) (any, error) {
 	value, err := t.value.Resolve(ctx)
 	if err != nil {
@@ -434,7 +426,8 @@ func (t *TextInput) DefaultState(ctx *filament.Context) (any, error) {
 }
 
 // BrowserState converts filled numbers and bools to text, or, for a numeric
-// or integer input, filled text such as "19.99" to a number.
+// or integer input, filled text such as "19.99" to a number unless the
+// field needs to clean it first.
 func (t *TextInput) BrowserState(ctx *filament.Context, value any) (any, error) {
 	return t.browserValue(ctx, value)
 }
@@ -446,6 +439,10 @@ func (t *TextInput) browserValue(ctx *filament.Context, value any) (any, error) 
 	}
 
 	if inputType.isNumber() {
+		if t.HasStateCleanup() {
+			return value, nil
+		}
+
 		return numberOf(value), nil
 	}
 
@@ -453,7 +450,7 @@ func (t *TextInput) browserValue(ctx *filament.Context, value any) (any, error) 
 }
 
 // SubmittedState submits an empty value as nil, whether or not the app
-// converts empty strings itself, after Trim trims it. A numeric input
+// converts empty strings itself. A numeric input
 // submits its number as decimal text, such as "19.99", and an integer input
 // as an int64.
 func (t *TextInput) SubmittedState(ctx *filament.Context, value any) (any, error) {
@@ -462,26 +459,29 @@ func (t *TextInput) SubmittedState(ctx *filament.Context, value any) (any, error
 		return nil, err
 	}
 
-	if value, err = t.trimmed(ctx, value); err != nil {
-		return nil, err
-	}
-
-	if float, ok := numberValue(value); ok && inputType.isNumber() {
-		if inputType == InputTypeInteger {
-			return int64(float), nil
-		}
-
-		return formatNumber(float), nil
-	}
-
 	if value == "" {
 		return nil, nil
+	}
+
+	if inputType.isNumber() {
+		if float, ok := t.numberValue(value); ok {
+			if inputType == InputTypeInteger {
+				// An item action can compare an unvalidated sibling.
+				if float != math.Trunc(float) || math.Abs(float) > wire.MaxSafeInteger {
+					return value, nil
+				}
+
+				return int64(float), nil
+			}
+
+			return formatNumber(float), nil
+		}
 	}
 
 	return value, nil
 }
 
-// ValidateState checks the value, after Trim trims it, is text within the
+// ValidateState checks the cleaned value is text within the
 // length settings, and an email address, phone number or URL for those input
 // types.
 func (t *TextInput) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
@@ -494,8 +494,12 @@ func (t *TextInput) ValidateState(ctx *filament.Context, value any, field filame
 		return t.validateNumber(ctx, value, field, inputType)
 	}
 
-	if value, err = t.trimmed(ctx, value); err != nil {
-		return "", err
+	var phonePattern *regexp.Regexp
+	if inputType == InputTypeTel {
+		phonePattern, err = t.telPattern(ctx, field)
+		if err != nil {
+			return "", err
+		}
 	}
 
 	text, ok := value.(string)
@@ -511,8 +515,8 @@ func (t *TextInput) ValidateState(ctx *filament.Context, value any, field filame
 		return message, err
 	}
 
-	if inputType == InputTypeTel {
-		return t.validateTel(ctx, text, field)
+	if phonePattern != nil && !phonePattern.MatchString(text) {
+		return field.ValidationMessage("regex", "The :attribute field must be a valid phone number."), nil
 	}
 
 	// Laravel's own rules, so Filament accepts the values an app's rules do.
@@ -560,6 +564,9 @@ func (t *TextInput) Props(*filament.Context, filament.ResolvedField) (any, error
 		"maxValue":            t.maxValue,
 		"step":                filament.MapProp(t.step, positiveStepOrNull),
 	}
+	if t.HasStateCleanup() {
+		props["hasStateCleanup"] = true
+	}
 	maps.Copy(props, t.AffixProps())
 
 	return props, nil
@@ -578,11 +585,11 @@ func listOrEmpty(values []string) any {
 // validateNumber returns the validation message for the value of a numeric
 // or integer input, or "".
 func (t *TextInput) validateNumber(ctx *filament.Context, value any, field filament.ResolvedField, inputType InputType) (string, error) {
-	if value == nil {
+	if value == nil || value == "" && t.HasStateCleanup() {
 		return field.RequiredError(nil), nil
 	}
 
-	float, ok := numberValue(value)
+	float, ok := t.numberValue(value)
 	if !ok || math.IsInf(float, 0) || math.IsNaN(float) {
 		return field.ValidationMessage("numeric", "The :attribute field must be a number."), nil
 	}
@@ -705,46 +712,24 @@ func (t *TextInput) validateLength(ctx *filament.Context, field filament.Resolve
 	return "", nil
 }
 
-// validateTel returns the validation message for a phone number that doesn't
-// match TelRegex, or "".
-func (t *TextInput) validateTel(ctx *filament.Context, text string, field filament.ResolvedField) (string, error) {
+func (t *TextInput) telPattern(ctx *filament.Context, field filament.ResolvedField) (*regexp.Regexp, error) {
 	regex, err := t.telRegex.Resolve(ctx)
-	if err != nil {
-		return "", err
-	}
-
-	pattern := defaultTelPattern
-	if regex != "" {
-		if pattern, err = regexp.Compile(regex); err != nil {
-			return "", fmt.Errorf("filament: the TelRegex of the field %q isn't a valid RE2 pattern: %w", field.StatePath(), err)
-		}
-	}
-
-	if !pattern.MatchString(text) {
-		return field.ValidationMessage("regex", "The :attribute field must be a valid phone number."), nil
-	}
-
-	return "", nil
-}
-
-// trimmed returns value without the whitespace around it when it's text and
-// Trim is on.
-func (t *TextInput) trimmed(ctx *filament.Context, value any) (any, error) {
-	trim, err := t.trim.Resolve(ctx)
 	if err != nil {
 		return nil, err
 	}
-
-	if text, ok := value.(string); ok && trim {
-		return strings.TrimSpace(text), nil
+	if regex == "" {
+		return defaultTelPattern, nil
 	}
 
-	return value, nil
+	pattern, err := regexp.Compile(regex)
+	if err != nil {
+		return nil, fmt.Errorf("filament: the TelRegex of the field %q isn't a valid RE2 pattern: %w", field.StatePath(), err)
+	}
+
+	return pattern, nil
 }
 
-// numberValue returns the value of a JSON number, which a request holds as a
-// float64 and a filled value as a json.Number.
-func numberValue(value any) (float64, bool) {
+func (t *TextInput) numberValue(value any) (float64, bool) {
 	switch value := value.(type) {
 	case float64:
 		return value, true
@@ -752,6 +737,22 @@ func numberValue(value any) (float64, bool) {
 		float, err := value.Float64()
 
 		return float, err == nil
+	case string:
+		text := strings.TrimSpace(value)
+		if !t.HasStateCleanup() || !isDecimal(text) {
+			return 0, false
+		}
+		float, err := strconv.ParseFloat(text, 64)
+		if err != nil {
+			return 0, false
+		}
+
+		// Reject rounded amounts, ignoring only insignificant leading and fractional zeros.
+		if strings.Contains(text, ".") {
+			text = strings.TrimSuffix(strings.TrimRight(text, "0"), ".")
+		}
+
+		return float, strings.TrimLeft(text, "-0") == strings.TrimLeft(formatNumber(float), "-0")
 	}
 
 	return 0, false

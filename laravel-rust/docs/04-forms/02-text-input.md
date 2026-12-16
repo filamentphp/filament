@@ -40,7 +40,7 @@ TextInput::new("support_email")
     // .url()
 ```
 
-[Numeric and integer inputs](#accepting-numbers) hold a number instead of text.
+[Numeric and integer inputs](#accepting-numbers) hold a number instead of text unless you configure [stripping or trimming](#stripping-characters).
 
 You may instead use the `input_type()` method, with one of `InputType::Text` (the default), `Email`, `Password`, `Tel`, `Url`, `Numeric` or `Integer`:
 
@@ -95,7 +95,7 @@ struct Product {
 
 Decode a numeric value into `String`, or into a decimal type such as `rust_decimal::Decimal` with its string deserializer. To store it as a float, convert it in [`submit_using()`](overview#changing-a-fields-submitted-value).
 
-The browser holds the value as a JavaScript number, so a numeric value may have up to 15 significant digits and an integer may be up to ±9007199254740991. Trailing zeros are dropped, so `19.90` submits `"19.9"`.
+A numeric value may have up to 15 significant digits and an integer may be up to ±9007199254740991. Trailing zeros are dropped, so `19.90` submits `"19.9"`.
 
 [`validation_messages()`](validation#validation-messages) replaces these checks' messages by rule name, such as `numeric`, `multiple_of` or `significant_digits`.
 
@@ -112,7 +112,7 @@ TextInput::new("price")
     .step(0.01)
 ```
 
-The input gets step buttons, and Filament validates that the value lands on a step, counted from `min_value()` or 0. A step that isn't positive removes it.
+Filament validates that the value lands on a step, counted from `min_value()` or 0. A step that isn't positive removes it.
 
 If stepping would require more than 15 digits, Filament hides the step buttons so you can edit the value without rounding it.
 
@@ -215,6 +215,8 @@ TextInput::new("domain")
 
 <DynamicSetting language="rust" methods="prefix_icon() suffix_icon()" expressions="browser" />
 
+Affix icons use the input's icon size and are decorative. If the icon conveys information, include it in the label, helper text or visible affix text.
+
 #### Setting the affix icon's color
 
 Affix icons are gray by default, but you may set a different color using the `prefix_icon_color()` and `suffix_icon_color()` methods:
@@ -233,7 +235,7 @@ TextInput::new("domain")
 
 ### Using actions as affixes
 
-Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger.
+Prefix and suffix actions default to small icon buttons. Give each action an icon or choose another trigger. Pass an `ActionGroup` to show several actions in a menu.
 
 Suffix actions appear in the order you add them, before the built-in password reveal, copy and number step buttons.
 
@@ -291,6 +293,23 @@ The button copies the text in the input, without its affixes. A password must be
 > [!WARNING]
 > Copying only works in a secure context, such as HTTPS.
 
+## Stripping characters
+
+You may use `strip_characters()` to remove a string or a list of strings before validation. For example, `$1,200` submits as `"1200"`:
+
+```rust
+use filament::forms::TextInput;
+
+TextInput::new("amount")
+    .numeric()
+    .strip_characters(["$", ","])
+    .trim(true)
+```
+
+Filament removes each literal string in order. A closure returns a `Vec<String>`. Use `without_strip_characters()` to stop stripping characters.
+
+<DynamicSetting language="rust" methods="strip_characters()" expressions="none" />
+
 ## Trimming whitespace
 
 You can automatically trim whitespace from the beginning and end of the input value using the `trim()` method:
@@ -302,7 +321,11 @@ TextInput::new("name")
     .trim(true)
 ```
 
-Trimming applies to validation and the submitted value, without changing the browser value.
+Filament strips characters, then trims whitespace, then validates the result. Empty text becomes `null`. Neither setting changes what you type, and both are off by default, including on passwords. Pass `false` to turn trimming off.
+
+Laravel's default middleware trims even `state.password` before Filament receives it. [Configure input middleware](../introduction/installation#preserving-form-input) to preserve spaces and empty strings. Exceptions match literal paths only, not generated repeater keys.
+
+With either setting, numeric inputs use a text box instead of step buttons so you can enter formatted amounts. The server cleans the text before parsing the number and checking the step, range and precision.
 
 <DynamicSetting language="rust" methods="trim()" expressions="none" />
 
@@ -327,7 +350,7 @@ As well as all rules listed in [validating fields](overview#validating-fields), 
 
 ### Length validation
 
-You may limit the length of the input by setting the `min_length()` and `max_length()` methods. The maximum also stops the user typing past it:
+You may limit the length of the input by setting the `min_length()` and `max_length()` methods:
 
 ```rust
 use filament::forms::TextInput;
@@ -346,7 +369,11 @@ TextInput::new("code")
     .length(8)
 ```
 
-On a numeric or integer input, these count digits instead of characters.
+Use a positive integer, or `0` to remove a limit. Text lengths count Unicode code points: `🙂` and `é` each count as one, while `e` followed by a combining accent counts as two. The browser limits typing and pasting unless you configure stripping or trimming, in which case the server checks the cleaned text.
+
+On a numeric or integer input, the converted number must contain only digits, without a minus sign or decimal point. Use a text input for codes where leading zeros matter.
+
+You can [customize the messages](validation#validation-messages) with `min`, `max` and `size` for text or `min_digits`, `max_digits` and `digits` for numbers.
 
 <DynamicSetting language="rust" methods="min_length() max_length() length()" expressions="browser" />
 
@@ -363,7 +390,19 @@ TextInput::new("quantity")
     .max_value(100)
 ```
 
-A closure returns `Some` number, or `None` for no limit.
+A closure may return a number, such as `Ok(10.0)`. If the limit doesn't always apply, return `Ok(Some(value))` to set it or `Ok(None)` to remove it:
+
+```rust
+use filament::Context;
+use filament::forms::TextInput;
+
+TextInput::new("quantity")
+    .integer()
+    .min_value(1)
+    .max_value(|context: Context| async move {
+        Ok((context.get_string("delivery").as_deref() == Some("express")).then_some(10.0))
+    })
+```
 
 <DynamicSetting language="rust" methods="min_value() max_value()" expressions="browser" />
 
@@ -380,5 +419,7 @@ TextInput::new("phone")
     .tel()
     .tel_regex(r"^\+[0-9]{8,15}$")
 ```
+
+Pass an empty string to restore the default. An invalid pattern raises a configuration error at registration or when the callback runs. Use the `regex` key in `validation_messages()` to change the message for a number that doesn't match.
 
 <DynamicSetting language="rust" methods="tel_regex()" expressions="none" />

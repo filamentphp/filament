@@ -219,7 +219,7 @@ class AssociateAction extends Action
             $relationshipQuery = $relationship->getQuery();
             $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table, $search);
 
-            if (! isset($relationshipQuery->getQuery()->limit)) {
+            if ($relationshipQuery->getQuery()->limit === null) {
                 $relationshipQuery->limit($optionsLimit);
             }
 

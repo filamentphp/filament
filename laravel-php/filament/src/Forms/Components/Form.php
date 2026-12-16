@@ -166,7 +166,7 @@ class Form extends Component
 
     /**
      * @param  list<string>  $fillPaths  Internal surface opening targets, validated against this preparation.
-     * @return array{props: array{state: object, submitActionLabel: string | null, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string}}
+     * @return array{props: array{state: object, submitActionLabel: string | null, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
      */
     public function render(Context $context, string $key, bool $isDisabled = false, array $fillPaths = [], bool $withLocalItems = true): array
     {
@@ -302,7 +302,7 @@ class Form extends Component
                     $hasRecordScope = $filling || $field->getItemSchema() === null || $field->getRelationship() !== null;
 
                     if ($hasRecordScope || isset($restore[$entry->path])) {
-                        foreach (array_reverse($entry->ancestors) as $ancestor) {
+                        foreach (array_reverse($entry->getStateAncestors()) as $ancestor) {
                             if ($ancestor->isCollectionField()) {
                                 $hasRecordScope = $ancestor->component->getRelationship() !== null;
 
@@ -661,7 +661,7 @@ class Form extends Component
     {
         $loaded = explode('.', $entry->path);
 
-        foreach ($entry->ancestors as $ancestor) {
+        foreach ($entry->getStateAncestors() as $ancestor) {
             if (! $ancestor->component instanceof Field || ($identity = $ancestor->component->getItemIdentity()) === null) {
                 continue;
             }
@@ -737,7 +737,7 @@ class Form extends Component
         abort_if($isForm && $isDisabled, 403, 'This component is disabled.');
 
         if (! $isForm) {
-            if ($entry === null || $method === null || $entry->isHidden($context, $state)) {
+            if ($entry === null || $method === null || $entry->isHidden($context, $state) || ($isDisabled && $entry->component instanceof Action && $entry->component->requiresEnabled)) {
                 abort(404);
             }
 
@@ -790,6 +790,8 @@ class Form extends Component
             $state = new HookState($state->all(), $fields, $request['state']);
         }
 
+        $bubbled = [];
+
         foreach ($hooked > 0 ? $updated : [] as $path) {
             // Resolve again only after a hook changed the values, as a hook may attach hooks to later paths.
             foreach ($this->resolved($context, $state, $key, $memo)[2][$path] ?? [] as $field) {
@@ -803,6 +805,7 @@ class Form extends Component
                     $component = $field->component;
                     $old = isset($request['old'][$path]) ? $component->toBrowser($field->context($context, $state), $request['old'][$path]) : null;
                     $component->callAfterStateUpdated($field->context($context, $state, true, $old));
+                    $bubbled["direct:{$field->key}:{$field->path}"] = true;
                 }
             }
         }
@@ -811,7 +814,6 @@ class Form extends Component
         $changedComponent = null;
         $subjectsChanged = false;
         $actionResponse = [];
-        $bubbled = [];
         $pendingUpdates = $updated;
         $settled = null;
 
@@ -1165,6 +1167,11 @@ class Form extends Component
                 foreach ($chain as $level => $entry) {
                     $identity = $change . ':' . $level;
 
+                    // A slot edit must not repeat its owner's direct hook. A writing method is a separate change.
+                    if ($change !== 'method' && $entry->component instanceof Field && isset($ran["direct:{$entry->key}:{$entry->path}"])) {
+                        continue;
+                    }
+
                     // Before validation, record shared ancestors without scheduling any extra hooks.
                     if ($change === 'method' && $pendingMethod !== null && ! isset($pending[$entry->location])) {
                         continue;
@@ -1231,12 +1238,15 @@ class Form extends Component
         $unvalidated = [];
         $itemPaths = [];
         $itemIdentities = [];
+        $outsideItem = [];
 
         foreach ($tree->fields() as $entry) {
             /** @var Field $field */
             $field = $entry->component;
 
             if ($onlyPath !== null && ! str_starts_with($entry->path, $onlyPath . '.')) {
+                $outsideItem[$entry->path] = $entry;
+
                 continue;
             }
 
@@ -1281,15 +1291,27 @@ class Form extends Component
                 $unvalidated[$entry->location] = true;
             }
 
-            $value = $field->toSubmitted($here, $state->get($entry->path));
+            $value = $field->normalizeState($here, $state->get($entry->path));
             $validationValues->set($entry->path, $value);
             $fields[] = [$entry, $value];
         }
+
+        // An item action compares against siblings without validating them or running their `submitUsing()` callbacks.
+        $resolveDistinctSibling = static function (string $path, mixed $raw) use ($validationValues, $outsideItem, $context, $state): mixed {
+            if ($validationValues->has($path)) {
+                return $validationValues->get($path);
+            }
+
+            $entry = $outsideItem[$path] ?? null;
+
+            return $entry?->component instanceof Field ? $entry->component->normalizeState($entry->context($context, $state), $raw) : $raw;
+        };
 
         foreach ($fields as [$entry, $value]) {
             /** @var Field $field */
             $field = $entry->component;
             $here = $entry->context($context, $state);
+            $here->resolveDistinctSibling = $resolveDistinctSibling;
             $protected = isset($locked[$entry->path]);
             $wireValue = ! $protected && $value === ($input[$entry->path] ?? null) ? ($wireState[$entry->path] ?? null) : null;
             $submissionRules = ! $validate || isset($unvalidated[$entry->location]) || ($protected && isset($leftOut[$entry->location]))

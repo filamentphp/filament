@@ -35,7 +35,7 @@ Page::new("settings")
     ))
 ```
 
-## Defining a page in its own file
+## Defining a page in its own module
 
 To define a page in its own module, write a function that returns it, such as in `src/filament/pages/settings.rs`:
 

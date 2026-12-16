@@ -261,6 +261,55 @@ it('runs hooks and rate limits only after validation without trusting argument d
     expect($events)->toBe([['browser', $editor ? ['email' => 'member@example.com'] : []], 'invite', 'browser']);
 })->with([true, false]);
 
+it('injects the nearest field slot owner as `$state` only for actions in that slot', function (): void {
+    $inspect = Action::make('inspect')->icon(Heroicon::MagnifyingGlass)
+        ->action(Method::make(static fn (mixed $state = 'unbound'): mixed => $state));
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Form::make('settings')->schema([
+            TextInput::make('name')->hintAction($inspect)->belowContent([
+                TextInput::make('alias')->prefixAction($inspect)->suffixAction($inspect),
+                Repeater::make('members')->schema([$inspect]),
+            ]),
+            $inspect,
+        ]),
+    ])])->register();
+
+    $invoke = fn (string $key) => $this->postJson('/admin/dashboard', [
+        'component' => "settings.{$key}", 'method' => 'action',
+        'state' => ['name' => 'Grace', 'alias' => 'G', 'members' => ['first']],
+    ])->assertOk();
+    $invoke('name.@hintActions.inspect')->assertJsonPath('result', 'Grace');
+    $invoke('name.@belowContent.alias.@prefixActions.inspect')->assertJsonPath('result', 'G');
+    $invoke('name.@belowContent.alias.@suffixActions.inspect')->assertJsonPath('result', 'G');
+    $invoke('name.@belowContent.members.first.inspect')->assertJsonPath('result', 'unbound');
+    $invoke('inspect')->assertJsonPath('result', 'unbound');
+});
+
+it('keeps field slot state separate from grouped actions and their modal data', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Form::make('settings')->schema([
+            TextInput::make('title')->default('Draft')->belowContent(ActionGroup::make('tools')
+                ->label(static fn (string $state): string => "Tools for {$state}")
+                ->actions([
+                    Action::make('edit')->schema([TextInput::make('title')->required()])
+                        ->action(static function (Action $component, Action $action, string $state, array $data, Get $get, Set $set): array {
+                            $set('title', $data['title']);
+
+                            return [$component === $action, $component->getKey(), $state, $get('title')];
+                        }),
+                ])),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->assertJsonFragment(['label' => 'Tools for Draft']);
+    $this->postJson('/admin/dashboard', [
+        'component' => 'settings.title.@belowContent.tools.edit', 'method' => 'applySurface', 'state' => ['title' => 'Edited'],
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['title' => 'New'], 'arguments' => (object) [],
+        ]],
+    ])->assertOk()->assertJsonPath('result.result', [true, 'edit', 'Edited', 'New'])->assertJsonPath('state.title', 'New');
+});
+
 it('limits each action by its owning path, sharing a limit across repeater items', function (): void {
     $send = Action::make('send')->rateLimit(1)->action(static fn (): string => 'Sent');
     Panel::make('admin')->pages([Page::make('dashboard')->content([

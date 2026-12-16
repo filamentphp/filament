@@ -20,19 +20,6 @@ run_step() {
     time "$@"
 }
 
-apply_pest_browser_patches() {
-    local patch
-
-    # `.github/workflows/ci.yml` applies the same patches.
-    for patch in "$repository_root"/tests/patches/pest-browser-*.patch; do
-        if git apply --reverse --check --directory=vendor/pestphp/pest-plugin-browser "$patch" 2>/dev/null; then
-            printf '%s is already applied.\n' "${patch##*/}"
-        else
-            git apply --directory=vendor/pestphp/pest-plugin-browser "$patch"
-        fi
-    done
-}
-
 prepare_demo_checkout() {
     local current_demo_branch
     local demo_branch
@@ -251,7 +238,7 @@ trap wait_for_compiled_demos EXIT
 run_step 'Installing PHP and Composer' .agents/toolchain laravel-php
 run_step 'Preparing the Neo Laravel PHP demo' .agents/demo prepare laravel-php
 run_step 'Installing Filament Composer dependencies' composer install --prefer-dist --no-interaction --no-scripts
-run_step 'Applying the Pest Browser patches that CI applies' apply_pest_browser_patches
+run_step 'Applying the Pest Browser patches that CI applies' bin/patch-pest-browser
 run_step 'Installing Filament Node.js dependencies' npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 run_step 'Installing Playwright Chromium' npx playwright install --with-deps chromium
 run_step 'Building Filament assets' npm run build

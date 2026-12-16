@@ -34,6 +34,30 @@ const booleanNames = new Set([
     'required',
 ])
 
+// An absent boolean prop is still a decision made by the field.
+const controlled = new Set([
+    'value',
+    'defaultvalue',
+    'checked',
+    'defaultchecked',
+    'disabled',
+    'required',
+    'aria-required',
+    'aria-disabled',
+    'aria-invalid',
+    'type',
+    'name',
+])
+
+const reserved = new Set([
+    'dangerouslysetinnerhtml',
+    'children',
+    'key',
+    'ref',
+    'render',
+    'controller',
+])
+
 function style(text: string): CSSProperties {
     const properties: Record<string, string> = {}
 
@@ -57,11 +81,19 @@ function style(text: string): CSSProperties {
 
 /**
  * Merges a field's `extraInputAttributes` under the props of its input
- * element: the element's own props win, except `className`, which joins.
+ * element: the element's own props win, except classes and description IDs, which join.
  */
 export function withInputAttributes<Props extends object>(
     attributes: FieldProps['extraInputAttributes'],
     props: Props,
+): Props {
+    return withAttributes(attributes, props, controlled)
+}
+
+export function withAttributes<Props extends object>(
+    attributes: FieldProps['extraAttributes'],
+    props: Props,
+    excluded?: Set<string>,
 ): Props {
     if (!attributes) {
         return props
@@ -74,7 +106,8 @@ export function withInputAttributes<Props extends object>(
 
         if (
             lowerName.startsWith('on') ||
-            lowerName === 'dangerouslysetinnerhtml'
+            reserved.has(lowerName) ||
+            excluded?.has(lowerName)
         ) {
             continue
         }
@@ -96,5 +129,23 @@ export function withInputAttributes<Props extends object>(
         .filter((name) => typeof name === 'string' && name !== '')
         .join(' ')
 
-    return { ...extra, ...props, ...(className ? { className } : {}) }
+    const attributesWithProps = {
+        ...extra,
+        ...props,
+        ...(className ? { className } : {}),
+    }
+    if (typeof extra['aria-describedby'] === 'string') {
+        const ids = [
+            extra['aria-describedby'],
+            (props as { 'aria-describedby'?: string })['aria-describedby'],
+        ]
+            .join(' ')
+            .trim()
+            .split(/\s+/)
+        return {
+            ...attributesWithProps,
+            'aria-describedby': [...new Set(ids)].join(' ') || undefined,
+        }
+    }
+    return attributesWithProps
 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build and vet Go guide, README and godoc examples with application fixtures.
 
-No implicit imports: published snippets must import what they use. Referenced
-declarations on the same page are assembled as before, and reported as fragments.
+No implicit imports: published snippets must import what they use. Examples
+using documented declarations from other blocks are reported as fragments.
 Usage: python3 check-go-examples.py [files...]
 """
 
@@ -12,11 +12,12 @@ import shutil
 import sys
 
 sys.dont_write_bytecode = True
-from examples import examples, files, fixtures, report, repository, run, workspace
+from examples import examples, files, fixtures, named_example, report, repository, run, workspace
 
 module = workspace("go")
 standalone, contextual = [], []
 templates = []
+origins = {}
 
 
 def package(source, name, location):
@@ -51,38 +52,34 @@ def package(source, name, location):
     )
 
 
-def write(relative, source):
+def write(relative, source, example):
     path = module / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source)
+    origins[relative] = example
 
 
 # Application-owned model / authorization signatures are intentionally fixtures.
 shutil.copytree(fixtures / "go", module, dirs_exist_ok=True)
-quickstart = [
-    example
-    for example in examples(
-        repository / "laravel-go/docs/01-introduction/03-quickstart.md"
-    )
-    if example.tag == "go"
-]
-for example, relative in zip(
-    quickstart,
-    ["filament/panel.go", "settings/settings.go", "filament/pages/settings.go"],
-):
-    write(relative, example.source)
-rating = [
-    example
-    for example in examples(repository / "laravel-go/docs/04-forms/06-custom-fields.md")
-    if example.tag == "go"
-]
+quickstart = "laravel-go/docs/01-introduction/03-quickstart.md"
+for relative, declaration in {
+    "filament/panel.go": "package filament",
+    "settings/settings.go": "package settings",
+    "filament/pages/settings.go": "package pages",
+}.items():
+    example = named_example(quickstart, "go", declaration)
+    write(relative, example.source, example)
+
+fields = "laravel-go/docs/04-forms/06-custom-fields.md"
+rating = named_example(fields, "go", "type Rating")
+stars = named_example(fields, "go", r"func \(\w+ \*Rating\) Stars")
 write(
     "filament/rating/rating.go",
-    package(rating[0].source + "\n" + rating[1].source, "rating", rating[0].location),
+    package(rating.source + "\n" + stars.source, "rating", rating.location),
+    rating,
 )
 
 for path in files(["laravel-go"]):
-    blocks = []
     for example in examples(path):
         if example.tag in {"html", "gotemplate"} and "{{" in example.source:
             templates.append(example)
@@ -94,33 +91,19 @@ for path in files(["laravel-go"]):
             raise SystemExit(
                 f"{example.location}: unsupported Go fence {example.tag!r}"
             )
-        blocks.append(example)
-    declared = {
-        name: example.source
-        for example in blocks
-        for name in re.findall(
-            r"^(?:type|func) (\w+)(?: struct|\()", example.source, re.M
-        )
-    }
-    if path.name == "prop.go":
-        field = next(
-            example
-            for example in examples(repository / "laravel-go/filament/field.go")
-            if example.tag == "go"
-        )
-        declared["Rating"] = field.source
-    for example in blocks:
         source = example.source
         is_contextual = '"app/' in source
-        for name, declaration in declared.items():
-            if re.search(rf"(?<![\w.]){name}\b", source) and not re.search(
-                rf"^(?:type {name} struct|func {name}\()", source, re.M
-            ):
-                source = declaration + "\n" + source
+        if re.search(r"^func \(\w+ \*Rating\)", source, re.M) and "type Rating" not in source:
+            base = "laravel-go/filament/field.go" if path.name == "prop.go" else path
+            source = named_example(base, "go", "type Rating").source + "\n" + source
+            is_contextual = True
+        for name in ("Settings", "NewCard", "NewReceipt"):
+            if re.search(rf"(?<![\w.]){name}\(", source) and f"func {name}(" not in source:
+                source = named_example(path, "go", f"func {name}").source + "\n" + source
                 is_contextual = True
         (contextual if is_contextual else standalone).append(example)
         name = f"example{len(standalone) + len(contextual):03d}"
-        write(f"{name}/example.go", package(source, name, example.location))
+        write(f"{name}/example.go", package(source, name, example.location), example)
 
 versions = "\n".join(
     re.findall(
@@ -138,16 +121,19 @@ report(
     contextual,
     "Go compilation, vet and template HTTP integration",
 )
-run(["go", "mod", "tidy"], module)
-run(["go", "vet", "./..."], module)
+run(["go", "mod", "tidy"], module, origins)
+run(["go", "vet", "./..."], module, origins)
 
 # Reuse the real application's Vite setup and assertions with each documented
 # root-view fragment, without changing the checked-out test or copying its setup.
 native_test = repository / "laravel-go/filament/vite_test.go"
-test_source = native_test.read_text()
-root_view = re.search(r"`<!DOCTYPE html>.*?</html>`", test_source, re.S)[0]
+test_name = "TestTheHelperUsesManifestAssetsAndIntegrityWithoutDevelopmentScripts"
 for index, example in enumerate(templates):
     print(f"Template HTTP integration: {example.location}", flush=True)
+    test_source = native_test.read_text()
+    views = re.findall(r'"app.html":\s*\{Data: \[\]byte\((`[^`]+`)\)', test_source)
+    if len(views) != 1 or f"func {test_name}(" not in test_source:
+        raise SystemExit(f"{example.location}: expected one app.html and {test_name} in {native_test}")
     replacement = json.dumps(
         "<!DOCTYPE html><html><head>"
         + example.source
@@ -155,7 +141,7 @@ for index, example in enumerate(templates):
     )
     overlay_source = module / f"template-{index}.go"
     overlay_source.write_text(
-        test_source.replace(root_view, replacement).replace(
+        test_source.replace(views[0], replacement).replace(
             "resources/js/console.tsx", "resources/js/app.tsx"
         )
     )
@@ -166,10 +152,9 @@ for index, example in enumerate(templates):
             "go",
             "test",
             f"-overlay={overlay}",
-            "-run=^TestTheHelperUsesManifestAssetsAndIntegrityWithoutDevelopmentScripts$",
+            f"-run=^{test_name}$",
             "-count=1",
             ".",
         ],
         repository / "laravel-go/filament",
     )
-shutil.rmtree(module)

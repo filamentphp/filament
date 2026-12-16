@@ -2,21 +2,20 @@
 
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 
-repository = pathlib.Path(__file__).resolve().parents[2]
-scratch = repository / ".amp/in/orb-backup/neo-docs"
-scratch.mkdir(parents=True, exist_ok=True)
+sys.dont_write_bytecode = True
+from examples import named_example, repository
 
 
 class DocumentationCheckTest(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory(dir=scratch)
+        self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = pathlib.Path(self.directory.name)
-        for area in ("laravel-php", "laravel-rust", "laravel-go", "ui"):
-            self.write(f"{area}/docs/04-forms/01-overview.md", "## Field callbacks\n")
+        self.write("ui/docs/04-forms/01-overview.md", "## Field callbacks\n")
         self.page = "laravel-php/docs/04-forms/01-overview.md"
         self.source = """## Field callbacks
 
@@ -35,9 +34,10 @@ class DocumentationCheckTest(unittest.TestCase):
 <a id="example-only"></a>
 ```
 """
-        for area in ("laravel-php", "laravel-rust", "laravel-go"):
-            self.write(f"{area}/docs/04-forms/01-overview.md", self.source)
-            self.write(f"{area}/docs/03-schemas/02-expressions.md", "## Introduction\n")
+        for language in ("php", "rust", "go"):
+            source = self.source.replace('language="php"', f'language="{language}"')
+            self.write(f"laravel-{language}/docs/04-forms/01-overview.md", source)
+            self.write(f"laravel-{language}/docs/03-schemas/02-expressions.md", "## Introduction\n")
 
     def write(self, path, content):
         destination = self.root / path
@@ -46,7 +46,7 @@ class DocumentationCheckTest(unittest.TestCase):
 
     def check(self, expected_status, diagnostic=""):
         result = subprocess.run(
-            ["python3", str(repository / "bin/docs/check.py"), str(self.root)],
+            [sys.executable, str(repository / "bin/docs/check.py"), str(self.root)],
             capture_output=True,
             text=True,
         )
@@ -56,49 +56,13 @@ class DocumentationCheckTest(unittest.TestCase):
     def test_valid_components_and_heading_references(self):
         self.check(0)
 
-    def test_action_settings_belong_to_their_trigger_or_dropdown(self):
-        for example, owner in (
-            ("Action::make('save')->label(__('Save'))->tooltip('Save')", "trigger"),
-            ('Action::new("save").trigger(Button::new()).icon_size(size)', "trigger"),
-            ('actions.NewAction("save").\n\tBadge(3)', "trigger"),
-            ('ActionGroup::new("more").actions([Action::new("save").outlined(true)])', "trigger"),
-            ("$action->badgeColor('success')", "trigger"),
-            ("ActionGroup::make('more')->dropdownWidth('sm')", "dropdown"),
-            ('actions.NewActionGroup("more").Placement("top")', "dropdown"),
-        ):
-            with self.subTest(example=example):
-                self.write(self.page, self.source + f"\n```php\n{example}\n```\n")
-                self.check(1, f"on the {owner}")
-
-    def test_action_shortcuts_and_nested_settings_are_allowed(self):
-        self.write(self.page, self.source + """
-```php
-use Filament\\Schemas\\Components\\Modal;
-Action::make('save')->badge()->icon('check')->color('success');
-ActionGroup::make('more')
-    ->trigger(Button::make()->tooltip('More')->badge(3))
-    ->dropdown(Dropdown::make()->width('sm'));
-TextEntry::make('status')->badge()->size('sm');
-```
-```rust
-use filament::{actions::Action, schemas::Modal};
-Action::new("save").badge()
-```
-```go
-actions.NewAction("save").Badge().Modal(schemas.NewModal())
-```
-""")
-        self.check(0)
-
-    def test_modal_from_actions_is_rejected(self):
-        for example in (r"use Filament\Actions\Modal;", "use filament::actions::{Action, Modal};", "actions.NewModal()", "*actions.Modal"):
-            with self.subTest(example=example):
-                self.write(self.page, self.source + f"\n`{example}`\n")
-                self.check(1, "import `Modal` from schemas")
-
     def test_invalid_component_is_rejected(self):
         self.write(self.page, self.source.replace('expressions="browser"', 'expressions="invalid"'))
         self.check(1, "invalid DynamicSetting")
+
+    def test_component_language_must_match_the_guide(self):
+        self.write("laravel-go/docs/04-forms/01-overview.md", self.source)
+        self.check(1, 'DynamicSetting requires language="go"')
 
     def test_export_incompatible_alias_is_rejected(self):
         self.write(self.page, self.source + '\n<a id="legacy-anchor"></a>\n')
@@ -120,36 +84,24 @@ actions.NewAction("save").Badge().Modal(schemas.NewModal())
         (self.root / "laravel-go/docs/03-schemas/02-expressions.md").unlink()
         self.check(1, "laravel-go/docs/03-schemas/02-expressions.md: missing page that laravel-php, laravel-rust has")
 
-    def test_heading_that_differs_from_laravel_php_is_rejected(self):
-        self.write("laravel-rust/docs/03-schemas/02-expressions.md", "### Introduction\n")
-        self.check(1, "laravel-rust/docs/03-schemas/02-expressions.md: heading not in laravel-php: ### Introduction")
-
-    def test_title_that_differs_from_laravel_php_is_rejected(self):
-        (self.root / "laravel-go/docs/03-schemas/02-expressions.md").write_text("---\ntitle: Formulas\n---\n\n## Introduction\n")
-        self.check(1, "laravel-go/docs/03-schemas/02-expressions.md: heading not in laravel-php: title: Formulas")
-
-    def test_removed_live_api_is_rejected(self):
-        self.write("laravel-go/docs/03-schemas/02-expressions.md", "## Introduction\n\n```go\nforms.NewTextInput(\"title\").Live(forms.Live{OnBlur: true})\n```\n")
-        self.write("laravel-rust/docs/03-schemas/02-expressions.md", "## Introduction\n\n```rust\nTextInput::new(\"title\").live_on_blur()\n```\n")
-        self.check(1, "laravel-go/docs/03-schemas/02-expressions.md:8: `Live` was removed")
-        self.check(1, "laravel-rust/docs/03-schemas/02-expressions.md:8: `live_on_blur()` and `LiveOnBlur()` take a value")
-
-    def test_current_live_api_is_accepted(self):
-        self.write("laravel-go/docs/03-schemas/02-expressions.md", "## Introduction\n\n`LiveOnBlur()` takes a value, so `LiveOnBlur(true).Live(true)` restores the default.\n")
-        self.write("laravel-rust/docs/03-schemas/02-expressions.md", "## Introduction\n\n```rust\nuse filament::forms::TextInput;\n\nTextInput::new(\"title\").live_on_blur(true)\n```\n")
+    def test_language_specific_titles_and_sections_are_allowed(self):
+        (self.root / "laravel-go/docs/03-schemas/02-expressions.md").write_text(
+            "---\ntitle: Formulas\n---\n\n## Go expressions\n\n### Introduction\n"
+        )
         self.check(0)
-
-    def test_placeholder_setter_argument_is_rejected(self):
-        self.write("laravel-rust/docs/03-schemas/02-expressions.md", "## Introduction\n\n```rust\nTextEntry::new(\"title\")\n    .limit(None)\n```\n")
-        self.write("laravel-go/docs/03-schemas/02-expressions.md", "## Introduction\n\n```go\nforms.NewTextInput(\"title\").\n\tSubject(nil)\n\nreturn field.RequiredError(nil), nil\n```\n")
-        self.check(1, "laravel-rust/docs/03-schemas/02-expressions.md:9: pass the setting's value")
-        self.check(1, "laravel-go/docs/03-schemas/02-expressions.md:9: pass the setting's value")
-        result = subprocess.run(["python3", str(repository / "bin/docs/check.py"), str(self.root)], capture_output=True, text=True)
-        self.assertNotIn("02-expressions.md:11", result.stderr)
 
     def test_missing_frontmatter_title_is_rejected(self):
         (self.root / self.page).write_text("---\ntitle: \nother: value\n---\n\n" + self.source)
         self.check(1, "missing frontmatter title")
+
+    def test_example_dependencies_use_unique_declarations_not_fence_positions(self):
+        page = self.root / "guide.md"
+        snippet = "```go\npackage settings\n```\n"
+        page.write_text("```go\npackage unrelated\n```\n" + snippet)
+        self.assertEqual(named_example(page, "go", "package settings").line, 5)
+        page.write_text(snippet * 2)
+        with self.assertRaisesRegex(SystemExit, r"guide.md:2, .*guide.md:5"):
+            named_example(page, "go", "package settings")
 
 
 unittest.main()

@@ -5,7 +5,48 @@ use serde_json::{Map, Value};
 
 use super::{Affixes, BoxFuture, Field, FieldBase, ResolvedField, RuleShortcut, to_text};
 use crate::Context;
+use crate::expression::Expression;
 use crate::props::{Prop, Props, non_empty};
+
+/// A numeric bound that may be absent. `Kind` is inferred.
+pub trait IntoNumericBound<Kind> {
+    #[doc(hidden)]
+    fn into_numeric_bound(self) -> Prop<Option<f64>>;
+}
+
+impl<T: Into<Prop<f64>>> IntoNumericBound<f64> for T {
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self.into().optional()
+    }
+}
+
+impl<F, Fut> IntoNumericBound<Option<f64>> for F
+where
+    F: Fn(Context) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<Option<f64>>> + Send + 'static,
+{
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self.into()
+    }
+}
+
+impl IntoNumericBound<Option<f64>> for Option<f64> {
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self.into()
+    }
+}
+
+impl IntoNumericBound<Option<f64>> for Expression<Option<f64>> {
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self.into()
+    }
+}
+
+impl IntoNumericBound<Option<f64>> for Prop<Option<f64>> {
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self
+    }
+}
 
 /// What a [`TextInput`] holds, which sets its HTML input type and how it validates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,7 +114,6 @@ pub struct TextInput {
     pub(super) autocapitalize: Prop<String>,
     pub(super) read_only: Prop<bool>,
     pub(super) tel_regex: Prop<String>,
-    pub(super) trim: Prop<bool>,
     pub(super) datalist: Prop<Vec<String>>,
     pub(super) revealable: Prop<bool>,
     pub(super) copyable: Prop<bool>,
@@ -106,7 +146,6 @@ impl TextInput {
             autocapitalize: Prop::fixed(String::new()),
             read_only: Prop::fixed(false),
             tel_regex: Prop::fixed(TEL_PATTERN.to_owned()),
-            trim: Prop::fixed(false),
             datalist: Prop::fixed(Vec::new()),
             revealable: Prop::fixed(false),
             copyable: Prop::fixed(false),
@@ -224,19 +263,19 @@ impl TextInput {
     }
 
     /// Sets the lowest number a numeric or integer input accepts, which it also validates: a
-    /// number, a closure, or an [`Expression`](crate::expression::Expression) that the browser
-    /// follows. Steps count from it.
+    /// number, a closure returning `f64` or `Option<f64>` (`None` for no minimum), or an
+    /// [`Expression`] that the browser follows. Steps count from it.
     #[must_use]
-    pub fn min_value(mut self, min: impl Into<Prop<f64>>) -> Self {
-        self.min_value = min.into().some();
+    pub fn min_value<Kind>(mut self, min: impl IntoNumericBound<Kind>) -> Self {
+        self.min_value = min.into_numeric_bound();
         self
     }
 
     /// Sets the highest number a numeric or integer input accepts, as
     /// [`min_value()`](Self::min_value) takes it.
     #[must_use]
-    pub fn max_value(mut self, max: impl Into<Prop<f64>>) -> Self {
-        self.max_value = max.into().some();
+    pub fn max_value<Kind>(mut self, max: impl IntoNumericBound<Kind>) -> Self {
+        self.max_value = max.into_numeric_bound();
         self
     }
 
@@ -247,7 +286,7 @@ impl TextInput {
     /// takes any decimal, and an integer input any whole number.
     #[must_use]
     pub fn step(mut self, step: impl Into<Prop<f64>>) -> Self {
-        self.step = step.into().some();
+        self.step = step.into().optional();
         self
     }
 
@@ -343,15 +382,6 @@ impl TextInput {
         self
     }
 
-    /// Removes whitespace from the start and end of the text before it's validated and
-    /// submitted, so text of only whitespace submits as `null`: a flag, or a closure that works
-    /// it out from the [`Context`], not an expression.
-    #[must_use]
-    pub fn trim(mut self, trim: impl Into<Prop<bool>>) -> Self {
-        self.trim = trim.into();
-        self
-    }
-
     /// Suggests values as the user types, such as `["BMW", "Ford", "Toyota"]`: a list, a
     /// closure that works it out from the [`Context`] each time the form renders, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows. The user can still type any other
@@ -398,47 +428,25 @@ impl Field for TextInput {
     }
 
     fn validate(&self) -> Result<(), Vec<String>> {
-        let mut problems = Vec::new();
-
-        if let Some(error) = self
-            .tel_regex
-            .value()
-            .and_then(|regex| Rule::regex(tel_pattern(regex.clone())).err())
-        {
-            // A regex parse error spans several lines; its last one names the problem.
-            problems.push(format!(
-                "its tel_regex() isn't a valid pattern: {}",
-                error
-                    .to_string()
-                    .lines()
-                    .last()
-                    .unwrap_or_default()
-                    .trim_start_matches("error: ")
-            ));
+        if self.tel_regex.is_expression() {
+            return Err(vec![
+                "tel_regex() takes a fixed value or a closure, not an expression".to_owned(),
+            ]);
         }
 
-        // Only the server trims and checks the pattern, so neither follows an expression.
-        for (name, is_expression) in [
-            ("tel_regex", self.tel_regex.is_expression()),
-            ("trim", self.trim.is_expression()),
-        ] {
-            if is_expression {
-                problems.push(format!(
-                    "{name}() takes a fixed value or a closure, not an expression"
-                ));
-            }
+        if let Some(regex) = self.tel_regex.value() {
+            tel_rule(regex).map_err(|error| vec![error])?;
         }
 
-        if problems.is_empty() {
-            Ok(())
-        } else {
-            Err(problems)
-        }
+        Ok(())
     }
 
     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
-            let props = self.affixes.props(Props::new(), context).await?;
+            let mut props = self.affixes.props(Props::new(), context).await?;
+            if self.field.has_state_cleanup() {
+                props = props.insert("hasStateCleanup", true);
+            }
 
             props
                 .prop_map("type", &self.input_type, context, InputType::html)
@@ -481,22 +489,19 @@ impl Field for TextInput {
     fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             let default = Value::String(self.default.resolve(context).await?);
-
-            if self.input_type.resolve(context).await?.is_number() {
-                return Ok(to_number(default));
-            }
-
-            Ok(default)
+            self.browser_state(context, default).await
         })
     }
 
-    /// A filled number or boolean becomes the text the input holds, such as `1000` for a
-    /// whole float and `"true"` for `true`. A numeric or integer input holds a number instead,
-    /// so filled text such as `"19.99"` becomes one.
+    /// Keep formatted numbers as entered until cleanup, including defaults and hook writes.
     fn browser_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             if self.input_type.resolve(context).await?.is_number() {
-                return Ok(to_number(value));
+                return Ok(if self.field.has_state_cleanup() {
+                    value
+                } else {
+                    to_number(value)
+                });
             }
 
             Ok(to_text(value))
@@ -509,26 +514,30 @@ impl Field for TextInput {
     /// JSON integer.
     fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            let value = match value {
-                Value::String(text) if self.trim.resolve(context).await? => {
-                    Value::String(text.trim().to_owned())
+            let input_type = self.input_type.resolve(context).await?;
+            if input_type.is_number()
+                && let Some(number) = self.number(&value)
+            {
+                // An item action can compare an unvalidated sibling.
+                if input_type == InputType::Integer
+                    && (number.fract() != 0.0 || number.abs() > MAX_SAFE_INTEGER)
+                {
+                    return Ok(value);
                 }
-                value => value,
-            };
-
-            Ok(match (self.input_type.resolve(context).await?, value) {
-                (InputType::Numeric, Value::Number(number)) => number
-                    .as_f64()
-                    .map_or(Value::Null, |number| Value::String(number.to_string())),
                 #[expect(
                     clippy::cast_possible_truncation,
-                    reason = "validation rejects integers beyond ±(2⁵³ − 1)"
+                    reason = "the integer is within ±(2⁵³ − 1)"
                 )]
-                (InputType::Integer, Value::Number(number)) => number
-                    .as_f64()
-                    .map_or(Value::Null, |number| Value::from(number as i64)),
-                (_, Value::String(text)) if text.is_empty() => Value::Null,
-                (_, value) => value,
+                return Ok(if input_type == InputType::Integer {
+                    Value::from(number as i64)
+                } else {
+                    Value::String(number.to_string())
+                });
+            }
+
+            Ok(match value {
+                Value::String(text) if text.is_empty() => Value::Null,
+                value => value,
             })
         })
     }
@@ -548,6 +557,27 @@ impl Field for TextInput {
                     .await;
             }
 
+            // Resolve the rule before checking for blank input: a bad pattern is a configuration error.
+            let validation = match input_type {
+                InputType::Email => Some((
+                    Rule::email(),
+                    "email",
+                    "The :attribute field must be a valid email address.",
+                )),
+                InputType::Url => Some((
+                    Rule::url(["http", "https"]),
+                    "url",
+                    "The :attribute field must be a valid URL.",
+                )),
+                InputType::Tel => Some((
+                    tel_rule(&self.tel_regex.resolve(context).await?)
+                        .map_err(laravel::Error::msg)?,
+                    "regex",
+                    "The :attribute field must be a valid phone number.",
+                )),
+                _ => None,
+            };
+
             let Some(text) = value.as_str().or_else(|| value.is_null().then_some("")) else {
                 return Ok(Some(field.validation_message(
                     "string",
@@ -559,12 +589,6 @@ impl Field for TextInput {
                 return Ok(field.required_error(&Value::Null));
             }
 
-            let text = if self.trim.resolve(context).await? {
-                text.trim()
-            } else {
-                text
-            };
-
             if let Some(error) = self
                 .length_error(context, field, Some(text.chars().count()), false)
                 .await?
@@ -572,25 +596,8 @@ impl Field for TextInput {
                 return Ok(Some(error));
             }
 
-            // Laravel's own rules, so Filament accepts the values an app's rules do.
-            let (rule, key, message) = match input_type {
-                InputType::Email => (
-                    Rule::email(),
-                    "email",
-                    "The :attribute field must be a valid email address.",
-                ),
-                InputType::Url => (
-                    Rule::url(["http", "https"]),
-                    "url",
-                    "The :attribute field must be a valid URL.",
-                ),
-                InputType::Tel => (
-                    Rule::regex(tel_pattern(self.tel_regex.resolve(context).await?))
-                        .map_err(|error| laravel::Error::msg(error.to_string()))?,
-                    "regex",
-                    "The :attribute field must be a valid phone number.",
-                ),
-                _ => return Ok(None),
+            let Some((rule, key, message)) = validation else {
+                return Ok(None);
             };
             // The fixed key keeps a name such as `contact.email` from being read as a path.
             let input = Map::from_iter([("value".to_owned(), Value::String(text.to_owned()))]);
@@ -607,6 +614,24 @@ impl Field for TextInput {
 }
 
 impl TextInput {
+    fn number(&self, value: &Value) -> Option<f64> {
+        if value.is_number() || !self.field.has_state_cleanup() {
+            return value.as_f64();
+        }
+
+        // Never accept a rounded amount when converting formatted decimal text.
+        let text = value.as_str()?.trim();
+        if !is_decimal(text) {
+            return None;
+        }
+        let number = text
+            .parse::<f64>()
+            .ok()
+            .filter(|number| number.is_finite())?;
+        (number.to_string().parse::<BigDecimal>().ok()? == text.parse::<BigDecimal>().ok()?)
+            .then_some(number)
+    }
+
     /// The validation message for the value of a numeric or integer input, or `None`.
     async fn validate_number(
         &self,
@@ -618,15 +643,13 @@ impl TextInput {
         let not_a_number =
             || field.validation_message("numeric", "The :attribute field must be a number.");
 
-        let number = match value {
-            Value::Null => return Ok(field.required_error(&Value::Null)),
-            Value::Number(number) => number.as_f64().unwrap_or(f64::NAN),
-            _ => return Ok(Some(not_a_number())),
-        };
-
-        if !number.is_finite() {
-            return Ok(Some(not_a_number()));
+        if value.is_null() || (self.field.has_state_cleanup() && value == "") {
+            return Ok(field.required_error(&Value::Null));
         }
+
+        let Some(number) = self.number(value) else {
+            return Ok(Some(not_a_number()));
+        };
 
         if input_type == InputType::Integer {
             if number.fract() != 0.0 {
@@ -867,13 +890,19 @@ fn is_decimal(text: &str) -> bool {
 /// `.` and `/`.
 const TEL_PATTERN: &str = r"^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$";
 
-/// The pattern from [`TextInput::tel_regex`], or [`TEL_PATTERN`] when it's empty.
-fn tel_pattern(regex: String) -> String {
-    if regex.is_empty() {
-        TEL_PATTERN.to_owned()
-    } else {
-        regex
-    }
+fn tel_rule(regex: &str) -> Result<Rule, String> {
+    Rule::regex(if regex.is_empty() { TEL_PATTERN } else { regex }).map_err(|error| {
+        // A regex parse error spans several lines; its last one names the problem.
+        format!(
+            "its tel_regex() isn't a valid pattern: {}",
+            error
+                .to_string()
+                .lines()
+                .last()
+                .unwrap_or_default()
+                .trim_start_matches("error: ")
+        )
+    })
 }
 
 /// The message shown after copying unless [`TextInput::copy_message`] sets another.

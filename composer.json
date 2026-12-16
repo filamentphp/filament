@@ -105,11 +105,17 @@
         "test:serial:pgsql": "pest --configuration=phpunit.pgsql.xml --group=serial",
         "test:serial:sqlsrv": "pest --configuration=phpunit.sqlsrv.xml --group=serial",
         "test:all-databases": [
+            "Composer\\Config::disableProcessTimeout",
             "@test:sqlite",
+            "@test:serial:sqlite",
             "@test:mysql",
+            "@test:serial:mysql",
             "@test:mariadb",
+            "@test:serial:mariadb",
             "@test:pgsql",
-            "@test:sqlsrv"
+            "@test:serial:pgsql",
+            "@test:sqlsrv",
+            "@test:serial:sqlsrv"
         ],
         "test:phpstan": "phpstan analyse",
         "test": [

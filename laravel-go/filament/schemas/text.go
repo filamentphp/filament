@@ -12,7 +12,7 @@ import (
 type Text struct {
 	filament.ComponentBase[*Text]
 
-	content             filament.Prop[string]
+	content             any // filament.Prop[string] or filament.Prop[filament.HTMLString]
 	color               filament.Prop[filament.Color]
 	size                *filament.Prop[filament.TextSize]
 	weight              *filament.Prop[filament.FontWeight]
@@ -27,23 +27,28 @@ type Text struct {
 	copyMessageDuration *filament.Prop[int]
 }
 
-// NewText returns text with this content: a string, a callback or an
-// [filament.Expression], as [Text.Content] takes.
-func NewText[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](content V) *Text {
-	text := &Text{
-		content: filament.NewProp[string](content),
-		color:   filament.NewProp[filament.Color](filament.ColorGray),
-	}
-	text.ComponentBase = filament.NewLeafComponentBase(text, "text")
-
-	return text
+type textContent interface {
+	string | filament.HTMLString | func(ctx *filament.Context) (string, error) | func(ctx *filament.Context) (filament.HTMLString, error) | filament.Expression[string]
 }
 
-// Content sets the content: a string, a callback that works it out from
-// ctx each time the text renders, such as a summary of the form's state, or
-// an [filament.Expression] the browser follows as the user changes the form.
-func (t *Text) Content[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](content V) *Text {
-	t.content = filament.NewProp[string](content)
+// NewText returns text with the given [Text.Content].
+func NewText[V textContent](content V) *Text {
+	text := &Text{color: filament.NewProp[filament.Color](filament.ColorGray)}
+	text.ComponentBase = filament.NewLeafComponentBase(text, "text")
+
+	return text.Content(content)
+}
+
+// Content sets a string, a [filament.HTMLString], or a callback that returns
+// either from ctx each time the text renders. The browser follows a string
+// [filament.Expression] as the user changes the form. An empty string clears it.
+func (t *Text) Content[V textContent](content V) *Text {
+	switch any(content).(type) {
+	case filament.HTMLString, func(*filament.Context) (filament.HTMLString, error):
+		t.content = filament.NewProp[filament.HTMLString](content)
+	default:
+		t.content = filament.NewProp[string](content)
+	}
 
 	return t
 }

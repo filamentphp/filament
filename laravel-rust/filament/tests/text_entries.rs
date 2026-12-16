@@ -2,13 +2,15 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use filament::expression::{state, when};
 use filament::forms::{Form, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
-use filament::schemas::Responsive;
-use filament::{Color, Context, Page, Panel, Schema};
+use filament::schemas::{CustomComponent, Responsive};
+use filament::{Color, Context, HtmlString, Page, Panel, Schema, Subject};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -49,6 +51,10 @@ async fn removing_limits_restores_browser_updates_but_zero_keeps_server_formatti
                 .without_words(),
             entry("characters").limit(0),
             entry("words").words(0),
+            entry("formatted")
+                .format_state_using(|_, _| async { Ok("Custom") })
+                .without_format_state_using(),
+            entry("amount").money("EUR").without_format_state_using(),
         )),
     );
     app.get(PAGE)
@@ -58,7 +64,10 @@ async fn removing_limits_restores_browser_updates_but_zero_keeps_server_formatti
         .equals("page.schema.0.schema.1.props.state", "Two words")
         .has("page.schema.0.schema.1.expressions.state")
         .missing("page.schema.0.schema.2.expressions.state")
-        .missing("page.schema.0.schema.3.expressions.state");
+        .missing("page.schema.0.schema.3.expressions.state")
+        .has("page.schema.0.schema.4.expressions.state")
+        .missing("page.schema.0.schema.4.props.items")
+        .has("page.schema.0.schema.5.expressions.state");
 }
 
 #[laravel::test]
@@ -77,6 +86,12 @@ async fn numbers_and_money_round_half_to_even_in_english_like_laravel() {
                 .numeric_max_decimal_places(1),
             number(json!(" 1e3")).numeric(),
             number(json!(12_345_678_901_234_567_890_u64)).numeric(),
+            number(json!(9_007_199_254_740_993_u64))
+                .numeric()
+                .numeric_thousands_separator(" "),
+            number(json!(9_007_199_254_740_993_u64))
+                .money("EUR")
+                .money_divide_by(100),
             number(json!("n/a")).numeric(),
             number(json!(-1234.5)).money("usd"),
             number(json!(1234.5)).money("jpy"),
@@ -94,7 +109,9 @@ async fn numbers_and_money_round_half_to_even_in_english_like_laravel() {
             "1,234.568",
             "1,234.5",
             "1,000",
-            "12,345,678,901,234,567,000",
+            "12,345,678,901,234,567,890",
+            "9 007 199 254 740 993",
+            "€90,071,992,547,409.93",
             "n/a",
             "-$1,234.50",
             "¥1,234",
@@ -105,6 +122,256 @@ async fn numbers_and_money_round_half_to_even_in_english_like_laravel() {
             "true",
         ]
     );
+}
+
+#[laravel::test]
+async fn summaries_use_the_current_subject_and_the_last_state_declaration() {
+    struct Account {
+        paid: Value,
+        column: String,
+    }
+
+    let account = Subject::of::<Account>().resolve_using(|_| async {
+        Ok(Account {
+            paid: json!([{"price": "0.10"}, {"price": null}, {"price": "0.20"}]),
+            column: "price".to_owned(),
+        })
+    });
+    let schema = render(Schema::new([
+        TextEntry::new("total")
+            .subject(account)
+            .state(99)
+            .sum(
+                |context: Context| async move {
+                    Ok(context.subject::<Account>()?.expect("account").paid.clone())
+                },
+                |context: Context| async move {
+                    Ok(context.subject::<Account>()?.expect("account").column.clone())
+                },
+            ),
+        TextEntry::new("count")
+            .counts(|_| async { Err(laravel::Error::msg("unused source")) })
+            .state(15),
+        TextEntry::new("replaced")
+            .sum("orders", when(state("draft").is_true(), "amount", "price"))
+            .state(8),
+        TextEntry::new("orders_count").counts("orders").subject(json!({"orders": null})),
+        TextEntry::new("quantity").sum("orders", "quantity").default(42),
+        TextEntry::new("subtotal")
+            .sum(|_| async { Ok(json!("orders")) }, "price")
+            .money("EUR")
+            .money_divide_by(100)
+            .money_locale("de-DE"),
+    ]).subject(json!({
+        "orders": {"a": {"price": 9_007_199_254_740_992_u64, "quantity": null}, "b": {"price": 1, "quantity": null}},
+        "orders_count": 30,
+    }))).await;
+
+    assert_eq!(schema[0]["props"]["state"], 0.3);
+    assert_eq!(schema[1]["props"]["state"], 15);
+    assert_eq!(schema[2]["props"]["state"], 8);
+    assert_eq!(schema[3]["props"]["state"], Value::Null);
+    assert_eq!(schema[4]["props"]["state"], 42);
+    assert_eq!(schema[5]["props"]["items"][0]["text"], "90071992547409.93");
+    assert!(!schema.to_string().contains("9007199254740992"));
+}
+
+#[laravel::test]
+async fn summaries_keep_precise_fractions_for_formatting_and_ordinary_averages_numeric() {
+    let entries = Schema::new([
+        TextEntry::new("subtotal")
+            .sum("orders", "price")
+            .money("EUR")
+            .money_locale("de-DE"),
+        TextEntry::new("lowest").min("orders", "price"),
+        TextEntry::new("highest").max("orders", "price"),
+        TextEntry::new("average").avg("orders", "quantity"),
+        TextEntry::new("mean_price").avg("orders", "price"),
+    ])
+    .subject(json!({
+        "orders": [
+            {"price": "9007199254740992.25", "quantity": 1},
+            {"price": "9007199254740992.50", "quantity": 0},
+            {"price": null, "quantity": 0}
+        ]
+    }));
+    let schema = render(entries).await;
+
+    assert_eq!(
+        schema[0]["props"]["items"][0]["text"],
+        "18014398509481984.75"
+    );
+    assert_eq!(schema[1]["props"]["state"], "9007199254740992.25");
+    assert_eq!(schema[2]["props"]["state"], "9007199254740992.5");
+    assert_eq!(schema[3]["props"]["state"], 1.0 / 3.0);
+    assert_eq!(schema[4]["props"]["state"], "9007199254740992.375");
+}
+
+#[laravel::test]
+async fn summaries_reject_incomplete_rows_and_invalid_numbers() {
+    for row in [
+        json!({}),
+        json!({"price": false}),
+        json!({"price": "unknown"}),
+        json!({"price": "1e999"}),
+    ] {
+        let page = Page::new("settings").content([TextEntry::new("total")
+            .subject(json!({"orders": [{"price": 4}, row]}))
+            .sum("orders", "price")]);
+        common::app([Panel::new("admin").pages([page])])
+            .get(PAGE)
+            .await
+            .assert_server_error();
+    }
+}
+
+#[laravel::test]
+async fn localized_numbers_send_only_rounded_digits_and_resolve_each_items_locale() {
+    let schema = render([
+        TextEntry::new("stock")
+            .state(json!([9_007_199_254_740_993_u64, "1234.565", "n/a"]))
+            .numeric()
+            .numeric_decimal_places(2)
+            .numeric_locale(|context: Context| async move {
+                Ok(if context.entry_state().is_number() {
+                    "en-IN"
+                } else {
+                    "fr-FR"
+                }
+                .to_owned())
+            }),
+        TextEntry::new("price")
+            .state(-123_450)
+            .money("eur")
+            .money_divide_by(100)
+            .money_locale(|context: Context| async move {
+                assert_eq!(context.entry_state(), -123_450);
+                Ok("de-DE".to_owned())
+            })
+            .limit(8),
+        TextEntry::new("amount")
+            .state("123456.789")
+            .money("USD")
+            .money_locale("de-DE")
+            .limit(3),
+    ])
+    .await;
+
+    let numbers = &schema[0]["props"]["items"];
+    assert_eq!(numbers[0]["text"], "9007199254740993.00");
+    assert_eq!(numbers[0]["numberLocale"], "en-IN");
+    assert!(numbers[0].get("currency").is_none());
+    assert_eq!(numbers[1]["text"], "1234.56");
+    assert_eq!(numbers[1]["numberLocale"], "fr-FR");
+    assert_eq!(numbers[2]["text"], "n/a");
+    assert!(numbers[2].get("numberLocale").is_none());
+    let money = &schema[1]["props"]["items"][0];
+    assert_eq!(money["text"], "-1234.50");
+    assert_eq!(money["numberLocale"], "de-DE");
+    assert_eq!(money["currency"], "EUR");
+    let shortened = &schema[2]["props"]["items"][0];
+    assert_eq!(shortened["text"], "123...");
+    assert!(shortened.get("numberLocale").is_none());
+    assert!(shortened.get("currency").is_none());
+    for original in ["1234.565", "-123450", "123456"] {
+        assert!(!schema.to_string().contains(original));
+    }
+}
+
+#[laravel::test]
+async fn custom_separators_and_locale_resets_leave_formatting_on_the_server() {
+    let unused = |_| async { Err(laravel::Error::msg("unused locale")) };
+    let entry = || TextEntry::new("amount").state(1234);
+    let schema = render([
+        entry()
+            .numeric()
+            .numeric_locale(unused)
+            .numeric_thousands_separator(" "),
+        entry()
+            .numeric()
+            .numeric_locale(unused)
+            .without_numeric_locale(),
+        entry()
+            .money("EUR")
+            .money_locale(unused)
+            .without_money_locale(),
+        entry().numeric().numeric_locale(unused).money("JPY"),
+    ])
+    .await;
+
+    for (index, expected) in ["1 234", "1,234", "€1,234.00", "¥1,234"].iter().enumerate() {
+        let item = &schema[index]["props"]["items"][0];
+        assert_eq!(item["text"], *expected);
+        assert!(item.get("numberLocale").is_none());
+        assert!(item.get("currency").is_none());
+    }
+}
+
+#[laravel::test]
+async fn clearing_both_separator_overrides_restores_localization() {
+    let amount = TextEntry::new("amount")
+        .state(1234.5)
+        .numeric()
+        .numeric_locale("de-DE")
+        .numeric_decimal_separator(":")
+        .numeric_thousands_separator(" ");
+    let schema = render([
+        amount.clone().without_numeric_decimal_separator(),
+        amount.clone().without_numeric_thousands_separator(),
+        amount
+            .without_numeric_decimal_separator()
+            .without_numeric_thousands_separator(),
+    ])
+    .await;
+
+    assert_eq!(schema[0]["props"]["items"][0]["text"], "1 234.5");
+    assert_eq!(schema[1]["props"]["items"][0]["text"], "1,234:5");
+    assert_eq!(schema[2]["props"]["items"][0]["text"], "1234.5");
+    assert_eq!(schema[2]["props"]["items"][0]["numberLocale"], "de-DE");
+}
+
+#[laravel::test]
+async fn markdown_resolves_once_for_both_limits_and_rendering() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
+    let schema = render([TextEntry::new("description")
+        .state("**Full** text")
+        .limit(1)
+        .markdown(move |_| {
+            let first = counter.fetch_add(1, Ordering::Relaxed) == 0;
+            async move { Ok(first) }
+        })])
+    .await;
+
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    assert_eq!(schema[0]["props"]["markdown"], true);
+    assert_eq!(schema[0]["props"]["items"][0]["text"], "**Full** text");
+}
+
+#[laravel::test]
+async fn custom_text_entries_keep_their_props_and_format_html_without_sending_the_source() {
+    let schema = render([TextEntry::custom(
+        "status",
+        CustomComponent::new("order-status", json!({"highlight": true})),
+    )
+    .state("private-status")
+    .limit(1)
+    .words(1)
+    .format_state_using(|context, state| async move {
+        assert_eq!(context.entry_state(), &state);
+        Ok(HtmlString::new("<strong>Ready &amp; paid</strong>"))
+    })])
+    .await;
+
+    assert_eq!(schema[0]["type"], "order-status");
+    let props = &schema[0]["props"];
+    assert_eq!(props["highlight"], true);
+    assert_eq!(props["state"], Value::Null);
+    assert_eq!(
+        props["items"][0]["text"],
+        json!({"html": "<strong>Ready &amp; paid</strong>", "plain": "Ready & paid"})
+    );
+    assert!(!schema.to_string().contains("private-status"));
 }
 
 #[laravel::test]

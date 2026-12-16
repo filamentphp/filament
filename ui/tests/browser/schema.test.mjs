@@ -44,6 +44,14 @@ test('the demo rating focuses the selected star and sends one update on leaving 
                             stars: 5,
                             autofocus: true,
                             helperText: 'Choose a star.',
+                            hiddenLabel: true,
+                            inlineLabel: true,
+                            hintIcon: 'heroicon-o-information-circle',
+                            hintIconTooltip: 'Rate your last visit.',
+                            extraInputAttributes: {
+                                id: 'score',
+                                'aria-describedby': 'quality',
+                            },
                             live: { onBlur: true },
                         },
                         schema: [
@@ -53,7 +61,10 @@ test('the demo rating focuses the selected star and sends one update on leaving 
                                 schema: [
                                     {
                                         type: 'text',
-                                        props: { content: 'Service quality' },
+                                        props: {
+                                            content: 'Service quality',
+                                            extraAttributes: { id: 'quality' },
+                                        },
                                     },
                                 ],
                             },
@@ -78,8 +89,10 @@ test('the demo rating focuses the selected star and sends one update on leaving 
     await page.keyboard.press('ArrowRight')
     const fourth = group.getByRole('radio', { name: '4 of 5 stars' })
     await expect(fourth).toBeChecked()
+    await expect(group.locator('#score')).toBeFocused()
     expect(calls).toHaveLength(0)
-    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(page.getByRole('tooltip')).toHaveText('Rate your last visit.')
     await expect.poll(() => calls.length).toBe(1)
     expect(calls[0]).toMatchObject({
         method: 'afterStateUpdated',
@@ -88,7 +101,189 @@ test('the demo rating focuses the selected star and sends one update on leaving 
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(fourth).toHaveAttribute('aria-invalid', 'true')
     await expect(fourth).toHaveAccessibleDescription(
-        'Choose a star. Choose another rating.',
+        'Service quality Choose a star. Choose another rating.',
+    )
+})
+
+test('field descriptions include explicit instructions and errors, never nested controls', async (context) => {
+    const schema = [
+        'text',
+        'password',
+        'numeric',
+        'select',
+        'enhanced',
+        'multiple',
+        'search',
+    ].map((name, index) => ({
+        type: index < 3 ? 'text-input' : 'select',
+        key: `settings.${name}`,
+        props: {
+            name,
+            label: name,
+            type: name,
+            revealable: name === 'password',
+            native: name !== 'enhanced',
+            multiple: name === 'multiple' || name === 'search',
+            searchable: name === 'search',
+            options: [{ value: 'one', label: 'One' }],
+            helperText: 'Helper',
+            hiddenLabel: true,
+            hint: 'Hint',
+            extraInputAttributes: {
+                id: `control-${name}`,
+                'aria-describedby': 'instructions instructions',
+                value: 'Replaced',
+                disabled: true,
+                required: true,
+                onClick: 'ignored',
+            },
+        },
+    }))
+    schema[0].schema = [
+        {
+            type: 'slot',
+            props: { slot: 'belowLabel' },
+            schema: [
+                {
+                    type: 'text',
+                    props: {
+                        content: 'A & <b>B</b>',
+                        extraAttributes: { id: 'instructions' },
+                    },
+                },
+                field('child', 'Separate field'),
+            ],
+        },
+    ]
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: { state: { text: 'Draft' }, submitActionLabel: 'Save' },
+                schema,
+            },
+        ],
+        () => ({
+            result: null,
+            errors: Object.fromEntries([
+                ...schema.map(({ props }) => [props.name, 'Invalid']),
+                ['child', 'Separate error'],
+            ]),
+        }),
+    )
+    const check = async (invalid) => {
+        for (const {
+            props: { name },
+        } of schema) {
+            const control = page.locator(`#control-${name}`)
+            await expect(control).toBeEnabled()
+            await expect(control).not.toHaveAttribute('required')
+            await expect(control).toHaveAccessibleName(name)
+            await expect(control).toHaveAccessibleDescription(
+                invalid ? 'A & <b>B</b> Helper Invalid' : 'A & <b>B</b> Helper',
+            )
+        }
+    }
+    await check(false)
+    await expect(page.locator('#control-text')).toHaveValue('Draft')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await check(true)
+    await expect(page.getByLabel('Separate field')).toHaveAccessibleDescription(
+        'Separate error',
+    )
+})
+
+test('repeated IDs and local references follow the item while global references stay unchanged', async (context) => {
+    const members = repeater(['one', 'two'])
+    members.props.extraInputAttributes = {
+        id: 'add-member',
+        'data-add': 'yes',
+        'aria-describedby': 'global',
+    }
+    members.props.extraAttributes = { class: 'outer' }
+    members.props.extraFieldWrapperAttributes = { class: 'wrapper' }
+    const guests = repeater([], {
+        name: 'guests',
+        label: 'Guests',
+        addable: false,
+    })
+    guests.props.helperText = 'No invitations.'
+    guests.props.extraInputAttributes = {
+        id: 'guests',
+        'aria-describedby': 'global',
+    }
+    for (const row of members.schema) {
+        row.schema[0].props.extraInputAttributes = {
+            id: 'member',
+            'aria-describedby': 'note global',
+        }
+        row.schema[0].schema = [
+            {
+                type: 'slot',
+                props: { slot: 'suffixActions' },
+                schema: [
+                    {
+                        type: 'action-group',
+                        props: {
+                            label: 'Tools',
+                            extraDropdownAttributes: {
+                                id: 'tools',
+                                'aria-describedby': 'note',
+                            },
+                        },
+                        schema: [{ type: 'button', props: { label: 'Edit' } }],
+                    },
+                ],
+            },
+        ]
+        row.schema.push({
+            type: 'text',
+            props: { content: row.props.item, extraAttributes: { id: 'note' } },
+        })
+    }
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: {
+                state: { members: ['one', 'two'], guests: [] },
+                extraAttributes: { name: 'directory' },
+            },
+            schema: [
+                {
+                    type: 'text',
+                    props: {
+                        content: 'All',
+                        extraAttributes: { id: 'global' },
+                    },
+                },
+                members,
+                guests,
+            ],
+        },
+    ])
+    const controls = page
+        .locator('form[name=directory]')
+        .getByLabel('Member name')
+    await expect(controls.first()).toHaveAccessibleDescription('one All')
+    await expect(controls.last()).toHaveAccessibleDescription('two All')
+    expect(await controls.first().getAttribute('id')).not.toBe(
+        await controls.last().getAttribute('id'),
+    )
+    for (const [index, item] of ['one', 'two'].entries()) {
+        await page.getByRole('button', { name: 'Tools' }).nth(index).click()
+        const menu = page.getByRole('menu')
+        await expect(menu).toHaveAccessibleDescription(item)
+        await expect(menu).not.toHaveAttribute('id', 'tools')
+        await page.keyboard.press('Escape')
+    }
+    await expect(
+        page.locator('.outer.wrapper #add-member[data-add=yes]'),
+    ).toHaveAccessibleDescription('All')
+    await expect(page.locator('fieldset#guests')).toHaveAccessibleDescription(
+        'All No invitations.',
     )
 })
 
@@ -112,6 +307,7 @@ test('affix actions run inside the input wrapper with the current form state', a
             label: name,
             multiple: name !== 'category',
             searchable: name === 'topics',
+            prefix: `Choose ${name}`,
             options: [{ value: 'one', label: 'One' }],
         },
     }))
@@ -141,6 +337,9 @@ test('affix actions run inside the input wrapper with the current form state', a
                             {
                                 type: 'button',
                                 key: `${control.key}.@${slot}.inspect`,
+                                hiddenWhen: {
+                                    eq: [{ state: 'text' }, { value: 'Ada' }],
+                                },
                                 props: {
                                     label: `Inspect ${control.props.name} ${slot}`,
                                     actionName: 'inspect',
@@ -174,14 +373,22 @@ test('affix actions run inside the input wrapper with the current form state', a
         },
     )
 
+    await expect(page.getByRole('button', { name: /^Inspect / })).toHaveCount(0)
     await page.getByRole('textbox', { name: 'text', exact: true }).fill('Grace')
+    for (const { props } of choices) {
+        await page.getByText(props.prefix).click()
+        await expect(
+            page.getByRole('combobox', { name: props.label }),
+        ).toBeFocused()
+    }
     for (const control of [...inputs, ...choices]) {
         const name = control.props.name
         for (const side of ['prefix', 'suffix']) {
             const button = page
                 .locator(`.fi-input-wrp-${side}`)
                 .getByRole('button', { name: `Inspect ${name} ${side}Actions` })
-            await button.click()
+            await button.focus()
+            await page.keyboard.press('Enter')
             await expect
                 .poll(() => calls.at(-1)?.component)
                 .toBe(`${control.key}.@${side}Actions.inspect`)
@@ -214,6 +421,7 @@ test('affix actions run inside the input wrapper with the current form state', a
     await expect(page.getByRole('textbox', { name: 'integer' })).toHaveValue(
         '3',
     )
+    expect(calls.map(({ method }) => method)).toEqual(Array(12).fill('action'))
 })
 
 test('field controls preserve acronyms and internal capitals in their accessible names', async (context) => {

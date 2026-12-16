@@ -13,10 +13,6 @@ Validation runs on the server when the form submits. Each field shows its first 
 
 ## Available rules
 
-### Active URL
-
-Laravel Rust has no active URL rule, so Filament for Laravel Rust doesn't offer one. Use [a custom rule](#custom-rules) to check a DNS record.
-
 ### After (date)
 
 The field value must be a date after a given date. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-after)
@@ -752,6 +748,8 @@ TextInput::new("company")
 ```
 
 ## Custom rules
+
+To check that a URL's host has a DNS record, use a custom rule. Laravel Rust has no built-in active URL rule.
 
 You may write a custom rule by implementing Laravel Rust's `ValidationRule` trait, and add it with `Rule::custom()`:
 

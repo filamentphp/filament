@@ -174,6 +174,7 @@ func ImportForm(importRows func(ctx *filament.Context, rows [][]string) error) *
 	return forms.NewForm("import").
 		Schema([]filament.Component{
 			forms.NewFileUpload("file").
+				Required(true).
 				AcceptedFileTypes("text/plain").
 				StoreFiles(false),
 		}).

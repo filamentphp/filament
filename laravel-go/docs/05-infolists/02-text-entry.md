@@ -120,7 +120,7 @@ infolists.NewTextEntry("status").
 	})
 ```
 
-Other callbacks, such as `Color()` and `Tooltip()`, still receive the original state from `ctx.EntryState()`. Formatting runs on the server, so a formatted entry doesn't follow a [browser expression](overview#showing-entries-alongside-fields). Each format method replaces any earlier one, and `FormatStateUsing(nil)` removes it.
+Other callbacks, such as `Color()` and `Tooltip()`, still receive the original state from `ctx.EntryState()`. Formatting runs on the server, so a formatted entry doesn't follow a [browser expression](overview#showing-entries-alongside-fields). Each format method replaces any earlier one, and `WithoutFormatStateUsing()` removes it.
 
 <DynamicSetting language="go" methods="FormatStateUsing()" expressions="none" />
 
@@ -209,7 +209,18 @@ infolists.NewTextEntry("stock").
 	NumericDecimalPlaces(0)
 ```
 
-Number formatting is always English. You may set `NumericDecimalSeparator()` and `NumericThousandsSeparator()` yourself, and an empty thousands separator removes it:
+You may choose another locale using `NumericLocale()`. `WithoutNumericLocale()` restores English formatting:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/infolists"
+
+infolists.NewTextEntry("weight").
+	Numeric().
+	NumericDecimalPlaces(2).
+	NumericLocale("de-DE")
+```
+
+Setting `NumericDecimalSeparator()` or `NumericThousandsSeparator()` overrides the locale. An empty thousands separator disables grouping:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"
@@ -221,7 +232,9 @@ infolists.NewTextEntry("stock").
 	NumericThousandsSeparator(".")
 ```
 
-<DynamicSetting language="go" methods="NumericDecimalPlaces() NumericMaxDecimalPlaces() NumericDecimalSeparator() NumericThousandsSeparator()" expressions="none" />
+Use `WithoutNumericDecimalSeparator()` and `WithoutNumericThousandsSeparator()` to clear custom separators. The locale applies again once both overrides are gone.
+
+<DynamicSetting language="go" methods="NumericDecimalPlaces() NumericMaxDecimalPlaces() NumericLocale() NumericDecimalSeparator() NumericThousandsSeparator()" expressions="none" />
 
 ### Money formatting
 
@@ -234,19 +247,22 @@ infolists.NewTextEntry("price").
 	Money("EUR")
 ```
 
-Use `MoneyDivideBy()` to convert stored minor units, such as cents:
+Use `MoneyDivideBy()` to convert stored minor units, such as cents, and `MoneyLocale()` to choose a locale:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"
 
 infolists.NewTextEntry("price").
 	Money("EUR").
-	MoneyDivideBy(100)
+	MoneyDivideBy(100).
+	MoneyLocale("de-DE")
 ```
 
-An empty currency uses USD. Amounts are formatted in English, with each currency's own number of decimal places unless you set `MoneyDecimalPlaces()`. Values that aren't numeric display unchanged.
+An empty currency uses USD. Amounts use English formatting by default, with each currency's own number of decimal places unless you set `MoneyDecimalPlaces()`. `WithoutMoneyLocale()` restores English formatting. Values that aren't numeric display unchanged.
 
-<DynamicSetting language="go" methods="Money() MoneyDivideBy() MoneyDecimalPlaces()" expressions="none" />
+With `NumericLocale()` or `MoneyLocale()`, the browser formats the rounded number. If `Limit()` shortens it, the entry shows the shortened text instead.
+
+<DynamicSetting language="go" methods="Money() MoneyDivideBy() MoneyLocale() MoneyDecimalPlaces()" expressions="none" />
 
 ### Rendering Markdown
 
@@ -277,6 +293,31 @@ The browser renders Markdown and HTML and sanitizes the result with DOMPurify, r
 Use `Prose(true)` to give the rendered content typographic styles for headings, paragraphs and lists. Markdown has them by default.
 
 <DynamicSetting language="go" methods="Prose()" expressions="browser" />
+
+#### Returning HTML from a formatter
+
+Passing a `filament.HTMLString` to `State()` displays it as literal text by default, subject to `Limit()` and `Words()`. To render HTML without truncation, return a `filament.HTMLString` from `FormatStateUsing()`:
+
+```go
+import (
+	"fmt"
+	"html"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+infolists.NewTextEntry("reference").
+	FormatStateUsing(func(ctx *filament.Context, state any) (filament.HTMLString, error) {
+		return filament.HTMLString("<strong>" + html.EscapeString(fmt.Sprint(state)) + "</strong>"), nil
+	})
+```
+
+Escape values you insert into the markup. Filament sanitizes `HTMLString` too, without parsing it as Markdown.
+
+For rich editor content, render the document to HTML in your application first. Filament removes images and inline styles.
+
+Links inside the content become plain text when the entry has a URL, an action or copying enabled.
 
 ## Listing multiple values
 
@@ -346,6 +387,75 @@ infolists.NewTextEntry("tags").
 An empty separator removes it.
 
 <DynamicSetting language="go" methods="LimitList() ExpandableLimitedList() Separator()" expressions="none" />
+
+## Aggregating relationships
+
+Use `Counts()` to count records in a loaded relationship, or `Sum()`, `Avg()`, `Min()` and `Max()` to summarize a numeric column. Load only the rows the user may see on the [subject](overview#reading-a-subject-and-related-data):
+
+```go
+import "github.com/filamentphp/filament-laravel-go/infolists"
+
+infolists.NewTextEntry("orders_count").
+	Counts("orders").
+	Placeholder("Not loaded")
+
+infolists.NewTextEntry("subtotal").
+	Sum("orders", "total").
+	Money("EUR")
+```
+
+Filament reads the named key on the current map subject without querying for more rows. A missing or `nil` collection has no value, while an empty collection has a count of zero.
+
+Column summaries skip `nil` and have no value if no numbers remain. A missing or nonnumeric column returns an error.
+
+For a typed subject or a subset of rows, return a slice, array or string-keyed map from a callback. The column can be a map key or an exported struct field name, supplied directly or by a callback:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+type Order struct {
+	Total int
+}
+
+type Account struct {
+	PaidOrders []Order
+}
+
+infolists.NewTextEntry("paid_total").
+	Sum(func(ctx *filament.Context) (any, error) {
+		account, err := ctx.Subject[Account]()
+		if err != nil || account == nil {
+			return nil, err
+		}
+
+		return account.PaidOrders, nil
+	}, "Total")
+```
+
+<DynamicSetting language="go" methods="Counts() Sum() Avg() Min() Max()" expressions="none" />
+
+If you load one page of orders, the summary covers only that page. For a total across all authorized orders, calculate it in your query and use `State()` to replace the summary:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+infolists.NewTextEntry("total").
+	State(func(ctx *filament.Context) (any, error) {
+		account, err := ctx.Subject[map[string]any]()
+		if err != nil || account == nil {
+			return nil, err
+		}
+
+		return (*account)["orders_sum_total"], nil
+	}).
+	Money("EUR")
+```
 
 ## Customizing the text size
 
@@ -430,6 +540,29 @@ infolists.NewTextEntry("description").
 
 <DynamicSetting language="go" methods="Limit() LimitEnd() Words() WordsEnd()" expressions="none" />
 
+The entry sends only the shortened text by default. If the user may see the full value, you can show it on hover and keyboard focus and let them copy it:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+func fullDescription(ctx *filament.Context) (string, error) {
+	description, _ := ctx.EntryState().(string)
+
+	return description, nil
+}
+
+infolists.NewTextEntry("description").
+	Words(10).
+	Tooltip(fullDescription).
+	Copyable(true).
+	CopyableState(fullDescription)
+```
+
+Keep essential details visible in the entry or its helper text, since touch users may miss a tooltip.
+
 ### Limiting text to a specific number of lines
 
 You may clamp the text to a number of lines using `LineClamp()`. Zero removes the clamp:
@@ -440,6 +573,8 @@ import "github.com/filamentphp/filament-laravel-go/infolists"
 infolists.NewTextEntry("description").
 	LineClamp(2)
 ```
+
+Clamping only changes what is visible. The browser still receives and copies the full text.
 
 ### Preventing text wrapping
 
@@ -484,7 +619,7 @@ infolists.NewTextEntry("api_key").
 	CopyMessageDuration(1500)
 ```
 
-`CopyableState()` copies a different value from the one displayed. Copying needs a secure (HTTPS) connection, and an entry with a [URL](overview#presenting-the-value) opens the link instead.
+By default, copying uses the displayed plain text, including the prefix and suffix, without Markdown or HTML tags. `CopyableState()` overrides it. Copying needs a secure (HTTPS) connection. A [URL](overview#presenting-the-value) or action on the value takes precedence.
 
 <DynamicSetting language="go" methods="Copyable() CopyMessage()" expressions="browser" />
 

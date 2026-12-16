@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
@@ -23,6 +24,7 @@ use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\DisplayItems;
 use Filament\Schemas\Method;
 use Illuminate\Http\Request;
+use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 
 it('renders nested components through the public extension API with absolute keys', function (): void {
@@ -159,6 +161,42 @@ it('refreshes custom display rows from the visible collection after a structural
         ->assertJsonPath('schema.0.schema.0.schema.0.schema.0.expressions.state.entryState.0.state', 'members.second.name')
         ->assertJsonPath('schema.0.schema.0.schema.0.schema.1.props.state', null)->assertDontSee('Private');
 })->with(['../members', '/members']);
+
+it('resolves `HtmlString` content with the current form state', function (): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->content([
+            Form::make('billing')->schema([
+                TextInput::make('name')->default('A & B'),
+                Text::make(static fn (Get $get): HtmlString => new HtmlString('<b>' . e($get('name')) . '</b>')),
+            ]),
+        ]),
+    ])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.props.content', ['html' => '<b>A &amp; B</b>', 'plain' => 'A & B']);
+});
+
+it('rejects rich content in an inactive `Text` expression branch', function (): void {
+    $expression = Expression::when(Expression::value(true)->is(true), then: 'Read', otherwise: ['html' => '<b>Paid</b>', 'plain' => 'Paid']);
+    Panel::make('admin')->pages([Page::make('dashboard')->content([Text::make($expression)])])->register();
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, 'Text content expressions must return strings.');
+});
+
+it('clears `Text` content without evaluating a replaced callback', function (): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->content([
+            Text::make(null)->content('Plain'),
+            Text::make(static fn (): never => throw new RuntimeException('Replaced content evaluated'))->content(null),
+        ]),
+    ])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.content', 'Plain')
+        ->assertJsonPath('props.page.schema.1.props.content', '');
+});
 
 it('replaces `Text` styling callbacks and clears optional typography', function (): void {
     $replaced = static fn (): never => throw new RuntimeException('Replaced styling evaluated');
@@ -316,6 +354,12 @@ it('rejects duplicate static keys without running request callbacks', function (
 
     expect(fn () => Panel::make('admin')->pages([DuplicateKeysPage::class])->register())
         ->toThrow(LogicException::class, 'More than one component has the key [settings.name].');
+
+    expect(fn () => Schema::validate([
+        TextInput::make('email')
+            ->suffixAction(static fn (): never => throw new RuntimeException('Action evaluated'))
+            ->suffixAction(ActionGroup::make('tools')->actions([Action::make('edit'), Action::make('edit')])),
+    ]))->toThrow(LogicException::class, 'More than one component has the key [email.@suffixActions.tools.edit].');
 });
 
 it('rejects duplicate keys from request-dependent schemas', function (): void {

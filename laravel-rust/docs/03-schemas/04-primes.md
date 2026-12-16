@@ -12,9 +12,40 @@ use filament::schemas::Text;
 Text::new("Choose a page from the navigation to get started.")
 ```
 
-You may change the text's content using `content()`.
+You may change the text's content using `content()`, or clear it with `content("")`.
 
 <DynamicSetting language="rust" methods="content()" expressions="browser" />
+
+## Rendering HTML
+
+Pass an `HtmlString` to `new()` or `content()` to include links and emphasis:
+
+```rust
+use filament::HtmlString;
+use filament::schemas::Text;
+
+Text::new(HtmlString::new(r#"<strong>Warning:</strong> Read the <a href="/terms">terms</a>."#))
+```
+
+The browser sanitizes every `HtmlString`. It keeps `strong`, `b`, `em`, `i`, `br`, `code` and `a` with an HTTP, HTTPS or relative `href`. Only `href` on links survives. Badges and copy buttons keep link text without making it interactive.
+
+Only send content the user may see. Escape interpolated values and check link destinations before including them in HTML.
+
+A closure may return a `String` or an `HtmlString`. For example, to display a quantity from the form:
+
+```rust
+use filament::{Context, HtmlString};
+use filament::schemas::Text;
+
+Text::new(|context: Context| async move {
+    let count = context.get("count").as_u64().unwrap_or_default();
+    Ok(HtmlString::new(format!("<strong>{count}</strong> items")))
+})
+```
+
+Expressions return plain strings. For copying, the server strips tags, skips scripts, styles, templates, `noscript`, SVG and MathML, decodes entities and collapses whitespace, including line breaks, to spaces.
+
+You may pass an `HtmlString` directly in [custom component props](../../../ui/docs/03-custom-components.md#rendering-formatted-content). Use `plain()` for the text or `as_str()` for the original markup.
 
 ## Coloring text
 

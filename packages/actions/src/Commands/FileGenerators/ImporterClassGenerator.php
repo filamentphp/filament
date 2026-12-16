@@ -183,9 +183,7 @@ class ImporterClassGenerator extends ClassGenerator
             ) {
                 $columnName = $guessedRelationshipName;
                 $columnData['relationship'] = [];
-            } elseif (in_array($type['name'], [
-                'boolean',
-            ])) {
+            } elseif ($type['name'] == 'boolean') {
                 $columnData['rules'][0][] = 'boolean';
                 $columnData['boolean'] = [];
             } elseif (in_array($type['name'], [

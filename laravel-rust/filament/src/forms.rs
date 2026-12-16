@@ -8,14 +8,14 @@
 //! [`field_builders!`](crate::field_builders), as Filament's own fields do.
 
 /// Adds the builder methods that every field has to the [`Field`] type `$field`, which keeps
-/// what they set in its [`FieldBase`]: `key()`, `default()`, `column_span()`, `column_span_full()`,
+/// what they set in its [`FieldBase`]: `key()`, `id()`, `without_id()`, `default()`, `column_span()`, `column_span_full()`,
 /// `label()`, `helper_text()`, `required()`,
 /// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `submit_using()`,
 /// `after_state_updated()`, `live()`, the partial renders, `max_items_for_processing()`, `validated()`, `rules()`,
 /// `validation_attribute()`, `validation_messages()`, the hint, label and attribute settings, and
 /// the content slots, `above_label()` to `below_error_message()`. Value settings take a fixed value,
 /// a closure or an [`Expression`](crate::expression::Expression), except `max_items_for_processing()`, which takes a [`Limit`],
-/// and `rules()`, which takes rules or a closure, since rules run only on the server.
+/// and `rules()`, `strip_characters()` and `trim()`, which don't take expressions.
 /// Lifecycle callbacks take closures.
 /// They're inherent methods, so apps call them without importing a trait. Filament's own fields
 /// use it, and so do custom ones.
@@ -78,6 +78,20 @@ macro_rules! field_builders {
                 self
             }
 
+            /// Sets the input's HTML ID to text or a closure's result, without changing the key or name.
+            #[must_use]
+            pub fn id(mut self, id: impl Into<$crate::props::Prop<String>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.id = Some(id.into());
+                self
+            }
+
+            /// Clears the HTML ID set by `id()`.
+            #[must_use]
+            pub fn without_id(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).wrapper.id = None;
+                self
+            }
+
             /// Updates the field's span in its parent schema with a number for `Lg`
             /// or an array of `(Breakpoint, Span)` pairs.
             ///
@@ -115,6 +129,30 @@ macro_rules! field_builders {
             #[must_use]
             pub fn helper_text(mut self, helper_text: impl Into<$crate::props::Prop<String>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).helper_text = helper_text.into();
+                self
+            }
+
+            /// Removes exact strings in order before trimming and validating a string value.
+            /// Takes a string, a list, or a closure returning `Vec<String>` from the
+            /// [`Context`]($crate::Context). Each call replaces the previous setting.
+            #[must_use]
+            pub fn strip_characters(mut self, characters: impl Into<$crate::props::Prop<Vec<String>>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).strip_characters = Some(Box::new(characters.into()));
+                self
+            }
+
+            /// Removes the setting made by `strip_characters()`.
+            #[must_use]
+            pub fn without_strip_characters(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).strip_characters = None;
+                self
+            }
+
+            /// Removes whitespace from both ends of a string before validation and submission:
+            /// a flag or a closure that works it out from the [`Context`]($crate::Context).
+            #[must_use]
+            pub fn trim(mut self, trim: impl Into<$crate::props::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).trim = trim.into();
                 self
             }
 
@@ -825,10 +863,10 @@ pub use rule_shortcut::RuleShortcut;
 #[cfg(feature = "database")]
 #[doc(hidden)]
 pub use rule_shortcut::{DatabaseRuleSettings, ModifyRule};
-pub use select::{Select, SelectDefault, SelectOption};
+pub use select::{Select, SelectActionCustomizer, SelectDefault, SelectOption, SelectOptionLabel};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
-pub use text_input::{InputType, TextInput};
+pub use text_input::{InputType, IntoNumericBound, TextInput};
 
 pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send>>;
 

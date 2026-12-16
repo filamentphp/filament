@@ -8,6 +8,7 @@ import {
     Schema,
     type SchemaComponent,
     TextEntry,
+    type TextEntryProps,
     useComponentMethod,
 } from '../../../react'
 import { MethodsUrlContext } from '../../../react/call-method'
@@ -28,8 +29,8 @@ registerComponents({
             <RepeatableTableCells schema={schema} />
         </tr>
     ),
-    summary: (props: EntryProps, { children, key }) => (
-        <TextEntry {...props}>
+    summary: (props: TextEntryProps, { children, key, slots }) => (
+        <TextEntry {...props} slots={slots}>
             {children}
             <Refresh componentKey={key} />
         </TextEntry>

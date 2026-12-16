@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Actions\Action;
 use Filament\Context;
 use Filament\Contracts\HasLabel;
 use Filament\Expression;
@@ -14,6 +15,8 @@ use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Illuminate\Http\Request;
+use Illuminate\Support\HtmlString;
 
 enum SelectTestPriority
 {
@@ -55,6 +58,86 @@ it('fills selects in browser representation and labels the first enabled option 
         ->assertJsonPath('props.page.schema.0.schema.0.props.optionLabels.2', 'Review')
         ->assertJsonPath('props.page.schema.0.schema.1.props.options.0', ['value' => '1', 'label' => 'One'])
         ->assertJsonPath('props.page.schema.0.schema.2.props.options.1.disabled', true);
+});
+
+it('validates fixed option forms at registration without calling dynamic schemas or action customizers', function (): void {
+    Schema::validate([Select::make('owner')->manageOptionForm(static fn (): never => throw new RuntimeException)->manageOptionActions(static fn (): never => throw new RuntimeException)]);
+
+    expect(static fn () => Schema::validate([Select::make('owner')->editOptionForm([TextInput::make('name'), TextInput::make('name')])]))
+        ->toThrow(LogicException::class, 'More than one component has the key');
+});
+
+it('resolves option actions against the whole form without sharing writes between customizers', function (): void {
+    $owner = Select::make('owner')->default('0')
+        ->options(Expression::when(Expression::state('group')->is('writers'), then: [SelectOption::make('0', 'Ada')], otherwise: []))
+        ->manageOptionForm([TextInput::make('name')])
+        ->manageOptionActions(static function (Context $context): void {
+            $context->set('owner', '1');
+        })
+        ->editOptionAction(static fn (Action $action, string $state): Action => $action->label("Edit {$state}"));
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([$owner, TextInput::make('group')->default('writers')]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state.owner', '0')
+        ->assertJsonFragment(['label' => 'Edit 0']);
+});
+
+it('injects the owner, action schema and validated data in a nested option form and bubbles the change once', function (): void {
+    $updated = [];
+    $created = [];
+    $owner = Select::make('owner')->options(['0' => 'Ada', '1' => 'Grace'])
+        ->suffixAction(Action::make('inspect')->icon('heroicon-m-eye')->action(static fn (): string => 'Inspected'))
+        ->manageOptionForm(static fn (Schema $form, Schema $schema): Schema => $form === $schema ? $schema->components([TextInput::make('name')->required()]) : throw new RuntimeException)
+        ->editOptionForm(null)
+        ->manageOptionActions(static fn (Action $action): Action => $action->label('Manage'))
+        ->createOptionAction(static fn (Action $action): Action => $action->label('Add person'))
+        ->createOptionUsing(static function (Select $component, Schema $schema, Schema $form, array $data, Get $get, string $state) use (&$created): int {
+            $created[] = [$component->getName(), $schema === $form, $schema->getComponents()[0]->getName(), $data, $get('title'), $state];
+
+            return 0;
+        })
+        ->afterStateUpdated(static function (string $state) use (&$updated): void {
+            $updated[] = $state;
+        });
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            Section::make('Details')->key('details')->statePath('details')->schema([TextInput::make('title'), $owner]),
+        ]),
+    ])])->register();
+
+    $state = ['details.owner' => '1', 'details.title' => 'Unsaved'];
+    $slot = 'form.details.owner.@suffixActions';
+    $this->postJson('/admin/settings', ['component' => "{$slot}.inspect", 'method' => 'action', 'state' => $state])->assertOk()->assertJsonPath('result', 'Inspected');
+    $this->postJson('/admin/settings', ['component' => "{$slot}.editOption", 'method' => 'prepareSurface', 'state' => $state, 'arguments' => ['surface' => 'modal', 'key' => 'editOption:1']])->assertNotFound();
+    $this->postJson('/admin/settings', [
+        'component' => "{$slot}.createOption", 'method' => 'applySurface', 'state' => $state,
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'form', 'method' => 'submit', 'arguments' => (object) [], 'state' => ['name' => 'Ada', 'extra' => 'Ignored'],
+        ]],
+    ])->assertOk()->assertJsonPath('state', ['details.owner' => '0'])->assertJsonFragment(['label' => 'Add person']);
+
+    expect($created)->toBe([['owner', true, 'name', ['name' => 'Ada'], 'Unsaved', '1']])
+        ->and($updated)->toBe(['0']);
+});
+
+it('derives plain labels from `Htmlable` options in groups and expressions', function (): void {
+    $option = SelectOption::make('1', new HtmlString('<strong>Ada</strong><br>R&amp;D'));
+    expect($option->getLabel())->toBe('Ada R&D');
+    $field = Select::make('owner')->default('1')->native(false)->native()->loadingPlaceholder('Loading')->loadingPlaceholder(null)
+        ->options(Expression::when(Expression::state('mode')->is('all'), then: [SelectOption::group('Members', [$option])], otherwise: []));
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([TextInput::make('mode')->default('all'), $field]),
+    ])])->register();
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.props.options.0.options.0.label.plain', 'Ada R&D')
+        ->assertJsonPath('props.page.schema.0.schema.1.props.optionLabels.1.html', '<strong>Ada</strong><br>R&amp;D')
+        ->assertJsonPath('props.page.schema.0.schema.1.props.native', true)
+        ->assertJsonPath('props.page.schema.0.schema.1.props.loadingPlaceholder', null);
 });
 
 it('rejects children and schema callbacks on selects without evaluating them', function (): void {
@@ -419,6 +502,57 @@ it('sends option groups and validates their options like any other', function ()
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['nested' => 'draft', 'grouped' => 'published']])
         ->assertOk()->assertJsonMissingPath('errors');
     expect($submitted)->toBe(['nested' => 'draft', 'grouped' => 'published']);
+});
+
+it('keeps option record keys as values in named groups', function (): void {
+    $select = Select::make('field')->options([
+        'Fields' => ['value' => 'Value', 'label' => 'Label'],
+        'Settings' => ['options' => 'Options', 'disabled' => 'Disabled'],
+    ]);
+
+    expect($select->getOptions(new Context(Request::create('/'))))->toBe([
+        ['label' => 'Fields', 'options' => [['value' => 'value', 'label' => 'Value'], ['value' => 'label', 'label' => 'Label']]],
+        ['label' => 'Settings', 'options' => [['value' => 'options', 'label' => 'Options'], ['value' => 'disabled', 'label' => 'Disabled']]],
+    ]);
+});
+
+it('accepts option and group records in lists and expressions', function (): void {
+    $context = new Context(Request::create('/'));
+    $options = [
+        ['value' => 'draft', 'label' => 'Draft'],
+        ['label' => 'Reviewed', 'options' => [['value' => 'published', 'label' => 'Published', 'disabled' => true]]],
+    ];
+    $select = Select::make('status')->options($options);
+
+    expect($select->getOptions($context))->toBe($options);
+
+    $select->options(Expression::when(Expression::state('status')->is('draft'), then: [], otherwise: [
+        SelectOption::make('draft', 'Draft'),
+        SelectOption::group('Reviewed', [SelectOption::make('published', 'Published')->disabled()]),
+    ]));
+
+    expect($select->getOptions($context))->toBe($options);
+});
+
+it('reads sibling choices once across flat and grouped options', function (): void {
+    $select = new class('role') extends Select
+    {
+        public int $reads = 0;
+
+        public function getSiblingRepeaterItemStates(Context $context): array
+        {
+            $this->reads++;
+
+            return ['members.first.role' => 'editor', 'members.second.role' => 'owner'];
+        }
+    };
+    $select->disableOptionsWhenSelectedInSiblingRepeaterItems()->options(['owner' => 'Owner', 'Staff' => ['editor' => 'Editor'], 'guest' => 'Guest']);
+
+    expect($select->getOptions(new Context(Request::create('/'))))->toBe([
+        ['value' => 'owner', 'label' => 'Owner', 'disabled' => true],
+        ['label' => 'Staff', 'options' => [['value' => 'editor', 'label' => 'Editor', 'disabled' => true]]],
+        ['value' => 'guest', 'label' => 'Guest'],
+    ])->and($select->reads)->toBe(1);
 });
 
 it('labels enum options and accepts only enum cases', function (): void {

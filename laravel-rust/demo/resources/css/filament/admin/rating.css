@@ -1,12 +1,4 @@
 /* The demo's custom rating field. */
-.demo-rating {
-    display: grid;
-    gap: var(--fi-field-gap);
-    border: 0;
-    margin: 0;
-    padding: 0;
-}
-
 .demo-rating-stars {
     display: flex;
     gap: var(--spacing, 0.25rem);
@@ -17,10 +9,6 @@
     color: var(--fi-label-color);
     font-size: 1.5rem;
     line-height: 1;
-
-    .dark & {
-        color: var(--gray-300);
-    }
 
     & input {
         position: absolute;

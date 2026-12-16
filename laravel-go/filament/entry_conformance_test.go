@@ -3,6 +3,7 @@ package filament_test
 import (
 	"errors"
 	"fmt"
+	"html"
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -47,10 +48,26 @@ func textEntriesConformancePage() *filament.Page {
 			FontFamily(filament.FontFamilyMono).LineClamp(2).Wrap(false).
 			Copyable(true).CopyMessage("Done").CopyMessageDuration(500),
 		infolists.NewTextEntry("none").State([]any{}).Placeholder("None"),
+		infolists.NewTextEntry("orders_count").Counts("orders"),
+		infolists.NewTextEntry("subtotal").Sum("orders", "total").Money("USD"),
+		infolists.NewTextEntry("average").Avg("orders", "total"),
+		infolists.NewTextEntry("lowest").Min("orders", "total"),
+		infolists.NewTextEntry("highest").Max("orders", "total"),
+		infolists.NewTextEntry("returns_count").Counts("returns").Default(42),
+		infolists.NewTextEntry("refunds").Sum("returns", "total").Placeholder("None"),
+		infolists.NewTextEntry("invoices_count").Counts("invoices").Placeholder("Not loaded"),
+		infolists.NewTextEntry("status").Key("rich").Limit(1).Copyable(true).
+			FormatStateUsing(func(_ *filament.Context, state any) (filament.HTMLString, error) {
+				return filament.HTMLString("<strong>" + html.EscapeString(fmt.Sprint(state)) + "</strong>"), nil
+			}),
+		infolists.NewTextEntry("published_at").Key("zoned").Timezone("America/New_York").
+			Time().TimeFormat("15:04").DateTimeTooltip().DateTimeTooltipFormat("2006-01-02 15:04"),
 	).Subject(filament.NewMapSubject(map[string]any{
 		"published_at": "2026-03-04 05:06:07", "price": 123456, "total": 1234.5, "status": "draft",
 		"bio": "The quick brown fox jumps over the lazy dog", "tags": "red,green", "notes": "**Bold**",
 		"authors": []any{"Ada", "Grace", "Hedy", "Joan"},
+		"orders":  []map[string]any{{"total": 0}, {"total": -2}, {"total": "12.50"}, {"total": nil}},
+		"returns": []map[string]any{},
 	})))
 }
 

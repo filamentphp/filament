@@ -17,6 +17,7 @@ use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Trigger;
+use Filament\Schemas\Method;
 use Filament\Schemas\TableColumn;
 use Filament\VerticalAlignment;
 use Illuminate\Http\Request;
@@ -875,6 +876,51 @@ it('replaces delete button configuration and can remove its confirmation', funct
         ->assertJsonMissingPath('props.page.schema.0.schema.1.schema.0.props.deleteButton');
 });
 
+it('keeps protected repeater slot fields outside the items while the add button reads the collection', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->fillUsing(static fn (): array => ['team' => ['code' => 'Server', 'members' => ['first' => ['name' => 'Ada', '_record' => 17]]]])
+            ->schema([Section::make('Team')->statePath('team')->schema([
+                Repeater::make('members')->recordIdentity()->schema([TextInput::make('name')])
+                    ->belowContent(TextInput::make('code')->disabled())
+                    ->hintAction(Action::make('inspect')->action(static fn (Get $get): mixed => $get('code')))
+                    ->addAction(static fn (Action $action, Get $get): Action => $action
+                        ->label('Add after ' . $get('first.name'))
+                        ->trigger(static fn (Button $button): Button => $button->badge(static fn (Get $get): string => $get('first.name')))),
+            ])]),
+    ])])->register();
+
+    $state = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonFragment(['label' => 'Add after Ada', 'badge' => 'Ada'])
+        ->json('props.page.schema.0.props.state');
+    expect($state['team.code'])->toBe('Server');
+    $state['team.code'] = 'Edited';
+    $this->postJson('/admin/settings', [
+        'component' => 'form.members.@hintActions.inspect', 'method' => 'action', 'state' => $state,
+    ])->assertOk()->assertJsonPath('result', 'Server');
+});
+
+it('rejects slot writes when a pending hook replaces the row identity', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            Repeater::make('members')->recordIdentity()->schema([
+                TextInput::make('name')->belowContent([
+                    TextInput::make('alias')->afterStateUpdated(static fn (Set $set) => $set('_record', 42))
+                        ->methods(['copy' => Method::write(static fn (Get $get, Set $set) => $set('name', $get('alias')))]),
+                    Action::make('copy')->action(static fn (Get $get, Set $set) => $set('name', $get('alias'))),
+                ]),
+            ]),
+        ]),
+    ])])->register();
+
+    foreach (['alias' => 'copy', 'copy' => 'action'] as $component => $method) {
+        $this->postJson('/admin/settings', [
+            'component' => "form.members.same.name.@belowContent.{$component}", 'method' => $method,
+            'state' => ['members' => ['same'], 'members.same._record' => 17, 'members.same.name' => 'Ada', 'members.same.alias' => 'A'],
+            'updated' => ['members.same.alias'], 'old' => ['members.same.alias' => ''],
+        ])->assertUnprocessable()->assertJsonValidationErrors('arguments');
+    }
+});
+
 it('rejects removal when a pending hook replaces the confirmed record selector', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
@@ -1035,13 +1081,18 @@ it('validates only the action\'s item for `getParentRepeaterItemState()` and ski
                     }),
                 ])
                 ->schema([
-                    TextInput::make('name')->submitUsing(static fn (string $state): string => strtoupper($state)),
+                    TextInput::make('name')->stripCharacters('-')->trim()->distinct()->submitUsing(static fn (string $state): string => strtoupper($state)),
                     TextInput::make('email')->required(),
                 ]),
         ]),
     ])])->register();
 
     $state = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    $this->postJson('/admin/settings', [
+        'component' => 'form.members.grace.@extraItemActions.validated', 'method' => 'action',
+        'state' => [...$state, 'members.ada.name' => ' G-race '],
+    ])->assertUnprocessable()->assertJsonValidationErrors(['members.grace.name'])->assertJsonMissingValidationErrors(['members.ada.name', 'members.ada.email']);
+
     $call = fn (string $item, string $action) => $this->postJson('/admin/settings', [
         'component' => "form.members.{$item}.@extraItemActions.{$action}", 'method' => 'action', 'state' => $state,
     ]);

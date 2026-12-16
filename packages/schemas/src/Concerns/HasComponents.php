@@ -191,7 +191,7 @@ trait HasComponents
             $isAbsoluteKey = true;
         }
 
-        if (is_string($findComponentUsing) || $skipComponentsChildSchemasWhileSearching) {
+        if (is_string($findComponentUsing) || ($skipComponentsChildSchemasWhileSearching !== [])) {
             foreach ($this->getComponents($withActions, $withHidden) as $component) {
                 if ($findComponentUsing instanceof Closure) {
                     if ($findComponentUsing($component)) {
@@ -296,7 +296,7 @@ trait HasComponents
 
         $skipIds = array_map(spl_object_id(...), $skipComponentsChildSchemasWhileSearching);
         sort($skipIds);
-        $cacheKey = $skipIds ? implode('-', $skipIds) : '';
+        $cacheKey = $skipIds !== [] ? implode('-', $skipIds) : '';
 
         $cachedComponent = $this->cachedComponentsByStatePath[(int) $withHidden][$cacheKey][$statePath] ?? null;
 

@@ -74,7 +74,7 @@ func selectDefaultsConformancePage() *filament.Page {
 	})
 	invalid := forms.NewForm("invalid").Schema([]filament.Component{
 		forms.NewSelect("disabled").Multiple(true).Default([]string{"blocked"}).
-			Options([]forms.SelectOption{forms.NewSelectOption("blocked", "Blocked").Disabled(true)}),
+			Options([]forms.SelectOption{{Value: "blocked", Label: "Blocked", Disabled: true}}),
 		forms.NewSelect("unknown").Multiple(true).
 			Default(func(*filament.Context) ([]string, error) { return []string{"missing"}, nil }).Options(options),
 		forms.NewSelect("remote").Multiple(true).Default([]string{"missing"}).

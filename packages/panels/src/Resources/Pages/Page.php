@@ -363,7 +363,7 @@ abstract class Page extends BasePage
     {
         $parameters = $this->getSubNavigationParameters();
 
-        if (! $parameters) {
+        if ($parameters === []) {
             return parent::getSubNavigationBreadcrumbItemUrl();
         }
 

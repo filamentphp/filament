@@ -99,9 +99,14 @@ export function useComponentMethod(key: string) {
  * its helper text and its error, which the control references with
  * `aria-describedby`, beside `aria-invalid` while there's an error.
  */
-export function useField({ name, live }: Pick<FieldProps, 'name' | 'live'>) {
+export function useField({
+    name,
+    live,
+    extraInputAttributes,
+}: Pick<FieldProps, 'name' | 'live' | 'extraInputAttributes'>) {
     const form = useFormContext()
-    const id = useId()
+    const generatedId = useId()
+    const id = extraInputAttributes?.id
     const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
     const onBlur = useRef<(() => void) | undefined>(undefined)
 
@@ -125,9 +130,9 @@ export function useField({ name, live }: Pick<FieldProps, 'name' | 'live'>) {
     }
 
     return {
-        id,
-        descriptionId: `${id}-description`,
-        errorId: `${id}-error`,
+        id: typeof id === 'string' && id ? id : generatedId,
+        descriptionId: `${generatedId}-description`,
+        errorId: `${generatedId}-error`,
         value: ownValue(form.values, name) ?? null,
         error: ownValue(form.errors, name),
         setValue: (value: FormValue) => set(value, false),

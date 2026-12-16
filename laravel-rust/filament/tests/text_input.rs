@@ -2,6 +2,10 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use filament::expression::{state, when};
 use filament::forms::{Form, InputType, TextInput};
 use filament::{Color, Context, Heroicon, Schema};
 use laravel::testing::prelude::*;
@@ -106,6 +110,80 @@ async fn a_text_input_sends_its_props() {
 }
 
 #[laravel::test]
+async fn numeric_bounds_accept_plain_callbacks_and_optional_or_integer_expressions() {
+    let trial = state("plan").is("trial");
+    let app = common::form_app(
+        Submitted::default().form().schema([
+            TextInput::new("plan"),
+            TextInput::new("quantity")
+                .integer()
+                .min_value(|_| async { Ok(1.0) })
+                .max_value(when(trial.clone(), 10, 100)),
+            TextInput::new("weight")
+                .numeric()
+                .min_value(0)
+                .max_value(when(trial.clone(), 1.5, 3.5)),
+            TextInput::new("price")
+                .numeric()
+                .min_value(when(trial, Some(2.0), None))
+                .max_value(|_| async { Ok(50.0) }),
+        ]),
+    );
+
+    for (quantity, price, weight) in [(0, 51, -1), (11, 1, 2)] {
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "plan": "trial", "quantity": quantity, "price": price, "weight": weight,
+            })))
+            .await
+            .assert_errors(&["quantity", "price", "weight"]);
+    }
+    app.post(METHODS)
+        .json(common::submit(json!({
+            "plan": "paid", "quantity": 11, "price": 1, "weight": 2,
+        })))
+        .await
+        .assert_submitted();
+}
+
+#[laravel::test]
+async fn numeric_bounds_can_be_set_and_removed_by_callbacks() {
+    let app = common::form_app(
+        Submitted::default().form().schema([
+            TextInput::new("plan"),
+            TextInput::new("quantity")
+                .integer()
+                .min_value(|context: Context| async move {
+                    Ok((context.get_string("plan").as_deref() == Some("trial")).then_some(1.0))
+                })
+                .max_value(|context: Context| async move {
+                    Ok((context.get_string("plan").as_deref() == Some("trial")).then_some(10.0))
+                }),
+        ]),
+    );
+
+    for quantity in [0, 11] {
+        app.post(METHODS)
+            .json(common::submit(
+                json!({ "plan": "trial", "quantity": quantity }),
+            ))
+            .await
+            .assert_errors(&["quantity"]);
+        app.post(METHODS)
+            .json(common::submit(
+                json!({ "plan": "paid", "quantity": quantity }),
+            ))
+            .await
+            .assert_submitted();
+    }
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "plan": "trial", "quantity": 5 })))
+        .await
+        .assert_submitted();
+}
+
+#[laravel::test]
 async fn a_required_text_input_rejects_empty_whitespace_and_null_values() {
     let app = common::form_app(
         Form::new("settings").schema([TextInput::new("name").label("Site URL").required(true)]),
@@ -205,6 +283,148 @@ async fn a_number_input_limits_its_length_in_digits() {
             "count": "The count field must have at least 2 digits.",
         }),
     );
+}
+
+#[laravel::test]
+async fn cleanup_runs_once_on_defaults_and_hook_writes_without_changing_the_raw_state() {
+    let submitted = Submitted::default();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let app = common::form_app(submitted.form().schema(vec![
+            TextInput::new("mode")
+                .live(true)
+                .after_state_updated(|context| async move {
+                    context.set("name", "# Ada #");
+                    Ok(())
+                }),
+            TextInput::new("name")
+                .strip_characters("Ada")
+                .strip_characters(move |context: Context| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    async move {
+                        Ok(vec![
+                            if context.get("mode") == "on" {
+                                "#"
+                            } else {
+                                "-"
+                            }
+                            .to_owned(),
+                        ])
+                    }
+                })
+                .trim(|context: Context| async move { Ok(context.get("mode") == "on") })
+                .length(3)
+                .regex("^Ada$")
+                .submit_using(
+                    |context, value| async move { Ok(json!([value, context.get("name")])) },
+                ),
+            TextInput::new("code")
+                .default("U-SD AB-CD U-SD")
+                .trim(true)
+                .strip_characters(["-", "USD"])
+                .length(4),
+            TextInput::new("literal")
+                .default(" # ")
+                .trim(true)
+                .trim(false)
+                .strip_characters(|_: Context| async {
+                    Err(laravel::Error::msg("replaced callback ran"))
+                })
+                .without_strip_characters()
+                .length(1)
+                .length(0),
+            TextInput::new("untouched").trim(|_: Context| async { Ok(false) }),
+        ]));
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.1.props.hasStateCleanup", true)
+        .equals("page.schema.0.schema.2.props.hasStateCleanup", true)
+        .missing("page.schema.0.schema.3.props.hasStateCleanup")
+        .equals("page.schema.0.schema.4.props.hasStateCleanup", true);
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings", "method": "submit", "state": {"mode": "on", "untouched": " x "},
+            "updated": ["mode"], "old": {"mode": "off"},
+        }))
+        .await
+        .assert_submitted()
+        .assert_json_path("state.name", "# Ada #");
+    assert_eq!(
+        submitted.get(),
+        Some(json!({
+            "mode": "on", "name": ["Ada", "# Ada #"], "code": "ABCD", "literal": " # ", "untouched": " x "
+        }))
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn formatted_numbers_keep_their_text_until_validation_and_never_round_into_range() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted.form().schema([
+            TextInput::new("price")
+                .numeric()
+                .default("0019.90")
+                .strip_characters(["$", ","])
+                .step(0.01),
+            TextInput::new("count")
+                .integer()
+                .strip_characters(",".to_owned())
+                .max_value(1200),
+            TextInput::new("empty").numeric().strip_characters("$"),
+        ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.price", "0019.90");
+    app.post(METHODS)
+        .json(common::submit(json!({"count": "1,200", "empty": "$"})))
+        .await
+        .assert_submitted();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({"price": "19.9", "count": 1200, "empty": null}))
+    );
+
+    for (price, count) in [
+        ("$1,200.001", "1,201"),
+        ("$19.90000000000000001", "1,200.00000000000001"),
+    ] {
+        app.post(METHODS)
+            .json(common::submit(json!({"price": price, "count": count})))
+            .await
+            .assert_errors(&["price", "count"]);
+    }
+}
+
+#[laravel::test]
+async fn invalid_phone_patterns_from_callbacks_fail_the_request_even_for_empty_values() {
+    let phone = TextInput::new("phone")
+        .tel()
+        .tel_regex(|_: Context| async { Ok("(".to_owned()) });
+    let app = common::form_app(Form::new("settings").schema([phone.clone()]));
+    app.get(PAGE).await.assert_ok();
+    app.post(METHODS)
+        .json(common::submit(json!({})))
+        .await
+        .assert_server_error();
+
+    let reset = common::form_app(Form::new("settings").schema([phone.tel_regex("")]));
+    reset
+        .post(METHODS)
+        .json(common::submit(json!({"phone": "abc"})))
+        .await
+        .assert_errors(&["phone"]);
+    reset
+        .post(METHODS)
+        .json(common::submit(json!({"phone": "+44 20"})))
+        .await
+        .assert_submitted();
 }
 
 #[laravel::test]

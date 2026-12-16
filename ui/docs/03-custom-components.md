@@ -73,6 +73,42 @@ registerComponents({
 
 To wrap the children yourself, render `<Schema schema={schema} layout={layout} />` instead. Pass `list="ul"` or `list="ol"` to render each visible child in a `<li>`.
 
+### Rendering formatted content
+
+For a prop that accepts ordinary strings and explicit HTML, use `TextContent`. In [Laravel PHP](../../laravel-php/docs/03-schemas/04-primes.md#rendering-html), send the result of `Filament\Html::content()`. In Laravel Rust and Laravel Go, pass `HtmlString` or `HTMLString` directly.
+
+Render a string as a React child. Explicit HTML arrives as an object with `html` and `plain`. Sanitize `html` before rendering it. If you render on the server, keep the plain text until React hydrates the component:
+
+```tsx
+import { sanitizeRichContent, type TextContent } from '@filament-hq/ui/react'
+import { useSyncExternalStore } from 'react'
+
+const subscribe = () => () => {}
+
+export function OrderNotes({ content }: { content: TextContent }) {
+    const source = useSyncExternalStore(
+        subscribe,
+        () => typeof content === 'string' ? null : content.html,
+        () => null,
+    )
+    const plain = typeof content === 'string' ? content : content.plain
+
+    if (!source) {
+        return <p>{plain}</p>
+    }
+
+    const { html } = sanitizeRichContent(source, { inline: true })
+
+    return html ? <p dangerouslySetInnerHTML={{ __html: html }} /> : <p>{plain}</p>
+}
+```
+
+The browser filters HTML with DOMPurify. For Markdown sources, `markdown: true` converts Markdown to HTML with `marked` first. `inline: true` keeps `a`, `b`, `br`, `code`, `em`, `i` and `strong`. Block content also allows `blockquote`, `del`, `div`, `h1` through `h6`, `hr`, `li`, `ol`, `p`, `pre`, `s`, `span`, `sub`, `sup`, `table`, `tbody`, `td`, `tfoot`, `th`, `thead`, `tr`, `u` and `ul`.
+
+Only links keep an attribute, `href`, for HTTP, HTTPS or relative URLs. Use `links: false` inside another control to keep link text without adding a second interactive element. Your app must authorize the content, escape interpolated data and decide which destinations to allow.
+
+Use `content.plain` for a copy button's label and clipboard value. `sanitizeRichContent()` also returns `plain` for sources such as Markdown, joining blocks and line breaks with spaces and collapsing whitespace. Without browser DOM support, the function returns two empty strings, so you can fall back to `content.plain`.
+
 ### Hiding a component when its children are hidden
 
 Set `hideWhenEmpty` on a renderer that only wraps its children. Filament then hides the component when every child is hidden:
@@ -156,10 +192,12 @@ Abort the previous call when its input changes or the component unmounts. This e
 
 ### Changing the form's state from a method
 
-`write()` runs a method that changes the form's state, such as a template picker's `apply`. It runs after the user's pending changes, then the form applies the new values and renders again. The form shows failures itself, so you only need to catch them:
+`write()` runs a method that changes the form's state. The template picker in [Laravel PHP](../../laravel-php/docs/03-schemas/05-custom-components.md#changing-the-forms-state-from-a-method), [Laravel Go](../../laravel-go/docs/03-schemas/05-custom-components.md#changing-the-forms-state-from-a-method) and [Laravel Rust](../../laravel-rust/docs/03-schemas/05-custom-components.md#changing-the-forms-state-from-a-method) has an `apply` method that sets `site_name` to `Acme Inc.`.
+
+Register the renderer under `template-picker` and pass its absolute `key` to the React component:
 
 ```tsx
-import { Button, useComponentMethod } from '@filament-hq/ui/react'
+import { Button, registerComponents, useComponentMethod } from '@filament-hq/ui/react'
 
 interface TemplatePickerProps {
     componentKey: string
@@ -174,7 +212,13 @@ export function TemplatePicker({ componentKey }: TemplatePickerProps) {
         </Button>
     )
 }
+
+registerComponents({
+    'template-picker': (_props, { key }) => <TemplatePicker componentKey={key} />,
+})
 ```
+
+The method runs after the user's pending changes, then the form applies the new values and renders again. The form shows failures itself, so you only need to catch them.
 
 Outside a form, `write()` sends empty state and doesn't update other components, so handle its errors in your component.
 

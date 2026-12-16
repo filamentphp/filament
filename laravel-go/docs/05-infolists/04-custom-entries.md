@@ -57,3 +57,39 @@ NewScore("rating").
 Register the matching [React renderer for `score`](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [component methods](../schemas/custom-components#adding-server-methods) as other schema components. Custom prop callbacks can read `ctx.EntryState()` too.
 
 An entry's state must be a scalar unless you implement `filament.EntryStateNormalizer` to convert it on the server, such as to accept a list or a `time.Time`. If `DisplaysStateInBrowser()` returns `false`, the value only updates on a server render.
+
+## Reusing text formatting
+
+Embed a configured `*infolists.TextEntry` to reuse its [formatting and relationship summaries](text-entry). Override `Node()` and `Render()` to give the entry its own type, and pass its props to the [React `TextEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-text-formatting):
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+type Subtotal struct {
+	*infolists.TextEntry
+}
+
+var _ filament.Component = (*Subtotal)(nil)
+
+var _ filament.Renderer = (*Subtotal)(nil)
+
+func (s *Subtotal) Node() filament.Node {
+	return filament.Node{Type: "subtotal"}
+}
+
+func (s *Subtotal) Render(ctx *filament.Context) (filament.Node, error) {
+	node, err := s.TextEntry.Render(ctx)
+	node.Type = s.Node().Type
+
+	return node, err
+}
+
+&Subtotal{TextEntry: infolists.NewTextEntry("subtotal").
+	Sum("orders", "total").
+	Money("EUR")}
+```
+
+Configure the text entry before wrapping it. Its fluent methods return `*infolists.TextEntry`, not `*Subtotal`.

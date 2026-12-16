@@ -59,18 +59,11 @@ Keep each custom field in its own file. With several panels, keep the ones they 
 
 ### Adding settings
 
-Keep each setting that can depend on the form in a `Prop<T>`, and give it one setter taking `impl Into<Prop<T>>`. `Prop::fixed()` holds a value, and `resolve()` works out the value from the `Context`:
+Keep each setting that can depend on the form in a `Prop<T>`. `Prop::fixed()` holds a value, and `resolve()` works out the value from the `Context`.
+
+Add a setter taking `impl Into<Prop<T>>` in a second `impl` block for the same `Rating` type:
 
 ```rust
-use filament::forms::FieldBase;
-use filament::props::Prop;
-
-#[derive(Clone, Debug)]
-pub struct Rating {
-    field: FieldBase,
-    stars: Prop<u64>,
-}
-
 impl Rating {
     #[must_use]
     pub fn stars(mut self, stars: impl Into<Prop<u64>>) -> Self {
@@ -83,6 +76,8 @@ impl Rating {
 An app then calls `stars(10)`, `stars(|context: Context| async move { Ok(10) })` or `stars(when(state("plan").is("pro"), 10_u64, 5))`. A setting of your own type converts with `impl From<MyType> for Prop<MyType>`, using `Prop::fixed()`.
 
 <DynamicSetting language="rust" methods="stars()" expressions="browser" />
+
+When one setting depends on the final value of another, override `Field::configure(&mut self)`. Filament calls it once after the builders run, before the field has a form context.
 
 Send each setting from `props()` with `Props::prop()`, so the browser follows its expression as the user changes the form. Add plain values with `Props::insert()`:
 
@@ -137,7 +132,9 @@ fn validate_state<'a>(
 
 Use `field.validation_message()` with a key named after the Laravel rule it mirrors, such as `between`, and a default message, so applications can replace it with `validation_messages()`. Replace placeholders other than `:attribute` yourself. `field.required_error()` uses the `required` key.
 
-The form runs the field's `rules()` after `validate_state()` passes.
+Custom fields inherit [`strip_characters()` and `trim()`](text-input#stripping-characters). They apply to strings before `validate_state()`, including defaults and values set in code. The form runs the field's `rules()` after `validate_state()` passes.
+
+Use `self.base().has_state_cleanup()` in `props()` to tell your control when to defer length checks or number conversion to the server. It returns `true` for a configured callback without running it.
 
 A hidden or disabled field that opts into submission skips validation of its protected server value. To validate it too, such as for [file uploads](file-upload) whose authorization can change, return `true` from `validates_protected_state()`.
 
@@ -149,7 +146,9 @@ The `Field` trait's other methods have defaults that suit a field holding one va
 
 - `default_state()` returns the value the field starts with when the form fills none, in its browser representation. `null` by default.
 - `browser_state()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds.
-- `submitted_state()` converts the valid value to the one the submit handler receives, such as an empty text to `null`. An app's `submit_using()` runs after it.
+- `submitted_state()` converts the cleaned value after `validate_state()` and before additional validation rules, such as empty text to `null`. The field's `submit_using()` runs after validation.
+
+When validating one repeater item, [`distinct()`](repeater#distinct-state-validation) also calls `submitted_state()` on the matching fields in other items without running their `validate_state()` or `submit_using()`.
 
 Make `browser_state()` idempotent, since Filament also runs it on values already in that type.
 

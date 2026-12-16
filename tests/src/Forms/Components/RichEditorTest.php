@@ -1610,7 +1610,7 @@ describe('custom blocks', function (): void {
 
         expect($richEditor->getCustomBlocks())->toBe($expectedBlocks)
             ->and($richEditor->getGroupedCustomBlocks()->toArray())
-            ->toBe($expectedBlocks ? ['' => $expectedBlocks] : []);
+            ->toBe($expectedBlocks !== [] ? ['' => $expectedBlocks] : []);
     })->with([
         'overriding inherited blocks' => [[RichEditorTestBlockB::class], [RichEditorTestBlockB::class]],
         'disabling inherited blocks' => [[], []],

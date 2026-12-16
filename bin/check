@@ -2,7 +2,7 @@
 
 # Runs the checks CI runs for Neo's Laravel implementations or shared frontend.
 #
-# Usage: bin/check laravel-php|laravel-rust|laravel-go|ui|docs [--db sqlite|mysql|mariadb|pgsql]
+# Run `bin/check --help` for setup and examples.
 #
 # `--db` (or the `CHECK_DB` environment variable) runs only the Laravel Rust or Laravel Go tests, against
 # that database, as CI's database jobs do. In an orb, start it first with
@@ -14,10 +14,21 @@ set -euo pipefail
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 stack="${1:-}"
 database="${CHECK_DB:-sqlite}"
+install=false
+examples_only=false
 
 usage() {
-    echo 'Usage: bin/check laravel-php|laravel-rust|laravel-go|ui|docs [--db sqlite|mysql|mariadb|pgsql]' >&2
-    exit 1
+    cat <<'EOF'
+Usage: bin/check docs
+       bin/check laravel-php|laravel-rust|laravel-go|ui [--install] [--examples-only]
+       bin/check laravel-rust|laravel-go --db sqlite|mysql|mariadb|pgsql
+
+  --install        Install locked Composer and npm dependencies before checking.
+  --examples-only  Check just the stack's documentation examples (TypeScript for ui).
+  --db             SQLite runs the full check. Other databases run tests only.
+
+See CONTRIBUTING.md for prerequisites, individual tests and browser checks.
+EOF
 }
 
 # Runs a command in a directory relative to the repository root.
@@ -41,6 +52,7 @@ database_url() {
 }
 
 check_frontend() {
+    step "$1" npm run postinstall
     step "$1" npm run types:check
     step "$1" npm run check -- --no-fmt
     step "$1" npm run build
@@ -49,10 +61,7 @@ check_frontend() {
 check_php() {
     local package
 
-    step laravel-php/demo php -r 'file_exists(".env") || copy(".env.example", ".env");'
-
     for package in laravel-php/filament laravel-php/demo; do
-        step "$package" composer install --prefer-dist --no-interaction
         step "$package" composer validate --strict
         step "$package" composer audit --locked
     done
@@ -61,14 +70,12 @@ check_php() {
         step laravel-php/demo php artisan key:generate --no-interaction
     fi
 
-    step laravel-php/demo npm ci
     check_frontend laravel-php/demo
 
     for package in laravel-php/filament laravel-php/demo; do
         step "$package" composer test
         step "$package" composer analyse
     done
-    step . python3 .agents/skills/writing-neo-docs/scripts/check-php-examples.py
 }
 
 check_rust() {
@@ -87,13 +94,11 @@ check_rust() {
     # Rustdoc does not enable the test dependencies' database drivers.
     step laravel-rust/filament env RUSTDOCFLAGS='-D warnings' cargo doc --locked --all-features --features laravel/database-sqlite --no-deps
     step laravel-rust/filament cargo deny check
-    step laravel-rust/demo npm ci
     step laravel-rust/demo cargo clippy --locked --all-targets -- -D warnings
     step laravel-rust/demo env DB_CONNECTION=sqlite DATABASE_URL='sqlite::memory:' cargo test --locked
     step laravel-rust/demo env RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps
     step laravel-rust/demo cargo deny --config ../filament/deny.toml check
     check_frontend laravel-rust/demo
-    step . python3 .agents/skills/writing-neo-docs/scripts/check-rust-examples.py
 }
 
 check_go() {
@@ -112,35 +117,28 @@ check_go() {
     step laravel-go/filament "${tool[@]}" golangci-lint run ./...
     step laravel-go/filament go test -race ./...
     step laravel-go/filament "${tool[@]}" govulncheck ./...
-    step laravel-go/demo npm ci
     step laravel-go/demo "${tool[@]}" golangci-lint run ./...
     step laravel-go/demo env DATABASE_URL=sqlite:storage/database.sqlite go test -race ./...
     step laravel-go/demo "${tool[@]}" govulncheck ./...
     check_frontend laravel-go/demo
-    step . python3 .agents/skills/writing-neo-docs/scripts/check-go-examples.py
 }
 
 check_ui() {
     local demo
 
     # All three Neo backends check their responses against this schema in the conformance tests.
-    step conformance npm ci --ignore-scripts
     step conformance npm run schema:check
 
-    step ui npm ci --ignore-scripts
     step ui node heroicons.mjs --check
     step ui npm run types:check
     step ui npm run lint
 
-    # Each Neo demo type-checks and builds the shared frontend.
+    # Check the CSS plugin against each demo's Tailwind installation. The backend jobs build the demos.
     for demo in laravel-php/demo laravel-rust/demo laravel-go/demo; do
-        step "$demo" npm ci
         step "$demo" node --test ../../ui/tests/css-build.js
-        check_frontend "$demo"
     done
 
     step . node --test 'ui/**/*.test.*'
-    step . python3 .agents/skills/writing-neo-docs/scripts/check-typescript-examples.py
 }
 
 check_docs() {
@@ -148,21 +146,70 @@ check_docs() {
     step . python3 bin/docs/check.py
 }
 
-[[ "$stack" == laravel-php || "$stack" == laravel-rust || "$stack" == laravel-go || "$stack" == ui || "$stack" == docs ]] || usage
+case "$stack" in
+    -h|--help) usage; exit 0 ;;
+    docs) [[ $# == 1 ]] || { usage >&2; exit 1; }; check_docs; exit 0 ;;
+    laravel-php|laravel-rust|laravel-go|ui) ;;
+    *) usage >&2; exit 1 ;;
+esac
 shift
 
 while (( $# > 0 )); do
-    if [[ "$1" != --db ]] || (( $# < 2 )); then
-        usage
-    fi
-
-    database="$2"
-    shift 2
+    case "$1" in
+        --install) install=true ;;
+        --examples-only) examples_only=true ;;
+        --db) database="${2:?Missing database name}"; shift ;;
+        *) usage >&2; exit 1 ;;
+    esac
+    shift
 done
 
 case "$stack:$database" in
-    laravel-php:sqlite | laravel-rust:sqlite | laravel-rust:mysql | laravel-rust:mariadb | laravel-rust:pgsql | laravel-go:sqlite | laravel-go:mysql | laravel-go:mariadb | laravel-go:pgsql | ui:sqlite | docs:sqlite) ;;
-    *) usage ;;
+    *:sqlite) ;;
+    laravel-rust:mysql | laravel-rust:mariadb | laravel-rust:pgsql | laravel-go:mysql | laravel-go:mariadb | laravel-go:pgsql)
+        if $examples_only; then usage >&2; exit 1; fi
+        "check_${stack#laravel-}"
+        exit 0 ;;
+    *) usage >&2; exit 1 ;;
 esac
 
-"check_${stack#laravel-}"
+language="${stack#laravel-}"
+if [[ "$stack" == ui ]]; then
+    language=typescript
+    if $install; then
+        step ui npm ci --ignore-scripts
+        step laravel-php/demo npm ci
+        if ! $examples_only; then
+            step . npm ci --ignore-scripts
+            if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+                step . npx playwright install --with-deps chromium
+            else
+                step . npx playwright install chromium
+            fi
+            step conformance npm ci --ignore-scripts
+            step laravel-rust/demo npm ci
+            step laravel-go/demo npm ci
+        fi
+    fi
+elif $install; then
+    if [[ "$stack" == laravel-php ]]; then
+        step laravel-php/filament composer install --prefer-dist --no-interaction
+        if ! $examples_only; then
+            step laravel-php/demo php -r 'file_exists(".env") || copy(".env.example", ".env");'
+            step laravel-php/demo composer install --prefer-dist --no-interaction
+        fi
+    fi
+    if ! $examples_only; then step "$stack/demo" npm ci --ignore-scripts; fi
+fi
+
+if ! $install && ! $examples_only; then
+    dependencies="$stack/demo/node_modules"
+    if [[ "$stack" == ui ]]; then dependencies=ui/node_modules; fi
+    if [[ ! -d "$repository_root/$dependencies" ]]; then
+        echo "Missing $dependencies. Run bin/check $stack --install first." >&2
+        exit 1
+    fi
+fi
+
+if ! $examples_only; then "check_${stack#laravel-}"; fi
+step . python3 "bin/docs/check-$language-examples.py"

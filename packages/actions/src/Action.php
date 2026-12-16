@@ -417,7 +417,7 @@ class Action extends ViewComponent implements Arrayable
 
     protected function getLivewireKey(): ?string
     {
-        if (! ($this->getRecord(withDefault: false) && $this->getTable() instanceof Table)) {
+        if (! $this->getRecord(withDefault: false) || ! $this->getTable() instanceof Table) {
             return null;
         }
 

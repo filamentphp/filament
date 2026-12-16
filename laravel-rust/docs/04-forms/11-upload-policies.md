@@ -184,6 +184,7 @@ pub fn import_form() -> Form {
     Form::new("import")
         .schema([
             FileUpload::new("file")
+                .required(true)
                 .accepted_file_types(["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"])
                 .store_files(false),
         ])

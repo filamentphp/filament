@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"unicode"
@@ -13,6 +14,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/grid"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/web"
@@ -518,21 +520,7 @@ func (r *Repeater) LabelBetweenItems[V string | func(ctx *filament.Context) (str
 // [filament.Columns] for each breakpoint, or a callback that works them out.
 // 1 places them in one column, as until it's set.
 func (r *Repeater) Grid[V int | filament.Columns | func(ctx *filament.Context) (filament.Columns, error)](columns V) *Repeater {
-	switch columns := any(columns).(type) {
-	case int:
-		r.grid = filament.NewProp[filament.Columns](filament.NewColumns(columns))
-	case filament.Columns:
-		r.grid = filament.NewProp[filament.Columns](filament.NewColumns(columns))
-	case func(ctx *filament.Context) (filament.Columns, error):
-		r.grid = filament.NewProp[filament.Columns](func(ctx *filament.Context) (filament.Columns, error) {
-			resolved, err := columns(ctx)
-			if err != nil || len(resolved) == 0 {
-				return nil, err
-			}
-
-			return filament.NewColumns(resolved), nil
-		})
-	}
+	r.grid = grid.Setting(columns)
 
 	return r
 }
@@ -803,12 +791,12 @@ func (r *Repeater) Props(ctx *filament.Context, field filament.ResolvedField) (a
 		props[name] = count
 	}
 
-	grid, err := r.grid.Resolve(ctx)
+	columns, err := r.grid.Resolve(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("filament: repeater %q grid: %w", field.StatePath(), err)
 	}
-	if len(grid) > 0 {
-		props["grid"] = grid
+	if len(columns) > 0 {
+		props["grid"] = columns
 	}
 
 	if len(r.table) > 0 {

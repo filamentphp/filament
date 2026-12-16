@@ -366,7 +366,8 @@ test('density varies control and layout roles independently without scaling typo
     context.after(() => touch.close())
     const touchPage = await touch.newPage()
     await touchPage.setContent(
-        `<style>${css}</style><style>:root { --fi-control-density: .5; }</style><input class="fi-input" /><button class="fi-btn">Save</button><div class="fi-select-input-option">Published</div>`,
+        `<style>${css}</style><style>:root { --fi-control-density: .5; }</style><input class="fi-input" /><button class="fi-btn">Save</button><div class="fi-select-input-option">Published</div>
+        <a class="fi-dropdown-list-item"><span class="fi-dropdown-list-item-label">Projects</span></a>`,
     )
     assert.ok(
         await touchPage.evaluate(() => matchMedia('(pointer: coarse)').matches),
@@ -375,6 +376,7 @@ test('density varies control and layout roles independently without scaling typo
         '.fi-input',
         '.fi-btn',
         '.fi-select-input-option',
+        '.fi-dropdown-list-item',
     ]) {
         assert.ok(
             await touchPage

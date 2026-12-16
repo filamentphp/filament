@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	"reflect"
 	"regexp"
 	"slices"
@@ -32,6 +33,7 @@ type TextEntry struct {
 	tooltipDateFormats    dateFormats
 	numeric               numberFormat
 	moneyDivideBy         filament.Prop[int]
+	moneyLocale           filament.Prop[string]
 	moneyDecimalPlaces    *filament.Prop[int]
 	characterLimit        filament.Prop[int]
 	characterLimitEnd     filament.Prop[string]
@@ -65,8 +67,12 @@ type TextEntry struct {
 
 var _ filament.EntryStateNormalizer = (*TextEntry)(nil)
 
+// Only a formatter result opts into HTML. The same type in raw entry state is literal text.
+type formattedHTML struct{ filament.HTMLString }
+
 // numberFormat holds the settings [TextEntry.Numeric] reads. Nil leaves one unset.
 type numberFormat struct {
+	locale             filament.Prop[string]
 	decimalPlaces      *filament.Prop[int]
 	maxDecimalPlaces   *filament.Prop[int]
 	decimalSeparator   *filament.Prop[string]
@@ -123,15 +129,28 @@ func NewTextEntry(name string) *TextEntry {
 	return entry
 }
 
-// FormatStateUsing formats each value on the server. The callback receives
-// the value itself, such as one item of a list, which [filament.Context.EntryState]
-// also returns. Nil removes it, as do later calls to [TextEntry.Date],
-// [TextEntry.Numeric] and the other formats, which replace it.
-func (e *TextEntry) FormatStateUsing(format func(ctx *filament.Context, state any) (string, error)) *TextEntry {
-	e.formatState = nil
-	if format != nil {
-		e.formatState = func(ctx *filament.Context, state any) (any, error) { return format(ctx, state) }
+// FormatStateUsing formats each value on the server as text or [filament.HTMLString].
+// The callback receives the value itself, such as one item of a list, which
+// [filament.Context.EntryState] also returns. Each format replaces the last.
+func (e *TextEntry) FormatStateUsing[T string | filament.HTMLString](format func(ctx *filament.Context, state any) (T, error)) *TextEntry {
+	if format == nil {
+		return e.WithoutFormatStateUsing()
 	}
+	e.formatState = func(ctx *filament.Context, state any) (any, error) {
+		result, err := format(ctx, state)
+		if html, ok := any(result).(filament.HTMLString); ok {
+			return formattedHTML{html}, err
+		}
+
+		return result, err
+	}
+
+	return e
+}
+
+// WithoutFormatStateUsing removes the current format, including a date or number format.
+func (e *TextEntry) WithoutFormatStateUsing() *TextEntry {
+	e.formatState = nil
 
 	return e
 }
@@ -257,9 +276,28 @@ func (e *TextEntry) NumericDecimalPlaces[V int | func(ctx *filament.Context) (in
 	return e
 }
 
+// NumericLocale sets the locale for [TextEntry.Numeric] unless custom separators are set.
+func (e *TextEntry) NumericLocale[V string | func(ctx *filament.Context) (string, error)](locale V) *TextEntry {
+	e.numeric.locale = filament.NewProp[string](locale)
+
+	return e
+}
+
+// WithoutNumericLocale restores English number formatting.
+func (e *TextEntry) WithoutNumericLocale() *TextEntry {
+	return e.NumericLocale("")
+}
+
 // NumericDecimalSeparator replaces the decimal point in [TextEntry.Numeric].
 func (e *TextEntry) NumericDecimalSeparator[V string | func(ctx *filament.Context) (string, error)](separator V) *TextEntry {
 	e.numeric.decimalSeparator = new(filament.NewProp[string](separator))
+
+	return e
+}
+
+// WithoutNumericDecimalSeparator clears the custom decimal separator.
+func (e *TextEntry) WithoutNumericDecimalSeparator() *TextEntry {
+	e.numeric.decimalSeparator = nil
 
 	return e
 }
@@ -268,6 +306,13 @@ func (e *TextEntry) NumericDecimalSeparator[V string | func(ctx *filament.Contex
 // [TextEntry.Numeric]. Empty text removes it.
 func (e *TextEntry) NumericThousandsSeparator[V string | func(ctx *filament.Context) (string, error)](separator V) *TextEntry {
 	e.numeric.thousandsSeparator = new(filament.NewProp[string](separator))
+
+	return e
+}
+
+// WithoutNumericThousandsSeparator clears the custom thousands separator.
+func (e *TextEntry) WithoutNumericThousandsSeparator() *TextEntry {
+	e.numeric.thousandsSeparator = nil
 
 	return e
 }
@@ -300,14 +345,18 @@ func (e *TextEntry) Money[V string | func(ctx *filament.Context) (string, error)
 			return nil, err
 		}
 		if divideBy != 0 {
-			value /= float64(divideBy)
+			value.Quo(value, big.NewRat(int64(divideBy), 1))
 		}
 		decimalPlaces, err := resolveSet(ctx, e.moneyDecimalPlaces)
 		if err != nil {
 			return nil, err
 		}
+		locale, err := e.moneyLocale.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
 
-		return formatMoney(value, strings.ToUpper(cmp.Or(currency, "usd")), decimalPlaces), nil
+		return formatMoney(value, strings.ToUpper(cmp.Or(currency, "usd")), decimalPlaces, locale), nil
 	}
 
 	return e
@@ -319,6 +368,18 @@ func (e *TextEntry) MoneyDivideBy[V int | func(ctx *filament.Context) (int, erro
 	e.moneyDivideBy = filament.NewProp[int](divisor)
 
 	return e
+}
+
+// MoneyLocale sets the locale for [TextEntry.Money].
+func (e *TextEntry) MoneyLocale[V string | func(ctx *filament.Context) (string, error)](locale V) *TextEntry {
+	e.moneyLocale = filament.NewProp[string](locale)
+
+	return e
+}
+
+// WithoutMoneyLocale restores English money formatting.
+func (e *TextEntry) WithoutMoneyLocale() *TextEntry {
+	return e.MoneyLocale("")
 }
 
 // MoneyDecimalPlaces shows this many decimal places in [TextEntry.Money]
@@ -642,7 +703,9 @@ func (e *TextEntry) Render(ctx *filament.Context) (filament.Node, error) {
 
 type textEntryItem struct {
 	Prefix        any    `json:"prefix"`
-	Text          string `json:"text"`
+	Text          any    `json:"text"`
+	NumberLocale  string `json:"numberLocale,omitempty"`
+	Currency      string `json:"currency,omitempty"`
 	Suffix        any    `json:"suffix"`
 	CopyableState any    `json:"copyableState"`
 	Color         any    `json:"color"`
@@ -846,33 +909,28 @@ func (e *TextEntry) formatItem(ctx *filament.Context, value any, formatted bool)
 			return item, err
 		}
 	}
-	text, err := stringify(value)
-	if err != nil {
-		return item, err
-	}
-
-	if !formatted {
-		for _, limit := range []struct {
-			count   filament.Prop[int]
-			end     filament.Prop[string]
-			shorten func(text string, count int, end string) string
-		}{{e.characterLimit, e.characterLimitEnd, str.LimitWith}, {e.wordLimit, e.wordLimitEnd, str.WordsWith}} {
-			count, err := limit.count.Resolve(ctx)
-			if err != nil || count <= 0 {
-				if err != nil {
-					return item, err
-				}
-
-				continue
-			}
-			end, err := limit.end.Resolve(ctx)
+	if html, ok := value.(formattedHTML); ok {
+		item.Text = html.HTMLString
+	} else {
+		number, localized := value.(localizedNumber)
+		if localized {
+			value = number.digits
+		}
+		text, err := stringify(value)
+		if err != nil {
+			return item, err
+		}
+		if !formatted {
+			text, err = e.shorten(ctx, text)
 			if err != nil {
 				return item, err
 			}
-			text = limit.shorten(text, count, end)
+		}
+		item.Text = text
+		if localized && text == number.digits {
+			item.NumberLocale, item.Currency = number.locale, number.currency
 		}
 	}
-	item.Text = text
 
 	for _, setting := range []struct {
 		prop   filament.Prop[string]
@@ -886,6 +944,29 @@ func (e *TextEntry) formatItem(ctx *filament.Context, value any, formatted bool)
 	}
 
 	return item, nil
+}
+
+func (e *TextEntry) shorten(ctx *filament.Context, text string) (string, error) {
+	for _, limit := range []struct {
+		count   filament.Prop[int]
+		end     filament.Prop[string]
+		shorten func(text string, count int, end string) string
+	}{{e.characterLimit, e.characterLimitEnd, str.LimitWith}, {e.wordLimit, e.wordLimitEnd, str.WordsWith}} {
+		count, err := limit.count.Resolve(ctx)
+		if err != nil {
+			return "", err
+		}
+		if count <= 0 {
+			continue
+		}
+		end, err := limit.end.Resolve(ctx)
+		if err != nil {
+			return "", err
+		}
+		text = limit.shorten(text, count, end)
+	}
+
+	return text, nil
 }
 
 func (e *TextEntry) normalizeItem(state any) (any, error) {
@@ -995,38 +1076,32 @@ func parseTime(state any) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// numericValue reads a number or numeric text, but not a bool.
-func numericValue(state any) (float64, bool) {
-	switch value := state.(type) {
-	case string:
-		if !numericText.MatchString(value) {
-			return 0, false
-		}
-		number, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-
-		return number, err == nil
-	case json.Number:
-		number, err := value.Float64()
-
-		return number, err == nil
-	}
-
+// Keep integer and decimal digits exact, using the shortest decimal form of floats.
+func numericValue(state any) (*big.Rat, bool) {
 	number := reflect.ValueOf(state)
 	switch number.Kind() {
+	case reflect.String:
+		text := strings.TrimSpace(number.String())
+		if !numericText.MatchString(text) {
+			return nil, false
+		}
+		if _, err := strconv.ParseFloat(text, 64); err != nil {
+			return nil, false
+		}
+
+		return new(big.Rat).SetString(text)
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return float64(number.Int()), true
+		return new(big.Rat).SetInt64(number.Int()), true
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return float64(number.Uint()), true
+		return new(big.Rat).SetUint64(number.Uint()), true
 	case reflect.Float32, reflect.Float64:
-		return number.Float(), true
+		return new(big.Rat).SetString(strconv.FormatFloat(number.Float(), 'f', -1, number.Type().Bits()))
 	}
 
-	return 0, false
+	return nil, false
 }
 
-// number formats value like PHP's `Number::format()` in English, which shows
-// up to three decimal places unless told otherwise, rounding half to even.
-func (f numberFormat) number(ctx *filament.Context, value float64) (string, error) {
+func (f numberFormat) number(ctx *filament.Context, value *big.Rat) (any, error) {
 	maxDecimalPlaces, err := resolveSet(ctx, f.maxDecimalPlaces)
 	if err != nil {
 		return "", err
@@ -1044,19 +1119,27 @@ func (f numberFormat) number(ctx *filament.Context, value float64) (string, erro
 		return "", err
 	}
 
-	var text string
+	minimum, maximum := 0, 3
 	switch {
 	case maxDecimalPlaces != nil:
-		text = formatNumber(value, 0, *maxDecimalPlaces)
+		maximum = *maxDecimalPlaces
 	case decimalPlaces != nil:
-		text = formatNumber(value, *decimalPlaces, *decimalPlaces)
-	default:
-		text = formatNumber(value, 0, 3)
+		minimum, maximum = *decimalPlaces, *decimalPlaces
 	}
 
 	if decimalSeparator == nil && thousandsSeparator == nil {
+		locale, err := f.locale.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		text := formatNumber(value, minimum, maximum, locale == "")
+		if locale != "" {
+			return localizedNumber{digits: text, locale: locale}, nil
+		}
+
 		return text, nil
 	}
+	text := formatNumber(value, minimum, maximum, true)
 
 	return strings.NewReplacer(",", valueOr(thousandsSeparator, ","), ".", valueOr(decimalSeparator, ".")).Replace(text), nil
 }

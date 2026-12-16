@@ -674,24 +674,29 @@ test(
             await multipartUpload(context)
         await page.clock.install()
         const ticket = 'stalled'
-        const signing = await start(ticket)
         const url = 'https://storage.test/first'
-        const pending = Promise.withResolvers()
-        await page.route(url, (route) => pending.resolve(route))
+        const stalled = Promise.withResolvers()
+        await page.route(url, (route) =>
+            route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' } }),
+        )
+        await page.route('https://storage.test/last', (route) =>
+            stalled.resolve(route),
+        )
+
+        const signing = await start(ticket)
         signing.get(1).reply(200, { url, headers: {} })
-        const first = await pending.promise
-        await first.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' } })
         const last = await next()
         assert.deepEqual(await last.body.json(), {
             ...invoiceTarget,
             ticket,
             partNumber: 4,
         })
-        signing.get(2).reply(503, {})
-        const stalled = Promise.withResolvers()
-        await page.route('https://storage.test/last', (route) =>
-            stalled.resolve(route),
+        // Let Chromium receive the failure before advancing the other workers' timers.
+        const failed = page.waitForResponse(
+            (response) => response.status() === 503,
         )
+        signing.get(2).reply(503, {})
+        await (await failed).finished()
         last.reply(200, { url: 'https://storage.test/last', headers: {} })
         const upload = await stalled.promise
         await expect(save).toBeDisabled()

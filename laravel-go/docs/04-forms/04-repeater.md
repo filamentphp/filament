@@ -516,8 +516,6 @@ forms.NewRepeater("members").
 	})
 ```
 
-<DynamicSetting language="go" methods="Table()" expressions="none" />
-
 `MarkAsRequired(true)` marks the heading only, so use `Required(true)` on the field to validate it. The [column settings](../infolists/repeatable-entry#displaying-items-in-a-table) are shared with repeatable entries. A section occupies one cell, and the repeater's own buttons don't need columns.
 
 `Simple()` and `Table()` replace each other.
@@ -596,13 +594,11 @@ forms.NewRepeater("members").
 	})
 ```
 
-<DynamicSetting language="go" methods="Distinct()" expressions="server" />
-
-How the field's state is compared depends on its type:
+Filament compares each field's value after [stripping and trimming](text-input#stripping-characters) within its nearest repeater. Each duplicate field gets its own error:
 
 - A single value fails when another item has the same value, compared as text, or as numbers when both are numeric. Empty values are skipped.
-- A list, such as a multiple select's, fails when it shares any value with another item's list.
-- A boolean allows one item to be `true`. It fails with `distinct.only_one_must_be_selected` when several are, or, when the field is required, with `distinct.must_be_selected` when none is.
+- A list, such as a multiple select's, fails when it shares any value with another item's list, compared as text. `01` and `1` are different choices.
+- A boolean allows any number of `false` values and at most one `true`. It fails with `distinct.only_one_must_be_selected` when several are `true`. With two or more items, a required boolean also fails with `distinct.must_be_selected` when none is `true`.
 
 To change the messages, pass the `distinct`, `distinct.only_one_must_be_selected` and `distinct.must_be_selected` keys to `ValidationMessages()`.
 

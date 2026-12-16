@@ -6,6 +6,13 @@ import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
+import {
+    modalButton,
+    renderRepeater,
+    surfaceContent,
+    surfaceField,
+} from './fixtures/repeater.mjs'
+
 async function renderSelect(context, search, pathname = '/') {
     const dependencies = resolve('laravel-go/demo/node_modules')
     const bundle = await build({
@@ -38,6 +45,252 @@ async function renderSelect(context, search, pathname = '/') {
 
     return page
 }
+
+test('managed actions follow local changes in mode, capacity and eligibility', async (context) => {
+    const slot = 'settings.owner.@suffixActions'
+    const is = (value) => ({ eq: [{ state: 'name' }, { value }] })
+    const choices = [{ value: '0', label: 'Ada' }]
+    const schema = (mode) => [
+        surfaceField('settings'),
+        {
+            type: 'select',
+            key: 'settings.owner',
+            hiddenWhen: is('hidden'),
+            props: {
+                name: 'owner',
+                label: 'Owner',
+                options: choices,
+                managesOptions: true,
+            },
+            expressions: {
+                multiple: {
+                    in: [{ state: 'name' }, { value: ['full', 'open'] }],
+                },
+                maxItems: { if: [is('full'), { value: 1 }, { value: 2 }] },
+                options: {
+                    if: [
+                        is('locked'),
+                        { value: [{ ...choices[0], disabled: true }] },
+                        { value: choices },
+                    ],
+                },
+            },
+            schema: [
+                {
+                    type: 'slot',
+                    key: slot,
+                    props: { slot: 'suffixActions' },
+                    schema: [
+                        ...(mode === 'full'
+                            ? []
+                            : [
+                                  modalButton(`${slot}.createOption`, {
+                                      label: 'Create',
+                                  }),
+                              ]),
+                        ...(mode === 'single'
+                            ? [modalButton(`${slot}.editOption`)]
+                            : []),
+                    ],
+                },
+            ],
+        },
+    ]
+    const requests = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const { method, state } = route.request().postDataJSON()
+            assert.equal(method, 'afterStateUpdated')
+            requests.push(state.name)
+            return route.fulfill({ json: { schema: schema(state.name) } })
+        },
+        { state: { name: 'full', owner: ['0'] }, component: schema('full') },
+    )
+    const mode = page.getByRole('textbox', { name: 'Member name' })
+    const create = page.getByRole('button', { name: 'Create' })
+    const edit = page.getByRole('button', { name: 'Edit' })
+    await mode.fill('open')
+    await expect(create).toBeVisible()
+    await mode.fill('full')
+    await expect(create).toBeHidden()
+    await mode.fill('hidden')
+    await expect(page.getByLabel('Owner', { exact: true })).toBeHidden()
+    await mode.fill('single')
+    await expect(edit).toBeVisible()
+    await mode.fill('locked')
+    await expect(edit).toBeHidden()
+    await mode.fill('single')
+    await expect(edit).toBeVisible()
+    await mode.fill('open')
+    await expect(edit).toBeHidden()
+    assert.deepEqual(requests, [
+        'open',
+        'full',
+        'single',
+        'locked',
+        'single',
+        'open',
+    ])
+})
+
+test('editing a selected record refreshes a retained remote search even if its label did not change', async (context) => {
+    const slot = 'settings.owner.@suffixActions'
+    const disabled = { eq: [{ state: 'name' }, { value: 'Locked' }] }
+    const edit = modalButton(`${slot}.editOption`, { label: 'Edit owner' })
+    edit.expressions = { disabled }
+    const schema = [
+        surfaceField('settings'),
+        {
+            type: 'select',
+            key: 'settings.owner',
+            props: {
+                name: 'owner',
+                label: 'Owner',
+                options: [],
+                optionLabels: { 0: 'Ada' },
+                searchesServer: true,
+                searchDebounce: 0,
+                managesOptions: true,
+            },
+            expressions: { disabled },
+            schema: [
+                {
+                    type: 'slot',
+                    key: slot,
+                    props: { slot: 'suffixActions' },
+                    schema: [edit],
+                },
+            ],
+        },
+    ]
+    let department = 'Sales'
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            const { method, arguments: args } = route.request().postDataJSON()
+            if (method === 'search') {
+                return route.fulfill({
+                    json: {
+                        result:
+                            args.search === department
+                                ? [{ value: '0', label: 'Ada' }]
+                                : [],
+                    },
+                })
+            }
+            if (method === 'prepareSurface') {
+                return route.fulfill({
+                    json: {
+                        result: surfaceContent({ name: department }, [
+                            surfaceField(),
+                        ]),
+                    },
+                })
+            }
+            assert.equal(method, 'applySurface')
+            department = args.request.state.name
+            return route.fulfill({
+                json: {
+                    schema,
+                    result: {
+                        result: false,
+                        submitted: {
+                            state: args.request.state,
+                            schema: [surfaceField()],
+                        },
+                        completion: { close: true },
+                    },
+                },
+            })
+        },
+        { state: { name: 'Locked', owner: '0' }, component: schema },
+    )
+
+    const trigger = page.getByRole('button', { name: 'Edit owner' })
+    const draft = page.getByRole('textbox', { name: 'Member name' })
+    await expect(trigger).toBeDisabled()
+    await draft.fill('Unsaved')
+    const owner = page.getByRole('combobox', { name: 'Owner', exact: true })
+    await owner.click()
+    const search = page.getByLabel('Search owner', { exact: true })
+    await search.fill('Sales')
+    await expect(page.getByRole('option', { name: 'Ada' })).toBeVisible()
+    await search.press('Escape')
+    await trigger.click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('textbox').fill('Support')
+    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await expect(dialog).toBeHidden()
+    await owner.click()
+    await expect(search).toHaveValue('Sales')
+    await expect(page.getByText('No options match your search.')).toBeVisible()
+    await expect(draft).toHaveValue('Unsaved')
+})
+
+test('the native single select preserves keyboard choices across search changes and resets', async (context) => {
+    const page = await renderSelect(context, undefined, '/presentation')
+    const state = page.getByRole('combobox', { name: 'State' })
+    await expect(state).toHaveAccessibleDescription('Publication state')
+    await expect(state).toHaveValue('draft')
+    await expect(
+        state.locator('optgroup[label=Statuses] option[value=review]'),
+    ).toBeDisabled()
+    await state.press('ArrowDown')
+    await expect(state).toHaveValue('published')
+    const toggle = page.getByRole('button', { name: 'Toggle search' })
+    await toggle.click()
+    await expect(state).toHaveText('Published')
+    await toggle.click()
+    await expect(state).toHaveValue('published')
+    const archived = page.getByRole('combobox', { name: 'Archived' })
+    for (let reset = 0; reset < 2; reset++) {
+        await state.selectOption('published')
+        await archived.selectOption('draft')
+        await page.getByRole('button', { name: 'Reset' }).click()
+        await expect(state).toHaveValue('draft')
+        await expect(archived).toHaveValue('missing')
+        await expect(
+            page.getByRole('combobox', { name: 'Controlled' }),
+        ).toHaveValue('published')
+    }
+    await toggle.click()
+    await expect(state).toHaveText('Draft')
+})
+
+test('rich choices keep plain names and IDs through filtering, remote search and selection', async (context) => {
+    const page = await renderSelect(context, undefined, '/presentation')
+    const control = page.getByRole('combobox', { name: 'Owner' })
+    const author = page.getByRole('option', {
+        name: 'Ada & Eve Owner',
+        exact: true,
+    })
+    await control.click()
+    await expect(author.locator('strong')).toHaveText('Ada & Eve')
+    await expect(
+        page.getByRole('option', { name: '<b>Literal</b>' }),
+    ).toBeVisible()
+    await expect(page.locator('b, a')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Toggle search' }).click()
+    await control.click()
+    const input = page.getByLabel('Search owner')
+    await input.fill('strong')
+    await expect(author).toHaveCount(0)
+    await input.fill('Eve Owner')
+    await author.click()
+    await expect(control.locator('strong')).toHaveText('Ada & Eve')
+    await expect(page.getByLabel('Selection')).toHaveText('"007"')
+    await page.getByRole('combobox', { name: 'Writers' }).fill('Ada')
+    await expect(author.locator('strong')).toHaveText('Ada & Eve')
+    await author.click()
+    await expect(
+        page.getByRole('button', { name: 'Remove Ada & Eve Owner' }),
+    ).toBeVisible()
+    await expect(page.locator('.fi-badge strong')).toHaveText('Ada & Eve')
+    await expect(page.locator('a')).toHaveCount(0)
+    await expect(page.getByLabel('Selection')).toHaveText('["007"]')
+})
 
 test('a `Select` falls back to the chosen value for missing prototype-named labels', async (context) => {
     for (const value of ['constructor', 'toString', '__proto__']) {
@@ -379,6 +632,19 @@ async function renderBoundSelect(context, example) {
     return { page, save }
 }
 
+test('a native select shows an unavailable key until the user clears it', async (context) => {
+    const { page, save } = await renderBoundSelect(
+        context,
+        'blank&native&selected=missing',
+    )
+    const topics = page.getByRole('combobox', { name: 'Topics' })
+    await expect(topics).toHaveValue('missing')
+    await expect(topics.locator('option:checked')).toBeDisabled()
+    await expect(topics.locator('option:checked')).toHaveText('missing')
+    await topics.selectOption('')
+    assert.equal((await save()).topics, null)
+})
+
 test('a `Select` in a section header submits the new mode even while the header is hidden', async (context) => {
     const { page, save } = await renderBoundSelect(context, 'header')
     const mode = page.getByRole('textbox', { name: 'Mode' })
@@ -493,6 +759,7 @@ test('a queued submit keeps a `Select` choice made after a live request was sent
                 name: 'topics',
                 label: 'Topics',
                 placeholder: 'Choose topics',
+                native: false,
                 options:
                     request.state.display === 'restricted'
                         ? [{ value: 'archived', label: 'Archived' }]

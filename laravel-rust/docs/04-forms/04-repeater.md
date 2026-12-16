@@ -494,13 +494,11 @@ Repeater::new("members")
     ))
 ```
 
-<DynamicSetting language="rust" methods="distinct()" expressions="server" />
-
-How the field's state is compared depends on its type:
+Filament compares each field's value after [stripping and trimming](text-input#stripping-characters) within its nearest repeater. Each duplicate field gets its own error:
 
 - A single value fails when another item has the same value, compared as text, or as numbers when both are numeric. Empty values are skipped.
-- A list, such as a multiple select's, fails when it shares any value with another item's list.
-- A boolean allows one item to be `true`. It fails with `distinct.only_one_must_be_selected` when several are, or, when the field is required, with `distinct.must_be_selected` when none is.
+- A list, such as a multiple select's, fails when it shares any value with another item's list, compared as text. `01` and `1` are different choices.
+- A boolean allows any number of `false` values and at most one `true`. It fails with `distinct.only_one_must_be_selected` when several are `true`. With two or more items, a required boolean also fails with `distinct.must_be_selected` when none is `true`.
 
 To change the messages, pass the `distinct`, `distinct.only_one_must_be_selected` and `distinct.must_be_selected` keys to `validation_messages()`.
 
@@ -645,5 +643,7 @@ Repeater::new("members")
 ```
 
 Each action runs in its item. `context.parent_repeater_item_state()` validates that item's fields and returns its submitted data. If the item isn't valid, the action stops and the errors show on the item's fields.
+
+The [`distinct()` rule](#distinct-state-validation) compares cleaned values from the other items without validating or submitting those items.
 
 To read the item's submitted data without validating it, use `context.parent_repeater_item_state_snapshot()`. To change the item's fields, use `context.get()` and `context.set()`, which are relative to the item.

@@ -1606,6 +1606,7 @@ test('three local editors reuse form keys while Escape dismisses only the active
                           key: 'editor.role',
                           props: {
                               name: 'role',
+                              native: false,
                               label: 'Role',
                               options: [
                                   { value: 'member', label: 'Member' },

@@ -657,6 +657,43 @@ async fn the_panel_checks_the_fields_limits_image_settings_and_policy_at_startup
 }
 
 #[laravel::test]
+async fn unrelated_callbacks_do_not_defer_fixed_upload_errors_until_rendering() {
+    let form = Form::new("settings").schema([FileUpload::new("photos")
+        .upload(documents())
+        .fetch_file_information(|_| async { Ok(true) })
+        .multiple(|_| async { Ok(true) })
+        .max_files(2)
+        .min_files(3)
+        .max_parallel_uploads(0)
+        .image_editor_viewport_width(0)]);
+    let error = common::form_app(form)
+        .boot()
+        .await
+        .expect_err("invalid upload configuration")
+        .to_string();
+
+    assert!(error.contains("min_files() must not exceed max_files()"));
+    assert!(error.contains("max_parallel_uploads() must be positive"));
+    assert!(error.contains("dimensions must be positive"));
+    assert!(!error.contains("must be one for a single file"));
+}
+
+#[laravel::test]
+async fn upload_checks_wait_for_the_callbacks_they_depend_on() {
+    let form = Form::new("settings").schema([FileUpload::new("photos")
+        .upload(documents())
+        .image()
+        .multiple(|_| async { Ok(true) })
+        .min_files(2)
+        .automatically_crop_images_to_aspect_ratio(true)
+        .image_aspect_ratio(|_| async { Ok(vec!["1:1".to_owned()]) })
+        .image_editor_viewport_width(|_| async { Ok(300) })]);
+    let app = common::form_app(form);
+    app.boot().await.expect("closures are checked later");
+    app.get(PAGE).await.assert_status(200);
+}
+
+#[laravel::test]
 async fn a_closure_setting_is_checked_when_it_is_evaluated() {
     let form = Form::new("settings").schema([FileUpload::new("cover")
         .upload(documents())
