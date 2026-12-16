@@ -157,9 +157,9 @@ Call `$action->halt()` to stop the action and keep the modal open, or `$action->
 
 ### Reporting the outcome of an action
 
-Return normally for success. Use `failure()` when nothing completed, `partialSuccess()` when some work completed and the rest failed, or `unknown()` when you can't confirm what happened.
+Return normally for success. Use `$action->failure()` when nothing completed, `$action->partialSuccess()` when some work completed and the rest failed, or `$action->unknown()` when you can't confirm part or all of the work.
 
-Keep the result in your application and choose the message in each action. For example, bind `PlaceOrder` to an implementation that saves the order before sending the receipt. A customer and a support agent can use the same operation:
+Pass the message you want the user to see. For example, bind `PlaceOrder` to an implementation that saves the order before sending the receipt. Both actions receive the same `OrderResult`, but choose different messages for the customer and the support agent:
 
 ```php
 use Filament\Actions\Action;
@@ -179,7 +179,10 @@ interface PlaceOrder
 }
 
 Action::make('checkout')
-    ->schema([TextInput::make('email')->required()])
+    ->schema([
+        TextInput::make('email')
+            ->required(),
+    ])
     ->action(static function (Action $action, array $data, PlaceOrder $placeOrder): void {
         match ($placeOrder($data['email'])) {
             OrderResult::NotSaved => $action->failure('Order not saved.'),
@@ -190,7 +193,10 @@ Action::make('checkout')
     });
 
 Action::make('placeForCustomer')
-    ->schema([TextInput::make('customer_email')->required()])
+    ->schema([
+        TextInput::make('customer_email')
+            ->required(),
+    ])
     ->action(static function (Action $action, array $data, PlaceOrder $placeOrder): void {
         match ($placeOrder($data['customer_email'])) {
             OrderResult::NotSaved => $action->failure('No order was created for this customer.'),
@@ -201,13 +207,19 @@ Action::make('placeForCustomer')
     });
 ```
 
-The last call in a handler or hook wins. `$action->success()` clears earlier feedback. When the callback returns with a non-success outcome, Filament shows the message instead of running later hooks, applying draft changes, sending the configured notification, redirecting or replacing the action.
+Report outcomes in the action handler or its `before()` or `after()` hook. The last report in each callback wins, and `$action->success()` clears an earlier report.
 
-`failure()` rolls back the action's `databaseTransaction()` and allows corrections. `partialSuccess()` and `unknown()` commit that transaction and block the action until the page reloads. If an outer transaction is still open, Filament reports an unknown outcome instead of confirming a save.
+If the callback throws an exception, Filament handles the exception instead. Otherwise, a failure, partial success or unknown outcome shows the message and skips later action hooks, draft changes, configured notifications, redirects and action replacements.
+
+With `databaseTransaction()`, `failure()` rolls back the action's writes, while `partialSuccess()` and `unknown()` commit them. If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
+
+After a direct writing action succeeds, Filament reports an unknown outcome if a form hook or an after-commit callback fails, or if Filament can't build the response.
+
+Users can correct a failure. After partial success, an unknown outcome or a lost response to a write, Filament blocks the action until the page reloads.
 
 ### Associating errors with inputs
 
-Throw a `ValidationException` to let the user correct the action's modal form or, for a direct writing action, the surrounding form. Use field state paths for individual inputs, a section's key relative to the form for a group, or an unmatched key for a message in the form summary alone:
+Throw a `ValidationException` to let the user correct the action's modal form or, for a direct writing action, the surrounding form. In the action, map an application error to one or more field state paths:
 
 ```php
 use Filament\Actions\Action;
@@ -225,7 +237,9 @@ Action::make('checkDelivery')
     });
 ```
 
-Use `'delivery'` to mark `Section::make('Delivery')->key('delivery')` instead. Filament takes the first message for each field and removes duplicate messages from the summary.
+To mark a group, use the section's key relative to the form, such as `'delivery'` for `Section::make('Delivery')->key('delivery')`. Choose a key that isn't a field state path.
+
+For a message in the form summary alone, use a key such as `'order'` that doesn't match any field or group. Filament shows the first message for each field and lists each distinct message once in the summary.
 
 For a repeater, use the draft item key in a direct action (`'items.abc.email'`) and the submitted index in a modal form (`'items.0.email'`).
 

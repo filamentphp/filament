@@ -148,9 +148,9 @@ Return `filament.ErrHalt` to stop the action and keep the modal open, or `filame
 
 ### Reporting the outcome of an action
 
-Return normally for success. Use `ctx.Failure()` when nothing completed, `ctx.PartialSuccess()` when some work completed and the rest failed, or `ctx.Unknown()` when you can't confirm what happened.
+Return a `nil` error for success. Use `ctx.Failure()` when nothing completed, `ctx.PartialSuccess()` when some work completed and the rest failed, or `ctx.Unknown()` when you can't confirm part or all of the work.
 
-Keep the result in your application and choose the message in each action. For example, pass a function that saves the order before sending the receipt. A customer and a support agent can use the same operation:
+Pass the message you want the user to see. For example, pass a `placeOrder()` function that saves the order before sending the receipt. Both actions receive the same `OrderResult`, but choose different messages for the customer and the support agent:
 
 ```go
 import (
@@ -222,13 +222,21 @@ func OrderActions(placeOrder func(context.Context, string) (OrderResult, error))
 }
 ```
 
-The last call in a handler or hook wins. `ctx.Success()` clears earlier feedback. When the callback returns with a non-success outcome, Filament shows the message instead of running later hooks, applying draft changes, sending the configured notification, redirecting or replacing the action.
+Report outcomes in the action handler or its `Before()` or `After()` hook. Calling these methods outside an action, such as in `SubmitUsing()`, panics.
 
-`ctx.Failure()` rolls back the action's `DatabaseTransaction(true)` and allows corrections. `ctx.PartialSuccess()` and `ctx.Unknown()` commit that transaction and block the action until the page reloads. If an outer transaction is still open, Filament reports an unknown outcome instead of confirming a save.
+The last report in each callback wins, and `ctx.Success()` clears an earlier report.
+
+If the callback returns an error, Filament handles the error instead. Otherwise, a failure, partial success or unknown outcome shows the message and skips later action hooks, draft changes, configured notifications, redirects and action replacements.
+
+With `DatabaseTransaction(true)`, `Failure()` rolls back the action's writes, while `PartialSuccess()` and `Unknown()` commit them. If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
+
+After a direct writing action succeeds, Filament reports an unknown outcome if a form hook or an after-commit callback fails, or if Filament can't build the response.
+
+Users can correct a failure. After partial success, an unknown outcome or a lost response to a write, Filament blocks the action until the page reloads.
 
 ### Associating errors with inputs
 
-Return a `*web.InputError` to let the user correct the action's modal form or, for a direct writing action, the surrounding form. Use field state paths for individual inputs, a section's key relative to the form for a group, or an unmatched key for a message in the form summary alone:
+Return a `*web.InputError` to let the user correct the action's modal form or, for a direct writing action, the surrounding form. In the action, map an application error to one or more field state paths:
 
 ```go
 import (
@@ -256,9 +264,11 @@ actions.NewAction("checkDelivery").
 	}))
 ```
 
-Use `"delivery"` to mark `schemas.NewSection("Delivery").Key("delivery")` instead. Filament shows the first message for each field and lists each distinct message once in the summary.
+To mark a group, use the section's key relative to the form, such as `"delivery"` for `schemas.NewSection("Delivery").Key("delivery")`. Choose a key that isn't a field state path.
 
-For repeater fields, use the draft's item keys for a direct action and submitted indexes for a modal form.
+For a message in the form summary alone, use a key such as `"order"` that doesn't match any field or group. Filament shows the first message for each field and lists each distinct message once in the summary.
+
+For a repeater, use the draft item key in a direct action (`"items.abc.email"`) and the submitted index in a modal form (`"items.0.email"`).
 
 ### Using a database transaction
 

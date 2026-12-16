@@ -197,12 +197,22 @@ trait RunsActions
             return $action->replacement === null ? $result : new ActionResult($result, $action->replacement);
         };
 
-        if ($this->usesDatabaseTransaction === false || ! $action->evaluate($this->usesDatabaseTransaction, $context->inside(''), $parameters)) {
-            return $run();
+        $result = ($this->usesDatabaseTransaction !== false && $action->evaluate($this->usesDatabaseTransaction, $context->inside(''), $parameters))
+            ? $action->runInTransaction($run)
+            : $run();
+
+        if ($action->action?->isWriting()) {
+            // A later form hook or render can fail after this write is permanent.
+            $context->request->attributes->set('filament.actionFeedback', ['outcome' => 'unknown', 'message' => 'Check the result before continuing.']);
         }
 
+        return $result;
+    }
+
+    private function runInTransaction(Closure $run): mixed
+    {
         try {
-            $result = DB::transaction(static function () use ($run, $action): mixed {
+            $result = DB::transaction(function () use ($run): mixed {
                 try {
                     return $run();
                 } catch (Throwable $exception) {
@@ -210,14 +220,14 @@ trait RunsActions
                         return $exception;
                     }
 
-                    $action->rejection = $exception;
+                    $this->rejection = $exception;
 
                     throw $exception;
                 }
             });
         } catch (Throwable $exception) {
             // A commit listener can throw the same type after the write is permanent.
-            if ($exception === $action->rejection) {
+            if ($exception === $this->rejection) {
                 throw $exception;
             }
 

@@ -454,7 +454,7 @@ func (p *Panel) callMethod(page *Page) web.Handler {
 		}
 
 		// A late hook, render or encoding failure must not invite a retry
-		// after a save or an action with a partial or uncertain result.
+		// after a save or an action that may already have written data.
 		if body.Method == submit || body.Method == "action" || body.Method == "surface" || body.Method == "readSurface" || body.Method == "applySurface" {
 			defer func() {
 				request, depth := body.innermost()

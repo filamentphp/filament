@@ -941,10 +941,7 @@ impl Form {
             if error.downcast_ref::<ResultSerializationError>().is_some() {
                 return Ok(Submission::AfterCommitFailed(error));
             }
-            let Some(handler_invalid) = error
-                .downcast_ref::<InvalidInput>()
-                .filter(|input| !input.is_empty())
-            else {
+            let Some(handler_invalid) = editable_input(&error) else {
                 return Err(error);
             };
 
@@ -1370,8 +1367,7 @@ impl Form {
                 }
                 Err(ref error)
                     if method.mode == MethodMode::Action
-                        && let Some(invalid) = error.downcast_ref::<InvalidInput>()
-                        && !invalid.is_empty() =>
+                        && let Some(invalid) = editable_input(error) =>
                 {
                     // Direct actions use draft paths, not submitted repeater positions.
                     let errors = SubmissionErrors::from_input(invalid, &HashMap::new());
@@ -1811,6 +1807,12 @@ impl SubmissionErrors {
         }
         errors
     }
+}
+
+fn editable_input(error: &laravel::Error) -> Option<&InvalidInput> {
+    error
+        .downcast_ref::<InvalidInput>()
+        .filter(|input| error.status() == 422 && !input.is_empty())
 }
 
 #[derive(Default)]

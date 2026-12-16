@@ -64,6 +64,8 @@ export function useComponentMethod(key: string) {
             options?: FormWriteOptions,
         ): Promise<MethodResponse<unknown>> => {
             if (!form) {
+                if (options?.signal?.aborted)
+                    return Promise.reject(options.signal.reason)
                 const release = activity?.beginWrite()
                 return (
                     transport ??
@@ -80,8 +82,11 @@ export function useComponentMethod(key: string) {
                     'write',
                 )
                     .catch((error) => {
-                        if (method === 'action' && unconfirmed(error))
+                        if (method === 'action' && unconfirmed(error)) {
+                            if (options?.signal?.aborted)
+                                options.onDetached?.(unknownOutcome)
                             return unknownOutcome
+                        }
                         throw error
                     })
                     .finally(() => release?.())

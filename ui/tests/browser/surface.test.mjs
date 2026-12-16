@@ -554,7 +554,7 @@ test('a serialized read-only surface has no closed DOM, opens without a request 
 })
 
 for (const submit of ['Apply', 'Send receipt']) {
-    test(`a custom launcher cannot reopen an editor after an inconclusive server error on ${submit}`, async (context) => {
+    test(`a custom launcher cannot repeat ${submit} after an inconclusive server error`, async (context) => {
         const component = {
             ...modalButton('custom'),
             type: 'surface-launcher',
@@ -577,18 +577,25 @@ for (const submit of ['Apply', 'Send receipt']) {
         })
         const dialog = page.getByRole('dialog')
         await trigger.click()
-        const apply = dialog.getByRole('button', { name: submit })
-        await apply.click()
+        const button = dialog.getByRole('button', { name: submit })
+        await button.click()
         await expect(
             dialog.getByRole('alert').filter({ hasText: "couldn't confirm" }),
         ).toBeVisible()
-        await expect(apply).toBeDisabled()
+        await expect(button).toBeDisabled()
         await dialog.getByRole('button', { name: 'Cancel' }).click()
         await expect(
             page.getByRole('dialog', { includeHidden: true }),
         ).toHaveCount(0)
         await trigger.click()
-        await expect(dialog).toHaveCount(0)
+        if (submit === 'Apply') {
+            await expect(dialog).toHaveCount(0)
+        } else {
+            await expect(button).toBeDisabled()
+            await expect(
+                dialog.getByRole('button', { name: 'Apply' }),
+            ).toBeEnabled()
+        }
     })
 }
 
@@ -851,12 +858,55 @@ for (const replacement of [false, true]) {
         await expect(dialog.getByRole('textbox')).toBeDisabled()
         release.resolve()
         await expect(dialog).toHaveCount(0)
+        if (replacement) {
+            await page
+                .getByRole('button', { name: 'Open custom surface' })
+                .click()
+            await expect(
+                dialog.getByRole('button', { name: 'Apply' }),
+            ).toBeEnabled()
+            await dialog
+                .getByRole('button', { name: 'Cancel', exact: true })
+                .click()
+            await expect(dialog).toHaveCount(0)
+        }
         await page.getByRole('button', { name: 'Save settings' }).click()
         await expect
             .poll(() => requests)
             .toEqual(['afterStateUpdated', 'submit'])
     })
 }
+
+test('an incomplete Apply response cannot remove the editor before it warns about the write', async (context) => {
+    const surfaces = modalButton('settings').surfaces
+    surfaces.modal.content = surfaceContent({ name: 'Draft' }, [surfaceField()])
+    const page = await renderRepeater(
+        context,
+        (route) => route.fulfill({ json: { result: null } }),
+        {
+            inForm: false,
+            component: {
+                type: 'form',
+                key: 'settings',
+                props: { state: {}, submitActionLabel: 'Save settings' },
+                surfaces,
+                schema: [
+                    {
+                        type: 'surface-launcher',
+                        key: 'settings.launcher',
+                        props: { ownerKey: 'settings' },
+                    },
+                ],
+            },
+        },
+    )
+    await page.getByRole('button', { name: 'Open custom surface' }).click()
+    const dialog = page.getByRole('dialog')
+    const apply = dialog.getByRole('button', { name: 'Apply' })
+    await apply.click()
+    await expect(dialog.getByRole('alert')).toContainText("couldn't confirm")
+    await expect(apply).toBeDisabled()
+})
 
 test('a mounted save without a reload keeps the warning visible and blocks only the saved editor', async (context) => {
     const requests = []
@@ -987,6 +1037,10 @@ test('a root Form-owned surface uses its unsaved state, reconciles Apply and ref
             return route.fulfill({
                 json: {
                     result: null,
+                    submitted: {
+                        state: request.state,
+                        schema: component.schema,
+                    },
                     surfaces: serializedDefinition(
                         'modal',
                         'Serialized owner',
@@ -1737,6 +1791,7 @@ test('a lazy surface in Strict Mode targets each footer submission and protects 
             const { component, state } = request.arguments.request
             submissions.push([request.method, component, state.name])
             if (component === 'second') {
+                if (state.name === 'Grace Hopper') return route.abort()
                 return route.fulfill({
                     json: {
                         result: {
@@ -1786,8 +1841,16 @@ test('a lazy surface in Strict Mode targets each footer submission and protects 
         ['applySurface', 'editor', 'Saved'],
         ['surface', 'second', 'Unsaved'],
     ])
+    const second = dialog.getByRole('button', { name: 'Save second' })
+    await second.click()
+    await expect(dialog.getByText(/couldn't confirm/)).toBeVisible()
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(dialog).toHaveCount(0)
+    const edit = page.getByRole('button', { name: 'Edit', exact: true })
+    await expect(edit).toBeEnabled()
+    await edit.click()
+    await expect(second).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Apply' })).toBeEnabled()
 })
 
 test('serialized editors copy opening values once, start clean and reopen with isolated fresh drafts without preparation', async (context) => {

@@ -17,6 +17,7 @@ use crate::upload::UploadTarget;
 pub(crate) struct ActionState {
     pub(crate) replacement: Option<Value>,
     pub(crate) feedback: Option<ActionStop>,
+    pub(crate) transactional: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -194,7 +195,7 @@ pub struct Context {
     mount_owner: Option<Arc<Context>>,
     pub(crate) parent_data: Option<Arc<Value>>,
     pub(crate) saved: Arc<OnceLock<SavedForm>>,
-    pub(crate) terminal_action: Arc<OnceLock<(usize, ActionStop)>>,
+    pub(crate) terminal_action: Arc<OnceLock<(usize, Option<ActionStop>)>>,
     pub(crate) fill_paths: Arc<HashMap<String, BTreeSet<String>>>,
     state: FormState,
     old: Value,
@@ -424,6 +425,11 @@ impl Context {
         });
     }
 
+    pub(crate) fn mark_terminal_action(&self, feedback: Option<ActionStop>) {
+        self.terminal_action
+            .get_or_init(|| (self.mount_depth, feedback));
+    }
+
     pub(crate) fn action_stop<'a>(&self, error: &'a laravel::Error) -> Option<&'a ActionStop> {
         if self.saved.get().is_some() || self.terminal_action.get().is_some() {
             return None;
@@ -431,8 +437,7 @@ impl Context {
         let stop = error.downcast_ref::<ActionStop>()?;
         // The action transaction has settled. A later hook or render must not invite a retry.
         if stop.is_terminal() {
-            self.terminal_action
-                .get_or_init(|| (self.mount_depth, stop.clone()));
+            self.mark_terminal_action(Some(stop.clone()));
         }
         Some(stop)
     }

@@ -584,7 +584,10 @@ test('`FormUpdates.submit()` and `write()` wait for a response however long it t
     await tick()
     context.mock.timers.tick(120_000)
     assert.equal(form.requests[0].signal.aborted, false)
-    form.requests[0].resolve({ result: null })
+    form.requests[0].resolve({
+        result: null,
+        submitted: { state: form.values(), schema: [] },
+    })
     await submit
 
     const write = form.updates.write('settings.members', 'add', {})
@@ -1552,11 +1555,12 @@ test('a save without a reload blocks queued and subsequent writes without losing
 })
 
 test('a missing or inconclusive submit response blocks subsequent writes without reporting failure', async () => {
-    for (const status of [0, 408, 500, 502]) {
+    for (const status of [0, 200, 408, 500, 502]) {
         const form = harness({ title: 'Draft' })
         const submit = form.updates.submit()
         await tick()
-        form.requests[0].reject(new MethodError('Private error', status))
+        if (status === 200) form.requests[0].resolve({ result: null })
+        else form.requests[0].reject(new MethodError('Private error', status))
         const response = await submit
         assert.equal(response.outcome, 'unknown')
         assert.doesNotMatch(response.message!, /try again|Private error/i)
@@ -1564,6 +1568,18 @@ test('a missing or inconclusive submit response blocks subsequent writes without
         assert.equal(form.requests.length, 1)
         assert.deepEqual(form.reports, [])
     }
+})
+
+test('only a dispatched submit has an unknown outcome when the form disappears', async () => {
+    const form = harness({ title: 'Draft' })
+    const sent = form.updates.submit()
+    const queued = form.updates.submit()
+    await tick()
+    form.requests[0].reject(new MethodError('Connection lost', 0))
+    form.updates.destroy()
+    assert.equal((await sent).outcome, 'unknown')
+    await assert.rejects(queued, { name: 'AbortError' })
+    assert.equal(form.requests.length, 1)
 })
 
 test('a component method called `submit` cannot stop the enclosing form queue', async () => {

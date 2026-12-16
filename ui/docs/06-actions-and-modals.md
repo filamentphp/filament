@@ -66,11 +66,13 @@ Filament looks for the key in the open modal first, then its parents up to the p
 
 ### Handling action outcomes
 
-Use `Action` in a custom renderer to get the built-in feedback and submission controls. If you run a writing action yourself with `useComponentMethod(key).write('action', {})`, check the response's `outcome` separately from its application `result`.
+Use `Action` in a custom renderer to get the built-in feedback and submission controls. To run a writing action yourself, call `const { write } = useComponentMethod(key)` in your component, then `const response = await write('action', {})` in the click handler.
 
-Show `message` as plain text for `failure`, `partialSuccess` and `unknown`. Allow corrections after a failure. For partial success or an unknown outcome, including a lost response, disable the action until reload. Don't repeat the write or run success effects.
+Skip success effects if `response.outcome` is set, including `halt` and `cancel`, or if `errors` or `formErrors` contain messages. The application `result` doesn't tell you whether the action succeeded.
 
-Stop on nonempty `errors` or `formErrors` even if there's no `outcome`. The form displays `errors` at field state paths and at matching form-relative keys of `layoutOnly` renderers. It also lists the messages in the summary.
+Show `message` as plain text for `failure`, `partialSuccess` and `unknown`, with a fallback if the message is missing or blank. Allow corrections after a failure. After partial success or an unknown outcome, including a lost response, disable the action until reload and don't repeat the write.
+
+The form displays `errors` beside fields with matching state paths and below wrapped `layoutOnly` components with matching form-relative keys. It also lists the messages in the summary.
 
 ### Selecting an action in browser tests
 

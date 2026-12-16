@@ -541,7 +541,7 @@ test(
             receipt: 'tmp:retried',
             invoice: null,
         })
-        submit.reply(200, { result: null })
+        submit.reply(200, { result: null, outcome: 'halt' })
         await expect(save).toBeEnabled()
     },
 )
@@ -814,7 +814,7 @@ test(
             receipt: 'original',
             invoice: null,
         })
-        submit.reply(200, { result: null })
+        submit.reply(200, { result: null, outcome: 'halt' })
         await expect(save).toBeEnabled()
     },
 )
@@ -891,7 +891,7 @@ test(
         const submit = await next('/admin/edit?project=7')
         await finishPaste.click()
         await expect(finishPaste).toHaveText('Finish paste (3)')
-        submit.reply(200, { result: null })
+        submit.reply(200, { result: null, outcome: 'halt' })
         await expect(save).toBeEnabled()
         await prepare.click()
         await title.fill('Private')
@@ -943,7 +943,7 @@ for (const action of ['cancel', 'retry']) {
                 (await submit.body.json()).state.receipt,
                 'tmp:replacement',
             )
-            submit.reply(200, { result: null })
+            submit.reply(200, { result: null, outcome: 'halt' })
         },
     )
 }

@@ -149,9 +149,9 @@ Return `Err(context.halt())` to stop the action and keep the modal open, or `Err
 
 ### Reporting the outcome of an action
 
-Return `Ok(())` for success. Use `context.failure()` when nothing completed, `context.partial_success()` when some work completed and the rest failed, or `context.unknown()` when you can't confirm what happened.
+Return `Ok(())` for success. Use `context.failure()` when nothing completed, `context.partial_success()` when some work completed and the rest failed, or `context.unknown()` when you can't confirm part or all of the work.
 
-Keep the result in your application and choose the message in each action. For example, pass an async `place_order()` function that saves the order before sending the receipt. A customer and a support agent can use the same operation:
+Pass the message you want the user to see. For example, pass an async `place_order()` function that saves the order before sending the receipt. Both actions receive the same `OrderResult`, but choose different messages for the customer and the support agent:
 
 ```rust
 use filament::actions::Action;
@@ -159,7 +159,7 @@ use filament::forms::TextInput;
 use filament::schemas::Method;
 use serde::Deserialize;
 
-enum PlaceOrderResult {
+enum OrderResult {
     NotSaved,
     ReceiptSent,
     ReceiptNotSent,
@@ -171,9 +171,14 @@ struct Recipient {
     email: String,
 }
 
+#[derive(Deserialize)]
+struct Customer {
+    customer_email: String,
+}
+
 fn order_actions<F>(place_order: fn(String) -> F) -> [Action; 2]
 where
-    F: Future<Output = PlaceOrderResult> + Send + 'static,
+    F: Future<Output = OrderResult> + Send + 'static,
 {
     [
         Action::new("checkout")
@@ -181,37 +186,42 @@ where
                 .required(true)])
             .action(Method::write(move |context, data: Recipient| async move {
                 match place_order(data.email).await {
-                    PlaceOrderResult::NotSaved => context.failure("Order not saved."),
-                    PlaceOrderResult::ReceiptSent => context.success(),
-                    PlaceOrderResult::ReceiptNotSent => context.partial_success("Order saved. Receipt not sent."),
-                    PlaceOrderResult::DeliveryUnknown => context.unknown("Order saved. Receipt delivery unknown."),
+                    OrderResult::NotSaved => context.failure("Order not saved."),
+                    OrderResult::ReceiptSent => context.success(),
+                    OrderResult::ReceiptNotSent => context.partial_success("Order saved. Receipt not sent."),
+                    OrderResult::DeliveryUnknown => context.unknown("Order saved. Receipt delivery unknown."),
                 }
             })),
         Action::new("placeForCustomer")
-            .schema([TextInput::new("email")
-                .label("Customer email")
+            .schema([TextInput::new("customer_email")
                 .required(true)])
-            .action(Method::write(move |context, data: Recipient| async move {
-                match place_order(data.email).await {
-                    PlaceOrderResult::NotSaved => context.failure("No order was created for this customer."),
-                    PlaceOrderResult::ReceiptSent => context.success(),
-                    PlaceOrderResult::ReceiptNotSent => context.partial_success("Order saved. Contact the customer about their receipt."),
-                    PlaceOrderResult::DeliveryUnknown => context.unknown("Order saved. Check the delivery log before contacting the customer."),
+            .action(Method::write(move |context, data: Customer| async move {
+                match place_order(data.customer_email).await {
+                    OrderResult::NotSaved => context.failure("No order was created for this customer."),
+                    OrderResult::ReceiptSent => context.success(),
+                    OrderResult::ReceiptNotSent => context.partial_success("Order saved. Contact the customer about their receipt."),
+                    OrderResult::DeliveryUnknown => context.unknown("Order saved. Check the delivery log before contacting the customer."),
                 }
             })),
     ]
 }
 ```
 
-The last call in a handler or hook wins. `context.success()` clears earlier feedback. When the callback returns with a non-success outcome, Filament shows the message instead of running later hooks, applying draft changes, sending the configured notification, redirecting or replacing the action.
+Report outcomes in the action handler or its `before()` or `after()` hook. The last report in each callback wins, and `context.success()` clears an earlier report.
 
-`failure()` rolls back the action's `database_transaction(true)` and allows corrections. `partial_success()` and `unknown()` commit that transaction and block the action until the page reloads.
+If the callback returns `Err`, Filament handles the error instead. Otherwise, a failure, partial success or unknown outcome shows the message and skips later action hooks, draft changes, configured notifications, redirects and action replacements.
 
-Enable Filament's `database` feature if your application wraps the request in a Laravel transaction. While that transaction is open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet, even if the action doesn't start its own transaction.
+With `database_transaction(true)`, `failure()` rolls back the action's writes, while `partial_success()` and `unknown()` commit them. If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
+
+Enable Filament's `database` feature to detect an outer Laravel transaction even when the action doesn't start its own.
+
+After a direct writing action succeeds, Filament reports an unknown outcome if a form hook or an after-commit callback fails, or if Filament can't build the response.
+
+Users can correct a failure. After partial success, an unknown outcome or a lost response to a write, Filament blocks the action until the page reloads.
 
 ### Associating errors with inputs
 
-Return an `InvalidInput` to let the user correct the action's modal form or, for a direct writing action, the surrounding form. Use field state paths for individual inputs, a section's key relative to the form for a group, or an unmatched key for a message in the form summary alone:
+Return an `InvalidInput` to let the user correct the action's modal form or, for a direct writing action, the surrounding form. In the action, map an application error to one or more field state paths:
 
 ```rust
 use filament::actions::Action;
@@ -235,7 +245,9 @@ Action::new("checkDelivery")
     }))
 ```
 
-Use `"delivery"` to mark `Section::new("Delivery").key("delivery")` instead. Filament takes the first message for each field and removes duplicate messages from the summary.
+To mark a group, use the section's key relative to the form, such as `"delivery"` for `Section::new("Delivery").key("delivery")`. Choose a key that isn't a field state path.
+
+For a message in the form summary alone, use a key such as `"order"` that doesn't match any field or group. Filament shows the first message for each field and lists each distinct message once in the summary.
 
 For a repeater, use the draft item key in a direct action (`"items.abc.email"`) and the submitted index in a modal form (`"items.0.email"`).
 

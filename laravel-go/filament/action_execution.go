@@ -113,28 +113,32 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 		here := *ctx
 		here.Context = transaction
 		here.actionReplacement = nil
-		here.actionFeedback = nil
+		here.actionFeedback = &actionOutcome{}
 
 		var result any
 		var err error
 		if a.before != nil {
 			err = a.before(&here)
 		}
-		if err == nil && here.actionFeedback == nil {
+		if err == nil && here.actionFeedback.outcome == "" {
 			result, err = a.handler.call(&here, arguments)
 		}
-		if err == nil && here.actionFeedback == nil && a.after != nil {
+		if err == nil && here.actionFeedback.outcome == "" && a.after != nil {
 			err = a.after(&here)
 		}
 		if err != nil {
 			return nil, err
 		}
-		if feedback := here.actionFeedback; feedback != nil {
+		if feedback := here.actionFeedback; feedback.outcome != "" {
 			if feedback.outcome == "failure" {
 				return nil, feedback
 			}
 
 			return *feedback, nil
+		}
+		if a.handler.writes && a.actionSchema == nil {
+			// Commit itself can fail after the write, in an after-commit callback.
+			memoOf(ctx).method.terminal = &actionOutcome{outcome: "unknown", message: "Check the result before continuing."}
 		}
 		if here.actionReplacement != nil {
 			return actionResult{result: result, replacement: here.actionReplacement}, nil
@@ -146,7 +150,7 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	var result any
 	var err error
 	if a.transaction {
-		result, err = db.TransactionValue(ctx, run)
+		result, err = runActionTransaction(ctx, run)
 	} else {
 		result, err = run(ctx.Context)
 	}
@@ -166,6 +170,31 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	return resolveActionOutcome(result, err)
 }
 
+// TransactionValue reports after-commit failures but returns success. Commit
+// returns the failure so the action can't confirm work that didn't finish.
+func runActionTransaction(ctx context.Context, run func(context.Context) (any, error)) (result any, err error) {
+	transaction, err := db.From(ctx).Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Rollback is a no-op after commit and also runs on panic.
+	defer func() {
+		if rollbackErr := transaction.Rollback(ctx); rollbackErr != nil {
+			err = errors.Join(err, rollbackErr)
+		}
+	}()
+
+	result, err = run(transaction.Context(ctx))
+	if err != nil {
+		return nil, err
+	}
+	if err := transaction.Commit(ctx); err != nil {
+		return nil, err
+	}
+
+	return result, nil
+}
+
 func resolveActionOutcome(result any, err error) (any, error) {
 	if err == nil {
 		return result, nil
@@ -174,14 +203,16 @@ func resolveActionOutcome(result any, err error) (any, error) {
 		return *feedback, nil
 	}
 
-	// Laravel joins a rollback failure to the callback error. Neither that
-	// nor a post-commit failure is a correctable rejection of the input.
-	_, joined := errors.AsType[interface {
+	// A rollback failure is joined to the callback error. A join of
+	// ordinary client errors alone still carries the application's status.
+	group, joined := errors.AsType[interface {
 		error
 		Unwrap() []error
 	}](err)
 	_, afterCommit := errors.AsType[*db.AfterCommitError](err)
-	if joined || afterCommit {
+	if afterCommit || (joined && len(group.Unwrap()) > 1 && slices.ContainsFunc(group.Unwrap(), func(cause error) bool {
+		return web.StatusOf(cause) >= http.StatusInternalServerError
+	})) {
 		return nil, &web.Error{Status: http.StatusInternalServerError, Err: err}
 	}
 

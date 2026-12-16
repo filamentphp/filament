@@ -46,6 +46,17 @@ export function hasValidationErrors(response: MethodResponse) {
     )
 }
 
+function isSubmitResponse(response: MethodResponse | null) {
+    return Boolean(
+        response &&
+        Object.hasOwn(response, 'result') &&
+        (response.submitted ||
+            response.savedWithoutReload ||
+            response.outcome ||
+            hasValidationErrors(response)),
+    )
+}
+
 export function blocksResubmission(response: MethodResponse) {
     return (
         response.outcome === 'partialSuccess' || response.outcome === 'unknown'
@@ -454,19 +465,30 @@ export class FormUpdates {
                 controller.signal,
                 !!repeat,
             )
-        } catch (error) {
-            // Hiding the control can abort the response, but not the server's write.
+            // Applying an incomplete owner render could remove the editor
+            // before it can warn that the save wasn't confirmed.
             if (
-                signal?.aborted &&
-                !this.destroyed.signal.aborted &&
-                onDetached
+                (isSubmit && !isSubmitResponse(response)) ||
+                (method === 'applySurface' &&
+                    !hasValidationErrors(response) &&
+                    !isSubmitResponse(response.result as MethodResponse | null))
             ) {
-                if (method === 'action') {
-                    onDetached(unknownOutcome)
+                throw new MethodError('The submit response was incomplete.', 0)
+            }
+        } catch (error) {
+            // A modal submit may still be queued in its owner when the
+            // control disappears. Only a dispatched write can be uncertain.
+            if (unconfirmed(error)) {
+                if (method === 'applySurface') {
+                    if (signal?.aborted)
+                        onDetached?.({ result: unknownOutcome })
+                    throw error
+                }
+                if (isSubmit || method === 'action') {
+                    if (signal?.aborted) onDetached?.(unknownOutcome)
+                    if (isSubmit) this.destroy()
                     return unknownOutcome
                 }
-                if (method === 'applySurface')
-                    onDetached({ result: unknownOutcome })
             }
             if (
                 this.destroyed.signal.aborted ||
@@ -474,15 +496,6 @@ export class FormUpdates {
                 (isCurrent && !isCurrent(this.options.values()))
             ) {
                 throw error
-            }
-
-            if (unconfirmed(error)) {
-                // The editor owns the warning, not the surrounding draft.
-                if (method === 'applySurface') throw error
-                if (isSubmit || method === 'action') {
-                    if (isSubmit) this.destroy()
-                    return unknownOutcome
-                }
             }
 
             this.options.failed(error)

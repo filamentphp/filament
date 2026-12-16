@@ -20,7 +20,7 @@ use crate::forms::Form;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
-    Responsive, Schema, Span, Triggers,
+    Responsive, ResultSerializationError, Schema, Span, Triggers,
 };
 use crate::tree::lock;
 use crate::{Color, Context};
@@ -58,14 +58,33 @@ impl Lifecycle {
                     }
                     let action = Arc::default();
                     context.action = Some(Arc::clone(&action));
+                    #[cfg(feature = "database")]
+                    if lifecycle.transaction {
+                        lock(&action).transactional = true;
+                    }
                     let execute = async {
                         if let Some(before) = &lifecycle.before {
                             before.call(context.clone(), Map::new()).await?;
                         }
-                        let mut response = method.call(context.clone(), arguments).await?;
-                        if let Some(after) = &lifecycle.after {
+                        let result = method.call(context.clone(), arguments).await;
+                        if result.is_ok()
+                            && let Some(after) = &lifecycle.after
+                        {
                             after.call(context.clone(), Map::new()).await?;
                         }
+
+                        // Commit callbacks can fail after the write is permanent. Only direct
+                        // actions need this fallback; a submitted form tracks its own save.
+                        if !validated
+                            && method.mode.writes()
+                            && (result.is_ok()
+                                || result
+                                    .as_ref()
+                                    .is_err_and(laravel::Error::is::<ResultSerializationError>))
+                        {
+                            context.mark_terminal_action(None);
+                        }
+                        let mut response = result?;
                         response.replacement = lock(&action).replacement.take();
                         Ok::<_, laravel::Error>(response)
                     };

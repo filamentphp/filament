@@ -24,10 +24,10 @@ struct Recipient {
 
 pub(super) fn outcomes() -> Page {
     Page::new("outcomes").content((
-        Action::new("checkout").action(Method::new(|context, _: IgnoredAny| async move {
+        Action::new("checkout").action(Method::write(|context, _: IgnoredAny| async move {
             context.partial_success("Order saved. Receipt not sent.")
         })),
-        Action::new("refuse").action(Method::new(|context, _: IgnoredAny| async move {
+        Action::new("refuse").action(Method::write(|context, _: IgnoredAny| async move {
             context.failure("Order not saved.")
         })),
         Action::new("send")

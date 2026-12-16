@@ -816,6 +816,127 @@ test('parent validation blocks direct and modal actions and preserves the editor
     ).toBeVisible()
 })
 
+test('a lost response replaces earlier advice to retry the action', async (context) => {
+    let attempts = 0
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            ++attempts === 1 ? route.fulfill({ status: 422 }) : route.abort(),
+        {
+            component: {
+                type: 'button',
+                key: 'settings.place',
+                props: {
+                    label: 'Place order',
+                    action: { method: 'action', writing: true },
+                },
+            },
+        },
+    )
+    const trigger = page.getByRole('button', { name: 'Place order' })
+    await trigger.click()
+    await expect(page.getByText(/try again/i)).toBeVisible()
+    await trigger.click()
+    await expect(trigger).toBeDisabled()
+    await expect(page.getByText(/couldn't confirm/)).toBeVisible()
+    await expect(page.getByText(/try again/i)).toHaveCount(0)
+})
+
+for (const inForm of [true, false]) {
+    test(`a custom action ${inForm ? 'inside' : 'outside'} a form distinguishes aborting before and after dispatch`, async (context) => {
+        const sent = Promise.withResolvers()
+        const release = Promise.withResolvers()
+        context.after(() => release.resolve())
+        let attempts = 0
+        const page = await renderRepeater(
+            context,
+            async (route) => {
+                attempts++
+                sent.resolve()
+                await release.promise
+                return route.abort()
+            },
+            {
+                inForm,
+                component: {
+                    type: 'custom-action',
+                    key: inForm ? 'settings.place' : 'place',
+                    props: {},
+                },
+            },
+        )
+        const submit = page.getByRole('button', { name: 'Place order' })
+        const status = page.getByLabel('Order outcome')
+        await submit.click()
+        await sent.promise
+        await page.getByRole('button', { name: 'Stop waiting' }).click()
+        await expect(status).toHaveText('unknown')
+        await submit.click()
+        await expect(status).toHaveText('cancelled')
+        assert.equal(attempts, 1)
+    })
+}
+
+test('a custom layout cannot reenable an interrupted action or an uncertain page form by remounting them', async (context) => {
+    const sent = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    let attempts = 0
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            attempts++
+            if (route.request().postDataJSON().method === 'action') {
+                sent.resolve()
+                await release.promise
+            }
+            return route.abort()
+        },
+        {
+            inForm: false,
+            component: {
+                type: 'conditional',
+                props: {},
+                schema: [
+                    {
+                        type: 'button',
+                        key: 'send',
+                        props: {
+                            label: 'Send receipt',
+                            action: { method: 'action', writing: true },
+                        },
+                    },
+                    {
+                        type: 'form',
+                        key: 'order',
+                        props: {
+                            state: { name: 'Ada' },
+                            submitActionLabel: 'Place order',
+                        },
+                        schema: [surfaceField('order')],
+                    },
+                ],
+            },
+        },
+    )
+    const submit = page.getByRole('button', { name: 'Place order' })
+    const send = page.getByRole('button', { name: 'Send receipt' })
+    const toggle = page.getByRole('button', { name: 'Toggle content' })
+    await submit.click()
+    await expect(page.getByRole('alert')).toContainText("couldn't confirm")
+    await send.click()
+    await sent.promise
+    await toggle.click()
+    await expect(send).toHaveCount(0)
+    await toggle.click()
+    await expect(send).toBeDisabled()
+    await expect(submit).toBeDisabled()
+    await expect(page.locator('form')).toContainText("couldn't confirm")
+    await page.getByRole('textbox').press('Enter')
+    release.resolve()
+    assert.equal(attempts, 2)
+})
+
 test('hiding and restoring a trigger cannot repeat a dispatched action whose response was lost', async (context) => {
     const sent = Promise.withResolvers()
     const release = Promise.withResolvers()

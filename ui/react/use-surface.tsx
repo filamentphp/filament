@@ -290,7 +290,7 @@ export function SurfaceOwner({
     }, [definitions])
     const canOpen = (name: string) =>
         !!definitions[name] &&
-        !targets?.actionBlocked(JSON.stringify([componentKey, name])) &&
+        !targets?.getBlock(JSON.stringify([componentKey, name])) &&
         !activity?.closing &&
         !scope.disabled &&
         !scope.busy &&
@@ -459,8 +459,8 @@ function MountedSurface({
         return true
     }
     const blockOpening = () => {
-        targets?.blockAction(JSON.stringify([componentKey, invocation.name]))
-        if (invocation.source) targets?.blockAction(invocation.source)
+        targets?.block(JSON.stringify([componentKey, invocation.name]))
+        if (invocation.source) targets?.block(invocation.source)
     }
     const activity = useMemo<SurfaceActivity>(
         () => ({
@@ -579,15 +579,15 @@ function MountedSurface({
                 }
             },
             completed: (formKey, response, repeat) => {
-                if (blocksResubmission(response)) {
-                    blockOpening()
-                    return
-                }
                 if (
                     activity.applyForm !== null &&
                     formKey !== activity.applyForm
                 )
                     return
+                if (blocksResubmission(response)) {
+                    blockOpening()
+                    return
+                }
                 if (response.outcome === 'cancel')
                     closeWhenSettled.current = 'cancelled'
                 else {

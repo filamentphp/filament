@@ -44,10 +44,8 @@ interface Targets {
     }
     forms: Map<string, HTMLFormElement>
     primarySubmitters: Map<string, HTMLElement>
-    saved: Set<string>
-    setSaved: (key: string, saved: boolean) => void
-    actionBlocked: (key: string) => boolean
-    blockAction: (key: string) => void
+    getBlock: (key: string) => { message?: string } | undefined
+    block: (key: string, message?: string) => void
 }
 
 export const FormTargetsContext = createContext<Targets | null>(null)
@@ -130,36 +128,27 @@ export function FormTargets({
 
     const [forms] = useState(() => new Map<string, HTMLFormElement>())
     const [primarySubmitters] = useState(() => new Map<string, HTMLElement>())
-    const [saved, update] = useState(() => new Set<string>())
-    const [setSaved] = useState(() => (key: string, saved: boolean) => {
-        update((current) => {
-            if (current.has(key) === saved) return current
-            const next = new Set(current)
-            if (saved) next.add(key)
-            else next.delete(key)
-            return next
-        })
-    })
-    // A dialog can be closed and reopened. Keep uncertain actions on the page,
-    // scoped by their owners so sibling dialogs may reuse the same local keys.
+    // Remounting a form or action doesn't make the last write safe to repeat.
+    // Scope page-owned blocks by dialog so siblings can reuse local keys.
+    const [blocks, update] = useState(
+        () => new Map<string, { message?: string }>(),
+    )
     const targets = useMemo<Targets>(() => {
         const path = (key: string) => `${owner}:${key}`
         return {
             actions,
             forms,
             primarySubmitters,
-            saved,
-            setSaved,
-            actionBlocked: (key) =>
+            getBlock: (key) =>
+                surrounding ? surrounding.getBlock(path(key)) : blocks.get(key),
+            block: (key, message) =>
                 surrounding
-                    ? surrounding.actionBlocked(path(key))
-                    : saved.has(`action:${key}`),
-            blockAction: (key) =>
-                surrounding
-                    ? surrounding.blockAction(path(key))
-                    : setSaved(`action:${key}`, true),
+                    ? surrounding.block(path(key), message)
+                    : update((current) =>
+                          new Map(current).set(key, { message }),
+                      ),
         }
-    }, [actions, forms, primarySubmitters, saved, setSaved, surrounding, owner])
+    }, [actions, forms, primarySubmitters, blocks, surrounding, owner])
     return (
         <FormTargetsContext.Provider value={targets}>
             {parent ? (

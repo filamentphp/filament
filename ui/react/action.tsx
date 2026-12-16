@@ -208,7 +208,7 @@ export function Action({
     const blocked =
         disabled ||
         operation.disabled ||
-        targets?.actionBlocked(address) ||
+        !!targets?.getBlock(address) ||
         (submit && !formKey && scope.submitBlocked) ||
         (formKey &&
             formKey === form?.componentKey &&
@@ -218,7 +218,7 @@ export function Action({
         blocked ||
         operation.busy ||
         pending ||
-        Boolean(formKey && targets?.saved.has(formKey))
+        Boolean(formKey && targets?.getBlock(formKey))
     const modalText =
         modalLabel && scope.modalLabels?.[`${modalLabel}ActionLabel`]
     const text = (modalText ?? label).trim()
@@ -440,7 +440,7 @@ export function Action({
             const message = outcomeMessage(response)
             if (message) {
                 const blocked = blocksResubmission(response)
-                if (blocked) targets?.blockAction(address)
+                if (blocked) targets?.block(address, message)
                 if (signal && !detached) return { blocked, message }
                 if (group || detached) notify?.error(message)
                 else setError(message)

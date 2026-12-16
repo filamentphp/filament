@@ -74,21 +74,29 @@ func (c *Context) MountArguments() map[string]any {
 }
 
 // Success clears feedback set earlier in the same action callback. It is the default.
-func (c *Context) Success() { c.actionFeedback = nil }
+// Like Failure, PartialSuccess and Unknown, it panics outside an action handler or hook.
+func (c *Context) Success() { c.reportOutcome("", "") }
 
-// Failure reports that the action failed and rolls back its transaction.
+// Failure reports that the action failed and rolls back its transaction. See [Context.Success].
 func (c *Context) Failure(message string) {
-	c.actionFeedback = &actionOutcome{outcome: "failure", message: message}
+	c.reportOutcome("failure", message)
 }
 
-// PartialSuccess reports that some work succeeded and commits the action's transaction.
+// PartialSuccess keeps the action's writes and reports what failed. See [Context.Success].
 func (c *Context) PartialSuccess(message string) {
-	c.actionFeedback = &actionOutcome{outcome: "partialSuccess", message: message}
+	c.reportOutcome("partialSuccess", message)
 }
 
-// Unknown reports that the result is uncertain and commits the action's transaction.
+// Unknown keeps the action's writes and reports what is uncertain. See [Context.Success].
 func (c *Context) Unknown(message string) {
-	c.actionFeedback = &actionOutcome{outcome: "unknown", message: message}
+	c.reportOutcome("unknown", message)
+}
+
+func (c *Context) reportOutcome(outcome, message string) {
+	if c.actionFeedback == nil {
+		panic("filament: only an action can report an outcome")
+	}
+	*c.actionFeedback = actionOutcome{outcome: outcome, message: message}
 }
 
 // ReplaceAction asks the browser to open a sibling dialog after this action

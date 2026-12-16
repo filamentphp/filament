@@ -801,7 +801,7 @@ forms.NewRepeater("members").
 	}).
 	ExtraItemActions([]*actions.Action{
 		actions.NewAction("sendInvitation").
-			Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (bool, error) {
+			Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (bool, error) {
 				item, err := ctx.ParentRepeaterItemState()
 				if err != nil {
 					return false, err
@@ -814,6 +814,6 @@ forms.NewRepeater("members").
 	})
 ```
 
-Each action runs in its item. `ctx.ParentRepeaterItemState()` validates that item's fields and returns its submitted data. If the item isn't valid, it returns an error that stops the action, and the errors show on the item's fields.
+Use `filament.NewWriteMethod()` to access the item's submitted data. `ctx.ParentRepeaterItemState()` validates the item's fields and returns that data. If the item isn't valid, return the error to stop the action and show the errors on the item's fields.
 
 To read the item's submitted data without validating it, use `ctx.ParentRepeaterItemStateSnapshot()`. To change the item's fields, use `ctx.Get()` and `ctx.Set()`, which are relative to the item.

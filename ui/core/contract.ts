@@ -274,8 +274,9 @@ export interface MethodResponse<Result = unknown> {
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
     /**
-     * Validation messages by state path, from a form's `submit` that didn't
-     * save: a list for a field that shows every failing rule's message.
+     * Validation messages from a form submission or action, keyed by field
+     * state path or form-relative group key. Unmatched keys appear only in
+     * the form summary. A field can show a list of failed rules' messages.
      */
     errors?: Record<string, string | string[]>
     /** Validation messages that cannot be assigned to a specific field. */

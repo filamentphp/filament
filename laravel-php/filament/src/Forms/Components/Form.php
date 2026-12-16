@@ -1520,6 +1520,11 @@ class Form extends Component
     private function validationErrors(ValidationException $exception, array $itemPaths): array
     {
         $messages = $exception->validator->errors();
+
+        if ($exception->status !== 422 || $exception->getResponse() !== null || $messages->isEmpty()) {
+            throw $exception;
+        }
+
         $errors = [];
         $formErrors = [];
 

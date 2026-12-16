@@ -304,15 +304,13 @@ test('a replaced repeater operation may succeed without changing its items and d
                           }
                         : {
                               result: null,
-                              state: {
-                                  members: ['ada', 'grace'],
-                                  'members.grace.name': 'Grace',
-                              },
-                              nodes: {
-                                  'settings.members': repeater([
-                                      'ada',
-                                      'grace',
-                                  ]),
+                              submitted: {
+                                  state: {
+                                      ...request.state,
+                                      members: ['ada', 'grace'],
+                                      'members.grace.name': 'Grace',
+                                  },
+                                  schema: [repeater(['ada', 'grace'])],
                               },
                           },
             })
@@ -502,8 +500,17 @@ test('`RepeaterField` edits an empty list and its preview locally and submits on
     const page = await renderRepeater(
         context,
         (route) => {
-            requests.push(route.request().postDataJSON())
-            return route.fulfill({ json: { result: null } })
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            return route.fulfill({
+                json: {
+                    result: null,
+                    submitted: {
+                        state: request.state,
+                        schema: [members(request.state.members), preview],
+                    },
+                },
+            })
         },
         {
             state: { members: [] },
@@ -1461,7 +1468,10 @@ test('a disabled `RepeaterField` hides item actions, disables its fields and pre
             return route.fulfill({
                 json: {
                     result: null,
-                    nodes: { 'settings.members': component },
+                    submitted: {
+                        state: route.request().postDataJSON().state,
+                        schema: [component],
+                    },
                 },
             })
         },
@@ -2360,11 +2370,11 @@ test('`RepeaterField` connects its helper and server validation error to Add and
     const page = await renderRepeater(
         context,
         (route) => {
-            const errors = invalid
-                ? { members: 'Add at least one member.' }
-                : {}
+            const response = invalid
+                ? { errors: { members: 'Add at least one member.' } }
+                : { submitted: { state: { members: [] }, schema: [component] } }
             invalid = false
-            return route.fulfill({ json: { result: null, errors } })
+            return route.fulfill({ json: { result: null, ...response } })
         },
         { state: { members: [] }, component },
     )
@@ -2413,19 +2423,29 @@ for (const outcome of ['no-op', 'failure']) {
                                   },
                         )
                     }
-                    const members =
-                        request.method === 'submit'
-                            ? ['ada', 'grace']
-                            : ['ada', 'grace', 'linus']
+                    if (request.method === 'submit') {
+                        const members = ['ada', 'grace']
+                        return route.fulfill({
+                            json: {
+                                result: null,
+                                submitted: {
+                                    state: {
+                                        ...request.state,
+                                        members,
+                                        'members.grace.name': 'Grace',
+                                    },
+                                    schema: [repeater(members)],
+                                },
+                            },
+                        })
+                    }
+                    const members = ['ada', 'grace', 'linus']
                     return route.fulfill({
                         json: {
                             result: null,
                             state: {
                                 members,
-                                'members.grace.name': 'Grace',
-                                ...(request.method === 'add' && {
-                                    'members.linus.name': 'Linus',
-                                }),
+                                'members.linus.name': 'Linus',
                             },
                             nodes: { 'settings.members': repeater(members) },
                         },

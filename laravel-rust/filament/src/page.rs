@@ -2,6 +2,7 @@ use laravel::config::filesystems::Filesystems;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::context::ActionStop;
 use crate::panel::MethodRequest;
 use crate::schemas::{
     Component, Dispatch, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
@@ -374,7 +375,12 @@ impl Page {
             response["savedWithoutReload"] = Value::Bool(true);
             saved.depth
         } else if let Some((depth, stop)) = context.terminal_action.get() {
-            stop.write_to(&mut response);
+            if let Some(stop) = stop {
+                stop.write_to(&mut response);
+            } else {
+                ActionStop::Unknown("Check the result before continuing.".to_owned())
+                    .write_to(&mut response);
+            }
             *depth
         } else {
             return Err(error);
