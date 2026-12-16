@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -30,6 +31,7 @@ type ResourceReader interface {
 type Resource[T any] struct {
 	slug       string
 	key        db.Field
+	keyType    reflect.Type
 	modifiers  []func(context.Context, *model.Builder[T]) *model.Builder[T]
 	authorize  func(context.Context, *T) (bool, error)
 	attributes func(context.Context) ([]ResourceAttribute, error)
@@ -46,9 +48,10 @@ func NewResource[T any]() *Resource[T] {
 	}
 
 	return &Resource[T]{
-		slug: str.Plural(str.Kebab(typeOf.Name())),
-		key:  db.Field{Column: keyColumn[T](key), Index: key.Index},
-		list: NewRecordList(),
+		slug:    str.Plural(str.Kebab(typeOf.Name())),
+		key:     db.Field{Column: keyColumn[T](key), Index: key.Index},
+		keyType: key.Type,
+		list:    NewRecordList(),
 	}
 }
 
@@ -57,6 +60,11 @@ func (r *Resource[T]) Slug(slug string) *Resource[T] {
 	r.slug = slug
 
 	return r
+}
+
+// WithoutSlug restores the slug inferred from the model name.
+func (r *Resource[T]) WithoutSlug() *Resource[T] {
+	return r.Slug(str.Plural(str.Kebab(reflect.TypeFor[T]().Name())))
 }
 
 // ModifyQueryUsing adds a restriction to every lookup and list. Use the
@@ -129,11 +137,22 @@ func (r *Resource[T]) Lists(lists map[string]*RecordList) *Resource[T] {
 // names to narrow the readable attributes. An absent, out-of-scope or denied
 // record returns nil without an error.
 func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Record, error) {
-	if !integerOrString(reflect.ValueOf(key).Kind()) && reflect.TypeOf(key) != reflect.TypeFor[T]().FieldByIndex(r.key.Index).Type {
+	value := reflect.ValueOf(key)
+	if !integerOrString(value.Kind()) && reflect.TypeOf(key) != r.keyType {
 		return nil, errors.New("filament: expected a model key, integer or string")
 	}
+	// MySQL and MariaDB would otherwise compare a string key like "003" numerically with 3.
+	if r.keyType.Kind() == reflect.String && value.Kind() != reflect.String {
+		key = resourceKeyString(value)
+	}
 
-	record, err := r.query(ctx).Find(ctx, key)
+	// Find parses string inputs into the native key type. A scope can't compare
+	// the original text when a custom key may normalize it first.
+	lookup := key
+	if _, text := key.(string); text && r.keyType != reflect.TypeFor[string]() {
+		lookup = nil
+	}
+	record, err := r.query(ctx, lookup).Find(ctx, key)
 	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
 		return nil, nil
 	}
@@ -181,7 +200,7 @@ func (r *Resource[T]) Paginate(ctx context.Context, options ...ListOptions) (*pa
 	if err != nil {
 		return nil, err
 	}
-	query, err := definition.apply(ctx, r.query(ctx), request, fields, r.key.Column)
+	query, err := definition.apply(ctx, r.query(ctx, nil), request, fields, r.key.Column)
 	if err != nil {
 		return nil, err
 	}
@@ -195,10 +214,10 @@ func (r *Resource[T]) Paginate(ctx context.Context, options ...ListOptions) (*pa
 
 func (r *Resource[T]) resourceSlug() string { return r.slug }
 
-func (r *Resource[T]) query(ctx context.Context) *model.Builder[T] {
+func (r *Resource[T]) query(ctx context.Context, lookup any) *model.Builder[T] {
 	query := model.Query[T]()
 	for _, modify := range r.modifiers {
-		query = restrictQuery(ctx, query, r.key.Column, modify)
+		query = restrictQuery(ctx, query, r.key.Column, lookup, modify)
 	}
 
 	return query
@@ -206,8 +225,12 @@ func (r *Resource[T]) query(ctx context.Context) *model.Builder[T] {
 
 // Intersect keys so a replacement builder, a raw OR or a join cannot
 // discard earlier restrictions or repeat a record in the result.
-func restrictQuery[T any](ctx context.Context, query *model.Builder[T], key string, modify func(context.Context, *model.Builder[T]) *model.Builder[T]) *model.Builder[T] {
+func restrictQuery[T any](ctx context.Context, query *model.Builder[T], key string, lookup any, modify func(context.Context, *model.Builder[T]) *model.Builder[T]) *model.Builder[T] {
 	scope := modify(ctx, model.Query[T]())
+	// Keep a single lookup from materializing every key in the scope on SQLite.
+	if lookup != nil {
+		scope = scope.WhereEq(key, lookup)
+	}
 
 	return query.WhereIn(key, scope.Reorder().Select(key))
 }
@@ -215,6 +238,12 @@ func restrictQuery[T any](ctx context.Context, query *model.Builder[T], key stri
 type resourceField struct {
 	db.Field
 	sortable func(context.Context) (bool, error)
+}
+
+func nilResourceDefinition(definition any) bool {
+	value := reflect.ValueOf(definition)
+
+	return !value.IsValid() || value.Kind() == reflect.Pointer && value.IsNil()
 }
 
 func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]resourceField, error) {
@@ -229,7 +258,7 @@ func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]res
 	fields := map[string]resourceField{}
 	seen := map[string]bool{}
 	for _, definition := range attributes {
-		if definition == nil {
+		if nilResourceDefinition(definition) {
 			return nil, errors.New("filament: expected a resource attribute or group")
 		}
 		members, allowed, err := definition.members(ctx)
@@ -294,4 +323,16 @@ func (r *Resource[T]) project(record T, fields map[string]resourceField) Record 
 
 func integerOrString(kind reflect.Kind) bool {
 	return kind == reflect.String || kind >= reflect.Int && kind <= reflect.Uint64
+}
+
+// A named key's String method may return a display label, not its database value.
+func resourceKeyString(key reflect.Value) string {
+	switch key.Kind() {
+	case reflect.String:
+		return key.String()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.FormatInt(key.Int(), 10)
+	default:
+		return strconv.FormatUint(key.Uint(), 10)
+	}
 }

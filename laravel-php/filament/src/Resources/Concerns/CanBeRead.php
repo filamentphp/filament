@@ -17,10 +17,10 @@ trait CanBeRead
         return $this;
     }
 
-    public function isReadable(object $access): bool
+    public function isReadable(): bool
     {
         return $this->isReadable instanceof Closure
-            ? $this->evaluate($this->isReadable, ['access' => $access]) === true
+            ? $this->evaluate($this->isReadable) === true
             : $this->isReadable;
     }
 }

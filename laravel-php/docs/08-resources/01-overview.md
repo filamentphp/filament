@@ -4,11 +4,11 @@ title: Overview
 
 ## Introduction
 
-A resource lets you find a model by its primary key or retrieve a page of records. You can use it without a page or table.
+A resource describes which records and attributes a caller may read on a panel. For example, staff and customers can use the same `Project` model, while only staff see project budgets.
 
 ## Defining a resource class
 
-Create `app/Filament/Resources/Projects/ProjectResource.php`. Extend `Resource` and return the attributes to include alongside the key from `getAttributes()`:
+For an existing `App\Models\Project` model with `name` and `status` columns, create `app/Filament/Resources/Projects/ProjectResource.php`. Extend `Resource` and return the attributes to include alongside the primary key from `getAttributes()`:
 
 ```php
 namespace App\Filament\Resources\Projects;
@@ -18,7 +18,7 @@ use Filament\Resources\Resource;
 
 class ProjectResource extends Resource
 {
-    public function getAttributes(object $access): array
+    public function getAttributes(): array
     {
         return [
             Attribute::make('name')
@@ -29,159 +29,109 @@ class ProjectResource extends Resource
 }
 ```
 
-Filament infers the model `App\Models\Project` from `ProjectResource` and the slug `projects` from the model. You may override `getModel()` or `getSlug()` to change these defaults.
+Filament infers the model `App\Models\Project` from `ProjectResource` and the slug `projects` from the model. To change these defaults, set `protected ?string $model` or override `getModel()` or `getSlug()`.
 
 This example allows every caller to read every project in the model's query. Without attributes, callers still receive each record's key.
 
 ## Registering a resource on a panel
 
-Pass the class to `resources()` on a [panel](../panels/overview). Filament resolves the class through Laravel's container:
+Add the resource class to `resources()` on your [panel](../panels/overview). For example, on a panel with the [quickstart](../introduction/quickstart) page:
 
 ```php
+use App\Filament\Pages\Settings;
 use App\Filament\Resources\Projects\ProjectResource;
 use Filament\Panel;
 
-Panel::make('staff')
-    ->pages([])
+Panel::make('admin')
+    ->middleware(['auth'])
+    ->pages([Settings::class])
     ->resources([ProjectResource::class])
     ->register();
-
-$projects = app('filament.panels.staff')->getResource('projects');
 ```
 
-`pages([])` removes the panel's default dashboard. Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint.
+Filament resolves resource classes through Laravel's container. Each call to `resources()` adds to the panel. Slugs must be unique within it.
 
-Each call to `resources()` adds to the panel. Slugs must be unique within it.
-
-## Finding a record and listing records
-
-Check the caller's [access](../security/authorizing-users) before each operation, including outside a page. Pass the verified user or membership to the resource:
-
-```php
-use App\Models\User;
-use Filament\Resources\Resource;
-
-function projectNames(Resource $projects, User $user): array
-{
-    $project = $projects->find($user, 42, only: ['name']);
-    $page = $projects->paginate($user, sort: 'name', page: 2);
-
-    return [
-        'selected' => $project?->attributes['name'],
-        'names' => $page->pluck('attributes.name', 'key')->all(),
-        'total' => $page->total(),
-    ];
-}
-```
-
-`find()` returns `null` for a missing or unavailable record. Omit `only` to receive all readable attributes. For example, Elm's record might have `key: 3` and `attributes: ['name' => 'Elm', 'status' => 'open']`.
-
-You may include Eloquent accessors, but only use database columns for filtering and sorting. Filament leaves out hidden attributes and doesn't load relationships for you.
-
-`paginate()` returns a Laravel length-aware paginator, starting on page 1. You don't need to configure a list to use it.
-
-## Defining a resource inline
-
-You may also pass a resource instance to `resources()`. For example, you can define the same resource inline:
-
-```php
-use App\Models\Project;
-use Filament\Resources\Attribute;
-use Filament\Resources\Resource;
-
-$projects = Resource::make(Project::class)
-    ->attributes([
-        Attribute::make('name')
-            ->sortable(),
-        Attribute::make('status'),
-    ]);
-```
-
-The following examples configure this instance before you register it with `->resources([$projects])`. You may also configure `ProjectResource::make()` for one panel. Overridden getters take precedence over instance settings.
+Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint. You may omit pages entirely with `pages([])`.
 
 ## Restricting records
 
-Use `modifyQueryUsing()` to restrict both lookups and lists before Filament counts or loads records. For example, pass your application's verified `Membership` instead of a user to restrict projects to one organization:
+Override `getEloquentQuery()` on `ProjectResource` to restrict both individual lookups and lists before Filament counts or loads records. For example, if projects belong to an organization, have your middleware verify the user's membership on each request and set `organization_id` on the request's attributes:
+
+```php
+use Illuminate\Database\Eloquent\Builder;
+
+protected function getEloquentQuery(): Builder
+{
+    $organizationId = request()->attributes->get('organization_id');
+    abort_if($organizationId === null, 403);
+
+    return parent::getEloquentQuery()
+        ->where('organization_id', $organizationId);
+}
+```
+
+Panel admission alone doesn't establish membership. Use the verified organization, never a value taken directly from form state or the URL.
+
+### Checking an individual record
+
+Override `canView()` on `ProjectResource` to check the project's `view` policy when looking it up by key:
+
+```php
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
+
+public function canView(Model $record): bool
+{
+    return Gate::allows('view', $record);
+}
+```
+
+By default, `canView()` allows any record in the resource query. It doesn't filter lists or authorize writes.
+
+## Restricting attributes
+
+Use `readable()` on an attribute or on a group of attributes that share a rule. For example, add this group to `getAttributes()` if your model has `budget` and `spent` columns:
 
 ```php
 use App\Models\Project;
 use App\Models\User;
-use Filament\Resources\Resource;
-use Illuminate\Database\Eloquent\Builder;
-
-class Membership
-{
-    public function __construct(public User $user, public int $organizationId) {}
-}
-
-function restrictProjects(Resource $projects): Resource
-{
-    return $projects
-        ->modifyQueryUsing(static fn (Builder $query, Membership $access) => $query
-            ->where('organization_id', $access->organizationId))
-        ->authorizeRecordUsing(static fn (Membership $access, Project $record): bool => $access->user->can('view', $record));
-}
-```
-
-`authorizeRecordUsing()` adds a check to `find()` only. It allows a record on `true` or an allowed Laravel authorization response. Put conditions that must also filter lists in `modifyQueryUsing()`.
-
-Each query callback adds a restriction, whereas a second `authorizeRecordUsing()` replaces the previous check. Add conditions to the supplied builder, without replacing it or applying limits, offsets or unions.
-
-Callbacks may request `$access`, `$query` or `$record` where available, and services from Laravel's container. Use parameter names when the caller and record have the same type.
-
-## Restricting attributes
-
-Use `readable()` on an attribute or on a group of attributes that share a rule. A group keeps its members at the same level in the result:
-
-```php
-use App\Models\Project;
 use Filament\Resources\Attribute;
 use Filament\Resources\AttributeGroup;
-use Filament\Resources\Resource;
 
-function projectAttributes(Resource $projects): Resource
-{
-    return $projects
-        ->attributes([
-            Attribute::make('name')
-                ->sortable(),
-            Attribute::make('status'),
-            AttributeGroup::make('financials')
-                ->readable(static fn (Membership $access): bool => $access->user->can('viewBudgets', Project::class))
-                ->attributes([
-                    Attribute::make('budget'),
-                    Attribute::make('spent'),
-                ]),
-        ]);
-}
+AttributeGroup::make('financials')
+    ->readable(static fn (User $user): bool => $user->can('viewBudgets', Project::class))
+    ->attributes([
+        Attribute::make('budget'),
+        Attribute::make('spent'),
+    ]);
 ```
 
-Both the group and the attribute must allow access. Filament omits unavailable attributes and rejects filters and sorts on them. Hiding a form field doesn't restrict a resource attribute.
+Filament injects Laravel's current `$user` when the callback runs. Use `?User $user` if your rule accepts guests.
 
-You may pass a callback receiving `$access` to `attributes()`, `readable()` or `sortable()`. Filament evaluates these rules for the caller independently of form state.
+Both the group and the attribute must allow access. The group keeps its attributes at the same level in the result. Filament omits unavailable attributes and rejects filters and sorts on them.
+
+You may include Eloquent accessors, but only use database columns for filtering and sorting. Filament leaves out hidden attributes and doesn't load relationships for you. Hiding a form field doesn't restrict a resource attribute.
 
 ## Filtering and sorting a list
 
-Override `getList()` on your resource class or use `list()` on an instance to configure the default list. `Filter` compares an attribute with a scalar value. `SelectFilter` accepts only keys from its options:
+Every resource starts with a default list. Override `getList()` to configure it. `Filter` compares an attribute with a scalar value, while `SelectFilter` accepts only keys from its options:
 
 ```php
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\RecordList;
-use Filament\Resources\Resource;
 
-function projectList(Resource $projects): Resource
+public function getList(): RecordList
 {
-    return $projects
-        ->list(RecordList::make()
-            ->filters([
-                SelectFilter::make('status')
-                    ->options(['open' => 'Open', 'closed' => 'Closed']),
-                Filter::make('cost')
-                    ->attribute('budget'),
-            ])
-            ->defaultSort('name')
-            ->paginated([10, 25]));
+    return RecordList::make()
+        ->filters([
+            SelectFilter::make('status')
+                ->options(['open' => 'Open', 'closed' => 'Closed']),
+            Filter::make('cost')
+                ->attribute('budget'),
+        ])
+        ->defaultSort('name')
+        ->paginated([10, 25]);
 }
 ```
 
@@ -195,49 +145,84 @@ Callers can sort by any `sortable()` attribute. Use `sorts(['name'])` to limit t
 
 ## Defining named lists
 
-Override `getLists()` on your resource class or use `lists()` on an instance to name variations of the default list. For example, after calling `restrictProjects($projects)`, `projectAttributes($projects)` and `projectList($projects)`, add a list of active projects:
+Override `getLists()` to name variations of the default list. For example, to list only projects with an `active` flag:
 
 ```php
 use Filament\Resources\RecordList;
-use Filament\Resources\Resource;
 use Illuminate\Database\Eloquent\Builder;
 
-function addActiveList(Resource $projects): Resource
+public function getLists(): array
 {
-    return $projects
-        ->lists([
-            'active' => RecordList::make()
-                ->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))
-                ->only(['name', 'status']),
-        ]);
+    return [
+        'active' => RecordList::make()
+            ->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))
+            ->only(['name', 'status']),
+    ];
 }
 ```
 
-Named lists inherit the default list's query restrictions and settings. A list's query doesn't affect `find()`, so you can still look up an inactive project by key.
+Named lists inherit the default list's query restrictions and settings. A list's query doesn't affect individual lookups, so you can still look up an inactive project by key.
 
 `only()` selects attributes by name, so several lists can share the same attribute. The `active` list still accepts the `status` filter, but excludes `budget` and its `cost` filter.
 
 Use `only(null)` to restore the inherited selection or `only([])` to return just the key. If you exclude the default sort column, choose another or reset the order with `defaultSort(null)`.
 
-After calling `addActiveList($projects)`, select the list by name:
+To amend inherited filters, pass a callback to `filters()` that receives `array $filters` and returns the new list. Pass an array to replace them, including `[]` to remove them all.
+
+To offer only named lists, return `null` from `getList()` with a `?RecordList` return type. The resource's query restrictions still apply.
+
+## Defining a resource inline
+
+You may also pass a resource instance to `resources()`. For example, to show only open projects on a customer panel:
 
 ```php
+use App\Models\Project;
+use Filament\Resources\Attribute;
 use Filament\Resources\Resource;
-use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 
-function activeProjects(Resource $projects, Membership $access): LengthAwarePaginator
+$projects = Resource::make(Project::class)
+    ->modifyQueryUsing(static fn (Builder $query) => $query->where('status', 'open'))
+    ->attributes([Attribute::make('name')]);
+```
+
+Each `modifyQueryUsing()` adds a restriction. Add conditions to the supplied builder, without replacing it or applying limits, offsets or unions. To keep a resource class's existing restrictions, start with `ProjectResource::make()`.
+
+Use `slug('work')` to change the inferred slug or `slug(null)` to restore it. Use `list()` and `lists()` to configure lists on an instance, or `list(null)` to remove the default list. Overridden getters take precedence over instance settings.
+
+To check individual records without overriding `canView()`, pass a callback to `authorizeRecordUsing()`. Return `true` or an allowed Laravel authorization response to permit the lookup. Name the parameters `$user` and `$record` when both have the same type.
+
+Callbacks for `attributes()`, `readable()` and `sortable()` can request the current `$user` and services from Laravel's container.
+
+## Finding a record and listing records
+
+To use the resource independently of a page, retrieve the instance registered on your panel. For example, after configuring the `active` list above:
+
+```php
+use Filament\Panel;
+
+function projectNames(Panel $panel): array
 {
-    return $projects->paginate(
-        $access,
+    $projects = $panel->getResource('projects');
+
+    $project = $projects->find(42, only: ['name']);
+    $page = $projects->paginate(
         list: 'active',
         filters: ['status' => 'open'],
         sort: 'name',
         direction: 'desc',
         perPage: 25,
     );
+
+    return [
+        'selected' => $project?->attributes['name'],
+        'names' => $page->pluck('attributes.name', 'key')->all(),
+    ];
 }
 ```
 
-To amend inherited filters, pass a callback to `filters()` that receives `array $filters` and returns the new list. Pass an array to replace them, including `[]` to remove them all.
+Pass `app('filament.panels.admin')` to `projectNames()` after [checking access](../security/authorizing-users). Direct calls don't run panel middleware. Outside a request, establish the trusted user and any required membership for the duration of the operation.
 
-`list(null)` removes the default list and its settings. Named lists still use the resource's restrictions. Filament throws `InvalidArgumentException` for unavailable lists, filters, sorts and page sizes.
+`find()` returns a `Record` containing the model's `key` and readable `attributes`, or `null` for a missing or unavailable record. Omit `only` to receive all readable attributes.
+
+`paginate()` returns a Laravel length-aware paginator of records, starting on page 1. Omit `list` to use the default list. Filament throws `InvalidArgumentException` for unavailable lists, filters, sorts and page sizes.

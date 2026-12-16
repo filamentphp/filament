@@ -1,4 +1,4 @@
-//! Model reads on registered resources, without a page or an HTTP request.
+//! Reads on registered resources from panel requests and trusted application code.
 
 mod common;
 
@@ -6,15 +6,19 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::Panel;
 use filament::resources::filters::{Filter, SelectFilter};
 use filament::resources::{
     Attribute, AttributeGroup, Record, RecordList, RegisteredResource, Resource,
 };
+use filament::schemas::Text;
+use filament::{Context, Page, Panel};
+use laravel::OrAbort;
 use laravel::auth;
 use laravel::db::{self, AnyRow, Decode, Direction, values};
+use laravel::hash::PasswordHash;
 use laravel::model::model;
 use laravel::pagination::Paginator;
+use laravel::str::{Uuid, uuid};
 use laravel::testing::prelude::*;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -155,6 +159,62 @@ async fn seed() -> laravel::Result<Value> {
     Ok(cases)
 }
 
+#[derive(Clone, auth::Authenticatable)]
+struct User {
+    id: i64,
+    organization_id: i64,
+    password: Option<PasswordHash>,
+    remember_token: Option<auth::RememberToken>,
+}
+
+#[laravel::test]
+async fn a_panel_scopes_lookups_and_lists_to_the_user_authenticated_on_each_request() {
+    let projects = Resource::new(Project::query).modify_query_using(|user: &User, query| {
+        query.filter(Project::organization_id.eq(user.organization_id))
+    });
+    let panel = Panel::new("staff").resources([projects]);
+    let staff = panel.clone();
+    let summary = Text::new(move |context: Context| {
+        let staff = staff.clone();
+        async move {
+            let user = context.request().user::<User>().await?.or_abort(401)?;
+            let projects = staff.resource::<Project, User>("projects")?;
+            let selected = projects.find(&user, 1).await?;
+            let page = projects.paginate(&user).await?;
+            Ok(format!(
+                "selected: {}, total: {}",
+                selected.is_some(),
+                page.total()
+            ))
+        }
+    });
+    let app = common::configure([panel.pages([Page::new("summary").content([summary])])])
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        seed().await?;
+        for (id, organization_id, expected) in [
+            (1, 7, "selected: true, total: 6"),
+            (2, 9, "selected: false, total: 1"),
+        ] {
+            let user = User {
+                id,
+                organization_id,
+                password: None,
+                remember_token: None,
+            };
+            app.get("/staff/summary")
+                .acting_as(&user)
+                .await
+                .assert_inertia()
+                .equals("page.schema.0.props.content", expected);
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("authenticated resource reads");
+}
+
 #[laravel::test]
 async fn shared_reads_apply_the_current_callers_access_to_each_panels_resource() {
     let panels = panels();
@@ -275,6 +335,8 @@ async fn a_panel_uses_the_model_name_key_and_mapped_columns_and_keeps_earlier_re
         .resources([
             RegisteredResource::from(Resource::<_, Access>::new(Project::query).slug("work")),
             Resource::<_, Access>::new(SalesRegion::query)
+                .slug("work")
+                .without_slug()
                 .attributes([Attribute::new("name")])
                 .list(
                     RecordList::new()
@@ -325,6 +387,57 @@ async fn a_panel_uses_the_model_name_key_and_mapped_columns_and_keeps_earlier_re
     })
     .await
     .expect("registered resources");
+}
+
+#[model]
+struct Invoice {
+    #[key]
+    #[column("invoice_uuid")]
+    code: Uuid,
+    reference: String,
+}
+
+#[laravel::test]
+async fn filters_bind_uuid_keys_as_uuids_and_leave_text_attributes_as_text() {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        let key = uuid();
+        let reference = key.simple().to_string();
+        db::table("invoices")
+            .insert([
+                values! {invoice_uuid: key, reference: "First"},
+                values! {invoice_uuid: uuid(), reference: &reference},
+            ])
+            .await?;
+        let invoices = Resource::new(Invoice::query)
+            .attributes([Attribute::new("code"), Attribute::new("reference")])
+            .list(RecordList::new().filters([
+                Filter::new("invoice").attribute("code"),
+                Filter::new("reference"),
+            ]));
+        let page = invoices
+            .paginate(&())
+            .filter("invoice", reference.as_str())
+            .await?;
+        assert_eq!(page.total(), 1);
+        assert_eq!(page.items()[0].key, key);
+        let page = invoices
+            .paginate(&())
+            .filter("reference", reference)
+            .await?;
+        assert_eq!(page.total(), 1);
+        assert_ne!(page.items()[0].key, key);
+        assert!(
+            invoices
+                .paginate(&())
+                .filter("invoice", "invalid")
+                .await
+                .is_err()
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("UUID key filtering");
 }
 
 #[laravel::test]
@@ -438,7 +551,9 @@ async fn a_list_rejects_excluded_options_before_querying_and_can_replace_its_set
         };
         let projects = Resource::new(Project::query)
             .attributes([
-                Attribute::new("name").sortable(true),
+                Attribute::new("name").sortable(|_: &Access| -> bool {
+                    panic!("a sort excluded by the list must not evaluate its rule")
+                }),
                 Attribute::new("budget").sortable(true),
             ])
             .list(list());

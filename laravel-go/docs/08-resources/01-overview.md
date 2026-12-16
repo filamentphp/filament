@@ -4,7 +4,11 @@ title: Overview
 
 ## Introduction
 
-A resource lets you find a model by its primary key or retrieve a page of records. Use `Attributes()` to choose which values to return alongside the key:
+A resource defines which records and attributes a user can read. You can find a record by primary key or retrieve a page of records without building a page or table.
+
+## Defining a resource
+
+Pass your model type to `NewResource()` and use `Attributes()` to choose which values to return alongside the primary key:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -27,65 +31,42 @@ func Projects() *filament.Resource[Project] {
 
 This example allows every caller to read every project in the model's query. Without `Attributes()`, callers still receive each record's key.
 
-## Finding a record and listing records
-
-Check the caller's [access](../security/authorizing-users) before each operation, including outside a page. Pass the context carrying that verified access to the resource:
-
-```go
-import (
-	"context"
-
-	"github.com/filamentphp/filament-laravel-go"
-	"go.laravel.com/pagination"
-)
-
-func ReadProjects(ctx context.Context, projects filament.ResourceReader) (*filament.Record, *pagination.Paginator[filament.Record], error) {
-	project, err := projects.Find(ctx, 42, "name")
-	if err != nil {
-		return nil, nil, err
-	}
-	page, err := projects.Paginate(ctx, filament.ListOptions{Sort: "name", Page: 2})
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return project, page, nil
-}
-```
-
-`Find()` returns `nil, nil` for a missing or unavailable record. Omit the column names to receive all readable attributes, or pass `[]string{}...` for the key alone.
-
-Each `Record` has a `Key` and an `Attributes` map keyed by database column name. Filament leaves out relationships and fields tagged `json:"-"`.
-
-`Paginate(ctx)` returns the first page without any list configuration. Use `page.Items()` for its records and `page.Total()` for the number of matching records across all pages.
+Each result is a `filament.Record`, not a model. Its `Key` holds the primary key and its `Attributes` map uses database column names. Filament leaves out relationships and fields tagged `json:"-"`.
 
 ## Registering a resource on a panel
 
-Use `Resources()` to add resources to a [panel](../panels/overview). Filament infers the slug `projects` from `Project`:
+Use `Resources()` to add resources to a [panel](../panels/overview). For example, register `StaffPanel(Projects())` as a package of your app:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+)
 
 func StaffPanel(projects filament.ResourceReader) *filament.Panel {
 	return filament.NewPanel("staff").
-		Pages().
+		Middleware(auth.Authenticate{}).
 		Resources(projects)
 }
 ```
 
-Pass `Projects()` to `StaffPanel()`, then use `projects, err := panel.Resource("projects")` to look it up. You may change the slug with `Slug("work")`. Each call to `Resources()` adds to the panel. Slugs must be unique within it.
+Filament infers the slug `projects` from `Project`. Use `Slug("work")` to override it or `WithoutSlug()` to restore it. Each call to `Resources()` adds to the panel, and slugs must be unique within it.
 
-`Pages()` removes the panel's default dashboard. Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint.
+Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint.
 
 ## Restricting records
 
-Use `ModifyQueryUsing()` to restrict both lookups and lists before Filament counts or loads records. Replace the earlier `Project` and `Projects()` declarations with these to limit projects to the organization in a verified `Membership`:
+Use `ModifyQueryUsing()` to restrict both lookups and lists before Filament counts or loads records. Callbacks receive the request context you pass to the resource, so `auth.User[models.User](ctx)` returns the [signed-in user](../security/authorizing-users#reading-the-user-from-the-request). Use the `User` type configured for your Laravel authentication guard.
+
+For example, to restrict projects to one organization, have your [panel middleware](../panels/overview#protecting-a-panel) verify the user's membership and store it in the request context. Replace the earlier `Project` and `Projects()` declarations with these:
 
 ```go
 import (
 	"context"
 
+	"app/models"
 	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
 	"go.laravel.com/model"
 )
 
@@ -100,6 +81,7 @@ type Project struct {
 }
 
 type Membership struct {
+	UserID         int64
 	OrganizationID int64
 	Manager        bool
 }
@@ -119,8 +101,9 @@ func CanViewBudgets(ctx context.Context) (bool, error) {
 func Projects() *filament.Resource[Project] {
 	return filament.NewResource[Project]().
 		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[Project]) *model.Builder[Project] {
+			user := auth.User[models.User](ctx)
 			membership, ok := ctx.Value(membershipKey{}).(Membership)
-			if !ok {
+			if user == nil || !ok || membership.UserID != user.ID {
 				return query.WhereIn("id", []int64{})
 			}
 
@@ -134,7 +117,7 @@ func Projects() *filament.Resource[Project] {
 }
 ```
 
-Pass `WithMembership(ctx, verified)` to `Find()` or `Paginate()`. A missing membership matches no projects.
+In the middleware, call `next(request.WithContext(WithMembership(request.Context(), verified)))` once. Then pass `ctx` directly to each read. A missing membership or one for a different user matches no projects.
 
 Each `ModifyQueryUsing()` call adds a restriction. Return the supplied builder with your conditions applied, without limits, offsets or unions.
 
@@ -194,7 +177,9 @@ By default, a filter uses the attribute of the same name. In this example, `cost
 
 Callers can sort by any `Sortable(true)` attribute. Use `Sorts("name")` to limit those choices, `Sorts()` to offer none or `WithoutSorts()` to restore the inherited choices.
 
-`DefaultSort()` may use any readable column. Ties use the primary key in the same direction. Use `DefaultSortDirection(db.Desc)` from `go.laravel.com/db` for descending order or `WithoutDefaultSort()` to restore ascending key order.
+`DefaultSort()` may use any readable column. Ties use the primary key in the same direction.
+
+Call `DefaultSortDirection(db.Desc)` after `DefaultSort("name")` to sort by name descending, using `db.Desc` from `go.laravel.com/db`. On its own, `DefaultSortDirection(db.Desc)` sorts by primary key descending instead of inheriting a sort column. Use `WithoutDefaultSort()` to restore ascending key order.
 
 `Paginated()` replaces the page sizes of 5, 10, 25 and 50. The default is 10 when available, otherwise the first size. Zero values for `Page` and `PerPage` use the defaults.
 
@@ -224,6 +209,34 @@ For more complex conditions, use `ModifyQueryUsing()` on the list with the same 
 
 Call `Only()` without arguments to return just the key or `WithoutOnly()` to restore the inherited selection. If `Only()` excludes the inherited default sort column, set a new `DefaultSort()` or call `WithoutDefaultSort()`.
 
+To amend inherited filters, pass `func(ctx context.Context, filters []filament.ListFilter) ([]filament.ListFilter, error)` to `Filters()`. Pass a slice to replace them, including `[]filament.ListFilter{}` to remove them all.
+
+`WithoutList()` removes the default list and its settings. Named lists still use the resource's restrictions.
+
+## Finding a record
+
+Use `projects, err := panel.Resource("projects")` to look up the registered resource. Pass the request context and primary key to `Find()`:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+func FindProject(ctx context.Context, projects filament.ResourceReader) (*filament.Record, error) {
+	return projects.Find(ctx, 42)
+}
+```
+
+`Find()` returns `nil, nil` for a missing or unavailable record. For string keys with leading zeros, pass the exact string, such as `"003"` rather than `3`.
+
+By default, you receive all readable attributes. Use `projects.Find(ctx, 42, "name")` to request only `name`, or pass `[]string{}...` for the key alone.
+
+## Listing records
+
+`projects.Paginate(ctx)` returns the first page without any list configuration. Pass `ListOptions` to select a named list, apply filters or change the order and page size:
+
 ```go
 import (
 	"context"
@@ -243,6 +256,8 @@ func ActiveProjects(ctx context.Context, projects filament.ResourceReader) (*pag
 }
 ```
 
-To amend inherited filters, pass `func(ctx context.Context, filters []filament.ListFilter) ([]filament.ListFilter, error)` to `Filters()`. Pass a slice to replace them, including `[]filament.ListFilter{}` to remove them all.
+Use `page.Items()` for the records and `page.Total()` for the number of matching records across all pages. `Paginate()` returns an error for unavailable lists, filters, sorts and page sizes.
 
-`WithoutList()` removes the default list and its settings. Named lists still use the resource's restrictions. `Paginate()` returns an error for unavailable lists, filters, sorts and page sizes.
+## Reading records outside a request
+
+In a job or command, use Laravel's `ctx = auth.WithUser(ctx, &user)` with a trusted user before calling a resource that reads `auth.User[models.User](ctx)`. For the organization example, verify the user's membership and set `ctx = WithMembership(ctx, verified)` once before reading records.

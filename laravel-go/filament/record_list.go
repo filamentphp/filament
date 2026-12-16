@@ -201,7 +201,7 @@ func (r *RecordList) resolvedFilters(ctx context.Context) ([]ListFilter, error) 
 	}
 	seen := map[string]bool{}
 	for _, filter := range filters {
-		if filter == nil || filter.Name() == "" || seen[filter.Name()] {
+		if nilResourceDefinition(filter) || filter.Name() == "" || seen[filter.Name()] {
 			return nil, errors.New("filament: list filters need unique, non-empty names")
 		}
 		seen[filter.Name()] = true
@@ -233,7 +233,7 @@ func (r *RecordList) apply[T any](ctx context.Context, query *model.Builder[T], 
 		if !ok {
 			return nil, errors.New("filament: list query must use the resource model")
 		}
-		query = restrictQuery(ctx, query, key, modify)
+		query = restrictQuery(ctx, query, key, nil, modify)
 	}
 	for _, condition := range r.conditions {
 		value := condition.value

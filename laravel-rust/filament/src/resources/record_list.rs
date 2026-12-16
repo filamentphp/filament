@@ -4,7 +4,7 @@ use std::pin::Pin;
 use laravel::db::{self, Builder, Condition, Direction, Expr};
 use laravel::model::{Field, Model};
 use laravel::pagination::Paginator;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::filters::{Filter, Filters};
@@ -84,7 +84,8 @@ impl<A> RecordList<A> {
         self
     }
 
-    /// Sets the direction for the default sort, including its primary-key tie-breaker.
+    /// Sets the default direction, including the primary-key tie-breaker. Without a
+    /// `default_sort()` on this list, this orders by primary key alone.
     #[must_use]
     pub fn default_sort_direction(mut self, direction: Direction) -> Self {
         self.default_sort.get_or_insert((None, Direction::Asc)).1 = direction;
@@ -188,7 +189,7 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
         self
     }
 
-    /// Sets the requested sort direction, ascending by default.
+    /// Sets the direction for `sort()`, ascending by default. Does not change the list's default order.
     pub fn direction(mut self, direction: Direction) -> Self {
         self.direction = direction;
         self
@@ -229,7 +230,8 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
                 .find(|filter| filter.name() == name)
                 .ok_or_else(|| laravel::Error::msg("invalid resource filter"))?;
             let (attribute, value) = filter.target(value)?;
-            query = query.filter(qualified(column(attribute)?.name).eq(scalar(value)?));
+            let name = column(attribute)?.name;
+            query = query.filter(qualified(name).eq(scalar::<M>(name, value)?));
             required.push(attribute);
         }
 
@@ -269,16 +271,6 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Paginate<'a, M, A> {
                 ),
             };
             let size = list.page_size(defaults, self.page, self.per_page)?;
-            let only = list.only.as_deref().or(defaults.only.as_deref());
-            let attributes =
-                self.resource
-                    .attributes
-                    .selected(self.access, only, self.sort.as_deref())?;
-            let filters = match (&list.filters, &defaults.filters) {
-                (Some(filters), defaults) => filters.resolve(self.access, defaults.as_ref())?,
-                (None, Some(filters)) => filters.resolve(self.access, None)?,
-                (None, None) => Vec::new(),
-            };
             let sorts = list.sorts.as_ref().or(defaults.sorts.as_ref());
             let (sort, direction) = match self.sort.as_deref() {
                 Some(name) if sorts.is_none_or(|names| names.contains(&name)) => {
@@ -291,7 +283,18 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Paginate<'a, M, A> {
                     .unwrap_or((None, Direction::Asc)),
             };
 
-            let mut scope = self.resource.scoped(self.access).unordered();
+            let only = list.only.as_deref().or(defaults.only.as_deref());
+            let attributes =
+                self.resource
+                    .attributes
+                    .selected(self.access, only, self.sort.as_deref())?;
+            let filters = match (&list.filters, &defaults.filters) {
+                (Some(filters), defaults) => filters.resolve(self.access, defaults.as_ref())?,
+                (None, Some(filters)) => filters.resolve(self.access, None)?,
+                (None, None) => Vec::new(),
+            };
+
+            let mut scope = self.resource.scoped(self.access, None).unordered();
             for condition in defaults.conditions.iter().chain(&list.conditions) {
                 scope = scope.filter((condition.0)(self.access));
             }
@@ -332,8 +335,12 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Paginate<'a, M, A> {
     }
 }
 
-fn scalar(value: &Value) -> laravel::Result<Expr> {
+fn scalar<M: Model>(column: &str, value: &Value) -> laravel::Result<Expr> {
     match value {
+        // Bind the native key, since PostgreSQL can't compare a UUID column with text.
+        Value::String(_) | Value::Number(_) | Value::Bool(_) if column == M::META.key.name() => {
+            Ok(db::expr(M::Key::deserialize(value)?))
+        }
         Value::String(text) => Ok(db::expr(text)),
         Value::Bool(value) => Ok(db::expr(value)),
         Value::Number(number) => number

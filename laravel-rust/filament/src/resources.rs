@@ -88,6 +88,12 @@ impl<M: Model, A> Resource<M, A> {
         self
     }
 
+    /// Restores the slug inferred from the model name.
+    #[must_use]
+    pub fn without_slug(self) -> Self {
+        self.slug(M::META.name.plural().kebab())
+    }
+
     /// Adds a restriction to every lookup and list. Each callback gets a fresh query.
     #[must_use]
     pub fn modify_query_using(
@@ -164,16 +170,23 @@ impl<M: Model, A> Resource<M, A> {
         Paginate::new(self, access)
     }
 
-    fn scoped(&self, access: &A) -> Builder<M> {
+    fn scoped(&self, access: &A, key: Option<&M::Key>) -> Builder<M> {
         let base = (self.query)();
         let mut query = base.clone();
         // Intersect keys so even a replacement builder or a join with duplicate matches
         // cannot broaden the scope or duplicate a model in the page count.
         for scope in &self.scopes {
-            let keys = scope(access, base.clone())
-                .unordered()
-                .select_column(M::META.key.expr());
-            query = query.filter(M::META.key.expr().is_in(keys));
+            let mut keys = scope(access, base.clone()).unordered();
+            // Keep a single lookup from materializing every key in the scope on SQLite.
+            if let Some(key) = key {
+                keys = keys.filter(M::META.key.expr().eq(key.clone()));
+            }
+            query = query.filter(
+                M::META
+                    .key
+                    .expr()
+                    .is_in(keys.select_column(M::META.key.expr())),
+            );
         }
         query
     }
@@ -229,7 +242,8 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let Some(model) = self.resource.scoped(self.access).find(self.key).await? else {
+            let query = self.resource.scoped(self.access, Some(&self.key));
+            let Some(model) = query.find(self.key).await? else {
                 return Ok(None);
             };
             if let Some(authorize) = &self.resource.authorize

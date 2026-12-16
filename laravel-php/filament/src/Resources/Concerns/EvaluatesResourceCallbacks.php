@@ -3,7 +3,10 @@
 namespace Filament\Resources\Concerns;
 
 use Closure;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Container\ContextualAttribute;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Reflector;
 use LogicException;
 use ReflectionAttribute;
@@ -12,7 +15,7 @@ use ReflectionFunction;
 trait EvaluatesResourceCallbacks
 {
     /** @param array<string, mixed> $context */
-    protected function evaluate(Closure $callback, array $context): mixed
+    protected function evaluate(Closure $callback, array $context = []): mixed
     {
         $arguments = [];
 
@@ -25,22 +28,42 @@ trait EvaluatesResourceCallbacks
                 continue;
             }
 
+            if ($parameter->getAttributes(ContextualAttribute::class, ReflectionAttribute::IS_INSTANCEOF) !== []) {
+                continue;
+            }
+
             $class = Reflector::getParameterClassName($parameter);
 
-            if (($class === null) || ($parameter->getAttributes(ContextualAttribute::class, ReflectionAttribute::IS_INSTANCEOF) !== [])) {
+            if (($name === 'user') || (($class !== null) && is_a($class, Authenticatable::class, true))) {
+                $user = Auth::userResolver()(null);
+
+                if (($name !== 'user') && ($class !== null) && (($context['record'] ?? null) instanceof $class)) {
+                    if (($user === null) || ($user instanceof $class)) {
+                        throw new LogicException("Ambiguous resource parameter [{$name}]. Use the parameter name [user] or [record].");
+                    }
+
+                    $arguments[$name] = $context['record'];
+
+                    continue;
+                }
+
+                if (($user === null) && (! $parameter->allowsNull())) {
+                    throw new AuthenticationException;
+                }
+
+                $arguments[$name] = $user;
+
+                continue;
+            }
+
+            if ($class === null) {
                 continue;
             }
 
             foreach ($context as $object) {
-                if (! $object instanceof $class) {
-                    continue;
+                if ($object instanceof $class) {
+                    $arguments[$name] = $object;
                 }
-
-                if (isset($arguments[$name])) {
-                    throw new LogicException("Ambiguous resource parameter [{$name}]. Use the parameter name [access] or [record].");
-                }
-
-                $arguments[$name] = $object;
             }
         }
 

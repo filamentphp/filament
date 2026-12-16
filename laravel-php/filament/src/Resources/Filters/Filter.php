@@ -18,16 +18,16 @@ class Filter
         return $this->name;
     }
 
-    public function attribute(?string $attribute): static
+    public function attribute(?string $name): static
     {
-        $this->attribute = $attribute;
+        $this->attribute = $name;
 
         return $this;
     }
 
     public function getAttribute(): string
     {
-        return $this->attribute ?? $this->name;
+        return $this->attribute ?? $this->getName();
     }
 
     public function resolveValue(mixed $value): bool | float | int | string | null

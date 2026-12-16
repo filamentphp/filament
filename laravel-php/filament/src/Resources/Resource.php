@@ -15,6 +15,9 @@ class Resource
 {
     use Concerns\EvaluatesResourceCallbacks;
 
+    /** @var class-string<Model> | null */
+    protected ?string $model = null;
+
     protected ?string $slug = null;
 
     /** @var list<Closure> */
@@ -31,15 +34,16 @@ class Resource
     protected array $lists = [];
 
     /** @param class-string<Model> | null $model */
-    public function __construct(protected ?string $model = null)
+    public function __construct(?string $model = null)
     {
+        $this->model = $model ?? $this->model;
         $this->list = RecordList::make();
     }
 
     /** @param class-string<Model> | null $model */
     public static function make(?string $model = null): static
     {
-        return app(static::class, ['model' => $model]);
+        return app(static::class, $model === null ? [] : ['model' => $model]);
     }
 
     /** @return class-string<Model> */
@@ -80,6 +84,17 @@ class Resource
         return $this;
     }
 
+    public function canView(Model $record): bool
+    {
+        if ($this->authorizeRecordUsing === null) {
+            return true;
+        }
+
+        $result = $this->evaluate($this->authorizeRecordUsing, ['record' => $record]);
+
+        return $result instanceof Response ? $result->allowed() : $result === true;
+    }
+
     /** @param list<Attribute | AttributeGroup> | Closure $attributes */
     public function attributes(array | Closure $attributes): static
     {
@@ -89,10 +104,10 @@ class Resource
     }
 
     /** @return list<Attribute | AttributeGroup> */
-    public function getAttributes(object $access): array
+    public function getAttributes(): array
     {
         $attributes = $this->attributes instanceof Closure
-            ? $this->evaluate($this->attributes, ['access' => $access])
+            ? $this->evaluate($this->attributes)
             : $this->attributes;
 
         if ((! is_array($attributes)) || (! array_is_list($attributes))) {
@@ -112,13 +127,13 @@ class Resource
      * @param  list<string> | null  $only
      * @return array<string, Attribute>
      */
-    protected function getReadableAttributes(object $access, Model $model, ?array $only): array
+    protected function getReadableAttributes(Model $model, ?array $only): array
     {
         $readable = [];
         $seen = [];
 
-        foreach ($this->getAttributes($access) as $definition) {
-            $allowed = (! $definition instanceof AttributeGroup) || $definition->isReadable($access);
+        foreach ($this->getAttributes() as $definition) {
+            $allowed = (! $definition instanceof AttributeGroup) || $definition->isReadable();
 
             foreach ($definition instanceof AttributeGroup ? $definition->getAttributes() : [$definition] as $attribute) {
                 $name = $attribute->getName();
@@ -129,7 +144,7 @@ class Resource
 
                 $seen[$name] = true;
 
-                if ($allowed && (($only === null) || in_array($name, $only, true)) && $attribute->isReadable($access)) {
+                if ($allowed && (($only === null) || in_array($name, $only, true)) && $attribute->isReadable()) {
                     $readable[$name] = $attribute;
                 }
             }
@@ -153,10 +168,8 @@ class Resource
     /** @param array<string, RecordList> $lists */
     public function lists(array $lists): static
     {
-        foreach (array_keys($lists) as $name) {
-            if ($name === '') {
-                throw new LogicException('Each named list needs a non-empty name.');
-            }
+        if (array_key_exists('', $lists)) {
+            throw new LogicException('Each named list needs a non-empty name.');
         }
 
         $this->lists = $lists;
@@ -178,27 +191,31 @@ class Resource
             return $default ?? throw new InvalidArgumentException('This resource has no default list.');
         }
 
+        if ($name === '') {
+            throw new InvalidArgumentException('Unknown resource list.');
+        }
+
         $list = $this->getLists()[$name] ?? throw new InvalidArgumentException('Unknown resource list.');
 
         return $default === null ? $list : $list->withDefaults($default);
     }
 
     /** @return Builder<Model> */
-    protected function getEloquentQuery(object $access): Builder
+    protected function getEloquentQuery(): Builder
     {
         return $this->getModel()::query();
     }
 
     /** @return Builder<Model> */
-    private function scopedQuery(object $access, ?RecordList $list = null): Builder
+    private function scopedQuery(?RecordList $list = null): Builder
     {
-        $source = $this->getEloquentQuery($access);
+        $source = $this->getEloquentQuery();
         $query = $source->getModel()->newModelQuery();
         $this->restrictQuery($query, $source);
 
         foreach ([...$this->queryModifiers, ...($list?->resolveQueryModifiers() ?? [])] as $modify) {
             $scope = $query->getModel()->newModelQuery();
-            $result = $this->evaluate($modify, ['query' => $scope, 'access' => $access]);
+            $result = $this->evaluate($modify, ['query' => $scope]);
 
             if (($result !== null) && ($result !== $scope)) {
                 throw new LogicException('Modify the supplied resource query instead of replacing it.');
@@ -227,8 +244,17 @@ class Resource
             $query->useWritePdo();
         }
 
-        // Keep joins and derived sources inside a key lookup so each model counts once.
-        if (($base->from !== $query->getQuery()->from) || $base->joins || $base->groups || $base->havings) {
+        // The model's table name may refer to the outer query when the source has an alias.
+        if ($base->from !== $query->getQuery()->from) {
+            $keys = $base->newQuery()->fromSub($base->reorder(), 'resource_scope')
+                ->select('resource_scope.' . $query->getModel()->getKeyName());
+            $query->whereIn($query->getModel()->getQualifiedKeyName(), $keys);
+
+            return;
+        }
+
+        // Keep joins inside a key lookup so each model counts once.
+        if ($base->joins || $base->groups || $base->havings) {
             $key = $query->getModel()->getQualifiedKeyName();
             $query->whereIn($key, $base->reorder()->select($key));
 
@@ -238,31 +264,23 @@ class Resource
         $query->getQuery()->addNestedWhereQuery($base);
     }
 
-    protected function resolveRecord(object $access, int | string $key): ?Model
+    protected function resolveRecord(int | string $key): ?Model
     {
-        $query = $this->scopedQuery($access);
+        $query = $this->scopedQuery();
 
         return $query->whereKey($key)->first([$query->qualifyColumn('*')]);
     }
 
     /** @param list<string> | null $only */
-    public function find(object $access, int | string $key, ?array $only = null): ?Record
+    public function find(int | string $key, ?array $only = null): ?Record
     {
-        $record = $this->resolveRecord($access, $key);
+        $record = $this->resolveRecord($key);
 
-        if ($record === null) {
+        if (($record === null) || (! $this->canView($record))) {
             return null;
         }
 
-        if ($this->authorizeRecordUsing !== null) {
-            $result = $this->evaluate($this->authorizeRecordUsing, ['access' => $access, 'record' => $record]);
-
-            if ($result instanceof Response ? $result->denied() : $result !== true) {
-                return null;
-            }
-        }
-
-        return $this->toRecord($record, $this->getReadableAttributes($access, $record, $only));
+        return $this->toRecord($record, $this->getReadableAttributes($record, $only));
     }
 
     /**
@@ -270,7 +288,6 @@ class Resource
      * @return LengthAwarePaginator<int, Record>
      */
     public function paginate(
-        object $access,
         ?string $list = null,
         array $filters = [],
         ?string $sort = null,
@@ -281,9 +298,9 @@ class Resource
         $definition = $this->resolveList($list);
         $perPage = $definition->getPageSize($page, $perPage);
 
-        $query = $this->scopedQuery($access, $definition);
-        $attributes = $this->getReadableAttributes($access, $query->getModel(), $definition->getOnly());
-        $definition->apply($query, $access, $attributes, $filters, $sort, $direction);
+        $query = $this->scopedQuery($definition);
+        $attributes = $this->getReadableAttributes($query->getModel(), $definition->getOnly());
+        $definition->apply($query, $attributes, $filters, $sort, $direction);
 
         $results = $query->paginate($perPage, [$query->qualifyColumn('*')], page: $page);
         $results->setCollection($results->getCollection()->toBase());

@@ -29,10 +29,10 @@ class Attribute
         return $this;
     }
 
-    public function isSortable(object $access): bool
+    public function isSortable(): bool
     {
         return $this->isSortable instanceof Closure
-            ? $this->evaluate($this->isSortable, ['access' => $access]) === true
+            ? $this->evaluate($this->isSortable) === true
             : $this->isSortable;
     }
 }

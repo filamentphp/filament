@@ -4,12 +4,12 @@ title: Overview
 
 ## Introduction
 
-A panel groups [pages](pages) under one path, with branding and navigation. Register your page and [resource](../resources/overview) classes on the panel in the `boot()` method of an application service provider:
+A panel groups [pages](pages) under one path, with branding and navigation. Register your panel in the `boot()` method of an application service provider. This example uses the `Settings` page from the [quickstart](../introduction/quickstart):
 
 ```php
-use App\Filament\Pages\Dashboard;
+namespace App\Providers;
+
 use App\Filament\Pages\Settings;
-use App\Filament\Resources\Projects\ProjectResource;
 use Filament\Panel;
 use Illuminate\Support\ServiceProvider;
 
@@ -20,11 +20,7 @@ class FilamentServiceProvider extends ServiceProvider
         Panel::make('admin')
             ->brandName('Acme Admin')
             ->middleware(['auth'])
-            ->pages([
-                Dashboard::class,
-                Settings::class,
-            ])
-            ->resources([ProjectResource::class])
+            ->pages([Settings::class])
             ->register();
     }
 }
@@ -34,7 +30,7 @@ Add the provider to `bootstrap/providers.php`. Register the same panels for ever
 
 A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `pages()` replaces. The navigation lists the pages in order, unless they [set a sort](navigation#sorting-navigation-items), and the panel's path redirects to the first one.
 
-Registering `ProjectResource` lets you read projects through the panel without adding a page or navigation item.
+You may also [register resource classes](../resources/overview#registering-a-resource-on-a-panel) with `resources()`. Each resource describes the records you can read through this panel without adding a page or navigation item.
 
 ## Changing the brand name
 

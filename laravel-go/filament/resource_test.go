@@ -6,9 +6,11 @@ import (
 	"errors"
 	"math"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	gocmp "github.com/google/go-cmp/cmp"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
@@ -50,6 +52,52 @@ type projectAccess struct {
 }
 
 type projectAccessKey struct{}
+
+func TestResourceReadsUseTheAuthenticatedUserInRequestsAndOutsidePages(t *testing.T) {
+	type User struct {
+		ID             int64
+		OrganizationID int64
+	}
+
+	projects := filament.NewResource[project]().
+		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[project]) *model.Builder[project] {
+			return query.WhereEq("organization_id", auth.User[User](ctx).OrganizationID)
+		}).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")})
+	panel := filament.NewPanel("staff").Middleware(auth.Authenticate{}).Resources(projects)
+	reader, err := panel.Resource("projects")
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel.Pages(filament.NewPage("overview").Content([]filament.Component{
+		schemas.NewText(func(ctx *filament.Context) (string, error) {
+			record, err := reader.Find(ctx, 1)
+			if err != nil || record == nil {
+				return "Unavailable", err
+			}
+
+			return record.Attributes["name"].(string), nil
+		}),
+	}))
+	client := newClient(t, panel)
+	for _, row := range []project{{ID: 1, OrganizationID: 7, Name: "Oak"}, {ID: 2, OrganizationID: 9, Name: "Elm"}} {
+		if err := model.Create(client.Context(), &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	member := &User{ID: 10, OrganizationID: 7}
+	other := &User{ID: 11, OrganizationID: 9}
+	client.ActingAs(member).Get("/staff/overview").AssertOK().AssertProp("page.schema.0.props.content", "Oak")
+	client.ActingAs(other).Get("/staff/overview").AssertOK().AssertProp("page.schema.0.props.content", "Unavailable")
+
+	ctx := auth.WithUser(client.Context(), other)
+	page, err := reader.Paginate(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, page.Items(), []filament.Record{{Key: 2, Attributes: map[string]any{"name": "Elm"}}})
+}
 
 func TestResourceReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
 	var cases struct {
@@ -194,6 +242,7 @@ func TestResourceReadsUseTheModelKeyForLookupAndOrderingAndCheckThePolicyIndepen
 		db.Values{"code": "002", "published": false, "summary": "Draft"},
 		db.Values{"code": "001", "published": false, "summary": nil},
 		db.Values{"code": "003", "published": true, "summary": "Done"},
+		db.Values{"code": "4", "published": true, "summary": "Approved"},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -214,6 +263,12 @@ func TestResourceReadsUseTheModelKeyForLookupAndOrderingAndCheckThePolicyIndepen
 	}
 	if record, err := reader.Find(ctx, "003"); record == nil || record.Key != "003" || err != nil {
 		t.Fatalf("got %+v, %v, want record 003", record, err)
+	}
+	if record, err := reader.Find(ctx, 3); record != nil || err != nil {
+		t.Fatalf("got %+v, %v for 3, want no record", record, err)
+	}
+	if record, err := reader.Find(ctx, projectID(4)); record == nil || record.Key != "4" || err != nil {
+		t.Fatalf("got %+v, %v, want record 4", record, err)
 	}
 }
 
@@ -592,7 +647,7 @@ func TestResourceReadsPropagateErrorsAndReplaceEarlierSettings(t *testing.T) {
 	failure := errors.New("access unavailable")
 	projects := filament.NewResource[project]().Slug("work").Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
 		Attributes(func(context.Context) ([]filament.ResourceAttribute, error) { return nil, failure })
-	panel := filament.NewPanel("staff").Resources(filament.NewResource[project]()).Resources(projects)
+	panel := filament.NewPanel("staff").Resources(filament.NewResource[project]().Slug("work").WithoutSlug()).Resources(projects)
 	if _, err := panel.Resource("projects"); err != nil {
 		t.Fatal(err)
 	}
@@ -617,6 +672,56 @@ func TestResourceReadsPropagateErrorsAndReplaceEarlierSettings(t *testing.T) {
 	_, err = reader.Paginate(ctx, filament.ListOptions{Direction: "random"})
 	if direction, ok := errors.AsType[*db.DirectionError](err); !ok || direction.Input != "random" {
 		t.Fatalf("got %v, want the direction error from Laravel", err)
+	}
+}
+
+type briefCode string
+
+func (code *briefCode) UnmarshalText(text []byte) error {
+	*code = briefCode(strings.ToUpper(string(text)))
+
+	return nil
+}
+
+func TestResourceScopesPreserveNativeKeyParsing(t *testing.T) {
+	type brief struct{ ID briefCode }
+	connection, err := db.Open(db.Config{URL: "sqlite::memory:"}, sqlite.Driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = connection.Close() })
+	ctx := connection.Context(t.Context())
+	if _, err := db.Exec(ctx, `create table briefs (id text primary key)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(ctx, &brief{ID: "PLAN"}); err != nil {
+		t.Fatal(err)
+	}
+	briefs := filament.NewResource[brief]()
+	if record, err := briefs.Find(ctx, "plan"); err != nil || record == nil || record.Key != briefCode("PLAN") {
+		t.Fatalf("got %+v, %v, want PLAN", record, err)
+	}
+	briefs.ModifyQueryUsing(func(_ context.Context, query *model.Builder[brief]) *model.Builder[brief] {
+		return query.WhereEq("id", "PLAN")
+	})
+	if record, err := briefs.Find(ctx, "plan"); err != nil || record == nil || record.Key != briefCode("PLAN") {
+		t.Fatalf("got %+v, %v, want scoped PLAN", record, err)
+	}
+}
+
+func TestResourceReadsRejectNilDeclarationsFromCallbacks(t *testing.T) {
+	ctx := newClient(t).Context()
+	projects := filament.NewResource[project]().Attributes(func(context.Context) ([]filament.ResourceAttribute, error) {
+		return []filament.ResourceAttribute{(*filament.AttributeGroup)(nil)}, nil
+	})
+	if _, err := projects.Paginate(ctx); err == nil {
+		t.Fatal("accepted a nil attribute group")
+	}
+	projects.Attributes([]filament.ResourceAttribute{}).List(filament.NewRecordList().Filters(func(context.Context, []filament.ListFilter) ([]filament.ListFilter, error) {
+		return []filament.ListFilter{(*filament.SelectFilter)(nil)}, nil
+	}))
+	if _, err := projects.Paginate(ctx); err == nil {
+		t.Fatal("accepted a nil filter")
 	}
 }
 

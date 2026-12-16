@@ -1,9 +1,6 @@
 package filament
 
-import (
-	"reflect"
-	"strconv"
-)
+import "reflect"
 
 // ListFilter is a [Filter] or [SelectFilter] on a [RecordList].
 type ListFilter interface {
@@ -81,7 +78,7 @@ func (f *SelectFilter) WithoutAttribute() *SelectFilter {
 func (f *SelectFilter) Options[K ~string | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64](options map[K]string) *SelectFilter {
 	f.options = make(map[string]selectFilterOption, len(options))
 	for key, label := range options {
-		f.options[selectFilterKey(reflect.ValueOf(key))] = selectFilterOption{key, label}
+		f.options[resourceKeyString(reflect.ValueOf(key))] = selectFilterOption{key, label}
 	}
 
 	return f
@@ -92,21 +89,9 @@ func (f *SelectFilter) resolveValue(value any) (any, bool) {
 	if !integerOrString(key.Kind()) {
 		return nil, false
 	}
-	option, ok := f.options[selectFilterKey(key)]
+	option, ok := f.options[resourceKeyString(key)]
 
 	return option.key, ok
 }
 
 func (f *SelectFilter) clone() ListFilter { return new(*f) }
-
-// A named key's String method may return a display label, not its database value.
-func selectFilterKey(key reflect.Value) string {
-	switch key.Kind() {
-	case reflect.String:
-		return key.String()
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return strconv.FormatInt(key.Int(), 10)
-	default:
-		return strconv.FormatUint(key.Uint(), 10)
-	}
-}

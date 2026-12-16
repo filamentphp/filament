@@ -108,20 +108,20 @@ class RecordList
         return $this;
     }
 
-    /** @param list<int> $options */
-    public function paginated(array $options): static
+    /** @param array<int, mixed> $condition */
+    public function paginated(array $condition): static
     {
-        foreach ($options as $option) {
-            if ($option < 1) {
-                throw new LogicException('Page sizes must be positive.');
+        foreach ($condition as $option) {
+            if ((! is_int($option)) || ($option < 1)) {
+                throw new LogicException('Page sizes must be positive integers.');
             }
         }
 
-        if ($options === []) {
+        if ($condition === []) {
             throw new LogicException('A list needs at least one page size.');
         }
 
-        $this->paginationPageOptions = $options;
+        $this->paginationPageOptions = array_values($condition);
 
         return $this;
     }
@@ -148,15 +148,13 @@ class RecordList
     }
 
     /** @return list<Filter> */
-    public function getFilters(object $access): array
+    public function getFilters(): array
     {
-        $filters = $this->filters ?? $this->defaults?->getFilters($access) ?? [];
+        $filters = $this->filters;
 
-        if ($filters instanceof Closure) {
-            $filters = $this->evaluate($filters, [
-                'access' => $access,
-                'filters' => array_map(static fn (Filter $filter): Filter => clone $filter, $this->defaults?->getFilters($access) ?? []),
-            ]);
+        if (! is_array($filters)) {
+            $inherited = array_map(static fn (Filter $filter): Filter => clone $filter, $this->defaults?->getFilters() ?? []);
+            $filters = $filters === null ? $inherited : $this->evaluate($filters, ['filters' => $inherited]);
         }
 
         if (! is_array($filters)) {
@@ -196,11 +194,11 @@ class RecordList
      *
      * @internal
      */
-    public function apply(Builder $query, object $access, array $attributes, array $filters, ?string $sort, string $direction): void
+    public function apply(Builder $query, array $attributes, array $filters, ?string $sort, string $direction): void
     {
         $available = [];
 
-        foreach ($this->getFilters($access) as $filter) {
+        foreach ($this->getFilters() as $filter) {
             if (isset($attributes[$filter->getAttribute()])) {
                 $available[$filter->getName()] = $filter;
             }
@@ -226,7 +224,7 @@ class RecordList
         } else {
             $sorts = $this->getSorts();
 
-            if ((! isset($attributes[$sort])) || (! $attributes[$sort]->isSortable($access)) || (($sorts !== null) && (! in_array($sort, $sorts, true)))) {
+            if ((($sorts !== null) && (! in_array($sort, $sorts, true))) || (! isset($attributes[$sort])) || (! $attributes[$sort]->isSortable())) {
                 throw new InvalidArgumentException('Invalid sort.');
             }
         }
