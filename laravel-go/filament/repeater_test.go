@@ -95,6 +95,16 @@ func TestARepeaterFillsFromAListAndNestsItsItemsKeysAndStatePaths(t *testing.T) 
 	}), "members.0.name")
 }
 
+func TestARepeaterReportsInvalidGridCallbackResultsAsErrors(t *testing.T) {
+	for _, columns := range []filament.Columns{{"md": 0}, {"unknown": 2}} {
+		repeater := members().Grid(func(*filament.Context) (filament.Columns, error) { return columns, nil })
+		client := newPage(t, forms.NewForm("form").Schema([]filament.Component{repeater}))
+		client.Get(editPage).AssertInternalServerError().AssertErrorWhere(func(err error) bool {
+			return strings.Contains(err.Error(), `repeater "members" grid:`)
+		})
+	}
+}
+
 func TestRepeaterTablesKeepHiddenCellsAndSeparateRequiredHeadingsFromValidation(t *testing.T) {
 	columns := []schemas.TableColumn{
 		schemas.NewTableColumn("Member").MarkAsRequired(true).Width("12rem"),

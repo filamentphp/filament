@@ -164,7 +164,11 @@ func NewSelect(name string) *Select {
 func (s *Select) Options[V []SelectOption | [][2]string | func(ctx *filament.Context) ([]SelectOption, error) | filament.Expression[[]SelectOption]](options V) *Select {
 	switch options := any(options).(type) {
 	case []SelectOption:
-		s.options = filament.NewProp[[]SelectOption](slices.Clone(options))
+		fixed := slices.Clone(options)
+		for index := range fixed {
+			fixed[index].Options = slices.Clone(fixed[index].Options)
+		}
+		s.options = filament.NewProp[[]SelectOption](fixed)
 	case [][2]string:
 		fixed := make([]SelectOption, len(options))
 		for index, pair := range options {
@@ -653,8 +657,8 @@ func (s *Select) Validate() error {
 		problems = append(problems, "its Options put a group inside a group; groups cannot contain groups")
 	}
 
-	if debounce, ok := s.searchDebounce.Value(); ok && debounce < 0 {
-		problems = append(problems, "its SearchDebounce is negative")
+	if debounce, ok := s.searchDebounce.Value(); ok && !validSearchDebounce(debounce) {
+		problems = append(problems, "its SearchDebounce must be zero or at least one millisecond")
 	}
 
 	if limit, ok := s.optionsLimit.Value(); ok && limit < 1 {
@@ -664,6 +668,10 @@ func (s *Select) Validate() error {
 	problems = append(problems, s.itemCount.problems()...)
 
 	return joinProblems(problems)
+}
+
+func validSearchDebounce(debounce time.Duration) bool {
+	return debounce == 0 || debounce >= time.Millisecond
 }
 
 // joinProblems joins each problem with a field's setup into one Validate error.
@@ -727,7 +735,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 		return nil, err
 	}
 
-	if debounce < 0 || debounce > 0 && debounce < time.Millisecond {
+	if !validSearchDebounce(debounce) {
 		return nil, errors.New("filament: search debounce must be zero or at least one millisecond")
 	}
 

@@ -61,6 +61,17 @@ func TestASelectSendsItsProps(t *testing.T) {
 		AssertProp("page.schema.0.schema.3.props.searchPrompt", "Type a name")
 }
 
+func TestSelectRejectsInvalidFixedSearchDebounceAtStartup(t *testing.T) {
+	for _, delay := range []time.Duration{-time.Millisecond, time.Nanosecond} {
+		page := filament.NewPage("edit").Content([]filament.Component{
+			forms.NewForm("form").Schema([]filament.Component{forms.NewSelect("owner").SearchDebounce(delay)}),
+		})
+		if err := startupError(filament.NewPanel("admin").Pages(page)); err == nil || !strings.Contains(err.Error(), "SearchDebounce") {
+			t.Errorf("got %v for %s, want a SearchDebounce startup error", err, delay)
+		}
+	}
+}
+
 func TestSelectRejectsInvalidSearchDebounceCallbacks(t *testing.T) {
 	for _, delay := range []time.Duration{-time.Millisecond, time.Nanosecond} {
 		field := forms.NewSelect("owner").SearchDebounce(func(*filament.Context) (time.Duration, error) {
@@ -81,12 +92,22 @@ func TestSelectRejectsOptionsLimitsBelowOneFromCallbacksAndExpressions(t *testin
 }
 
 func TestASelectKeepsItsOwnCopyOfItsOptions(t *testing.T) {
-	options := []forms.SelectOption{forms.NewSelectOption("draft", "Draft")}
+	options := []forms.SelectOption{
+		forms.NewSelectOption("draft", "Draft"),
+		forms.NewSelectOptionGroup("Reviewed", forms.NewSelectOption("published", "Published")),
+		forms.NewSelectOptionGroup("Empty"),
+	}
 	selectField := forms.NewSelect("status").Options(options)
 	options[0] = forms.NewSelectOption("changed", "Changed")
+	options[1].Options[0].Disabled = true
 
 	newPage(t, forms.NewForm("form").Schema([]filament.Component{selectField})).
-		Get(editPage).AssertProp("page.schema.0.schema.0.props.options.0.value", "draft")
+		Get(editPage).AssertProp("page.schema.0.schema.0.props.options.0.value", "draft").
+		AssertPropMissing("page.schema.0.schema.0.props.options.1.options.0.disabled").
+		AssertProp("page.schema.0.schema.0.props.options.2.options", []any{})
+	if message := submitSelect(t, selectField, "published"); message != "" {
+		t.Errorf("got %q, want the original grouped option to remain enabled", message)
+	}
 }
 
 // submitSelect posts value as the select's value, and returns the field's
