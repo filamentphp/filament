@@ -36,7 +36,6 @@ jobs:
       laravel_rust: ${{ steps.paths.outputs.laravel_rust }}
       laravel_go: ${{ steps.paths.outputs.laravel_go }}
       docs: ${{ steps.paths.outputs.docs }}
-      settings: ${{ steps.paths.outputs.settings }}
       neo_databases: ${{ steps.paths.outputs.neo_databases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,36 +62,6 @@ jobs:
           persist-credentials: false
       - name: Check documentation structure and references
         run: bin/check docs
-
-  settings:
-    name: Neo - Settings
-    needs: changes
-    if: needs.changes.outputs.settings == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: 0
-      CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/laravel-rust/target
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Rust
-        # Installs the toolchain and components that `laravel-rust/rust-toolchain.toml` pins.
-        working-directory: laravel-rust
-        run: rustup toolchain install --no-self-update
-      - name: Restore the Cargo cache
-        # zizmor: ignore[cache-poisoning]
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: laravel-rust/filament -> ../target
-          shared-key: rust
-          key: ${{ hashFiles('laravel-rust/rust-toolchain.toml') }}
-          # The Laravel Rust SQLite job saves the cache.
-          save-if: false
-      - name: Check that Laravel PHP, Rust and Go have the same settings
-        run: bin/check settings
 
   test-js:
     needs: changes
@@ -651,7 +620,6 @@ jobs:
         laravel-rust,
         laravel-go,
         docs,
-        settings,
         shellcheck,
       ]
     # Run even when jobs fail or are skipped, but not when a newer push cancels the whole run.

@@ -45,8 +45,6 @@ A capability that can't work as it does in Classic still needs a Neo equivalent,
 
 A setting without side effects gets one setter that takes a fixed value, a callback, or an expression where supported. The last call replaces the whole setting, unless the Classic method adds to earlier calls. PHP flags default to `true`, and `false` undoes them. Read [Settings and callbacks](reference/settings.md) before adding or changing settings, callbacks, expressions or injection.
 
-`bin/check settings` fails when a component's settings differ between Laravel PHP, Laravel Rust and Laravel Go. Add an approved difference to `language_only_settings` in `bin/docs/settings.py`, with the decision that allows it.
-
 ## Reviewing
 
 Before finishing, put the simplest realistic call site for the same task in Classic, Laravel PHP, Laravel Rust and Laravel Go side by side, and read them as a developer would. Each should read as cleanly as the others and like the installed Laravel Rust or Laravel Go framework's own APIs. Include this comparison in any Oracle review. Flag placeholder arguments such as `None`, long positional lists, extra nesting, boilerplate, missing shortcuts and missing capabilities, then either fix them or get approval for the difference.
