@@ -144,7 +144,11 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		return location{"panel", p.id}.problem("another panel has the same ID")
 	}
 
-	screens := p.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
+	var screens []authScreen
+	var registerAuthRoutes func(*routing.Router)
+	if p.auth != nil {
+		screens, registerAuthRoutes = p.auth.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
+	}
 	uploadLimits, err := p.check(app.Config().Filesystems, screens)
 	if err != nil {
 		return err
@@ -214,11 +218,11 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	} else {
 		app.Bare(register)
 	}
-	if p.auth != nil {
+	if registerAuthRoutes != nil {
 		// Laravel registers application web routes after package web routes.
 		// Wait for their mail route names, retaining this panel's web stack.
 		app.Bare(func(*routing.Router, *config.Config) {
-			p.auth.registerRoutes(accountRoutes, screens)
+			registerAuthRoutes(accountRoutes)
 		})
 	}
 

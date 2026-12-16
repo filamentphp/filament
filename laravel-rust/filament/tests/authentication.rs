@@ -277,20 +277,34 @@ async fn a_custom_registration_that_signs_in_checks_access_and_returns_to_the_in
         .assert_forbidden();
 }
 
+fn record_submissions(submissions: Arc<Mutex<Vec<Value>>>) -> impl Fn(Form) -> Form + Clone {
+    move |form| {
+        let submissions = Arc::clone(&submissions);
+        form.submit_using(move |_, values: Value| {
+            let submissions = Arc::clone(&submissions);
+            async move {
+                submissions.lock().expect("submissions").push(values);
+                Ok(())
+            }
+        })
+    }
+}
+
 #[laravel::test]
 async fn custom_registration_and_password_handlers_replace_the_operations_and_success_messages() {
+    let submissions = Arc::new(Mutex::new(Vec::new()));
+    let handle = record_submissions(Arc::clone(&submissions));
     let app = configure()
-        .with_providers(|providers| {
-            let handle = |form: Form| form.submit_using(|_, _: Value| async { Ok(()) });
+        .with_providers(move |providers| {
             providers.add(
                 Panel::new("team")
                     .login::<User>()
                     .can_access_panel(true)
                     .registration(create_user)
-                    .registration_page(|page| page.form_content_component(handle))
+                    .registration_page(|page| page.form_content_component(handle.clone()))
                     .password_reset()
                     .request_password_reset_page(|page| {
-                        page.form_content_component(handle)
+                        page.form_content_component(handle.clone())
                             .form(|fields| [fields.email.label("Account email")])
                             .submit_action_label("Send link")
                     })
@@ -313,23 +327,69 @@ async fn custom_registration_and_password_handlers_replace_the_operations_and_su
             "authPage.schema.0.schema.0.schema.1.schema.0.props.label",
             "Account email",
         );
-    app.post("/team/password-reset/request")
-        .json(json!({}))
-        .await
-        .assert_invalid(&["email"]);
 
-    for (page, destination) in [
-        ("register", "/team/register"),
-        ("password-reset/request", "/team/password-reset/request"),
-        ("password-reset/reset", "/team/login"),
+    let mut reset = registration();
+    reset.as_object_mut().expect("registration").remove("name");
+    for (page, destination, expected) in [
+        ("register", "/team/register", registration()),
+        (
+            "password-reset/request",
+            "/team/password-reset/request",
+            json!({"email": "asha+projects@example.com"}),
+        ),
+        ("password-reset/reset", "/team/login", reset),
     ] {
+        app.post(format!("/team/{page}"))
+            .json(json!({}))
+            .await
+            .assert_invalid(&["email"]);
+        assert!(submissions.lock().expect("submissions").is_empty());
+
         app.post(format!("/team/{page}"))
             .json(registration())
             .await
             .assert_redirect_to(destination)
             .assert_guest()
             .assert_session_missing("filament.team.status");
+        let mut values = submissions.lock().expect("submissions");
+        assert_eq!(*values, [expected]);
+        values.clear();
     }
+    app.assert_database_count("users", 0).await;
+}
+
+#[laravel::test]
+async fn a_replacement_form_without_a_handler_validates_but_does_not_register_a_user() {
+    let app = configure()
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("team")
+                    .login::<User>()
+                    .can_access_panel(true)
+                    .registration(create_user)
+                    .registration_page(|page| {
+                        page.form_content_component(|_| {
+                            Form::new("replacement").schema([
+                                TextInput::new("name").required(true),
+                                TextInput::new("email"),
+                                TextInput::new("password").password(),
+                                TextInput::new("password_confirmation").password(),
+                            ])
+                        })
+                    }),
+            );
+        })
+        .create();
+
+    app.post("/team/register")
+        .json(json!({}))
+        .await
+        .assert_invalid(&["name"]);
+    app.post("/team/register")
+        .json(registration())
+        .await
+        .assert_redirect_to("/team/register")
+        .assert_guest();
     app.assert_database_count("users", 0).await;
 }
 
@@ -399,8 +459,10 @@ async fn only_one_visible_enabled_form_can_handle_an_account_submission() {
 
 #[laravel::test]
 async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_requirement() {
+    let submissions = Arc::new(Mutex::new(Vec::new()));
+    let handle = record_submissions(Arc::clone(&submissions));
     let app = configure()
-        .with_providers(|providers| {
+        .with_providers(move |providers| {
             let panel = |name| {
                 Panel::new(name)
                     .login::<User>()
@@ -416,10 +478,8 @@ async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_r
                 panel("staff")
                     .requires_email_verification(|user: &User| user.name == "Asha")
                     .email_verification_page(|page| {
-                        page.content(|_, form| {
-                            [form
-                                .schema([TextInput::new("code").required(true)])
-                                .submit_using(|_, _: Value| async { Ok(()) })]
+                        page.content(move |_, form| {
+                            [handle(form.schema([TextInput::new("code").required(true)]))]
                         })
                     }),
             );
@@ -440,7 +500,11 @@ async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_r
     app.post(prompt)
         .with_cookies_from(&signed_in)
         .await
-        .assert_redirect_to(prompt);
+        .assert_redirect_to(prompt)
+        .assert_session_has(
+            "filament.team.status",
+            "A new verification link has been sent.",
+        );
     let staff = "/staff/email-verification/prompt";
     app.get("/staff/dashboard")
         .with_cookies_from(&signed_in)
@@ -451,12 +515,17 @@ async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_r
         .json(json!({}))
         .await
         .assert_invalid(&["code"]);
+    assert!(submissions.lock().expect("submissions").is_empty());
     app.post(staff)
         .with_cookies_from(&signed_in)
         .json(json!({"code": "harbour"}))
         .await
         .assert_redirect_to(staff)
         .assert_session_missing("filament.staff.status");
+    assert_eq!(
+        *submissions.lock().expect("submissions"),
+        [json!({"code": "harbour"})]
+    );
     let messages = mail.queued::<VerificationEmail>();
     assert_eq!(messages.len(), 2);
     app.get(&messages[0].mailable().url)
@@ -778,6 +847,7 @@ async fn reset_links_use_the_originating_panel_and_check_access_before_sending_a
         .json(input.clone())
         .await
         .assert_redirect_to("/work/login")
+        .assert_session_has("filament.projects.status", "Your password has been reset.")
         .assert_guest();
     app.post("/work/password-reset/reset")
         .json(input)

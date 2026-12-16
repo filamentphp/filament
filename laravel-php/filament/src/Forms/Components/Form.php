@@ -154,21 +154,18 @@ class Form extends Component
     }
 
     /**
-     * Submit without refreshing the draft. Return the values for the route's default operation
-     * unless the form's own `submitUsing()` handled the submission.
+     * Submit without refreshing the draft.
      *
      * @internal
      *
      * @param  array<string, mixed>  $input
-     * @return array<array-key, mixed> | null
      */
-    public function submitOnce(Context $context, string $key, array $input): ?array
+    public function submitOnce(Context $context, string $key, array $input): void
     {
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $initial = null;
         $state = $this->browserState($context, $key, $input, $initial);
-        $values = $this->submitUsing === null ? new FormState : null;
-        $errors = $this->handleSubmit($context, $state, $key, $input, $result, null, $values);
+        $errors = $this->handleSubmit($context, $state, $key, $input, $result, null);
 
         if ($errors !== []) {
             throw ValidationException::withMessages([
@@ -176,8 +173,6 @@ class Form extends Component
                 ...isset($errors['formErrors']) ? [$key => $errors['formErrors']] : [],
             ]);
         }
-
-        return $values?->all();
     }
 
     /** @param string | Expression<string> | Closure | null $label */

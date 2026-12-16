@@ -1,9 +1,20 @@
 use std::fmt;
 use std::sync::Arc;
 
-use laravel::auth::Authenticatable;
+use laravel::OrAbort;
+use laravel::auth::{Auth, Authenticatable, Passwords, ResetPasswordEmail};
+use laravel::axum::RequestPartsExt;
+use laravel::axum::http::request::Parts;
+use laravel::hash::Password;
+use laravel::mail;
+use laravel::validation::{InvalidInput, Validate};
+use laravel_http::auth::{Registry, services};
+use laravel_http::validation::typed;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+use url::Url;
 
-use super::{Accounts, FORGOT, LOGIN, PROMPT, Panel, REGISTER, RESET, Settings};
+use super::{Accounts, FORGOT, LOGIN, PROMPT, Panel, REGISTER, RESET, ResolvedPages, Settings};
 use crate::actions::Action;
 use crate::forms::{Checkbox, Form, TextInput};
 use crate::props::Prop;
@@ -74,7 +85,7 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
         self
     }
 
-    /// Customizes the form with its configured fields and submit label before the
+    /// Customizes the form with its fields, submit handler and label before the
     /// default layout or `content()` places it on the page.
     #[must_use]
     pub fn form_content_component(
@@ -95,7 +106,16 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
         self
     }
 
-    fn build(&self, slug: &str, subheading: Schema, fields: Fields) -> Arc<Page> {
+    fn build<Fut>(
+        &self,
+        slug: &str,
+        subheading: Schema,
+        fields: Fields,
+        submit: impl Fn(Context, Map<String, Value>) -> Fut + Send + Sync + 'static,
+    ) -> Arc<Page>
+    where
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
         let page = Page::simple(slug).title(self.title.clone());
         let title = page.title_text();
         let header = SimpleHeader::new(title.clone())
@@ -103,6 +123,7 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
             .schema(subheading);
         let form = Form::new("form")
             .schema((self.form)(fields))
+            .submit_using(submit)
             .submit_action_label(
                 self.submit_action_label
                     .clone()
@@ -260,7 +281,7 @@ impl<User: Authenticatable> Panel<User> {
     }
 }
 
-impl<User> Accounts<User> {
+impl<User: Authenticatable> Accounts<User> {
     fn password(&self, name: &str) -> TextInput {
         TextInput::new(name)
             .password()
@@ -269,110 +290,116 @@ impl<User> Accounts<User> {
             .required(true)
     }
 
-    pub(in crate::panel) fn pages(&self, panel: &Settings) -> &[(&'static str, Arc<Page>)] {
-        self.resolved.get_or_init(|| {
-            let password_confirmation = || {
-                self.password("password_confirmation")
-                    .label("Confirm password")
-            };
-            let mut login_password = self.password("password").autocomplete("current-password");
-            if self.recipient.is_some() {
-                login_password = login_password.hint_action(
-                    Action::new("requestPasswordReset")
-                        .label("Forgot password?")
-                        .link()
-                        .url(panel.route(FORGOT)),
-                );
-            }
-            let subheading = if self.registration.is_some() {
-                Schema::center((
-                    "Or",
-                    Action::new("register")
-                        .label("sign up for an account")
-                        .link()
-                        .url(panel.route(REGISTER)),
-                ))
-            } else {
-                Schema::default()
-            };
-            let login = self.pages.login.build(
-                LOGIN,
-                subheading,
-                LoginFields {
-                    email: email().autofocus(true),
-                    password: login_password,
-                    remember: Checkbox::new("remember").label("Remember me"),
-                },
+    fn login_page(&self, panel: &Settings) -> Arc<Page> {
+        let mut login_password = self.password("password").autocomplete("current-password");
+        if self.recipient.is_some() {
+            login_password = login_password.hint_action(
+                Action::new("requestPasswordReset")
+                    .label("Forgot password?")
+                    .link()
+                    .url(panel.route(FORGOT)),
             );
-            let mut pages = vec![("login", login)];
+        }
+        let subheading = if self.registration.is_some() {
+            Schema::center((
+                "Or",
+                Action::new("register")
+                    .label("sign up for an account")
+                    .link()
+                    .url(panel.route(REGISTER)),
+            ))
+        } else {
+            Schema::default()
+        };
+        self.pages.login.build(
+            LOGIN,
+            subheading,
+            LoginFields {
+                email: email().autofocus(true),
+                password: login_password,
+                remember: Checkbox::new("remember").label("Remember me"),
+            },
+            login::<User>,
+        )
+    }
 
-            let back = || {
-                Schema::center(
-                    Action::new("login")
-                        .label("Back to login")
-                        .link()
-                        .url(panel.route(LOGIN)),
-                )
+    pub(super) fn build_pages(&self, panel: &Settings) -> ResolvedPages {
+        let mut pages = vec![("login", self.login_page(panel))];
+        let password_confirmation = || {
+            self.password("password_confirmation")
+                .label("Confirm password")
+        };
+        let back = || {
+            Schema::center(
+                Action::new("login")
+                    .label("Back to login")
+                    .link()
+                    .url(panel.route(LOGIN)),
+            )
+        };
+        if self.registration.is_some() {
+            let fields = RegistrationFields {
+                name: TextInput::new("name")
+                    .autocomplete("name")
+                    .required(true)
+                    .autofocus(true),
+                email: email(),
+                password: self.password("password"),
+                password_confirmation: password_confirmation(),
             };
-            if self.registration.is_some() {
-                let fields = RegistrationFields {
-                    name: TextInput::new("name")
-                        .autocomplete("name")
-                        .required(true)
-                        .autofocus(true),
-                    email: email(),
-                    password: self.password("password"),
-                    password_confirmation: password_confirmation(),
-                };
-                pages.push((
-                    "register",
-                    self.pages.registration.build(REGISTER, back(), fields),
-                ));
-            }
+            pages.push((
+                "register",
+                self.pages
+                    .registration
+                    .build(REGISTER, back(), fields, register::<User>),
+            ));
+        }
 
-            if self.recipient.is_some() {
-                let request = RequestPasswordResetFields {
-                    email: email().autofocus(true),
-                };
-                pages.push((
-                    "forgotPassword",
-                    self.pages
-                        .request_password_reset
-                        .build(FORGOT, back(), request),
-                ));
-                let has_email =
-                    |context: Context| async move { Ok(!reset_email(&context).is_empty()) };
-                let reset = ResetPasswordFields {
-                    email: email()
-                        .default(
-                            |context: Context| async move { Ok(reset_email(&context).to_owned()) },
-                        )
-                        .read_only(has_email)
-                        .autofocus(!Prop::from(has_email)),
-                    password: self.password("password").autofocus(has_email),
-                    password_confirmation: password_confirmation(),
-                };
-                pages.push((
-                    "resetPassword",
-                    self.pages.reset_password.build(RESET, back(), reset),
-                ));
-            }
+        if self.recipient.is_some() {
+            let request = RequestPasswordResetFields {
+                email: email().autofocus(true),
+            };
+            pages.push((
+                "forgotPassword",
+                self.pages.request_password_reset.build(
+                    FORGOT,
+                    back(),
+                    request,
+                    request_password_reset::<User>,
+                ),
+            ));
+            let has_email = |context: Context| async move { Ok(!reset_email(&context).is_empty()) };
+            let reset = ResetPasswordFields {
+                email: email()
+                    .default(|context: Context| async move { Ok(reset_email(&context).to_owned()) })
+                    .read_only(has_email)
+                    .autofocus(!Prop::from(has_email)),
+                password: self.password("password").autofocus(has_email),
+                password_confirmation: password_confirmation(),
+            };
+            pages.push((
+                "resetPassword",
+                self.pages
+                    .reset_password
+                    .build(RESET, back(), reset, reset_password::<User>),
+            ));
+        }
 
-            if self.verification.is_some() {
-                let subheading = Schema::center(
-                    "Follow the link we sent to your email address to verify your account.",
-                );
-                pages.push((
-                    "verifyEmail",
-                    self.pages.email_verification_prompt.build(
-                        PROMPT,
-                        subheading,
-                        Schema::default(),
-                    ),
-                ));
-            }
-            pages
-        })
+        if self.verification.is_some() {
+            let subheading = Schema::center(
+                "Follow the link we sent to your email address to verify your account.",
+            );
+            pages.push((
+                "verifyEmail",
+                self.pages.email_verification_prompt.build(
+                    PROMPT,
+                    subheading,
+                    Schema::default(),
+                    resend_verification::<User>,
+                ),
+            ));
+        }
+        pages
     }
 }
 
@@ -392,4 +419,184 @@ fn email() -> TextInput {
         .email()
         .autocomplete("email")
         .required(true)
+}
+
+// The cached forms must not capture their owning accounts or a request. Laravel's
+// extractors use the current request's parts only when the built-in handler runs.
+#[derive(Clone)]
+pub(super) struct AccountRequest<User> {
+    pub(super) accounts: Arc<Accounts<User>>,
+    pub(super) parts: Parts,
+}
+
+fn account_request<User: Authenticatable>(context: &Context) -> (&Arc<Accounts<User>>, Parts) {
+    let request = context
+        .request()
+        .extension::<AccountRequest<User>>()
+        .expect("account route");
+    (&request.accounts, request.parts.clone())
+}
+
+async fn login<User: Authenticatable>(
+    context: Context,
+    values: Map<String, Value>,
+) -> laravel::Result<()> {
+    let input: Login = validate(values).await?;
+    let (accounts, mut parts) = account_request::<User>(&context);
+    let auth = parts.extract::<Auth<User>>().await?;
+    let Some(user) = auth
+        .validate(&input.email, &input.password)
+        .await?
+        .filter(|user| accounts.allows(user))
+    else {
+        return Err(InvalidInput::new()
+            .with("email", "These credentials do not match our records.")
+            .into());
+    };
+    auth.login(&user).remember(input.remember).await
+}
+
+async fn register<User: Authenticatable>(
+    context: Context,
+    values: Map<String, Value>,
+) -> laravel::Result<()> {
+    let input = validate(values).await?;
+    let (accounts, mut parts) = account_request::<User>(&context);
+    let auth = parts.extract::<Auth<User>>().await?;
+    let create = accounts.registration.as_ref().expect("registration route");
+    let user = create(input, Arc::clone(accounts)).await?;
+    if let Some(verification) = &accounts.verification
+        && !(verification.verified)(&user)
+    {
+        (verification.send)(&mut parts, &user, &context.panel.id).await?;
+    }
+    auth.login(&user).await
+}
+
+async fn request_password_reset<User: Authenticatable>(
+    context: Context,
+    values: Map<String, Value>,
+) -> laravel::Result<()> {
+    let input: ForgotPassword = validate(values).await?;
+    let (accounts, mut parts) = account_request::<User>(&context);
+
+    // The broker replaces the token before calling the mail callback. Don't invalidate
+    // another panel's link when this panel denies the request.
+    let services = services(&parts.extensions)?;
+    let definition = services.resolve::<Registry>().await?.definition::<User>()?;
+    let provider = (definition.provider)(services).await?;
+    if provider
+        .find_for_login(&input.email)
+        .await?
+        .is_some_and(|user| accounts.allows(&user))
+    {
+        let passwords = parts.extract::<Passwords<User>>().await?;
+        let recipient = accounts.recipient.expect("password reset route");
+        passwords
+            .send_reset_link_with(&input.email, async |user, token| {
+                if accounts.allows(&user) {
+                    let mut url = Url::parse(&laravel::url::to(&context.panel.route(RESET)))?;
+                    url.query_pairs_mut()
+                        .append_pair("token", &token)
+                        .append_pair("email", &input.email);
+                    mail::to(recipient(&user))
+                        .queue(ResetPasswordEmail {
+                            url: url.into(),
+                            token,
+                        })
+                        .await?;
+                }
+                Ok(())
+            })
+            .await?;
+    }
+    flash_status(
+        &context,
+        "If your account exists, we’ve emailed you a password reset link.",
+    )
+}
+
+async fn reset_password<User: Authenticatable>(
+    context: Context,
+    mut values: Map<String, Value>,
+) -> laravel::Result<()> {
+    let token = context
+        .request()
+        .parse::<Map<String, Value>>()?
+        .remove("token")
+        .unwrap_or_default();
+    values.insert("token".to_owned(), token);
+    let input: ResetPassword = validate(values).await?;
+    let (accounts, mut parts) = account_request::<User>(&context);
+    let passwords = parts.extract::<Passwords<User>>().await?;
+    let user = passwords
+        .validate(&input.email, &input.token)
+        .await?
+        .ok_or_else(|| {
+            InvalidInput::new().with(
+                "email",
+                "This password reset link is invalid or has expired.",
+            )
+        })?;
+    accounts.authorize(&user)?;
+    passwords
+        .reset(&input.email, &input.token, &input.password)
+        .await?;
+    flash_status(&context, "Your password has been reset.")
+}
+
+async fn resend_verification<User: Authenticatable>(
+    context: Context,
+    _: Map<String, Value>,
+) -> laravel::Result<()> {
+    let (accounts, mut parts) = account_request::<User>(&context);
+    let user = context.request().user::<User>().await?.or_abort(401)?;
+    let verification = accounts.verification.as_ref().expect("verification route");
+    (verification.send)(&mut parts, &user, &context.panel.id).await?;
+    flash_status(&context, "A new verification link has been sent.")
+}
+
+fn flash_status(context: &Context, message: &str) -> laravel::Result<()> {
+    context
+        .request()
+        .session()?
+        .flash(&format!("filament.{}.status", context.panel.id), message);
+    Ok(())
+}
+
+/// Keep Laravel's rules and typed decoding, but use only the fields the form submitted.
+async fn validate<T: Validate + DeserializeOwned>(
+    values: Map<String, Value>,
+) -> laravel::Result<T> {
+    T::declared_rules().validate(&values).await?;
+    Ok(typed::deserialize(&Value::Object(values).into())?)
+}
+
+#[laravel::input]
+#[validate(anyone)]
+struct Login {
+    #[validate(required, email)]
+    email: String,
+    #[validate(required)]
+    password: Password,
+    #[serde(default)]
+    remember: bool,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub(super) struct ForgotPassword {
+    #[validate(required, email)]
+    pub(super) email: String,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+struct ResetPassword {
+    #[validate(required, email)]
+    email: String,
+    #[validate(required)]
+    token: String,
+    #[validate(required, password, confirmed)]
+    password: Password,
 }

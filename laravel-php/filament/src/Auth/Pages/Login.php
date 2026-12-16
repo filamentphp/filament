@@ -4,8 +4,13 @@ namespace Filament\Auth\Pages;
 
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Schema;
+use Illuminate\Auth\SessionGuard;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 class Login extends AuthPage
 {
@@ -36,6 +41,25 @@ class Login extends AuthPage
             $this->getPasswordFormComponent(),
             $this->getRememberFormComponent(),
         ]);
+    }
+
+    public function getFormContentComponent(): Form
+    {
+        return parent::getFormContentComponent()
+            ->submitUsing($this->authenticate(...));
+    }
+
+    /** @param array<array-key, mixed> $data */
+    public function authenticate(array $data): void
+    {
+        $credentials = Validator::make($data, ['email' => ['required', 'string', 'email'], 'password' => ['required', 'string']])->validate();
+
+        /** @var SessionGuard $guard */
+        $guard = Auth::guard();
+
+        if (! $guard->attemptWhen($credentials, $this->panel->allowsAccess(...), (bool) ($data['remember'] ?? false))) {
+            throw ValidationException::withMessages(['email' => 'These credentials do not match our records.']);
+        }
     }
 
     protected function getEmailFormComponent(): TextInput

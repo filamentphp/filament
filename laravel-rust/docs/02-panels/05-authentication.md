@@ -18,7 +18,9 @@ pub fn panel() -> Panel<User> {
 }
 ```
 
-To restrict access, pass a callback such as `.can_access_panel(|user: &User| user.is_admin)` or `false` to deny all users. Filament checks access before signing a user in and on every protected request. [Authorize the records](../security/authorizing-users) a user may see or change separately.
+To restrict access, pass a callback such as `.can_access_panel(|user: &User| user.is_admin)` or `false` to deny all users.
+
+The built-in login and registration forms check access before signing the user in. Filament checks the signed-in user again before redirecting and on each protected panel request. [Authorize the records](../security/authorizing-users) a user may see or change separately.
 
 All panels use the application's session guard. For model-backed sessions, enable a Laravel database driver such as `database-sqlite` and register your `Authenticatable` user model with its email, password and remember token columns in `src/app.rs`:
 
@@ -213,7 +215,9 @@ Use one visible form per page. It posts directly to the panel's authentication r
 
 ### Replacing the submission handler
 
-Use `form_content_component()` to customize the form without changing the page layout. Set `submit_using()` on the form to replace the built-in operation. For example, use `request_password_reset_page()` to send reset links through your application's `PasswordRecovery` service:
+Each built-in account form uses `submit_using()` to handle submissions. To keep the built-in operation, customize the form passed to `form_content_component()` or `content()`. If you return a new `Form` instead, give it its own handler.
+
+Set `submit_using()` on the provided form to replace the built-in operation. For example, use `request_password_reset_page()` to send reset links through your application's `PasswordRecovery` service:
 
 ```rust
 use filament::Panel;

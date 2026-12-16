@@ -15,10 +15,8 @@ class AuthenticatePanel
     /** @param Closure(Request): Response $next */
     public function handle(Request $request, Closure $next): Response
     {
-        /** @var string $id */
-        $id = $request->route('filamentPanel');
-        /** @var Panel $panel */
-        $panel = app('filament.panels.' . $id);
+        $panel = Panel::fromRequest($request);
+        $id = $panel->getId();
         $user = Auth::user();
         $verification = $request->routeIs("filament.{$id}.auth.verify");
         $prompt = $request->routeIs("filament.{$id}.auth.verifyEmail*");

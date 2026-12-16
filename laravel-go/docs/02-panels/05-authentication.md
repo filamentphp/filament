@@ -20,7 +20,7 @@ filament.NewPanel("admin").
 
 Call `CanAccessPanel()` after `Login[models.User]()` and before other panel settings, except when [configuring email verification per user](#making-email-verification-optional).
 
-Filament passes the user to the callback before signing them in and checks access again on each protected panel request. [Authorize the records](../security/authorizing-users) a user may see or change separately.
+The built-in login and registration forms check access before signing the user in. Filament checks the signed-in user again before redirecting and on each protected panel request. [Authorize the records](../security/authorizing-users) a user may see or change separately.
 
 All panels use Laravel's application session. A user who signs in to one panel can open any other panel that allows them, and signing out ends the application session.
 
@@ -158,6 +158,10 @@ filament.NewPanel("projects").
 		page.Password.Revealable(false)
 	})
 ```
+
+Each built-in account form uses `SubmitUsing()` for its operation. Customize the provided `page.Form` to keep that behavior.
+
+To replace the form, give the new form its own `SubmitUsing()` handler and include it in the schema you pass to `page.Content()` or `page.Section.Schema()`. Reassigning `page.Form` alone doesn't change the page's schema.
 
 Use `page.Form.Schema()` to choose the fields. This example changes the email label and helper text, disables the password reveal button and omits the "Remember me" checkbox:
 

@@ -179,7 +179,8 @@ func TestAccountVerificationCanBeOptionalAndStillSendLinks(t *testing.T) {
 	client.Get("/staff/dashboard").AssertRedirect("/staff/email-verification/prompt")
 	client.Post("/staff/email-verification/prompt", nil).AssertRedirect("/staff/email-verification/prompt").AssertSessionMissing("filament.staff.status")
 	client.Get("/projects/email-verification/prompt").AssertOK()
-	client.Post("/projects/email-verification/prompt", nil).AssertRedirect("/projects/email-verification/prompt")
+	client.Post("/projects/email-verification/prompt", nil).AssertRedirect("/projects/email-verification/prompt").
+		AssertSessionHas("filament.projects.status", "A new verification link has been sent.")
 	emails.AssertQueuedTimes[auth.VerificationEmail](2)
 	link, err := url.Parse(emails.Queued[auth.VerificationEmail]()[0].Mailable.URL)
 	if err != nil {
@@ -210,7 +211,16 @@ func TestAccountFormsValidateAndTransformFieldsBeforeTheBuiltInOperation(t *test
 	}).LoginPage(func(page *filament.LoginPage) {
 		page.Form.Schema(filament.NewSchema(page.Email, page.Password))
 	})
-	client := newClient(t, panel).WithoutRedirects()
+	staff := loginPanel("staff").CanAccessPanel(true).LoginPage(func(page *filament.LoginPage) {
+		page.Remember.SubmitUsing(func(_ *filament.Context, value any) (any, error) {
+			if value == true {
+				return "1", nil
+			}
+
+			return "0", nil
+		})
+	})
+	client := newClient(t, panel, staff).WithoutRedirects()
 	form := url.Values{"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"mismatch"}}
 	client.Post("/projects/register", form).AssertInvalid("invitation")
 	form.Set("invitation", "Harbour")
@@ -222,9 +232,23 @@ func TestAccountFormsValidateAndTransformFieldsBeforeTheBuiltInOperation(t *test
 	client.Post("/projects/logout", nil).AssertGuest()
 	form.Set("remember", "1")
 	client.Post("/projects/login", form).AssertAuthenticated().AssertCookieMissing("remember_web")
-	if checks != 2 {
-		t.Fatalf("got %d access checks, want 1 per sign-in", checks)
+	if checks != 4 {
+		t.Fatalf("got %d access checks, want 2 per sign-in (before login and before redirect)", checks)
 	}
+	client.Post("/projects/logout", nil).AssertGuest()
+	client.Post("/staff/login", form).AssertAuthenticated().AssertCookiePresent("remember_web")
+}
+
+func TestAccountReplacementFormWithoutAHandlerValidatesButDoesNotRegister(t *testing.T) {
+	client := newClient(t, loginPanel("projects").CanAccessPanel(true).Registration().RegistrationPage(func(page *filament.RegistrationPage) {
+		page.Content(filament.NewSchema(forms.NewForm("form").Schema(filament.NewSchema(
+			page.Name, page.Email, page.Password, page.PasswordConfirmation,
+		))))
+	})).WithoutRedirects()
+	client.Post("/projects/register", nil).AssertInvalid("email").AssertGuest()
+	client.Post("/projects/register", url.Values{"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"example password"}}).
+		AssertRedirect("/projects/register").AssertGuest()
+	client.AssertDatabaseCount("panel_users", 0)
 }
 
 func TestAccountSubmissionUsesOnlyTheVisibleFormUnderItsKeyedLayout(t *testing.T) {
@@ -431,7 +455,8 @@ func TestOnlyTheRequestingPanelCanApproveItsRegistrationVerificationAndReset(t *
 	request := url.Values{"email": form["email"]}
 	client.Post("/staff/password-reset/request", request).AssertRedirect("/staff/password-reset/request")
 	emails.AssertQueuedTimes[auth.ResetPasswordEmail](0)
-	client.Post("/account/password-reset/request", request).AssertRedirect("/account/password-reset/request")
+	client.Post("/account/password-reset/request", request).AssertRedirect("/account/password-reset/request").
+		AssertSessionHas("filament.account.status", "If your account exists, we’ve emailed you a password reset link.")
 	emails.AssertQueuedTimes[auth.ResetPasswordEmail](1)
 	link, err = url.Parse(emails.Queued[auth.ResetPasswordEmail]()[0].Mailable.URL)
 	if err != nil {
@@ -449,7 +474,8 @@ func TestOnlyTheRequestingPanelCanApproveItsRegistrationVerificationAndReset(t *
 	client.Post("/account/password-reset/reset?token="+url.QueryEscape(token), form).AssertInvalid("token").AssertGuest()
 	reset := url.Values{"email": form["email"], "token": {token}, "password": {"replacement password"}, "password_confirmation": {"replacement password"}}
 	client.Post("/staff/password-reset/reset", reset).AssertForbidden().AssertGuest()
-	client.Post("/account/password-reset/reset", reset).AssertRedirect("/account/login").AssertGuest()
+	client.Post("/account/password-reset/reset", reset).AssertRedirect("/account/login").AssertGuest().
+		AssertSessionHas("filament.account.status", "Your password has been reset.")
 	client.Post("/account/password-reset/reset", reset).AssertInvalid("email")
 	client.Post("/account/login", form).AssertInvalid("email").AssertGuest()
 	client.Post("/account/login", reset).AssertAuthenticated()

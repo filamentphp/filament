@@ -529,32 +529,27 @@ impl Form {
         })
     }
 
-    /// Submit a local account form without syncing or reloading its draft. Only a form
-    /// without a submit handler passes its fields on to the route's default operation.
+    /// Submit a local account form without syncing or reloading its draft.
     pub(crate) async fn submit_once(
         &self,
         context: &Context,
         key: &str,
         input: &Map<String, Value>,
-    ) -> laravel::Result<Option<Map<String, Value>>> {
+    ) -> laravel::Result<()> {
         let (bound, state, _) = self.resolve_request(context, key, input).await?;
-        let data = match self
-            .handle_submit(&bound, key, &state, input, None, None)
+        let submit = Submit {
+            dispatch: Dispatch::Page,
+            arguments: Map::new(),
+            moves: None,
+        };
+        match self
+            .handle_submit(&bound, key, &state, input, Some(submit), None)
             .await?
         {
-            Submission::Accepted(data) => data,
-            Submission::AfterCommitFailed(error) => return Err(error),
-            Submission::Invalid(errors) => return Err(errors.into_input().into()),
-        };
-        let Value::Object(values) = data.result else {
-            unreachable!("validation returns the submitted fields");
-        };
-        let Some(submit) = &self.submit_using else {
-            return Ok(Some(values));
-        };
-
-        submit(bound.with_state(values.clone()).writing(), values).await?;
-        Ok(None)
+            Submission::Accepted(_) => Ok(()),
+            Submission::AfterCommitFailed(error) => Err(error),
+            Submission::Invalid(errors) => Err(errors.into_input().into()),
+        }
     }
 
     async fn validate_parent(
@@ -852,7 +847,7 @@ impl Form {
             if saves
                 && let Some(Submit {
                     dispatch: Dispatch::Page,
-                    moves,
+                    moves: Some(moves),
                     ..
                 }) = &mut submit
                 && let Some(store) = &field.base().store_uploads
@@ -964,8 +959,9 @@ impl Form {
         .await;
 
         if let Err(error) = result {
-            // Handoff validation cannot undo a successful local write.
-            if context.saved.get().is_some() {
+            // Account forms use Laravel's validation response directly. Handoff
+            // validation cannot undo a successful local write.
+            if context.is_account_page || context.saved.get().is_some() {
                 return Err(error);
             }
             if error.downcast_ref::<ResultSerializationError>().is_some() {
@@ -1611,7 +1607,7 @@ impl Form {
         let submit = Submit {
             dispatch,
             arguments,
-            moves: &mut moves,
+            moves: Some(&mut moves),
         };
         let result = self
             .handle_submit(context, key, after, input, Some(submit), None)
@@ -1805,7 +1801,7 @@ impl From<Form> for Component {
 struct Submit<'a> {
     dispatch: Dispatch<'a>,
     arguments: Map<String, Value>,
-    moves: &'a mut Vec<UploadMove>,
+    moves: Option<&'a mut Vec<UploadMove>>,
 }
 
 enum Submission {

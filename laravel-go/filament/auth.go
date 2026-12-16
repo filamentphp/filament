@@ -21,14 +21,15 @@ import (
 type panelAuthentication interface {
 	checkAuth() []error
 	protect(string) web.Middleware
-	registerRoutes(*routing.Router, []authScreen)
+	authScreens(string) ([]authScreen, func(*routing.Router))
 }
 
 // PanelLogin binds the panel's access decision to the application's session user type.
 type PanelLogin[U any] struct {
 	*Panel
-	allows                func(*U) bool
-	verificationCondition func(*U) bool
+	allows                  func(*U) bool
+	verificationCondition   func(*U) bool
+	resetRoute, verifyRoute authMailRoute
 }
 
 // Login adds a login page and POST logout to this panel. Use the user type
@@ -220,7 +221,6 @@ func (p *Panel) sessionKey(name string) string {
 }
 
 func (a *PanelLogin[U]) registerRoutes(route *routing.Router, screens []authScreen) {
-	controller := authController[U]{PanelLogin: a}
 	assets := a.assets("node_modules/@filament-hq/ui/react/pages/auth.tsx")
 	name := "filament." + a.id + ".auth."
 	guest := route.Middleware(web.MiddlewareFunc(a.guest))
@@ -231,17 +231,17 @@ func (a *PanelLogin[U]) registerRoutes(route *routing.Router, screens []authScre
 		}
 		path := a.authURL(screen.page.slug)
 		group.Get(path, a.show(screen)).Name(name + screen.name).Middleware(assets)
-		group.Post(path, controller.submit(screen)).Name(name + screen.name + ".submit").Middleware(authThrottle(screen.name))
+		group.Post(path, a.submit(screen)).Name(name + screen.name + ".submit").Middleware(authThrottle(screen.name))
 		if screen.name == "resetPassword" {
-			controller.reset = mailRoute(route, "password.reset", name+"reset", path+"/{token}")
-			guest.Get(controller.reset.path, a.show(screen)).Name(controller.reset.name).Middleware(assets)
+			a.resetRoute = mailRoute(route, "password.reset", name+"reset", path+"/{token}")
+			guest.Get(a.resetRoute.path, a.show(screen)).Name(a.resetRoute.name).Middleware(assets)
 		}
 	}
 	route.Post(a.authURL("logout"), a.logout).Name(name + "logout")
 
 	if a.verification {
-		controller.verify = mailRoute(route, "verification.verify", name+"verify", a.authURL(verifyPath))
-		route.Get(controller.verify.path, controller.verifyEmail).Name(controller.verify.name).
+		a.verifyRoute = mailRoute(route, "verification.verify", name+"verify", a.authURL(verifyPath))
+		route.Get(a.verifyRoute.path, a.verifyEmail).Name(a.verifyRoute.name).
 			Middleware(middleware.ThrottlePerMinute(6).WithBucket("filament-verify"), middleware.ValidateSignature{}, a.protect("verify"))
 	}
 }

@@ -16,7 +16,7 @@ Panel::make('admin')
     ->register();
 ```
 
-Filament passes the user to the callback before signing them in and checks access again on each protected panel request. [Authorize the records](../security/authorizing-users) a user may see or change separately.
+The built-in login and registration forms check access before signing the user in. Filament checks the signed-in user again before redirecting and on each protected panel request. [Authorize the records](../security/authorizing-users) a user may see or change separately.
 
 All panels use Laravel's default session guard. A user who signs in to one panel can open any other panel that allows them, and signing out ends the application session. Keep the `remember_token` column on your users table for the "Remember me" checkbox.
 
@@ -154,9 +154,34 @@ Leave passwords unhashed when using the built-in operations. Laravel checks the 
 
 Use one visible form per page. It posts directly to the panel's authentication route without syncing a draft. Live updates, component methods and model persistence aren't available. Use fixed options for selects and leave out file uploads and repeaters.
 
+### Extending the built-in operation
+
+The login page calls `submitUsing($this->authenticate(...))` on its form. Override `authenticate()` to run your own checks and call `parent::authenticate($data)` to keep Laravel's sign-in and the panel access check. For example, to accept only work email addresses:
+
+```php
+namespace App\Filament\Pages;
+
+use Filament\Auth\Pages\Login as BaseLogin;
+use Illuminate\Validation\ValidationException;
+
+class Login extends BaseLogin
+{
+    public function authenticate(array $data): void
+    {
+        if (! str_ends_with(strtolower($data['email']), '@example.com')) {
+            throw ValidationException::withMessages(['email' => 'Use your work email address.']);
+        }
+
+        parent::authenticate($data);
+    }
+}
+```
+
+This check applies only to the login form. Use `canAccessPanel()` to restrict access for users who signed in elsewhere.
+
 ### Replacing the submission handler
 
-Use `submitUsing()` on the form to replace the built-in operation. For example, pass this page to `passwordReset(requestAction: RequestPasswordReset::class)` to send reset links through your application's `PasswordRecovery` service:
+Use `submitUsing()` on the form to replace the built-in operation. If you return a new form instead of customizing the existing one, it has no submission handler until you set one. For example, pass this page to `passwordReset(requestAction: RequestPasswordReset::class)` to send reset links through your application's `PasswordRecovery` service:
 
 ```php
 namespace App\Filament\Pages;
@@ -246,10 +271,10 @@ To change only the links or text below the heading, override `getSubheadingSchem
 
 Each page accepts the same `getContent()` and `getForm()` overrides. For example, `passwordReset(resetAction: ResetPassword::class)` replaces only the page that opens from the email.
 
-| Panel method | Page class |
-| --- | --- |
-| `login()` | `Filament\Auth\Pages\Login` |
-| `registration()` | `Filament\Auth\Pages\Register` |
-| `passwordReset(requestAction: ...)` | `Filament\Auth\Pages\PasswordReset\RequestPasswordReset` |
-| `passwordReset(resetAction: ...)` | `Filament\Auth\Pages\PasswordReset\ResetPassword` |
-| `emailVerification()` | `Filament\Auth\Pages\EmailVerification\EmailVerificationPrompt` |
+| Panel method | Page class | Submission handler |
+| --- | --- | --- |
+| `login()` | `Filament\Auth\Pages\Login` | `authenticate()` |
+| `registration()` | `Filament\Auth\Pages\Register` | `register()` |
+| `passwordReset(requestAction: ...)` | `Filament\Auth\Pages\PasswordReset\RequestPasswordReset` | `request()` |
+| `passwordReset(resetAction: ...)` | `Filament\Auth\Pages\PasswordReset\ResetPassword` | `resetPassword()` |
+| `emailVerification()` | `Filament\Auth\Pages\EmailVerification\EmailVerificationPrompt` | `resendNotification()` |

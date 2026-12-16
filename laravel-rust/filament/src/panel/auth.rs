@@ -6,28 +6,26 @@ mod verification;
 use std::fmt::{self, Write as _};
 use std::sync::{Arc, OnceLock};
 
-use laravel::auth::{Auth, Authenticatable, MustVerifyEmail, Passwords, ResetPasswordEmail};
+use laravel::OrAbort;
+use laravel::auth::{Auth, Authenticatable, MustVerifyEmail};
+use laravel::axum::http::request::Parts;
 #[cfg(feature = "database")]
 use laravel::db;
 use laravel::hash::Password;
 use laravel::http::{IntoResponse, Middleware, MiddlewareGroup, Next, Redirect, Request, Response};
 use laravel::inertia::{self, props};
-use laravel::mail::{self, Address};
+use laravel::mail::Address;
 use laravel::rate_limit::{self, Limit};
 use laravel::routing::Router;
-use laravel::validation::{InvalidInput, Validate};
-use laravel_http::auth::{Registry, services};
-use laravel_http::validation::typed;
+use laravel::validation::InvalidInput;
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use url::Url;
 
+use self::pages::{AccountRequest, ForgotPassword, Pages, ResetEmail};
 pub use self::pages::{
     AuthPage, LoginFields, RegistrationFields, RequestPasswordResetFields, ResetPasswordFields,
 };
-use self::pages::{Pages, ResetEmail};
 use self::verification::Verification;
 pub(super) use self::verification::VerificationPanels;
 pub use self::verification::verify_email;
@@ -144,6 +142,7 @@ impl<User: Authenticatable> Panel<User> {
 }
 
 type Create<User> = dyn Fn(Registration, Arc<Accounts<User>>) -> CallbackFuture<User> + Send + Sync;
+type ResolvedPages = Vec<(&'static str, Arc<Page>)>;
 
 #[derive(Clone)]
 pub(super) struct Accounts<User> {
@@ -155,7 +154,8 @@ pub(super) struct Accounts<User> {
     registration: Option<Arc<Create<User>>>,
     recipient: Option<fn(&User) -> Address>,
     pages: Box<Pages>,
-    resolved: OnceLock<Vec<(&'static str, Arc<Page>)>>,
+    build_pages: fn(&Self, &Settings) -> ResolvedPages,
+    resolved: OnceLock<ResolvedPages>,
 }
 
 impl<User> Accounts<User> {
@@ -172,8 +172,14 @@ impl<User> Accounts<User> {
             registration: None,
             recipient: None,
             pages: Box::default(),
+            build_pages: Self::build_pages,
             resolved: OnceLock::new(),
         }
+    }
+
+    pub(super) fn pages(&self, panel: &Settings) -> &[(&'static str, Arc<Page>)] {
+        self.resolved
+            .get_or_init(|| (self.build_pages)(self, panel))
     }
 
     fn allows(&self, user: &User) -> bool
@@ -313,48 +319,41 @@ impl<User: Authenticatable> PanelAuth<User> {
 
     async fn submit(
         &self,
-        slug: &str,
-        request: Request,
-        operation: impl AsyncFnOnce(Map<String, Value>) -> laravel::Result<()>,
+        page: &Page,
+        parts: Parts,
+        mut request: Request,
     ) -> laravel::Result<Redirect> {
-        if slug != PROMPT && request.user::<User>().await?.is_some() {
+        let slug = page.slug();
+        let user = request.user::<User>().await?;
+        if slug == PROMPT {
+            let user = user.or_abort(401)?;
+            self.accounts.authorize(&user)?;
+            if !self.accounts.unverified(&user) {
+                return self.redirect(&request, &user);
+            }
+        } else if user.is_some() {
             return Err(laravel::abort(403));
         }
 
-        let (_, page) = self
-            .accounts
-            .pages(&self.panel)
-            .iter()
-            .find(|(_, page)| page.slug() == slug)
-            .expect("registered account page");
+        request.extensions_mut().insert(AccountRequest {
+            accounts: Arc::clone(&self.accounts),
+            parts,
+        });
         let context = self.context(request);
         let request = context.request();
         let result = async {
-            let mut input: Map<String, Value> = request.parse()?;
-            let Some(mut values) = page.submit_once(&context, &input).await? else {
-                return Ok(false);
-            };
-            if slug == RESET {
-                values.insert(
-                    "token".to_owned(),
-                    input.remove("token").unwrap_or_default(),
-                );
-            }
-            operation(values).await?;
-            Ok(true)
+            let input: Map<String, Value> = request.parse()?;
+            page.submit_once(&context, &input).await
         }
         .await;
-        let built_in = match result {
-            Ok(built_in) => built_in,
-            Err(error) => return validation_redirect(request, error),
-        };
+        if let Err(error) = result {
+            return validation_redirect(request, error);
+        }
 
         if matches!(slug, LOGIN | REGISTER)
             && let Some(user) = request.user::<User>().await?
         {
-            if !built_in {
-                self.accounts.authorize(&user)?;
-            }
+            self.accounts.authorize(&user)?;
             if slug == LOGIN
                 && let Some(link) = request
                     .session()?
@@ -365,124 +364,11 @@ impl<User: Authenticatable> PanelAuth<User> {
             return self.redirect(request, &user);
         }
 
-        let response = Redirect::to(self.panel.route(if slug == RESET { LOGIN } else { slug }));
-        let status = match slug {
-            FORGOT => "If your account exists, we’ve emailed you a password reset link.",
-            RESET => "Your password has been reset.",
-            PROMPT => "A new verification link has been sent.",
-            _ => return Ok(response),
-        };
-        Ok(if built_in {
-            response.with(self.session_key("status"), status)
+        Ok(Redirect::to(self.panel.route(if slug == RESET {
+            LOGIN
         } else {
-            response
-        })
-    }
-
-    async fn login(&self, auth: Auth<User>, request: Request) -> laravel::Result<Redirect> {
-        self.submit(LOGIN, request, async |values| {
-            let input: Login = validate(values).await?;
-            let Some(user) = auth
-                .validate(&input.email, &input.password)
-                .await?
-                .filter(|user| self.accounts.allows(user))
-            else {
-                return Err(InvalidInput::new()
-                    .with("email", "These credentials do not match our records.")
-                    .into());
-            };
-            auth.login(&user).remember(input.remember).await
-        })
-        .await
-    }
-
-    async fn register(
-        &self,
-        auth: Auth<User>,
-        request: Request,
-        send: impl AsyncFnOnce(&User) -> laravel::Result<()>,
-    ) -> laravel::Result<Redirect> {
-        self.submit(REGISTER, request, async |values| {
-            let input = validate(values).await?;
-            let create = self
-                .accounts
-                .registration
-                .as_ref()
-                .expect("registration route");
-            let user = create(input, Arc::clone(&self.accounts)).await?;
-            if self.accounts.unverified(&user) {
-                send(&user).await?;
-            }
-            auth.login(&user).await
-        })
-        .await
-    }
-
-    async fn forgot(
-        &self,
-        passwords: Passwords<User>,
-        mut request: Request,
-    ) -> laravel::Result<Redirect> {
-        let services = services(request.extensions_mut())?;
-        self.submit(FORGOT, request, async |values| {
-            let input: ForgotPassword = validate(values).await?;
-            // The broker replaces the token before calling the mail callback. Don't invalidate
-            // another panel's link when this panel denies the request.
-            let definition = services.resolve::<Registry>().await?.definition::<User>()?;
-            let provider = (definition.provider)(services).await?;
-            if !provider
-                .find_for_login(&input.email)
-                .await?
-                .is_some_and(|user| self.accounts.allows(&user))
-            {
-                return Ok(());
-            }
-            let recipient = self.accounts.recipient.expect("password reset route");
-            passwords
-                .send_reset_link_with(&input.email, async |user, token| {
-                    if self.accounts.allows(&user) {
-                        let mut url = Url::parse(&laravel::url::to(&self.panel.route(RESET)))?;
-                        url.query_pairs_mut()
-                            .append_pair("token", &token)
-                            .append_pair("email", &input.email);
-                        mail::to(recipient(&user))
-                            .queue(ResetPasswordEmail {
-                                url: url.into(),
-                                token,
-                            })
-                            .await?;
-                    }
-                    Ok(())
-                })
-                .await?;
-            Ok(())
-        })
-        .await
-    }
-
-    async fn reset(
-        &self,
-        passwords: Passwords<User>,
-        request: Request,
-    ) -> laravel::Result<Redirect> {
-        self.submit(RESET, request, async |values| {
-            let input: ResetPassword = validate(values).await?;
-            let user = passwords
-                .validate(&input.email, &input.token)
-                .await?
-                .ok_or_else(|| {
-                    InvalidInput::new().with(
-                        "email",
-                        "This password reset link is invalid or has expired.",
-                    )
-                })?;
-            self.accounts.authorize(&user)?;
-            passwords
-                .reset(&input.email, &input.token, &input.password)
-                .await?;
-            Ok(())
-        })
-        .await
+            slug
+        })))
     }
 }
 
@@ -529,25 +415,21 @@ fn routes<User: Authenticatable>(
         accounts: Arc::clone(accounts),
     };
     for &(screen, ref page) in accounts.pages(panel) {
-        let handler = handler.clone();
-        let page = Arc::clone(page);
-        route.get(&panel.url(&page), move |request: Request| {
-            let handler = handler.clone();
-            let page = Arc::clone(&page);
-            async move { handler.show(request, &page, screen).await }
+        let url = panel.url(page);
+        let show = handler.clone();
+        let get_page = Arc::clone(page);
+        route.get(&url, move |request: Request| async move {
+            show.show(request, &get_page, screen).await
         });
-    }
 
-    let login = handler.clone();
-    route
-        .post(
-            &panel.route(LOGIN),
-            move |auth: Auth<User>, request: Request| {
-                let handler = login.clone();
-                async move { handler.login(auth, request).await }
-            },
-        )
-        .middleware(Throttle(LOGIN));
+        let submit = handler.clone();
+        let post_page = Arc::clone(page);
+        route
+            .post(&url, move |parts: Parts, request: Request| async move {
+                submit.submit(&post_page, parts, request).await
+            })
+            .middleware(Throttle(page.slug().to_owned()));
+    }
 
     let login_url = panel.route(LOGIN);
     route.post(&panel.route("logout"), move |auth: Auth<User>| {
@@ -562,47 +444,10 @@ fn routes<User: Authenticatable>(
         }
     });
 
-    if let Some(verification) = &accounts.verification {
-        (verification.routes)(route, &handler);
-    } else if accounts.registration.is_some() {
-        let register = handler.clone();
-        route
-            .post(
-                &panel.route(REGISTER),
-                move |auth: Auth<User>, request: Request| {
-                    let handler = register.clone();
-                    async move { handler.register(auth, request, async |_| Ok(())).await }
-                },
-            )
-            .middleware(Throttle(REGISTER));
-    }
-
-    if accounts.recipient.is_some() {
-        let forgot = handler.clone();
-        route
-            .post(
-                &panel.route(FORGOT),
-                move |passwords: Passwords<User>, request: Request| {
-                    let handler = forgot.clone();
-                    async move { handler.forgot(passwords, request).await }
-                },
-            )
-            .middleware(Throttle(FORGOT));
-        let reset = handler.clone();
-        route
-            .post(
-                &panel.route(RESET),
-                move |passwords: Passwords<User>, request: Request| {
-                    let handler = reset.clone();
-                    async move { handler.reset(passwords, request).await }
-                },
-            )
-            .middleware(Throttle(RESET));
-    }
     protected.append(handler);
 }
 
-struct Throttle(&'static str);
+struct Throttle(String);
 
 impl Middleware for Throttle {
     async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
@@ -642,25 +487,6 @@ fn validation_redirect(request: &Request, error: laravel::Error) -> laravel::Res
     Err(error)
 }
 
-/// Keep Laravel's rules and typed decoding, but use only the fields the form submitted.
-async fn validate<T: Validate + DeserializeOwned>(
-    values: Map<String, Value>,
-) -> laravel::Result<T> {
-    T::declared_rules().validate(&values).await?;
-    Ok(typed::deserialize(&Value::Object(values).into())?)
-}
-
-#[laravel::input]
-#[validate(anyone)]
-struct Login {
-    #[validate(required, email)]
-    email: String,
-    #[validate(required)]
-    password: Password,
-    #[serde(default)]
-    remember: bool,
-}
-
 /// Validated input for the panel's registration callback.
 #[laravel::input]
 #[validate(anyone)]
@@ -677,28 +503,10 @@ pub struct Registration {
     pub password: Password,
 }
 
-#[laravel::input]
-#[validate(anyone)]
-struct ForgotPassword {
-    #[validate(required, email)]
-    email: String,
-}
-
 #[laravel::query]
 struct ResetLink {
     #[default]
     email: String,
     #[default]
     token: String,
-}
-
-#[laravel::input]
-#[validate(anyone)]
-struct ResetPassword {
-    #[validate(required, email)]
-    email: String,
-    #[validate(required)]
-    token: String,
-    #[validate(required, password, confirmed)]
-    password: Password,
 }

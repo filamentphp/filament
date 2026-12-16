@@ -5,6 +5,7 @@ use Filament\Actions\Action;
 use Filament\Auth\Notifications\ResetPassword;
 use Filament\Auth\Notifications\VerifyEmail;
 use Filament\Auth\Pages\Login;
+use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
 use Filament\Auth\Pages\Register;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
@@ -88,16 +89,52 @@ it('validates the configured form and passes transformed fields to the default r
     expect(User::sole()->name)->toBe('ASHA');
 });
 
+it('lets the login page extend `authenticate()` and keep Laravel sign-in', function (): void {
+    $user = User::forceCreate(['name' => 'Asha', 'email' => $this->credentials['email'], 'password' => Hash::make($this->credentials['password'])]);
+    $checks = [];
+    Panel::make('projects')->login(InvitedLogin::class)->canAccessPanel(static function () use (&$checks): bool {
+        $checks[] = Auth::check();
+
+        return true;
+    })->register();
+
+    $this->post('/projects/login', $this->credentials)->assertSessionHasErrors('invitation');
+    $this->assertGuest();
+    $this->post('/projects/login', [...$this->credentials, 'invitation' => 'harbour'])->assertRedirect('/projects');
+    $this->assertAuthenticatedAs($user);
+    expect($checks)->toBe([false, true]);
+});
+
 it('runs only the configured `submitUsing()` with validated fields from the rendered form', function (): void {
     Panel::make('projects')->login(ProjectLogin::class)->canAccessPanel(true)->register();
     $this->postJson('/projects/login', ['code' => 'harbour'], ['X-Closed' => 'yes'])->assertNotFound();
     $this->postJson('/projects/login', ['code' => 'harbour'], ['X-Paused' => 'yes'])->assertForbidden();
+    $this->post('/projects/login', ['code' => 'harbour'], ['X-Expired' => 'yes'])->assertSessionHasErrors('invitation')->assertSessionMissing('_old_input');
     $this->post('/projects/login', ['code' => 'no'])->assertSessionHasErrors('code')->assertSessionMissing('_old_input');
     expect(ProjectLogin::$submissions)->toBe([]);
     $this->postJson('/projects/login', ['code' => ' harbour ', 'extra' => 'ignored'])->assertRedirect('/projects/login')->assertSessionHasNoErrors();
     expect(ProjectLogin::$submissions)->toBe([['code' => ' HARBOUR ']]);
     $this->postJson('/projects/login', ['code' => 'expired'])->assertUnprocessable()
         ->assertJsonPath('errors.code', ['Expired code.', 'Request another code.']);
+    $this->assertGuest();
+});
+
+it('keeps the reset request redirect without sending a second link or showing the built-in message', function (): void {
+    User::forceCreate(['name' => 'Asha', 'email' => $this->credentials['email'], 'password' => Hash::make($this->credentials['password'])]);
+    Panel::make('projects')->login()->canAccessPanel(true)->passwordReset(requestAction: ProjectRecovery::class)->register();
+
+    $this->post('/projects/password-reset/request', $this->credentials)
+        ->assertRedirect('/projects/password-reset/request')
+        ->assertSessionHas('recovery', ['email' => $this->credentials['email']])
+        ->assertSessionMissing('filament.projects.status');
+    Notification::assertNothingSent();
+});
+
+it('does not sign in when a replacement form has no submission handler', function (): void {
+    User::forceCreate(['name' => 'Asha', 'email' => $this->credentials['email'], 'password' => Hash::make($this->credentials['password'])]);
+    Panel::make('projects')->login(ReplacementLogin::class)->canAccessPanel(true)->register();
+
+    $this->post('/projects/login', $this->credentials)->assertRedirect('/projects/login')->assertSessionHasNoErrors();
     $this->assertGuest();
 });
 
@@ -254,6 +291,27 @@ class ProjectRegistration extends Register
     }
 }
 
+class InvitedLogin extends Login
+{
+    public function getForm(): FilamentSchema
+    {
+        return FilamentSchema::make()->components([
+            $this->getEmailFormComponent(),
+            $this->getPasswordFormComponent(),
+            TextInput::make('invitation')->submitUsing(static fn (?string $state): string => strtoupper($state ?? '')),
+        ]);
+    }
+
+    public function authenticate(array $data): void
+    {
+        if (($data['invitation'] ?? null) !== 'HARBOUR') {
+            throw ValidationException::withMessages(['invitation' => 'Invalid invitation.']);
+        }
+
+        parent::authenticate($data);
+    }
+}
+
 class ProjectLogin extends Login
 {
     /** @var list<array<string, mixed>> */
@@ -264,7 +322,13 @@ class ProjectLogin extends Login
         return FilamentSchema::make()->components([
             Section::make()->key('card')
                 ->hidden(static fn (Request $request): bool => $request->hasHeader('X-Closed'))
-                ->disabled(static fn (Request $request): bool => $request->hasHeader('X-Paused'))
+                ->disabled(static function (Request $request): bool {
+                    if ($request->hasHeader('X-Expired')) {
+                        throw ValidationException::withMessages(['invitation' => 'Invitation expired.']);
+                    }
+
+                    return $request->hasHeader('X-Paused');
+                })
                 ->schema([
                     $this->getFormContentComponent()->schema([
                         TextInput::make('code')->password()->required()->minLength(5)->submitUsing(static fn (string $state): string => strtoupper($state)),
@@ -280,7 +344,25 @@ class ProjectLogin extends Login
     }
 }
 
-class PersistentLogin extends Login
+class ProjectRecovery extends RequestPasswordReset
+{
+    public function getFormContentComponent(): Form
+    {
+        return parent::getFormContentComponent()->submitUsing(static function (array $data): void {
+            session()->flash('recovery', $data);
+        });
+    }
+}
+
+class ReplacementLogin extends Login
+{
+    public function getFormContentComponent(): Form
+    {
+        return Form::make('form')->schema($this->getForm());
+    }
+}
+
+class PersistentLogin extends ReplacementLogin
 {
     public function getFormContentComponent(): Form
     {

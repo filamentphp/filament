@@ -1,6 +1,10 @@
 package filament
 
-import "strings"
+import (
+	"strings"
+
+	"go.laravel.com/routing"
+)
 
 func newAuthLink(key string) *Action {
 	link := &Action{}
@@ -9,9 +13,8 @@ func newAuthLink(key string) *Action {
 	return link.Link()
 }
 
-// AuthPage holds the components of an account page. Configure them in place,
-// or use Form.Schema and Content to arrange them in another schema. The form
-// posts to the panel's authentication handler, not a component method.
+// AuthPage holds the components of an account page. Use Form.Schema and Content
+// to change the fields and layout while keeping the form's SubmitUsing handler.
 type AuthPage struct {
 	Header  *SimpleHeader
 	Form    *Form
@@ -67,13 +70,10 @@ type authScreen struct {
 	page *Page
 }
 
-// Build the schemas once at registration, when all opt-ins, paths and the
-// application name are known. Only component settings vary with the request.
-func (p *Panel) authScreens(brand string) []authScreen {
-	if p.auth == nil {
-		return nil
-	}
-
+// Build the schemas once at registration. Keep this application's mail routes
+// with the callbacks, even if another application registers the same panel.
+func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.Router)) {
+	pages := *a
 	var screens []authScreen
 	add := func(name, path, title string, fields ...Component) AuthPage {
 		page := NewSimplePage(path).Title(title)
@@ -90,14 +90,14 @@ func (p *Panel) authScreens(brand string) []authScreen {
 		return AuthPage{Header: header, Form: form, Section: section, page: page}
 	}
 	loginAction := func() *Action {
-		return newAuthLink("login").Label("Back to login").URL(p.authURL("login"))
+		return newAuthLink("login").Label("Back to login").URL(pages.authURL("login"))
 	}
 	email := func() *TextInput {
 		return NewTextInput("email").Label("Email address").Email().Autocomplete("email").Required(true)
 	}
 	password := func(name string) *TextInput {
 		input := NewTextInput(name).Password().Autocomplete("new-password").Required(true)
-		input.revealable = p.revealablePasswords
+		input.revealable = pages.revealablePasswords
 
 		return input
 	}
@@ -108,37 +108,39 @@ func (p *Panel) authScreens(brand string) []authScreen {
 		Remember: NewCheckbox("remember").Label("Remember me"),
 	}
 	login.AuthPage = add("login", "login", "Sign in", login.Email, login.Password, login.Remember)
-	if p.registration {
-		login.RegisterAction = newAuthLink("register").Label("sign up for an account").URL(p.authURL("register"))
+	login.Form.SubmitUsing(pages.authenticate)
+	if pages.registration {
+		login.RegisterAction = newAuthLink("register").Label("sign up for an account").URL(pages.authURL("register"))
 		login.Header.Schema(Center(NewSchema(contentText[string]{"Or"}, login.RegisterAction)))
 	}
-	if p.passwordReset {
-		login.RequestPasswordResetAction = newAuthLink("requestPasswordReset").Label("Forgot password?").URL(p.authURL(requestPath))
+	if pages.passwordReset {
+		login.RequestPasswordResetAction = newAuthLink("requestPasswordReset").Label("Forgot password?").URL(pages.authURL(requestPath))
 		login.Password.HintAction(login.RequestPasswordResetAction)
 	}
-	if p.loginPage != nil {
-		p.loginPage(&login)
+	if pages.loginPage != nil {
+		pages.loginPage(&login)
 	}
 
-	if p.registration {
+	if pages.registration {
 		register := RegistrationPage{
 			Name:  NewTextInput("name").Autocomplete("name").Required(true).Autofocus(true),
 			Email: email(), Password: password("password"), PasswordConfirmation: confirmation(), LoginAction: loginAction(),
 		}
 		register.AuthPage = add("register", "register", "Sign up", register.Name, register.Email, register.Password, register.PasswordConfirmation)
+		register.Form.SubmitUsing(pages.register)
 		register.Header.Schema(Center(NewSchema(register.LoginAction)))
-		if p.registrationPage != nil {
-			p.registrationPage(&register)
+		if pages.registrationPage != nil {
+			pages.registrationPage(&register)
 		}
 	}
 
-	if p.passwordReset {
+	if pages.passwordReset {
 		request := RequestPasswordResetPage{Email: email().Autofocus(true), LoginAction: loginAction()}
 		request.AuthPage = add("forgotPassword", requestPath, "Forgot password?", request.Email)
-		request.Form.SubmitActionLabel("Send email")
+		request.Form.SubmitActionLabel("Send email").SubmitUsing(pages.requestPasswordReset)
 		request.Header.Schema(Center(NewSchema(request.LoginAction)))
-		if p.requestPasswordResetPage != nil {
-			p.requestPasswordResetPage(&request)
+		if pages.requestPasswordResetPage != nil {
+			pages.requestPasswordResetPage(&request)
 		}
 
 		hasEmail := func(ctx *Context) (bool, error) {
@@ -155,21 +157,21 @@ func (p *Panel) authScreens(brand string) []authScreen {
 			Password: password("password").Autofocus(hasEmail), PasswordConfirmation: confirmation(), LoginAction: loginAction(),
 		}
 		reset.AuthPage = add("resetPassword", resetPath, "Reset your password", reset.Email, reset.Password, reset.PasswordConfirmation)
-		reset.Form.SubmitActionLabel("Reset password")
+		reset.Form.SubmitActionLabel("Reset password").SubmitUsing(pages.resetPassword)
 		reset.Header.Schema(Center(NewSchema(reset.LoginAction)))
-		if p.resetPasswordPage != nil {
-			p.resetPasswordPage(&reset)
+		if pages.resetPasswordPage != nil {
+			pages.resetPasswordPage(&reset)
 		}
 	}
 
-	if p.verification {
+	if pages.verification {
 		prompt := add("verifyEmail", promptPath, "Verify your email address")
-		prompt.Form.SubmitActionLabel("Resend verification email")
+		prompt.Form.SubmitActionLabel("Resend verification email").SubmitUsing(pages.resendVerification)
 		prompt.Header.Schema(Center("Follow the link we sent to your email address to verify your account."))
-		if p.emailVerificationPage != nil {
-			p.emailVerificationPage(&prompt)
+		if pages.emailVerificationPage != nil {
+			pages.emailVerificationPage(&prompt)
 		}
 	}
 
-	return screens
+	return screens, func(route *routing.Router) { pages.registerRoutes(route, screens) }
 }

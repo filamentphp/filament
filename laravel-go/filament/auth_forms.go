@@ -22,50 +22,18 @@ import (
 	"go.laravel.com/web"
 )
 
-type authController[U any] struct {
-	*PanelLogin[U]
-	reset, verify authMailRoute
-}
-
-func (a *authController[U]) submit(screen authScreen) web.Handler {
+func (a *PanelLogin[U]) submit(screen authScreen) web.Handler {
 	return func(r *web.Request) *web.Response {
 		input, err := r.Bind[map[string]any]()
 		if err != nil {
 			return authFailure(r, err)
 		}
-		values, err := screen.submit(a.withMemo(r, screen.page), input)
-		if err != nil {
+		if err := screen.submit(a.withMemo(r, screen.page), input); err != nil {
 			return authFailure(r, err)
 		}
 
-		if values != nil {
-			var status string
-			switch screen.name {
-			case "login":
-				err = a.login(r, values)
-			case "register":
-				err = a.register(r, values)
-			case "forgotPassword":
-				err = a.forgotPassword(r, values)
-				status = "If your account exists, we’ve emailed you a password reset link."
-			case "resetPassword":
-				token, _ := input["token"].(string)
-				err = a.resetPassword(r, values, token)
-				status = "Your password has been reset."
-			case "verifyEmail":
-				err = a.sendVerification(r, auth.User[U](r))
-				status = "A new verification link has been sent."
-			}
-			if err != nil {
-				return authFailure(r, err)
-			}
-			if status != "" {
-				r.Session().Flash(a.sessionKey("status"), status)
-			}
-		}
-
 		if user := auth.User[U](r); user != nil && (screen.name == "login" || screen.name == "register") {
-			if values == nil && !a.allows(user) {
+			if !a.allows(user) {
 				return web.Abort(http.StatusForbidden)
 			}
 			if screen.name == "login" {
@@ -93,11 +61,11 @@ func authFailure(r *web.Request, err error) *web.Response {
 	return web.Fail(err)
 }
 
-func (s authScreen) submit(ctx context.Context, input map[string]any) (*FormState, error) {
+func (s authScreen) submit(ctx context.Context, input map[string]any) error {
 	state := NewFormState(nil)
 	resolved, err := resolveTree(s.page.content, nil, resolveMode{live: true, ctx: ctx, state: state})
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	var selected *entry
@@ -109,21 +77,21 @@ func (s authScreen) submit(ctx context.Context, input map[string]any) (*FormStat
 		}
 		hidden, locked, _, err := resolved.hiddenDisabled(ctx, index, state)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if hidden {
 			continue
 		}
 		if selected != nil {
-			return nil, web.Errorf(http.StatusNotFound, "Not found")
+			return web.Errorf(http.StatusNotFound, "Not found")
 		}
 		selected, disabled = entry, locked
 	}
 	if selected == nil {
-		return nil, web.Errorf(http.StatusNotFound, "Not found")
+		return web.Errorf(http.StatusNotFound, "Not found")
 	}
 	if disabled {
-		return nil, errDisabledComponent()
+		return errDisabledComponent()
 	}
 
 	return selected.form().submitOnce(ctx, selected.key, input)
@@ -154,12 +122,12 @@ func (f *loginRequest) Rules() validation.Rules {
 	)
 }
 
-func (a *authController[U]) login(r *web.Request, values *FormState) error {
+func (a *PanelLogin[U]) authenticate(ctx *Context, values *FormState) error {
 	form := loginRequest{Email: values.String("email"), Password: values.String("password")}
-	if err := validateAccount(r, &form); err != nil {
+	if err := validateAccount(ctx, &form); err != nil {
 		return err
 	}
-	user, err := auth.Validate[U](r, form.Email, form.Password)
+	user, err := auth.Validate[U](ctx.Request(), form.Email, form.Password)
 	if err != nil {
 		return err
 	}
@@ -168,7 +136,7 @@ func (a *authController[U]) login(r *web.Request, values *FormState) error {
 	}
 	remember, _ := strconv.ParseBool((validation.Field{Value: values.Get("remember")}).String())
 
-	return auth.Login(r, user, remember)
+	return auth.Login(ctx.Request(), user, remember)
 }
 
 func (a *PanelLogin[U]) logout(r *web.Request) *web.Response {
@@ -198,21 +166,21 @@ func (f *registrationRequest[U]) Rules() validation.Rules {
 	)
 }
 
-func (a *authController[U]) register(r *web.Request, values *FormState) error {
+func (a *PanelLogin[U]) register(ctx *Context, values *FormState) error {
 	form := registrationRequest[U]{
 		Name: values.String("name"), Email: values.String("email"),
 		Password: values.String("password"), Confirmation: values.String("password_confirmation"),
 	}
-	if err := validateAccount(r, &form); err != nil {
+	if err := validateAccount(ctx, &form); err != nil {
 		return err
 	}
-	hashed, err := hash.Make(r, form.Password)
+	hashed, err := hash.Make(ctx, form.Password)
 	if err != nil {
 		return err
 	}
 
 	var user U
-	err = db.Transaction(r, func(ctx context.Context) error {
+	err = db.Transaction(ctx, func(ctx context.Context) error {
 		created, inserted, err := model.FirstOrCreate[U](ctx, db.Values{"email": form.Email}, db.Values{"name": form.Name, "password": hashed})
 		if err != nil {
 			return err
@@ -229,12 +197,12 @@ func (a *authController[U]) register(r *web.Request, values *FormState) error {
 	}
 
 	if a.verification {
-		if err := a.sendVerification(r, &user); err != nil {
+		if err := a.sendVerification(ctx.Request(), &user); err != nil {
 			return err
 		}
 	}
 
-	return auth.Login(r, &user, false)
+	return auth.Login(ctx.Request(), &user, false)
 }
 
 type forgotPasswordRequest struct {
@@ -245,25 +213,25 @@ func (f *forgotPasswordRequest) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Email, rule.Required, rule.Email))
 }
 
-func (a *authController[U]) forgotPassword(r *web.Request, values *FormState) error {
+func (a *PanelLogin[U]) requestPasswordReset(ctx *Context, values *FormState) error {
 	form := forgotPasswordRequest{Email: values.String("email")}
-	if err := validateAccount(r, &form); err != nil {
+	if err := validateAccount(ctx, &form); err != nil {
 		return err
 	}
 
 	// SendResetLinkWith replaces the previous token before calling send.
 	// Don't invalidate another panel's link when this panel denies access.
-	user, err := auth.ModelUsers[U]{}.FindForLogin(r, form.Email)
+	user, err := auth.ModelUsers[U]{}.FindForLogin(ctx, form.Email)
 	if err != nil {
 		return err
 	}
 	if user != nil && a.allows(user) {
 		denied := errors.New("filament: password reset denied")
-		err := auth.SendResetLinkWith(r, form.Email, func(ctx context.Context, user *U, link string) error {
+		err := auth.SendResetLinkWith(ctx.Request(), form.Email, func(ctx context.Context, user *U, link string) error {
 			if !a.allows(user) {
 				return denied
 			}
-			link, err := a.reset.panelLink(ctx, link)
+			link, err := a.resetRoute.panelLink(ctx, link)
 			if err != nil {
 				return err
 			}
@@ -274,6 +242,7 @@ func (a *authController[U]) forgotPassword(r *web.Request, values *FormState) er
 			return err
 		}
 	}
+	ctx.Request().Session().Flash(a.sessionKey("status"), "If your account exists, we’ve emailed you a password reset link.")
 
 	return nil
 }
@@ -293,15 +262,23 @@ func (f *resetPasswordRequest) Rules() validation.Rules {
 	)
 }
 
-func (a *authController[U]) resetPassword(r *web.Request, values *FormState, token string) error {
-	form := resetPasswordRequest{
-		Email: values.String("email"), Token: token,
-		Password: values.String("password"), Confirmation: values.String("password_confirmation"),
-	}
-	if err := validateAccount(r, &form); err != nil {
+func (a *PanelLogin[U]) resetPassword(ctx *Context, values *FormState) error {
+	request := ctx.Request()
+	input, err := request.Bind[struct {
+		Token string `json:"token"`
+	}]()
+	if err != nil {
 		return err
 	}
-	user, err := auth.ValidateResetToken[U](r, form.Email, form.Token)
+
+	form := resetPasswordRequest{
+		Email: values.String("email"), Token: input.Token,
+		Password: values.String("password"), Confirmation: values.String("password_confirmation"),
+	}
+	if err := validateAccount(ctx, &form); err != nil {
+		return err
+	}
+	user, err := auth.ValidateResetToken[U](request, form.Email, form.Token)
 	if err != nil {
 		return err
 	}
@@ -311,18 +288,30 @@ func (a *authController[U]) resetPassword(r *web.Request, values *FormState, tok
 	if !a.allows(user) {
 		return auth.Allow(false)
 	}
-	_, err = auth.ResetPassword[U](r, form.Email, form.Token, form.Password)
+	if _, err := auth.ResetPassword[U](request, form.Email, form.Token, form.Password); err != nil {
+		return err
+	}
+	request.Session().Flash(a.sessionKey("status"), "Your password has been reset.")
 
-	return err
+	return nil
 }
 
 func emailError(message string) error {
 	return &web.InputError{Fields: validation.Errors{{Field: "email", Messages: []string{message}}}}
 }
 
-func (a *authController[U]) sendVerification(r *web.Request, user *U) error {
+func (a *PanelLogin[U]) resendVerification(ctx *Context, _ struct{}) error {
+	if err := a.sendVerification(ctx.Request(), auth.User[U](ctx)); err != nil {
+		return err
+	}
+	ctx.Request().Session().Flash(a.sessionKey("status"), "A new verification link has been sent.")
+
+	return nil
+}
+
+func (a *PanelLogin[U]) sendVerification(r *web.Request, user *U) error {
 	return auth.SendVerificationLinkWith(r, user, func(ctx context.Context, user *U, link string) error {
-		link, err := a.verify.panelLink(ctx, link)
+		link, err := a.verifyRoute.panelLink(ctx, link)
 		if err != nil {
 			return err
 		}
@@ -331,7 +320,7 @@ func (a *authController[U]) sendVerification(r *web.Request, user *U) error {
 	})
 }
 
-func (a *authController[U]) verifyEmail(r *web.Request) *web.Response {
+func (a *PanelLogin[U]) verifyEmail(r *web.Request) *web.Response {
 	user, err := auth.VerifyEmail[U](r)
 	if err != nil {
 		return web.Fail(err)

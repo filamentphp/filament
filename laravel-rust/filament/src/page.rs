@@ -327,7 +327,7 @@ impl Page {
         &self,
         context: &Context,
         input: &Map<String, Value>,
-    ) -> laravel::Result<Option<Map<String, Value>>> {
+    ) -> laravel::Result<()> {
         let tree = self.tree(context).await?;
         let mut target = None;
         for (index, entry) in tree.entries.iter().enumerate() {

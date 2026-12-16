@@ -12,17 +12,19 @@ use Filament\Auth\Pages\Register;
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
-use Filament\Http\AuthController;
 use Filament\Http\AuthenticatePanel;
+use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use LogicException;
@@ -197,25 +199,37 @@ trait HasAuth
             $path = $this->authPath($screen);
             $middleware = $screen === 'verifyEmail' ? [AuthenticatePanel::class] : [];
 
-            Route::get($path, [AuthController::class, 'show'])
+            Route::get($path, static fn (Request $request): Response | RedirectResponse => Panel::fromRequest($request)->renderAuth($request, $screen))
                 ->middleware($middleware)
                 ->defaults('filamentPanel', $this->id)
                 ->defaults('screen', $screen)
                 ->name($screen);
 
-            Route::post($path, [AuthController::class, 'submit'])
+            Route::post($path, static fn (Request $request): RedirectResponse => Panel::fromRequest($request)->submitAuth($request, $screen))
                 ->middleware([...$middleware, 'throttle:filament-auth'])
                 ->defaults('filamentPanel', $this->id)
                 ->defaults('screen', $screen)
                 ->name($screen . '.submit');
         }
 
-        Route::post('logout', [AuthController::class, 'logout'])
+        Route::post('logout', static function (Request $request): RedirectResponse {
+            abort_if(Auth::guest(), 401);
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+            Inertia::clearHistory();
+
+            return redirect(Panel::fromRequest($request)->authUrl('login'));
+        })
             ->defaults('filamentPanel', $this->id)
             ->name('logout');
 
         if ($this->hasEmailVerification()) {
-            Route::get('email-verification/verify/{id}/{hash}', [AuthController::class, 'verify'])
+            Route::get('email-verification/verify/{id}/{hash}', static function (EmailVerificationRequest $request): RedirectResponse {
+                $request->fulfill();
+
+                return Panel::fromRequest($request)->redirectAfterLogin($request);
+            })
                 ->middleware(['signed', AuthenticatePanel::class])
                 ->defaults('filamentPanel', $this->id)
                 ->name('verify');
@@ -242,8 +256,16 @@ trait HasAuth
     }
 
     /** @internal */
-    public function renderAuth(Request $request, string $screen): Response
+    public function renderAuth(Request $request, string $screen): Response | RedirectResponse
     {
+        $user = Auth::user();
+
+        if ($user && ($screen !== 'verifyEmail' || ($user instanceof MustVerifyEmail && $user->hasVerifiedEmail()))) {
+            abort_unless($this->allowsAccess($user), 403);
+
+            return $this->redirectAfterLogin($request);
+        }
+
         $page = app($this->authPages[$screen], ['panel' => $this]);
         $content = $page->getContent();
         $context = app(Context::class, ['request' => $request]);
@@ -272,33 +294,54 @@ trait HasAuth
         ]);
     }
 
-    /**
-     * @internal
-     *
-     * @return array<array-key, mixed> | null
-     */
-    public function submitAuth(Request $request, string $screen): ?array
+    /** @internal */
+    public function submitAuth(Request $request, string $screen): RedirectResponse
     {
-        $page = app($this->authPages[$screen], ['panel' => $this]);
-        $context = app(Context::class, ['request' => $request]);
-        $tree = $this->authTree($page->getContent(), $context);
-        $forms = array_filter($tree->entries, static fn (ResolvedComponent $entry): bool => $entry->component instanceof Form && ! $entry->isHidden($context, $context->state));
+        abort_if($screen !== 'verifyEmail' && Auth::check(), 403);
 
-        abort_unless(count($forms) === 1, 404);
-        [$entry] = array_values($forms);
-        abort_if($entry->isDisabled($context, $context->state), 403);
-
-        /** @var Form $form */
-        $form = $entry->component;
-
-        // As for component methods, preserve JSON field values before Laravel's trimming and null conversion.
-        $input = $request->isJson() ? json_decode($request->getContent(), associative: true, depth: 65) : $request->request->all();
-
-        if (! is_array($input)) {
-            abort(400);
+        if ($screen === 'verifyEmail' && ($user = $request->user()) instanceof MustVerifyEmail && $user->hasVerifiedEmail()) {
+            return $this->redirectAfterLogin($request);
         }
 
-        return $form->submitOnce($context, $entry->key, array_filter($input, is_string(...), ARRAY_FILTER_USE_KEY));
+        try {
+            $page = app($this->authPages[$screen], ['panel' => $this]);
+            $context = app(Context::class, ['request' => $request]);
+            $tree = $this->authTree($page->getContent(), $context);
+            $forms = array_filter($tree->entries, static fn (ResolvedComponent $entry): bool => $entry->component instanceof Form && ! $entry->isHidden($context, $context->state));
+
+            abort_unless(count($forms) === 1, 404);
+            [$entry] = array_values($forms);
+            abort_if($entry->isDisabled($context, $context->state), 403);
+
+            /** @var Form $form */
+            $form = $entry->component;
+
+            // As for component methods, preserve JSON field values before Laravel's trimming and null conversion.
+            $input = $request->isJson() ? json_decode($request->getContent(), associative: true, depth: 65) : $request->request->all();
+
+            if (! is_array($input)) {
+                abort(400);
+            }
+
+            $form->submitOnce($context, $entry->key, array_filter($input, is_string(...), ARRAY_FILTER_USE_KEY));
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson() || $exception->getResponse() !== null) {
+                throw $exception;
+            }
+
+            // Laravel's default redirect would flash custom credential fields into the session.
+            return back()->withErrors($exception->errors(), $exception->errorBag);
+        }
+
+        if (in_array($screen, ['login', 'register'], true) && ($user = Auth::user())) {
+            abort_unless($this->allowsAccess($user), 403);
+
+            $verification = $screen === 'login' ? $request->session()->pull("filament.{$this->id}.verification") : null;
+
+            return is_string($verification) ? redirect($verification) : $this->redirectAfterLogin($request);
+        }
+
+        return redirect($this->authUrl($screen === 'resetPassword' ? 'login' : $screen));
     }
 
     /** @internal */

@@ -49,6 +49,22 @@ class Panel
         return app(static::class, ['id' => $id]);
     }
 
+    public function getId(): string
+    {
+        return $this->id;
+    }
+
+    /** @internal */
+    public static function fromRequest(Request $request): self
+    {
+        /** @var string $id */
+        $id = $request->route('filamentPanel');
+        /** @var self $panel */
+        $panel = app('filament.panels.' . $id);
+
+        return $panel;
+    }
+
     public function path(string $path): static
     {
         $this->path = '/' . trim($path, '/');

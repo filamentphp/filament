@@ -3,6 +3,7 @@
 namespace Filament\Auth\Pages;
 
 use Filament\Actions\Action;
+use Filament\Auth\Notifications\VerifyEmail;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Panel;
@@ -12,6 +13,8 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\SimpleHeader;
 use Filament\SimplePage;
 use Filament\Width;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Support\Facades\Notification;
 
 abstract class AuthPage extends SimplePage
 {
@@ -67,6 +70,16 @@ abstract class AuthPage extends SimplePage
     }
 
     abstract public function getForm(): Schema;
+
+    protected function sendEmailVerificationNotification(MustVerifyEmail $user): void
+    {
+        Notification::send($user, app(VerifyEmail::class, ['panel' => $this->panel->getId()]));
+    }
+
+    protected function flashStatus(string $message): void
+    {
+        session()->flash("filament.{$this->panel->getId()}.status", $message);
+    }
 
     protected function getEmailFormComponent(): TextInput
     {

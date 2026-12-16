@@ -421,27 +421,19 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	}, err
 }
 
-// Account pages post once, without a component method, draft updates or a
-// reload. Only a form without a handler needs the route's default operation.
-func (f *formSettings) submitOnce(ctx context.Context, key string, input map[string]any) (*FormState, error) {
+// Account pages post once, without a component method, draft updates or a reload.
+func (f *formSettings) submitOnce(ctx context.Context, key string, input map[string]any) error {
 	bound, state, _, err := f.requestTree(ctx, key, f.submittedSource(input, true))
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	values := NewFormState(nil)
-	failure, err := f.handleSubmit(bound, key, state, values, &methodRequest{State: input}, nil, nil, nil)
-	if err != nil {
-		return nil, err
-	}
+	failure, err := f.handleSubmit(bound, key, state, NewFormState(nil), &methodRequest{State: input}, nil, nil, nil)
 	if failure != nil {
-		return nil, failure.inputError(key)
-	}
-	if f.submitUsing != nil {
-		return nil, nil
+		return failure.inputError(key)
 	}
 
-	return values, nil
+	return err
 }
 
 // handleSubmit validates state and passes the values of the enabled, visible

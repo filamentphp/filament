@@ -2,19 +2,21 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use laravel::OrAbort;
-use laravel::auth::{Auth, EmailVerification, MustVerifyEmail, VerificationEmail};
+use laravel::auth::{EmailVerification, MustVerifyEmail, VerificationEmail};
+use laravel::axum::RequestPartsExt;
+use laravel::axum::http::request::Parts;
 use laravel::http::{Redirect, Request};
 use laravel::mail::{self, Address};
-use laravel::routing::Router;
 use laravel_http::routing::signed;
 use url::{Position, Url};
 
-use super::{Accounts, PROMPT, PanelAuth, REGISTER, Settings, Throttle};
+use super::{Accounts, PanelAuth, Settings};
+use crate::forms::BoxFuture;
 
 #[derive(Clone)]
 pub(in crate::panel) struct Verification<User> {
     pub(super) verified: fn(&User) -> bool,
-    pub(super) routes: fn(&mut Router, &PanelAuth<User>),
+    pub(super) send: for<'a> fn(&'a mut Parts, &'a User, &'a str) -> BoxFuture<'a, ()>,
 }
 
 impl<User: MustVerifyEmail> Verification<User>
@@ -24,7 +26,7 @@ where
     pub(super) fn new() -> Self {
         Self {
             verified: User::has_verified_email,
-            routes: routes::<User>,
+            send: |parts, user, panel| Box::pin(send(parts, user, panel)),
         }
     }
 }
@@ -91,60 +93,15 @@ struct VerificationLink {
     filament_panel: Option<String>,
 }
 
-fn routes<User: MustVerifyEmail>(route: &mut Router, handler: &PanelAuth<User>)
-where
-    for<'a> &'a User: Into<Address>,
-{
-    if handler.accounts.registration.is_some() {
-        let register = handler.clone();
-        route
-            .post(
-                &handler.panel.route(REGISTER),
-                move |auth: Auth<User>, verification: EmailVerification<User>, request: Request| {
-                    let handler = register.clone();
-                    async move {
-                        handler
-                            .register(auth, request, async |user| {
-                                send(&verification, user, &handler.panel.id).await
-                            })
-                            .await
-                    }
-                },
-            )
-            .middleware(Throttle(REGISTER));
-    }
-
-    let resend = handler.clone();
-    route
-        .post(
-            &handler.panel.route(PROMPT),
-            move |verification: EmailVerification<User>, request: Request| {
-                let handler = resend.clone();
-                async move {
-                    let user = request.user::<User>().await?.or_abort(401)?;
-                    handler.accounts.authorize(&user)?;
-                    if user.has_verified_email() {
-                        return handler.redirect(&request, &user);
-                    }
-                    handler
-                        .submit(PROMPT, request, async |_| {
-                            send(&verification, &user, &handler.panel.id).await
-                        })
-                        .await
-                }
-            },
-        )
-        .middleware(Throttle(PROMPT));
-}
-
 async fn send<User: MustVerifyEmail>(
-    verification: &EmailVerification<User>,
+    parts: &mut Parts,
     user: &User,
     panel: &str,
 ) -> laravel::Result<()>
 where
     for<'a> &'a User: Into<Address>,
 {
+    let verification = parts.extract::<EmailVerification<User>>().await?;
     // Laravel has a single verification handler and no extra parameters on `url()`. Keep its
     // ID, hash and expiry and let Laravel sign the panel ID along with them.
     let mut url = Url::parse(&verification.url(user)?)?;
