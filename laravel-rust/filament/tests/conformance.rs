@@ -29,8 +29,8 @@ use std::time::Duration;
 use filament::actions::{Action, ActionGroup};
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
-    BoxFuture, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, InputType, Repeater,
-    ResolvedField, Select, SelectOption, TextInput,
+    BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, InputType,
+    Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
@@ -203,6 +203,7 @@ fn fixture() -> Panel {
         record_items(),
         Page::new("text-colors").content([text_colors()]),
         Page::new("custom-colors").content([custom_colors()]),
+        checkboxes(),
         selects(),
         select_actions(),
         select_labels(),
@@ -870,6 +871,44 @@ fn repeater_counts() -> Page {
 }
 
 /// Selects whose options sit in groups, from fixed options, a search and a label callback.
+/// Checkboxes that fill from loose values, validate as accepted or declined, and fix a
+/// repeater's items, refilling with their last submission.
+fn checkboxes() -> Page {
+    let received: Arc<Mutex<Option<Value>>> = Arc::default();
+    let filled = Arc::clone(&received);
+    let strict = || state("strict").is_true();
+
+    Page::new("checkboxes").content([recording_into(
+        "checkboxes",
+        vec![
+            Checkbox::new("terms").accepted(true).into(),
+            Checkbox::new("newsletter").into(),
+            Checkbox::new("minor").declined(true).into(),
+            Checkbox::new("confirmed").required(true).into(),
+            Checkbox::new("stacked").inline(false).into(),
+            Checkbox::new("strict").into(),
+            Checkbox::new("consent")
+                .accepted(strict())
+                .inline(strict())
+                .into(),
+            Checkbox::new("locked").default(true).disabled(true).into(),
+            Repeater::new("members")
+                .default_items(0)
+                .schema([Checkbox::new("lead").fix_indistinct_state(true)])
+                .into(),
+        ],
+        received,
+    )
+    .fill_using(move |_| {
+        let values = filled.lock().expect("lock").clone();
+        async move {
+            Ok(values.unwrap_or_else(
+                || json!({ "newsletter": 1, "minor": "0", "confirmed": null, "stacked": "1" }),
+            ))
+        }
+    })])
+}
+
 fn select_siblings() -> Page {
     let options = || [("1", "One"), ("2", "Two"), ("3", "Three")];
 

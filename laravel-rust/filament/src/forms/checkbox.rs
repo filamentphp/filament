@@ -1,0 +1,196 @@
+use serde_json::Value;
+
+use super::rule_shortcut::{RuleShortcut, sibling_repeater_item_states};
+use super::{BoxFuture, Field, FieldBase, ResolvedField};
+use crate::Context;
+use crate::props::{Prop, Props};
+
+/// A checkbox for a `true` or `false` value, such as agreeing to terms.
+#[derive(Clone, Debug)]
+pub struct Checkbox {
+    pub(super) field: FieldBase,
+    pub(super) default: Prop<bool>,
+    pub(super) inline: Prop<bool>,
+    pub(super) accepted: Prop<bool>,
+    pub(super) declined: Prop<bool>,
+}
+
+crate::field_builders!(Checkbox, own_default);
+
+impl Checkbox {
+    /// Creates a checkbox for the form value `name`, unchecked until the form fills it. Until
+    /// [`Checkbox::label`] sets one, its label comes from the name, so `accepts_terms` is
+    /// labelled "Accepts terms".
+    #[must_use]
+    pub fn new(name: impl Into<super::FieldName>) -> Self {
+        Self {
+            field: FieldBase::new("checkbox", name),
+            default: Prop::fixed(false),
+            inline: Prop::fixed(true),
+            accepted: Prop::fixed(false),
+            declined: Prop::fixed(false),
+        }
+    }
+
+    /// Sets whether the box starts checked when the form has no value: a `bool`, or a closure
+    /// that works it out from the [`Context`].
+    #[must_use]
+    pub fn default(mut self, value: impl Into<Prop<bool>>) -> Self {
+        self.default = value.into();
+        self
+    }
+
+    /// Sets whether the label sits beside the box, `true` until it's set, or above it: a `bool`,
+    /// a closure that works it out from the [`Context`], or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows.
+    /// [`inline_label()`](Self::inline_label) takes precedence.
+    #[must_use]
+    pub fn inline(mut self, inline: impl Into<Prop<bool>>) -> Self {
+        self.inline = inline.into();
+        self
+    }
+
+    /// Sets whether the box must be checked, such as to accept terms, with Laravel's `accepted`
+    /// rule and message: a `bool`, a closure that works it out from the [`Context`] when the
+    /// form validates, or an [`Expression`](crate::expression::Expression).
+    #[must_use]
+    pub fn accepted(mut self, accepted: impl Into<Prop<bool>>) -> Self {
+        self.accepted = accepted.into();
+        self
+    }
+
+    /// Sets whether the box must be unchecked, with Laravel's `declined` rule and message, as
+    /// [`accepted()`](Self::accepted) takes it.
+    #[must_use]
+    pub fn declined(mut self, declined: impl Into<Prop<bool>>) -> Self {
+        self.declined = declined.into();
+        self
+    }
+
+    /// Sets whether checking the box in a repeater item unchecks it in the repeater's other
+    /// items: a `bool`, or a closure that works it out from the [`Context`]. While it holds, it
+    /// also makes the checkbox [`distinct()`](Self::distinct) and [`live()`](Self::live).
+    #[must_use]
+    pub fn fix_indistinct_state(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        let name = self.field.name.clone();
+        self.field
+            .add_rule_shortcut(RuleShortcut::distinct_when(condition.clone()));
+
+        self.live(condition.clone())
+            .after_state_updated(move |context: Context| {
+                let condition = condition.clone();
+                let name = name.clone();
+
+                async move {
+                    if context.get(&name) == Value::Bool(true)
+                        && condition.resolve(&context).await?
+                    {
+                        for (path, sibling) in sibling_repeater_item_states(&context, &name) {
+                            if sibling == Value::Bool(true) {
+                                context.set(&format!("/{path}"), false);
+                            }
+                        }
+                    }
+
+                    Ok(())
+                }
+            })
+    }
+}
+
+impl Field for Checkbox {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn supports_local_items(&self) -> bool {
+        self.inline.is_local()
+    }
+
+    fn has_fixed_default(&self) -> bool {
+        self.default.value().is_some()
+    }
+
+    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async move { Props::new().prop("inline", &self.inline, context).await })
+    }
+
+    fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
+        Box::pin(async move { Ok(Value::Bool(self.default.resolve(context).await?)) })
+    }
+
+    fn browser_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move { Ok(to_boolean(value)) })
+    }
+
+    fn submitted_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move { Ok(to_boolean(value)) })
+    }
+
+    fn validate_state<'a>(
+        &'a self,
+        context: &'a Context,
+        value: &'a Value,
+        field: &'a ResolvedField,
+    ) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move {
+            boolean_error(context, value, field, &self.accepted, &self.declined).await
+        })
+    }
+}
+
+/// A value Laravel's `boolean` rule accepts, or a blank one, as `true` or `false`. Anything
+/// else stays as it is, so it fails validation.
+pub(super) fn to_boolean(value: Value) -> Value {
+    match &value {
+        Value::Null => Value::Bool(false),
+        Value::Number(number) => match number.as_i64() {
+            Some(0) => Value::Bool(false),
+            Some(1) => Value::Bool(true),
+            _ => value,
+        },
+        Value::String(text) => match text.as_str() {
+            "" | "0" => Value::Bool(false),
+            "1" => Value::Bool(true),
+            _ => value,
+        },
+        _ => value,
+    }
+}
+
+/// The message for a boolean `value` that isn't one, or that `accepted` or `declined` rejects.
+pub(super) async fn boolean_error(
+    context: &Context,
+    value: &Value,
+    field: &ResolvedField,
+    accepted: &Prop<bool>,
+    declined: &Prop<bool>,
+) -> laravel::Result<Option<String>> {
+    let Value::Bool(checked) = *value else {
+        return Ok(Some(field.validation_message(
+            "boolean",
+            "The :attribute field must be true or false.",
+        )));
+    };
+
+    if !checked && accepted.resolve(context).await? {
+        return Ok(Some(field.validation_message(
+            "accepted",
+            "The :attribute field must be accepted.",
+        )));
+    }
+
+    if checked && declined.resolve(context).await? {
+        return Ok(Some(field.validation_message(
+            "declined",
+            "The :attribute field must be declined.",
+        )));
+    }
+
+    Ok(None)
+}
