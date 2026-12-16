@@ -104,6 +104,16 @@ A **resource** describes one kind of record, how it is identified, who can acces
 
 Resources without persistent records are deferred. Implementations may support them, but the initial specification does not require it. Alternative persistence layers remain supported; custom pages, forms, and tables can serve workflows that do not need a resource.
 
+### Soft deletion
+
+Where the underlying persistence layer supports soft deletion, resources can opt in. **Restoring a deleted record makes it available again.** [Record recovery](collaboration.md#record-history-and-recovery) reverses changes to values on a record.
+
+| Capability | Required behavior |
+| --- | --- |
+| Reading | Exclude soft-deleted records by default, including from search and relationships. Authorized callers can include them or request only deleted records where the resource allows it. |
+| Actions | Support soft deletion, restoration, and permanent deletion with separate authorization for each. |
+| Pending work | Restoration does not resume pending work or make earlier proposals or approvals current. Recheck the target and applicable rules. A draft from before deletion requires [conflict resolution](collaboration.md#live-editing-guarantees) before saving, even if the restored values are unchanged. |
+
 ### Nested resources
 
 Resources can be nested within other resources. Nesting establishes parent-record context for the child resource across UI, API, and agent interfaces; it is not merely a navigation structure.

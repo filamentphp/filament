@@ -52,7 +52,7 @@ This separation lets interfaces collect data differently while preserving the sa
 | --- | --- |
 | What it accepts | An input object whose fields and types describe the expected data. Its contents may include generic field-value data. |
 | Who may run it | Permissions for the caller and the affected records. |
-| When it may run | An order must still be awaiting dispatch before it can be cancelled. |
+| When it may run | An order must still be awaiting dispatch before it can be cancelled. A refund may require [approval](work-and-reviews.md#approval-rounds) regardless of interface. |
 | What happens | Save through the model, call an application service, or perform other application work. |
 | How execution proceeds | Decide whether to continue or stop after a rejection or failure, and which changes are covered by a transaction. |
 | What it returns | Application data and an outcome, independent of UI presentation or transport-specific responses. |
@@ -159,7 +159,7 @@ Actions can start work that continues beyond the initial call, including work ha
 | Later status and result | Authorized callers can inspect the ongoing work and its eventual outcome through the interfaces that expose it. |
 | Execution | The host framework owns queues, durable execution, retries, and storage. Filament does not introduce its own workflow engine. |
 
-This baseline does not require percentage progress, cancellation, or a particular status API. Each interface retains responsibility for presenting the status and outcome.
+This baseline does not require percentage progress, cancellation, or a particular status API. Each interface retains responsibility for presenting the status and outcome. [Delegated agent work](agent-interfaces.md#delegated-agent-work) has additional requirements for the agent's own task.
 
 ## Record duplication
 
@@ -217,6 +217,6 @@ These are customization boundaries, not prescribed hooks or transaction timing.
 
 ---
 
-Related: [Read identifiers](reading-data.md#read-identifiers) · [Forms and input](schemas-and-components.md#forms-tables-and-infolists) · [Agent confirmation](collaboration-and-agents.md#human-confirmation)
+Related: [Read identifiers](reading-data.md#read-identifiers) · [Forms and input](schemas-and-components.md#forms-tables-and-infolists) · [Agent confirmation](agent-interfaces.md#human-confirmation)
 
 [Back to the specification index](README.md)

@@ -24,15 +24,17 @@ Start here for the shared principles, then follow the topics in the order below 
 | [Schemas and components](schemas-and-components.md) | UI composition, forms, tables, infolists, widgets, component catalogues, and plugins. |
 | [Pages and navigation](pages-and-navigation.md) | Resource pages, custom pages, page composition, and navigation. |
 | [Notifications](notifications.md) | Shared content, transient and stored notifications, access, and delivery. |
-| [Collaboration and agents](collaboration-and-agents.md) | Live editing, history and recovery, proposals, presence, discussions, agent authority, confirmation, and UI within conversations. |
-| [Future scope and open questions](future-scope.md) | Approved later features, undecided ideas, and implementation-owned API design. |
+| [Collaboration](collaboration.md) | Live editing, history and recovery, presence, discussions, and the collaboration center. |
+| [Work and reviews](work-and-reviews.md) | The work inbox, assignments, review queues, stored proposals, and approval rounds. |
+| [Agent interfaces](agent-interfaces.md) | Agent authority, delegation, confirmation, and UI within conversations. |
+| [Future scope and open questions](future-scope.md) | Ideas outside the initial scope and implementation-owned API design. |
 
 ### How the concepts fit together
 
 - [Panels](panels-and-resources.md#panels) organize capabilities; [resources](panels-and-resources.md#resources) describe records within them.
 - [Reads](reading-data.md) retrieve data; [actions](actions.md) describe what callers can do. Their shared safeguards apply across configured interfaces.
 - [Schemas](schemas-and-components.md#schemas) compose UI on [pages](pages-and-navigation.md) and in other supported contexts.
-- [Agent interfaces](collaboration-and-agents.md#agent-interfaces) use the same permitted reads and actions and can render application-controlled UI.
+- [Agent interfaces](agent-interfaces.md) use the same permitted reads and actions and can render application-controlled UI.
 
 The principles below apply across the topic documents. The [future-scope document](future-scope.md) is separate from the initial requirements.
 
@@ -77,8 +79,8 @@ Dynamic configuration does not replace authorization, validation, or application
 | Area | What developers can inspect |
 | --- | --- |
 | Structure | A panel's resources, relationships, pages, reads, and actions, including which interfaces expose each read and action. |
-| Safeguards | Declared access restrictions, validation, confirmation, concurrent-edit protection, and [safe retries](actions.md#retries-and-unknown-outcomes), including differences between interfaces. |
-| Collaboration | Which writes trigger live updates or appear in [record history](collaboration-and-agents.md#record-history-and-recovery). Observing a write does not imply that Filament can prevent it. |
+| Safeguards | Declared access restrictions, validation, confirmation, approval requirements, concurrent-edit protection, and [safe retries](actions.md#retries-and-unknown-outcomes), including differences between interfaces. |
+| Collaboration | Which writes trigger live updates or appear in [record history](collaboration.md#record-history-and-recovery). Observing a write does not imply that Filament can prevent it. |
 | [Dynamic configuration](#dynamic-configuration) | Which settings depend on context and how they resolve for a given context, including any relevant form state. |
 | Custom behavior | Where application code supplies behavior that Filament cannot describe, such as a refund handled by an external service. |
 

@@ -44,6 +44,6 @@ Storage schemas, UI placement, timeout defaults, and delivery transports remain 
 
 ---
 
-Related: [Action results](actions.md#results-and-response-mapping) · [Page discussions](collaboration-and-agents.md#page-discussions)
+Related: [Action results](actions.md#results-and-response-mapping) · [Page discussions](collaboration.md#page-discussions) · [Work inbox](work-and-reviews.md#work-inbox)
 
 [Back to the specification index](README.md)
