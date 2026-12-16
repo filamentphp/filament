@@ -444,7 +444,8 @@ func TestADirectActionRollsBackBeforeReturningDraftInputErrors(t *testing.T) {
 		actions.NewAction("publish").ValidateParentForm(true).DatabaseTransaction(true).
 			Action(filament.NewWriteMethod(func(ctx *filament.Context, data struct {
 				Reject bool `json:"reject"`
-			}) (string, error) {
+			},
+			) (string, error) {
 				ctx.Set("title", "Discarded")
 				ctx.ReplaceAction("review", nil)
 				if err := model.Create(ctx, &persistedArticle{Title: "Draft", Owner: "editor"}); err != nil {
