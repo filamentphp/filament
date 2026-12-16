@@ -365,7 +365,8 @@ export function Action({
                         resetFormAfterSubmit,
                     })
                     try {
-                        target.requestSubmit()
+                        // Named controls can shadow the form's own methods.
+                        HTMLFormElement.prototype.requestSubmit.call(target)
                     } finally {
                         submitters.delete(target)
                     }
@@ -497,7 +498,11 @@ export function Action({
         try {
             // The browser can't focus an invalid field once the dialog makes the form inert.
             const target = formKey && targets?.forms.get(formKey)
-            if (target && !target.noValidate && !target.reportValidity())
+            if (
+                target &&
+                !Element.prototype.hasAttribute.call(target, 'novalidate') &&
+                !HTMLFormElement.prototype.reportValidity.call(target)
+            )
                 return false
 
             const supplied = { ...defaults, ...mount }

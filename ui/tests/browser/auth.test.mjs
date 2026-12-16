@@ -680,8 +680,12 @@ test('confirming a login action submits the enclosing account form exactly once'
     const options = {
         schema: [
             form(null, { email, password: null }, [
-                input('email', 'Email address', 'email'),
-                input('password', 'Password', 'password'),
+                input('email', 'Email address', 'email', {
+                    extraInputAttributes: { id: 'requestSubmit' },
+                }),
+                input('password', 'Password', 'password', {
+                    extraInputAttributes: { id: 'reportValidity' },
+                }),
                 confirmedButton(
                     'form.login',
                     { label: 'Sign in', submit: true },
