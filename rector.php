@@ -122,7 +122,7 @@ return RectorConfig::configure()
         ClassPropertyAssignToConstructorPromotionRector::class => [
             __DIR__ . '/packages/forms/src/Components/RichEditor/MentionProvider.php',
         ],
-        // Getters in render methods mirror the other affix components, and inline HTML reads `$loop`.
+        // Getters in render methods mirror the other affix components.
         RemoveUnusedVariableAssignRector::class,
         // Preserve compatibility checks for supported Laravel versions and projects being upgraded.
         UnwrapFutureCompatibleIfPhpVersionRector::class,
