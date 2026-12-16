@@ -45,20 +45,74 @@
     @container fi-fo-review (width < 32rem) {
         grid-template-columns: auto minmax(0, 1fr);
 
-        & .fi-badge {
+        & :is(.fi-badge, .fi-btn) {
             @apply col-start-2 justify-self-start;
         }
     }
 }
 
-.fi-fo-review-field {
-    @apply gap-y-fi-field gap-x-fi-schema mt-fi-group pt-fi-group text-fi-tight grid min-w-0 items-center;
+.fi-modal:has(> .fi-fo-review-fields) {
+    @apply gap-0;
 
-    border-top: var(--fi-border-width) solid var(--fi-divider-color);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+
+    & > .fi-modal-header .fi-modal-description {
+        grid-column: 1 / -1;
+        unicode-bidi: plaintext;
+
+        [dir='rtl'] & {
+            @apply text-right;
+        }
+    }
+
+    & > .fi-fo-review-fields {
+        @apply p-fi-section -mx-fi-section overflow-y-auto;
+    }
+
+    @media (width < 40rem) {
+        width: 100vw;
+        max-width: 100vw;
+        height: 100dvh;
+        max-height: 100dvh;
+        border-radius: 0;
+
+        & > .fi-modal-header .fi-modal-header-content {
+            @apply grid-cols-1;
+        }
+
+        & > .fi-modal-header .fi-modal-header-after-ctn {
+            grid-area: 1 / 1;
+        }
+    }
+
+    /* On short screens, allow the header to scroll away before it covers the choices. */
+    @media (height < 26rem) {
+        grid-template-rows: auto 1fr auto;
+
+        & > .fi-modal-header {
+            position: static;
+        }
+
+        & > .fi-fo-review-fields {
+            overflow: visible;
+        }
+    }
+}
+
+.fi-fo-review-fields {
+    @apply min-w-0 wrap-anywhere;
+}
+
+.fi-fo-review-field {
+    @apply gap-fi-field text-fi-tight grid min-w-0;
+
     font-weight: var(--font-weight-medium, 500);
 
-    @container fi-fo-review (min-width: 42rem) {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr);
+    & + &,
+    .fi-fo-review & {
+        @apply mt-fi-group pt-fi-group;
+
+        border-top: var(--fi-border-width) solid var(--fi-divider-color);
     }
 
     & bdi {
@@ -67,22 +121,26 @@
 }
 
 .fi-fo-review-label {
-    @apply grid gap-0.5;
+    @apply flex flex-wrap items-baseline gap-x-3 gap-y-0.5;
+
+    & > span {
+        font-weight: var(--font-weight-semibold, 600);
+    }
 
     & small {
-        @apply text-fi-caption text-fi-muted;
+        @apply text-fi-muted text-fi-tight;
 
         font-weight: var(--font-weight-normal, 400);
     }
 }
 
 .fi-fo-review-options {
-    @apply gap-x-fi-action gap-y-fi-field grid;
+    @apply gap-x-fi-group gap-y-fi-field grid;
 
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 
     & label {
-        @apply gap-fi-control-inline rounded-fi px-fi-control-inline py-fi-item flex min-w-0 cursor-pointer items-center;
+        @apply gap-fi-control-inline rounded-fi px-fi-control-inline py-fi-control-inline flex min-w-0 cursor-pointer items-start;
 
         min-height: var(--fi-control-min-height);
         outline: var(--fi-border-width) solid var(--fi-control-ring-color);
@@ -120,7 +178,7 @@
     }
 
     & .fi-fo-review-source:has(+ bdi) {
-        @apply text-fi-caption text-fi-label mb-0.5 block;
+        @apply text-fi-caption text-fi-label mb-1 block;
     }
 }
 

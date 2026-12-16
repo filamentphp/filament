@@ -204,7 +204,7 @@ When a hook reveals a new field, the server can return an extended `MethodRespon
 
 A `MethodResponse` with `conflict` means nothing was saved, even though the request returned HTTP 200:
 
-- For field conflicts, Filament keeps the draft and asks the user which value to keep for each field. It shows the original value only when the server supplies both `draft` and `saved` for comparison. Don't display a custom field's raw state in place of a withheld comparison. The next submission sends `resolutions` by field state path, each with the comparison's `token` and a `choice` of `draft` or `saved`. The server checks each choice again.
+- For field conflicts, Filament asks the user which values to keep in a review modal. Closing it keeps the draft and choices. Editing a field resets its choice. Filament shows the original value only when the server supplies both `draft` and `saved` for comparison. Don't display a custom field's raw state in place of a withheld comparison. The next submission sends `resolutions` by field state path, each with the comparison's `token` and a `choice` of `draft` or `saved`. The server checks each choice again.
 - If `conflict.reason` is `structure` or `reload`, field choices can't resolve the conflict. Filament keeps the draft visible but prevents resubmission. The user can open the latest version in a new tab, compare the two and reapply their changes there.
 - If `conflict.reason` is `unavailable`, Filament removes the affected form and cancels its queued requests.
 

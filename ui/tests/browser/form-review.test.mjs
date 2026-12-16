@@ -4,6 +4,7 @@ import { expect } from 'playwright/test'
 
 import { addTheme, assertAccessible } from './fixtures/accessibility.mjs'
 import {
+    confirmedButton,
     modalButton,
     renderRepeater,
     repeater,
@@ -77,22 +78,20 @@ test('review distinguishes repeated fields, withholds private values and keeps o
         },
     )
     await addTheme(page)
-    const save = page.getByRole('button', { name: 'Save' })
+    const save = page.getByRole('button', { name: 'Save', exact: true })
     const member = page.getByRole('textbox', { name: 'Member name' }).last()
     await member.fill('My edit')
     await page.getByRole('textbox').first().fill('Unrelated edit')
     await page.getByLabel('Passcode').fill('private edit')
     await save.click()
-    const review = page.locator('.fi-fo-review')
-    await expect(review.getByRole('heading')).toBeFocused()
-    await expect(review.getByRole('heading')).toHaveAccessibleDescription(
-        /Nothing was saved/,
-    )
+    const review = page.getByRole('dialog', { name: /record changed/ })
+    const retry = review.getByRole('button', { name: 'Save changes' })
+    await expect(review).toBeFocused()
+    await expect(review).toHaveAccessibleDescription(/Nothing was saved/)
     const progress = review.getByRole('status')
     await expect(progress).toHaveText('2 to review')
     await expect(review).not.toContainText(/private|members\.second/i)
-    await expect(member).toHaveValue('My edit')
-    await expect(save).toBeDisabled()
+    await expect(retry).toBeDisabled()
     const group = review.getByRole('radiogroup', {
         name: 'Members › Reviewer › Member name',
     })
@@ -102,20 +101,26 @@ test('review distinguishes repeated fields, withholds private values and keeps o
         .getByRole('radio', { name: 'Your draft' })
     await privateDraft.press('Space')
     await expect(progress).toHaveText('1 to review')
+    await page.keyboard.press('Escape')
+    const reopen = page.getByRole('button', { name: 'Review changes' })
+    await expect(reopen).toBeFocused()
+    await expect(member).toHaveValue('My edit')
     await expect(save).toBeDisabled()
+    await reopen.click()
+    await expect(privateDraft).toBeChecked()
     await group.getByRole('radio', { name: /My edit/ }).click()
     await expect(progress).toHaveText('Ready to save')
     await assertAccessible(page)
-    await save.click()
+    await retry.click()
     await expect(review).toContainText('changed again')
     await expect(progress).toHaveText('1 to review')
     await expect(privateDraft).toBeChecked()
     await expect(
         group.getByRole('radio', { name: /My edit/ }),
     ).not.toBeChecked()
-    await expect(save).toBeDisabled()
+    await expect(retry).toBeDisabled()
     await group.getByRole('radio', { name: /Saved version.*Changed/ }).click()
-    await save.click()
+    await retry.click()
     await expect(review).toHaveCount(0)
     await expect(member).toHaveValue('Changed')
     await expect(page.getByRole('textbox').first()).toHaveValue(
@@ -139,6 +144,80 @@ test('review distinguishes repeated fields, withholds private values and keeps o
     await expect.poll(() => requests.length).toBe(4)
     assert.equal(requests[3].editBaseline, 'next')
     assert.equal('resolutions' in requests[3], false)
+})
+
+test('saving a comparison goes through the original action confirmation and focuses invalid fields back in the form', async (context) => {
+    const requests = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            requests.push(route.request().postDataJSON())
+            return route.fulfill({
+                json:
+                    requests.length === 1
+                        ? {
+                              result: null,
+                              conflict: {
+                                  fields: [
+                                      {
+                                          path: 'name',
+                                          draft: 'Grace',
+                                          saved: 'Sarah',
+                                          token: 'changed',
+                                      },
+                                  ],
+                              },
+                          }
+                        : { result: null, errors: { name: 'Already taken.' } },
+            })
+        },
+        {
+            inForm: false,
+            component: {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: { name: 'Ada' },
+                    submitActionLabel: null,
+                    editBaseline: 'opening',
+                },
+                schema: [
+                    surfaceField('settings'),
+                    confirmedButton(
+                        'settings.publish',
+                        {
+                            label: 'Publish',
+                            submit: true,
+                            arguments: { publish: true },
+                        },
+                        {
+                            props: {
+                                heading: 'Publish?',
+                                submitActionLabel: 'Proceed',
+                            },
+                        },
+                    ),
+                ],
+            },
+        },
+    )
+    const input = page.getByRole('textbox')
+    await input.fill('Grace')
+    await page.getByRole('button', { name: 'Publish' }).click()
+    const proceed = page.getByRole('button', { name: 'Proceed' })
+    await proceed.click()
+    const review = page.getByRole('dialog', { name: /record changed/ })
+    await review.getByRole('radio', { name: /Grace/ }).click()
+    await review.getByRole('button', { name: 'Publish' }).click()
+    await expect(proceed).toBeVisible()
+    assert.equal(requests.length, 1)
+    await proceed.click()
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue('Grace')
+    assert.deepEqual(requests[1].arguments, { publish: true })
+    assert.deepEqual(requests[1].resolutions, {
+        name: { token: 'changed', choice: 'draft' },
+    })
 })
 
 test('a live field reveals another field without replacing the original values used in review', async (context) => {
@@ -215,7 +294,7 @@ test('a live field reveals another field without replacing the original values u
     await members.first().fill('Replacement edit')
     await members.last().fill('New edit')
     await page.getByRole('button', { name: 'Save' }).click()
-    const review = page.locator('.fi-fo-review')
+    const review = page.getByRole('dialog')
     await expect(review).toContainText('Originally: Opening')
     await expect(review).toContainText('Originally: New member')
     await expect(review).not.toContainText('Previous member')
@@ -438,22 +517,27 @@ for (const denial of ['unavailable', 403, 404]) {
             },
         )
         await page.getByRole('button', { name: 'Open custom surface' }).click()
-        const dialog = page.getByRole('dialog')
+        const dialog = page.getByRole('dialog', { name: 'Edit', exact: true })
         const apply = dialog.getByRole('button', { name: 'Apply' })
         await dialog.getByRole('textbox').fill('Local')
         await apply.click()
-        await expect(dialog.getByText(/Nothing was saved/)).toBeVisible()
-        await expect(dialog.getByText('Saved.', { exact: true })).toHaveCount(0)
+        const review = page.getByRole('dialog', { name: /record changed/ })
+        await expect(review.getByText(/Nothing was saved/)).toBeVisible()
+        await review.getByRole('button', { name: 'Back to form' }).click()
         await expect(apply).toBeDisabled()
-        await dialog.getByRole('radio', { name: /Remote/ }).click()
-        await apply.click()
+        const reopen = dialog.getByRole('button', { name: 'Review changes' })
+        await reopen.click()
+        const remote = review.getByRole('radio', { name: /Remote/ })
+        await remote.click()
+        await review.getByRole('button', { name: 'Apply' }).click()
         await expect(dialog.getByRole('alert')).toContainText(
             denial === 404 ? "couldn't be applied" : "aren't allowed",
         )
         await expect(dialog.getByRole('textbox')).toHaveValue('Local')
-        await expect(
-            dialog.getByRole('radio', { name: /Remote/ }),
-        ).toBeChecked()
+        await reopen.click()
+        await expect(remote).toBeChecked()
+        await page.keyboard.press('Escape')
+        await expect(reopen).toBeFocused()
         await expect(apply).toBeEnabled()
         await apply.click()
         await expect(dialog.getByRole('alert')).toContainText(

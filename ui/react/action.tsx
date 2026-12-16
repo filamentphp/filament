@@ -352,6 +352,19 @@ export function Action({
                     submitters.set(target, {
                         arguments: supplied,
                         resetFormAfterSubmit,
+                        trigger,
+                        // Re-enter the same action, including any confirmation. A menu
+                        // item has no persistent trigger, so let the user reopen it.
+                        retry:
+                            group || hiddenTrigger
+                                ? undefined
+                                : {
+                                      label: accessibleText,
+                                      target: () =>
+                                          canExecute(identity, false)
+                                              ? element.current
+                                              : null,
+                                  },
                     })
                     try {
                         target.requestSubmit()
@@ -666,6 +679,7 @@ export function Action({
         focusableWhenDisabled:
             pending ||
             validating ||
+            Boolean(form?.submitting && formKey === form.componentKey) ||
             Boolean(operation.busy) ||
             Boolean(scope.toolbar),
         'aria-label':

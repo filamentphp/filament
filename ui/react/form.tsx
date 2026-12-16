@@ -41,7 +41,7 @@ import {
     reconcileValues,
     shownValues,
 } from './schema-values'
-import { FormTargetsContext, submitters } from './form-targets'
+import { FormTargetsContext, type Submitter, submitters } from './form-targets'
 import { SurfaceOwner } from './use-surface'
 import {
     MethodTransportContext,
@@ -61,7 +61,7 @@ export interface FormWriteOptions extends WriteOptions {
 
 interface FocusRequest {
     focused: Element | null
-    menuTrigger?: HTMLElement | null
+    trigger?: HTMLElement | null
 }
 
 interface FormContextValue {
@@ -166,6 +166,7 @@ export function Form({
         [inheritedTransport, methodsUrl, componentKey],
     )
     const element = useRef<HTMLFormElement>(null)
+    const submitButton = useRef<HTMLButtonElement>(null)
     const [values, setValuesState] = useState(state)
     const [errors, setErrors] = useState<
         Partial<Record<string, string | string[]>>
@@ -179,6 +180,8 @@ export function Form({
     const [uploading, setUploading] = useState(false)
     const [failure, setFailure] = useState<string | null>(null)
     const [review, setReview] = useState<EditReview>()
+    const [reviewOpen, setReviewOpen] = useState(false)
+    const [retry, setRetry] = useState<Submitter['retry']>()
     const unavailable = review?.reason === 'unavailable'
     const reviewing = needsReview(review)
     const [schema, setSchema] = useState(initialSchema)
@@ -284,7 +287,13 @@ export function Form({
                 schema: () => latestSchema.current,
                 localItems,
                 editBaseline,
-                onReview: setReview,
+                onReview: (next) => {
+                    setReview(next)
+                    if (!next || next.reason) {
+                        setRetry(undefined)
+                        setReviewOpen(false)
+                    }
+                },
                 // Apply field corrections, such as clearing removed options,
                 // before a queued submit reads the values.
                 setValues: (next, schema, response, removedItem) =>
@@ -381,7 +390,7 @@ export function Form({
                 cancelled ||
                 pendingFocus.current !== request ||
                 (form.ownerDocument.activeElement !== request.focused &&
-                    form.ownerDocument.activeElement !== request.menuTrigger)
+                    form.ownerDocument.activeElement !== request.trigger)
             ) {
                 return
             }
@@ -473,7 +482,7 @@ export function Form({
 
                     const focus = {
                         focused: document.activeElement,
-                        menuTrigger: options?.menuTrigger,
+                        trigger: options?.menuTrigger,
                     }
                     pendingFocus.current = focus
 
@@ -544,16 +553,17 @@ export function Form({
                         // The server runs the pending changes' hooks, validates
                         // and saves in one request, which waits for the updates
                         // before it. When it fails, the form shows the failure.
+                        const submitter = submitters.get(event.currentTarget)
                         const focus = {
                             focused:
                                 event.currentTarget.ownerDocument.activeElement,
+                            trigger: submitter?.trigger,
                         }
                         pendingFocus.current = focus
                         submitting.current = true
                         setStatus('saving')
                         const releaseSubmit =
                             activity?.beginSubmit(componentKey)
-                        const submitter = submitters.get(event.currentTarget)
                         const retained = submitter?.resetFormAfterSubmit
                         void pending
                             .submit(
@@ -575,6 +585,19 @@ export function Form({
                                     if (response.conflict) {
                                         setFailure(null)
                                         setStatus('idle')
+                                        if (response.conflict.reason) return
+                                        setRetry(
+                                            submitter
+                                                ? submitter.retry
+                                                : {
+                                                      label: 'Save changes',
+                                                      target: () =>
+                                                          submitButton.current,
+                                                  },
+                                        )
+                                        setReviewOpen(
+                                            pendingFocus.current === focus,
+                                        )
                                     } else if (response.outcome) {
                                         activity?.completed(
                                             componentKey,
@@ -631,7 +654,22 @@ export function Form({
                             schema={body}
                             values={shown}
                             original={baseline.current}
-                            disabled={blocked}
+                            disabled={blocked || uploading}
+                            open={reviewOpen}
+                            onOpenChange={setReviewOpen}
+                            retryLabel={retry?.label}
+                            onRetry={() => {
+                                const target = retry?.target()
+                                if (!target) {
+                                    setRetry(undefined)
+                                    setFailure(
+                                        'The original action is no longer available. Choose an action on the form.',
+                                    )
+                                    return
+                                }
+                                target.focus()
+                                target.click()
+                            }}
                             choose={(path, choice) =>
                                 updates.current?.choose(path, choice)
                             }
@@ -640,6 +678,7 @@ export function Form({
                     <div className="fi-sc-actions">
                         {submitActionLabel !== null && (
                             <Button
+                                ref={submitButton}
                                 type="submit"
                                 disabled={blocked || reviewing || uploading}
                                 aria-busy={status === 'saving' || undefined}
