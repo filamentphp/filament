@@ -1,0 +1,129 @@
+{
+    "description": "An unchecked box is `false`, a value: it passes `required()` and an optional box submits it without an error. `accepted()` fails `false` and `declined()` fails `true`, with Laravel's messages, and an expression can turn `accepted()` on. A value that isn't a boolean fails. A disabled box keeps its server value and isn't submitted.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/checkboxes",
+                "json": {
+                    "component": "checkboxes",
+                    "method": "submit",
+                    "state": {
+                        "terms": false,
+                        "newsletter": false,
+                        "minor": true,
+                        "confirmed": false,
+                        "stacked": false,
+                        "strict": true,
+                        "consent": false,
+                        "locked": true,
+                        "members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "terms": "The terms field must be accepted.",
+                        "minor": "The minor field must be declined.",
+                        "consent": "The consent field must be accepted."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/checkboxes",
+                "json": {
+                    "component": "checkboxes",
+                    "method": "submit",
+                    "state": {
+                        "terms": true,
+                        "newsletter": "yes",
+                        "minor": false,
+                        "confirmed": false,
+                        "stacked": false,
+                        "strict": false,
+                        "consent": false,
+                        "locked": true,
+                        "members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "newsletter": "The newsletter field must be true or false."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/checkboxes",
+                "json": {
+                    "component": "checkboxes",
+                    "method": "submit",
+                    "state": {
+                        "terms": true,
+                        "newsletter": false,
+                        "minor": false,
+                        "confirmed": false,
+                        "stacked": false,
+                        "strict": false,
+                        "consent": false,
+                        "locked": true,
+                        "members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "terms": true,
+                            "newsletter": false,
+                            "minor": false,
+                            "confirmed": false,
+                            "stacked": false,
+                            "strict": false,
+                            "consent": false,
+                            "locked": true,
+                            "members": []
+                        },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "checkboxes.received",
+                                "props": {
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false,
+                                    "content": "confirmed: false, consent: false, members: [], minor: false, newsletter: false, stacked: false, strict: false, terms: true"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

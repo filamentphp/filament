@@ -1,0 +1,119 @@
+{
+    "description": "Inside a repeater, `fixIndistinctState()` makes the checkbox live, and checking it unchecks the same box in the other items. It also makes the box distinct, so two checked items fail on submit while one checked item passes.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/checkboxes",
+                "json": {
+                    "component": "checkboxes",
+                    "method": "afterStateUpdated",
+                    "updated": [
+                        "members.b.lead"
+                    ],
+                    "state": {
+                        "terms": true,
+                        "newsletter": false,
+                        "minor": false,
+                        "confirmed": false,
+                        "stacked": false,
+                        "strict": false,
+                        "consent": false,
+                        "locked": true,
+                        "members": [
+                            "a",
+                            "b",
+                            "c"
+                        ],
+                        "members.a.lead": true,
+                        "members.b.lead": true,
+                        "members.c.lead": false
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "members.a.lead": false
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/checkboxes",
+                "json": {
+                    "component": "checkboxes",
+                    "method": "submit",
+                    "state": {
+                        "terms": true,
+                        "newsletter": false,
+                        "minor": false,
+                        "confirmed": false,
+                        "stacked": false,
+                        "strict": false,
+                        "consent": false,
+                        "locked": true,
+                        "members": [
+                            "a",
+                            "b",
+                            "c"
+                        ],
+                        "members.a.lead": true,
+                        "members.b.lead": true,
+                        "members.c.lead": false
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "members.a.lead": "Only one lead field must be selected.",
+                        "members.b.lead": "Only one lead field must be selected."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/checkboxes",
+                "json": {
+                    "component": "checkboxes",
+                    "method": "submit",
+                    "state": {
+                        "terms": true,
+                        "newsletter": false,
+                        "minor": false,
+                        "confirmed": false,
+                        "stacked": false,
+                        "strict": false,
+                        "consent": false,
+                        "locked": true,
+                        "members": [
+                            "a",
+                            "b",
+                            "c"
+                        ],
+                        "members.a.lead": false,
+                        "members.b.lead": true,
+                        "members.c.lead": false
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": "$any"
+                }
+            }
+        }
+    ]
+}
