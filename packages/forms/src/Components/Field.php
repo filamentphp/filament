@@ -339,7 +339,7 @@ class Field extends Component implements Contracts\HasValidationRules
         $descriptionIds = $this->getDescriptionIds();
 
         return [
-            'aria-describedby' => $descriptionIds ? e(implode(' ', $descriptionIds)) : null,
+            'aria-describedby' => $descriptionIds !== [] ? e(implode(' ', $descriptionIds)) : null,
             'aria-invalid' => $this->hasValidationError() ? 'true' : null,
         ];
     }

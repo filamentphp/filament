@@ -72,7 +72,7 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
     public function shouldRenderRequiredMarkDescription(): bool
     {
         return parent::shouldRenderRequiredMarkDescription()
-            && (! ($this->isRequired() && (! $this->isDisabled())));
+            && (! $this->isRequired() || $this->isDisabled());
     }
 
     public function toEmbeddedHtml(): string

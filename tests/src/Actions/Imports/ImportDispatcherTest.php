@@ -189,7 +189,7 @@ it('does not record rejected import forms or unauthorized submissions', function
         ->set('canImport', $authorized)
         ->call('callMountedAction');
 
-    if ($errors) {
+    if ($errors !== []) {
         $page->assertHasFormErrors($errors);
     }
 
