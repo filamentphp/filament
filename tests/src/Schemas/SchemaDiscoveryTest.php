@@ -38,14 +38,12 @@ it('does not discover schemas through request lookups', function (string $method
     'schema action' => ['mountAction', ['touchState', [], ['schemaComponent' => 'restricted']]],
 ]);
 
-it('does not discover schemas or actions through upload property lookup', function (bool $isTraitReused, string $name): void {
-    $component = livewire($isTraitReused ? ReusedTraitSchemaDiscoveryComponent::class : SchemaDiscoveryComponent::class);
+it('does not discover schemas or actions through property lookup', function (bool $isTraitReused, string $name): void {
+    $component = livewire($isTraitReused ? ReusedTraitSchemaDiscoveryComponent::class : SchemaDiscoveryComponent::class)->instance();
 
-    expect(fn () => $component->call('_removeUpload', $name, 'missing'))
-        ->toThrow(PropertyNotFoundException::class);
-
-    expect($component->instance()->discoveredSchemaNames)->toBe([])
-        ->and($component->instance()->getSchemaComponent('restricted.probe'))->toBeNull();
+    expect(static fn () => $component->getPropertyValue($name))->toThrow(PropertyNotFoundException::class)
+        ->and($component->discoveredSchemaNames)->toBe([])
+        ->and($component->getSchemaComponent('restricted.probe'))->toBeNull();
 })->with(['trait used once' => false, 'trait reused' => true])
     ->with(['restricted', 'restricted.document', 'unregisteredAction', 'unknown']);
 
