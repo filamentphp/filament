@@ -1876,7 +1876,7 @@ func conformanceCheckboxes() *filament.Page {
 		forms.NewCheckbox("stacked").Inline(false),
 		forms.NewCheckbox("strict"),
 		forms.NewCheckbox("consent").Accepted(strict).Inline(strict),
-		forms.NewCheckbox("locked").Default(true).Disabled(true),
+		forms.NewCheckbox("locked").Default(filament.Value(true).IsTrue()).Disabled(true),
 		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
 			forms.NewCheckbox("lead").FixIndistinctState(true),
 		}),

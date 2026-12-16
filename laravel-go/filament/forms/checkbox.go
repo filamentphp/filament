@@ -35,8 +35,9 @@ func NewCheckbox(name string) *Checkbox {
 }
 
 // Default sets whether the box starts checked when the form has no value: a
-// bool, or a callback that works it out from ctx.
-func (c *Checkbox) Default[V bool | func(ctx *filament.Context) (bool, error)](value V) *Checkbox {
+// bool, a callback that works it out from ctx, or an [filament.Expression]
+// the server works out.
+func (c *Checkbox) Default[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](value V) *Checkbox {
 	c.value = filament.NewProp[bool](value)
 
 	return c

@@ -1272,7 +1272,7 @@ class ConformanceFixture
             Checkbox::make('stacked')->inline(false),
             Checkbox::make('strict'),
             Checkbox::make('consent')->accepted(Expression::state('strict')->isTrue())->inline(Expression::state('strict')->isTrue()),
-            Checkbox::make('locked')->default(true)->disabled(),
+            Checkbox::make('locked')->default(Expression::value(true)->isTrue())->disabled(),
             Repeater::make('members')->defaultItems(0)->schema([
                 Checkbox::make('lead')->fixIndistinctState(),
             ]),

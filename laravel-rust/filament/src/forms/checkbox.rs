@@ -32,8 +32,8 @@ impl Checkbox {
         }
     }
 
-    /// Sets whether the box starts checked when the form has no value: a `bool`, or a closure
-    /// that works it out from the [`Context`].
+    /// Sets whether the box starts checked when the form has no value: a `bool`, a closure that
+    /// works it out from the [`Context`], or an [`Expression`](crate::expression::Expression).
     #[must_use]
     pub fn default(mut self, value: impl Into<Prop<bool>>) -> Self {
         self.default = value.into();

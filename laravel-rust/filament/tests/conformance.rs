@@ -891,7 +891,10 @@ fn checkboxes() -> Page {
                 .accepted(strict())
                 .inline(strict())
                 .into(),
-            Checkbox::new("locked").default(true).disabled(true).into(),
+            Checkbox::new("locked")
+                .default(value(true).is_true())
+                .disabled(true)
+                .into(),
             Repeater::new("members")
                 .default_items(0)
                 .schema([Checkbox::new("lead").fix_indistinct_state(true)])
