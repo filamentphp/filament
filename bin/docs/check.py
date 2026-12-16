@@ -59,6 +59,8 @@ files = documentation + [
 ]
 for path in files:
     relative = path.relative_to(repository).as_posix()
+    area = relative.split("/", 1)[0]
+    language = area.removeprefix("laravel-") if area in implementations else None
     source = path.read_text()
     if path in documentation:
         frontmatter = re.match(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|$)", source, re.S)
@@ -95,6 +97,8 @@ for path in files:
             or not re.fullmatch(r"[A-Za-z_]\w*\(\)(?:\s+[A-Za-z_]\w*\(\))*", settings.get("methods", "").strip())
         ):
             issues.append(f"{relative}: invalid DynamicSetting attributes or self-closing tag")
+        elif language and settings["language"] != language:
+            issues.append(f'{relative}: DynamicSetting requires language="{language}"')
         else:
             # These are the component's documented implicit references.
             links.append("../forms/overview#field-callbacks")

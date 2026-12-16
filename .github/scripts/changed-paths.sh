@@ -58,7 +58,11 @@ while IFS= read -r path; do
             laravel_php=true laravel_rust=true laravel_go=true ;;
     esac
     case "$path" in
-        conformance/browser/*|.github/scripts/test-teams.sh|laravel-*/demo/*/[Tt]eams.*|ui/react/repeater*|ui/react/modal*|ui/react/select*) teams=true ;;
+        conformance/browser/*|.github/scripts/test-teams.sh|laravel-*/demo/*/[Tt]eams.*) teams=true ;;
+        ui/react/local-items.ts|ui/react/repeater*|ui/react/modal*|ui/react/select*) teams=true ;;
+        laravel-php/filament/src/Forms/Components/Repeater.php|laravel-php/filament/src/Forms/LocalItems.php) teams=true ;;
+        laravel-rust/filament/src/forms/repeater.rs|laravel-rust/filament/src/forms/form/local_items.rs) teams=true ;;
+        laravel-go/filament/forms/repeater.go|laravel-go/filament/local_items.go) teams=true ;;
     esac
 
     # Backend guides and source comments can contain TypeScript examples.

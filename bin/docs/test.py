@@ -34,9 +34,10 @@ class DocumentationCheckTest(unittest.TestCase):
 <a id="example-only"></a>
 ```
 """
-        for area in ("laravel-php", "laravel-rust", "laravel-go"):
-            self.write(f"{area}/docs/04-forms/01-overview.md", self.source)
-            self.write(f"{area}/docs/03-schemas/02-expressions.md", "## Introduction\n")
+        for language in ("php", "rust", "go"):
+            source = self.source.replace('language="php"', f'language="{language}"')
+            self.write(f"laravel-{language}/docs/04-forms/01-overview.md", source)
+            self.write(f"laravel-{language}/docs/03-schemas/02-expressions.md", "## Introduction\n")
 
     def write(self, path, content):
         destination = self.root / path
@@ -58,6 +59,10 @@ class DocumentationCheckTest(unittest.TestCase):
     def test_invalid_component_is_rejected(self):
         self.write(self.page, self.source.replace('expressions="browser"', 'expressions="invalid"'))
         self.check(1, "invalid DynamicSetting")
+
+    def test_component_language_must_match_the_guide(self):
+        self.write("laravel-go/docs/04-forms/01-overview.md", self.source)
+        self.check(1, 'DynamicSetting requires language="go"')
 
     def test_export_incompatible_alias_is_rejected(self):
         self.write(self.page, self.source + '\n<a id="legacy-anchor"></a>\n')

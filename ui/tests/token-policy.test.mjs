@@ -142,6 +142,14 @@ function checkTheme(files, guide = '') {
         }
     })
 
+    for (const alias of aliases) {
+        if (!alias.startsWith('--text-fi-')) continue
+        const companion = alias.endsWith('--line-height')
+            ? alias.slice(0, -'--line-height'.length)
+            : `${alias}--line-height`
+        if (!aliases.has(companion)) errors.add(`${alias} needs ${companion}`)
+    }
+
     const documented = new Set(guide.match(/--fi-[a-z0-9]+(?:-[a-z0-9]+)*/g))
     for (const name of defaults) {
         if (!documented.has(name)) errors.add(`undocumented: ${name}`)
@@ -186,6 +194,21 @@ test('optional foundations need standalone fallbacks, but Filament references mu
             'component.css:3: undefined --color-red-500',
             'component.css:4: --color-fi-text is a build-time alias',
             'utilities.css:1: undefined --fi-removed',
+        ],
+    )
+})
+
+test('typography aliases pair each font size with its own line height', () => {
+    assert.deepEqual(
+        checkTheme({
+            'utilities.css': `@theme inline {
+                --text-fi-heading: 2rem;
+                --text-fi-body--line-height: 1.5rem;
+            }`,
+        }),
+        [
+            '--text-fi-heading needs --text-fi-heading--line-height',
+            '--text-fi-body--line-height needs --text-fi-body',
         ],
     )
 })
