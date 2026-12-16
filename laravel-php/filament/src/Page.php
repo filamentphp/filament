@@ -31,7 +31,7 @@ class Page
 
     protected bool $shouldRegisterNavigation = true;
 
-    /** @var list<Component> | Schema */
+    /** @var list<Component | string> | Schema */
     protected array | Schema $content = [];
 
     public function __construct(protected ?string $slug = null) {}
@@ -154,7 +154,7 @@ class Page
         return $this->shouldRegisterNavigation;
     }
 
-    /** @param list<Component> | Schema $components */
+    /** @param list<Component | string> | Schema $components */
     public function content(array | Schema $components): static
     {
         $this->content = Schema::from($components);

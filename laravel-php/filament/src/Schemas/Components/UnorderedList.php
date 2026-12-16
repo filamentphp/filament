@@ -10,18 +10,12 @@ class UnorderedList extends Component
 {
     use HasTextSize;
 
-    /** @param list<Component | string> | Closure $items Strings become text items. */
+    /** @param list<Component | string> | Closure $items */
     public static function make(array | Closure $items = []): static
     {
         $list = app(static::class);
 
-        if ($items === []) {
-            return $list;
-        }
-
-        return $list->schema(is_array($items)
-            ? array_map(static fn (Component | string $item): Component => is_string($item) ? Text::make($item) : $item, $items)
-            : $items);
+        return $items === [] ? $list : $list->schema($items);
     }
 
     public function getType(): string

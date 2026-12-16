@@ -10,7 +10,6 @@ use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\IconButton;
 use Filament\Schemas\Components\Link;
-use Filament\Schemas\Components\Text;
 use Filament\Size;
 use LogicException;
 
@@ -38,10 +37,7 @@ class Slot extends Component
             return $components;
         }
 
-        return Schema::make()->components(array_map(
-            static fn (Component | string $component): Component => is_string($component) ? Text::make($component) : $component,
-            is_array($components) ? $components : ($components === null ? [] : [$components]),
-        ));
+        return Schema::make()->components(is_array($components) ? $components : ($components === null ? [] : [$components]));
     }
 
     public function smallActionTriggers(): static

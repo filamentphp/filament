@@ -328,7 +328,7 @@ Form::make('edit')
 
 ## Adding extra content to an entry
 
-Entries contain many "slots" where you can insert content. Each one accepts an array of components, a schema, a single component or a callback, and `null` removes it:
+Entries contain many "slots" where you can insert content. Each one accepts an array of components and strings, a `Schema`, a single component or a callback, and `null` removes it:
 
 ```php
 use Filament\Infolists\Components\TextEntry;
@@ -337,7 +337,7 @@ use Filament\Schemas\Components\Text;
 TextEntry::make('contact')
     ->key('contact')
     ->state('Ada')
-    ->belowLabel([Text::make('Primary contact')])
+    ->belowLabel(['Primary contact'])
     ->afterContent(Text::make('Available on weekdays'));
 ```
 

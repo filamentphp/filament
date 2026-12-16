@@ -33,10 +33,10 @@ it('renders nested components through the public extension API with absolute key
                 ->schema([
                     Section::make('Unkeyed')->schema([
                         Text::make('Old')->content('Choose a page.')->key('intro'),
-                        app(StatusCard::class)->key('0')->schema(static fn (): array => [Text::make('Nested')]),
+                        app(StatusCard::class)->key('0')->schema(static fn (): array => ['Nested']),
                     ]),
                 ]),
-            Text::make('Outside'),
+            'Outside',
         ]),
     ])->register();
 

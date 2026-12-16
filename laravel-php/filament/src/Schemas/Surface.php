@@ -19,7 +19,7 @@ use LogicException;
 /** Separately mounted schema content, owned by a component. */
 abstract class Surface
 {
-    /** @var list<Component> | Schema | Closure(mixed ...): (list<Component> | Schema) */
+    /** @var list<Component | string> | Schema | Closure(mixed ...): (list<Component | string> | Schema) */
     protected array | Schema | Closure $schema = [];
 
     protected ?Schema $footer = null;
@@ -47,7 +47,7 @@ abstract class Surface
         return $this;
     }
 
-    /** @param list<Component> | Schema | Closure $components */
+    /** @param list<Component | string> | Schema | Closure $components */
     public function schema(array | Schema | Closure $components): static
     {
         $this->schema = $components instanceof Closure ? $components : Schema::from($components);
@@ -55,7 +55,7 @@ abstract class Surface
         return $this;
     }
 
-    /** @param list<Component> | Schema $components */
+    /** @param list<Component | string> | Schema $components */
     public function footerActions(array | Schema $components): static
     {
         $this->footer = Schema::from($components);

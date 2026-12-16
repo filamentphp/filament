@@ -1396,7 +1396,7 @@ class ConformanceFixture
     {
         return Page::make('unordered-list')->content([
             UnorderedList::make(),
-            UnorderedList::make()->size('md')->columns(2)->schema([Text::make('Terms')]),
+            UnorderedList::make(static fn (): array => ['Terms'])->size('md')->columns(2),
             static::recordingForm('plan', [
                 UnorderedList::make()
                     ->size(static fn (Context $context): string => $context->getString('tier') === 'plus' ? 'lg' : 'xs')

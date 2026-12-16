@@ -6,6 +6,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Concerns\HasSubject;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\DisplayItems;
@@ -35,10 +36,13 @@ class Schema
         return app(static::class);
     }
 
-    /** @param list<Component> $components */
+    /** @param list<Component | string> $components */
     public function components(array $components): static
     {
-        $this->components = $components;
+        $this->components = array_map(
+            static fn ($component): Component => is_string($component) ? Text::make($component) : $component,
+            $components,
+        );
 
         return $this;
     }
@@ -158,7 +162,7 @@ class Schema
     /**
      * @internal
      *
-     * @param  list<Component> | self  $schema
+     * @param  list<Component | string> | self  $schema
      * @param  array<string, int> | null  $columns  Normalized column overrides.
      */
     public static function from(array | self $schema, ?array $columns = null, ?bool $hasGap = null, ?bool $isDense = null): self
@@ -172,7 +176,7 @@ class Schema
     }
 
     /**
-     * @param  list<Component> | self  $components
+     * @param  list<Component | string> | self  $components
      * @return list<array<string, mixed>>
      */
     public static function render(array | self $components, Context $context): array
@@ -183,7 +187,7 @@ class Schema
     /**
      * Checks static schemas without evaluating request callbacks.
      *
-     * @param  list<Component> | self  $components
+     * @param  list<Component | string> | self  $components
      */
     public static function validate(array | self $components): void
     {

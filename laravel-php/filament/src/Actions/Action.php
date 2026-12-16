@@ -18,7 +18,7 @@ class Action extends ActionTrigger
 {
     use RunsActions;
 
-    /** @var Schema | Closure(mixed ...): (list<Component> | Schema) | null */
+    /** @var Schema | Closure(mixed ...): (list<Component | string> | Schema) | null */
     protected Schema | Closure | null $actionSchema = null;
 
     /** @var array<string, mixed> | Closure(mixed ...): array<string, mixed> | null */
@@ -175,7 +175,7 @@ class Action extends ActionTrigger
         return $modal;
     }
 
-    /** @param list<Component> | Schema | Closure | null $components */
+    /** @param list<Component | string> | Schema | Closure | null $components */
     public function schema(array | Schema | Closure | null $components): static
     {
         $this->actionSchema = $components === null || $components instanceof Closure ? $components : Schema::from($components);

@@ -5,7 +5,6 @@ namespace Filament\Actions;
 use Closure;
 use Filament\Context;
 use Filament\Schema;
-use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
 use Filament\Schemas\Components\IconButton;
 use Filament\Schemas\Components\Trigger;
@@ -70,7 +69,6 @@ class ActionGroup extends ActionTrigger
         return $this;
     }
 
-    /** @param list<Component> | Schema | Closure $components */
     public function schema(array | Schema | Closure $components): static
     {
         throw new LogicException('Set an action group\'s actions with `actions()`, not `schema()`.');
