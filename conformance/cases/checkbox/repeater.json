@@ -8,9 +8,7 @@
                 "json": {
                     "component": "checkboxes",
                     "method": "afterStateUpdated",
-                    "updated": [
-                        "members.b.lead"
-                    ],
+                    "updated": ["members.b.lead"],
                     "state": {
                         "terms": true,
                         "newsletter": false,
@@ -20,11 +18,7 @@
                         "strict": false,
                         "consent": false,
                         "locked": true,
-                        "members": [
-                            "a",
-                            "b",
-                            "c"
-                        ],
+                        "members": ["a", "b", "c"],
                         "members.a.lead": true,
                         "members.b.lead": true,
                         "members.c.lead": false
@@ -57,11 +51,7 @@
                         "strict": false,
                         "consent": false,
                         "locked": true,
-                        "members": [
-                            "a",
-                            "b",
-                            "c"
-                        ],
+                        "members": ["a", "b", "c"],
                         "members.a.lead": true,
                         "members.b.lead": true,
                         "members.c.lead": false
@@ -95,11 +85,7 @@
                         "strict": false,
                         "consent": false,
                         "locked": true,
-                        "members": [
-                            "a",
-                            "b",
-                            "c"
-                        ],
+                        "members": ["a", "b", "c"],
                         "members.a.lead": false,
                         "members.b.lead": true,
                         "members.c.lead": false

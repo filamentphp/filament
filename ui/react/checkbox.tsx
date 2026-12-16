@@ -46,10 +46,7 @@ export function CheckboxField({
             required={required}
             disabled={disabled}
             announceRequired={required}
-            className={[
-                'fi-fo-checkbox',
-                isInline && 'fi-fo-checkbox-inline',
-            ]
+            className={['fi-fo-checkbox', isInline && 'fi-fo-checkbox-inline']
                 .filter(Boolean)
                 .join(' ')}
             field={field}
