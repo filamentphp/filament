@@ -18,7 +18,6 @@ use Rector\Config\RectorConfig;
 use Rector\DeadCode\Rector\Assign\RemoveUnusedVariableAssignRector;
 use Rector\DeadCode\Rector\Class_\RemoveParentDelegatingClassMethodRector;
 use Rector\DeadCode\Rector\ClassMethod\RemoveReturnTagIncompatibleWithNativeTypeRector;
-use Rector\DeadCode\Rector\ClassMethod\RemoveUnusedPrivateMethodRector;
 use Rector\DeadCode\Rector\Concat\RemoveConcatAutocastRector;
 use Rector\DeadCode\Rector\FunctionLike\NarrowWideUnionReturnTypeRector;
 use Rector\DeadCode\Rector\If_\RemoveAlwaysTrueIfConditionRector;
@@ -36,7 +35,6 @@ use Rector\Php74\Rector\Property\RestoreDefaultNullToNullableTypePropertyRector;
 use Rector\Php80\Rector\Class_\ClassPropertyAssignToConstructorPromotionRector;
 use Rector\Php84\Rector\Param\ExplicitNullableParamTypeRector;
 use Rector\TypeDeclaration\Rector\ArrowFunction\AddArrowFunctionReturnTypeRector;
-use Rector\TypeDeclaration\Rector\ClassLike\AddVoidReturnTypeWhereNoReturnRector;
 use Rector\TypeDeclaration\Rector\ClassMethod\BoolReturnTypeFromBooleanConstAndStrictReturnsRector;
 use Rector\TypeDeclaration\Rector\ClassMethod\ReturnTypeFromStrictTypedCallRector;
 use Rector\TypeDeclaration\Rector\Closure\ClosureReturnTypeRector;
@@ -105,11 +103,6 @@ return RectorConfig::configure()
     ->withSkip([
         // Applied only where the type is short and readable, see #21350 and #21368.
         AddArrowFunctionReturnTypeRector::class,
-        // Users extend these middleware, a return type would break their overrides.
-        AddVoidReturnTypeWhereNoReturnRector::class => [
-            __DIR__ . '/packages/panels/src/Http/Middleware/Authenticate.php',
-            __DIR__ . '/packages/panels/src/Http/Middleware/AuthenticateSession.php',
-        ],
         // Preserve notification subclasses whose `shouldSend()` override has no native return type.
         BoolReturnTypeFromBooleanConstAndStrictReturnsRector::class => [
             __DIR__ . '/packages/panels/src/Auth/Notifications/Concerns/HasIntendedMailRecipient.php',
@@ -129,10 +122,6 @@ return RectorConfig::configure()
         ClassPropertyAssignToConstructorPromotionRector::class => [
             __DIR__ . '/packages/forms/src/Components/RichEditor/MentionProvider.php',
         ],
-        // IDE stubs, never loaded at runtime.
-        SafeDeclareStrictTypesRector::class => [
-            __DIR__ . '/packages/*/.stubs.php',
-        ],
         // Getters in render methods mirror the other affix components, and inline HTML reads `$loop`.
         RemoveUnusedVariableAssignRector::class,
         // Preserve compatibility checks for supported Laravel versions and projects being upgraded.
@@ -144,10 +133,6 @@ return RectorConfig::configure()
         RemoveReturnTagIncompatibleWithNativeTypeRector::class => [
             __DIR__ . '/packages/support/src/Components/ViewComponent.php',
             __DIR__ . '/packages/actions/src/ActionGroup.php',
-        ],
-        // Test fixtures, kept on purpose to test exposed and inherited methods.
-        RemoveUnusedPrivateMethodRector::class => [
-            __DIR__ . '/tests/src/Schemas/Components/ExposedMethodsTest.php',
         ],
         RemoveParentDelegatingClassMethodRector::class => [
             __DIR__ . '/tests/src/Support/Attributes/UnexposedTest.php',
