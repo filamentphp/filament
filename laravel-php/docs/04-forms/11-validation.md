@@ -830,7 +830,7 @@ TextInput::make('seats')
 
 When fields fail validation, their label is used in the error message. To customize the label used in field error messages, use the `validationAttribute()` method:
 
-<DynamicSetting language="php" methods="validationAttribute()" expressions="server" />
+<DynamicSetting language="php" methods="validationAttribute()" expressions="none" />
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -845,7 +845,7 @@ Pass `null` to name the field by its label again.
 
 By default, Laravel's validation error message is used. To customize the error messages, use the `validationMessages()` method, keyed by the rule that fails. `:attribute` in a message names the field:
 
-<DynamicSetting language="php" methods="validationMessages()" expressions="server" />
+<DynamicSetting language="php" methods="validationMessages()" expressions="none" />
 
 ```php
 use Filament\Forms\Components\TextInput;

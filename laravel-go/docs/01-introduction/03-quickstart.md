@@ -74,7 +74,7 @@ func Settings() *filament.Page {
 		Title("Settings").
 		Content([]filament.Component{
 			forms.NewForm("settings").
-				FillUsing(func(ctx *filament.Context) (any, error) {
+				FillUsing(func(ctx *filament.Context) (settings.Settings, error) {
 					return settings.Load(ctx)
 				}).
 				Schema([]filament.Component{

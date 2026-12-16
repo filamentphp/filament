@@ -516,8 +516,6 @@ forms.NewRepeater("members").
 	})
 ```
 
-<DynamicSetting language="go" methods="Table()" expressions="none" />
-
 `MarkAsRequired(true)` marks the heading only, so use `Required(true)` on the field to validate it. The [column settings](../infolists/repeatable-entry#displaying-items-in-a-table) are shared with repeatable entries. A section occupies one cell, and the repeater's own buttons don't need columns.
 
 `Simple()` and `Table()` replace each other.
@@ -595,8 +593,6 @@ forms.NewRepeater("members").
 			Distinct(),
 	})
 ```
-
-<DynamicSetting language="go" methods="Distinct()" expressions="server" />
 
 How the field's state is compared depends on its type:
 

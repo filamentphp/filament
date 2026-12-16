@@ -29,7 +29,7 @@ Persistence fills and submits the form, so you can't combine it with the form's 
 
 Use `subject()` to resolve an existing root through a scoped query. For example, with the signed-in user's posts:
 
-<DynamicSetting language="rust" methods="subject() authorize_using()" expressions="none" />
+<DynamicSetting language="rust" methods="authorize_using()" expressions="none" />
 
 ```rust
 use filament::forms::Form;
@@ -387,19 +387,19 @@ When it deletes a repeater item, Filament works out the item's schema from its s
 
 ## Continuing after a save
 
-After a save, the form fills from the saved record. You may run code once the transaction commits using the `after_save()` method:
+After a save, the form fills from the saved record. Use `after_save()` to run code once the transaction commits, such as clearing a cached list of recent posts:
 
 <DynamicSetting language="rust" methods="after_save()" expressions="none" />
 
 ```rust
 use filament::persistence::ModelPersistence;
+use laravel::cache;
 
 use crate::models::Post;
 
 ModelPersistence::<Post>::new()
-    .after_save(|context| async move {
-        let _post = context.subject::<Post>()?;
-        // ...
+    .after_save(|_| async {
+        cache::forget("posts.recent").await?;
 
         Ok(())
     })

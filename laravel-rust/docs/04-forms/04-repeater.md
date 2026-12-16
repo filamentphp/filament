@@ -494,8 +494,6 @@ Repeater::new("members")
     ))
 ```
 
-<DynamicSetting language="rust" methods="distinct()" expressions="server" />
-
 How the field's state is compared depends on its type:
 
 - A single value fails when another item has the same value, compared as text, or as numbers when both are numeric. Empty values are skipped.

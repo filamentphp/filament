@@ -26,7 +26,7 @@ type Profile struct {
 filament.NewPage("settings").
 	Content([]filament.Component{
 		forms.NewForm("settings").
-			FillUsing(func(ctx *filament.Context) (any, error) {
+			FillUsing(func(ctx *filament.Context) (Profile, error) {
 				user := auth.User[models.User](ctx)
 
 				return Profile{Name: user.Name, Email: user.Email}, nil
