@@ -3,12 +3,17 @@
 namespace Filament\Infolists\Concerns;
 
 use Closure;
+use Filament\Context;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Concerns\HasContentSlots;
+use Filament\Schemas\Slot;
 use LogicException;
 
 trait HasEntrySlots
 {
+    use HasContentSlots;
+
     public function slot(string $name, array | Schema | Closure $components): static
     {
         $type = $this->getType();
@@ -22,56 +27,8 @@ trait HasEntrySlots
         return parent::slot($name, $components);
     }
 
-    /** @param list<Component | string> | Schema | Component | Closure | null $components */
-    public function aboveLabel(array | Schema | Component | Closure | null $components): static
-    {
-        return $this->entrySlot('aboveLabel', $components);
-    }
-
-    /** @param list<Component | string> | Schema | Component | Closure | null $components */
-    public function belowLabel(array | Schema | Component | Closure | null $components): static
-    {
-        return $this->entrySlot('belowLabel', $components);
-    }
-
-    /** @param list<Component | string> | Schema | Component | Closure | null $components */
-    public function beforeLabel(array | Schema | Component | Closure | null $components): static
-    {
-        return $this->entrySlot('beforeLabel', $components);
-    }
-
-    /** @param list<Component | string> | Schema | Component | Closure | null $components */
-    public function afterLabel(array | Schema | Component | Closure | null $components): static
-    {
-        return $this->entrySlot('afterLabel', $components);
-    }
-
-    /** @param list<Component | string> | Schema | Component | Closure | null $components */
-    public function aboveContent(array | Schema | Component | Closure | null $components): static
-    {
-        return $this->entrySlot('aboveContent', $components);
-    }
-
-    /** @param list<Component | string> | Schema | Component | Closure | null $components */
-    public function belowContent(array | Schema | Component | Closure | null $components): static
-    {
-        return $this->entrySlot('belowContent', $components);
-    }
-
-    /** @param list<Component | string> | Schema | Component | Closure | null $components */
-    public function beforeContent(array | Schema | Component | Closure | null $components): static
-    {
-        return $this->entrySlot('beforeContent', $components);
-    }
-
-    /** @param list<Component | string> | Schema | Component | Closure | null $components */
-    public function afterContent(array | Schema | Component | Closure | null $components): static
-    {
-        return $this->entrySlot('afterContent', $components);
-    }
-
-    /** @param list<Component | string> | Schema | Component | Closure | null $components */
-    protected function entrySlot(string $name, array | Schema | Component | Closure | null $components): static
+    /** @param list<Component | string> | Schema | Component | string | Closure(mixed ...): (list<Component | string> | Schema | Component | string | null) | null $components */
+    protected function contentSlot(string $name, array | Schema | Component | string | Closure | null $components): static
     {
         if ($components === null) {
             unset($this->slots[$name]);
@@ -79,7 +36,15 @@ trait HasEntrySlots
             return $this;
         }
 
-        $this->slot($name, $components instanceof Component ? [$components] : $components);
+        return $this->entrySlot($name, $components instanceof Closure
+            ? fn (Context $context): Schema => Slot::toContentSchema($this->evaluate($components, $context))
+            : Slot::toContentSchema($components));
+    }
+
+    /** @param list<Component> | Schema | Closure $components */
+    protected function entrySlot(string $name, array | Schema | Closure $components): static
+    {
+        $this->slot($name, $components);
         $this->slots[$name]->smallActionTriggers();
 
         return $this;

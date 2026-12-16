@@ -19,7 +19,7 @@ Page::make('dashboard')
     ]);
 ```
 
-You may mix strings and components in a schema array, including one returned by a [callback](#working-out-components-from-the-forms-state). Each string becomes a [`Text`](primes) component.
+You may mix strings and components in a schema array. Each string becomes a [`Text`](primes) component.
 
 Filament provides these components:
 

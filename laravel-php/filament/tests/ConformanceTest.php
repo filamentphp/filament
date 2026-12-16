@@ -719,7 +719,7 @@ class ConformanceFixture
                 ->inlineLabel()->alignment(Alignment::End)
                 ->tooltip(static fn (string $state): string => 'Customer: ' . $state)
                 ->url('/customers/42')->openUrlInNewTab()
-                ->slot('belowLabel', [Text::make('Primary contact')]),
+                ->belowLabel('Primary contact'),
             TextEntry::make('count')->state(0)->default(9)->placeholder('Unknown')->hiddenLabel(),
             TextEntry::make('enabled')->state(false)->default(true),
             TextEntry::make('plan')->state(null)->default('Standard')

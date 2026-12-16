@@ -25,7 +25,7 @@ it('resolves each keyed subject once, keeping slots outside the item layout and 
     $calls = [];
     $entry = RepeatableEntry::make('directory.members')->label(static fn (array $state): string => count($state) . ' people')
         ->grid(['md' => 2, 'xl' => 3])->dense()
-        ->slot('belowLabel', static fn (array $subject): array => [Text::make($subject['name'])])
+        ->belowLabel(static fn (array $subject): string => $subject['name'])
         ->schema(static function (Context $context, stdClass $subject, array $parentSubject) use (&$calls): Schema {
             $calls[] = [$context->getItemKey(), $context->getItemIndex(), $subject->name, $parentSubject['name']];
 
