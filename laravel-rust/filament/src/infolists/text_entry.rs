@@ -174,7 +174,7 @@ impl TextEntry {
     /// name one. Defaults to UTC.
     #[must_use]
     pub fn timezone(mut self, timezone: impl Into<Prop<String>>) -> Self {
-        self.text().timezone = timezone.into().some();
+        self.text().timezone = timezone.into().optional();
         self
     }
 
@@ -403,7 +403,7 @@ impl TextEntry {
     /// Truncates the text after this many lines. A zero count fails at render time.
     #[must_use]
     pub fn line_clamp(mut self, lines: impl Into<Prop<usize>>) -> Self {
-        self.text().line_clamp = lines.into().some();
+        self.text().line_clamp = lines.into().optional();
         self
     }
 
@@ -460,7 +460,7 @@ impl TextEntry {
     /// A zero limit fails at render time.
     #[must_use]
     pub fn limit_list(mut self, limit: impl Into<Prop<usize>>) -> Self {
-        self.text().limit_list = limit.into().some();
+        self.text().limit_list = limit.into().optional();
         self
     }
 

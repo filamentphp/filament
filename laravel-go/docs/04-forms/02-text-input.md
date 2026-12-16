@@ -363,7 +363,25 @@ forms.NewTextInput("quantity").
 	MaxValue(100)
 ```
 
-A callback returns a `*float64`, or `nil` for no limit.
+A callback can return a `float64` for a limit that always applies, or a `*float64` to allow `nil` for no limit. For example, you may limit the quantity only for express delivery:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewTextInput("quantity").
+	Integer().
+	MinValue(1).
+	MaxValue(func(ctx *filament.Context) (*float64, error) {
+		if ctx.String("delivery") == "express" {
+			return new(10.0), nil
+		}
+
+		return nil, nil
+	})
+```
 
 <DynamicSetting language="go" methods="MinValue() MaxValue()" expressions="browser" />
 

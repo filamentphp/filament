@@ -224,19 +224,19 @@ impl TextInput {
     }
 
     /// Sets the lowest number a numeric or integer input accepts, which it also validates: a
-    /// number, a closure, or an [`Expression`](crate::expression::Expression) that the browser
-    /// follows. Steps count from it.
+    /// number, a closure returning `Some` number or `None` for no minimum, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows. Steps count from it.
     #[must_use]
-    pub fn min_value(mut self, min: impl Into<Prop<f64>>) -> Self {
-        self.min_value = min.into().some();
+    pub fn min_value(mut self, min: impl Into<Prop<Option<f64>>>) -> Self {
+        self.min_value = min.into();
         self
     }
 
     /// Sets the highest number a numeric or integer input accepts, as
     /// [`min_value()`](Self::min_value) takes it.
     #[must_use]
-    pub fn max_value(mut self, max: impl Into<Prop<f64>>) -> Self {
-        self.max_value = max.into().some();
+    pub fn max_value(mut self, max: impl Into<Prop<Option<f64>>>) -> Self {
+        self.max_value = max.into();
         self
     }
 
@@ -247,7 +247,7 @@ impl TextInput {
     /// takes any decimal, and an integer input any whole number.
     #[must_use]
     pub fn step(mut self, step: impl Into<Prop<f64>>) -> Self {
-        self.step = step.into().some();
+        self.step = step.into().optional();
         self
     }
 

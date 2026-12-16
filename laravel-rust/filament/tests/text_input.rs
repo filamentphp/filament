@@ -106,6 +106,43 @@ async fn a_text_input_sends_its_props() {
 }
 
 #[laravel::test]
+async fn numeric_bounds_can_be_set_and_removed_by_callbacks() {
+    let app = common::form_app(
+        Submitted::default().form().schema([
+            TextInput::new("plan"),
+            TextInput::new("quantity")
+                .integer()
+                .min_value(|context: Context| async move {
+                    Ok((context.get_string("plan").as_deref() == Some("trial")).then_some(1.0))
+                })
+                .max_value(|context: Context| async move {
+                    Ok((context.get_string("plan").as_deref() == Some("trial")).then_some(10.0))
+                }),
+        ]),
+    );
+
+    for quantity in [0, 11] {
+        app.post(METHODS)
+            .json(common::submit(
+                json!({ "plan": "trial", "quantity": quantity }),
+            ))
+            .await
+            .assert_errors(&["quantity"]);
+        app.post(METHODS)
+            .json(common::submit(
+                json!({ "plan": "paid", "quantity": quantity }),
+            ))
+            .await
+            .assert_submitted();
+    }
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "plan": "trial", "quantity": 5 })))
+        .await
+        .assert_submitted();
+}
+
+#[laravel::test]
 async fn a_required_text_input_rejects_empty_whitespace_and_null_values() {
     let app = common::form_app(
         Form::new("settings").schema([TextInput::new("name").label("Site URL").required(true)]),

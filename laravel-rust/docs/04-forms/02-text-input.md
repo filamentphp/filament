@@ -363,7 +363,19 @@ TextInput::new("quantity")
     .max_value(100)
 ```
 
-A closure returns `Some` number, or `None` for no limit.
+A closure returns `Some(value)` to set a limit or `None` to remove it. For example, you may limit the quantity only for express delivery:
+
+```rust
+use filament::Context;
+use filament::forms::TextInput;
+
+TextInput::new("quantity")
+    .integer()
+    .min_value(1)
+    .max_value(|context: Context| async move {
+        Ok((context.get_string("delivery").as_deref() == Some("express")).then_some(10.0))
+    })
+```
 
 <DynamicSetting language="rust" methods="min_value() max_value()" expressions="browser" />
 

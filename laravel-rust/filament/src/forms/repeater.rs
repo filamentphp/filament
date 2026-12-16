@@ -36,7 +36,7 @@ impl<T: Into<Prop<Option<String>>>> IntoRepeaterLabel<Option<String>> for T {
 
 impl IntoRepeaterLabel<String> for Expression<&str> {
     fn into_repeater_label(self) -> Prop<Option<String>> {
-        Prop::<String>::from(self).some()
+        Prop::<String>::from(self).optional()
     }
 }
 

@@ -53,6 +53,36 @@ func TestATextInputSendsItsProps(t *testing.T) {
 		AssertProp("page.schema.0.schema.2.props.maxLength", nil)
 }
 
+func TestNumericBoundsCanBeSetAndRemovedByCallbacks(t *testing.T) {
+	var submitted map[string]any
+
+	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewTextInput("plan"),
+		forms.NewTextInput("quantity").Integer().
+			MinValue(func(ctx *filament.Context) (*float64, error) {
+				if ctx.String("plan") == "trial" {
+					return new(1.0), nil
+				}
+
+				return nil, nil
+			}).
+			MaxValue(func(ctx *filament.Context) (*float64, error) {
+				if ctx.String("plan") == "trial" {
+					return new(10.0), nil
+				}
+
+				return nil, nil
+			}),
+	}))
+
+	for _, quantity := range []int{0, 11} {
+		assertErrors(t, submit(client, map[string]any{"plan": "trial", "quantity": quantity}), "quantity")
+		assertSubmitted(t, submit(client, map[string]any{"plan": "paid", "quantity": quantity}))
+	}
+
+	assertSubmitted(t, submit(client, map[string]any{"plan": "trial", "quantity": 5}))
+}
+
 // submitText posts value as the field "Site name" of a form whose input is
 // configured by configure, and returns the field's error message, or "". The
 // app doesn't trim or convert the value first.
