@@ -68,7 +68,7 @@ filament.NewPanel("admin").
 	Middleware(auth.Authenticate{})
 ```
 
-Middleware runs on every request to the panel, but it doesn't authorize the data a page shows. [Authorize that too](../security/authorizing-users).
+`auth.Authenticate{}` checks the request's guard on every panel request. For session authentication, keep `auth.Session[models.User]{}` in `web` after session startup. [Authorize the data](../security/authorizing-users) each page shows separately.
 
 ### Replacing the middleware group
 
@@ -88,7 +88,7 @@ func StaffPanel(group web.Stack) *filament.Panel {
 }
 ```
 
-The group replaces `web` for this panel only, so it needs what `web` provided: cookies, sessions, request forgery protection and your Inertia middleware. A replacement `middleware.StartSession` needs your `session.Store`. It doesn't isolate the panel's session cookie; set the cookie's name, path or domain for that.
+The group replaces `web` for this panel only, so it needs what `web` provided: cookies, sessions, the authentication guard, request forgery protection and your Inertia middleware. A replacement `middleware.StartSession` needs your `session.Store`. It doesn't isolate the panel's session cookie; set the cookie's name, path or domain for that.
 
 ## Calling component methods
 

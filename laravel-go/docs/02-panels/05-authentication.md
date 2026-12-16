@@ -95,6 +95,8 @@ filament.NewPanel("app").
 
 Filament sends a signed verification link on registration and lets signed-in users request another. If you supply your own `auth.Users` provider, implement `auth.EmailVerifier` too.
 
+Laravel's default provider writes `email_verified_at`. If your model uses `EmailVerified bool` instead, supply a provider whose `MarkEmailAsVerified()` updates that flag.
+
 ## Keeping application email routes
 
 If your application already names `password.reset` and `verification.verify` routes, register them in `Routes.Web`. Keep `{token}` in the reset path and `{id}` and `{hash}` in the verification path. Otherwise, the first panel that enables each feature supplies its route name.

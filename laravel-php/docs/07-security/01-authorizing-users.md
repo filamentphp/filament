@@ -16,7 +16,7 @@ Validation checks values against your fields' settings and [rules](../forms/vali
 
 ## Reading the user from the request
 
-Read the signed-in user with `#[CurrentUser]` or from the injected `Request`, and use it to authorize or scope what a callback returns, such as the records a select may search:
+On a page that requires authentication, read Laravel's signed-in user with `#[CurrentUser]` or from the injected `Request`. This works with both panel login and your application's middleware:
 
 ```php
 use App\Models\User;
@@ -26,6 +26,10 @@ use Illuminate\Container\Attributes\CurrentUser;
 Section::make('Administration')
     ->visible(static fn (#[CurrentUser] User $user): bool => $user->can('access-admin'));
 ```
+
+If you're editing another user, request `#[CurrentUser] User $actor` for the signed-in user and `User $subject` for the [record being edited](../forms/subjects). A `User` type hint alone can resolve to the record. If guests may visit the page, use `#[CurrentUser] ?User $actor` and handle `null`.
+
+Root model persistence requires [`authorizeUsing()`](../forms/persistence#resolving-and-authorizing-records). Actions run without a permission check unless you [authorize them separately](../actions/overview#authorizing-and-controlling-execution).
 
 Never decide what a user may see or change from the form's state alone.
 

@@ -1,15 +1,23 @@
 <?php
 
 use App\Models\User;
+use Filament\Actions\Action;
 use Filament\Auth\Notifications\ResetPassword;
 use Filament\Auth\Notifications\VerifyEmail;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Page;
 use Filament\Panel;
+use Filament\Persistence\ModelPersistence;
+use Filament\Persistence\Operation;
 use Illuminate\Auth\Events\Verified;
+use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
@@ -80,6 +88,55 @@ it('checks access before creating a session and on each subsequent request', fun
     $this->postJson('/work/dashboard', [])->assertForbidden();
     $this->postJson('/work/dashboard', [], ['X-Filament-Upload' => 'upload'])->assertForbidden();
 });
+
+it('distinguishes the authenticated user from the user being edited', function (bool $panelLogin): void {
+    $editor = User::forceCreate(['name' => 'Asha', 'email' => $this->credentials['email'], 'password' => Hash::make($this->credentials['password'])]);
+    $reader = User::forceCreate(['name' => 'Ben', 'email' => 'ben@example.com', 'password' => Hash::make(Str::random(20))]);
+    $person = User::forceCreate(['name' => 'Casey', 'email' => 'casey@example.com', 'password' => Hash::make(Str::random(20))]);
+    Gate::define('edit-person', static fn (User $actor, User $subject): bool => $actor->is($editor) && $subject->is($person));
+
+    $panel = Panel::make('staff');
+
+    if ($panelLogin) {
+        $panel->login()->canAccessPanel(true);
+    } else {
+        $panel->middleware(['auth']);
+    }
+
+    $panel->pages([Page::make('people')->content([
+        Form::make('person')
+            ->subject(static fn (): User => $person->fresh())
+            ->persistence(ModelPersistence::make()->authorizeUsing(static fn (Operation $operation, #[CurrentUser] User $actor, User $subject): bool => match ($operation) {
+                Operation::Read => $actor->isNot($subject),
+                Operation::Update => $actor->can('edit-person', $subject),
+                default => false,
+            }))
+            ->schema([
+                TextInput::make('name'),
+                Action::make('inspect')->authorize('edit-person')->action(static fn (#[CurrentUser] User $actor, User $subject): array => [$actor->id, $subject->id]),
+            ]),
+    ])])->register();
+
+    $action = ['component' => 'person.inspect', 'method' => 'action', 'state' => ['name' => 'Casey']];
+    $submit = fn (string $name) => $this->postJson('/staff/people', ['component' => 'person', 'method' => 'submit', 'state' => ['name' => $name]]);
+    $submit('Guest')->assertUnauthorized();
+
+    if ($panelLogin) {
+        $this->post('/staff/login', $this->credentials)->assertRedirect();
+    } else {
+        $this->actingAs($editor);
+    }
+
+    $this->postJson('/staff/people', $action)->assertOk()->assertJsonPath('result', [$editor->id, $person->id]);
+    $submit('Sky')->assertOk();
+    expect($person->fresh()->name)->toBe('Sky')->and($editor->fresh()->name)->toBe('Asha');
+
+    $this->actingAs($reader);
+    $this->get('/staff/people')->assertOk();
+    $this->postJson('/staff/people', $action)->assertNotFound();
+    $submit('Denied')->assertForbidden();
+    expect($person->fresh()->name)->toBe('Sky');
+})->with(['panel login' => true, 'application middleware' => false]);
 
 it('uses the application password broker and checks panel access again on reset', function (): void {
     Panel::make('staff')->login()->passwordReset()->canAccessPanel(false)->register();

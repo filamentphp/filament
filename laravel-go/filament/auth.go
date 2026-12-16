@@ -122,7 +122,7 @@ func (a *PanelLogin[U]) checkAuth() []error {
 	}
 	if a.verification {
 		if _, supported := emailVerified(new(U)); !supported {
-			problems = append(problems, at.problem("EmailVerification requires a user model with EmailVerifiedAt or EmailVerified"))
+			problems = append(problems, at.problem("EmailVerification requires EmailVerifiedAt on the user model, or EmailVerified bool with a custom auth.EmailVerifier"))
 		}
 	}
 

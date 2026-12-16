@@ -16,7 +16,7 @@ Validation checks values against your fields' settings and [rules](../forms/vali
 
 ## Reading the user from the request
 
-Read the signed-in user from `ctx`, which carries the request, with Laravel Go's `auth` package, and use it to authorize or scope what a callback returns, such as the records a select may search:
+Use Laravel Go's `auth` package to check the signed-in user's permissions. Both panel login and your application's middleware use the [authentication guard](../panels/overview#protecting-a-panel) on the request:
 
 ```go
 import (
@@ -38,6 +38,10 @@ schemas.NewSection("Administration").
 		return auth.Can(ctx, AccessAdmin)
 	})
 ```
+
+If you're editing another user, use `auth.User[models.User](ctx)` for the signed-in user and `ctx.Subject[models.User]()` for the [record being edited](../forms/subjects). The user lookup returns `nil` for guests and panics if the request has no guard for `models.User`.
+
+Root model persistence requires [`AuthorizeUsing()`](../forms/persistence#resolving-and-authorizing-records). Actions run without a permission check unless you [authorize them separately](../actions/overview#authorizing-and-controlling-execution).
 
 Never decide what a user may see or change from the form's state alone.
 
