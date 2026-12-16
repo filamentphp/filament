@@ -194,6 +194,7 @@ class Teams extends Page
             ->addActionLabel('Add member')
             ->addBetween()
             ->cloneable()
+            ->reorderableWithButtons()
             ->maxItemsForProcessing(20)
             ->addAction(static fn (Action $action) => $action->icon(Heroicon::Plus))
             ->addBetweenAction(static fn (Action $action) => $action

@@ -145,7 +145,8 @@ func teamMembers() *forms.Repeater {
 			return nil, nil
 		}))
 
-	return forms.NewRepeater("members").AddActionLabel("Add member").AddBetween(true).Cloneable(true).MaxItemsForProcessing(20).
+	return forms.NewRepeater("members").AddActionLabel("Add member").AddBetween(true).Cloneable(true).
+		ReorderableWithButtons(true).MaxItemsForProcessing(20).
 		AddAction(func(action *actions.Action) *actions.Action {
 			return action.Icon(filament.HeroiconPlus)
 		}).
