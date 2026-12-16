@@ -13,13 +13,14 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Validator;
 use LogicException;
 
 /** Separately mounted schema content, owned by a component. */
 abstract class Surface
 {
-    /** @var list<Component> | Schema | Closure(mixed ...): (list<Component> | Schema) */
+    /** @var list<Component | string | Htmlable> | Schema | Closure(mixed ...): (list<Component | string | Htmlable> | Schema) */
     protected array | Schema | Closure $schema = [];
 
     protected ?Schema $footer = null;
@@ -47,7 +48,7 @@ abstract class Surface
         return $this;
     }
 
-    /** @param list<Component> | Schema | Closure $components */
+    /** @param list<Component | string | Htmlable> | Schema | Closure $components */
     public function schema(array | Schema | Closure $components): static
     {
         $this->schema = $components instanceof Closure ? $components : Schema::from($components);
@@ -55,7 +56,7 @@ abstract class Surface
         return $this;
     }
 
-    /** @param list<Component> | Schema $components */
+    /** @param list<Component | string | Htmlable> | Schema $components */
     public function footerActions(array | Schema $components): static
     {
         $this->footer = Schema::from($components);

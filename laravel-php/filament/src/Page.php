@@ -8,6 +8,7 @@ use Filament\Forms\FormState;
 use Filament\Http\UploadRequest;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Tree;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Str;
 use UnitEnum;
 
@@ -31,7 +32,7 @@ class Page
 
     protected bool $shouldRegisterNavigation = true;
 
-    /** @var list<Component> | Schema */
+    /** @var list<Component | string | Htmlable> | Schema */
     protected array | Schema $content = [];
 
     public function __construct(protected ?string $slug = null) {}
@@ -154,7 +155,7 @@ class Page
         return $this->shouldRegisterNavigation;
     }
 
-    /** @param list<Component> | Schema $components */
+    /** @param list<Component | string | Htmlable> | Schema $components */
     public function content(array | Schema $components): static
     {
         $this->content = Schema::from($components);

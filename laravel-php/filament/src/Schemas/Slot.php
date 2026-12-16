@@ -10,8 +10,8 @@ use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\IconButton;
 use Filament\Schemas\Components\Link;
-use Filament\Schemas\Components\Text;
 use Filament\Size;
+use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
 
 /** @internal */
@@ -31,8 +31,8 @@ class Slot extends Component
         $this->key($name)->statePath($name);
     }
 
-    /** @param list<Component | string> | Schema | Component | string | null $components */
-    public static function toContentSchema(array | Schema | Component | string | null $components): Schema
+    /** @param list<Component | string | Htmlable> | Schema | Component | string | Htmlable | null $components */
+    public static function toContentSchema(array | Schema | Component | string | Htmlable | null $components): Schema
     {
         if ($components instanceof Schema) {
             return $components;
@@ -42,15 +42,12 @@ class Slot extends Component
     }
 
     /**
-     * @param  list<Component | string> | Component | string | null  $components
-     * @return list<Component>
+     * @param  list<Component | string | Htmlable> | Component | string | Htmlable | null  $components
+     * @return list<Component | string | Htmlable>
      */
-    public static function toContentComponents(array | Component | string | null $components): array
+    public static function toContentComponents(array | Component | string | Htmlable | null $components): array
     {
-        return array_map(
-            static fn (Component | string $component): Component => is_string($component) ? Text::make($component) : $component,
-            is_array($components) ? $components : ($components === null ? [] : [$components]),
-        );
+        return is_array($components) ? $components : ($components === null ? [] : [$components]);
     }
 
     public function smallActionTriggers(): static

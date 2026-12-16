@@ -12,6 +12,7 @@ use Filament\Schema;
 use Filament\Schemas\Concerns\HasIcon;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Slot;
+use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
 
 class Section extends Component
@@ -193,44 +194,44 @@ class Section extends Component
         return $this;
     }
 
-    /** @param list<Component | string> | Schema | Component | string | Closure | null $components */
-    public function afterHeader(array | Schema | Component | string | Closure | null $components): static
+    /** @param list<Component | string | Htmlable> | Schema | Component | string | Htmlable | Closure | null $components */
+    public function afterHeader(array | Schema | Component | string | Htmlable | Closure | null $components): static
     {
         return $this->contentSlot('afterHeader', $components);
     }
 
-    /** @param list<Component | string> | Schema | Component | string | Closure | null $components */
-    public function footer(array | Schema | Component | string | Closure | null $components): static
+    /** @param list<Component | string | Htmlable> | Schema | Component | string | Htmlable | Closure | null $components */
+    public function footer(array | Schema | Component | string | Htmlable | Closure | null $components): static
     {
         return $this->contentSlot('footer', $components);
     }
 
-    /** @param list<Component | string> | Schema | Component | string | Closure | null $components */
-    public function beforeLabel(array | Schema | Component | string | Closure | null $components): static
+    /** @param list<Component | string | Htmlable> | Schema | Component | string | Htmlable | Closure | null $components */
+    public function beforeLabel(array | Schema | Component | string | Htmlable | Closure | null $components): static
     {
         return $this->contentSlot('beforeLabel', $components);
     }
 
-    /** @param list<Component | string> | Schema | Component | string | Closure | null $components */
-    public function afterLabel(array | Schema | Component | string | Closure | null $components): static
+    /** @param list<Component | string | Htmlable> | Schema | Component | string | Htmlable | Closure | null $components */
+    public function afterLabel(array | Schema | Component | string | Htmlable | Closure | null $components): static
     {
         return $this->contentSlot('afterLabel', $components);
     }
 
-    /** @param list<Component | string> | Schema | Component | string | Closure | null $components */
-    public function aboveContent(array | Schema | Component | string | Closure | null $components): static
+    /** @param list<Component | string | Htmlable> | Schema | Component | string | Htmlable | Closure | null $components */
+    public function aboveContent(array | Schema | Component | string | Htmlable | Closure | null $components): static
     {
         return $this->contentSlot('aboveContent', $components);
     }
 
-    /** @param list<Component | string> | Schema | Component | string | Closure | null $components */
-    public function belowContent(array | Schema | Component | string | Closure | null $components): static
+    /** @param list<Component | string | Htmlable> | Schema | Component | string | Htmlable | Closure | null $components */
+    public function belowContent(array | Schema | Component | string | Htmlable | Closure | null $components): static
     {
         return $this->contentSlot('belowContent', $components);
     }
 
-    /** @param list<Component | string> | Schema | Component | string | Closure(mixed ...): (list<Component | string> | Schema | Component | string | null) | null $components */
-    protected function contentSlot(string $name, array | Schema | Component | string | Closure | null $components): static
+    /** @param list<Component | string | Htmlable> | Schema | Component | string | Htmlable | Closure(mixed ...): (list<Component | string | Htmlable> | Schema | Component | string | Htmlable | null) | null $components */
+    protected function contentSlot(string $name, array | Schema | Component | string | Htmlable | Closure | null $components): static
     {
         if ($components === null) {
             unset($this->slots[$name]);

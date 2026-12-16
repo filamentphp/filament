@@ -755,7 +755,7 @@ class ConformanceFixture
                 ->inlineLabel()->alignment(Alignment::End)
                 ->tooltip(static fn (string $state): string => 'Customer: ' . $state)
                 ->url('/customers/42')->openUrlInNewTab()
-                ->slot('belowLabel', [Text::make('Primary contact')]),
+                ->belowLabel('Primary contact'),
             TextEntry::make('count')->state(0)->default(9)->placeholder('Unknown')->hiddenLabel(),
             TextEntry::make('enabled')->state(false)->default(true),
             TextEntry::make('plan')->state(null)->default('Standard')
@@ -1481,7 +1481,7 @@ class ConformanceFixture
     {
         return Page::make('unordered-list')->content([
             UnorderedList::make(),
-            UnorderedList::make()->size('md')->columns(2)->schema([Text::make('Terms')]),
+            UnorderedList::make(static fn (): array => ['Terms'])->size('md')->columns(2),
             static::recordingForm('plan', [
                 UnorderedList::make()
                     ->size(static fn (Context $context): string => $context->getString('tier') === 'plus' ? 'lg' : 'xs')

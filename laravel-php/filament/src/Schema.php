@@ -6,11 +6,13 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Concerns\HasSubject;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\DisplayItems;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
+use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
 
 class Schema
@@ -38,32 +40,32 @@ class Schema
         return app(static::class);
     }
 
-    /** @param list<Component | string> | self | Component | string $components */
-    public static function start(array | self | Component | string $components): self
+    /** @param list<Component | string | Htmlable> | self | Component | string | Htmlable $components */
+    public static function start(array | self | Component | string | Htmlable $components): self
     {
         return static::aligned($components, Alignment::Start);
     }
 
-    /** @param list<Component | string> | self | Component | string $components */
-    public static function center(array | self | Component | string $components): self
+    /** @param list<Component | string | Htmlable> | self | Component | string | Htmlable $components */
+    public static function center(array | self | Component | string | Htmlable $components): self
     {
         return static::aligned($components, Alignment::Center);
     }
 
-    /** @param list<Component | string> | self | Component | string $components */
-    public static function end(array | self | Component | string $components): self
+    /** @param list<Component | string | Htmlable> | self | Component | string | Htmlable $components */
+    public static function end(array | self | Component | string | Htmlable $components): self
     {
         return static::aligned($components, Alignment::End);
     }
 
-    /** @param list<Component | string> | self | Component | string $components */
-    public static function between(array | self | Component | string $components): self
+    /** @param list<Component | string | Htmlable> | self | Component | string | Htmlable $components */
+    public static function between(array | self | Component | string | Htmlable $components): self
     {
         return static::aligned($components, Alignment::Between);
     }
 
-    /** @param list<Component | string> | self | Component | string $components */
-    protected static function aligned(array | self | Component | string $components, Alignment $alignment): self
+    /** @param list<Component | string | Htmlable> | self | Component | string | Htmlable $components */
+    protected static function aligned(array | self | Component | string | Htmlable $components, Alignment $alignment): self
     {
         $schema = $components instanceof self ? clone $components : static::make()->components(Slot::toContentComponents($components));
         $schema->alignment = $alignment;
@@ -71,10 +73,13 @@ class Schema
         return $schema;
     }
 
-    /** @param list<Component> $components */
+    /** @param list<Component | string | Htmlable> $components */
     public function components(array $components): static
     {
-        $this->components = $components;
+        $this->components = array_map(
+            static fn (Component | string | Htmlable $component): Component => $component instanceof Component ? $component : Text::make($component),
+            $components,
+        );
 
         return $this;
     }
@@ -198,7 +203,7 @@ class Schema
     /**
      * @internal
      *
-     * @param  list<Component> | self  $schema
+     * @param  list<Component | string | Htmlable> | self  $schema
      * @param  array<string, int> | null  $columns  Normalized column overrides.
      */
     public static function from(array | self $schema, ?array $columns = null, ?bool $hasGap = null, ?bool $isDense = null): self
@@ -212,7 +217,7 @@ class Schema
     }
 
     /**
-     * @param  list<Component> | self  $components
+     * @param  list<Component | string | Htmlable> | self  $components
      * @return list<array<string, mixed>>
      */
     public static function render(array | self $components, Context $context): array
@@ -223,7 +228,7 @@ class Schema
     /**
      * Checks static schemas without evaluating request callbacks.
      *
-     * @param  list<Component> | self  $components
+     * @param  list<Component | string | Htmlable> | self  $components
      */
     public static function validate(array | self $components): void
     {

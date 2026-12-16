@@ -20,6 +20,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\DisplayItems;
 use Filament\Schemas\Method;
@@ -35,10 +36,10 @@ it('renders nested components through the public extension API with absolute key
                 ->schema([
                     Section::make('Unkeyed')->schema([
                         Text::make('Old')->content('Choose a page.')->key('intro'),
-                        app(StatusCard::class)->key('0')->schema(static fn (): array => [Text::make('Nested')]),
+                        app(StatusCard::class)->key('0')->schema(static fn (): array => ['Nested']),
                     ]),
                 ]),
-            Text::make('Outside'),
+            'Outside',
         ]),
     ])->register();
 
@@ -161,6 +162,31 @@ it('refreshes custom display rows from the visible collection after a structural
         ->assertJsonPath('schema.0.schema.0.schema.0.schema.0.expressions.state.entryState.0.state', 'members.second.name')
         ->assertJsonPath('schema.0.schema.0.schema.0.schema.1.props.state', null)->assertDontSee('Private');
 })->with(['../members', '/members']);
+
+it('distinguishes literal strings from `HtmlString` in schemas, lists and content slots', function (): void {
+    $label = '<strong>A &amp; B</strong>';
+    $html = new HtmlString($label);
+    $content = ['html' => $label, 'plain' => 'A & B'];
+
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->content([
+            $html,
+            UnorderedList::make(static fn (): array => [$label, '0', $html]),
+            TextEntry::make('plan')->state('Pro')->belowLabel($html),
+            TextEntry::make('price')->state('10')->belowContent(static fn (): HtmlString => $html),
+            Section::make('Details')->footer(Schema::end($html)),
+        ]),
+    ])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.content', $content)
+        ->assertJsonPath('props.page.schema.1.schema.0.props.content', $label)
+        ->assertJsonPath('props.page.schema.1.schema.1.props.content', '0')
+        ->assertJsonPath('props.page.schema.1.schema.2.props.content', $content)
+        ->assertJsonPath('props.page.schema.2.schema.0.schema.0.props.content', $content)
+        ->assertJsonPath('props.page.schema.3.schema.0.schema.0.props.content', $content)
+        ->assertJsonPath('props.page.schema.4.schema.0.schema.0.props.content', $content);
+});
 
 it('resolves `HtmlString` content with the current form state', function (): void {
     Panel::make('admin')->pages([

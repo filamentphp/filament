@@ -9,16 +9,17 @@ A schema is a list of components that make up a page's content, or the content o
 ```php
 use Filament\Page;
 use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Text;
 
 Page::make('dashboard')
     ->content([
         Section::make('Welcome')
             ->schema([
-                Text::make('Choose a page from the navigation to get started.'),
+                'Choose a page from the navigation to get started.',
             ]),
     ]);
 ```
+
+You may mix strings, `HtmlString` instances and components in a schema array, including one returned by a callback. Filament displays strings as plain text and [sanitizes HTML](primes#rendering-html) in an `HtmlString`.
 
 Filament provides these components:
 

@@ -12,13 +12,14 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Trigger;
 use Filament\Schemas\Method;
+use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
 
 class Action extends ActionTrigger
 {
     use RunsActions;
 
-    /** @var Schema | Closure(mixed ...): (list<Component> | Schema) | null */
+    /** @var Schema | Closure(mixed ...): (list<Component | string | Htmlable> | Schema) | null */
     protected Schema | Closure | null $actionSchema = null;
 
     /** @var array<string, mixed> | Closure(mixed ...): array<string, mixed> | null */
@@ -178,7 +179,7 @@ class Action extends ActionTrigger
         return $modal;
     }
 
-    /** @param list<Component> | Schema | Closure | null $components */
+    /** @param list<Component | string | Htmlable> | Schema | Closure | null $components */
     public function schema(array | Schema | Closure | null $components): static
     {
         $this->actionSchema = $components === null || $components instanceof Closure ? $components : Schema::from($components);
