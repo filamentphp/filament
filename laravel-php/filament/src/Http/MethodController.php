@@ -109,21 +109,24 @@ class MethodController
         } catch (Throwable $exception) {
             $completed = $request->attributes->get('filament.savedForm') ?? $request->attributes->get('filament.appliedForm');
 
-            if ($target->method !== 'submit' || ! is_string($target->component) || (! $exception instanceof AfterSaveException && $completed !== $target->component)) {
+            if ($target->method === 'submit' && is_string($target->component) && ($exception instanceof AfterSaveException || $completed === $target->component)) {
+                report($exception instanceof AfterSaveException ? $exception : new RuntimeException("Form [{$target->component}] was saved but could not reload.", previous: $exception));
+                $response = ['result' => null, 'savedWithoutReload' => true];
+            } elseif (is_array($feedback = $request->attributes->get('filament.actionFeedback'))) {
+                report($exception);
+                $response = ['result' => null, ...$feedback];
+            } else {
                 throw $exception;
             }
 
-            report($exception instanceof AfterSaveException ? $exception : new RuntimeException("Form [{$target->component}] was saved but could not reload.", previous: $exception));
-
-            // Return the save status to the submitted form, not its enclosing drafts.
-            $response = ['result' => null, 'savedWithoutReload' => true];
-
+            // Return the outcome to the initiating component, not its enclosing drafts.
             while ($depth-- > 0) {
                 $response = ['result' => $response];
             }
 
             return response()->json($response);
         } finally {
+            $request->attributes->remove('filament.actionFeedback');
             $request->attributes->remove('filament.savedForm');
             $request->attributes->remove('filament.appliedForm');
         }

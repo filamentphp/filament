@@ -147,6 +147,98 @@ Pass a trusted cache key and a Laravel `Limit` to `rate_limit()`. Include the au
 
 Return `Err(context.halt())` to stop the action and keep the modal open, or `Err(context.cancel())` to dismiss it. Neither applies changes to the draft.
 
+### Reporting the outcome of an action
+
+Return `Ok(())` for success. Use `context.failure()` when nothing completed, `context.partial_success()` when some work completed and the rest failed, or `context.unknown()` when you can't confirm what happened.
+
+Keep the result in your application and choose the message in each action. For example, pass an async `place_order()` function that saves the order before sending the receipt. A customer and a support agent can use the same operation:
+
+```rust
+use filament::actions::Action;
+use filament::forms::TextInput;
+use filament::schemas::Method;
+use serde::Deserialize;
+
+enum PlaceOrderResult {
+    NotSaved,
+    ReceiptSent,
+    ReceiptNotSent,
+    DeliveryUnknown,
+}
+
+#[derive(Deserialize)]
+struct Recipient {
+    email: String,
+}
+
+fn order_actions<F>(place_order: fn(String) -> F) -> [Action; 2]
+where
+    F: Future<Output = PlaceOrderResult> + Send + 'static,
+{
+    [
+        Action::new("checkout")
+            .schema([TextInput::new("email")
+                .required(true)])
+            .action(Method::write(move |context, data: Recipient| async move {
+                match place_order(data.email).await {
+                    PlaceOrderResult::NotSaved => context.failure("Order not saved."),
+                    PlaceOrderResult::ReceiptSent => context.success(),
+                    PlaceOrderResult::ReceiptNotSent => context.partial_success("Order saved. Receipt not sent."),
+                    PlaceOrderResult::DeliveryUnknown => context.unknown("Order saved. Receipt delivery unknown."),
+                }
+            })),
+        Action::new("placeForCustomer")
+            .schema([TextInput::new("email")
+                .label("Customer email")
+                .required(true)])
+            .action(Method::write(move |context, data: Recipient| async move {
+                match place_order(data.email).await {
+                    PlaceOrderResult::NotSaved => context.failure("No order was created for this customer."),
+                    PlaceOrderResult::ReceiptSent => context.success(),
+                    PlaceOrderResult::ReceiptNotSent => context.partial_success("Order saved. Contact the customer about their receipt."),
+                    PlaceOrderResult::DeliveryUnknown => context.unknown("Order saved. Check the delivery log before contacting the customer."),
+                }
+            })),
+    ]
+}
+```
+
+The last call in a handler or hook wins. `context.success()` clears earlier feedback. When the callback returns with a non-success outcome, Filament shows the message instead of running later hooks, applying draft changes, sending the configured notification, redirecting or replacing the action.
+
+`failure()` rolls back the action's `database_transaction(true)` and allows corrections. `partial_success()` and `unknown()` commit that transaction and block the action until the page reloads.
+
+Enable Filament's `database` feature if your application wraps the request in a Laravel transaction. While that transaction is open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet, even if the action doesn't start its own transaction.
+
+### Associating errors with inputs
+
+Return an `InvalidInput` to let the user correct the action's modal form or, for a direct writing action, the surrounding form. Use field state paths for individual inputs, a section's key relative to the form for a group, or an unmatched key for a message in the form summary alone:
+
+```rust
+use filament::actions::Action;
+use filament::schemas::Method;
+use laravel::validation::InvalidInput;
+use serde::de::IgnoredAny;
+
+Action::new("checkDelivery")
+    .validate_parent_form(true)
+    .action(Method::write(|context, _: IgnoredAny| async move {
+        let data = context.parent_data().unwrap();
+        let starts_at = data["starts_at"].as_str().unwrap_or_default();
+        let ends_at = data["ends_at"].as_str().unwrap_or_default();
+        if starts_at >= ends_at {
+            return Err(InvalidInput::new()
+                .with("starts_at", "Check the delivery window.")
+                .with("ends_at", "Check the delivery window.")
+                .into());
+        }
+        Ok(())
+    }))
+```
+
+Use `"delivery"` to mark `Section::new("Delivery").key("delivery")` instead. Filament takes the first message for each field and removes duplicate messages from the summary.
+
+For a repeater, use the draft item key in a direct action (`"items.abc.email"`) and the submitted index in a modal form (`"items.0.email"`).
+
 ### Using a database transaction
 
 Use `database_transaction(true)` to wrap the handler and both hooks in a transaction. Enable the `database` feature and configure a driver. Errors, halting and cancelling roll back the transaction.

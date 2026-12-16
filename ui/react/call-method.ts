@@ -43,6 +43,9 @@ export async function callMethod<Result>(
             ...(token && { 'X-XSRF-TOKEN': token }),
         },
         body: JSON.stringify(body),
+    }).catch(() => {
+        signal?.throwIfAborted()
+        throw new MethodError('The server did not respond.', 0)
     })
 
     if (!response.ok) {
@@ -52,5 +55,11 @@ export async function callMethod<Result>(
         )
     }
 
-    return (await response.json()) as MethodResponse<Result>
+    const data = await response.json().catch(() => null)
+    signal?.throwIfAborted()
+    if (!data || typeof data !== 'object' || !Object.hasOwn(data, 'result')) {
+        throw new MethodError('The server response was incomplete.', 0)
+    }
+
+    return data as MethodResponse<Result>
 }

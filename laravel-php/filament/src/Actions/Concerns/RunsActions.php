@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use LogicException;
+use Throwable;
 
 trait RunsActions
 {
@@ -29,6 +30,10 @@ trait RunsActions
     protected ?Closure $after = null;
 
     protected bool $validatesParentForm = false;
+
+    protected ?ActionInterrupted $feedback = null;
+
+    private ?Throwable $rejection = null;
 
     /** @var array{action: string, arguments?: object} | null */
     protected ?array $replacement = null;
@@ -107,6 +112,33 @@ trait RunsActions
         throw new ActionInterrupted('cancel', $shouldRollBackDatabaseTransaction);
     }
 
+    public function success(): void
+    {
+        $this->feedback = null;
+    }
+
+    public function failure(string $message): void
+    {
+        $this->feedback = new ActionInterrupted('failure', true, $message);
+    }
+
+    public function partialSuccess(string $message): void
+    {
+        $this->feedback = new ActionInterrupted('partialSuccess', false, $message);
+    }
+
+    public function unknown(string $message): void
+    {
+        $this->feedback = new ActionInterrupted('unknown', false, $message);
+    }
+
+    private function interruptIfReported(): void
+    {
+        if ($this->feedback !== null) {
+            throw $this->feedback;
+        }
+    }
+
     /** @param array<string, mixed> $arguments */
     public function replace(string $action, array $arguments = []): void
     {
@@ -137,9 +169,10 @@ trait RunsActions
         }
 
         $context = $context->withArguments($arguments);
-        // A schema action may serve multiple invocations. Only this invocation's hooks and handler share its replacement.
+        // Only this invocation's hooks and handler share feedback and replacement.
         $action = clone $this;
         $action->replacement = null;
+        $action->feedback = null;
         $parameters = ['action' => $action, 'data' => $data, 'parentData' => $context->getParentData()];
         $maxAttempts = $this->rateLimit instanceof Closure ? $action->evaluate($this->rateLimit, $context->inside(''), $parameters) : $this->rateLimit;
 
@@ -153,8 +186,13 @@ trait RunsActions
 
         $run = static function () use ($action, $context, $arguments, $parameters): mixed {
             $action->evaluate($action->before, $context, $parameters);
+            $action->interruptIfReported();
+
             $result = $action->action?->call($context, $arguments, $action, $parameters);
+            $action->interruptIfReported();
+
             $action->evaluate($action->after, $context, [...$parameters, 'result' => $result]);
+            $action->interruptIfReported();
 
             return $action->replacement === null ? $result : new ActionResult($result, $action->replacement);
         };
@@ -163,17 +201,30 @@ trait RunsActions
             return $run();
         }
 
-        $result = DB::transaction(static function () use ($run): mixed {
-            try {
-                return $run();
-            } catch (ActionInterrupted $interruption) {
-                if ($interruption->rollBack) {
-                    throw $interruption;
-                }
+        try {
+            $result = DB::transaction(static function () use ($run, $action): mixed {
+                try {
+                    return $run();
+                } catch (Throwable $exception) {
+                    if ($exception instanceof ActionInterrupted && ! $exception->rollBack) {
+                        return $exception;
+                    }
 
-                return $interruption;
+                    $action->rejection = $exception;
+
+                    throw $exception;
+                }
+            });
+        } catch (Throwable $exception) {
+            // A commit listener can throw the same type after the write is permanent.
+            if ($exception === $action->rejection) {
+                throw $exception;
             }
-        });
+
+            report($exception);
+
+            throw new ActionInterrupted('unknown', false, 'Check the result before continuing.');
+        }
 
         return $result instanceof ActionInterrupted ? throw $result : $result;
     }

@@ -25,9 +25,11 @@ import { validationMessages } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { FormFooter } from './footer-action'
 import {
+    blocksResubmission,
     failureMessage,
     FormUpdates,
     hasValidationErrors,
+    outcomeMessage,
     type WriteOptions,
 } from './form-updates'
 import { withAttributes } from './input-attributes'
@@ -167,8 +169,9 @@ export function Form({
         Partial<Record<string, string | string[]>>
     >({})
     const [formErrors, setFormErrors] = useState<string[]>([])
+    const invalidAction = useRef<string | null>(null)
     const [status, setStatus] = useState<
-        'idle' | 'saving' | 'saved' | 'savedWithoutReload'
+        'idle' | 'saving' | 'saved' | 'savedWithoutReload' | 'blocked'
     >('idle')
     const uploads = useRef(0)
     const submitting = useRef(false)
@@ -212,7 +215,10 @@ export function Form({
             ].map((entry) => [`${entry[1]}:${entry[0]}`, entry]),
         ).entries(),
     ]
-    const blocked = status === 'saving' || status === 'savedWithoutReload'
+    const blocked =
+        status === 'saving' ||
+        status === 'savedWithoutReload' ||
+        status === 'blocked'
 
     useEffect(() => {
         latestSurfaces.current = initialSurfaces
@@ -441,8 +447,15 @@ export function Form({
                         .then((response) => {
                             if (
                                 response.errors ||
-                                response.formErrors?.length
+                                response.formErrors?.length ||
+                                (method === 'action' &&
+                                    invalidAction.current === key)
                             ) {
+                                invalidAction.current =
+                                    method === 'action' &&
+                                    hasValidationErrors(response)
+                                        ? key
+                                        : null
                                 setErrors(response.errors ?? {})
                                 setFormErrors(response.formErrors ?? [])
                                 revealsInvalidFields.current =
@@ -521,17 +534,21 @@ export function Form({
                             )
                             .then(
                                 (response) => {
+                                    const stop = blocksResubmission(response)
                                     submitting.current =
-                                        !!response.savedWithoutReload
+                                        !!response.savedWithoutReload || stop
+                                    invalidAction.current = null
                                     setErrors(response.errors ?? {})
                                     setFormErrors(response.formErrors ?? [])
 
                                     if (response.outcome) {
+                                        if (stop) setSaved(componentKey, true)
+                                        setFailure(outcomeMessage(response))
                                         activity?.completed(
                                             componentKey,
                                             response,
                                         )
-                                        setStatus('idle')
+                                        setStatus(stop ? 'blocked' : 'idle')
                                     } else if (response.savedWithoutReload) {
                                         setSaved(componentKey, true)
                                         baseline.current = latestValues.current

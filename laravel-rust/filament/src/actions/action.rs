@@ -4,11 +4,17 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::mem;
 use std::sync::Arc;
+#[cfg(feature = "database")]
+use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(feature = "database")]
+use laravel::db;
 use laravel::rate_limit::{self, Limit};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+#[cfg(feature = "database")]
+use crate::context::ActionStop;
 use crate::expression::Operand;
 use crate::forms::Form;
 use crate::props::{Prop, Props, default_label, non_empty};
@@ -50,8 +56,8 @@ impl Lifecycle {
                     if let Some((key, limit)) = &lifecycle.limit {
                         rate_limit::attempt(&key.resolve(&context).await?, *limit).await??;
                     }
-                    let replacement = Arc::default();
-                    context.action_replacement = Some(Arc::clone(&replacement));
+                    let action = Arc::default();
+                    context.action = Some(Arc::clone(&action));
                     let execute = async {
                         if let Some(before) = &lifecycle.before {
                             before.call(context.clone(), Map::new()).await?;
@@ -60,14 +66,47 @@ impl Lifecycle {
                         if let Some(after) = &lifecycle.after {
                             after.call(context.clone(), Map::new()).await?;
                         }
-                        response.replacement = lock(&replacement).take();
-                        Ok(response)
+                        response.replacement = lock(&action).replacement.take();
+                        Ok::<_, laravel::Error>(response)
                     };
+                    #[cfg(not(feature = "database"))]
+                    return execute.await;
+
                     #[cfg(feature = "database")]
-                    if lifecycle.transaction {
-                        return laravel::db::transaction(async move |_| execute.await).await;
+                    {
+                        // Return terminal feedback as data so Laravel commits these writes.
+                        let run = async {
+                            let result = execute.await;
+                            if let Err(error) = &result
+                                && error
+                                    .downcast_ref::<ActionStop>()
+                                    .is_some_and(ActionStop::is_terminal)
+                            {
+                                return Ok(result);
+                            }
+                            result.map(Ok)
+                        };
+                        let result = if lifecycle.transaction {
+                            db::transaction(async move |_| run.await).await?
+                        } else {
+                            run.await?
+                        };
+                        if result.is_err() {
+                            // Laravel runs this immediately unless an enclosing transaction is open.
+                            let committed = Arc::new(AtomicBool::new(false));
+                            let flag = Arc::clone(&committed);
+                            db::after_commit(move || async move {
+                                flag.store(true, Ordering::Relaxed);
+                                Ok(())
+                            })
+                            .await?;
+                            if !committed.load(Ordering::Relaxed) {
+                                let message = "The transaction has not committed yet. Check the result before continuing.";
+                                return Err(ActionStop::Unknown(message.to_owned()).into());
+                            }
+                        }
+                        result
                     }
-                    execute.await
                 })
             }),
         }

@@ -381,10 +381,21 @@ type methodRequest struct {
 
 	parentValidated bool
 
-	// Follow only dispatched surfaces to the form that actually saved.
-	nested  *methodRequest
-	saved   bool
-	applied bool
+	nested   *methodRequest
+	saved    bool
+	applied  bool
+	terminal *actionOutcome
+}
+
+// Follow only dispatched surfaces to the form or action that actually ran.
+func (r *methodRequest) innermost() (*methodRequest, int) {
+	depth := 0
+	for r.nested != nil {
+		r = r.nested
+		depth++
+	}
+
+	return r, depth
 }
 
 // maxMethodBody is the largest body, in bytes, of a request that calls a
@@ -442,17 +453,12 @@ func (p *Panel) callMethod(page *Page) web.Handler {
 			return web.Fail(err)
 		}
 
-		// Even encoding the reloaded schema can fail. Never invite a retry of
-		// a successful write or return partially refreshed state.
-		if body.Method == submit || body.Method == "surface" || body.Method == "applySurface" {
+		// A late hook, render or encoding failure must not invite a retry
+		// after a save or an action with a partial or uncertain result.
+		if body.Method == submit || body.Method == "action" || body.Method == "surface" || body.Method == "readSurface" || body.Method == "applySurface" {
 			defer func() {
-				depth := 0
-				request := &body
-				for request.nested != nil {
-					request = request.nested
-					depth++
-				}
-				if !request.saved && !request.applied {
+				request, depth := body.innermost()
+				if !request.saved && !request.applied && request.terminal == nil {
 					return
 				}
 				var failure error
@@ -462,8 +468,14 @@ func (p *Panel) callMethod(page *Page) web.Handler {
 					failure = result.Cause()
 				}
 				if failure != nil {
-					r.Report(web.Errorf(http.StatusInternalServerError, "filament: saved the form but could not reload it: %w", failure))
-					response := map[string]any{"result": nil, "savedWithoutReload": true}
+					var response any
+					if request.saved || request.applied {
+						r.Report(web.Errorf(http.StatusInternalServerError, "filament: saved the form but could not reload it: %w", failure))
+						response = map[string]any{"result": nil, "savedWithoutReload": true}
+					} else {
+						r.Report(web.Errorf(http.StatusInternalServerError, "filament: could not render the action response: %w", failure))
+						response = methodResponse{Outcome: request.terminal.outcome, Message: request.terminal.message}
+					}
 					for range depth {
 						response = map[string]any{"result": response}
 					}

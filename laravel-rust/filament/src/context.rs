@@ -13,12 +13,48 @@ use crate::subject::{Replacement, Scope};
 use crate::tree::{Memo, lock};
 use crate::upload::UploadTarget;
 
-#[derive(Debug)]
-struct ActionStop(&'static str);
+#[derive(Debug, Default)]
+pub(crate) struct ActionState {
+    pub(crate) replacement: Option<Value>,
+    pub(crate) feedback: Option<ActionStop>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum ActionStop {
+    Halt,
+    Cancel,
+    Failure(String),
+    PartialSuccess(String),
+    Unknown(String),
+}
+
+impl ActionStop {
+    pub(crate) fn is_terminal(&self) -> bool {
+        matches!(self, Self::PartialSuccess(_) | Self::Unknown(_))
+    }
+
+    fn feedback(&self) -> (&'static str, &str) {
+        match self {
+            Self::Halt => ("halt", ""),
+            Self::Cancel => ("cancel", ""),
+            Self::Failure(message) => ("failure", message),
+            Self::PartialSuccess(message) => ("partialSuccess", message),
+            Self::Unknown(message) => ("unknown", message),
+        }
+    }
+
+    pub(crate) fn write_to(&self, response: &mut Value) {
+        let (outcome, message) = self.feedback();
+        response["outcome"] = Value::from(outcome);
+        if !message.is_empty() {
+            response["message"] = Value::from(message);
+        }
+    }
+}
 
 impl fmt::Display for ActionStop {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.0)
+        formatter.write_str(self.feedback().0)
     }
 }
 
@@ -147,7 +183,7 @@ pub struct Context {
     pub(crate) persistence: PersistenceMode,
     pub(crate) item_scopes: Arc<HashMap<String, ItemScope>>,
     pub(crate) replacement: Option<Replacement>,
-    pub(crate) action_replacement: Option<Arc<Mutex<Option<Value>>>>,
+    pub(crate) action: Option<Arc<Mutex<ActionState>>>,
     pub(crate) entry_scope: EntryScope,
     pub(crate) entry_state: Option<Arc<Value>>,
     upload_scope: Option<Arc<str>>,
@@ -158,6 +194,7 @@ pub struct Context {
     mount_owner: Option<Arc<Context>>,
     pub(crate) parent_data: Option<Arc<Value>>,
     pub(crate) saved: Arc<OnceLock<SavedForm>>,
+    pub(crate) terminal_action: Arc<OnceLock<(usize, ActionStop)>>,
     pub(crate) fill_paths: Arc<HashMap<String, BTreeSet<String>>>,
     state: FormState,
     old: Value,
@@ -194,7 +231,7 @@ impl Context {
             persistence: PersistenceMode::None,
             item_scopes: Arc::default(),
             replacement: None,
-            action_replacement: None,
+            action: None,
             entry_scope: EntryScope::default(),
             entry_state: None,
             upload_scope: None,
@@ -205,6 +242,7 @@ impl Context {
             mount_owner: None,
             parent_data: None,
             saved: Arc::default(),
+            terminal_action: Arc::default(),
             fill_paths: Arc::default(),
             state: FormState::default(),
             old: Value::Null,
@@ -229,12 +267,52 @@ impl Context {
 
     /// Returns an error that stops this action without closing its dialog.
     pub fn halt(&self) -> laravel::Error {
-        ActionStop("halt").into()
+        ActionStop::Halt.into()
     }
 
     /// Returns an error that stops this action and dismisses its dialog.
     pub fn cancel(&self) -> laravel::Error {
-        ActionStop("cancel").into()
+        ActionStop::Cancel.into()
+    }
+
+    /// Restores the default successful outcome, clearing feedback set in this callback.
+    ///
+    /// # Errors
+    /// Returns an error outside an action.
+    pub fn success(&self) -> laravel::Result<()> {
+        self.report_outcome(None)
+    }
+
+    /// Reports a failure when the callback returns and rolls back the action transaction.
+    ///
+    /// # Errors
+    /// Returns an error outside an action.
+    pub fn failure(&self, message: impl Into<String>) -> laravel::Result<()> {
+        self.report_outcome(Some(ActionStop::Failure(message.into())))
+    }
+
+    /// Reports that only part of the action succeeded, keeping its database writes.
+    ///
+    /// # Errors
+    /// Returns an error outside an action.
+    pub fn partial_success(&self, message: impl Into<String>) -> laravel::Result<()> {
+        self.report_outcome(Some(ActionStop::PartialSuccess(message.into())))
+    }
+
+    /// Reports that the result is uncertain, keeping the action's database writes.
+    ///
+    /// # Errors
+    /// Returns an error outside an action.
+    pub fn unknown(&self, message: impl Into<String>) -> laravel::Result<()> {
+        self.report_outcome(Some(ActionStop::Unknown(message.into())))
+    }
+
+    fn report_outcome(&self, feedback: Option<ActionStop>) -> laravel::Result<()> {
+        let Some(action) = &self.action else {
+            return Err(laravel::Error::msg("only an action can report an outcome"));
+        };
+        lock(action).feedback = feedback;
+        Ok(())
     }
 
     /// Opens another action's dialog on success. The last request wins, without
@@ -247,7 +325,7 @@ impl Context {
         action: impl Into<String>,
         arguments: Value,
     ) -> laravel::Result<()> {
-        let Some(replacement) = &self.action_replacement else {
+        let Some(state) = &self.action else {
             return Err(laravel::Error::msg(
                 "only an action can request a replacement",
             ));
@@ -265,7 +343,7 @@ impl Context {
         if !arguments.is_empty() {
             request["arguments"] = Value::Object(arguments);
         }
-        *lock(replacement) = Some(request);
+        lock(state).replacement = Some(request);
         Ok(())
     }
 
@@ -319,6 +397,7 @@ impl Context {
             mount_depth: self.mount_depth + 1,
             mount_owner: Some(Arc::new(self.clone())),
             saved: Arc::clone(&self.saved),
+            terminal_action: Arc::clone(&self.terminal_action),
             ..Self::new(Arc::clone(&self.request), Arc::clone(&self.panel))
         }
     }
@@ -345,11 +424,17 @@ impl Context {
         });
     }
 
-    pub(crate) fn action_stop(&self, error: &laravel::Error) -> Option<&'static str> {
-        if self.saved.get().is_some() {
+    pub(crate) fn action_stop<'a>(&self, error: &'a laravel::Error) -> Option<&'a ActionStop> {
+        if self.saved.get().is_some() || self.terminal_action.get().is_some() {
             return None;
         }
-        error.downcast_ref::<ActionStop>().map(|stop| stop.0)
+        let stop = error.downcast_ref::<ActionStop>()?;
+        // The action transaction has settled. A later hook or render must not invite a retry.
+        if stop.is_terminal() {
+            self.terminal_action
+                .get_or_init(|| (self.mount_depth, stop.clone()));
+        }
+        Some(stop)
     }
 
     pub(crate) fn with_subject(&self, subject: Option<Arc<Scope>>) -> Self {
@@ -473,8 +558,7 @@ impl Context {
 
     /// Validates the parent repeater's item that holds the component, and returns its submitted
     /// data, after each field's `submit_using()`, as the submit handler would receive it. Only
-    /// the item's fields are validated, and their errors stop the action with a `422` on the
-    /// item's fields.
+    /// the item's fields are validated, and their errors stop the action and appear on those fields.
     ///
     /// # Errors
     ///

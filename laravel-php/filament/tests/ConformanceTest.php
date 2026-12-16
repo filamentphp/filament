@@ -563,6 +563,31 @@ class ConformanceFixture
                     ->afterLabel(TextInput::make('code')->required()),
             ])]),
             static::actionsPage(),
+            Page::make('outcomes')->content([
+                Action::make('checkout')->action(static function (Action $action): void {
+                    $action->partialSuccess('Order saved. Receipt not sent.');
+                }),
+                Action::make('refuse')->action(static function (Action $action): void {
+                    $action->failure('Order not saved.');
+                }),
+                Action::make('send')->schema([TextInput::make('email')])->action(static function (Action $action, array $data): void {
+                    if ($data['email'] === 'invalid') {
+                        throw ValidationException::withMessages(['email' => 'Choose a recipient.']);
+                    }
+
+                    $action->unknown('Order saved. Receipt delivery unknown.');
+                }),
+                Form::make('order')->schema([
+                    TextInput::make('email'),
+                    Action::make('check')->action(static function (): void {
+                        throw ValidationException::withMessages([
+                            'email' => 'Choose a recipient.',
+                            'delivery' => 'Check delivery.',
+                            'order' => 'Review the order.',
+                        ]);
+                    }),
+                ]),
+            ]),
             Page::make('text-colors')->content([static::textColors()]),
             static::customColors(),
             static::entriesPage(),

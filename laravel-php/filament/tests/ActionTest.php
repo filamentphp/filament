@@ -31,6 +31,7 @@ use Filament\SlideOverPosition;
 use Filament\Width;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 enum TeamIcon: string
 {
@@ -433,6 +434,100 @@ it('stops direct and validated actions without publishing draft changes and roll
         ->assertJsonMissingPath('state.title')->assertJsonMissingPath('result.submitted')->assertJsonMissingPath('result.completion');
     expect(DB::table('events')->count())->toBe($rollBack ? 0 : 1);
 })->with([true, false])->with(['halt', 'cancel'])->with([true, false]);
+
+it('withholds confirmation when middleware owns the transaction', function (?string $connection): void {
+    config(['database.connections.orders' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+    $database = DB::connection($connection);
+    $database->statement('create table orders (name text)');
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Action::make('place')->action(static function (Action $action) use ($database): void {
+            $database->table('orders')->insert(['name' => 'pending']);
+            $action->partialSuccess('Order saved. Receipt not sent.');
+        }),
+    ])])->register();
+
+    $database->beginTransaction();
+    $this->postJson('/admin/dashboard', ['component' => 'place', 'method' => 'action'])
+        ->assertOk()->assertJsonPath('outcome', 'unknown')->assertJsonMissing(['message' => 'Order saved. Receipt not sent.']);
+    $database->rollBack();
+    expect($database->table('orders')->count())->toBe(0);
+})->with([null, 'orders']);
+
+it('publishes feedback only after the action transaction settles', function (): void {
+    DB::statement('create table orders (name text)');
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Action::make('place')->databaseTransaction()
+            ->action(static function (Action $action, array $arguments): string {
+                $action->replace('review');
+                DB::table('orders')->insert(['name' => $arguments['name']]);
+
+                match ($arguments['name']) {
+                    'rejected' => $action->failure('Order not saved.'),
+                    'timeout' => $action->unknown('Order saved. Receipt delivery unknown.'),
+                    'refused', 'pending', 'rollback' => $action->partialSuccess('Order saved. Receipt not sent.'),
+                    default => $action->success(),
+                };
+
+                if ($arguments['name'] === 'rollback') {
+                    $action->halt();
+                }
+
+                return 'Done';
+            })->after(static function (): void {
+                DB::table('orders')->insert(['name' => 'after']);
+            }),
+    ])])->register();
+
+    $place = fn (string $name) => $this->postJson('/admin/dashboard', ['component' => 'place', 'method' => 'action', 'arguments' => ['name' => $name]])->assertOk();
+    $place('rejected')->assertExactJson(['result' => null, 'outcome' => 'failure', 'message' => 'Order not saved.']);
+    $place('timeout')->assertExactJson(['result' => null, 'outcome' => 'unknown', 'message' => 'Order saved. Receipt delivery unknown.']);
+    $place('refused')->assertExactJson(['result' => null, 'outcome' => 'partialSuccess', 'message' => 'Order saved. Receipt not sent.']);
+    $place('rollback')->assertExactJson(['result' => null, 'outcome' => 'halt']);
+    DB::beginTransaction();
+    $place('pending')->assertJsonPath('outcome', 'unknown')->assertJsonMissing(['message' => 'Order saved. Receipt not sent.']);
+    $place('timeout')->assertJsonPath('outcome', 'unknown')->assertJsonMissing(['message' => 'Order saved. Receipt delivery unknown.']);
+    DB::rollBack();
+    $place('sent')->assertExactJson(['result' => 'Done', 'replacement' => ['action' => 'review']]);
+    expect(DB::table('orders')->pluck('name')->all())->toBe(['timeout', 'refused', 'sent', 'after']);
+});
+
+it('does not invite a second save when a commit callback rejects input', function (): void {
+    DB::statement('create table orders (name text)');
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Form::make('order')->schema([
+            TextInput::make('email'),
+            Action::make('place')->databaseTransaction()->action(static function (Action $action): void {
+                DB::table('orders')->insert(['name' => 'Ada']);
+                DB::afterCommit(static function (): void {
+                    throw ValidationException::withMessages(['email' => 'Invalid recipient.']);
+                });
+                $action->partialSuccess('Order saved. Receipt not sent.');
+            }),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', ['component' => 'order.place', 'method' => 'action', 'state' => ['email' => 'ada@example.org']])
+        ->assertOk()->assertJsonPath('outcome', 'unknown')->assertJsonMissingPath('errors')->assertDontSee('Invalid recipient.');
+    expect(DB::table('orders')->count())->toBe(1);
+});
+
+it('does not turn a committed partial save into a validation rejection when a later form hook fails', function (): void {
+    DB::statement('create table orders (name text)');
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Form::make('order')->schema([
+            TextInput::make('email'),
+            Action::make('place')->databaseTransaction()->action(static function (Action $action): void {
+                DB::table('orders')->insert(['name' => 'Ada']);
+                $action->partialSuccess('Order saved. Receipt not sent.');
+            }),
+        ])->afterStateUpdated(static fn () => throw ValidationException::withMessages(['email' => 'Invalid recipient.'])),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'order.place', 'method' => 'action', 'state' => ['email' => 'ada@example.org'], 'updated' => ['email'],
+    ])->assertOk()->assertExactJson(['result' => null, 'outcome' => 'partialSuccess', 'message' => 'Order saved. Receipt not sent.']);
+    expect(DB::table('orders')->count())->toBe(1);
+});
 
 it('reserves the primary footer key even after removing the submit action', function (): void {
     $modal = Modal::make()->submitAction(false)

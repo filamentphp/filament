@@ -103,7 +103,8 @@ for (const slideOver of [false, true]) {
                     })
                 if (++applies === 1) {
                     await applying
-                    return route.fulfill({ status: 500, json: {} })
+                    // A known rejection allows another submission. A server error doesn't.
+                    return route.fulfill({ status: 422, json: {} })
                 }
                 return route.fulfill({
                     json: {
@@ -377,6 +378,7 @@ test('a custom footer submits the primary action form and exposes general reject
                     result:
                         requests.length === 1
                             ? {
+                                  result: null,
                                   errors: {
                                       membership: 'Team capacity reached.',
                                       name: 'Choose another name.',
@@ -385,6 +387,7 @@ test('a custom footer submits the primary action form and exposes general reject
                                   },
                               }
                             : {
+                                  result: null,
                                   submitted: {
                                       state: { name: 'Grace' },
                                       schema: [surfaceField()],
@@ -549,6 +552,45 @@ test('a serialized read-only surface has no closed DOM, opens without a request 
     await expect(preview).toBeFocused()
     assert.deepEqual(requests, [])
 })
+
+for (const submit of ['Apply', 'Send receipt']) {
+    test(`a custom launcher cannot reopen an editor after an inconclusive server error on ${submit}`, async (context) => {
+        const component = {
+            ...modalButton('custom'),
+            type: 'surface-launcher',
+            props: {},
+        }
+        component.surfaces.modal.content = surfaceContent()
+        component.surfaces.modal.content.schema.unshift({
+            type: 'form',
+            key: 'receipt',
+            props: { state: {}, submitActionLabel: 'Send receipt' },
+            schema: [],
+        })
+        const page = await renderRepeater(
+            context,
+            (route) => route.fulfill({ status: 500, json: {} }),
+            { component, inForm: false },
+        )
+        const trigger = page.getByRole('button', {
+            name: 'Open custom surface',
+        })
+        const dialog = page.getByRole('dialog')
+        await trigger.click()
+        const apply = dialog.getByRole('button', { name: submit })
+        await apply.click()
+        await expect(
+            dialog.getByRole('alert').filter({ hasText: "couldn't confirm" }),
+        ).toBeVisible()
+        await expect(apply).toBeDisabled()
+        await dialog.getByRole('button', { name: 'Cancel' }).click()
+        await expect(
+            page.getByRole('dialog', { includeHidden: true }),
+        ).toHaveCount(0)
+        await trigger.click()
+        await expect(dialog).toHaveCount(0)
+    })
+}
 
 test('a keyed custom component opens its own registered surface with captured mount arguments', async (context) => {
     const requests = []
@@ -1502,7 +1544,10 @@ for (const confirm of [false, true]) {
                 if (request.method !== 'afterStateUpdated') {
                     return route.fulfill({
                         json: {
-                            result: { errors: { title: 'Title unavailable.' } },
+                            result: {
+                                result: null,
+                                errors: { title: 'Title unavailable.' },
+                            },
                         },
                     })
                 }
@@ -1695,6 +1740,7 @@ test('a lazy surface in Strict Mode targets each footer submission and protects 
                 return route.fulfill({
                     json: {
                         result: {
+                            result: null,
                             submitted: {
                                 state: { name: 'Grace Hopper' },
                                 schema: [surfaceField('second')],
@@ -1707,6 +1753,7 @@ test('a lazy surface in Strict Mode targets each footer submission and protects 
             return route.fulfill({
                 json: {
                     result: {
+                        result: null,
                         submitted: {
                             state: request.arguments.request.state,
                             schema: [surfaceField()],

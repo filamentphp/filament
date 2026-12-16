@@ -46,6 +46,8 @@ interface Targets {
     primarySubmitters: Map<string, HTMLElement>
     saved: Set<string>
     setSaved: (key: string, saved: boolean) => void
+    actionBlocked: (key: string) => boolean
+    blockAction: (key: string) => void
 }
 
 export const FormTargetsContext = createContext<Targets | null>(null)
@@ -82,11 +84,14 @@ export function openAction(
 export function FormTargets({
     children,
     active = true,
+    owner,
 }: {
     children: ReactNode
     active?: boolean
+    owner?: string
 }) {
-    const parent = useContext(FormTargetsContext)?.actions
+    const surrounding = useContext(FormTargetsContext)
+    const parent = surrounding?.actions
     const [transition, replace] = useState<Transition | null>(null)
     const [actions] = useState(() => ({
         dialogs: new Map<string, Dialog>(),
@@ -135,10 +140,26 @@ export function FormTargets({
             return next
         })
     })
-    const targets = useMemo(
-        () => ({ actions, forms, primarySubmitters, saved, setSaved }),
-        [actions, forms, primarySubmitters, saved, setSaved],
-    )
+    // A dialog can be closed and reopened. Keep uncertain actions on the page,
+    // scoped by their owners so sibling dialogs may reuse the same local keys.
+    const targets = useMemo<Targets>(() => {
+        const path = (key: string) => `${owner}:${key}`
+        return {
+            actions,
+            forms,
+            primarySubmitters,
+            saved,
+            setSaved,
+            actionBlocked: (key) =>
+                surrounding
+                    ? surrounding.actionBlocked(path(key))
+                    : saved.has(`action:${key}`),
+            blockAction: (key) =>
+                surrounding
+                    ? surrounding.blockAction(path(key))
+                    : setSaved(`action:${key}`, true),
+        }
+    }, [actions, forms, primarySubmitters, saved, setSaved, surrounding, owner])
     return (
         <FormTargetsContext.Provider value={targets}>
             {parent ? (

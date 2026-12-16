@@ -42,6 +42,47 @@ test('repeater add buttons keep physical alignment in RTL', async (context) => {
     )
 })
 
+test('a customized Add keeps validation errors on the draft instead of redirecting', async (context) => {
+    const component = repeater(['ada', 'grace', 'linus'])
+    component.schema.push({
+        type: 'slot',
+        key: 'settings.members.@addButton',
+        props: { slot: 'addButton' },
+        schema: [
+            {
+                type: 'button',
+                key: 'settings.members.@addButton.button',
+                props: {
+                    label: 'Add member',
+                    failureRedirectUrl: '#failed',
+                    action: {
+                        method: 'action',
+                        writing: true,
+                        repeaterOperation: 'add',
+                    },
+                },
+            },
+        ],
+    })
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            route.fulfill({
+                json: {
+                    result: null,
+                    errors: { 'members.ada.name': 'Correct the first name.' },
+                },
+            }),
+        { component },
+    )
+    await page.getByRole('button', { name: 'Add member' }).click()
+    await expect(page.getByRole('textbox').first()).toHaveAttribute(
+        'aria-invalid',
+        'true',
+    )
+    assert.equal(await page.evaluate(() => location.hash), '')
+})
+
 for (const [operation, item, expected] of [
     ['add', null, ['ada', 'grace', 'linus', 'added']],
     ['addBetween', 'ada', ['ada', 'added', 'grace', 'linus']],

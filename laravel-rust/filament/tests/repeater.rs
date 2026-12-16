@@ -1847,15 +1847,15 @@ async fn parent_repeater_item_state_validates_only_the_actions_item_and_its_snap
         .await
         .assert_ok();
     let invalid = app.post(METHODS).json(call("ada", "validated")).await;
-    let errors = invalid.assert_status(422).json()["errors"].clone();
-    assert!(errors.get("members.ada.email").is_some(), "{errors}");
+    let errors = invalid.assert_ok().json()["errors"].clone();
+    assert!(errors["members.ada.email"].is_string(), "{errors}");
     assert!(errors.get("team").is_none() && errors.get("members.grace.email").is_none());
     let mut duplicate = call("grace", "validated");
     duplicate["state"]["members.grace.name"] = json!(" a-da ");
     let invalid = app.post(METHODS).json(duplicate).await;
-    let errors = invalid.assert_status(422).json()["errors"].clone();
+    let errors = invalid.assert_ok().json()["errors"].clone();
     assert_eq!(errors.as_object().unwrap().len(), 1);
-    assert!(errors.get("members.grace.name").is_some(), "{errors}");
+    assert!(errors["members.grace.name"].is_string(), "{errors}");
 
     let before = cleanups.load(Ordering::SeqCst);
     app.post(METHODS)

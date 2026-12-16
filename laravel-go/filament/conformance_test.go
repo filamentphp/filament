@@ -599,6 +599,7 @@ func conformanceFixture() *filament.Panel {
 		fieldSlotsConformancePage(),
 		sectionLabelsConformancePage(),
 		actionsConformancePage(),
+		outcomesConformancePage(),
 		entriesConformancePage(),
 		textEntriesConformancePage(),
 		repeatableEntriesConformancePage(),

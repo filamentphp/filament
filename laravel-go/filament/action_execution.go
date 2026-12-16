@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/rate"
+	"go.laravel.com/web"
 )
 
 var (
@@ -48,13 +50,20 @@ func (a *ActionBase[Self]) Before(before func(ctx *Context) error) Self {
 	return a.self
 }
 
-// After runs only when the handler returned no error.
+// After runs only when the handler succeeds.
 func (a *ActionBase[Self]) After(after func(ctx *Context) error) Self {
 	a.after = after
 	return a.self
 }
 
-type actionOutcome string
+type actionOutcome struct {
+	outcome string
+	message string
+	errors  *submissionErrors
+}
+
+// A failure travels through the transaction as an error to roll it back.
+func (o *actionOutcome) Error() string { return o.message }
 
 type actionReplacement struct {
 	Action    string         `json:"action"`
@@ -104,36 +113,83 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 		here := *ctx
 		here.Context = transaction
 		here.actionReplacement = nil
+		here.actionFeedback = nil
+
+		var result any
+		var err error
 		if a.before != nil {
-			if err := a.before(&here); err != nil {
-				return nil, err
-			}
+			err = a.before(&here)
 		}
-		result, err := a.handler.call(&here, arguments)
-		if err == nil && a.after != nil {
+		if err == nil && here.actionFeedback == nil {
+			result, err = a.handler.call(&here, arguments)
+		}
+		if err == nil && here.actionFeedback == nil && a.after != nil {
 			err = a.after(&here)
 		}
-		if err == nil && here.actionReplacement != nil {
+		if err != nil {
+			return nil, err
+		}
+		if feedback := here.actionFeedback; feedback != nil {
+			if feedback.outcome == "failure" {
+				return nil, feedback
+			}
+
+			return *feedback, nil
+		}
+		if here.actionReplacement != nil {
 			return actionResult{result: result, replacement: here.actionReplacement}, nil
 		}
 
-		return result, err
+		return result, nil
 	}
 
-	// Don't consume interruptions until the transaction has rolled back.
+	var result any
+	var err error
 	if a.transaction {
-		return resolveActionOutcome(db.TransactionValue(ctx, run))
+		result, err = db.TransactionValue(ctx, run)
+	} else {
+		result, err = run(ctx.Context)
 	}
 
-	return resolveActionOutcome(run(ctx.Context))
+	// Only partial and unknown outcomes return as values. Releasing a
+	// savepoint doesn't commit the enclosing transaction.
+	if feedback, ok := result.(actionOutcome); ok && err == nil {
+		if db.InTransaction(ctx) {
+			feedback = actionOutcome{outcome: "unknown", message: "The transaction has not committed yet. Check the result before continuing."}
+		}
+		request, _ := memoOf(ctx).method.innermost()
+		request.terminal = &feedback
+
+		return feedback, nil
+	}
+
+	return resolveActionOutcome(result, err)
 }
 
 func resolveActionOutcome(result any, err error) (any, error) {
+	if err == nil {
+		return result, nil
+	}
+	if feedback, ok := err.(*actionOutcome); ok { //nolint:errorlint // Only the exact callback error confirms a successful rollback.
+		return *feedback, nil
+	}
+
+	// Laravel joins a rollback failure to the callback error. Neither that
+	// nor a post-commit failure is a correctable rejection of the input.
+	_, joined := errors.AsType[interface {
+		error
+		Unwrap() []error
+	}](err)
+	_, afterCommit := errors.AsType[*db.AfterCommitError](err)
+	if joined || afterCommit {
+		return nil, &web.Error{Status: http.StatusInternalServerError, Err: err}
+	}
+
 	switch {
 	case errors.Is(err, ErrHalt):
-		return actionOutcome("halt"), nil
+		return actionOutcome{outcome: "halt"}, nil
 	case errors.Is(err, ErrCancel):
-		return actionOutcome("cancel"), nil
+		return actionOutcome{outcome: "cancel"}, nil
 	}
 
 	return result, err

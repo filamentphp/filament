@@ -103,7 +103,9 @@ test('managed actions follow local changes in mode, capacity and eligibility', a
             const { method, state } = route.request().postDataJSON()
             assert.equal(method, 'afterStateUpdated')
             requests.push(state.name)
-            return route.fulfill({ json: { schema: schema(state.name) } })
+            return route.fulfill({
+                json: { result: null, schema: schema(state.name) },
+            })
         },
         { state: { name: 'full', owner: ['0'] }, component: schema('full') },
     )

@@ -4598,8 +4598,15 @@
                     "type": "string",
                     "enum": [
                         "halt",
-                        "cancel"
+                        "cancel",
+                        "failure",
+                        "partialSuccess",
+                        "unknown"
                     ]
+                },
+                "message": {
+                    "type": "string",
+                    "description": "The action's plain-text feedback for a failure, partial success or unknown outcome."
                 },
                 "replacement": {
                     "$ref": "#/definitions/ActionReplacement"
@@ -5194,8 +5201,15 @@
                     "type": "string",
                     "enum": [
                         "halt",
-                        "cancel"
+                        "cancel",
+                        "failure",
+                        "partialSuccess",
+                        "unknown"
                     ]
+                },
+                "message": {
+                    "type": "string",
+                    "description": "The action's plain-text feedback for a failure, partial success or unknown outcome."
                 },
                 "replacement": {
                     "$ref": "#/definitions/ActionReplacement"

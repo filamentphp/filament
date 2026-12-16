@@ -25,12 +25,18 @@ func TextOrNull(text string) any {
 	return text
 }
 
+// RequestError distinguishes a malformed request from correctable action input.
+type RequestError struct{ *web.InputError }
+
+// Unwrap keeps Laravel's standard validation response for malformed requests.
+func (e *RequestError) Unwrap() error { return e.InputError }
+
 // InvalidArguments is the 422 for a method's arguments that don't fit it.
 func InvalidArguments(path, message string) error {
 	var invalid validation.Errors
 	invalid.Add(path, message)
 
-	return &web.InputError{Fields: invalid}
+	return &RequestError{&web.InputError{Fields: invalid}}
 }
 
 // Normalize returns value as JSON decodes it, with numbers as `json.Number`,

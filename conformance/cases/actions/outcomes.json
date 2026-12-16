@@ -1,0 +1,117 @@
+{
+    "description": "Action feedback is separate from application data. A rejected input stays correctable and an uncertain delivery never completes the editor.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/outcomes",
+                "json": { "component": "checkout", "method": "action" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "outcome": "partialSuccess",
+                    "message": "Order saved. Receipt not sent."
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/outcomes",
+                "json": { "component": "refuse", "method": "action" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "outcome": "failure",
+                    "message": "Order not saved."
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/outcomes",
+                "json": {
+                    "component": "send",
+                    "method": "applySurface",
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "state": { "email": "invalid" },
+                            "arguments": {}
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "result": null,
+                        "errors": { "email": "Choose a recipient." }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/outcomes",
+                "json": {
+                    "component": "send",
+                    "method": "applySurface",
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "state": { "email": "buyer@example.com" },
+                            "arguments": {}
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "result": null,
+                        "outcome": "unknown",
+                        "message": "Order saved. Receipt delivery unknown."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/outcomes",
+                "json": {
+                    "component": "order.check",
+                    "method": "action",
+                    "state": { "email": "invalid" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "email": "Choose a recipient.",
+                        "delivery": "Check delivery.",
+                        "order": "Review the order."
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -990,7 +990,7 @@ func TestParentRepeaterItemStateValidatesOnlyTheActionsItemAndItsSnapshotSkipsVa
 
 	state["members.ada.rank"], state["members.grace.rank"] = "1.5", "1"
 	run("grace", "validated").AssertOK()
-	run("ada", "validated").AssertUnprocessable().AssertInvalid("members.ada.email").AssertValid("team", "members.grace.email")
+	assertErrors(t, run("ada", "validated"), "members.ada.email", "members.ada.rank")
 	run("ada", "snapshot").AssertOK()
 
 	if len(captured) != 2 {
@@ -1004,9 +1004,7 @@ func TestParentRepeaterItemStateValidatesOnlyTheActionsItemAndItsSnapshotSkipsVa
 	state["members.ada.rank"] = "2"
 	state["members.ada.name"], state["members.grace.name"] = "# Grace #", "Gra-ce"
 	state["members.grace.code"] = "a-1"
-	run("ada", "validated").AssertUnprocessable().
-		AssertInvalid("members.ada.name", "members.ada.email", "members.ada.code").
-		AssertValid("members.grace.name", "members.grace.email", "members.grace.code")
+	assertErrors(t, run("ada", "validated"), "members.ada.name", "members.ada.email", "members.ada.code")
 	run("ada", "snapshot").AssertOK()
 	assertJSONEqual(t, captured[2]["name"], "GRACE")
 	assertJSONEqual(t, cleanedNames, []string{"ada", "grace", "ada"})

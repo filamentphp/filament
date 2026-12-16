@@ -155,6 +155,80 @@ Use `rateLimit(5, decaySeconds: 60)` to allow five executions per minute for eac
 
 Call `$action->halt()` to stop the action and keep the modal open, or `$action->cancel()` to dismiss it. Neither applies changes to the draft.
 
+### Reporting the outcome of an action
+
+Return normally for success. Use `failure()` when nothing completed, `partialSuccess()` when some work completed and the rest failed, or `unknown()` when you can't confirm what happened.
+
+Keep the result in your application and choose the message in each action. For example, bind `PlaceOrder` to an implementation that saves the order before sending the receipt. A customer and a support agent can use the same operation:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+
+enum OrderResult
+{
+    case NotSaved;
+    case ReceiptSent;
+    case ReceiptNotSent;
+    case DeliveryUnknown;
+}
+
+interface PlaceOrder
+{
+    public function __invoke(string $recipient): OrderResult;
+}
+
+Action::make('checkout')
+    ->schema([TextInput::make('email')->required()])
+    ->action(static function (Action $action, array $data, PlaceOrder $placeOrder): void {
+        match ($placeOrder($data['email'])) {
+            OrderResult::NotSaved => $action->failure('Order not saved.'),
+            OrderResult::ReceiptSent => $action->success(),
+            OrderResult::ReceiptNotSent => $action->partialSuccess('Order saved. Receipt not sent.'),
+            OrderResult::DeliveryUnknown => $action->unknown('Order saved. Receipt delivery unknown.'),
+        };
+    });
+
+Action::make('placeForCustomer')
+    ->schema([TextInput::make('customer_email')->required()])
+    ->action(static function (Action $action, array $data, PlaceOrder $placeOrder): void {
+        match ($placeOrder($data['customer_email'])) {
+            OrderResult::NotSaved => $action->failure('No order was created for this customer.'),
+            OrderResult::ReceiptSent => $action->success(),
+            OrderResult::ReceiptNotSent => $action->partialSuccess('Order saved. Contact the customer about their receipt.'),
+            OrderResult::DeliveryUnknown => $action->unknown('Order saved. Check the delivery log before contacting the customer.'),
+        };
+    });
+```
+
+The last call in a handler or hook wins. `$action->success()` clears earlier feedback. When the callback returns with a non-success outcome, Filament shows the message instead of running later hooks, applying draft changes, sending the configured notification, redirecting or replacing the action.
+
+`failure()` rolls back the action's `databaseTransaction()` and allows corrections. `partialSuccess()` and `unknown()` commit that transaction and block the action until the page reloads. If an outer transaction is still open, Filament reports an unknown outcome instead of confirming a save.
+
+### Associating errors with inputs
+
+Throw a `ValidationException` to let the user correct the action's modal form or, for a direct writing action, the surrounding form. Use field state paths for individual inputs, a section's key relative to the form for a group, or an unmatched key for a message in the form summary alone:
+
+```php
+use Filament\Actions\Action;
+use Illuminate\Validation\ValidationException;
+
+Action::make('checkDelivery')
+    ->validateParentForm()
+    ->action(static function (array $parentData): void {
+        if ($parentData['starts_at'] >= $parentData['ends_at']) {
+            throw ValidationException::withMessages([
+                'starts_at' => 'Check the delivery window.',
+                'ends_at' => 'Check the delivery window.',
+            ]);
+        }
+    });
+```
+
+Use `'delivery'` to mark `Section::make('Delivery')->key('delivery')` instead. Filament takes the first message for each field and removes duplicate messages from the summary.
+
+For a repeater, use the draft item key in a direct action (`'items.abc.email'`) and the submitted index in a modal form (`'items.0.email'`).
+
 ### Using a database transaction
 
 Use `databaseTransaction()` to wrap the handler and both hooks in a transaction. Exceptions, halting and cancelling roll back by default. Pass `shouldRollBackDatabaseTransaction: false` to `halt()` or `cancel()` to commit instead.

@@ -192,6 +192,7 @@ fn fixture() -> Panel {
         section_slots::page(),
         section_slots::labels(),
         actions::page(),
+        actions::outcomes(),
         entries::page(),
         entries::text(),
         entries::repeatable(),

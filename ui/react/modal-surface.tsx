@@ -16,6 +16,8 @@ export function ModalSurface({
     submitActionColor,
     definition,
     content,
+    feedback,
+    submitBlocked,
     children,
     close,
     finalFocus,
@@ -27,6 +29,8 @@ export function ModalSurface({
     submitActionColor?: string | null
     definition: ModalSurfaceDefinition
     content: SurfaceContent | null
+    feedback?: string
+    submitBlocked?: boolean
     children: ReactNode
     close: () => boolean
     finalFocus: 'none' | (() => HTMLElement | null)
@@ -94,12 +98,18 @@ export function ModalSurface({
                             />
                         </fieldset>
                     )}
+                    {feedback && (
+                        <p className="fi-modal-error" role="alert">
+                            {feedback}
+                        </p>
+                    )}
                     <OperationScopeContext.Provider value={{ busy: pending }}>
                         <div className="fi-modal-footer">
                             <ButtonScopeContext.Provider
                                 value={{
                                     modalLabels: props,
                                     defaultFooter: definition.defaultFooter,
+                                    submitBlocked,
                                     submitActionColor,
                                 }}
                             >

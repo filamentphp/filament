@@ -267,7 +267,9 @@ export interface ActionReplacement {
 /** The application result is independent of form updates and action transitions. */
 export interface MethodResponse<Result = unknown> {
     result: Result
-    outcome?: 'halt' | 'cancel'
+    outcome?: 'halt' | 'cancel' | 'failure' | 'partialSuccess' | 'unknown'
+    /** The action's plain-text feedback for a failure, partial success or unknown outcome. */
+    message?: string
     replacement?: ActionReplacement
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>

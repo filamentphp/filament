@@ -7,7 +7,7 @@ import type {
 import { sameValue } from '../core/expression'
 import { ownValue } from '../core/object'
 import { editItems, isCollection, type ItemEdit } from './local-items'
-import { MethodError } from './method-error'
+import { MethodError, unconfirmed, unknownOutcome } from './method-error'
 import { replaceNodes } from './replace-nodes'
 
 /** What a form sends with one of its writing methods. */
@@ -44,6 +44,28 @@ export function hasValidationErrors(response: MethodResponse) {
         response.formErrors?.length ||
         (response.errors && Object.keys(response.errors).length),
     )
+}
+
+export function blocksResubmission(response: MethodResponse) {
+    return (
+        response.outcome === 'partialSuccess' || response.outcome === 'unknown'
+    )
+}
+
+export function outcomeMessage({ outcome, message }: MethodResponse) {
+    switch (outcome) {
+        case 'failure':
+            return message?.trim() || 'The action failed.'
+        case 'partialSuccess':
+            return (
+                message?.trim() ||
+                'Only part of the action completed. Check the result before continuing.'
+            )
+        case 'unknown':
+            return message?.trim() || unknownOutcome.message
+        default:
+            return null
+    }
 }
 
 export interface FormUpdatesOptions {
@@ -87,7 +109,7 @@ export type MethodGuard = (values: Record<string, FormValue>) => boolean
 export interface WriteOptions {
     edit?: ItemEdit
     signal?: AbortSignal
-    /** The accepted render removed the initiating control itself. */
+    /** The initiating control disappeared after dispatch, including during the accepted render. */
     onDetached?: (response: MethodResponse) => void
     canStart?: () => boolean
     isCurrent?: MethodGuard
@@ -379,6 +401,7 @@ export class FormUpdates {
 
         const updated = this.changes
         const isUpdate = !component && method === 'afterStateUpdated'
+        const isSubmit = !component && method === 'submit'
 
         if (isUpdate && updated.length === 0) {
             // A refusal dropped its changes, so having none left doesn't
@@ -432,12 +455,34 @@ export class FormUpdates {
                 !!repeat,
             )
         } catch (error) {
+            // Hiding the control can abort the response, but not the server's write.
+            if (
+                signal?.aborted &&
+                !this.destroyed.signal.aborted &&
+                onDetached
+            ) {
+                if (method === 'action') {
+                    onDetached(unknownOutcome)
+                    return unknownOutcome
+                }
+                if (method === 'applySurface')
+                    onDetached({ result: unknownOutcome })
+            }
             if (
                 this.destroyed.signal.aborted ||
                 signal?.aborted ||
                 (isCurrent && !isCurrent(this.options.values()))
             ) {
                 throw error
+            }
+
+            if (unconfirmed(error)) {
+                // The editor owns the warning, not the surrounding draft.
+                if (method === 'applySurface') throw error
+                if (isSubmit || method === 'action') {
+                    if (isSubmit) this.destroy()
+                    return unknownOutcome
+                }
             }
 
             this.options.failed(error)
@@ -481,7 +526,10 @@ export class FormUpdates {
             )
         }
 
-        if (response.savedWithoutReload) {
+        if (
+            response.savedWithoutReload ||
+            (isSubmit && blocksResubmission(response))
+        ) {
             // A queued write could repeat a create against the old form.
             this.destroy()
             return response
