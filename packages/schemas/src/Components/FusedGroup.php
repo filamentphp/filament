@@ -427,7 +427,7 @@ class FusedGroup extends Component implements CanEntangleWithSingularRelationshi
                     <div
                         <?= (new FilamentComponentAttributeBag)->class([
                             'fi-fo-field-content-ctn',
-                            'fi-empty' => ! ($beforeContentSchema instanceof HtmlString || $afterContentSchema instanceof HtmlString),
+                            'fi-empty' => ! $beforeContentSchema instanceof HtmlString && ! $afterContentSchema instanceof HtmlString,
                         ])->toHtml() ?>
                     >
                         <?php if ($hasBeforeContentSchema) { ?>
