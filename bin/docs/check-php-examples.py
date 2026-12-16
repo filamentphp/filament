@@ -8,11 +8,10 @@ Usage: python3 check-php-examples.py [files...]
 
 import json
 import re
-import shutil
 import sys
 
 sys.dont_write_bytecode = True
-from examples import examples, files, fixtures, report, repository, run, workspace
+from examples import examples, files, fixtures, named_example, report, repository, run, workspace
 
 directory = workspace("php")
 standalone, contextual = [], []
@@ -45,27 +44,29 @@ for path in files(["laravel-php"]):
         snippet.write_text("<?php\n\n" + source)
         sources.append((example, snippet))
 
-# Load the actual documented declarations, including when checking one page.
+# Only autoload classes used by other snippets. Several examples intentionally
+# declare different versions of the same class, so fence order can't choose one.
 declarations = {}
-support = []
-for path in files(["laravel-php"], []):
-    for example in examples(path):
-        if example.tag == "php" and re.search(r"^class \w+ ", example.source, re.M):
-            snippet = directory / f"declaration-{len(support):03d}.php"
-            snippet.write_text("<?php\n\n" + example.source)
-            support.append((example, snippet))
-for example, snippet in support + sources:
-    source = snippet.read_text()
-    namespace = re.search(r"^namespace ([^;]+);", source, re.M)
-    for name in re.findall(r"^class (\w+) ", source, re.M):
-        declarations[(namespace[1] + "\\" if namespace else "") + name] = str(snippet)
+origins = {snippet.name: example for example, snippet in sources}
+for name, (page, declaration) in {
+    r"App\Filament\Pages\Settings": ("02-panels/02-pages.md", r"namespace App\\Filament\\Pages"),
+    "StatusCard": ("03-schemas/05-custom-components.md", "class StatusCard"),
+    "MemberDirectory": ("03-schemas/05-custom-components.md", "class MemberDirectory"),
+    r"App\Filament\Forms\Rating": ("04-forms/06-custom-fields.md", r"\s*public function stars"),
+    r"App\Filament\Forms\Receipt": ("04-forms/11-upload-policies.md", "class Receipt"),
+    r"App\Rules\Uppercase": ("04-forms/11-validation.md", "class Uppercase"),
+}.items():
+    example = named_example("laravel-php/docs/" + page, "php", declaration)
+    snippet = directory / f"declaration-{len(declarations)}.php"
+    snippet.write_text("<?php\n\n" + example.source)
+    declarations[name] = str(snippet)
+    origins[snippet.name] = example
 (directory / "declarations.json").write_text(json.dumps(declarations))
 report(standalone, contextual, "PHP syntax and Testbench construction")
 if not sources:
     raise SystemExit("No PHP examples found.")
 for example, snippet in sources:
-    print(example.location, flush=True)
-    run(["php", "-l", snippet], repository)
+    run(["php", "-l", snippet], repository, origins)
     run(
         [
             "php",
@@ -75,6 +76,7 @@ for example, snippet in sources:
             directory / "declarations.json",
         ],
         repository,
+        origins,
     )
 
 configuration = directory / "phpstan.neon"
@@ -94,9 +96,10 @@ run(
         repository / "laravel-php/filament/vendor/bin/phpstan",
         "analyse",
         "--no-progress",
+        "--error-format=raw",
         "-c",
         configuration,
     ],
     repository / "laravel-php/filament",
+    origins,
 )
-shutil.rmtree(directory)

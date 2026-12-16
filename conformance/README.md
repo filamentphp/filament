@@ -54,7 +54,13 @@ The check runs a separate loopback instance of each built demo in turn. Chromium
 
 ## Running the Teams browser integration
 
-This opt-in suite visits `/admin/teams` on three running demos without mocking HTTP. It is separate from the UI fixtures and `bin/check`. From the repository root, with the root npm dependencies installed, run `npx playwright install chromium` once. Pass the demo URLs in Laravel PHP, Laravel Rust and Laravel Go order. In an orb with all three demos running via `.agents/demo`, use Bash:
+This suite visits `/admin/teams` without mocking HTTP. CI runs it against each affected SQLite demo separately from `bin/check`. To test a running demo, install the root npm dependencies and run `npx playwright install chromium` once. Pass `PHP`, `Rust` or `Go` and the demo URL:
+
+```bash
+node conformance/browser/teams.mjs PHP "$DEMO_URL"
+```
+
+To check all three, pass their URLs in Laravel PHP, Laravel Rust and Laravel Go order. In an orb with all three demos running via `.agents/demo`, use Bash:
 
 ```bash
 node conformance/browser/teams.mjs $(jq -r '.links[0].url' .amp/portals/laravel-{php,rust,go}-demo.json)

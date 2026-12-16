@@ -7,11 +7,10 @@ Usage: python3 check-typescript-examples.py [files...]
 
 import json
 import re
-import shutil
 import sys
 
 sys.dont_write_bytecode = True
-from examples import examples, files, report, repository, run, workspace
+from examples import examples, files, named_example, report, repository, run, workspace
 
 directory = workspace("typescript")
 (directory / "node_modules").symlink_to(
@@ -24,12 +23,10 @@ blocks = [
     for example in examples(path)
 ]
 # Rating is the documented field; Badge is an application-owned component.
+rating = named_example("ui/docs/04-custom-fields.md", "tsx", "export function RatingField")
+origins = {"rating.tsx": rating}
 components = {
-    "rating": next(
-        example.source
-        for example in examples(repository / "ui/docs/04-custom-fields.md")
-        if "export function RatingField(" in example.source
-    ),
+    "rating": rating.source,
     "filament/badge": """export interface BadgeProps { text: string }
 export function Badge({ text }: BadgeProps) { return <span>{text}</span> }
 """,
@@ -50,14 +47,8 @@ for example in blocks:
         )
     source = example.source
     contextual_example = False
-    if "// Inside your React component:" in source:
-        imports, body = source.split("// Inside your React component:")
-        source = (
-            imports
-            + "export function Example({ componentKey }: { componentKey: string }) {\n"
-            + body
-            + "\nreturn null\n}"
-        )
+    if "useComponentMethod(componentKey)" in source:
+        source = "declare const componentKey: string\n" + source
         contextual_example = True
     for relative in re.findall(r"from ['\"](\.[^'\"]+)['\"]", source):
         key = relative.removeprefix("./")
@@ -75,6 +66,7 @@ for example in blocks:
         contextual_example = True
     (contextual if contextual_example else standalone).append(example)
     filename = directory / f"example-{len(standalone) + len(contextual):03d}.tsx"
+    origins[filename.name] = example
     filename.write_text(f"// {example.location}\n{source}\nexport {{}}\n")
 
 configuration = {
@@ -121,5 +113,5 @@ if standalone or contextual:
             directory / "tsconfig.json",
         ],
         repository,
+        origins,
     )
-shutil.rmtree(directory)

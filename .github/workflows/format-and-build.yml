@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - 5.x
+    paths-ignore:
+      - '**/*.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/DISCUSSION_TEMPLATE/**'
 
 permissions:
   contents: read

@@ -5,7 +5,7 @@ description: Writes Filament Neo documentation under `laravel-php/`, `laravel-ru
 
 # Writing Neo docs
 
-Write Neo docs like Classic Filament's (`docs/`, `packages/*/docs/`) and Laravel's: short statements of fact and examples. Readers and agents infer the rest. Start from the Classic page for the same feature, and keep its page split, headings and order where the feature matches.
+Write Neo docs like Classic Filament's (`docs/`, `packages/*/docs/`) and Laravel's: short statements of fact and examples. Start from the Classic page for the same feature and follow its structure where the feature matches.
 
 ## Style
 
@@ -25,11 +25,11 @@ Call it Filament, or Filament for Laravel PHP, Laravel Rust or Laravel Go, never
 ## Keeping them current
 
 - Update the docs in the same commit as the API or behaviour change they describe.
-- Laravel PHP's docs set the page structure and headings. Rust and Go follow them with native examples, stating language-specific differences beside the affected usage. Check `laravel-php/docs/`, `laravel-rust/docs/` and `laravel-go/docs/` for every shared change.
+- Keep matching page paths in `laravel-php/docs/`, `laravel-rust/docs/` and `laravel-go/docs/`. Check all three for shared changes. Follow Laravel PHP's wording and structure where the behaviour matches, with native examples and language-specific sections where needed.
 - Keep each implementation's README and capability descriptions aligned with its source and tests. Don't imply parity for features an implementation lacks.
 - `ui/docs/` owns props, form sync, `useField()`, the Vite plugin and themes. Link there from each backend instead of repeating the shared instructions. From UI guides, link to each backend's installation page for setup.
 - Keep headings stable; they're link anchors across the backend and UI docs. When you rename one, update every link to it.
-- When you rename or move a `ui/docs` page, also update `ui/tests/token-policy.test.mjs`, which finds the Themes page by filename, and `scripts/check-typescript-examples.py`, which finds the rating fixture by page path.
+- When moving pages or renaming example declarations, check `bin/docs/` for fixture references. `ui/tests/token-policy.test.mjs` also finds the Themes page by filename.
 - Each backend's installation page lists its runtime and framework requirements (`rust-version`, the `go` directive) and frontend dependencies from `ui/package.json` `peerDependencies`. Keep setup instructions aligned with manifests and `.agents/toolchain` when those change.
 
 ## Examples
@@ -53,15 +53,13 @@ Run the lightweight structure and relative-reference checks without installing d
 bin/check docs
 ```
 
-It fails when Laravel Rust or Laravel Go lacks a Laravel PHP page, or a page's title and headings differ from Laravel PHP's. Allow a heading that only some implementations need, because of a real language difference, in `language_only_headings` in `bin/docs/check.py`.
-
-With the owning stack's dependencies installed, run its example checker:
+Run `bin/check <stack> --examples-only` for the affected stacks (`laravel-php`, `laravel-rust`, `laravel-go`, `ui`). For individual files with dependencies installed, pass their paths directly:
 
 ```bash
-python3 .agents/skills/writing-neo-docs/scripts/check-php-examples.py [pages...]
-python3 .agents/skills/writing-neo-docs/scripts/check-rust-examples.py [pages...]
-python3 .agents/skills/writing-neo-docs/scripts/check-go-examples.py [pages...]
-python3 .agents/skills/writing-neo-docs/scripts/check-typescript-examples.py [pages...]
+python3 bin/docs/check-php-examples.py laravel-php/docs/04-forms/01-overview.md
+python3 bin/docs/check-rust-examples.py laravel-rust/docs/04-forms/01-overview.md
+python3 bin/docs/check-go-examples.py laravel-go/docs/04-forms/01-overview.md
+python3 bin/docs/check-typescript-examples.py ui/docs/04-custom-fields.md
 ```
 
 Keep examples at the top level of a page, not inside a note or list, where the checker can't read them. Use PHP's separate Composer installation, not Classic's root tests.
