@@ -37,6 +37,8 @@ A user who signs in to one panel can open any other panel that allows them, and 
 
 Serve the panel over HTTPS or localhost so Inertia can encrypt its browser history. If your application already has routes such as `/login` and `/logout`, give the panel its own path, such as `/account`, to avoid route conflicts.
 
+After sign-in, Filament returns the user to the requested page or redirects them to the panel's path. If you remove all panel pages, register your own route at that path.
+
 If your application requires a custom sign-in flow, such as a second factor, keep using your [application's middleware](overview#protecting-a-panel) instead of enabling `login()`.
 
 ## Enabling registration

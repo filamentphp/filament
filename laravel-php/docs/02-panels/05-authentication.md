@@ -22,6 +22,8 @@ All panels use Laravel's default session guard. A user who signs in to one panel
 
 Serve the panel over HTTPS or localhost so Inertia can encrypt its browser history. If your application already has routes such as `/login` and `/logout`, give the panel its own path, such as `/admin`, to avoid route conflicts.
 
+After sign-in, Filament returns the user to the requested page or redirects them to the panel's path. If you remove all panel pages, register your own route at that path.
+
 If your application requires a custom sign-in flow, such as a second factor, keep using your [application's middleware](overview#protecting-a-panel) instead of enabling `login()`. The built-in login page checks an email address and password and doesn't run your application's login controller.
 
 ## Enabling registration
