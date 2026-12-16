@@ -328,7 +328,7 @@ Form::make('edit')
 
 ## Adding extra content to an entry
 
-Each entry slot accepts plain text, a component, an array of either, a `Schema` or a callback returning any of these. Pass `null` to remove the content:
+Each entry slot accepts plain text, an [`HtmlString`](../schemas/primes#rendering-html), a component, an array of these, a `Schema` or a callback returning any of these. Pass `null` to remove the content:
 
 ```php
 use Filament\Infolists\Components\TextEntry;

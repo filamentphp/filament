@@ -16,6 +16,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Subject\SubjectScope;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use stdClass;
@@ -68,7 +69,7 @@ class Tree
     }
 
     /**
-     * @param  list<Component | string> | Schema  $components
+     * @param  list<Component | string | Htmlable> | Schema  $components
      * @param  array<string, bool> | null  $templateFields  Scalar paths a preview may reference, including fields omitted from the example.
      */
     public function __construct(array | Schema $components, Context $context, FormState $state, string $root = '', protected bool $isDisabled = false, protected int $maxItemsForProcessing = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null, protected ?array $templateFields = null)

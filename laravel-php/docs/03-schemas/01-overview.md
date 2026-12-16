@@ -19,7 +19,7 @@ Page::make('dashboard')
     ]);
 ```
 
-You may mix strings and components in a schema array. Each string becomes a [`Text`](primes) component.
+You may mix strings, `HtmlString` instances and components in a schema array, including one returned by a callback. Filament displays strings as plain text and [sanitizes HTML](primes#rendering-html) in an `HtmlString`.
 
 Filament provides these components:
 

@@ -8,6 +8,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasContentSlots;
 use Filament\Schemas\Slot;
+use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
 
 trait HasEntrySlots
@@ -27,8 +28,8 @@ trait HasEntrySlots
         return parent::slot($name, $components);
     }
 
-    /** @param list<Component | string> | Schema | Component | string | Closure(mixed ...): (list<Component | string> | Schema | Component | string | null) | null $components */
-    protected function contentSlot(string $name, array | Schema | Component | string | Closure | null $components): static
+    /** @param list<Component | string | Htmlable> | Schema | Component | string | Htmlable | Closure(mixed ...): (list<Component | string | Htmlable> | Schema | Component | string | Htmlable | null) | null $components */
+    protected function contentSlot(string $name, array | Schema | Component | string | Htmlable | Closure | null $components): static
     {
         if ($components === null) {
             unset($this->slots[$name]);

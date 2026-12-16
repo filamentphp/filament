@@ -17,6 +17,7 @@ use Filament\Schemas\Slot;
 use Filament\Schemas\Surface;
 use Filament\Subject;
 use Filament\Upload;
+use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
 
 abstract class Component
@@ -87,7 +88,7 @@ abstract class Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isHidden = false;
 
-    /** @var list<Component | string> | Schema | Closure(mixed ...): (list<Component | string> | Schema) */
+    /** @var list<Component | string | Htmlable> | Schema | Closure(mixed ...): (list<Component | string | Htmlable> | Schema) */
     protected array | Schema | Closure $schema = [];
 
     /** @var array<string, int> | null */
@@ -392,7 +393,7 @@ abstract class Component
         return $this->isHidden;
     }
 
-    /** @param list<Component | string> | Schema | Closure $components */
+    /** @param list<Component | string | Htmlable> | Schema | Closure $components */
     public function schema(array | Schema | Closure $components): static
     {
         $schema = $components instanceof Closure ? $components : Schema::from($components);
@@ -499,7 +500,7 @@ abstract class Component
         return Schema::from($schema, $this->columns, $this->hasGap, $this->isDense);
     }
 
-    /** @param list<Component | string> | Schema | Closure $components */
+    /** @param list<Component | string | Htmlable> | Schema | Closure $components */
     public function slot(string $name, array | Schema | Closure $components): static
     {
         if ($this instanceof Field || $this instanceof Form || ! static::CAN_CONTAIN_CHILDREN) {
