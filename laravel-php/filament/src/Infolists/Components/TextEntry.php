@@ -637,8 +637,11 @@ class TextEntry extends Entry
         }
 
         $props = [
-            ...($isList ? ['tooltip' => null, 'url' => null] : parent::getValueProps($context, $state, $parameters)),
-            'openUrlInNewTab' => $this->evaluateBoolean($this->shouldOpenUrlInNewTab, $context, 'openUrlInNewTab', $parameters),
+            ...($isList ? [
+                'tooltip' => null,
+                'url' => null,
+                'openUrlInNewTab' => $this->evaluateBoolean($this->shouldOpenUrlInNewTab, $context, 'openUrlInNewTab', $parameters),
+            ] : parent::getValueProps($context, $state, $parameters)),
             'color' => $isList ? null : $this->resolveColor($this->color, $context, 'color', $parameters),
             'icon' => $isList ? null : $this->resolveIcon($context, 'icon', $parameters),
             'iconColor' => $isList ? null : $this->resolveColor($this->iconColor, $context, 'iconColor', $parameters),

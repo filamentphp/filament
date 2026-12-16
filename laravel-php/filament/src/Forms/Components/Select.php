@@ -439,7 +439,7 @@ class Select extends Field
             }
         }
 
-        return $this->disableOptions($context, $ordered);
+        return $this->disableOptions($context, $ordered, $this->getSiblingRepeaterItemValues($context));
     }
 
     /**
@@ -465,19 +465,20 @@ class Select extends Field
      */
     protected function applyOptionDisabling(Context $context, array $options): array
     {
+        $siblingValues = $this->getSiblingRepeaterItemValues($context);
+
         return array_map(fn (array $option): array => array_key_exists('options', $option)
-            ? ['label' => $option['label'], 'options' => $this->disableOptions($context, $option['options'])]
-            : $this->disableOptions($context, [$option])[0], $options);
+            ? ['label' => $option['label'], 'options' => $this->disableOptions($context, $option['options'], $siblingValues)]
+            : $this->disableOptions($context, [$option], $siblingValues)[0], $options);
     }
 
     /**
      * @param  list<SelectOptionData>  $options
+     * @param  list<string>  $siblingValues
      * @return list<SelectOptionData>
      */
-    protected function disableOptions(Context $context, array $options): array
+    protected function disableOptions(Context $context, array $options, array $siblingValues): array
     {
-        $siblingValues = $this->getSiblingRepeaterItemValues($context);
-
         if ($this->disableOptionWhen === null && $siblingValues === []) {
             return $options;
         }
@@ -743,9 +744,13 @@ class Select extends Field
                 $option = $option->jsonSerialize();
             } elseif ($option instanceof stdClass) {
                 $option = (array) $option;
-            } elseif (is_array($option) && ! array_key_exists('options', $option) && ! (array_key_exists('value', $option) && array_key_exists('label', $option))) {
-                // A nested value-to-label array is a group, keyed by its label, as in Classic.
-                $option = ['label' => (string) $value, 'options' => $option];
+            } elseif (is_array($option) && ! is_array($option['options'] ?? null)) {
+                // In a named group, `value` and `label` are ordinary option values. Lists may contain option records.
+                $isRecord = isset($option['value'], $option['label']) && (is_bool($option['disabled'] ?? null) || (is_int($value) && count($option) === 2));
+
+                if (! $isRecord) {
+                    $option = ['label' => (string) $value, 'options' => $option];
+                }
             }
 
             if (! (is_array($option) && array_key_exists('options', $option))) {

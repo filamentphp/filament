@@ -14,6 +14,7 @@ use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Illuminate\Http\Request;
 
 enum SelectTestPriority
 {
@@ -419,6 +420,57 @@ it('sends option groups and validates their options like any other', function ()
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['nested' => 'draft', 'grouped' => 'published']])
         ->assertOk()->assertJsonMissingPath('errors');
     expect($submitted)->toBe(['nested' => 'draft', 'grouped' => 'published']);
+});
+
+it('keeps option record keys as values in named groups', function (): void {
+    $select = Select::make('field')->options([
+        'Fields' => ['value' => 'Value', 'label' => 'Label'],
+        'Settings' => ['options' => 'Options', 'disabled' => 'Disabled'],
+    ]);
+
+    expect($select->getOptions(new Context(Request::create('/'))))->toBe([
+        ['label' => 'Fields', 'options' => [['value' => 'value', 'label' => 'Value'], ['value' => 'label', 'label' => 'Label']]],
+        ['label' => 'Settings', 'options' => [['value' => 'options', 'label' => 'Options'], ['value' => 'disabled', 'label' => 'Disabled']]],
+    ]);
+});
+
+it('accepts option and group records in lists and expressions', function (): void {
+    $context = new Context(Request::create('/'));
+    $options = [
+        ['value' => 'draft', 'label' => 'Draft'],
+        ['label' => 'Reviewed', 'options' => [['value' => 'published', 'label' => 'Published', 'disabled' => true]]],
+    ];
+    $select = Select::make('status')->options($options);
+
+    expect($select->getOptions($context))->toBe($options);
+
+    $select->options(Expression::when(Expression::state('status')->is('draft'), then: [], otherwise: [
+        SelectOption::make('draft', 'Draft'),
+        SelectOption::group('Reviewed', [SelectOption::make('published', 'Published')->disabled()]),
+    ]));
+
+    expect($select->getOptions($context))->toBe($options);
+});
+
+it('reads sibling choices once across flat and grouped options', function (): void {
+    $select = new class('role') extends Select
+    {
+        public int $reads = 0;
+
+        public function getSiblingRepeaterItemStates(Context $context): array
+        {
+            $this->reads++;
+
+            return ['members.first.role' => 'editor', 'members.second.role' => 'owner'];
+        }
+    };
+    $select->disableOptionsWhenSelectedInSiblingRepeaterItems()->options(['owner' => 'Owner', 'Staff' => ['editor' => 'Editor'], 'guest' => 'Guest']);
+
+    expect($select->getOptions(new Context(Request::create('/'))))->toBe([
+        ['value' => 'owner', 'label' => 'Owner', 'disabled' => true],
+        ['label' => 'Staff', 'options' => [['value' => 'editor', 'label' => 'Editor', 'disabled' => true]]],
+        ['value' => 'guest', 'label' => 'Guest'],
+    ])->and($select->reads)->toBe(1);
 });
 
 it('labels enum options and accepts only enum cases', function (): void {

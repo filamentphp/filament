@@ -545,6 +545,18 @@ it('stops following a state expression once the server transforms the text', fun
         ->and(TextEntry::make('city')->state('Bath')->color('primary')->supportsLocalItems(true))->toBeTrue();
 });
 
+it('evaluates `openUrlInNewTab()` once per text entry', function (string | array $state): void {
+    $calls = 0;
+    $entry = TextEntry::make('name')->state($state)->url('/people')->openUrlInNewTab(static function () use (&$calls): bool {
+        $calls++;
+
+        return true;
+    });
+
+    expect($entry->getProps(new Context(Request::create('/')))['openUrlInNewTab'])->toBeTrue()
+        ->and($calls)->toBe(1);
+})->with(['scalar' => ['Ada'], 'list' => [['Ada', 'Grace']]]);
+
 it('uses Classic shortcuts for alignment, links and slots', function (): void {
     $context = new Context(Request::create('/'));
     $entry = TextEntry::make('name')->state('Ada')->alignEnd()->url('/people/1', shouldOpenInNewTab: true)
