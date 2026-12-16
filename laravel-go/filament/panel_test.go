@@ -27,6 +27,23 @@ func TestAPanelRedirectsToItsFirstPage(t *testing.T) {
 	client.Get("/admin/users").AssertOK()
 }
 
+func TestSimplePagesOnlyAppearInNavigationWhenEnabled(t *testing.T) {
+	client := newClient(t, filament.NewPanel("admin").Pages(
+		filament.NewSimplePage("onboarding"),
+		filament.NewPage("dashboard"),
+		filament.NewSimplePage("welcome").RegisterNavigation(true),
+	))
+
+	client.WithoutRedirects().Get("/admin").AssertRedirect("/admin/dashboard")
+	client.Get("/admin/dashboard").AssertPropMissing("page.simple").
+		AssertProp("panel.navigation.0.items", []map[string]any{
+			{"label": "Dashboard", "url": "/admin/dashboard", "active": true},
+			{"label": "Welcome", "url": "/admin/welcome", "active": false},
+		})
+	client.Get("/admin/onboarding").AssertOK().AssertProp("page.simple", true)
+	client.Get("/admin/welcome").AssertOK().AssertProp("page.simple", true)
+}
+
 func TestAPanelPathIsNormalized(t *testing.T) {
 	for path, want := range map[string]string{
 		"":         "/",

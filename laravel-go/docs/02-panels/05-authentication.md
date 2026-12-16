@@ -140,7 +140,9 @@ The form posts directly to the panel's authentication route. Live updates, compo
 
 ### Customizing the page layout
 
-Use `page.Content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. The form keeps its schema and original submission route:
+Authentication pages use the [simple page](pages#using-a-simple-page) layout. By default, a [centered schema](../schemas/layouts#centering-a-schema) limits the card to `filament.WidthMedium`. You may [change the width across the panel](../../../ui/docs/08-themes.md#changing-the-width-of-authentication-cards) in your theme.
+
+Use `page.Content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. This example puts the header above the card and leaves half the screen for a photo on larger screens:
 
 ```go
 import (
@@ -149,20 +151,39 @@ import (
 )
 
 func login(page *filament.LoginPage) {
-	page.Content(filament.NewSchema(
-		page.Header.
-			Heading("Welcome back"),
-		page.Section.
-			Schema(filament.NewSchema(
-				schemas.NewText("Sign in to view your projects."),
-				page.Form.
-					SubmitActionLabel("Continue"),
-			)),
-	))
+	page.Content(filament.NewSchema().
+		Columns(2).
+		Gap(false).
+		Components([]filament.Component{
+			schemas.NewCenter().
+				MaxWidth(filament.WidthMedium).
+				ExtraAttributes(map[string]string{"class": "project-login"}).
+				Schema([]filament.Component{
+					page.Header.
+						Heading("Welcome back"),
+					page.Section.
+						Schema([]filament.Component{
+							schemas.NewText("Sign in to view your projects."),
+							page.Form.
+								SubmitActionLabel("Continue"),
+						}),
+				}),
+		}))
 }
 ```
 
-To put the header beside the form on larger screens, use `Columns(2)` on the outer schema. To remove the card, place `page.Form` directly in that schema.
+Add the decorative photo to the second column in your [theme](themes):
+
+```css
+@media (width >= 64rem) {
+    .fi-simple-page-content:has(.project-login)::after {
+        content: '';
+        background: url('/images/lake.jpg') center / cover;
+    }
+}
+```
+
+To remove the card, place `page.Form` directly in `Center`. The form keeps its schema and original submission route.
 
 `page.Title()` sets the browser title and default heading. On the login and registration pages, it also sets the default submit label. `page.Header.Heading()` and `page.Form.SubmitActionLabel()` override these defaults in either order.
 

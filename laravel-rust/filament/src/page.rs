@@ -14,6 +14,7 @@ use crate::{Context, Schema};
 #[derive(Clone, Debug)]
 pub struct Page {
     slug: String,
+    is_simple: bool,
     title: Option<String>,
     heading: Option<String>,
     subheading: Option<String>,
@@ -33,6 +34,7 @@ impl Page {
     pub fn new(slug: impl Into<String>) -> Self {
         Self {
             slug: slug.into(),
+            is_simple: false,
             title: None,
             heading: None,
             subheading: None,
@@ -43,6 +45,17 @@ impl Page {
             navigation_group: None,
             registers_navigation: true,
             schema: Schema::default(),
+        }
+    }
+
+    /// Creates a page whose schema fills the screen without panel navigation or a page header.
+    /// Use [`Page::register_navigation`] to link to it from the panel.
+    #[must_use]
+    pub fn simple(slug: impl Into<String>) -> Self {
+        Self {
+            is_simple: true,
+            registers_navigation: false,
+            ..Self::new(slug)
         }
     }
 
@@ -110,8 +123,8 @@ impl Page {
         self
     }
 
-    /// Whether the page appears in the panel's navigation, which it does by default. A page left
-    /// out is still served at its URL.
+    /// Whether the page appears in the panel's navigation. Only simple pages are left out by
+    /// default. A page left out is still served at its URL.
     #[must_use]
     pub fn register_navigation(mut self, condition: bool) -> Self {
         self.registers_navigation = condition;
@@ -188,6 +201,7 @@ impl Page {
     pub(crate) async fn props(&self, url: &str, context: &Context) -> laravel::Result<PageProps> {
         let page = self.render(context).await?;
         Ok(PageProps {
+            simple: self.is_simple,
             heading: self.heading.clone().unwrap_or_else(|| page.title.clone()),
             page,
             subheading: self.subheading.clone(),
@@ -481,6 +495,8 @@ impl Page {
 pub(crate) struct PageProps {
     #[serde(flatten)]
     page: RenderedPage,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    simple: bool,
     heading: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     subheading: Option<String>,

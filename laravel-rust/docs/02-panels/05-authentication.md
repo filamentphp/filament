@@ -188,11 +188,13 @@ The form posts directly to the panel's authentication route. Live updates, compo
 
 ### Customizing the page layout
 
-Return a schema from `form()` to choose the fields. Use `content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. This example moves the header outside the card and omits the "Remember me" checkbox:
+Authentication pages use the [simple page](pages#using-a-simple-page) layout. By default, a [centered schema](../schemas/layouts#centering-a-schema) limits the card to `Width::Medium`. You may [change the width across the panel](../../../ui/docs/08-themes.md#changing-the-width-of-authentication-cards) in your theme.
+
+Return a schema from `form()` to choose the fields. Use `content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. This example puts the header above the card and leaves half the screen for a photo on larger screens:
 
 ```rust
-use filament::schemas::{Section, Text};
-use filament::{Panel, Schema};
+use filament::schemas::{Center, Section, Text};
+use filament::{Panel, Schema, Width};
 
 use crate::models::User;
 
@@ -210,23 +212,38 @@ Panel::new("projects")
                     .revealable(false),
             )
         })
-        .header(|header| header.heading("Welcome back"))
-        .submit_action_label("Continue")
         .content(|header, form| {
-            Schema::new((
-                header,
-                Section::new("")
+            Schema::new([
+                Center::new()
+                    .max_width(Width::Medium)
+                    .extra_attributes([("class", "project-login")])
                     .schema((
-                        Text::new("Sign in to view your projects."),
-                        form,
+                        header.heading("Welcome back"),
+                        Section::new("")
+                            .schema((
+                                Text::new("Sign in to view your projects."),
+                                form.submit_action_label("Continue"),
+                            )),
                     )),
-            ))
+            ])
             .columns(2)
+            .gap(false)
         })
     })
 ```
 
-`columns(2)` puts the header beside the form on larger screens. To remove the card, return `(header, form)` from `content()`.
+Add the decorative photo to the second column in your [theme](themes):
+
+```css
+@media (width >= 64rem) {
+    .fi-simple-page-content:has(.project-login)::after {
+        content: '';
+        background: url('/images/lake.jpg') center / cover;
+    }
+}
+```
+
+To remove the card, place `form` directly in `Center`. The form uses your `form()` schema and keeps its original submission route.
 
 Use `title()` to set the browser title. The heading defaults to the title, as does the submit label on login and registration pages. You may use `header()` and `submit_action_label()` without changing the layout.
 

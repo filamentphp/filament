@@ -18,16 +18,22 @@ async fn registering_and_verifying_returns_to_the_requested_workspace_page(app: 
         .assert_inertia()
         .component("filament/Auth")
         .equals("panel.brandName", "Workspace")
-        .equals("authPage.schema.0.schema.0.props.logo", "Workspace")
         .equals(
-            "authPage.schema.0.schema.0.schema.1.props.url",
+            "authPage.schema.0.schema.0.schema.0.props.logo",
+            "Workspace",
+        )
+        .equals(
+            "authPage.schema.0.schema.0.schema.0.schema.1.props.url",
             "/account/register",
         )
         .equals(
-            "authPage.schema.0.schema.1.schema.1.schema.0.schema.0.props.url",
+            "authPage.schema.0.schema.0.schema.1.schema.1.schema.0.schema.0.props.url",
             "/account/password-reset/request",
         )
-        .equals("authPage.schema.0.schema.1.schema.2.type", "checkbox");
+        .equals(
+            "authPage.schema.0.schema.0.schema.1.schema.2.type",
+            "checkbox",
+        );
     let registered = app
         .post("/account/register")
         .with_cookies_from(&guest)

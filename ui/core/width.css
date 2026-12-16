@@ -1,4 +1,5 @@
 .fi-modal,
+.fi-sc-center-content,
 .fi-action-group-menu {
     &.fi-width-3xs {
         width: var(--container-3xs, 16rem);

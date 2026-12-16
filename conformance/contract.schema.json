@@ -317,6 +317,10 @@
                 "title": {
                     "type": "string"
                 },
+                "simple": {
+                    "type": "boolean",
+                    "description": "The schema fills the page without the panel's navigation and header."
+                },
                 "heading": {
                     "type": "string"
                 },
@@ -362,6 +366,59 @@
         },
         "BuiltInSchemaComponent": {
             "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "center"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/CenterProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
                 {
                     "type": "object",
                     "properties": {
@@ -1655,107 +1712,57 @@
             ],
             "description": "A field's value: any JSON value, such as text, a select's chosen value or values, a repeater's item keys in order, a custom field's number, or nothing."
         },
-        "SectionProps": {
+        "CenterProps": {
             "type": "object",
             "properties": {
-                "collapsible": {
-                    "type": "boolean",
-                    "description": "Enables a disclosure control. Defaults to false."
-                },
-                "collapsed": {
-                    "type": "boolean",
-                    "description": "Initial collapsed state, used until a user choice or stored preference exists. Defaults to false."
-                },
-                "persistCollapsed": {
-                    "type": "boolean",
-                    "description": "Remembers the user's choice in the browser, under the component's absolute key. Defaults to false."
-                },
-                "extraAttributes": {
-                    "$ref": "#/definitions/ExtraAttributes"
-                },
-                "heading": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "description": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "label": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "A label above the section, between the `beforeLabel` and `afterLabel` slots."
-                },
-                "headingLevel": {
-                    "$ref": "#/definitions/HeadingLevel",
-                    "description": "The semantic heading element, independent of its appearance. Defaults to `h2`."
-                },
-                "icon": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "iconColor": {
+                "maxWidth": {
                     "anyOf": [
                         {
-                            "$ref": "#/definitions/Color"
+                            "$ref": "#/definitions/Width"
                         },
                         {
                             "type": "null"
                         }
                     ]
                 },
-                "iconSize": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "enum": [
-                        "sm",
-                        "md",
-                        "lg",
-                        null
-                    ],
-                    "description": "Defaults to `lg`."
-                },
-                "aside": {
-                    "type": "boolean",
-                    "description": "Places the header beside the content when the section is at least `64rem` wide. Defaults to false."
-                },
-                "contentBefore": {
-                    "type": "boolean",
-                    "description": "Places the content before the header when it is aside. Defaults to false."
-                },
-                "compact": {
-                    "type": "boolean",
-                    "description": "Uses less padding. Defaults to false."
-                },
-                "secondary": {
-                    "type": "boolean",
-                    "description": "Uses a less contrasting background. Defaults to false."
-                },
-                "divided": {
-                    "type": "boolean",
-                    "description": "Divides the content's components from each other. Defaults to false."
-                },
-                "contained": {
-                    "type": "boolean",
-                    "description": "Draws the section as a card. Defaults to true."
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
                 }
             },
-            "required": [
-                "heading",
-                "description"
-            ],
             "additionalProperties": false,
-            "description": "The `props` of a `section` component. Its named positions are the `afterHeader`, `footer`, `beforeLabel`, `afterLabel`, `aboveContent` and `belowContent` slots."
+            "description": "A child schema centered in the available space."
+        },
+        "Width": {
+            "type": "string",
+            "enum": [
+                "3xs",
+                "2xs",
+                "xs",
+                "sm",
+                "md",
+                "lg",
+                "xl",
+                "2xl",
+                "3xl",
+                "4xl",
+                "5xl",
+                "6xl",
+                "7xl",
+                "none",
+                "full",
+                "min",
+                "max",
+                "fit",
+                "prose",
+                "container",
+                "screen-sm",
+                "screen-md",
+                "screen-lg",
+                "screen-xl",
+                "screen-2xl",
+                "screen"
+            ],
+            "description": "A maximum width on Tailwind's scale."
         },
         "ExtraAttributes": {
             "type": "object",
@@ -1771,23 +1778,6 @@
                 ]
             },
             "description": "HTML attributes by name, sent only when there are some. `true` adds an attribute without a value. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
-        },
-        "HeadingLevel": {
-            "type": "string",
-            "enum": [
-                "h1",
-                "h2",
-                "h3",
-                "h4",
-                "h5",
-                "h6"
-            ],
-            "description": "A semantic HTML heading level."
-        },
-        "Color": {
-            "type": "string",
-            "description": "A semantic, Tailwind or custom stylesheet color name.",
-            "pattern": "^[a-z][a-z0-9-]*$"
         },
         "ModalSurfaceDefinition": {
             "type": "object",
@@ -1916,38 +1906,6 @@
             "additionalProperties": false,
             "description": "The presentation and default footer labels of a modal."
         },
-        "Width": {
-            "type": "string",
-            "enum": [
-                "3xs",
-                "2xs",
-                "xs",
-                "sm",
-                "md",
-                "lg",
-                "xl",
-                "2xl",
-                "3xl",
-                "4xl",
-                "5xl",
-                "6xl",
-                "7xl",
-                "none",
-                "full",
-                "min",
-                "max",
-                "fit",
-                "prose",
-                "container",
-                "screen-sm",
-                "screen-md",
-                "screen-lg",
-                "screen-xl",
-                "screen-2xl",
-                "screen"
-            ],
-            "description": "A maximum width on Tailwind's scale."
-        },
         "Alignment": {
             "type": "string",
             "enum": [
@@ -1989,6 +1947,125 @@
             ],
             "additionalProperties": false,
             "description": "Separately mounted content. Explicit forms own any editable state."
+        },
+        "SectionProps": {
+            "type": "object",
+            "properties": {
+                "collapsible": {
+                    "type": "boolean",
+                    "description": "Enables a disclosure control. Defaults to false."
+                },
+                "collapsed": {
+                    "type": "boolean",
+                    "description": "Initial collapsed state, used until a user choice or stored preference exists. Defaults to false."
+                },
+                "persistCollapsed": {
+                    "type": "boolean",
+                    "description": "Remembers the user's choice in the browser, under the component's absolute key. Defaults to false."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "heading": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "description": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "label": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A label above the section, between the `beforeLabel` and `afterLabel` slots."
+                },
+                "headingLevel": {
+                    "$ref": "#/definitions/HeadingLevel",
+                    "description": "The semantic heading element, independent of its appearance. Defaults to `h2`."
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "iconColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "iconSize": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        null
+                    ],
+                    "description": "Defaults to `lg`."
+                },
+                "aside": {
+                    "type": "boolean",
+                    "description": "Places the header beside the content when the section is at least `64rem` wide. Defaults to false."
+                },
+                "contentBefore": {
+                    "type": "boolean",
+                    "description": "Places the content before the header when it is aside. Defaults to false."
+                },
+                "compact": {
+                    "type": "boolean",
+                    "description": "Uses less padding. Defaults to false."
+                },
+                "secondary": {
+                    "type": "boolean",
+                    "description": "Uses a less contrasting background. Defaults to false."
+                },
+                "divided": {
+                    "type": "boolean",
+                    "description": "Divides the content's components from each other. Defaults to false."
+                },
+                "contained": {
+                    "type": "boolean",
+                    "description": "Draws the section as a card. Defaults to true."
+                }
+            },
+            "required": [
+                "heading",
+                "description"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `section` component. Its named positions are the `afterHeader`, `footer`, `beforeLabel`, `afterLabel`, `aboveContent` and `belowContent` slots."
+        },
+        "HeadingLevel": {
+            "type": "string",
+            "enum": [
+                "h1",
+                "h2",
+                "h3",
+                "h4",
+                "h5",
+                "h6"
+            ],
+            "description": "A semantic HTML heading level."
+        },
+        "Color": {
+            "type": "string",
+            "description": "A semantic, Tailwind or custom stylesheet color name.",
+            "pattern": "^[a-z][a-z0-9-]*$"
         },
         "SimpleHeaderProps": {
             "type": "object",
@@ -4602,6 +4679,7 @@
                     "type": "string",
                     "not": {
                         "enum": [
+                            "center",
                             "section",
                             "simple-header",
                             "slot",
@@ -4748,6 +4826,9 @@
         "SchemaComponentProps": {
             "type": "object",
             "properties": {
+                "center": {
+                    "$ref": "#/definitions/CenterProps"
+                },
                 "section": {
                     "$ref": "#/definitions/SectionProps"
                 },
@@ -4835,6 +4916,7 @@
                 }
             },
             "required": [
+                "center",
                 "section",
                 "simple-header",
                 "slot",

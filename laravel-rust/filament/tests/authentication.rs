@@ -71,7 +71,8 @@ fn app() -> Application {
                     .can_access_panel(false)
                     .can_access_panel(|user: &User| user.name == "Asha")
                     .registration(create_user)
-                    .password_reset(),
+                    .password_reset()
+                    .pages([Page::new("dashboard"), Page::simple("welcome")]),
             );
         })
         .create()
@@ -109,9 +110,9 @@ async fn clearing_the_login_title_uses_the_page_fallback_for_the_heading_and_sub
         .await
         .assert_inertia()
         .equals("authPage.title", "Login")
-        .equals("authPage.schema.0.schema.0.props.heading", "Login")
+        .equals("authPage.schema.0.schema.0.schema.0.props.heading", "Login")
         .equals(
-            "authPage.schema.0.schema.1.props.submitActionLabel",
+            "authPage.schema.0.schema.0.schema.1.props.submitActionLabel",
             "Login",
         );
 }
@@ -122,19 +123,26 @@ async fn account_schemas_use_the_final_panel_path_and_keep_independent_page_sett
     app.get("/work/login")
         .await
         .assert_inertia()
+        .equals("authPage.schema.0.type", "center")
+        .equals("authPage.schema.0.props.maxWidth", "md")
+        .equals("authPage.schema.0.schema.0.type", "section")
+        .missing("authPage.methodsUrl")
         .equals(
-            "authPage.schema.0.schema.0.schema.1.props.url",
+            "authPage.schema.0.schema.0.schema.0.schema.1.props.url",
             "/work/register",
         )
         .equals(
-            "authPage.schema.0.schema.1.schema.1.props.revealable",
+            "authPage.schema.0.schema.0.schema.1.schema.1.props.revealable",
             false,
         )
         .equals(
-            "authPage.schema.0.schema.1.schema.1.schema.0.schema.0.props.url",
+            "authPage.schema.0.schema.0.schema.1.schema.1.schema.0.schema.0.props.url",
             "/work/password-reset/request",
         )
-        .equals("authPage.schema.0.schema.1.props.state.remember", false);
+        .equals(
+            "authPage.schema.0.schema.0.schema.1.props.state.remember",
+            false,
+        );
     app.get("/work/register")
         .await
         .assert_inertia()
@@ -154,23 +162,29 @@ async fn account_schemas_use_the_final_panel_path_and_keep_independent_page_sett
         .await
         .assert_inertia()
         .equals(
-            "authPage.schema.0.schema.1.schema.0.props.label",
+            "authPage.schema.0.schema.0.schema.1.schema.0.props.label",
             "Account email",
         )
         .equals(
-            "authPage.schema.0.schema.1.props.submitActionLabel",
+            "authPage.schema.0.schema.0.schema.1.props.submitActionLabel",
             "Send email",
         );
     app.get("/work/password-reset/reset")
         .await
         .assert_inertia()
         .equals(
-            "authPage.schema.0.schema.0.schema.0.props.content",
+            "authPage.schema.0.schema.0.schema.0.schema.0.props.content",
             "Choose a new password.",
         )
-        .equals("authPage.schema.0.schema.1.props.state.email", "")
-        .equals("authPage.schema.0.schema.1.schema.0.props.readOnly", false)
-        .equals("authPage.schema.0.schema.1.schema.0.props.autofocus", true);
+        .equals("authPage.schema.0.schema.0.schema.1.props.state.email", "")
+        .equals(
+            "authPage.schema.0.schema.0.schema.1.schema.0.props.readOnly",
+            false,
+        )
+        .equals(
+            "authPage.schema.0.schema.0.schema.1.schema.0.props.autofocus",
+            true,
+        );
 }
 
 #[laravel::test]
@@ -259,6 +273,15 @@ async fn access_is_checked_before_login_and_on_each_request_including_uploads() 
         .with_cookies_from(&signed_in)
         .await
         .assert_forbidden();
+    app.get("/work/welcome")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_forbidden();
+    app.post("/work/welcome")
+        .with_cookies_from(&signed_in)
+        .json(json!({}))
+        .await
+        .assert_forbidden();
     app.post("/work/dashboard")
         .with_cookies_from(&signed_in)
         .json(json!({}))
@@ -337,10 +360,19 @@ async fn reset_links_use_the_originating_panel_and_check_access_before_sending_a
         .await
         .assert_ok()
         .assert_inertia()
-        .equals("authPage.schema.0.schema.1.props.state.email", email)
-        .equals("authPage.schema.0.schema.1.schema.0.props.readOnly", true)
-        .equals("authPage.schema.0.schema.1.schema.1.props.autofocus", true)
-        .missing("authPage.schema.0.schema.1.props.state.token")
+        .equals(
+            "authPage.schema.0.schema.0.schema.1.props.state.email",
+            email,
+        )
+        .equals(
+            "authPage.schema.0.schema.0.schema.1.schema.0.props.readOnly",
+            true,
+        )
+        .equals(
+            "authPage.schema.0.schema.0.schema.1.schema.1.props.autofocus",
+            true,
+        )
+        .missing("authPage.schema.0.schema.0.schema.1.props.state.token")
         .equals("authPage.token", link.token.clone())
         .equals("authPage.submitUrl", "/work/password-reset/reset");
     app.post("/work/password-reset/reset")

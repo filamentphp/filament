@@ -3,6 +3,7 @@
 namespace Filament;
 
 use BackedEnum;
+use Filament\Auth\Pages\AuthPage;
 use Filament\Http\AuthenticatePanel;
 use Filament\Http\MethodController;
 use Filament\Http\PageController;
@@ -40,7 +41,7 @@ class Panel
     public function __construct(protected string $id)
     {
         $this->path = '/' . trim($id, '/');
-        $this->pages = [Page::make('dashboard')];
+        $this->pages([Page::make('dashboard')]);
     }
 
     public static function make(string $id): static
@@ -87,7 +88,17 @@ class Panel
     /** @param list<Page | class-string<Page>> $pages */
     public function pages(array $pages): static
     {
-        $this->pages = array_map(static fn (Page | string $page): Page => is_string($page) ? app($page) : $page, $pages);
+        $this->pages = array_map(static function (Page | string $page): Page {
+            if (is_string($page) && ! is_a($page, AuthPage::class, true)) {
+                $page = app($page);
+            }
+
+            if (is_string($page) || $page instanceof AuthPage) {
+                throw new LogicException('Register account pages using their authentication methods instead of `pages()`.');
+            }
+
+            return $page;
+        }, $pages);
 
         return $this;
     }

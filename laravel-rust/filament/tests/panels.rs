@@ -34,6 +34,36 @@ async fn a_panel_redirects_to_its_first_page() {
 }
 
 #[laravel::test]
+async fn simple_pages_only_appear_in_navigation_when_registered() {
+    let app = common::app([Panel::new("admin").pages([
+        Page::simple("onboarding"),
+        Page::new("dashboard"),
+        Page::simple("welcome").register_navigation(true),
+    ])]);
+
+    app.get("/admin")
+        .await
+        .assert_redirect_to("/admin/dashboard");
+    app.get("/admin/dashboard")
+        .await
+        .assert_inertia()
+        .missing("page.simple")
+        .equals("panel.navigation.0.items.0.url", "/admin/dashboard")
+        .equals("panel.navigation.0.items.1.url", "/admin/welcome")
+        .missing("panel.navigation.0.items.2");
+    app.get("/admin/welcome")
+        .await
+        .assert_inertia()
+        .equals("page.simple", true)
+        .equals("panel.navigation.0.items.1.active", true);
+    app.get("/admin/onboarding")
+        .await
+        .assert_inertia()
+        .equals("page.simple", true)
+        .equals("page.schema", json!([]));
+}
+
+#[laravel::test]
 async fn a_panel_path_gets_a_leading_slash_and_loses_a_trailing_one() {
     let app = common::app([Panel::new("admin").path("backend/").pages(pages())]);
 

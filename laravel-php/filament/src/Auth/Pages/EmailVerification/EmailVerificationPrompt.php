@@ -12,7 +12,7 @@ class EmailVerificationPrompt extends AuthPage
         return 'Verify your email address';
     }
 
-    public function getSubheading(): Schema
+    public function getSubheadingSchema(): Schema
     {
         return Schema::center('Follow the link we sent to your email address to verify your account.');
     }

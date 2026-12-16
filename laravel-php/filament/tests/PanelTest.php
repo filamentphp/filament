@@ -1,18 +1,24 @@
 <?php
 
+use Filament\Auth\Pages\Login;
 use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
 use Filament\Auth\Pages\PasswordReset\ResetPassword;
 use Filament\Context;
 use Filament\Contracts\HasIcon;
 use Filament\Contracts\HasLabel;
+use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
 use Filament\Heroicon;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Center;
 use Filament\Schemas\Components\Text;
+use Filament\SimplePage;
+use Filament\Width;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -43,6 +49,61 @@ it('registers the default dashboard and panel redirect', function (): void {
     expect(route('filament.admin.home', absolute: false))->toBe('/admin');
     expect(route('filament.admin.pages.dashboard', absolute: false))->toBe('/admin/dashboard');
     expect(route('filament.admin.pages.dashboard.methods', absolute: false))->toBe('/admin/dashboard');
+});
+
+it('registers simple page classes and instances alongside ordinary pages', function (): void {
+    Panel::make('admin')->pages([
+        Onboarding::class,
+        Page::make('dashboard'),
+        SimplePage::make('welcome')->registerNavigation(),
+    ])->register();
+
+    $this->get('/admin')->assertRedirect('/admin/dashboard');
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])
+        ->assertJsonMissingPath('props.page.simple')
+        ->assertJsonCount(2, 'props.panel.navigation.0.items')
+        ->assertJsonPath('props.panel.navigation.0.items.1.url', '/admin/welcome');
+    $this->get('/admin/onboarding', ['X-Inertia' => 'true'])
+        ->assertJsonPath('props.page.simple', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.props.content', 'Welcome');
+});
+
+it('applies only the last width setting to a centered schema', function (): void {
+    $width = Expression::when(Expression::state('layout')->is('wide'), Width::Large, Width::Small);
+
+    Panel::make('admin')->pages([Page::make('projects')->content([
+        Form::make('project')->schema([
+            TextInput::make('layout')->default('wide'),
+            Center::make()->maxWidth(Width::Medium)->maxWidth(static fn (Get $get): Width => $get('layout') === 'wide' ? Width::Large : Width::Small),
+            Center::make()->maxWidth($width),
+            Center::make()->maxWidth($width)->maxWidth(null),
+            Center::make()->maxWidth(static fn (): string => '  '),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/projects', ['X-Inertia' => 'true'])
+        ->assertJsonPath('props.page.schema.0.schema.1.props.maxWidth', 'lg')
+        ->assertJsonPath('props.page.schema.0.schema.2.props.maxWidth', 'lg')
+        ->assertJsonPath('props.page.schema.0.schema.2.expressions.maxWidth.if.2.value', 'sm')
+        ->assertJsonMissingPath('props.page.schema.0.schema.3.props.maxWidth')
+        ->assertJsonMissingPath('props.page.schema.0.schema.3.expressions.maxWidth')
+        ->assertJsonMissingPath('props.page.schema.0.schema.4.props.maxWidth');
+});
+
+it('only registers account pages through the panel authentication features', function (): void {
+    $panel = Panel::make('staff');
+
+    expect(static fn () => $panel->pages([Login::class]))->toThrow(LogicException::class, 'pages()');
+
+    $login = app(Login::class, ['panel' => $panel]);
+    app()->instance(SimplePage::class, $login);
+
+    expect(static fn () => $panel->pages([$login]))->toThrow(LogicException::class, 'pages()');
+    expect(static fn () => $panel->pages([SimplePage::class]))->toThrow(LogicException::class, 'pages()');
+
+    app()->bind(Page::class, static fn (): Login => $login);
+
+    expect(static fn () => Panel::make('admin')->register())->toThrow(LogicException::class, 'pages()');
 });
 
 it('requires an access decision for built-in login and rejects conflicting page routes', function (): void {
@@ -76,8 +137,8 @@ it('keeps disabled account routes absent and runs application middleware on the 
     $this->get('/staff/login', ['X-Panel-Access' => 'allowed', 'X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.auth', ['user' => null])
         ->assertJsonPath('props.authPage.screen', 'login')
-        ->assertJsonMissingPath('props.authPage.schema.0.schema.0.schema')
-        ->assertJsonMissingPath('props.authPage.schema.0.schema.1.schema.1.schema');
+        ->assertJsonMissingPath('props.authPage.schema.0.schema.0.schema.0.schema')
+        ->assertJsonMissingPath('props.authPage.schema.0.schema.0.schema.1.schema.1.schema');
     $this->get('/staff/register')->assertNotFound();
     $this->post('/staff/password-reset/request')->assertNotFound();
 });
@@ -91,8 +152,8 @@ it('respects field autofocus overrides on both password reset pages', function (
 
     $headers = ['X-Inertia' => 'true'];
     $this->get('/staff/password-reset/request', $headers)->assertOk()
-        ->assertJsonPath('props.authPage.schema.0.schema.1.schema.0.props.name', 'email')
-        ->assertJsonMissingPath('props.authPage.schema.0.schema.1.schema.0.props.autofocus');
+        ->assertJsonPath('props.authPage.schema.0.schema.0.schema.1.schema.0.props.name', 'email')
+        ->assertJsonMissingPath('props.authPage.schema.0.schema.0.schema.1.schema.0.props.autofocus');
     $this->get('/staff/password-reset/reset?email=asha@example.com', $headers)->assertOk()
         ->assertJsonPath('props.authPage.schema.1.schema.1.props.name', 'password')
         ->assertJsonMissingPath('props.authPage.schema.1.schema.1.props.autofocus');
@@ -108,7 +169,7 @@ it('can customize just the reset page and fill its fields from the current reque
 
     $headers = ['X-Inertia' => 'true'];
     $this->get('/office/login', $headers)->assertOk()
-        ->assertJsonPath('props.authPage.schema.0.schema.1.schema.1.schema.0.schema.0.props.url', '/office/password-reset/request');
+        ->assertJsonPath('props.authPage.schema.0.schema.0.schema.1.schema.1.schema.0.schema.0.props.url', '/office/password-reset/request');
     $this->get('/office/password-reset/request', $headers)->assertOk()
         ->assertJsonPath('props.authPage.title', 'Forgot password?');
 
@@ -448,6 +509,14 @@ it('serves panel pages and request callbacks through Laravel cached routes', fun
             ->assertJsonPath('props.page.schema.0.props.content', $content);
     }
 });
+
+class Onboarding extends SimplePage
+{
+    public function getContent(): Schema
+    {
+        return Schema::make()->components([Center::make()->schema(['Welcome'])]);
+    }
+}
 
 class StaffRequestPasswordReset extends RequestPasswordReset
 {

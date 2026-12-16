@@ -6,6 +6,27 @@ title: Layouts
 
 Schemas arrange their components in a responsive grid. You may set the [columns](#grid-system) of a component, how many columns each child [spans](#grid-column-spans), and the [spacing](#controlling-spacing-between-components) between them.
 
+## Centering a schema
+
+Use `Center` to center a schema horizontally and vertically in the available space. By default, the schema uses the available width. You may limit it with `maxWidth()`:
+
+```php
+use Filament\Schemas\Components\Center;
+use Filament\Schemas\Components\Section;
+use Filament\Width;
+
+Center::make()
+    ->maxWidth(Width::Large)
+    ->schema([
+        Section::make('Project brief')
+            ->schema(['Describe the goals of your project.']),
+    ]);
+```
+
+<DynamicSetting language="php" methods="maxWidth()" expressions="browser" />
+
+Use `maxWidth(null)` to remove the limit. To align components in a row instead, use `Schema::center()`.
+
 ## Adding a simple header
 
 Use `SimpleHeader` for a centered page heading. You may add a text logo above it with `logo()` and components below it with `schema()`:

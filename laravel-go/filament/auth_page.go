@@ -26,7 +26,7 @@ func (a *AuthPage) Title(title string) *AuthPage {
 	return a
 }
 
-// Content replaces the section around the header and form.
+// Content replaces the default centered section around the header and form.
 func (a *AuthPage) Content[V fixedSchemaContent](components V) *AuthPage {
 	a.page.Content(components)
 
@@ -76,14 +76,14 @@ func (p *Panel) authScreens(brand string) []authScreen {
 
 	var screens []authScreen
 	add := func(name, path, title string, fields ...Component) AuthPage {
-		page := NewPage(path).Title(title)
+		page := NewSimplePage(path).Title(title)
 		defaultTitle := func(*Context) (string, error) { return page.displayTitle(), nil }
 		header := NewSimpleHeader(defaultTitle).Logo(brand)
 		form := &Form{}
 		form.FormBase = NewFormBase(form, "form")
 		form.Schema(fields).SubmitActionLabel(defaultTitle)
 		section := NewSection("").Schema(NewSchema(header, form))
-		page.Content(NewSchema(section))
+		page.Content(NewSchema(NewCenter().MaxWidth(WidthMedium).Schema(NewSchema(section))))
 		screens = append(screens, authScreen{name, page})
 
 		return AuthPage{Header: header, Form: form, Section: section, page: page}

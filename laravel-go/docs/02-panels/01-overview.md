@@ -26,7 +26,9 @@ laravel.Options{
 
 Register the same panels for every user, and work out anything that depends on the request in [component callbacks](../forms/overview#field-callbacks).
 
-A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `Pages()` replaces. The navigation lists the pages in order, unless they [set a sort](navigation#sorting-navigation-items), and the panel's path redirects to the first one.
+A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `Pages()` replaces. The navigation lists pages in registration order unless they [set a sort](navigation#sorting-navigation-items).
+
+The panel's path redirects to the first page in the navigation. If all pages are hidden from navigation, it redirects to the first registered page.
 
 ## Changing the brand name
 

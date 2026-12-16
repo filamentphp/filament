@@ -22,6 +22,7 @@ import { evaluate } from '../core/expression'
 import { ownValue, validationMessages } from '../core/object'
 import { Action } from './action'
 import { ActionGroup } from './action-group'
+import { Center } from './center'
 import { CheckboxField } from './checkbox'
 import {
     type ComponentRenderer,
@@ -60,6 +61,13 @@ registerBuiltIns({
             _props: SchemaComponentProps['slot'],
             { children }: ComponentRendererContext,
         ) => children,
+        { layoutOnly: true },
+    ),
+    center: Object.assign(
+        (
+            props: SchemaComponentProps['center'],
+            { children }: ComponentRendererContext,
+        ) => <Center {...props}>{children}</Center>,
         { layoutOnly: true },
     ),
     section: Object.assign(

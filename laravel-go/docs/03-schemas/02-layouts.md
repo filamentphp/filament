@@ -6,6 +6,28 @@ title: Layouts
 
 Schemas arrange their components in a responsive grid. You may set the [columns](#grid-system) of a component, how many columns each child [spans](#grid-column-spans), and the [spacing](#controlling-spacing-between-components) between them.
 
+## Centering a schema
+
+Use `Center` to center a schema horizontally and vertically in the available space. By default, the schema uses the available width. You may limit it with `MaxWidth()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewCenter().
+	MaxWidth(filament.WidthLarge).
+	Schema([]filament.Component{
+		schemas.NewSection("Project brief").
+			Schema([]string{"Describe the goals of your project."}),
+	})
+```
+
+<DynamicSetting language="go" methods="MaxWidth()" expressions="browser" />
+
+Use `WithoutMaxWidth()` to remove the limit. To align components in a row instead, use `filament.Center()`.
+
 ## Adding a simple header
 
 Use `SimpleHeader` for a centered page heading. You may add a text logo above it with `Logo()` and components below it with `Schema()`:

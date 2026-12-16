@@ -22,6 +22,8 @@
 @import './action-group.css' layer(filament.components);
 @import './panel.css' layer(filament.components);
 @import './auth.css' layer(filament.components);
+@import './simple-layout.css' layer(filament.components);
+@import './center.css' layer(filament.components);
 @import './schema.css' layer(filament.components);
 @import './simple-header.css' layer(filament.components);
 @import './section.css' layer(filament.components);

@@ -11,6 +11,7 @@ import (
 type Page struct {
 	slug                 string
 	title                string
+	simple               bool
 	heading              string
 	subheading           string
 	navigationLabel      string
@@ -26,6 +27,15 @@ type Page struct {
 // such as "Site Settings" for site-settings, until [Page.Title] sets one.
 func NewPage(slug string) *Page {
 	return &Page{slug: slug, navigationSort: -1}
+}
+
+// NewSimplePage returns a page without the panel navigation or page header.
+// Use [Page.RegisterNavigation] to link to it from other pages.
+func NewSimplePage(slug string) *Page {
+	page := NewPage(slug)
+	page.simple = true
+
+	return page.RegisterNavigation(false)
 }
 
 // Title sets the title of the page, which is also its heading and navigation
@@ -123,6 +133,7 @@ func (p *Page) displayTitle() string {
 
 type pageProps struct {
 	Title        string       `json:"title"`
+	Simple       bool         `json:"simple,omitzero"`
 	Heading      string       `json:"heading"`
 	Subheading   string       `json:"subheading,omitempty"`
 	MethodsURL   string       `json:"methodsUrl"`
@@ -145,6 +156,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 
 	return pageProps{
 		Title:        title,
+		Simple:       p.simple,
 		Heading:      cmp.Or(p.heading, title),
 		Subheading:   p.subheading,
 		MethodsURL:   url,

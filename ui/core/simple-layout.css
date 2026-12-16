@@ -1,0 +1,24 @@
+.fi-simple-layout {
+    @apply text-fi-text grid min-h-dvh;
+
+    grid-template-columns: minmax(0, 1fr);
+    background-color: var(--fi-body-bg);
+}
+
+.fi-simple-main {
+    @apply flex min-w-0 flex-col wrap-anywhere;
+
+    & > form {
+        @apply flex justify-center;
+
+        padding-bottom: var(--fi-page-padding);
+    }
+}
+
+.fi-simple-page-content {
+    @apply grow;
+
+    & > .fi-sc-item > .fi-sc-center {
+        padding: var(--fi-page-padding);
+    }
+}

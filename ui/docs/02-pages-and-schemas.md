@@ -13,6 +13,12 @@ An ordinary panel page renders the Inertia page `filament/Page`. It receives two
 - `panel`: the panel's `id`, `path`, `brandName` and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
 - `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout`, and the `methodsUrl` its components [call methods](custom-components#calling-methods-on-the-server) through.
 
+### Rendering simple pages
+
+When `page.simple` is `true`, `filament/Page` renders the schema without the topbar or page header. Forms and actions still use `page.methodsUrl`.
+
+The `center` component centers its child schema in the available space and accepts an optional `maxWidth` from the `Width` scale. Use `simple-header` to place a heading inside the schema.
+
 ### Rendering authentication pages
 
 The Inertia page `filament/Auth` receives `panel` with empty navigation and `authPage` of type `AuthPage`. It renders `title`, `schema` and optional `schemaLayout`. A `simple-header` displays its `heading`, optional `logo` text and a child schema for the subheading. A `checkbox` binds a boolean value using `FieldProps`.
@@ -72,7 +78,9 @@ export function Content({ page }: { page: Page }) {
 }
 ```
 
-`SchemaLayout` has `columns` and `gap`. `columns` is a `Responsive` map of column counts, such as `{ default: 1, md: 2 }`. `gap` is `compact` when the backend calls `dense()` (`dense(true)` in Laravel Rust, `Dense(true)` in Laravel Go), and `none` when it calls `gap(false)` (`Gap(false)` in Laravel Go). Omit it for normal spacing.
+`SchemaLayout` has `columns`, `gap` and `alignment`. `columns` is a `Responsive` map of column counts, such as `{ default: 1, md: 2 }`. `gap` is `compact` when the backend calls `dense()` (`dense(true)` in Laravel Rust, `Dense(true)` in Laravel Go), and `none` when it calls `gap(false)` (`Gap(false)` in Laravel Go). Omit it for normal spacing.
+
+`alignment` positions components in a row using `start`, `center`, `end` or `between`. To center a child schema on both axes, use the `center` component.
 
 Each child node may set `columnSpan`, such as `{ default: 'full', xl: 2 }`. `Responsive` maps take the breakpoints `default`, `sm` (40rem), `md` (48rem), `lg` (64rem), `xl` (80rem) and `2xl` (96rem). Each value applies until the next breakpoint you set.
 

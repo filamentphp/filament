@@ -3225,6 +3225,17 @@ func navigationConformancePanel() *filament.Panel {
 		filament.NewPage("billing").NavigationGroup("Settings").NavigationSort(-2),
 		filament.NewPage("reports").NavigationLabel("All reports").NavigationIcon(filament.HeroiconChartBar).NavigationSort(2),
 		filament.NewPage("audit").RegisterNavigation(false),
+		filament.NewSimplePage("welcome").Content(filament.NewSchema(
+			schemas.NewCenter().MaxWidth(filament.WidthLarge).Schema(filament.NewSchema(
+				forms.NewForm("project").Schema(filament.NewSchema(
+					forms.NewTextInput("name").Required(true),
+					forms.NewRepeater("tasks").DefaultItems(0).Schema(filament.NewSchema(
+						schemas.NewCenter().MaxWidth(filament.When(filament.State("title").IsFilled(), filament.WidthMedium, filament.WidthSmall)).
+							Schema(filament.NewSchema(forms.NewTextInput("title"))),
+					)),
+				)),
+			)),
+		)),
 		filament.NewPage("overview").Title("Overview").Heading("Welcome back").Subheading("Here is what changed.").NavigationSort(1),
 		filament.NewPage("help").Subheading("").NavigationIcon(""),
 		filament.NewPage("archive").NavigationGroup("Archive").NavigationSort(-5),

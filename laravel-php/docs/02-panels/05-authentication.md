@@ -120,36 +120,60 @@ The form posts directly to the panel's authentication route. Live updates, compo
 
 ### Customizing the page layout
 
-Override `getContent()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. The form uses your `getForm()` schema and keeps its original submission route:
+Authentication pages use the [simple page](pages#using-a-simple-page) layout. By default, a [centered schema](../schemas/layouts#centering-a-schema) limits the card to `Width::Medium`. You may [change the width across the panel](../../../ui/docs/08-themes.md#changing-the-width-of-authentication-cards) in your theme.
+
+Override `getContent()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. This example puts the header above the card and leaves half the screen for a photo on larger screens:
 
 ```php
 use Filament\Auth\Pages\Login as BaseLogin;
 use Filament\Schema;
+use Filament\Schemas\Components\Center;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Width;
 
 class Login extends BaseLogin
 {
     public function getContent(): Schema
     {
         return Schema::make()
+            ->columns(2)
+            ->gap(false)
             ->components([
-                $this->getHeaderComponent()
-                    ->heading('Welcome back'),
-                Section::make()
+                Center::make()
+                    ->maxWidth(Width::Medium)
+                    ->extraAttributes(['class' => 'project-login'])
                     ->schema([
-                        Text::make('Sign in to view your projects.'),
-                        $this->getFormContentComponent()
-                            ->submitActionLabel('Continue'),
+                        $this->getHeaderComponent()
+                            ->heading('Welcome back'),
+                        Section::make()
+                            ->schema([
+                                Text::make('Sign in to view your projects.'),
+                                $this->getFormContentComponent()
+                                    ->submitActionLabel('Continue'),
+                            ]),
                     ]),
             ]);
     }
 }
 ```
 
-To put the header beside the form on larger screens, use `columns(2)` on the outer schema. To remove the card, place `getFormContentComponent()` directly in that schema.
+Add the decorative photo to the second column in your [theme](themes):
+
+```css
+@media (width >= 64rem) {
+    .fi-simple-page-content:has(.project-login)::after {
+        content: '';
+        background: url('/images/lake.jpg') center / cover;
+    }
+}
+```
+
+To remove the card, place `getFormContentComponent()` directly in `Center`. The form uses your `getForm()` schema and keeps its original submission route.
 
 Override `getTitle()` to set the browser title. The heading defaults to the title, as does the submit label on login and registration pages. Override `getHeading()` or `getSubmitActionLabel()` to change either separately.
+
+To change only the links or text below the heading, override `getSubheadingSchema(): Schema`.
 
 ### Choosing a page to extend
 

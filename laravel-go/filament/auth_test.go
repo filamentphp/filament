@@ -75,6 +75,11 @@ func loginPanel(id string) *filament.PanelLogin[panelUser] {
 	return filament.NewPanel(id).Middleware(auth.Session[panelUser]{}).Login[panelUser]()
 }
 
+const (
+	authHeader = "authPage.schema.0.schema.0.schema.0"
+	authForm   = "authPage.schema.0.schema.0.schema.1"
+)
+
 func TestAccountPagesInheritTitlesAndKeepExplicitLabelsInEitherOrder(t *testing.T) {
 	panel := loginPanel("workspace").CanAccessPanel(true).Registration().PasswordReset().EmailVerification()
 	panel.LoginPage(func(page *filament.LoginPage) {
@@ -97,19 +102,17 @@ func TestAccountPagesInheritTitlesAndKeepExplicitLabelsInEitherOrder(t *testing.
 	})
 	client := newClient(t, panel.Path("work")).WithoutRedirects()
 	emails := mailtest.New(client)
-	const header = "authPage.schema.0.schema.0"
-	const form = "authPage.schema.0.schema.1"
-	client.Get("/work/login").AssertProp(header+".props.heading", "Enter").
-		AssertProp(header+".schema.1.props.url", "/work/register").
-		AssertProp(form+".props.submitActionLabel", "Enter").
-		AssertProp(form+".schema.2.props.label", "Keep me signed in")
-	client.Get("/work/register").AssertProp(header+".props.heading", "Join").
-		AssertProp(form+".props.submitActionLabel", "Join").
-		AssertProp(form+".schema.0.props.label", "Full name")
-	client.Get("/work/password-reset/request").AssertProp(header+".props.heading", "Request a link").
-		AssertProp(header+".schema.0.props.label", "Cancel").AssertProp(form+".props.submitActionLabel", "Send email")
+	client.Get("/work/login").AssertProp(authHeader+".props.heading", "Enter").
+		AssertProp(authHeader+".schema.1.props.url", "/work/register").
+		AssertProp(authForm+".props.submitActionLabel", "Enter").
+		AssertProp(authForm+".schema.2.props.label", "Keep me signed in")
+	client.Get("/work/register").AssertProp(authHeader+".props.heading", "Join").
+		AssertProp(authForm+".props.submitActionLabel", "Join").
+		AssertProp(authForm+".schema.0.props.label", "Full name")
+	client.Get("/work/password-reset/request").AssertProp(authHeader+".props.heading", "Request a link").
+		AssertProp(authHeader+".schema.0.props.label", "Cancel").AssertProp(authForm+".props.submitActionLabel", "Send email")
 	client.Get("/work/password-reset/reset/example").AssertProp("authPage.title", "Recovery").
-		AssertProp(header+".props.heading", "Choose a password").AssertProp(form+".props.submitActionLabel", "Update")
+		AssertProp(authHeader+".props.heading", "Choose a password").AssertProp(authForm+".props.submitActionLabel", "Update")
 	client.Post("/work/register", url.Values{"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"example password"}}).
 		AssertAuthenticated().AssertRedirect("/work/email-verification/prompt")
 	emails.AssertQueuedTimes[auth.VerificationEmail](1)
@@ -125,8 +128,8 @@ func TestLoginTitleDoesNotOverrideAnExplicitHeadingOrSubmitLabel(t *testing.T) {
 		page.Title("Access")
 	}))
 	client.Get("/staff/login").AssertProp("authPage.title", "Access").
-		AssertProp("authPage.schema.0.schema.0.props.heading", "Welcome").
-		AssertProp("authPage.schema.0.schema.1.props.submitActionLabel", "Continue")
+		AssertProp(authHeader+".props.heading", "Welcome").
+		AssertProp(authForm+".props.submitActionLabel", "Continue")
 }
 
 func TestSimpleHeadersAndCheckboxesWorkInOrdinaryForms(t *testing.T) {
@@ -160,7 +163,7 @@ func TestPanelAccessIsCheckedBeforeLoginAndOnEveryRequest(t *testing.T) {
 		loginPanel("staff").CanAccessPanel(false).Registration(),
 		loginPanel("projects").CanAccessPanel(func(user *panelUser) bool {
 			return user.ID != 0 && user.Membership == "member"
-		}).Path("work").Registration(),
+		}).Path("work").Registration().Pages(filament.NewPage("dashboard"), filament.NewSimplePage("welcome")),
 	).WithoutRedirects()
 	form := url.Values{"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"example password"}}
 	client.Post("/staff/register", form).AssertForbidden().AssertGuest()
@@ -177,6 +180,7 @@ func TestPanelAccessIsCheckedBeforeLoginAndOnEveryRequest(t *testing.T) {
 	client.PostJSON("/work/login", login).AssertRedirect("/work/dashboard?project=harbour").AssertAuthenticated().AssertCookiePresent("remember_web")
 	client.Get("/staff/dashboard").AssertForbidden()
 	client.Get("/work/dashboard").AssertOK().AssertProp("panel.logoutUrl", "/work/logout")
+	client.Get("/work/welcome").AssertOK().AssertProp("page.simple", true)
 	client.PostJSON("/work/login", login).AssertForbidden()
 
 	if _, err := model.Query[panelUser]().Where("name", "=", "Asha").Update(client.Context(), db.Values{"membership": "former"}); err != nil {
@@ -185,6 +189,8 @@ func TestPanelAccessIsCheckedBeforeLoginAndOnEveryRequest(t *testing.T) {
 	client.Get("/work").AssertForbidden()
 	client.Get("/work/dashboard").AssertForbidden()
 	client.PostJSON("/work/dashboard", nil).AssertForbidden()
+	client.Get("/work/welcome").AssertForbidden()
+	client.PostJSON("/work/welcome", nil).AssertForbidden()
 	client.WithHeader("X-Filament-Upload", "metadata").PostJSON("/work/dashboard", nil).AssertForbidden()
 	client.Post("/work/logout", nil).AssertGuest().AssertCookieExpired("remember_web")
 }
@@ -231,13 +237,13 @@ func TestOnlyTheRequestingPanelCanApproveItsRegistrationVerificationAndReset(t *
 	}
 	token := strings.TrimPrefix(link.Path, "/account/password-reset/reset/")
 	client.Get(link.RequestURI()).AssertOK().AssertProp("authPage.token", token).
-		AssertProp("authPage.schema.0.schema.1.props.state.email", form.Get("email")).
-		AssertProp("authPage.schema.0.schema.1.schema.0.props.readOnly", true).
-		AssertProp("authPage.schema.0.schema.1.schema.1.props.autofocus", true)
+		AssertProp(authForm+".props.state.email", form.Get("email")).
+		AssertProp(authForm+".schema.0.props.readOnly", true).
+		AssertProp(authForm+".schema.1.props.autofocus", true)
 	client.Get("/account/password-reset/reset?token=another").AssertProp("authPage.token", "another").
-		AssertProp("authPage.schema.0.schema.1.props.state.email", "").
-		AssertProp("authPage.schema.0.schema.1.schema.0.props.readOnly", false).
-		AssertProp("authPage.schema.0.schema.1.schema.0.props.autofocus", true)
+		AssertProp(authForm+".props.state.email", "").
+		AssertProp(authForm+".schema.0.props.readOnly", false).
+		AssertProp(authForm+".schema.0.props.autofocus", true)
 	reset := url.Values{"email": form["email"], "token": {token}, "password": {"replacement password"}, "password_confirmation": {"replacement password"}}
 	client.Post("/staff/password-reset/reset", reset).AssertForbidden().AssertGuest()
 	client.Post("/account/password-reset/reset", reset).AssertRedirect("/account/login").AssertGuest()

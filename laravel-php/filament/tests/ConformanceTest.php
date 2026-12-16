@@ -31,6 +31,7 @@ use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
+use Filament\Schemas\Components\Center;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
 use Filament\Schemas\Components\Modal;
@@ -40,6 +41,7 @@ use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
 use Filament\Schemas\TableColumn;
+use Filament\SimplePage;
 use Filament\Size;
 use Filament\SlideOverPosition;
 use Filament\TextSize;
@@ -887,6 +889,17 @@ class ConformanceFixture
             Page::make('billing')->navigationGroup('Settings')->navigationSort(-2),
             Page::make('reports')->navigationLabel('All reports')->navigationIcon(Heroicon::ChartBar)->navigationSort(2),
             Page::make('audit')->registerNavigation(false),
+            SimplePage::make('welcome')->content([
+                Center::make()->maxWidth(Width::Large)->schema([
+                    Form::make('project')->schema([
+                        TextInput::make('name')->required(),
+                        Repeater::make('tasks')->defaultItems(0)->schema([
+                            Center::make()->maxWidth(Expression::when(Expression::state('title')->isFilled(), Width::Medium, Width::Small))
+                                ->schema([TextInput::make('title')]),
+                        ]),
+                    ]),
+                ]),
+            ]),
             Page::make('overview')->title('Overview')->heading('Welcome back')->subheading('Here is what changed.')->navigationSort(1),
             Page::make('help')->subheading('')->navigationIcon(''),
             Page::make('archive')->navigationGroup('Archive')->navigationSort(-5),

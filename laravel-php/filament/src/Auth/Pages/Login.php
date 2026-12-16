@@ -14,7 +14,7 @@ class Login extends AuthPage
         return 'Sign in';
     }
 
-    public function getSubheading(): Schema
+    public function getSubheadingSchema(): Schema
     {
         return $this->panel->getRegistrationUrl() === null
             ? Schema::make()

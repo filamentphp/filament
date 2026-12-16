@@ -152,7 +152,7 @@ trait HasAuth
         $slugs = ['logout' => true];
 
         foreach ($this->authPages as $screen => $page) {
-            Schema::validate(app($page, ['panel' => $this])->getContent());
+            app($page, ['panel' => $this])->validate();
             $slugs[$this->authPath($screen)] = true;
         }
 

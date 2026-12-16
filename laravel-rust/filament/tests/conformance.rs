@@ -38,12 +38,12 @@ use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Component, CustomComponent, HeadingLevel, Method, Section, Span, TableColumn, Text,
-    UnorderedList,
+    Breakpoint, Center, Component, CustomComponent, HeadingLevel, Method, Section, Span,
+    TableColumn, Text, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, Heroicon, HtmlString, IconPosition,
-    IconSize, Page, Panel, Schema, TextSize, Upload,
+    IconSize, Page, Panel, Schema, TextSize, Upload, Width,
 };
 use laravel::http::client::Attachment;
 use laravel::model::Users;
@@ -4614,6 +4614,20 @@ fn navigation() -> Panel {
                 .navigation_icon(Heroicon::ChartBar)
                 .navigation_sort(2),
             Page::new("audit").register_navigation(false),
+            Page::simple("welcome").content([Center::new().max_width(Width::Large).schema([
+                Form::new("project").schema((
+                    TextInput::new("name").required(true),
+                    Repeater::new("tasks")
+                        .default_items(0)
+                        .schema([Center::new()
+                            .max_width(when(
+                                state("title").is_filled(),
+                                Width::Medium,
+                                Width::Small,
+                            ))
+                            .schema([TextInput::new("title")])]),
+                )),
+            ])]),
             Page::new("overview")
                 .title("Overview")
                 .heading("Welcome back")

@@ -7,27 +7,30 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Center;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\SimpleHeader;
+use Filament\SimplePage;
+use Filament\Width;
 
-abstract class AuthPage
+abstract class AuthPage extends SimplePage
 {
-    public function __construct(protected Panel $panel) {}
-
-    abstract public function getTitle(): string;
-
-    public function getHeading(): string
+    public function __construct(protected Panel $panel)
     {
-        return $this->getTitle();
+        parent::__construct();
     }
 
     public function getContent(): Schema
     {
         return Schema::make()->components([
-            Section::make()->schema([
-                $this->getHeaderComponent(),
-                $this->getFormContentComponent(),
-            ]),
+            Center::make()
+                ->maxWidth(Width::Medium)
+                ->schema([
+                    Section::make()->schema([
+                        $this->getHeaderComponent(),
+                        $this->getFormContentComponent(),
+                    ]),
+                ]),
         ]);
     }
 
@@ -35,10 +38,10 @@ abstract class AuthPage
     {
         return SimpleHeader::make($this->getHeading())
             ->logo($this->panel->getBrandName())
-            ->schema($this->getSubheading());
+            ->schema($this->getSubheadingSchema());
     }
 
-    public function getSubheading(): Schema
+    public function getSubheadingSchema(): Schema
     {
         return Schema::center($this->loginAction());
     }

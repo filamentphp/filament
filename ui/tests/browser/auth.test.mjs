@@ -145,7 +145,13 @@ function account(
             authPage: {
                 screen,
                 title,
-                schema: [section(header, form(submit, state, fields))],
+                schema: [
+                    {
+                        type: 'center',
+                        props: { maxWidth: 'md' },
+                        schema: [section(header, form(submit, state, fields))],
+                    },
+                ],
                 submitUrl: `/admin/${screen}`,
                 ...options,
             },
@@ -362,7 +368,7 @@ test('registration leads to verification with separate resend and sign-out actio
 
 test('a verification page without the resend form still offers sign-out', async (context) => {
     const prompt = account('verifyEmail')
-    const [header] = prompt.props.authPage.schema[0].schema
+    const [header] = prompt.props.authPage.schema[0].schema[0].schema
     prompt.props.authPage.schema = [header]
     const page = await start(context, prompt)
     await expect(page.getByRole('heading')).toHaveText(
@@ -426,6 +432,71 @@ test('a password reset posts the supplied email and token and shows token errors
     await expect(page.getByLabel('Password', { exact: true })).toHaveValue('')
     await expect(page.getByLabel('Confirm password')).toHaveValue('')
     await assertAccessible(page)
+})
+
+test('a centered login fits narrow screens and can fill one half of a split page', async (context) => {
+    const login = account('login')
+    const page = await start(context, login)
+    const card = page.locator('section')
+    await expect(card).toBeVisible()
+    const small = await card.boundingBox()
+    expect(small.x).toBeGreaterThan(0)
+    expect(small.x * 2 + small.width).toBeCloseTo(320)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const centered = await card.boundingBox()
+    expect(centered.width).toBe(448)
+    expect(centered.x * 2 + centered.width).toBeCloseTo(1440)
+    expect(centered.y * 2 + centered.height).toBeCloseTo(900, 0)
+
+    login.props.authPage.schemaLayout = { columns: { lg: 2 }, gap: 'none' }
+    login.props.authPage.schema.push({
+        type: 'center',
+        props: { extraAttributes: { id: 'photo' } },
+        schema: [text('Workspace')],
+    })
+    const split = await start(context, login)
+    await split.setViewportSize({ width: 1440, height: 900 })
+    await expect(split.locator('#photo')).toBeVisible()
+    expect(await split.locator('#photo').boundingBox()).toEqual({
+        x: 720,
+        y: 0,
+        width: 720,
+        height: 900,
+    })
+    const left = await split.locator('section').boundingBox()
+    expect(left.x * 2 + left.width).toBeCloseTo(720)
+    expect(left.y * 2 + left.height).toBeCloseTo(900, 0)
+})
+
+test('a centered schema follows the responsive container and local width expressions', async (context) => {
+    const login = account('login', {
+        schema: [
+            form('Continue', { email: '' }, [
+                {
+                    type: 'center',
+                    props: { maxWidth: 'container' },
+                    expressions: {
+                        maxWidth: {
+                            if: [
+                                { filled: { state: 'email' } },
+                                { value: 'sm' },
+                                { value: 'container' },
+                            ],
+                        },
+                    },
+                    schema: [input('email', 'Email address', 'email')],
+                },
+            ]),
+        ],
+    })
+    const page = await start(context, login)
+    const content = page.locator('.fi-sc-center-content')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(content).toHaveCSS('width', '1280px')
+    await page.setViewportSize({ width: 1100, height: 900 })
+    await expect(content).toHaveCSS('width', '1024px')
+    await page.getByLabel('Email address').fill(email)
+    await expect(content).toHaveCSS('width', '384px')
 })
 
 test('a custom login schema lays out the header outside the section and keeps live edits local', async (context) => {

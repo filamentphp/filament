@@ -205,7 +205,7 @@ class Page
         return $tree->callComponent($context, $state, $request);
     }
 
-    /** @return array{title: string, heading: string, subheading?: string, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
+    /** @return array{title: string, simple?: true, heading: string, subheading?: string, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
     public function getProps(Context $context, string $url): array
     {
         $content = $this->getContent();
@@ -213,6 +213,7 @@ class Page
 
         return [
             'title' => $this->getTitle(),
+            ...($this instanceof SimplePage ? ['simple' => true] : []),
             'heading' => $this->getHeading(),
             ...($subheading === null ? [] : ['subheading' => $subheading]),
             'methodsUrl' => $url,

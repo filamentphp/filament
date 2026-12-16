@@ -92,6 +92,8 @@ export type ColumnSpan = Responsive<ColumnCount | 'full'>
 /** The panel page being shown, sent as the `page` prop. */
 export interface Page {
     title: string
+    /** The schema fills the page without the panel's navigation and header. */
+    simple?: boolean
     heading: string
     subheading?: string
     /**
@@ -135,6 +137,7 @@ export interface AuthPage {
  * register their own with `registerComponents()`.
  */
 export interface SchemaComponentProps {
+    center: CenterProps
     section: SectionProps
     'simple-header': SimpleHeaderProps
     /** A named child schema. Its key and state scope include the slot name. */
@@ -317,6 +320,12 @@ export interface MethodResponse<Result = unknown> {
 
 /** A semantic HTML heading level. */
 export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
+
+/** A child schema centered in the available space. */
+export interface CenterProps {
+    maxWidth?: Width | null
+    extraAttributes?: ExtraAttributes
+}
 
 /** A centered heading with optional logo text and a child schema for the subheading. */
 export interface SimpleHeaderProps {

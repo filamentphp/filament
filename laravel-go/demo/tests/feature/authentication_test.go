@@ -20,11 +20,12 @@ import (
 func TestRegistrationAndSignedVerificationReturnToTheWorkspace(t *testing.T) {
 	client := tests.New(t)
 	emails := mailtest.New(client)
+	const section = "authPage.schema.0.schema.0"
 	client.Get("/account/dashboard?project=harbour").AssertRedirect("/account/login").
 		AssertInertia("filament/Auth").AssertProp("panel.brandName", "Workspace").
-		AssertProp("authPage.schema.0.schema.0.schema.1.props.url", "/account/register").
-		AssertProp("authPage.schema.0.schema.1.schema.1.schema.0.schema.0.props.url", "/account/password-reset/request")
-	client.Get("/account/register").AssertProp("authPage.schema.0.schema.1.schema.0.props.label", "Full name")
+		AssertProp(section+".schema.0.schema.1.props.url", "/account/register").
+		AssertProp(section+".schema.1.schema.1.schema.0.schema.0.props.url", "/account/password-reset/request")
+	client.Get("/account/register").AssertProp(section+".schema.1.schema.0.props.label", "Full name")
 	form := url.Values{"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"example password"}}
 	client.Post("/account/register", form).AssertAuthenticated().AssertRedirect("/account/email-verification/prompt").
 		AssertProp("authPage.screen", "verifyEmail").AssertProp("panel.logoutUrl", "/account/logout")

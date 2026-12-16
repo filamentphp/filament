@@ -7,8 +7,8 @@ use super::{Accounts, FORGOT, LOGIN, PROMPT, Panel, REGISTER, RESET, Settings};
 use crate::actions::Action;
 use crate::forms::{Checkbox, Form, TextInput};
 use crate::props::Prop;
-use crate::schemas::{Section, SimpleHeader};
-use crate::{Context, Page, Schema};
+use crate::schemas::{Center, Section, SimpleHeader};
+use crate::{Context, Page, Schema, Width};
 
 /// The presentation of an account page. Its POST handler and validation don't change.
 #[derive(Clone)]
@@ -28,7 +28,9 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
             form: Arc::new(Into::into),
             submit_action_label: None,
             content: Arc::new(|header, form| {
-                Schema::new([Section::new("").schema((header, form))])
+                Schema::new([Center::new()
+                    .max_width(Width::Medium)
+                    .schema([Section::new("").schema((header, form))])])
             }),
         }
     }
@@ -69,7 +71,7 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
         self
     }
 
-    /// Arranges the configured header and form instead of placing both in one section.
+    /// Arranges the configured header and form instead of placing both in a centered section.
     #[must_use]
     pub fn content<S: Into<Schema>>(
         mut self,
@@ -80,7 +82,7 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
     }
 
     fn build(&self, slug: &str, subheading: Schema, fields: Fields) -> Arc<Page> {
-        let page = Page::new(slug).title(self.title.clone());
+        let page = Page::simple(slug).title(self.title.clone());
         let title = page.title_text();
         let header = SimpleHeader::new(title.clone())
             .logo(|context: Context| async move { Ok(context.panel.brand_name()) })

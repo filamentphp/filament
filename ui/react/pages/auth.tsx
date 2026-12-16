@@ -1,4 +1,4 @@
-import { Form, Head } from '@inertiajs/react'
+import { Form } from '@inertiajs/react'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type {
@@ -17,9 +17,9 @@ import {
 } from '../form'
 import { FormTargetsContext, useFormTarget } from '../form-targets'
 import { withAttributes } from '../input-attributes'
-import { LogoutButton } from '../panel-layout'
 import { Schema } from '../schema'
 import { fieldNames, reconcileValues, shownValues } from '../schema-values'
+import { SimpleLayout } from '../simple-layout'
 
 interface AuthProps {
     panel: Panel
@@ -229,9 +229,6 @@ function AuthForm({
 
 export default function Auth({ panel, authPage: auth, errors }: AuthProps) {
     const main = useRef<HTMLElement>(null)
-    const wide = Object.values(auth.schemaLayout?.columns ?? {}).some(
-        (columns) => columns > 1,
-    )
 
     useEffect(() => {
         const page = main.current
@@ -245,32 +242,21 @@ export default function Auth({ panel, authPage: auth, errors }: AuthProps) {
     }, [errors])
 
     return (
-        <div className="fi-simple-layout" data-panel={panel.id}>
-            <Head title={`${auth.title} - ${panel.brandName}`} />
-            <main
-                className="fi-simple-main"
-                data-wide={wide || undefined}
-                ref={main}
+        <SimpleLayout panel={panel} page={auth} ref={main}>
+            <FormRendererContext.Provider
+                key={auth.screen}
+                value={(form) => (
+                    <AuthForm authPage={auth} errors={errors} {...form} />
+                )}
             >
-                <FormRendererContext.Provider
-                    key={auth.screen}
-                    value={(form) => (
-                        <AuthForm authPage={auth} errors={errors} {...form} />
-                    )}
-                >
-                    <DisclosureScope
-                        panelId={panel.id}
-                        pageUrl={auth.submitUrl}
-                    >
-                        <Schema
-                            className="fi-simple-page-content"
-                            schema={auth.schema}
-                            layout={auth.schemaLayout}
-                        />
-                    </DisclosureScope>
-                </FormRendererContext.Provider>
-                {panel.logoutUrl && <LogoutButton url={panel.logoutUrl} />}
-            </main>
-        </div>
+                <DisclosureScope panelId={panel.id} pageUrl={auth.submitUrl}>
+                    <Schema
+                        className="fi-simple-page-content fi-auth-page-content"
+                        schema={auth.schema}
+                        layout={auth.schemaLayout}
+                    />
+                </DisclosureScope>
+            </FormRendererContext.Provider>
+        </SimpleLayout>
     )
 }

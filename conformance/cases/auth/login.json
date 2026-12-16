@@ -15,18 +15,24 @@
                             "submitUrl": "/staff/login",
                             "schema": [
                                 {
-                                    "type": "section",
-                                    "props": { "$etc": true },
+                                    "type": "center",
+                                    "props": { "maxWidth": "md" },
                                     "schema": [
-                                        { "type": "simple-header", "props": { "heading": "Sign in", "logo": "Staff" } },
                                         {
-                                            "type": "form",
-                                            "key": "form",
-                                            "props": { "state": { "email": "", "password": "", "remember": false }, "submitActionLabel": "Sign in" },
+                                            "type": "section",
+                                            "props": { "$etc": true },
                                             "schema": [
-                                                { "type": "text-input", "key": "form.email", "props": { "name": "email", "type": "email", "required": true, "autocomplete": "email", "autofocus": true, "$etc": true } },
-                                                { "type": "text-input", "key": "form.password", "props": { "name": "password", "type": "password", "required": true, "autocomplete": "current-password", "revealable": true, "$etc": true } },
-                                                { "type": "checkbox", "key": "form.remember", "props": { "name": "remember", "label": "Remember me", "$etc": true } }
+                                                { "type": "simple-header", "props": { "heading": "Sign in", "logo": "Staff" } },
+                                                {
+                                                    "type": "form",
+                                                    "key": "form",
+                                                    "props": { "state": { "email": "", "password": "", "remember": false }, "submitActionLabel": "Sign in" },
+                                                    "schema": [
+                                                        { "type": "text-input", "key": "form.email", "props": { "name": "email", "type": "email", "required": true, "autocomplete": "email", "autofocus": true, "$etc": true } },
+                                                        { "type": "text-input", "key": "form.password", "props": { "name": "password", "type": "password", "required": true, "autocomplete": "current-password", "revealable": true, "$etc": true } },
+                                                        { "type": "checkbox", "key": "form.remember", "props": { "name": "remember", "label": "Remember me", "$etc": true } }
+                                                    ]
+                                                }
                                             ]
                                         }
                                     ]
