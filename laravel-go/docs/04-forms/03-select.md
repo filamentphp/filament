@@ -223,9 +223,9 @@ forms.NewSelect("status").
 
 Groups work the same way in an [expression](#changing-the-options-in-the-browser) and in the results of [`GetSearchResultsUsing()`](#returning-custom-search-results). Groups cannot contain groups.
 
-## Using an enum for the options
+## Using typed constants for the options
 
-Go has no enums, so give each case a typed constant and pass their values and labels to `Options()`:
+To use typed constants as options, pass their string values and labels to `Options()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -246,7 +246,7 @@ forms.NewSelect("status").
 	})
 ```
 
-The form submits the constant's value as a string, and rejects any value that isn't one of the options. To offer only some cases, list just those.
+The form submits the constant's value as a string and rejects any value that isn't one of the listed options.
 
 ## Changing the options based on other fields
 
@@ -368,7 +368,7 @@ forms.NewSelect("status").
 
 <DynamicSetting language="go" methods="DisableOptionWhen()" expressions="none" />
 
-The callback also receives the option's `label`. A disabled option shows but can't be chosen, and the form rejects it. You may also disable an option with `forms.NewSelectOption("published", "Published").Disabled(true)`.
+The callback also receives the option's `label`. A disabled option shows but can't be chosen, and the form rejects it. You may also disable an option with `forms.SelectOption{Value: "published", Label: "Published", Disabled: true}`.
 
 ## Adding affix text aside the field
 

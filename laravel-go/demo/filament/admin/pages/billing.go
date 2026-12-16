@@ -24,9 +24,9 @@ func Billing() *filament.Page {
 							Visible(filament.State("../plan").IsIn("monthly", "annual")),
 					}).
 					Schema([]filament.Component{
-						forms.NewSelect("plan").Options([]forms.SelectOption{
-							forms.NewSelectOption("monthly", "Monthly"),
-							forms.NewSelectOption("annual", "Annual"),
+						forms.NewSelect("plan").Options([][2]string{
+							{"monthly", "Monthly"},
+							{"annual", "Annual"},
 						}).Required(true),
 						forms.NewTextInput("company").Label("Company name").Required(true),
 						forms.NewTextInput("email").Label("Billing email").Email().Required(true),

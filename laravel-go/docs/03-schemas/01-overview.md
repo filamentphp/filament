@@ -108,9 +108,9 @@ import (
 		Visible(filament.State("method").Is("email")),
 	forms.NewSelect("contact").
 		Key("contact_team").
-		Options([]forms.SelectOption{
-			forms.NewSelectOption("sales", "Sales"),
-			forms.NewSelectOption("support", "Support"),
+		Options([][2]string{
+			{"sales", "Sales"},
+			{"support", "Support"},
 		}).
 		Visible(filament.State("method").Is("team")),
 }
@@ -183,9 +183,9 @@ schemas.NewSection("Billing").
 	Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 		components := []filament.Component{
 			forms.NewSelect("billing_type").
-				Options([]forms.SelectOption{
-					forms.NewSelectOption("person", "Person"),
-					forms.NewSelectOption("company", "Company"),
+				Options([][2]string{
+					{"person", "Person"},
+					{"company", "Company"},
 				}).
 				Live(true),
 		}

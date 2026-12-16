@@ -119,8 +119,8 @@ func teamShortcuts() *actions.ActionGroup {
 
 func teamMembers() *forms.Repeater {
 	name := forms.NewTextInput("name").Label("Member name").Required(true).MaxLength(80)
-	role := forms.NewSelect("role").Required(true).Default("member").Options([]forms.SelectOption{
-		forms.NewSelectOption("member", "Member"), forms.NewSelectOption("lead", "Team lead"),
+	role := forms.NewSelect("role").Required(true).Default("member").Options([][2]string{
+		{"member", "Member"}, {"lead", "Team lead"},
 	})
 	rename := actions.NewAction("editNameSeparately").Link().
 		Modal(schemas.NewModal().Heading("Edit member name").Lazy(false).FooterActions([]filament.Component{

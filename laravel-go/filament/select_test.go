@@ -20,7 +20,7 @@ func TestASelectSendsItsProps(t *testing.T) {
 			Label("Status").
 			Placeholder("Pick one").
 			HelperText("Where the post is.").
-			Options([]forms.SelectOption{forms.NewSelectOption("draft", "Draft"), forms.NewSelectOption("archived", "Archived").Disabled(true)}).
+			Options([]forms.SelectOption{forms.NewSelectOption("draft", "Draft"), {Value: "archived", Label: "Archived", Disabled: true}}).
 			Searchable(true).
 			Required(true).
 			Disabled(true).
@@ -108,7 +108,7 @@ func TestASelectAcceptsOnlyItsEnabledOptions(t *testing.T) {
 
 	single := func() *forms.Select {
 		return forms.NewSelect("status").
-			Options([]forms.SelectOption{forms.NewSelectOption("draft", "Draft"), forms.NewSelectOption("1", "One"), forms.NewSelectOption("archived", "Archived").Disabled(true)})
+			Options([]forms.SelectOption{forms.NewSelectOption("draft", "Draft"), forms.NewSelectOption("1", "One"), {Value: "archived", Label: "Archived", Disabled: true}})
 	}
 	multiple := func() *forms.Select { return single().Multiple(true) }
 
@@ -150,7 +150,7 @@ func TestOptionGroupsInAnExpressionAreSentAndValidatedLikeOtherOptions(t *testin
 	grouped := func() *forms.Select {
 		return forms.NewSelect("status").Options(filament.When(filament.Value(true).IsTrue(), []forms.SelectOption{
 			forms.NewSelectOption("top", "Top"),
-			forms.NewSelectOptionGroup("In process", forms.NewSelectOption("draft", "Draft"), forms.NewSelectOption("review", "Review").Disabled(true)),
+			forms.NewSelectOptionGroup("In process", forms.NewSelectOption("draft", "Draft"), forms.SelectOption{Value: "review", Label: "Review", Disabled: true}),
 			forms.NewSelectOptionGroup("Empty"),
 		}, []forms.SelectOption{}))
 	}

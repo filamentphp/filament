@@ -24,10 +24,10 @@ func Sections() *filament.Page {
 			FillUsing(fillFromSession("sections-billing", map[string]any{})).
 			SubmitUsing(saveToSession("sections-billing")).
 			Schema([]filament.Component{
-				forms.NewSelect("presentation").Options([]forms.SelectOption{
-					forms.NewSelectOption("card", "Standard card"),
-					forms.NewSelectOption("aside", "Aside"),
-					forms.NewSelectOption("headerless", "Headerless"),
+				forms.NewSelect("presentation").Options([][2]string{
+					{"card", "Standard card"},
+					{"aside", "Aside"},
+					{"headerless", "Headerless"},
 				}).Default("card"),
 				schemas.NewSection("Billing").
 					Heading(filament.When(headerless, "", "Billing")).

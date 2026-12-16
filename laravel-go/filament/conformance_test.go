@@ -72,7 +72,7 @@ func conformanceFixture() *filament.Panel {
 			forms.NewSelect("country").Required(true).Options([]forms.SelectOption{
 				forms.NewSelectOption("fr", "France"),
 				forms.NewSelectOption("us", "United States"),
-				forms.NewSelectOption("de", "Germany").Disabled(true),
+				{Value: "de", Label: "Germany", Disabled: true},
 			}),
 			forms.NewSelect("tags").Multiple(true).Options([]forms.SelectOption{forms.NewSelectOption("a", "A"), forms.NewSelectOption("b", "B")}),
 			forms.NewSelect("owner").
@@ -1612,7 +1612,7 @@ func conformanceSelectCounts() *filament.Page {
 		forms.NewSelectOption("b", "B"),
 		forms.NewSelectOption("c", "C"),
 		forms.NewSelectOption("d", "D"),
-		forms.NewSelectOption("x", "X").Disabled(true),
+		{Value: "x", Label: "X", Disabled: true},
 	}
 	strict := func() filament.Expression[bool] { return filament.State("mode").Is("strict") }
 
@@ -1777,7 +1777,7 @@ func conformanceSelectGroups() *filament.Page {
 			}).
 			DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "review", nil }),
 		forms.NewSelect("grouped").Multiple(true).Options([]forms.SelectOption{
-			forms.NewSelectOptionGroup("Reviewed", forms.NewSelectOption("published", "Published"), forms.NewSelectOption("rejected", "Rejected").Disabled(true)),
+			forms.NewSelectOptionGroup("Reviewed", forms.NewSelectOption("published", "Published"), forms.SelectOption{Value: "rejected", Label: "Rejected", Disabled: true}),
 		}),
 		forms.NewSelect("remote").
 			GetSearchResultsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
@@ -1790,7 +1790,7 @@ func conformanceSelectGroups() *filament.Page {
 }
 
 func optionPredicatesConformancePage() *filament.Page {
-	options := []forms.SelectOption{forms.NewSelectOption("a", "Alpha"), forms.NewSelectOption("b", "Beta"), forms.NewSelectOption("x", "Explicit").Disabled(true)}
+	options := []forms.SelectOption{forms.NewSelectOption("a", "Alpha"), forms.NewSelectOption("b", "Beta"), {Value: "x", Label: "Explicit", Disabled: true}}
 	disable := func(ctx *filament.Context, value, label string) (bool, error) {
 		if value == "x" || value == "extra" || ctx.String("mode") == "predicate-error" {
 			return false, errors.New("predicate failed")
@@ -1814,11 +1814,11 @@ func optionPredicatesConformancePage() *filament.Page {
 				case "error":
 					return nil, errors.New("resolver failed")
 				case "conflict":
-					return []forms.SelectOption{options[0], forms.NewSelectOption("a", "Alpha").Disabled(true)}, nil
+					return []forms.SelectOption{options[0], {Value: "a", Label: "Alpha", Disabled: true}}, nil
 				case "conflict-label":
 					return []forms.SelectOption{options[0], forms.NewSelectOption("a", "Changed")}, nil
 				case "explicit":
-					return []forms.SelectOption{forms.NewSelectOption("b", "Beta").Disabled(true)}, nil
+					return []forms.SelectOption{{Value: "b", Label: "Beta", Disabled: true}}, nil
 				case "identities":
 					return []forms.SelectOption{{Value: "0", Label: "Zero"}, {Value: "00", Label: "Leading zero"}, {Value: "1", Label: "One"}, {Value: "01", Label: "Leading one"}}, nil
 				case "aliases":
@@ -2637,11 +2637,11 @@ func conformanceChoices() *forms.Form {
 		forms.NewSelect("plan").Options(func(ctx *filament.Context) ([]forms.SelectOption, error) {
 			return []forms.SelectOption{
 				forms.NewSelectOption("free", "Free"),
-				forms.NewSelectOption("pro", "Pro").Disabled(ctx.String("tier") == "basic"),
+				{Value: "pro", Label: "Pro", Disabled: ctx.String("tier") == "basic"},
 			}, nil
 		}),
 		forms.NewSelect("dup").Options([]forms.SelectOption{
-			forms.NewSelectOption("a", "First").Disabled(true),
+			{Value: "a", Label: "First", Disabled: true},
 			forms.NewSelectOption("a", "Second"),
 			forms.NewSelectOption("a", "Third"),
 		}),

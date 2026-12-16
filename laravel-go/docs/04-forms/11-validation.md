@@ -13,10 +13,6 @@ Validation runs on the server when the form submits. Each field shows its first 
 
 ## Available rules
 
-### Active URL
-
-Laravel Go has no active URL rule, so Filament for Laravel Go doesn't offer one. Use [a custom rule](#custom-rules) to check a DNS record.
-
 ### After (date)
 
 The field value must be a date after a given date. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-after)
@@ -334,10 +330,13 @@ forms.NewTextInput("status").
 	In([]string{"draft", "published"})
 ```
 
-To accept the values of an enum, pass its constants to `In()`:
+To validate against typed constants, pass them directly to Laravel Go's `rule.In()`:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go/forms"
+import (
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/validation/rule"
+)
 
 type Status string
 
@@ -347,7 +346,7 @@ const (
 )
 
 forms.NewTextInput("status").
-	In([]string{string(StatusDraft), string(StatusPublished)})
+	Rule(rule.In(StatusDraft, StatusPublished))
 ```
 
 ### Ip Address
@@ -849,6 +848,8 @@ func (uppercase) Validate(_ context.Context, field validation.Field) error {
 var slug = forms.NewTextInput("slug").
 	Rules([]validation.Rule{uppercase{}})
 ```
+
+Laravel Go has no active URL rule. To check a URL's DNS records, use a custom rule.
 
 You may also pass a callback to `Rules()`, which works out the rules when the form validates, such as for rules that depend on other fields:
 

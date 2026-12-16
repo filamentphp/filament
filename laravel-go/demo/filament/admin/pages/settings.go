@@ -66,10 +66,10 @@ func loadSettings(ctx context.Context) (siteSettings, error) {
 	}, nil
 }
 
-var countries = []forms.SelectOption{
-	forms.NewSelectOption("fr", "France"),
-	forms.NewSelectOption("gb", "United Kingdom"),
-	forms.NewSelectOption("us", "United States"),
+var countries = [][2]string{
+	{"fr", "France"},
+	{"gb", "United Kingdom"},
+	{"us", "United States"},
 }
 
 var people = []forms.SelectOption{
@@ -123,7 +123,7 @@ func Settings() *filament.Page {
 				schemas.NewSection("Contact").Schema([]filament.Component{
 					forms.NewSelect("contact_by").
 						Label("Contact by").
-						Options([]forms.SelectOption{forms.NewSelectOption("email", "Email"), forms.NewSelectOption("phone", "Phone")}),
+						Options([][2]string{{"email", "Email"}, {"phone", "Phone"}}),
 					forms.NewTextInput("contact").
 						Label(filament.When(filament.State("contact_by").Is("phone"), "Phone number", "Email address")).
 						Type(filament.Switch(filament.State("contact_by"), forms.InputTypeEmail, filament.Case("phone", forms.InputTypeTel))).
@@ -184,10 +184,10 @@ func Settings() *filament.Page {
 						Label("Tags").
 						Multiple(true).
 						Placeholder("Select tags").
-						Options([]forms.SelectOption{
-							forms.NewSelectOption("news", "News"),
-							forms.NewSelectOption("guides", "Guides"),
-							forms.NewSelectOption("releases", "Releases"),
+						Options([][2]string{
+							{"news", "News"},
+							{"guides", "Guides"},
+							{"releases", "Releases"},
 						}).
 						DisableOptionWhen(func(ctx *filament.Context, value, label string) (bool, error) {
 							return value == "releases" && ctx.String("country") == "fr", nil
@@ -203,7 +203,7 @@ func Settings() *filament.Page {
 							forms.NewSelect("role").
 								Label("Role").
 								Placeholder("Select a role").
-								Options([]forms.SelectOption{forms.NewSelectOption("admin", "Admin"), forms.NewSelectOption("editor", "Editor")}),
+								Options([][2]string{{"admin", "Admin"}, {"editor", "Editor"}}),
 							// A repeater inside each member's item.
 							forms.NewRepeater("links").
 								Label("Links").
@@ -229,10 +229,10 @@ func Settings() *filament.Page {
 				schemas.NewSection("Mail server").Schema([]filament.Component{
 					forms.NewSelect("mail_authentication").
 						Label("Authentication").
-						Options([]forms.SelectOption{
-							forms.NewSelectOption("password", "Password"),
-							forms.NewSelectOption("token", "API token"),
-							forms.NewSelectOption("none", "None"),
+						Options([][2]string{
+							{"password", "Password"},
+							{"token", "API token"},
+							{"none", "None"},
 						}),
 					forms.NewTextInput("mail_secret").
 						Label("Secret").
@@ -251,7 +251,7 @@ func billingFields(ctx *filament.Context) ([]filament.Component, error) {
 		forms.NewSelect("billing_type").
 			Label("Billing type").
 			Placeholder("Select a billing type").
-			Options([]forms.SelectOption{forms.NewSelectOption("person", "Person"), forms.NewSelectOption("company", "Company")}).
+			Options([][2]string{{"person", "Person"}, {"company", "Company"}}).
 			Live(true),
 	}
 

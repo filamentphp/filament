@@ -30,11 +30,11 @@ func Publishing() *filament.Page {
 						forms.NewSelect("status").Required(true).Options([]forms.SelectOption{
 							forms.NewSelectOption("draft", "Draft"),
 							forms.NewSelectOption("review", "In review"),
-							forms.NewSelectOption("published", "Published").Disabled(true),
+							{Value: "published", Label: "Published", Disabled: true},
 						}),
-						forms.NewSelect("country").Required(true).Live(true).Options([]forms.SelectOption{
-							forms.NewSelectOption("gb", "United Kingdom"),
-							forms.NewSelectOption("fr", "France"),
+						forms.NewSelect("country").Required(true).Live(true).Options([][2]string{
+							{"gb", "United Kingdom"},
+							{"fr", "France"},
 						}),
 						forms.NewSelect("city").Required(true).Placeholder("Choose a city").
 							Options(filament.When(filament.State("country").Is("fr"),
@@ -43,10 +43,10 @@ func Publishing() *filament.Page {
 							)),
 						forms.NewSelect("topics").Multiple(true).Default([]string{"guides"}).Searchable(true).
 							Placeholder("Choose topics").
-							Options([]forms.SelectOption{
-								forms.NewSelectOption("guides", "Guides"),
-								forms.NewSelectOption("news", "News"),
-								forms.NewSelectOption("releases", "Releases"),
+							Options([][2]string{
+								{"guides", "Guides"},
+								{"news", "News"},
+								{"releases", "Releases"},
 							}).
 							DisableOptionWhen(func(ctx *filament.Context, value, _ string) (bool, error) {
 								return value == "releases" && ctx.String("country") == "fr", nil

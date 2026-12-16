@@ -19,10 +19,10 @@ func Dashboard() *filament.Page {
 					FillUsing(fillFromSession("dashboard-publication", map[string]any{})).
 					SubmitUsing(saveToSession("dashboard-publication")).
 					Schema([]filament.Component{
-						forms.NewSelect("status").Options([]forms.SelectOption{
-							forms.NewSelectOption("draft", "Draft"),
-							forms.NewSelectOption("published", "Published"),
-							forms.NewSelectOption("hidden", "Hidden"),
+						forms.NewSelect("status").Options([][2]string{
+							{"draft", "Draft"},
+							{"published", "Published"},
+							{"hidden", "Hidden"},
 						}).Default("draft"),
 						schemas.NewText(filament.When(filament.State("status").Is("published"), "Ready for readers", "Not published yet")).
 							Color(filament.When(filament.State("status").Is("published"), filament.ColorSuccess, filament.ColorWarning)).
