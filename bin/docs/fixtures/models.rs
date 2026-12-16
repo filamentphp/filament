@@ -16,6 +16,16 @@ pub struct User {
 }
 
 #[model]
+pub struct Project {
+    pub id: u64,
+    pub organization_id: u64,
+    pub name: String,
+    pub status: String,
+    pub active: bool,
+    pub budget: i64,
+}
+
+#[model]
 pub struct Post {
     pub id: u64,
     pub user_id: u64,

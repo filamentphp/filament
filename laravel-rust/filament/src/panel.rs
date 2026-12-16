@@ -8,6 +8,8 @@ use laravel::foundation::ServiceProvider;
 use laravel::http::middleware::{LimitBody, LimitUploads};
 use laravel::http::{IntoMiddleware, IntoResponse, Json, MiddlewareGroup, Redirect, Request};
 use laravel::inertia::{self, props};
+#[cfg(feature = "database")]
+use laravel::model::Model;
 use laravel::routing::Router;
 use laravel::validation::InvalidInput;
 use serde::Serialize;
@@ -16,6 +18,8 @@ use serde_json::{Map, Value};
 use crate::Context;
 use crate::navigation::NavigationGroup;
 use crate::page::{Page, filled};
+#[cfg(feature = "database")]
+use crate::resources::{RegisteredResource, Resource};
 use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
 
 /// The theme of panels that don't set their own, which the Vite plugin adds to the app's build.
@@ -68,6 +72,8 @@ pub struct Panel {
     middleware_group: Option<MiddlewareGroup>,
     middleware: MiddlewareGroup,
     pages: Vec<Arc<Page>>,
+    #[cfg(feature = "database")]
+    resources: Vec<RegisteredResource>,
     navigation_groups: Vec<NavigationGroup>,
 }
 
@@ -86,6 +92,8 @@ impl Panel {
             middleware_group: None,
             middleware: MiddlewareGroup::new(),
             pages: vec![Arc::new(Page::new("dashboard"))],
+            #[cfg(feature = "database")]
+            resources: Vec::new(),
             navigation_groups: Vec::new(),
         }
     }
@@ -138,6 +146,49 @@ impl Panel {
     pub fn pages(mut self, pages: impl IntoIterator<Item = Page>) -> Self {
         self.pages = pages.into_iter().map(Arc::new).collect();
         self
+    }
+
+    /// Replaces this panel's resources without adding pages or routes.
+    ///
+    /// # Panics
+    ///
+    /// Panics if two resources have the same slug.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn resources(
+        mut self,
+        resources: impl IntoIterator<Item = impl Into<RegisteredResource>>,
+    ) -> Self {
+        self.resources = resources.into_iter().map(Into::into).collect();
+        let mut slugs = BTreeSet::new();
+        for resource in &self.resources {
+            assert!(
+                slugs.insert(&resource.slug),
+                "duplicate resource slug [{}] in panel [{}]",
+                resource.slug,
+                self.id
+            );
+        }
+        self
+    }
+
+    /// Looks up a resource by slug for the given model and access type.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the slug isn't registered or either type differs.
+    #[cfg(feature = "database")]
+    pub fn resource<M: Model, A: 'static>(&self, slug: &str) -> laravel::Result<&Resource<M, A>> {
+        self.resources
+            .iter()
+            .find(|resource| resource.slug == slug)
+            .and_then(|resource| resource.definition.downcast_ref())
+            .ok_or_else(|| {
+                laravel::Error::msg(format!(
+                    "no matching resource [{slug}] in panel [{}]",
+                    self.id
+                ))
+            })
     }
 
     /// Registers groups for the panel's navigation, after any that earlier calls registered.

@@ -1,0 +1,22 @@
+use laravel::db::AnyConnection;
+
+pub async fn migrate(connection: &AnyConnection) -> laravel::Result<()> {
+    connection
+        .schema()
+        .create("projects", |table| {
+            table.id();
+            table.big_integer("organization_id");
+            table.boolean("active");
+            table.string("name");
+            table.string("status");
+            table.big_integer("budget");
+        })
+        .await?;
+    connection
+        .schema()
+        .create("regions", |table| {
+            table.string("code").primary();
+            table.string("region_name");
+        })
+        .await
+}

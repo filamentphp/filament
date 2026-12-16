@@ -17,10 +17,11 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 - [Subjects](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/04-forms/07-subjects.md) and [model persistence](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/04-forms/08-persistence.md) for records and their has-one and has-many relationships
 - [Infolists](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/05-infolists/01-overview.md) with text entries and [repeatable entries](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/05-infolists/03-repeatable-entry.md)
 - [Actions](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/06-actions/01-overview.md), [modals](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/06-actions/02-modals.md) and [action groups](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/06-actions/03-grouping-actions.md)
+- [Resources](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/08-resources/01-overview.md) for scoped record lookups and paginated lists with readable attributes, filters and sorting
 
-Model persistence needs the crate's `database` feature, and direct uploads to S3 need its `s3` feature.
+Model persistence and resources need the crate's `database` feature, and direct uploads to S3 need its `s3` feature.
 
-Resources, tables, notifications, widgets, authentication pages, and belongs-to and many-to-many persistence aren't available yet.
+Resource pages, tables, notifications, widgets, authentication pages, and belongs-to and many-to-many persistence aren't available yet.
 
 ## Contributing
 

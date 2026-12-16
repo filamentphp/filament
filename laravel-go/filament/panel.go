@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"runtime"
 	"runtime/debug"
@@ -39,6 +40,7 @@ type Panel struct {
 	middlewareGroup *web.Stack
 	middleware      []web.Middleware
 	pages           []*Page
+	resources       map[string]ResourceReader
 	groups          []*NavigationGroup
 }
 
@@ -120,6 +122,31 @@ func (p *Panel) Pages(pages ...*Page) *Panel {
 	p.pages = slices.Clone(pages)
 
 	return p
+}
+
+// Resources replaces this panel's resources without adding routes or pages.
+// Two resources in the same panel must not share a slug.
+func (p *Panel) Resources(resources ...ResourceReader) *Panel {
+	p.resources = make(map[string]ResourceReader, len(resources))
+	for _, resource := range resources {
+		slug := resource.resourceSlug()
+		if p.resources[slug] != nil {
+			panic(fmt.Sprintf("filament: panel %q has more than one resource with slug %q", p.id, slug))
+		}
+		p.resources[slug] = resource
+	}
+
+	return p
+}
+
+// Resource looks up a resource by its slug in this panel only.
+func (p *Panel) Resource(slug string) (ResourceReader, error) {
+	resource := p.resources[slug]
+	if resource == nil {
+		return nil, fmt.Errorf("filament: panel %q has no resource with slug %q", p.id, slug)
+	}
+
+	return resource, nil
 }
 
 // Register installs the panel's routes in an application. It fails when the

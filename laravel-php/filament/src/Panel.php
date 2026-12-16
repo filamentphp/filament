@@ -30,6 +30,9 @@ class Panel
     /** @var list<Page> */
     protected array $pages;
 
+    /** @var array<string, Resources\Resource> */
+    protected array $resources = [];
+
     /** @var array<string | int, NavigationGroup | string> */
     protected array $navigationGroups = [];
 
@@ -86,6 +89,30 @@ class Panel
         $this->pages = array_map(static fn (Page | string $page): Page => is_string($page) ? app($page) : $page, $pages);
 
         return $this;
+    }
+
+    /** @param list<Resources\Resource | class-string<Resources\Resource>> $resources */
+    public function resources(array $resources): static
+    {
+        $this->resources = [];
+
+        foreach ($resources as $resource) {
+            $resource = is_string($resource) ? app($resource) : $resource;
+            $slug = $resource->getSlug();
+
+            if (isset($this->resources[$slug])) {
+                throw new LogicException("Panel [{$this->id}] has more than one resource with the slug [{$slug}].");
+            }
+
+            $this->resources[$slug] = $resource;
+        }
+
+        return $this;
+    }
+
+    public function getResource(string $slug): Resources\Resource
+    {
+        return $this->resources[$slug] ?? throw new LogicException("Panel [{$this->id}] has no resource with the slug [{$slug}].");
     }
 
     public function register(): void
