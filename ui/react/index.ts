@@ -50,6 +50,7 @@ export type {
     TextContent,
     TextEntryProps,
     TextInputFieldProps,
+    CheckboxFieldProps,
     TextProps,
     TextSize,
     FontWeight,
@@ -60,7 +61,6 @@ export { UploadError } from '../core/upload'
 export { FileUpload } from './file-upload'
 export { useUpload } from './upload'
 export { canCloneFiles } from './upload-queue'
-export { CheckboxField } from './checkbox'
 export { Select, SelectField, type SelectProps } from './select'
 export { useComponentMethod, useField } from './component-methods'
 export { withInputAttributes } from './input-attributes'
@@ -107,4 +107,5 @@ export {
     type InputWrapperProps,
 } from './input-wrapper'
 export { TextInput, type TextInputProps } from './text-input'
+export { CheckboxField } from './checkbox'
 export { FieldWrapper, type FieldWrapperProps } from './field-wrapper'

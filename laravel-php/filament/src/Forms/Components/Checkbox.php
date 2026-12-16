@@ -3,9 +3,16 @@
 namespace Filament\Forms\Components;
 
 use Filament\Context;
+use Filament\Forms\Components\Concerns\CanBeAccepted;
+use Filament\Forms\Components\Concerns\CanBeInline;
+use Filament\Forms\Components\Concerns\HasBooleanState;
 
 class Checkbox extends Field
 {
+    use CanBeAccepted;
+    use CanBeInline;
+    use HasBooleanState;
+
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
     protected mixed $default = false;
@@ -20,17 +27,11 @@ class Checkbox extends Field
         return static::class === self::class && $this->hasFixedItemSettings();
     }
 
-    public function toBrowser(Context $context, mixed $value): mixed
+    public function getProps(Context $context): array
     {
-        return match ($value) {
-            1, '1' => true,
-            0, '0' => false,
-            default => $value,
-        };
-    }
-
-    protected function getTypeRules(Context $context): array
-    {
-        return ['boolean'];
+        return [
+            ...parent::getProps($context),
+            'inline' => $this->isInline($context),
+        ];
     }
 }

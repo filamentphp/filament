@@ -156,15 +156,15 @@ registerBuiltIns({
         )) satisfies ComponentRenderer<SchemaComponentProps['form']>,
         { ownsSurfaces: true, ownsSlots: true },
     ),
-    checkbox: (props: SchemaComponentProps['checkbox'], { slots }) => (
-        <CheckboxField {...props} slots={slots} />
-    ),
     'text-input': Object.assign(
         ((props, { slots }) => (
             <TextInputField {...props} slots={slots} />
         )) satisfies ComponentRenderer<SchemaComponentProps['text-input']>,
         { convertValue: convertTextInputValue },
     ),
+    checkbox: ((props, { slots }) => (
+        <CheckboxField {...props} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['checkbox']>,
     'file-upload': Object.assign(
         ((props, { key, slots }) => (
             <SyncedField>

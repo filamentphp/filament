@@ -42,7 +42,7 @@ To load and save an Eloquent record instead, use [persistence](persistence). To 
 Filament provides these fields:
 
 - [Text input](text-input)
-- [Checkbox](#adding-a-checkbox)
+- [Checkbox](checkbox)
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)
@@ -50,17 +50,6 @@ Filament provides these fields:
 You may also build your own [custom fields](custom-fields).
 
 A field's name is its [state path](../schemas/overview#nesting-state) relative to the components around it, and its [key](../schemas/overview#setting-component-keys) unless you set another.
-
-### Adding a checkbox
-
-Use `Checkbox` for a boolean value. It starts unchecked unless you set `default(true)`:
-
-```php
-use Filament\Forms\Components\Checkbox;
-
-Checkbox::make('send_updates')
-    ->label('Email me project updates');
-```
 
 ## Validating fields
 
