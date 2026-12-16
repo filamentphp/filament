@@ -39,8 +39,8 @@ use filament::schemas::{
     UnorderedList,
 };
 use filament::{
-    Alignment, Color, Context, FontFamily, FontWeight, Heroicon, IconPosition, IconSize, Page,
-    Panel, Schema, TextSize, Upload,
+    Alignment, Color, Context, FontFamily, FontWeight, Heroicon, HtmlString, IconPosition,
+    IconSize, Page, Panel, Schema, TextSize, Upload,
 };
 use laravel::http::client::Attachment;
 use laravel::storage;
@@ -2249,6 +2249,17 @@ fn text_presentation() -> Page {
             Text::new("Tables"),
             Text::new("Schemas").font_family(FontFamily::Mono),
         )),
+        Text::new(HtmlString::new(
+            "<strong>A<em>da</em></strong>&nbsp;&amp; Lin<br>Owner<ul></ul>&#x2713;",
+        )),
+        Text::new("Old")
+            .content(|_: Context| async {
+                Ok(HtmlString::new(
+                    r#"<p>Read <a href="/help">help</a></p><p>2 &lt; 3</p><script>ignored</script>"#,
+                ))
+            })
+            .copyable(true),
+        Text::new(HtmlString::new("<b>Old</b>")).content("<b>Plain</b> &amp; text"),
     ))
 }
 

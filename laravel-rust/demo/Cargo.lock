@@ -1473,6 +1473,7 @@ dependencies = [
  "aws-sdk-s3",
  "aws-smithy-http-client",
  "bigdecimal",
+ "html5gum",
  "image",
  "infer",
  "jiff 1.1.0",
@@ -1776,6 +1777,12 @@ checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
 dependencies = [
  "digest 0.11.3",
 ]
+
+[[package]]
+name = "html5gum"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ab2ccf7fd3df0a813616f38ff8f557cdae34f06664ceb81a67241cc54bc2626"
 
 [[package]]
 name = "http"

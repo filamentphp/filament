@@ -24,9 +24,13 @@ async function renderText(context) {
     const browser = await chromium.launch()
     context.after(() => browser.close())
     const page = await browser.newPage()
-    await page.setContent(
-        '<!doctype html><html lang="en"><title>Text colors</title><body><div id="root"></div></body></html>',
+    await page.route('https://example.test/', (route) =>
+        route.fulfill({
+            contentType: 'text/html',
+            body: '<!doctype html><html lang="en"><title>Text colors</title><body><div id="root"></div></body></html>',
+        }),
     )
+    await page.goto('https://example.test/')
     await page.addStyleTag({
         content: readFileSync(
             resolve(dependencies, '@filament-hq/ui/core/theme.css'),
@@ -39,6 +43,68 @@ async function renderText(context) {
     })
     return page
 }
+
+test('block Markdown preserves headings and lists, with readable plain text and optional links', async (context) => {
+    const page = await renderText(context)
+    const notes = page.getByRole('article', {
+        name: 'Delivery Ada & Sam Monday View order Paid',
+    })
+    await expect(notes.getByRole('heading', { level: 2 })).toHaveText(
+        'Delivery',
+    )
+    await expect(notes.getByRole('listitem')).toHaveText(['View order', 'Paid'])
+    await expect(notes.locator('a')).toHaveCount(0)
+})
+
+test('custom inline content keeps formatting and only supported links and attributes', async (context) => {
+    const page = await renderText(context)
+    const notice = page.getByRole('complementary', {
+        name: 'New Help Email Close',
+    })
+    await expect(notice.getByRole('link', { name: 'Help' })).toHaveAttribute(
+        'href',
+        '/help',
+    )
+    await expect(notice.locator('strong')).toBeVisible()
+    await expect(notice.locator('em')).toHaveText('Email')
+    await expect(notice.locator('a')).toHaveCount(1)
+    await expect(
+        notice.locator(
+            'script, button, p, [style], [class], [aria-hidden], [data-test], [target]',
+        ),
+    ).toHaveCount(0)
+})
+
+test('`Text` flattens paragraphs, keeps one keyboard link and copies plain text without nesting controls', async (context) => {
+    const page = await renderText(context)
+    const link = page.getByRole('link', { name: 'terms' })
+    await expect(link).toHaveCount(1)
+    await expect(
+        page.locator('[data-fallback="Read terms Fees & taxes"] a'),
+    ).toHaveText('terms')
+    await expect(
+        page.locator('.fi-sc-text strong', { hasText: 'terms' }),
+    ).toHaveCount(3)
+    await expect(
+        page.locator('.fi-sc-text .fi-badge a, .fi-sc-text button a'),
+    ).toHaveCount(0)
+    await link.focus()
+    await page.keyboard.press('Tab')
+    const copy = page.getByRole('button', {
+        name: 'Copy Read terms Fees & taxes',
+    })
+    await expect(copy).toBeFocused()
+    await expect(copy).toHaveText('Read terms Fees & taxes')
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.keyboard.press('Enter')
+    await expect(
+        page.getByRole('status').filter({ hasText: 'Copied' }),
+    ).toBeVisible()
+    assert.equal(
+        await page.evaluate(() => navigator.clipboard.readText()),
+        'Read terms Fees & taxes',
+    )
+})
 
 test('`Text` uses semantic palettes with readable light and dark colors and keeps ordinary text defaults', async (context) => {
     const page = await renderText(context)

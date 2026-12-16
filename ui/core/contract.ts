@@ -529,10 +529,13 @@ export interface ActionProps extends ActionTriggerProps {
     close?: boolean
 }
 
+/** Ordinary text, or explicit HTML with its plain-text equivalent. */
+export type TextContent = string | { html: string; plain: string }
+
 /** The `props` of a `text` component. */
 export interface TextProps {
     extraAttributes?: ExtraAttributes
-    content: string
+    content: TextContent
     color: Color
     size: TextSize | null
     weight: FontWeight | null

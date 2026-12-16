@@ -44,6 +44,7 @@ export type {
     SelectOption,
     SelectOptionGroup,
     TableColumn,
+    TextContent,
     TextInputFieldProps,
     TextProps,
     TextSize,
@@ -82,6 +83,7 @@ export { ActionGroup } from './action-group'
 export { Confirmation } from './confirmation'
 export { SurfaceOwner, useSurface } from './use-surface'
 export { Section } from './section'
+export { sanitizeRichContent } from './rich-content'
 export { Text } from './text'
 export { Entry, EntryLayout } from './infolists/entry'
 export { RepeatableEntry } from './infolists/repeatable-entry'

@@ -32,7 +32,7 @@ func Billing() *filament.Page {
 						forms.NewTextInput("email").Label("Billing email").Email().Required(true),
 					}).
 					Footer([]filament.Component{
-						schemas.NewText("Prices exclude tax. Your invoice will show the final total."),
+						schemas.NewText(filament.HTMLString(`<strong>Prices exclude tax.</strong> Check your <a href="/admin/contact">contact details</a> before ordering.`)),
 					}),
 			}),
 	})

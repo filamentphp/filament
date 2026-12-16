@@ -48,6 +48,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 use Opis\JsonSchema\Validator;
 
@@ -1389,6 +1390,9 @@ class ConformanceFixture
                 ->icon(Heroicon::ExclamationTriangle)->iconPosition(IconPosition::After)->iconSize(IconSize::Medium),
             Text::make('Plain')->tooltip(static fn (): string => 'Draft')->copyable(static fn (): bool => false),
             UnorderedList::make(['Tables', Text::make('Schemas')->fontFamily('mono')]),
+            Text::make(new HtmlString('<strong>A<em>da</em></strong>&nbsp;&amp; Lin<br>Owner<ul></ul>&#x2713;')),
+            Text::make('Old')->content(static fn (): HtmlString => new HtmlString('<p>Read <a href="/help">help</a></p><p>2 &lt; 3</p><script>ignored</script>'))->copyable(),
+            Text::make(new HtmlString('<b>Old</b>'))->content('<b>Plain</b> &amp; text'),
         ]);
     }
 

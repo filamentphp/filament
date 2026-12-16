@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -6,7 +7,7 @@ use serde_json::{Value, json};
 use super::{Component, CustomComponent, NodeProps};
 use crate::expression::Node;
 use crate::props::{Prop, Props, non_empty};
-use crate::{Color, Context, FontFamily, FontWeight, IconPosition, IconSize, TextSize};
+use crate::{Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, IconSize, TextSize};
 
 /// How many milliseconds the copy message shows when [`Text::copy_message_duration`] isn't set.
 const COPY_MESSAGE_DURATION: usize = 2000;
@@ -21,14 +22,13 @@ pub struct Text {
 crate::component_builders!(Text);
 
 impl Text {
-    /// Creates text with this content: text, a closure or an expression, as
-    /// [`content()`](Self::content) takes.
+    /// Creates text with the same content that [`content()`](Self::content) takes.
     #[must_use]
-    pub fn new(content: impl Into<Prop<String>>) -> Self {
+    pub fn new<Kind>(content: impl Into<TextContent<Kind>>) -> Self {
         Self {
             component: CustomComponent::new("text", ()),
             settings: Settings {
-                content: content.into(),
+                content: content.into().0,
                 color: Color::Gray.into(),
                 size: None,
                 weight: None,
@@ -45,12 +45,12 @@ impl Text {
         }
     }
 
-    /// Sets the content: text, a closure that works it out from the [`Context`] each time the
-    /// text renders, such as a summary of the form's state, or an [`Expression`](crate::expression::Expression)
-    /// that the browser follows as the user changes the form.
+    /// Sets plain text or an [`HtmlString`], or a closure that returns either from the [`Context`].
+    /// A string [`Expression`](crate::expression::Expression) follows the form's state in the browser.
+    /// Pass `""` to clear the content.
     #[must_use]
-    pub fn content(mut self, content: impl Into<Prop<String>>) -> Self {
-        self.settings.content = content.into();
+    pub fn content<Kind>(mut self, content: impl Into<TextContent<Kind>>) -> Self {
+        self.settings.content = content.into().0;
         self
     }
 
@@ -192,10 +192,32 @@ impl From<Text> for Component {
     }
 }
 
+/// The plain or HTML setting that [`Text::content`] accepts. `Kind` is inferred.
+#[derive(Debug)]
+pub struct TextContent<Kind>(Content, PhantomData<fn() -> Kind>);
+
+impl<T: Into<Prop<String>>> From<T> for TextContent<String> {
+    fn from(text: T) -> Self {
+        Self(Content::Plain(text.into()), PhantomData)
+    }
+}
+
+impl<T: Into<Prop<HtmlString>>> From<T> for TextContent<HtmlString> {
+    fn from(html: T) -> Self {
+        Self(Content::Html(html.into()), PhantomData)
+    }
+}
+
+#[derive(Clone, Debug)]
+enum Content {
+    Plain(Prop<String>),
+    Html(Prop<HtmlString>),
+}
+
 /// A text's settings, apart from those every component has.
 #[derive(Clone, Debug)]
 struct Settings {
-    content: Prop<String>,
+    content: Content,
     color: Prop<Color>,
     size: Option<Prop<TextSize>>,
     weight: Option<Prop<FontWeight>>,
@@ -257,7 +279,10 @@ impl Settings {
         };
 
         Some(TextProps {
-            content: self.content.value()?.clone(),
+            content: match &self.content {
+                Content::Plain(text) => Value::String(text.value()?.clone()),
+                Content::Html(html) => json!(html.value()?),
+            },
             color: self.color.value()?.clone(),
             size: fixed(self.size.as_ref())?,
             weight: fixed(self.weight.as_ref())?,
@@ -272,15 +297,17 @@ impl Settings {
     }
 
     async fn props(&self, context: &Context) -> laravel::Result<Props> {
-        let mut props = Props::new()
+        let props = Props::new()
             .insert("size", None::<TextSize>)
-            .insert("weight", None::<FontWeight>)
-            .prop("content", &self.content, context)
-            .await?
-            .prop("color", &self.color, context)
-            .await?
-            .prop("badge", &self.badge, context)
-            .await?;
+            .insert("weight", None::<FontWeight>);
+        let mut props = match &self.content {
+            Content::Plain(text) => props.prop("content", text, context).await?,
+            Content::Html(html) => props.prop("content", html, context).await?,
+        }
+        .prop("color", &self.color, context)
+        .await?
+        .prop("badge", &self.badge, context)
+        .await?;
 
         if let Some(size) = &self.size {
             props = props.prop("size", size, context).await?;
@@ -334,7 +361,7 @@ impl Settings {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TextProps {
-    content: String,
+    content: Value,
     color: Color,
     size: Option<TextSize>,
     weight: Option<FontWeight>,

@@ -12,9 +12,43 @@ import "github.com/filamentphp/filament-laravel-go/schemas"
 schemas.NewText("Choose a page from the navigation to get started.")
 ```
 
-You may change the text's content using `Content()`.
+You may change the text's content using `Content()`, or clear it with `Content("")`.
 
 <DynamicSetting language="go" methods="Content()" expressions="browser" />
+
+## Rendering HTML
+
+Pass a `filament.HTMLString` to `schemas.NewText()` or `Content()` to include links and emphasis:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewText(filament.HTMLString(`<strong>Warning:</strong> Read the <a href="/terms">terms</a>.`))
+```
+
+The browser sanitizes every `filament.HTMLString`. It keeps `strong`, `b`, `em`, `i`, `br`, `code` and `a` with an HTTP, HTTPS or relative `href`. Only `href` on links survives. Badges and copy buttons keep link text without making it interactive.
+
+Only send content the user may see. Escape interpolated values and check link destinations before including them in HTML:
+
+```go
+import (
+	"html"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewText(func(ctx *filament.Context) (filament.HTMLString, error) {
+	return filament.HTMLString("Billing contact: <strong>" + html.EscapeString(ctx.String("name")) + "</strong>"), nil
+})
+```
+
+Expressions return plain strings. For copying, the server strips tags, skips scripts, styles, templates, `noscript`, SVG and MathML, decodes entities and collapses whitespace, including line breaks, to spaces.
+
+For [custom components](../../../ui/docs/03-custom-components.md#rendering-formatted-content), pass a `filament.HTMLString` directly in your props. It sends both `html` and `plain`. Use `value.Plain()` for the plain text or `string(value)` for the original markup.
 
 ## Coloring text
 

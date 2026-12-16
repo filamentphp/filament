@@ -1913,6 +1913,11 @@ func conformanceTextPresentation() *filament.Page {
 			schemas.NewText("Tables"),
 			schemas.NewText("Schemas").FontFamily(filament.FontFamilyMono),
 		}),
+		schemas.NewText(filament.HTMLString("<strong>A<em>da</em></strong>&nbsp;&amp; Lin<br>Owner<ul></ul>&#x2713;")),
+		schemas.NewText("Old").Content(func(*filament.Context) (filament.HTMLString, error) {
+			return `<p>Read <a href="/help">help</a></p><p>2 &lt; 3</p><script>ignored</script>`, nil
+		}).Copyable(true),
+		schemas.NewText(filament.HTMLString("<b>Old</b>")).Content("<b>Plain</b> &amp; text"),
 	})
 }
 

@@ -670,10 +670,11 @@
             "dist": {
                 "type": "path",
                 "url": "../filament",
-                "reference": "963353d73e95acd9bb23193ad0ab6473fdc6c35c"
+                "reference": "339d552bb12101fb0aad955667aa6bd6f11ad86e"
             },
             "require": {
                 "brick/math": "^1.0",
+                "ext-dom": "*",
                 "illuminate/database": "^13.0",
                 "illuminate/support": "^13.0",
                 "illuminate/validation": "^13.0",

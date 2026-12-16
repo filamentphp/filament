@@ -1879,7 +1879,7 @@
                     "$ref": "#/definitions/ExtraAttributes"
                 },
                 "content": {
-                    "type": "string"
+                    "$ref": "#/definitions/TextContent"
                 },
                 "color": {
                     "$ref": "#/definitions/Color"
@@ -1978,6 +1978,30 @@
             ],
             "additionalProperties": false,
             "description": "The `props` of a `text` component."
+        },
+        "TextContent": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "html": {
+                            "type": "string"
+                        },
+                        "plain": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "html",
+                        "plain"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "Ordinary text, or explicit HTML with its plain-text equivalent."
         },
         "TextSize": {
             "type": "string",

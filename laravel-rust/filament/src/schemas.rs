@@ -53,7 +53,7 @@ pub use modal::{FooterAction, Modal, ModalConfiguration};
 pub use section::{HeadingLevel, Section};
 pub(crate) use surface::{Dispatch, Surface, Surfaces};
 pub use table_column::{TableColumn, TableColumnWidth};
-pub use text::Text;
+pub use text::{Text, TextContent};
 #[doc(hidden)]
 pub use trigger::TriggerChange;
 pub(crate) use trigger::Triggers;

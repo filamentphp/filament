@@ -1,7 +1,7 @@
-use filament::Page;
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, TextInput};
 use filament::schemas::{Section, Text};
+use filament::{HtmlString, Page};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {
@@ -45,7 +45,7 @@ pub fn page() -> Page {
                         .email()
                         .required(true),
                 ))
-                .footer([Text::new(
-                    "Prices exclude tax. Your invoice will show the final total.",
-                )])])])
+                .footer([Text::new(HtmlString::new(
+                    r#"<strong>Prices exclude tax.</strong> Check your <a href="/admin/contact">contact details</a> before ordering."#,
+                ))])])])
 }

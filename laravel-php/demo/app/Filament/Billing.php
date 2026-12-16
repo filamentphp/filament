@@ -11,6 +11,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Illuminate\Http\Request;
+use Illuminate\Support\HtmlString;
 
 class Billing extends Page
 {
@@ -47,7 +48,7 @@ class Billing extends Page
                             TextInput::make('email')->label('Billing email')->email()->required(),
                         ])
                         ->footer([
-                            Text::make('Prices exclude tax. Your invoice will show the final total.'),
+                            Text::make(new HtmlString('<strong>Prices exclude tax.</strong> Check your <a href="/admin/contact">contact details</a> before ordering.')),
                         ]),
                 ]),
         ]);
