@@ -36,6 +36,8 @@ Checkbox::new("is_subscribed")
     .default(true)
 ```
 
+<DynamicSetting language="rust" methods="default()" expressions="server" />
+
 ## Positioning the label above
 
 By default, the label sits beside the box. You may place it above the box with `inline(false)`:
@@ -101,3 +103,5 @@ use filament::forms::{Checkbox, Repeater};
 Repeater::new("members")
     .schema([Checkbox::new("is_owner").fix_indistinct_state(true)])
 ```
+
+<DynamicSetting language="rust" methods="fix_indistinct_state()" expressions="none" />

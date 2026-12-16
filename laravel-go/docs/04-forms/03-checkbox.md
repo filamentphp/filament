@@ -33,6 +33,8 @@ forms.NewCheckbox("is_subscribed").
 	Default(true)
 ```
 
+<DynamicSetting language="go" methods="Default()" expressions="server" />
+
 ## Positioning the label above
 
 By default, the label sits beside the box. You may place it above the box with `Inline(false)`:
@@ -105,3 +107,5 @@ forms.NewRepeater("members").
 		forms.NewCheckbox("is_owner").FixIndistinctState(true),
 	})
 ```
+
+<DynamicSetting language="go" methods="FixIndistinctState()" expressions="none" />

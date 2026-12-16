@@ -27,6 +27,8 @@ Checkbox::make('is_subscribed')
     ->default(true);
 ```
 
+<DynamicSetting language="php" methods="default()" expressions="server" />
+
 ## Positioning the label above
 
 By default, the label sits beside the box. You may place it above the box with `inline(false)`:
@@ -96,3 +98,5 @@ Repeater::make('members')
             ->fixIndistinctState(),
     ]);
 ```
+
+<DynamicSetting language="php" methods="fixIndistinctState()" expressions="none" />
