@@ -586,6 +586,9 @@ for (const repeat of [true, false]) {
 
 test('a confirmed submit action in a page form submits the enclosing draft with its arguments', async (context) => {
     const calls = []
+    const field = surfaceField('settings')
+    // Named controls can shadow methods on the form element.
+    field.props.extraInputAttributes = { id: 'closest' }
     const page = await renderRepeater(
         context,
         (route) => {
@@ -605,7 +608,7 @@ test('a confirmed submit action in a page form submits the enclosing draft with 
                 key: 'settings',
                 props: { state: { name: 'Ada' }, submitActionLabel: null },
                 schema: [
-                    surfaceField('settings'),
+                    field,
                     confirmedButton(
                         'settings.publish',
                         {

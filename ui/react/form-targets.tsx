@@ -59,7 +59,9 @@ export function useFormTarget(
     const { forms } = useContext(FormTargetsContext)!
 
     useLayoutEffect(() => {
-        const form = element.current?.closest('form')
+        const node = element.current
+        const form =
+            node instanceof HTMLFormElement ? node : node?.closest('form')
         if (!form) return
 
         forms.set(key, form)
