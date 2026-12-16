@@ -2,6 +2,10 @@
     "description": "Opt-in persistence loads only mapped values, validates before writes, and replaces the subject of the form's own native root after a custom save.",
     "steps": [
         {
+            "request": { "method": "GET", "path": "/admin/persistence", "headers": { "X-Inertia": "true" } },
+            "response": { "status": 200 }
+        },
+        {
             "request": {
                 "method": "POST",
                 "path": "/admin/persistence",
@@ -15,6 +19,7 @@
                 "status": 200,
                 "json": {
                     "submitted": {
+                        "editBaseline": "$any",
                         "state": { "headline": "Created" },
                         "schema": [
                             { "$etc": true },
@@ -42,6 +47,7 @@
                 "json": {
                     "component": "edit",
                     "method": "submit",
+                    "editBaseline": "$editBaseline",
                     "state": { "headline": "Updated", "id": 10 }
                 }
             },
@@ -49,6 +55,7 @@
                 "status": 200,
                 "json": {
                     "submitted": {
+                        "editBaseline": "$any",
                         "state": { "headline": "Updated" },
                         "schema": [
                             { "$etc": true },

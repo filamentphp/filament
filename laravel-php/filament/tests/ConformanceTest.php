@@ -47,6 +47,7 @@ use Filament\Width;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
@@ -77,9 +78,24 @@ it('passes the shared HTTP contract', function (string $name): void {
     }
 
     $uploaded = null;
+    $editBaseline = null;
+    $comparison = null;
+
+    if (str_starts_with($name, 'persistence/')) {
+        DB::statement('CREATE TABLE conformance_eloquent_posts (id INTEGER PRIMARY KEY, title TEXT, owner TEXT)');
+        ConformanceEloquentPost::query()->insert(['id' => 7, 'title' => 'Original', 'owner' => 'not for the browser']);
+    }
 
     foreach ($case->steps as $step) {
         $request = $step->request;
+
+        if (($request->json->editBaseline ?? null) === '$editBaseline') {
+            $request->json->editBaseline = $editBaseline ?? throw new LogicException('No previous edit form.');
+        }
+
+        if (($request->json->resolutions->headline->token ?? null) === '$comparison') {
+            $request->json->resolutions->headline->token = $comparison ?? throw new LogicException('No previous comparison.');
+        }
 
         foreach ([$request, $step->response] as $message) {
             if (($message->json->reference ?? null) === '$upload') {
@@ -109,6 +125,14 @@ it('passes the shared HTTP contract', function (string $name): void {
         $response = $this->call($request->method, $request->path, parameters: (array) ($request->fields ?? []), files: $files, server: $server, content: $body);
         $expected = $step->response;
         $response->assertStatus($expected->status);
+
+        if ($request->method === 'GET' && $request->path === '/admin/persistence') {
+            $editBaseline = $response->json('props.page.schema.1.props.editBaseline');
+        }
+
+        if ($request->path === '/admin/persistence' && $response->json('conflict.fields.0.token') !== null) {
+            $comparison = $response->json('conflict.fields.0.token');
+        }
 
         if (isset($request->file) && $response->status() === 201) {
             $uploaded = $response->json('reference');
@@ -1784,9 +1808,15 @@ class ConformanceFixture
     {
         $mapping = static fn (): ModelPersistence => ModelPersistence::make()
             ->authorizeUsing(static fn (Context $context): bool => $context->request->header('X-Persistence-Access') !== 'denied')
-            ->saveUsing(static fn (?ConformanceEloquentPost $subject, array $data): ConformanceEloquentPost => (new ConformanceEloquentPost)->newFromBuilder([
-                'id' => $subject?->getKey() ?? 10, 'title' => $data['headline'], 'owner' => 'not for the browser',
-            ]));
+            ->saveUsing(static function (?ConformanceEloquentPost $subject, array $data): ConformanceEloquentPost {
+                $subject ??= new ConformanceEloquentPost;
+                $subject->id ??= 10;
+                $subject->title = $data['headline'];
+                $subject->owner = 'not for the browser';
+                $subject->save();
+
+                return $subject;
+            });
         $fields = static fn (): array => [
             TextInput::make('headline')->attribute('title')->required(),
             Text::make(static fn (?ConformanceEloquentPost $subject): string => $subject === null ? 'new' : (string) $subject->getKey()),
@@ -1794,9 +1824,7 @@ class ConformanceFixture
 
         return Page::make('persistence')->content([
             Form::make('create')->subject(ConformanceEloquentPost::class)->persistence($mapping())->schema($fields()),
-            Form::make('edit')->subject(static fn (): ConformanceEloquentPost => (new ConformanceEloquentPost)->newFromBuilder([
-                'id' => 7, 'title' => 'Original', 'owner' => 'not for the browser',
-            ]))->persistence($mapping())->schema($fields()),
+            Form::make('edit')->subject(static fn (): ConformanceEloquentPost => ConformanceEloquentPost::findOrFail(7))->persistence($mapping())->schema($fields()),
         ]);
     }
 
@@ -2360,7 +2388,10 @@ class ConformancePost
     public function __construct(public string $id, public string $title) {}
 }
 
-class ConformanceEloquentPost extends Model {}
+class ConformanceEloquentPost extends Model
+{
+    public $timestamps = false;
+}
 
 class ConformanceStrictData
 {

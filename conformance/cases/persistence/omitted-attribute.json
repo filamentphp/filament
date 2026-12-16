@@ -2,6 +2,10 @@
     "description": "An edit form fills a missing mapped field from the record. An explicit null still reaches validation, and a create form has no stored value to fall back to.",
     "steps": [
         {
+            "request": { "method": "GET", "path": "/admin/persistence", "headers": { "X-Inertia": "true" } },
+            "response": { "status": 200 }
+        },
+        {
             "request": {
                 "method": "POST",
                 "path": "/admin/persistence",
@@ -20,7 +24,7 @@
             "request": {
                 "method": "POST",
                 "path": "/admin/persistence",
-                "json": { "component": "edit", "method": "submit", "state": {} }
+                "json": { "component": "edit", "method": "submit", "editBaseline": "$editBaseline", "state": {} }
             },
             "response": {
                 "status": 200,
@@ -40,6 +44,7 @@
                 "json": {
                     "component": "edit",
                     "method": "submit",
+                    "editBaseline": "$editBaseline",
                     "state": { "headline": null }
                 }
             },

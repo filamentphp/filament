@@ -170,6 +170,13 @@ func (t *TextInput) IsNumeric(ctx *filament.Context) (bool, error) {
 	return inputType.isNumber(), err
 }
 
+// ShowsConflictValues withholds password values even for revealable inputs.
+func (t *TextInput) ShowsConflictValues(ctx *filament.Context) (bool, error) {
+	inputType, err := t.inputType.Resolve(ctx)
+
+	return inputType != InputTypePassword, err
+}
+
 // Revealable shows a button that reveals and hides what the user types while
 // the input is an [InputTypePassword], which a disabled field disables: a
 // bool, a callback, or an [filament.Expression] the browser follows. Revealing changes only what the

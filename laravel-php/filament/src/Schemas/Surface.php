@@ -213,7 +213,7 @@ abstract class Surface
             'key' => $this->key ?? $name,
             'applyForm' => $this->applyForm,
             'unsavedChangesAlert' => $this->hasUnsavedChangesAlert,
-            ...($isLazy ? [] : ['content' => $this->prepare($context, [], $owner)]),
+            ...($isLazy ? [] : ['content' => $this->prepare($context, [], $owner, $name)]),
         ];
     }
 
@@ -274,10 +274,10 @@ abstract class Surface
      * @param  array<string, mixed>  $arguments
      * @return array<string, mixed>
      */
-    public function prepare(Context $context, array $arguments, Component $owner): array
+    public function prepare(Context $context, array $arguments, Component $owner, string $name): array
     {
         $container = $context->getContainer();
-        [$context, $tree, $schema] = $this->mount($context, $arguments, $owner);
+        [$context, $tree, $schema] = $this->mount($context, $arguments, $owner, $name);
         $fill = [];
 
         foreach ($this->fill as $key => $values) {

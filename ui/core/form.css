@@ -13,3 +13,86 @@
 .fi-fo-actions-error {
     @apply text-fi-tight text-fi-danger m-0 min-w-0 wrap-anywhere;
 }
+
+.fi-fo-review {
+    @apply gap-fi-group p-fi-section rounded-fi-surface bg-fi-surface text-fi-text grid min-w-0 wrap-anywhere;
+
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-surface-shadow);
+
+    & h2 {
+        @apply text-fi-title m-0 mb-1;
+
+        font-weight: var(--font-weight-semibold, 600);
+        letter-spacing: var(--fi-letter-spacing-title);
+    }
+
+    & p,
+    & small {
+        @apply text-fi-caption text-fi-muted m-0;
+
+        font-weight: var(--font-weight-normal, 400);
+    }
+
+    & bdi {
+        @apply whitespace-pre-wrap;
+    }
+}
+
+.fi-fo-review-field {
+    @apply gap-fi-field grid min-w-0;
+
+    font-weight: var(--font-weight-medium, 500);
+
+    & > div:first-child {
+        @apply gap-x-fi-field flex flex-wrap items-baseline;
+    }
+}
+
+.fi-fo-review-options {
+    @apply gap-fi-field grid;
+
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+
+    & label {
+        @apply gap-fi-control-gap rounded-fi px-fi-control-inline py-fi-control-block flex min-w-0 cursor-pointer items-center;
+
+        min-height: var(--fi-control-min-height);
+        border: var(--fi-border-width) solid var(--fi-divider-color);
+
+        &:hover {
+            border-color: var(--fi-muted-color);
+        }
+
+        &:has(:focus-visible) {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+
+        &:has([data-checked]) {
+            border-color: var(--fi-selected-indicator-color);
+        }
+
+        &:has([data-disabled]) {
+            @apply cursor-default opacity-60;
+        }
+    }
+
+    & small {
+        @apply block;
+    }
+}
+
+.fi-fo-review-radio {
+    @apply text-fi-muted grid size-4 shrink-0 cursor-[inherit] place-items-center rounded-full bg-transparent p-0 outline-none;
+
+    border: var(--fi-border-width) solid currentColor;
+
+    &[data-checked] {
+        color: var(--fi-selected-indicator-color);
+    }
+
+    & > * {
+        @apply size-2 rounded-full bg-current;
+    }
+}

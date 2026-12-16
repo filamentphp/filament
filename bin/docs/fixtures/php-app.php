@@ -20,6 +20,7 @@ namespace App\Models {
     /**
      * @property string $title
      * @property string $body
+     * @property string $generation
      */
     class Post extends Model {}
 

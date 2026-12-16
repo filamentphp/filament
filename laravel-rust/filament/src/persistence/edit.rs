@@ -1,0 +1,913 @@
+use std::any::{Any, type_name};
+use std::collections::hash_map::Entry::Vacant;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt::{self, Write};
+use std::sync::{Mutex, OnceLock};
+
+use laravel::crypt;
+use laravel::model::{Model, ModelNotFound};
+use laravel::validation::InvalidInput;
+use laravel_http::http::identity::Identify;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::Context;
+use crate::forms::{Form, FormState, join};
+use crate::schemas::Inner;
+use crate::tree::{Tree, lock};
+
+#[derive(Debug)]
+pub(crate) struct StructureConflict;
+
+impl fmt::Display for StructureConflict {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the relationship changed during this edit")
+    }
+}
+
+impl std::error::Error for StructureConflict {}
+
+/// Only fingerprints go into the encrypted baseline. The native rows stay in this
+/// request so the writer cannot delete a child that wasn't checked under lock.
+#[derive(Default)]
+pub(crate) struct EditSnapshot {
+    pub locking: bool,
+    loaded: Mutex<HashMap<String, Box<dyn Any + Send + Sync>>>,
+    storage: Mutex<Storage>,
+    original: OnceLock<Baseline>,
+    preserved: Mutex<HashSet<String>>,
+    adopted: Mutex<HashSet<String>>,
+    changed: OnceLock<HashSet<String>>,
+    checked: OnceLock<HashMap<String, (String, bool)>>,
+}
+
+impl EditSnapshot {
+    pub(crate) fn locking() -> Self {
+        Self {
+            locking: true,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn preserves(&self, path: &str) -> bool {
+        lock(&self.preserved).contains(path)
+    }
+
+    pub(crate) fn adopted(&self, path: &str) -> bool {
+        let adopted = lock(&self.adopted);
+        let mut current = path;
+        loop {
+            if adopted.contains(current) {
+                return true;
+            }
+            let Some((parent, _)) = current.rsplit_once('.') else {
+                return false;
+            };
+            current = parent;
+        }
+    }
+
+    pub(crate) fn checked_mapping(&self, tree: &Tree, state: &FormState) -> laravel::Result<bool> {
+        let checked = self.checked.get().expect("reconciled edit");
+        let mut changed = HashSet::new();
+        for (index, entry) in tree.entries.iter().enumerate() {
+            if let Some(path) = &entry.path
+                && match entry.component.as_ref().map(|component| &*component.0) {
+                    Some(Inner::Node(node)) => node.relationship.is_some(),
+                    Some(Inner::Field(field)) => field.base().has_relationship(),
+                    _ => false,
+                }
+                && self.subtree_changed(tree, state, index)?
+            {
+                changed.insert(path.clone());
+            }
+        }
+        self.changed.get_or_init(|| changed);
+        Ok(entries(tree, state)?.iter().all(|(path, entry)| {
+            !entry.persisted
+                || checked.get(path).is_some_and(|(definition, compared)| {
+                    definition == &entry.fingerprint.0 && (*compared || self.adopted(entry.path))
+                })
+        }))
+    }
+
+    pub(crate) fn changed_relationship(&self, path: &str) -> bool {
+        self.changed.get().is_some_and(|paths| paths.contains(path))
+    }
+
+    pub(crate) async fn extending(
+        &self,
+        context: &Context,
+        proof: &str,
+        tree: &Tree,
+        state: &FormState,
+    ) -> laravel::Result<bool> {
+        let Ok(original) = crypt::decrypt::<Baseline>(proof) else {
+            return Ok(false);
+        };
+        if original.scope != scope(context).await?
+            || !entries(tree, state)?.iter().any(|(path, entry)| {
+                !original.fields.contains_key(path)
+                    || (entry.rows.is_some() && !original.collections.contains_key(path))
+            })
+        {
+            return Ok(false);
+        }
+        self.original.get_or_init(|| original);
+        // Rebuild canonical paths, but keep the native rows used for the displayed fill.
+        *lock(&self.storage) = Storage::default();
+        Ok(true)
+    }
+
+    pub(crate) fn extend(&self, tree: &Tree, state: &FormState) -> laravel::Result<Option<String>> {
+        let mut original = self.original.get().expect("original snapshot").clone();
+        let storage = lock(&self.storage);
+        if original.storage.records[""].identity != storage.records[""].identity {
+            return Ok(None);
+        }
+        let mut changed = false;
+        for (path, entry) in entries(tree, state)? {
+            if let Some(rows) = entry.rows
+                && !original.collections.contains_key(&path)
+            {
+                original
+                    .collections
+                    .insert(path.clone(), rows.into_iter().map(|(id, _)| id).collect());
+                // A non-persisted helper at the same path did not establish a
+                // relationship definition. Keep its value, not its component kind.
+                if !original.storage.attributes.contains_key(&path)
+                    && let Some(helper) = original.fields.get_mut(&path)
+                {
+                    helper.0.clone_from(&entry.fingerprint.0);
+                }
+                changed = true;
+            }
+            if let Vacant(field) = original.fields.entry(path) {
+                field.insert(entry.fingerprint);
+                changed = true;
+            }
+        }
+        if !changed {
+            return Ok(None);
+        }
+        extend_evidence(&mut original.storage.records, &storage.records);
+        extend_evidence(&mut original.storage.singular, &storage.singular);
+        extend_evidence(&mut original.storage.parents, &storage.parents);
+        for (path, bindings) in &storage.attributes {
+            let known = original.storage.attributes.entry(path.clone()).or_default();
+            for (binding, value) in bindings {
+                known
+                    .entry(binding.clone())
+                    .or_insert_with(|| value.clone());
+            }
+        }
+        original
+            .storage
+            .unverified
+            .extend(storage.unverified.iter().cloned());
+        crypt::encrypt(original).map(Some)
+    }
+
+    pub(crate) async fn missing_item(
+        context: &Context,
+        proof: &str,
+        error: &laravel::Error,
+    ) -> laravel::Result<bool> {
+        let Some(missing) = error.downcast_ref::<ModelNotFound>() else {
+            return Ok(false);
+        };
+        let (Some(key), Ok(original)) = (&missing.key, crypt::decrypt::<Baseline>(proof)) else {
+            return Ok(false);
+        };
+        let suffix = format!(".@{}", hash(key));
+        Ok(original.scope == scope(context).await?
+            && original
+                .storage
+                .records
+                .keys()
+                .any(|path| path.ends_with(&suffix)))
+    }
+
+    pub(crate) fn record<M: Model>(
+        &self,
+        owner: &str,
+        record: &M,
+        generation: Option<Value>,
+    ) -> laravel::Result<String> {
+        if generation
+            .as_ref()
+            .is_some_and(|value| !value.is_string() && !value.is_i64() && !value.is_u64())
+        {
+            return Err(laravel::Error::msg(
+                "`generation_using()` must return a string or integer",
+            ));
+        }
+        let identity = hash(&(
+            type_name::<M>(),
+            M::META.connection,
+            M::META.table,
+            M::META.key.get(record),
+            generation,
+        ));
+        lock(&self.storage).records.insert(
+            owner.to_owned(),
+            Record {
+                identity: identity.clone(),
+                contents: fingerprint(record),
+            },
+        );
+        Ok(identity)
+    }
+
+    pub(crate) fn attribute(
+        &self,
+        owner: &str,
+        identity: &str,
+        path: &str,
+        column: &str,
+        value: &Value,
+    ) {
+        lock(&self.storage)
+            .attributes
+            .entry(join(owner, path))
+            .or_default()
+            .insert(hash(&(owner, identity, column)), hash(value));
+    }
+
+    pub(crate) fn parent(&self, path: &str, parent: &str) {
+        lock(&self.storage)
+            .parents
+            .insert(path.to_owned(), parent.to_owned());
+    }
+
+    pub(crate) fn singular(&self, path: &str, present: bool) {
+        lock(&self.storage)
+            .singular
+            .insert(path.to_owned(), present);
+    }
+
+    pub(crate) fn relationship<M: Model>(parent: &M, name: &str, path: &str) -> String {
+        hash(&(type_name::<M>(), M::META.key.get(parent), name, path))
+    }
+
+    pub(crate) fn loaded<M: Model>(&self, key: &str) -> Option<Vec<M>> {
+        lock(&self.loaded)
+            .get(key)?
+            .downcast_ref::<Vec<M>>()
+            .cloned()
+    }
+
+    pub(crate) fn remember<M: Model>(&self, key: String, records: Vec<M>) {
+        lock(&self.loaded).insert(key, Box::new(records));
+    }
+
+    pub(crate) fn unverified(&self, path: &str) {
+        lock(&self.storage).unverified.insert(path.to_owned());
+    }
+
+    pub(crate) fn children<M: Model>(&self, key: &str) -> Option<Vec<M>> {
+        self.loaded(&format!("{key}.*"))
+            .or_else(|| self.loaded(key))
+    }
+
+    pub(crate) fn remember_children<M: Model>(&self, key: &str, path: &str, children: Vec<M>) {
+        let contents = hash(&children.iter().map(fingerprint).collect::<Vec<_>>());
+        let descendants = format!("{path}.*");
+        self.parent(&descendants, path);
+        lock(&self.storage).records.insert(
+            descendants,
+            Record {
+                identity: key.to_owned(),
+                contents,
+            },
+        );
+        self.remember(format!("{key}.*"), children);
+    }
+
+    pub(crate) async fn seal(
+        &self,
+        context: &Context,
+        state: &FormState,
+        tree: &Tree,
+    ) -> laravel::Result<String> {
+        let scope = scope(context).await?;
+        let mut fields = HashMap::new();
+        let mut collections = HashMap::new();
+        for (path, entry) in entries(tree, state)? {
+            if let Some(rows) = entry.rows {
+                collections.insert(path.clone(), rows.into_iter().map(|(id, _)| id).collect());
+            }
+            fields.insert(path, entry.fingerprint);
+        }
+        crypt::encrypt(Baseline {
+            scope,
+            storage: lock(&self.storage).clone(),
+            fields,
+            collections,
+        })
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each state has its own resolved schema and item keys"
+    )]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "compare all fields and apply choices before deciding participation"
+    )]
+    pub(crate) async fn reconcile(
+        &self,
+        form: &Form,
+        context: &Context,
+        proof: &str,
+        resolutions: &Value,
+        fresh: &FormState,
+        current: &Tree,
+        draft: &FormState,
+        tree: &Tree,
+    ) -> laravel::Result<Option<Value>> {
+        let Ok(original) = crypt::decrypt::<Baseline>(proof) else {
+            return Ok(Some(conflict("reload")));
+        };
+        let storage = lock(&self.storage).clone();
+        if original.scope != scope(context).await?
+            || original.storage.records[""].identity != storage.records[""].identity
+        {
+            return Ok(Some(conflict("reload")));
+        }
+        let original = self.original.get_or_init(|| original);
+        let saved = entries(current, fresh)?;
+        let local = entries(tree, draft)?;
+        for (path, entry) in &local {
+            if let Some(rows) = &entry.rows
+                && rows.iter().any(|(id, _)| {
+                    !id.starts_with("new:")
+                        && !storage.records.contains_key(id)
+                        && !original.storage.records.contains_key(id)
+                })
+                && saved.contains_key(path)
+            {
+                return Err(laravel::abort(404).with_header("X-Filament-Edit-Refusal", "operation"));
+            }
+        }
+        if !original.merge_rows(
+            &storage,
+            &local,
+            draft,
+            &saved,
+            fresh,
+            &mut lock(&self.adopted),
+        ) {
+            return Ok(Some(conflict("structure")));
+        }
+
+        // A later field can control whether an earlier one is submitted. Adopt all
+        // remote-only changes before evaluating any of those conditions.
+        let mut divergent = Vec::new();
+        for (path, entry) in &local {
+            let Some(now) = saved.get(path) else {
+                if !entry.persisted {
+                    continue;
+                }
+                return Ok(Some(conflict("structure")));
+            };
+            let stored = storage.attributes.get(path);
+            // A shared path can fill from one binding and write another. A single
+            // choice cannot resolve a change to either, but fresh edits are safe.
+            if entry.fingerprint.0 != now.fingerprint.0
+                || (entry.ambiguous && stored != original.storage.attributes.get(path))
+            {
+                return Ok(Some(conflict("structure")));
+            }
+            let Some(before) = original.fields.get(path) else {
+                if entry.rows.is_some() {
+                    continue;
+                }
+                if entry.fingerprint == now.fingerprint {
+                    lock(&self.preserved).insert(entry.path.to_owned());
+                } else if entry.persisted {
+                    let owner = record_path(tree, draft, entry.index)?;
+                    if storage.records.get(&owner) != original.storage.records.get(&owner) {
+                        return Ok(Some(conflict("structure")));
+                    }
+                }
+                continue;
+            };
+            if before.0 != now.fingerprint.0
+                && (original.storage.attributes.contains_key(path)
+                    || original.collections.contains_key(path))
+            {
+                return Ok(Some(conflict("structure")));
+            }
+            let resolution = &resolutions[entry.path];
+            if entry.rows.is_some()
+                || (resolution.is_null()
+                    && before == &now.fingerprint
+                    && stored == original.storage.attributes.get(path))
+            {
+                continue;
+            }
+            if (resolution.is_null() && &entry.fingerprint == before)
+                || entry.fingerprint == now.fingerprint
+            {
+                lock(&self.preserved).insert(entry.path.to_owned());
+                draft.set(entry.path, fresh.get(now.path));
+            } else {
+                // Extending a baseline for another field must not expire this choice.
+                let comparison = hash(&(
+                    &original.scope,
+                    &original.storage.records[""].identity,
+                    path,
+                    before,
+                    original.storage.attributes.get(path),
+                    &entry.fingerprint,
+                    &now.fingerprint,
+                    stored,
+                ));
+                let choice = resolution["token"]
+                    .as_str()
+                    .and_then(|token| crypt::decrypt::<Comparison>(token).ok())
+                    .filter(|token| token.comparison == comparison)
+                    .and_then(|token| Some((resolution["choice"].as_str()?, token.display)));
+                if matches!(choice, Some(("saved", _))) {
+                    lock(&self.preserved).insert(entry.path.to_owned());
+                    draft.set(entry.path, fresh.get(now.path));
+                }
+                divergent.push((path, now, comparison, choice));
+            }
+        }
+
+        let mut fields = Vec::new();
+        // A schema callback can freeze a submission flag at construction time.
+        let tree = form
+            .tree(
+                context,
+                context.form_key.as_deref().expect("edit form"),
+                draft,
+            )
+            .await?;
+        let merged = entries(&tree, draft)?;
+        divergent.sort_unstable_by_key(|(path, ..)| local[*path].index);
+        for (path, now, comparison, choice) in divergent {
+            let Some(entry) = merged.get(path) else {
+                continue;
+            };
+            if entry.fingerprint.0 != now.fingerprint.0 {
+                return Ok(Some(conflict("structure")));
+            }
+            // A path has one fill source, but a different field sharing that path
+            // may be the one that actually submits it.
+            let mut participates = false;
+            let mut display = true;
+            for (index, field) in tree.fields_at(entry.path) {
+                let here = tree.at(&context.with_state(draft.snapshot()), index);
+                if !field.is_submitted(&here, draft).await? {
+                    continue;
+                }
+                if field.item_schema().is_some()
+                    || tree.hidden_disabled(index, context, draft).await? != (false, false)
+                {
+                    return Ok(Some(conflict("structure")));
+                }
+                participates = true;
+                display &= field.shows_conflict_values(&here).await?;
+            }
+            if !participates {
+                continue;
+            }
+            let value = fresh.get(now.path);
+            for (index, field) in current.fields_at(now.path) {
+                if current.hidden_disabled(index, context, fresh).await? != (false, false) {
+                    return Ok(Some(conflict("structure")));
+                }
+                let there = current.at(&context.with_state(fresh.snapshot()), index);
+                display &= field.shows_conflict_values(&there).await?;
+            }
+            match choice {
+                Some(("draft" | "saved", previous)) if previous == display => (),
+                Some(("saved", _)) => return Ok(Some(conflict("structure"))),
+                _ => {
+                    let token = crypt::encrypt(Comparison {
+                        comparison,
+                        display,
+                    })?;
+                    let mut row = json!({"path":entry.path, "token":token});
+                    if display {
+                        row["draft"] = draft.get(entry.path);
+                        row["saved"] = value;
+                    }
+                    fields.push(row);
+                }
+            }
+        }
+        self.checked.get_or_init(|| {
+            saved
+                .into_iter()
+                .map(|(path, entry)| {
+                    let compared = local.contains_key(&path);
+                    (path, (entry.fingerprint.0, compared))
+                })
+                .collect()
+        });
+        Ok((!fields.is_empty()).then(|| json!({"fields":fields})))
+    }
+
+    pub(crate) fn deletion_conflict(
+        &self,
+        tree: &Tree,
+        state: &FormState,
+        conditions: &HashMap<usize, bool>,
+    ) -> laravel::Result<bool> {
+        for (&index, &keep) in conditions {
+            if !keep
+                && let Some(original) = self.original.get()
+                && !tree.identities(index, state).values().any(Value::is_null)
+            {
+                let path = record_path(tree, state, index)?;
+                let storage = lock(&self.storage);
+                if !storage.singular.contains_key(&path) || original.changed(&storage, &path) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    pub(crate) fn subtree_changed(
+        &self,
+        tree: &Tree,
+        state: &FormState,
+        index: usize,
+    ) -> laravel::Result<bool> {
+        let Some(original) = self.original.get() else {
+            return Ok(false);
+        };
+        let path = record_path(tree, state, index)?;
+        Ok(original.changed(&lock(&self.storage), &path))
+    }
+
+    pub(crate) fn selectors(value: &Value) -> Value {
+        match value {
+            Value::Array(items) => Value::Array(items.iter().map(Self::selectors).collect()),
+            Value::Object(data) => {
+                let mut selectors = Map::new();
+                for (path, value) in data {
+                    if path == "_record" {
+                        selectors.insert(path.clone(), value.clone());
+                    } else if value.is_object() || value.is_array() {
+                        selectors.insert(path.clone(), Self::selectors(value));
+                    }
+                }
+                Value::Object(selectors)
+            }
+            _ => Value::Null,
+        }
+    }
+}
+
+impl fmt::Debug for EditSnapshot {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("EditSnapshot")
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+struct Storage {
+    records: HashMap<String, Record>,
+    attributes: HashMap<String, BTreeMap<String, String>>,
+    singular: HashMap<String, bool>,
+    parents: HashMap<String, String>,
+    unverified: HashSet<String>,
+}
+
+impl Storage {
+    fn owns<'a>(&'a self, root: &str, mut path: &'a str) -> bool {
+        while !path.is_empty() {
+            if path == root {
+                return true;
+            }
+            let Some(parent) = self.parents.get(path) else {
+                break;
+            };
+            path = parent;
+        }
+        false
+    }
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct Record {
+    identity: String,
+    contents: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Fingerprint(String, String);
+
+#[derive(PartialEq, Serialize, Deserialize)]
+struct Comparison {
+    comparison: String,
+    display: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Baseline {
+    scope: String,
+    storage: Storage,
+    fields: HashMap<String, Fingerprint>,
+    collections: HashMap<String, Vec<String>>,
+}
+
+impl Baseline {
+    fn changed(&self, storage: &Storage, root: &str) -> bool {
+        // A browser prefix can be shared by unrelated owners. Follow both
+        // relationship trees so a hidden descendant still protects its parent.
+        [&self.storage, storage].into_iter().any(|proof| {
+            proof.unverified.iter().any(|path| proof.owns(root, path))
+                || proof.records.keys().any(|path| {
+                    (storage.records.get(path) != self.storage.records.get(path)
+                        || storage.parents.get(path) != self.storage.parents.get(path))
+                        && proof.owns(root, path)
+                })
+        })
+    }
+
+    fn merge_rows(
+        &self,
+        storage: &Storage,
+        local: &Entries<'_>,
+        draft: &FormState,
+        saved: &Entries<'_>,
+        fresh: &FormState,
+        adopted: &mut HashSet<String>,
+    ) -> bool {
+        let edited = |root: &str| {
+            let prefix = format!("{root}.");
+            local.iter().any(|(path, field)| {
+                path.starts_with(&prefix) && self.fields.get(path) != Some(&field.fingerprint)
+            })
+        };
+        for (path, record) in &storage.records {
+            if self
+                .storage
+                .records
+                .get(path)
+                .is_some_and(|previous| previous.identity != record.identity)
+            {
+                return false;
+            }
+        }
+        for (path, present) in &storage.singular {
+            if self
+                .storage
+                .singular
+                .get(path)
+                .is_some_and(|before| before != present)
+            {
+                return false;
+            }
+        }
+        for (path, entry) in local {
+            if let Some(mine) = &entry.rows
+                && !self.collections.contains_key(path)
+                && let Some(current) = saved.get(path).and_then(|field| field.rows.as_ref())
+                && current
+                    .iter()
+                    .any(|(id, _)| !mine.iter().any(|(selector, _)| selector == id))
+            {
+                return false;
+            }
+        }
+        for (path, before) in &self.collections {
+            let (Some(entry), Some(now)) = (local.get(path), saved.get(path)) else {
+                continue;
+            };
+            let (Some(mine), Some(current)) = (&entry.rows, &now.rows) else {
+                return false;
+            };
+            let keys: HashMap<_, _> = mine.iter().map(|(id, key)| (id, key)).collect();
+            if before.iter().any(|id| {
+                !keys.contains_key(id)
+                    && storage.records.contains_key(id)
+                    && self.changed(storage, id)
+            }) {
+                return false;
+            }
+            let order = current.iter().map(|(id, _)| id);
+            if order.clone().eq(before) || order.eq(mine.iter().map(|(id, _)| id)) {
+                continue;
+            }
+            if mine.iter().map(|(id, _)| id).ne(before)
+                || before
+                    .iter()
+                    .any(|id| !storage.records.contains_key(id) && edited(id))
+            {
+                return false;
+            }
+            let rows = draft.get(entry.path);
+            let latest = fresh.get(now.path);
+            let mut merged = Map::new();
+            for (id, key) in current {
+                if let Some(key) = keys.get(id) {
+                    merged.insert((*key).clone(), rows[*key].clone());
+                } else {
+                    let mut new_key = key.clone();
+                    while rows.get(&new_key).is_some() || merged.contains_key(&new_key) {
+                        new_key = laravel::str::random(16);
+                    }
+                    adopted.insert(join(entry.path, &new_key));
+                    merged.insert(new_key, latest[key].clone());
+                }
+            }
+            draft.set(entry.path, Value::Object(merged));
+        }
+        true
+    }
+}
+
+type Entries<'a> = HashMap<String, Entry<'a>>;
+
+struct Entry<'a> {
+    path: &'a str,
+    index: usize,
+    persisted: bool,
+    ambiguous: bool,
+    rows: Option<Vec<(String, String)>>,
+    fingerprint: Fingerprint,
+}
+
+fn entries<'a>(tree: &'a Tree, state: &FormState) -> laravel::Result<Entries<'a>> {
+    let mut entries = HashMap::new();
+    for (index, field, path) in tree.state_fields() {
+        let location = canonical(tree, state, index, path)?;
+        let mut value = state.get(path);
+        let base = field.base();
+        let mut rows = None;
+        if base.has_relationship()
+            && let Some(items) = value.as_object()
+        {
+            let mut keys = Vec::new();
+            for (key, row) in items {
+                let id = if row["_record"].is_null() {
+                    format!("new:{key}")
+                } else {
+                    item(&location, &row["_record"])?
+                };
+                keys.push((id, key.clone()));
+            }
+            value = Value::Array(
+                keys.iter()
+                    .map(|(id, _)| Value::String(id.clone()))
+                    .collect(),
+            );
+            rows = Some(keys);
+        }
+        let mut bindings = Vec::new();
+        for (target, other) in tree.fields_at(path) {
+            let Some(column) = &other.base().attribute else {
+                continue;
+            };
+            let owner = tree
+                .ancestors(target)
+                .into_iter()
+                .filter_map(|ancestor| {
+                    match &*tree.entries[ancestor].component.as_ref()?.0 {
+                        Inner::Node(node) => node.relationship.as_ref(),
+                        Inner::Field(field) => field.base().relationship.as_ref(),
+                        Inner::Form(_) => None,
+                    }
+                    .map(|relationship| relationship.name)
+                })
+                .collect::<Vec<_>>();
+            bindings.push((owner, column.name()));
+        }
+        bindings.dedup();
+        let definition = hash(&(
+            &base.kind,
+            &bindings,
+            base.relationship
+                .as_ref()
+                .map(|relationship| relationship.name),
+        ));
+        let fingerprint = Fingerprint(definition, hash(&value));
+        entries.insert(
+            location,
+            Entry {
+                path,
+                index,
+                ambiguous: bindings.len() > 1,
+                persisted: (base.has_attribute() || base.has_relationship())
+                    && !tree.identities(index, state).values().any(Value::is_null),
+                rows,
+                fingerprint,
+            },
+        );
+    }
+    Ok(entries)
+}
+
+fn record_path(tree: &Tree, state: &FormState, index: usize) -> laravel::Result<String> {
+    let mut owner = String::new();
+    for target in tree.ancestors(index).into_iter().rev().chain([index]) {
+        let entry = &tree.entries[target];
+        let Some(path) = &entry.path else {
+            continue;
+        };
+        if let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+            && let Some(relationship) = &node.relationship
+        {
+            owner = singular_path(
+                &canonical(tree, state, index, path)?,
+                &owner,
+                relationship.name,
+            );
+        } else if entry.item.is_some()
+            || (target == index
+                && entry
+                    .field()
+                    .is_some_and(|field| field.base().has_relationship()))
+        {
+            owner = canonical(tree, state, index, path)?;
+        }
+    }
+    Ok(owner)
+}
+
+pub(super) fn singular_path(path: &str, owner: &str, relationship: &str) -> String {
+    format!("{path}.#{}", hash(&(owner, relationship)))
+}
+
+fn canonical(tree: &Tree, state: &FormState, index: usize, path: &str) -> laravel::Result<String> {
+    let mut path = path.to_owned();
+    for (identity, selector) in tree.identities(index, state) {
+        if !selector.is_null()
+            && let Some(row) = identity.strip_suffix("._record")
+            && let Some((collection, _)) = row.rsplit_once('.')
+            && path.starts_with(row)
+        {
+            path.replace_range(..row.len(), &item(collection, &selector)?);
+        }
+    }
+    Ok(path)
+}
+
+pub(super) fn item(collection: &str, selector: &Value) -> laravel::Result<String> {
+    let key = match selector {
+        Value::String(key) => key.clone(),
+        Value::Number(key) if key.is_i64() || key.is_u64() => key.to_string(),
+        _ => {
+            return Err(InvalidInput::new()
+                .with("_record", "The record identifier is invalid.")
+                .into());
+        }
+    };
+    Ok(join(collection, &format!("@{}", hash(&key))))
+}
+
+// A newly revealed owner may share an absolute path with an earlier one. Keep
+// the first observation of each binding, not just the first owner of the path.
+fn extend_evidence<T: Clone>(original: &mut HashMap<String, T>, current: &HashMap<String, T>) {
+    for (path, value) in current {
+        original
+            .entry(path.clone())
+            .or_insert_with(|| value.clone());
+    }
+}
+
+async fn scope(context: &Context) -> laravel::Result<String> {
+    let actor = laravel::container::resolve::<dyn Identify>()
+        .await?
+        .user_key(context.request())
+        .await?;
+    Ok(hash(&(
+        context.request().uri(),
+        &context.panel.id,
+        &context.form_key,
+        context.is_mounted(),
+        actor,
+    )))
+}
+
+fn fingerprint<M: Model>(record: &M) -> String {
+    let columns = M::META
+        .columns
+        .iter()
+        .map(|column| (column.name, (column.value)(record)))
+        .collect::<Vec<_>>();
+    hash(&columns)
+}
+
+fn hash(value: &impl fmt::Debug) -> String {
+    let mut result = String::with_capacity(32);
+    for byte in &Sha256::digest(format!("{value:?}"))[..16] {
+        write!(result, "{byte:02x}").expect("writing to a string");
+    }
+    result
+}
+
+pub(crate) fn conflict(reason: &str) -> Value {
+    json!({"fields":[],"reason":reason})
+}

@@ -568,6 +568,9 @@ pub(crate) struct MethodRequest {
     pub(crate) arguments: Option<Map<String, Value>>,
     /// The values of the form around the component, as the browser has them.
     pub(crate) state: Option<Map<String, Value>>,
+    #[serde(rename = "editBaseline")]
+    pub(crate) edit_baseline: Option<Value>,
+    pub(crate) resolutions: Option<Value>,
     /// For a form's `afterStateUpdated` and `submit`, the state paths of the fields the user
     /// changed since the browser's last request, in the order of their last change, whose hooks
     /// run. Other methods ignore it.

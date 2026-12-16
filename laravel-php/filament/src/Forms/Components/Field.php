@@ -49,6 +49,12 @@ abstract class Field extends Component
         return $this->attribute ?? $this->getName();
     }
 
+    /** @internal */
+    public function showsConflictValues(Context $context): bool
+    {
+        return false;
+    }
+
     /**
      * The context is inside the item; `null` checks fixed configuration without running callbacks.
      * Override `hasDynamicSchema()` too if you build children from context outside `schema()`.

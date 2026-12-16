@@ -271,6 +271,8 @@ export interface MethodResponse<Result = unknown> {
     replacement?: ActionReplacement
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
+    /** Without `submitted`, extends the edit baseline to cover previously unknown field paths. */
+    editBaseline?: string
     /**
      * Validation messages by state path, from a form's `submit` that didn't
      * save: a list for a field that shows every failing rule's message.
@@ -278,13 +280,27 @@ export interface MethodResponse<Result = unknown> {
     errors?: Record<string, string | string[]>
     /** Validation messages that cannot be assigned to a specific field. */
     formErrors?: string[]
+    /** Nothing was saved. Only supplied comparisons may be displayed. */
+    conflict?: {
+        fields: {
+            path: string
+            token: string
+            saved?: FormValue
+            draft?: FormValue
+        }[]
+        reason?: 'structure' | 'unavailable' | 'reload'
+    }
     /** The write succeeded, but the form couldn't reload. Stop further writes. */
     savedWithoutReload?: true
     /**
      * From a form's `submit` that succeeded: its values and components as
      * they load again.
      */
-    submitted?: { state: Record<string, FormValue>; schema: SchemaComponent[] }
+    submitted?: {
+        state: Record<string, FormValue>
+        schema: SchemaComponent[]
+        editBaseline?: string
+    }
     /** The form's components, rendered again after the request changed fields. */
     schema?: SchemaComponent[]
     /** Only some of the form's components, rendered again, by key. */
@@ -486,7 +502,7 @@ export interface ActionProps extends ActionTriggerProps {
     keyBindings?: string[]
     openUrlInNewTab?: boolean
     postToUrl?: boolean
-    /** On successful submission reset to the opening state, retaining these field paths. */
+    /** Reset to the opening state on success, retaining these paths. Forms with `editBaseline` keep the server's refill instead. */
     resetFormAfterSubmit?: string[]
     /** Allow opening this dialog via the action query parameter. */
     openFromUrl?: boolean
@@ -671,6 +687,8 @@ export interface FormProps {
     extraAttributes?: ExtraAttributes
     /** Each field's initial value, by state path, such as `address.city`. */
     state: Record<string, FormValue>
+    /** Opaque proof of the state loaded for editing. Sent on every queued form write, not reads. */
+    editBaseline?: string
     submitActionLabel: string | null
     /** Absent when structural edits need a server render. */
     localItems?: LocalItems

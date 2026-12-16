@@ -9,6 +9,8 @@ use std::iter;
 use std::mem;
 use std::sync::Arc;
 
+#[cfg(feature = "database")]
+use laravel::db;
 use laravel::str::Str;
 use laravel::validation::{InvalidInput, Rule, Rules, ValidationError};
 use serde::Serialize;
@@ -27,6 +29,8 @@ use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
 use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
+#[cfg(feature = "database")]
+use crate::persistence::edit::{EditSnapshot, StructureConflict, conflict};
 use crate::props::{Prop, attributes, non_empty};
 use crate::schemas::{
     Breakpoint, Component, Dispatch, Inner, Method, MethodMode, MethodResponse, Modal, Node,
@@ -452,12 +456,32 @@ impl Form {
         Ok(tree)
     }
 
+    async fn refill(
+        &self,
+        context: &Context,
+        key: &str,
+    ) -> laravel::Result<(FormState, Arc<Tree>, Option<String>)> {
+        #[cfg(feature = "database")]
+        let context = &{
+            let mut filling = context.clone();
+            filling.edit = (self.persistence.is_some() && context.has_subject()).then(Arc::default);
+            filling
+        };
+        let state = self.initial_state(context, key).await?;
+        let tree = self.tree(context, key, &state).await?;
+        #[cfg(feature = "database")]
+        if let Some(snapshot) = &context.edit {
+            let proof = snapshot.seal(context, &state, &tree).await?;
+            return Ok((state, tree, Some(proof)));
+        }
+        Ok((state, tree, None))
+    }
+
     /// The form as the frontend receives it, with its initial values.
     pub(crate) async fn render(&self, context: &Context, key: &str) -> laravel::Result<Node> {
         let bound = self.bound(context, key).await?;
         let context = &bound;
-        let state = self.initial_state(context, key).await?;
-        let tree = self.tree(context, key, &state).await?;
+        let (state, tree, proof) = self.refill(context, key).await?;
 
         if let Some(paths) = context.fill_paths.get(key) {
             for path in paths {
@@ -491,6 +515,9 @@ impl Form {
                 non_empty(self.submit_action_label.resolve(&root).await?).into(),
             ),
         ]);
+        if let Some(proof) = proof {
+            props.insert("editBaseline".to_owned(), proof.into());
+        }
         let attributes =
             attributes(&self.extra_attributes, self.id.as_deref(), &root, &state).await?;
         if !attributes.is_empty() {
@@ -536,6 +563,7 @@ impl Form {
                 action.parent_data = Some(Arc::new(data.result));
                 Ok(None)
             }
+            Submission::Conflict(_) => unreachable!("validation does not save"),
             Submission::AfterCommitFailed(error) => Err(error),
             Submission::Invalid(errors) => {
                 let mut response = json!({"result":null, "outcome":"halt"});
@@ -581,6 +609,7 @@ impl Form {
                         },
                         _ => Map::new(),
                     }),
+                    Submission::Conflict(_) => unreachable!("item validation does not save"),
                     Submission::AfterCommitFailed(error) => Err(error),
                     Submission::Invalid(errors) => {
                         let mut invalid = InvalidInput::new();
@@ -788,6 +817,12 @@ impl Form {
         } else {
             conditions
         };
+        #[cfg(feature = "database")]
+        if let Some(edit) = &context.edit
+            && edit.deletion_conflict(&tree, state, &conditions)?
+        {
+            return Ok(Submission::Conflict(conflict("structure")));
+        }
 
         // Field transforms and the form handler must use the same access checks and
         // original item keys. An empty map still denies access to hidden fields that
@@ -872,6 +907,14 @@ impl Form {
                     .apply_submit(&tree.at(&submission, index), state, value.clone())
                     .await?;
                 if transformed != value {
+                    #[cfg(feature = "database")]
+                    if let Some(edit) = &context.edit
+                        && field.base().has_relationship()
+                        && edit.subtree_changed(&tree, state, index)?
+                        && EditSnapshot::selectors(&value) != EditSnapshot::selectors(&transformed)
+                    {
+                        return Ok(Submission::Conflict(conflict("structure")));
+                    }
                     // A transform may reorder, remove or replace rows without retaining identity.
                     keys.clear();
                 }
@@ -903,7 +946,8 @@ impl Form {
                     {
                         return Ok(Submission::AfterCommitFailed(error));
                     }
-                    Value::Null
+                    // The owner handoff runs only after the edit transaction has committed.
+                    return Ok(Submission::Accepted(Value::Object(values).into()));
                 }
                 (_, Some(submit)) => {
                     // Only a handoff needs the original input after the handler consumes it.
@@ -1128,6 +1172,10 @@ impl Form {
     /// form's submit handler and returns `submitted` with the form's state and schema as they load
     /// again. A disabled component's writing method, before or after the hooks, and the form's
     /// own methods when a component around the form disables it, fail with a `403`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "reads, hooks and submissions share one request and response"
+    )]
     pub(crate) async fn call(
         &self,
         context: &Context,
@@ -1135,18 +1183,47 @@ impl Form {
         request: MethodRequest,
         dispatch: Dispatch<'_>,
     ) -> laravel::Result<Option<Value>> {
+        let bound = self.bound(context, key).await?;
         let MethodRequest {
             component,
             form: _,
             method: name,
             arguments,
             state: input,
+            edit_baseline,
+            resolutions,
             updated,
             old,
         } = request;
         let input = input.unwrap_or_default();
         let arguments = arguments.unwrap_or_default();
-        let (bound, state, mut tree) = self.resolve_request(context, key, &input).await?;
+        #[cfg(feature = "database")]
+        let bound = {
+            let mut bound = bound;
+            if self.persistence.is_some()
+                && bound.has_subject()
+                && edit_baseline.is_some()
+                && !(name == SUBMIT && component == key)
+            {
+                bound.edit = Some(Arc::default());
+            }
+            bound
+        };
+        let (bound, state, mut tree) = match self.resolve_bound(bound.clone(), key, &input).await {
+            #[cfg(feature = "database")]
+            Err(ref error)
+                if name == SUBMIT
+                    && component == key
+                    && self.persistence.is_some()
+                    && let Some(proof) = edit_baseline.as_ref().and_then(Value::as_str)
+                    && EditSnapshot::missing_item(&bound, proof, error).await? =>
+            {
+                return Ok(Some(
+                    json!({"result":null,"conflict":conflict("structure")}),
+                ));
+            }
+            result => result?,
+        };
         let context = &bound;
 
         let mut submit = None;
@@ -1165,7 +1242,12 @@ impl Form {
             }
 
             if name == SUBMIT {
-                submit = Some((dispatch, arguments));
+                submit = Some(SubmitRequest {
+                    dispatch,
+                    arguments,
+                    edit_baseline: edit_baseline.clone(),
+                    resolutions,
+                });
             }
             None
         } else {
@@ -1227,12 +1309,22 @@ impl Form {
             response["state"] = Value::Object(changes.clone());
         }
 
-        if let Some(submit) = submit
-            && self
-                .submit_into(&mut response, context, key, &after, &input, submit)
+        if let Some(submit) = submit {
+            if Box::pin(self.submit_into(&mut response, context, key, &after, &input, submit))
                 .await?
-        {
-            return Ok(Some(response));
+            {
+                return Ok(Some(response));
+            }
+        } else {
+            #[cfg(feature = "database")]
+            if self.persistence.is_some()
+                && context.has_subject()
+                && let Some(proof) = edit_baseline.as_ref().and_then(Value::as_str)
+                && let Some(extended) =
+                    Box::pin(self.extend_edit(context, key, &after, proof)).await?
+            {
+                response["editBaseline"] = extended.into();
+            }
         }
 
         // A hook can reveal rows the browser retained. They aren't in the old
@@ -1258,7 +1350,16 @@ impl Form {
         key: &str,
         input: &Map<String, Value>,
     ) -> laravel::Result<(Context, FormState, Arc<Tree>)> {
-        let mut bound = self.bound(context, key).await?;
+        self.resolve_bound(self.bound(context, key).await?, key, input)
+            .await
+    }
+
+    async fn resolve_bound(
+        &self,
+        mut bound: Context,
+        key: &str,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<(Context, FormState, Arc<Tree>)> {
         // Uploads trust existing files the server fills, never values only the browser sent.
         // A dialog's form may fill from the browser's arguments or the owner's draft.
         if !bound.is_mounted() {
@@ -1565,6 +1666,126 @@ impl Form {
         )))
     }
 
+    #[cfg(feature = "database")]
+    async fn extend_edit(
+        &self,
+        context: &Context,
+        key: &str,
+        after: &FormState,
+        proof: &str,
+    ) -> laravel::Result<Option<String>> {
+        let tree = self.tree(context, key, after).await?;
+        let Some(snapshot) = &context.edit else {
+            return Ok(None);
+        };
+        if !snapshot.extending(context, proof, &tree, after).await? {
+            return Ok(None);
+        }
+        let (state, current) = self.edit_state(context, key, after, &tree).await?;
+        snapshot.extend(&current, &state)
+    }
+
+    async fn submit_request(
+        &self,
+        context: &Context,
+        key: &str,
+        after: &FormState,
+        input: &Map<String, Value>,
+        request: SubmitRequest<'_>,
+        moves: &mut Vec<UploadMove>,
+    ) -> laravel::Result<Submission> {
+        let submit = Submit {
+            dispatch: request.dispatch,
+            arguments: request.arguments,
+            moves,
+        };
+        #[cfg(feature = "database")]
+        if let Some(persistence) = &self.persistence
+            && context.has_subject()
+        {
+            let connection = match persistence.connection {
+                Some(name) => db::connection(name)?,
+                None => db::default_connection()?,
+            };
+            let mut writing = context.clone();
+            let snapshot = Arc::new(EditSnapshot::locking());
+            writing.edit = Some(Arc::clone(&snapshot));
+            let mut written = false;
+            let result = connection
+                .transaction(async |_| {
+                    (persistence.lock)(writing.with_state(after.snapshot())).await?;
+                    let draft = FormState::new(after.snapshot());
+                    let proof = request
+                        .edit_baseline
+                        .as_ref()
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    let tree = match self.tree(&writing, key, &draft).await {
+                        Err(ref error)
+                            if EditSnapshot::missing_item(&writing, proof, error).await? =>
+                        {
+                            return Ok(Submission::Conflict(conflict("structure")));
+                        }
+                        result => result?,
+                    };
+                    let (fresh, current) = self.edit_state(&writing, key, &draft, &tree).await?;
+                    writing.memo().keep_fill(key, fresh.snapshot());
+                    if let Some(conflict) = snapshot
+                        .reconcile(
+                            self,
+                            &writing,
+                            proof,
+                            request.resolutions.as_ref().unwrap_or(&Value::Null),
+                            &fresh,
+                            &current,
+                            &draft,
+                            &tree,
+                        )
+                        .await?
+                    {
+                        return Ok(Submission::Conflict(conflict));
+                    }
+                    let merged = self
+                        .submitted_state(
+                            &writing,
+                            key,
+                            Input::State {
+                                state: &draft,
+                                writes: &[],
+                                before: &tree,
+                                sent: input,
+                            },
+                            false,
+                        )
+                        .await?;
+                    let candidate = self.tree(&writing, key, &merged).await?;
+                    if !snapshot.checked_mapping(&candidate, &merged)? {
+                        return Ok(Submission::Conflict(conflict("structure")));
+                    }
+                    let result = self
+                        .handle_submit(&writing, key, &merged, input, Some(submit), None)
+                        .await?;
+                    written = matches!(result, Submission::Accepted(_));
+                    Ok(result)
+                })
+                .await;
+            return match result {
+                Err(error) if error.is::<StructureConflict>() => {
+                    Ok(Submission::Conflict(conflict("structure")))
+                }
+                Err(error) if written && error.is::<db::AfterCommitError>() => {
+                    Ok(Submission::AfterCommitFailed(error))
+                }
+                result => result,
+            };
+        }
+        if request.edit_baseline.is_some() || request.resolutions.is_some() {
+            return Ok(Submission::Conflict(json!({"fields":[],"reason":"reload"})));
+        }
+        self.handle_submit(context, key, after, input, Some(submit), None)
+            .await
+    }
+
     /// Validates `after` and submits it as the browser holds it, adding the validation messages
     /// to `response` as `errors`, or, once the handler succeeded, the form's state and schema as
     /// they load again as `submitted`. Returns whether it submitted.
@@ -1575,17 +1796,12 @@ impl Form {
         key: &str,
         after: &FormState,
         input: &Map<String, Value>,
-        submit: (Dispatch<'_>, Map<String, Value>),
+        submit: SubmitRequest<'_>,
     ) -> laravel::Result<bool> {
-        let (dispatch, arguments) = submit;
+        let dispatch = submit.dispatch;
         let mut moves = Vec::new();
-        let submit = Submit {
-            dispatch,
-            arguments,
-            moves: &mut moves,
-        };
         let result = self
-            .handle_submit(context, key, after, input, Some(submit), None)
+            .submit_request(context, key, after, input, submit, &mut moves)
             .await;
         let saved = matches!(
             result,
@@ -1595,6 +1811,14 @@ impl Form {
             pending.finish(saved).await;
         }
         match result? {
+            Submission::Conflict(conflict) => {
+                if conflict.get("reason").is_some() {
+                    *response = json!({"result":null,"conflict":conflict});
+                    return Ok(true);
+                }
+                response["conflict"] = conflict;
+                return Ok(false);
+            }
             Submission::Invalid(errors) => {
                 if !errors.fields.is_empty() {
                     response["errors"] = Value::Object(errors.fields);
@@ -1608,7 +1832,14 @@ impl Form {
                 context.mark_saved(key, true);
                 return Err(error);
             }
-            Submission::Accepted(result) => {
+            Submission::Accepted(mut result) => {
+                if self.persistence.is_some() {
+                    context.mark_saved(key, true);
+                    let Value::Object(values) = result.result else {
+                        unreachable!("persistence submits a map")
+                    };
+                    result = dispatch.handoff(values, Value::Null).await?;
+                }
                 if dispatch.applies() {
                     context.mark_saved(key, false);
                 }
@@ -1621,19 +1852,21 @@ impl Form {
             response["completion"] = json!({"close":close});
         }
         // Persisted collections need their newly assigned record selectors before another save.
-        let reloaded = if close.is_some() && self.persistence.is_none() {
-            after.clone()
+        let (reloaded, tree, proof) = if close.is_some() && self.persistence.is_none() {
+            (after.clone(), self.tree(context, key, after).await?, None)
         } else {
             context.memo().forget();
-            self.initial_state(context, key).await?
+            self.refill(context, key).await?
         };
-        let tree = self.tree(context, key, &reloaded).await?;
         self.render_surfaces(response, &tree, context, &reloaded)
             .await?;
         response["submitted"] = json!({
             "state": Self::browser_flat(&tree, context, &reloaded).await?,
             "schema": tree.render_all(&tree.roots, context, &reloaded).await?,
         });
+        if let Some(proof) = proof {
+            response["submitted"]["editBaseline"] = proof.into();
+        }
         Ok(true)
     }
 
@@ -1773,6 +2006,13 @@ impl From<Form> for Component {
     }
 }
 
+struct SubmitRequest<'a> {
+    dispatch: Dispatch<'a>,
+    arguments: Map<String, Value>,
+    edit_baseline: Option<Value>,
+    resolutions: Option<Value>,
+}
+
 struct Submit<'a> {
     dispatch: Dispatch<'a>,
     arguments: Map<String, Value>,
@@ -1780,6 +2020,7 @@ struct Submit<'a> {
 }
 
 enum Submission {
+    Conflict(Value),
     Invalid(SubmissionErrors),
     AfterCommitFailed(laravel::Error),
     Accepted(MethodResponse),

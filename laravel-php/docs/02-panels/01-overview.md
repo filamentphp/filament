@@ -115,6 +115,8 @@ Each page has a `GET` route that renders it and a `POST` route at the same URL, 
 
 A client of your own sends JSON to the page's `methodsUrl`, with the CSRF token and without the `X-Inertia` header, and names the component by its absolute key, with its form's key as `form`. The URL keeps the page's query string, which is untrusted, so resolve and authorize records from it on every request. A request body may be up to 512 KiB, with 64 levels of nesting and 1,000 values.
 
+If the form supplies an `editBaseline`, send it with each form write and [handle conflicts](../../../ui/docs/04-custom-fields.md#reviewing-concurrent-edits) before treating a response as a successful save. The baseline and any choices you submit count towards the request limits.
+
 ## Checking the panel's setup
 
 Registering a panel fails on a duplicate panel ID, page slug or component key. Callbacks don't run at registration, so a duplicate key that a callback returns fails its request instead.

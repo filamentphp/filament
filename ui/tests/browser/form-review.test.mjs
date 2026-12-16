@@ -1,0 +1,488 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { expect } from 'playwright/test'
+
+import { addTheme, assertAccessible } from './fixtures/accessibility.mjs'
+import {
+    modalButton,
+    renderRepeater,
+    repeater,
+    surfaceContent,
+    surfaceField,
+} from './fixtures/repeater.mjs'
+
+test('review distinguishes repeated fields, withholds private values and keeps only choices for unchanged comparisons', async (context) => {
+    const requests = []
+    const state = {
+        name: 'Before',
+        members: ['first', 'second'],
+        'members.first.name': 'First',
+        'members.second.name': 'Second',
+        passcode: 'private original',
+    }
+    const schema = [
+        surfaceField('settings'),
+        repeater(state.members, {
+            itemLabel: (item) => (item === 'first' ? 'Author' : 'Reviewer'),
+        }),
+        {
+            type: 'text-input',
+            key: 'settings.passcode',
+            props: { name: 'passcode', label: 'Passcode', type: 'password' },
+        },
+    ]
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            const first = requests.length === 1
+            const conflict = {
+                fields: [
+                    {
+                        path: 'members.second.name',
+                        token: first ? 'one' : 'two',
+                        saved: first ? 'External' : 'Changed',
+                        draft: 'My edit',
+                    },
+                    ...(first
+                        ? [{ path: 'passcode', token: 'private-token' }]
+                        : []),
+                ],
+            }
+            const submitted = {
+                schema,
+                state: { ...request.state, 'members.second.name': 'Changed' },
+                editBaseline: 'next',
+            }
+            return route.fulfill({
+                json: {
+                    result: null,
+                    ...(requests.length < 3 ? { conflict } : { submitted }),
+                },
+            })
+        },
+        {
+            inForm: false,
+            component: {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state,
+                    submitActionLabel: 'Save',
+                    editBaseline: 'start',
+                },
+                schema,
+            },
+        },
+    )
+    await addTheme(page)
+    const save = page.getByRole('button', { name: 'Save' })
+    const member = page.getByRole('textbox', { name: 'Member name' }).last()
+    await member.fill('My edit')
+    await page.getByRole('textbox').first().fill('Unrelated edit')
+    await page.getByLabel('Passcode').fill('private edit')
+    await save.click()
+    const review = page.locator('.fi-fo-review')
+    await expect(review.getByRole('heading')).toBeFocused()
+    await expect(review).toContainText('Nothing was saved')
+    await expect(review).toContainText('Originally: Second')
+    await expect(review).not.toContainText(/private|members\.second/i)
+    await expect(member).toHaveValue('My edit')
+    await expect(save).toBeDisabled()
+    const group = review.getByRole('radiogroup', {
+        name: 'Members › Reviewer › Member name',
+    })
+    const privateDraft = review
+        .getByRole('radiogroup', { name: 'Passcode' })
+        .getByRole('radio', { name: 'Your draft' })
+    await privateDraft.press('Space')
+    await expect(review).toContainText('Choose one more value')
+    await expect(save).toBeDisabled()
+    await group.getByRole('radio', { name: /My edit/ }).click()
+    await expect(review).toContainText('Ready to save')
+    await assertAccessible(page)
+    await save.click()
+    await expect(review).toContainText('changed again')
+    await expect(privateDraft).toBeChecked()
+    await expect(
+        group.getByRole('radio', { name: /My edit/ }),
+    ).not.toBeChecked()
+    await expect(save).toBeDisabled()
+    await group.getByRole('radio', { name: /Saved now.*Changed/ }).click()
+    await save.click()
+    await expect(review).toHaveCount(0)
+    await expect(member).toHaveValue('Changed')
+    await expect(page.getByRole('textbox').first()).toHaveValue(
+        'Unrelated edit',
+    )
+    assert.deepEqual(
+        requests.map(({ editBaseline }) => editBaseline),
+        ['start', 'start', 'start'],
+    )
+    assert.equal('resolutions' in requests[0], false)
+    assert.deepEqual(requests[1].resolutions, {
+        'members.second.name': { token: 'one', choice: 'draft' },
+        passcode: { token: 'private-token', choice: 'draft' },
+    })
+    assert.deepEqual(requests[2].resolutions, {
+        'members.second.name': { token: 'two', choice: 'saved' },
+        passcode: { token: 'private-token', choice: 'draft' },
+    })
+    assert.equal(requests[2].state['members.second.name'], 'My edit')
+    await save.click()
+    await expect.poll(() => requests.length).toBe(4)
+    assert.equal(requests[3].editBaseline, 'next')
+    assert.equal('resolutions' in requests[3], false)
+})
+
+test('a live field reveals another field without replacing the original values used in review', async (context) => {
+    const requests = []
+    const name = surfaceField('settings')
+    name.props.live = { onBlur: true }
+    name.props.label = 'Title'
+    const initial = repeater(['first'])
+    const extended = repeater(['first', 'second'])
+    initial.props.itemIdentity = extended.props.itemIdentity = 'id'
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            if (request.method === 'afterStateUpdated')
+                return route.fulfill({
+                    json: {
+                        result: null,
+                        state: {
+                            name: 'Normalized',
+                            members: ['first', 'second'],
+                            'members.first.id': 2,
+                            'members.first.name': 'Replacement',
+                            'members.second.id': 3,
+                            'members.second.name': 'New member',
+                        },
+                        schema: [name, extended],
+                        editBaseline: 'extended',
+                    },
+                })
+            return route.fulfill({
+                json: {
+                    result: null,
+                    conflict: {
+                        fields: [
+                            'name',
+                            'members.first.name',
+                            'members.second.name',
+                        ].map((path) => ({
+                            path,
+                            token: path,
+                            saved: 'Concurrent',
+                            draft: request.state[path],
+                        })),
+                    },
+                },
+            })
+        },
+        {
+            inForm: false,
+            component: {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: {
+                        name: 'Opening',
+                        members: ['first'],
+                        'members.first.id': 1,
+                        'members.first.name': 'Previous member',
+                    },
+                    submitActionLabel: 'Save',
+                    editBaseline: 'opening',
+                },
+                schema: [name, initial],
+            },
+        },
+    )
+    const input = page.getByRole('textbox', { name: 'Title' })
+    await input.fill('New name')
+    await input.blur()
+    const members = page.getByRole('textbox', { name: 'Member name' })
+    await expect(members.last()).toHaveValue('New member')
+    await members.first().fill('Replacement edit')
+    await members.last().fill('New edit')
+    await page.getByRole('button', { name: 'Save' }).click()
+    const review = page.locator('.fi-fo-review')
+    await expect(review).toContainText('Originally: Opening')
+    await expect(review).toContainText('Originally: New member')
+    await expect(review).not.toContainText('Previous member')
+    assert.deepEqual(
+        requests.map(({ editBaseline }) => editBaseline),
+        ['opening', 'extended'],
+    )
+    assert.equal(requests[1].state['members.second.name'], 'New edit')
+})
+
+test('a structural conflict retains the draft for manual comparison without offering a force save', async (context) => {
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            route.fulfill({
+                json: {
+                    result: null,
+                    conflict: { reason: 'structure', fields: [] },
+                },
+            }),
+        { state: { name: 'Before' }, component: surfaceField('settings') },
+    )
+    await page.getByRole('textbox').fill('Still here')
+    const save = page.getByRole('button', { name: 'Save' })
+    await save.click()
+    await expect(
+        page.getByText(/Open the latest version in a new tab/),
+    ).toBeVisible()
+    await expect(page.getByRole('textbox')).toHaveValue('Still here')
+    await expect(page.getByRole('radio')).toHaveCount(0)
+    await expect(save).toBeDisabled()
+})
+
+test('later typing stays focused and a changed refill needs explicit review before another save', async (context) => {
+    const requests = []
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const schema = [surfaceField('settings')]
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            await release.promise
+            const state =
+                requests.length === 1 ? { name: 'Concurrent' } : request.state
+            await route.fulfill({
+                json: {
+                    result: null,
+                    submitted: { state, schema, editBaseline: 'next' },
+                },
+            })
+        },
+        {
+            inForm: false,
+            component: {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: { name: 'Before' },
+                    submitActionLabel: 'Save',
+                    editBaseline: 'start',
+                },
+                schema,
+            },
+        },
+    )
+    const save = page.getByRole('button', { name: 'Save' })
+    const input = page.getByRole('textbox')
+    await save.click()
+    await expect.poll(() => requests.length).toBe(1)
+    await input.fill('Typed while saving')
+    release.resolve()
+    await expect(page.getByText(/more changes while saving/)).toBeVisible()
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue('Typed while saving')
+    await expect(save).toBeDisabled()
+    await page.getByRole('radio', { name: 'Saved now' }).click()
+    await expect(input).toHaveValue('Concurrent')
+    await page.getByRole('radio', { name: 'Your draft' }).click()
+    await expect(input).toHaveValue('Typed while saving')
+    await save.click()
+    await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
+    assert.equal(requests[1].editBaseline, 'next')
+    assert.equal('resolutions' in requests[1], false)
+    assert.equal(requests[1].state.name, 'Typed while saving')
+})
+
+for (const replace of [false, true]) {
+    test(`a protected modal keeps later typing instead of ${replace ? 'replacing the editor' : 'closing by default'} without an unsaved changes alert`, async (context) => {
+        const requests = []
+        const release = Promise.withResolvers()
+        context.after(() => release.resolve())
+        const editor = modalButton('settings.edit')
+        const schema = [
+            surfaceField(),
+            {
+                type: 'editable-field',
+                key: 'editor.notes',
+                props: { name: 'notes', label: 'Notes' },
+            },
+        ]
+        const content = surfaceContent({ name: 'Before', notes: '' }, schema)
+        content.schema[0].props.editBaseline = 'opening'
+        editor.surfaces.modal.content = content
+        const page = await renderRepeater(
+            context,
+            async (route) => {
+                const request = route.request().postDataJSON().arguments.request
+                requests.push(request)
+                await release.promise
+                return route.fulfill({
+                    json: {
+                        result: {
+                            result: null,
+                            submitted: {
+                                state: request.state,
+                                schema,
+                                editBaseline: 'next',
+                            },
+                            completion: { close: true },
+                            ...(replace && requests.length === 1
+                                ? { replacement: { action: 'another' } }
+                                : {}),
+                        },
+                    },
+                })
+            },
+            { component: editor },
+        )
+        await page.getByRole('button', { name: 'Edit', exact: true }).click()
+        const dialog = page.getByRole('dialog')
+        const apply = dialog.getByRole('button', { name: 'Apply' })
+        const notes = dialog.getByRole('textbox', { name: 'Notes' })
+        await dialog
+            .getByRole('textbox', { name: 'Member name' })
+            .fill('Submitted')
+        await apply.click()
+        await expect.poll(() => requests.length).toBe(1)
+        await notes.fill('Later')
+        release.resolve()
+        await expect(
+            dialog.getByText(/earlier changes were saved/),
+        ).toBeVisible()
+        await expect(dialog.getByText(/Select a value/)).toHaveCount(0)
+        await expect(dialog.getByRole('radio')).toHaveCount(0)
+        await expect(notes).toHaveText('Later')
+        await expect(notes).toBeFocused()
+        await expect(apply).toBeEnabled()
+        await apply.click()
+        await expect(dialog).toHaveCount(0)
+        assert.equal(requests[1].editBaseline, 'next')
+        assert.deepEqual(requests[1].state, {
+            name: 'Submitted',
+            notes: 'Later',
+        })
+        assert.deepEqual(requests[1].updated, ['notes'])
+        assert.equal('resolutions' in requests[1], false)
+    })
+}
+
+for (const denial of ['unavailable', 403, 404]) {
+    test(`a mounted conflict survives an operation refusal but losing record access (${denial}) removes only the mounted form`, async (context) => {
+        const requests = []
+        const surfaces = modalButton('settings').surfaces
+        const content = surfaceContent({ name: 'Before' }, [surfaceField()])
+        content.schema[0].props.editBaseline = 'editor-proof'
+        surfaces.modal.content = content
+        const page = await renderRepeater(
+            context,
+            (route) => {
+                requests.push(route.request().postDataJSON())
+                if (requests.at(-1).method === 'prepareSurface')
+                    return route.fulfill({ status: 403, json: {} })
+                if (requests.length === 2)
+                    return route.fulfill({
+                        status: denial === 404 ? 404 : 403,
+                        headers: { 'x-FiLaMeNt-EdIt-ReFuSaL': 'operation' },
+                        json: {},
+                    })
+                if (requests.length === 3 && typeof denial === 'number')
+                    return route.fulfill({ status: denial, json: {} })
+                const conflict =
+                    requests.length === 1
+                        ? {
+                              fields: [
+                                  {
+                                      path: 'name',
+                                      token: 'name-token',
+                                      draft: 'Local',
+                                      saved: 'Remote',
+                                  },
+                              ],
+                          }
+                        : { fields: [], reason: 'unavailable' }
+                return route.fulfill({
+                    json: { result: { result: null, conflict } },
+                })
+            },
+            {
+                inForm: false,
+                component: {
+                    type: 'form',
+                    key: 'settings',
+                    surfaces,
+                    props: {
+                        state: { name: 'Owner' },
+                        submitActionLabel: 'Save settings',
+                        editBaseline: 'owner-proof',
+                    },
+                    schema: [
+                        surfaceField('settings'),
+                        {
+                            type: 'surface-launcher',
+                            key: 'settings.launcher',
+                            props: { ownerKey: 'settings' },
+                        },
+                    ],
+                },
+            },
+        )
+        await page.getByRole('button', { name: 'Open custom surface' }).click()
+        const dialog = page.getByRole('dialog')
+        const apply = dialog.getByRole('button', { name: 'Apply' })
+        await dialog.getByRole('textbox').fill('Local')
+        await apply.click()
+        await expect(dialog.getByText(/Nothing was saved/)).toBeVisible()
+        await expect(dialog.getByText('Saved.', { exact: true })).toHaveCount(0)
+        await expect(apply).toBeDisabled()
+        await dialog.getByRole('radio', { name: /Remote/ }).click()
+        await apply.click()
+        await expect(dialog.getByRole('alert')).toContainText(
+            denial === 404 ? "couldn't be applied" : "aren't allowed",
+        )
+        await expect(dialog.getByRole('textbox')).toHaveValue('Local')
+        await expect(
+            dialog.getByRole('radio', { name: /Remote/ }),
+        ).toBeChecked()
+        await expect(apply).toBeEnabled()
+        await apply.click()
+        await expect(dialog.getByRole('alert')).toContainText(
+            'Record unavailable',
+        )
+        await expect(dialog.locator('form')).toHaveCount(0)
+        await expect(dialog).not.toContainText(/Remote|Local|Before/)
+        await expect(apply).toBeDisabled()
+        await dialog.getByRole('button', { name: 'Cancel' }).click()
+        await expect(dialog).toHaveCount(0)
+        await expect(page.getByRole('textbox')).toHaveValue('Owner')
+        assert.deepEqual(
+            requests.map(({ method }) => method),
+            ['applySurface', 'applySurface', 'applySurface'],
+        )
+        for (const request of requests) {
+            assert.equal(request.editBaseline, 'owner-proof')
+            assert.equal('resolutions' in request, false)
+            assert.equal(request.arguments.request.editBaseline, 'editor-proof')
+        }
+        assert.deepEqual(requests[1].arguments.request.resolutions, {
+            name: { token: 'name-token', choice: 'saved' },
+        })
+        assert.deepEqual(
+            requests[2].arguments.request.resolutions,
+            requests[1].arguments.request.resolutions,
+        )
+
+        await page.getByRole('button', { name: 'Open custom surface' }).click()
+        await expect(
+            dialog.getByRole('button', { name: 'Try again' }),
+        ).toBeVisible()
+        await expect(dialog.locator('form')).toHaveCount(0)
+        assert.equal(requests[3].method, 'prepareSurface')
+        assert.equal('editBaseline' in requests[3], false)
+    })
+}

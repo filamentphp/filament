@@ -8,7 +8,7 @@ import type {
     MethodResponse,
     SchemaComponent,
 } from '../core/contract.ts'
-import type { WriteRequest } from '../react/form-updates.ts'
+import type { EditReview, WriteRequest } from '../react/form-updates.ts'
 
 // The package imports its modules without extensions, as bundlers resolve
 // them, so Node tries `.ts` when a relative import has none.
@@ -246,9 +246,11 @@ function harness(
     initial: Record<string, FormValue>,
     initialSchema?: SchemaComponent[],
     localItems?: LocalItems,
+    editBaseline?: string,
 ) {
     let values = { ...initial }
     let schema = initialSchema ?? []
+    let review: EditReview | undefined
     const requests: {
         request: WriteRequest
         signal: AbortSignal
@@ -263,6 +265,10 @@ function harness(
             values: () => values,
             ...(initialSchema ? { schema: () => schema } : {}),
             localItems,
+            editBaseline,
+            onReview: (next) => {
+                review = next
+            },
             setValues: (next, nextSchema) => {
                 values = next
                 schema = nextSchema
@@ -289,6 +295,7 @@ function harness(
         requests,
         renders,
         reports,
+        review: () => review,
         values: () => values,
         set: (name: string, value: FormValue) => {
             values = { ...values, [name]: value }
@@ -753,6 +760,37 @@ test('a queued repeat retains the values actually sent after a preceding live up
     await second
     assert.deepEqual(form.values(), { name: '', role: 'Editor' })
     assert.deepEqual(repeat.state, { name: '', role: 'Reader' })
+})
+
+test('`resetFormAfterSubmit` keeps a protected refill’s values and schema with its new baseline', async () => {
+    const form = harness(
+        { title: 'Opening', notes: 'Old' },
+        [],
+        undefined,
+        'first',
+    )
+    const repeat = { state: form.values(), schema: [], retain: ['title'] }
+    form.set('title', 'Draft')
+    const save = form.updates.submit({}, repeat)
+    const again = form.updates.submit()
+    await tick()
+    const submitted = {
+        state: { title: 'Normalized', notes: 'Concurrent' },
+        schema: [
+            { type: 'custom-input', key: 'notes', props: { name: 'notes' } },
+        ],
+        editBaseline: 'second',
+    }
+    form.requests[0].resolve({ result: null, submitted })
+    assert.deepEqual((await save).submitted, submitted)
+    assert.deepEqual(form.values(), submitted.state)
+    assert.deepEqual(form.renders, [submitted.schema])
+    await tick()
+    assert.equal(form.requests[1].request.editBaseline, 'second')
+    assert.deepEqual(form.requests[1].request.state, submitted.state)
+    assert.deepEqual(form.requests[1].request.updated, [])
+    form.requests[1].resolve({ result: null })
+    await again
 })
 
 test('a repeat submit merges newer typing over the opening draft and keeps it pending', async () => {
@@ -1551,8 +1589,282 @@ test('a save without a reload blocks queued and subsequent writes without losing
     assert.deepEqual(form.renders, [])
 })
 
-test('`FormUpdates` keeps showing a refusal when the next update has nothing left to send', async () => {
-    for (const status of [401, 403, 419, 422, 500]) {
+for (const denial of [401, 403, 404, 'unavailable']) {
+    test(`a ${denial} save refusal removes the form and stops queued and later writes`, async () => {
+        const form = harness({ title: 'Private' }, [], undefined, 'baseline')
+        const submit = form.updates.submit()
+        await tick()
+        form.set('title', 'Typing')
+        const queued = Promise.allSettled([
+            form.updates.update(),
+            form.updates.submit(),
+            form.updates.write('settings.members', 'add', {}),
+        ])
+        if (typeof denial === 'number') {
+            const error = new MethodError('Refused', denial)
+            form.requests[0].reject(error)
+            await assert.rejects(submit, error)
+        } else {
+            form.requests[0].resolve({
+                result: null,
+                conflict: { reason: 'unavailable', fields: [] },
+            })
+            await submit
+        }
+        assert.equal(form.review()?.reason, 'unavailable')
+        assert.ok(
+            (await queued).every((request) => request.status === 'rejected'),
+        )
+        await assert.rejects(form.updates.submit())
+        assert.equal(form.requests.length, 1)
+        assert.deepEqual(form.reports, [])
+    })
+}
+
+test('every queued write uses the latest `editBaseline`, keeping it across ordinary hooks and validation until the server extends or replaces it', async () => {
+    const form = harness({ title: 'Old' }, [], undefined, 'first')
+    form.set('title', 'Live')
+    const live = form.updates.update()
+    const invalid = form.updates.submit()
+    const write = form.updates.write('settings.title', 'submit', {})
+    await tick()
+    assert.equal(form.requests[0].request.editBaseline, 'first')
+    form.requests[0].resolve({ result: null })
+    await live
+    await tick()
+    assert.equal(form.requests[1].request.editBaseline, 'first')
+    form.requests[1].resolve({ result: null, errors: { title: 'Invalid' } })
+    await invalid
+    await tick()
+    assert.equal(form.requests[2].request.editBaseline, 'first')
+    form.requests[2].resolve({ result: true, editBaseline: 'extended' })
+    await write
+
+    form.set('title', 'Next')
+    const save = form.updates.submit()
+    const again = form.updates.submit()
+    await tick()
+    assert.equal(form.requests[3].request.editBaseline, 'extended')
+    assert.deepEqual(form.requests[3].request.old, { title: 'Live' })
+    form.requests[3].resolve({
+        result: null,
+        editBaseline: 'ignored',
+        submitted: {
+            schema: [],
+            state: { title: 'Next' },
+            editBaseline: 'second',
+        },
+    })
+    await save
+    await tick()
+    assert.equal(form.requests[4].request.editBaseline, 'second')
+    form.requests[4].resolve({ result: null })
+    await again
+})
+
+test('a live hook extends `editBaseline` for a newly revealed field without resetting an unrelated resolution', async () => {
+    const form = harness(
+        { title: 'Old', detailed: false },
+        [],
+        undefined,
+        'opening',
+    )
+    form.set('title', 'Mine')
+    const save = form.updates.submit()
+    await tick()
+    form.requests[0].resolve({
+        result: null,
+        conflict: { fields: [{ path: 'title', token: 'title-token' }] },
+    })
+    await save
+    form.updates.choose('title', 'draft')
+    form.set('detailed', true)
+    const reveal = form.updates.update()
+    const write = form.updates.write('settings.title', 'submit', {})
+    await tick()
+    assert.equal(form.requests[1].request.editBaseline, 'opening')
+    assert.equal('resolutions' in form.requests[1].request, false)
+    form.requests[1].resolve({
+        result: null,
+        editBaseline: 'extended',
+        state: { notes: 'Original notes' },
+        schema: [
+            {
+                type: 'custom-input',
+                key: 'settings.notes',
+                props: { name: 'notes' },
+            },
+        ],
+    })
+    await reveal
+    await tick()
+    assert.equal(form.requests[2].request.editBaseline, 'extended')
+    assert.equal('resolutions' in form.requests[2].request, false)
+    form.requests[2].resolve({ result: true })
+    await write
+    form.set('notes', 'My notes')
+    const retry = form.updates.submit()
+    await tick()
+    const { request } = form.requests[3]
+    assert.equal(request.editBaseline, 'extended')
+    assert.equal(request.state.notes, 'My notes')
+    assert.deepEqual(request.old, { notes: 'Original notes' })
+    assert.deepEqual(request.resolutions, {
+        title: { token: 'title-token', choice: 'draft' },
+    })
+    form.requests[3].resolve({
+        result: null,
+        submitted: { state: request.state, schema: [], editBaseline: 'next' },
+    })
+    await retry
+})
+
+test('conflicts retain later typing, and a queued submit does not reuse a choice after a hook changes the draft', async () => {
+    const form = harness({ title: 'Old', brief: '' }, [], undefined, 'first')
+    form.set('title', 'Mine')
+    const submit = form.updates.submit()
+    await tick()
+    form.set('brief', 'Still typing')
+    const conflict = {
+        fields: [
+            { path: 'title', token: 'a' },
+            { path: 'brief', token: 'b' },
+        ],
+    }
+    form.requests[0].resolve({ result: null, conflict })
+    assert.deepEqual((await submit).conflict, conflict)
+    assert.deepEqual(form.reports, [])
+    assert.deepEqual(form.values(), { title: 'Mine', brief: 'Still typing' })
+    assert.deepEqual(form.review()?.fields, [conflict.fields[0]])
+    await assert.rejects(form.updates.submit(), /Review/)
+    form.updates.choose('title', 'saved')
+    const update = form.updates.update()
+    const retry = form.updates.submit()
+    await tick()
+    assert.equal('resolutions' in form.requests[1].request, false)
+    form.requests[1].resolve({ result: null, state: { title: 'New draft' } })
+    await update
+    await tick()
+    const { request } = form.requests[2]
+    assert.equal(request.editBaseline, 'first')
+    assert.equal('resolutions' in request, false)
+    assert.equal(request.state.title, 'New draft')
+    form.requests[2].resolve({
+        result: null,
+        submitted: { state: request.state, schema: [], editBaseline: 'next' },
+    })
+    await retry
+    assert.equal(form.review(), undefined)
+})
+
+test('a protected refill can complete if later typing matches the saved value for the same record only', async () => {
+    for (const record of [1, 2]) {
+        const schema = [
+            {
+                type: 'record-list',
+                key: 'tasks',
+                props: { name: 'tasks', itemIdentity: 'id' },
+            },
+        ]
+        const form = harness(
+            { tasks: ['a'], 'tasks.a.id': 1, 'tasks.a.name': 'Old' },
+            schema,
+            undefined,
+            'first',
+        )
+        const submit = form.updates.submit()
+        await tick()
+        form.set('tasks.a.name', 'Later')
+        form.requests[0].resolve({
+            result: null,
+            submitted: {
+                schema,
+                state: {
+                    tasks: ['a'],
+                    'tasks.a.id': record,
+                    'tasks.a.name': 'Later',
+                },
+                editBaseline: 'next',
+            },
+        })
+        await submit
+        assert.equal(form.values()['tasks.a.id'], 1)
+        if (record === 1) assert.equal(form.review(), undefined)
+        else assert.equal(form.review()?.reason, 'structure')
+    }
+})
+
+test('a protected refill cannot silently attach later typing to a different saved value', async () => {
+    const form = harness({ title: 'Old', notes: 'Old' }, [], undefined, 'first')
+    const save = form.updates.submit()
+    const queued = assert.rejects(form.updates.submit(), /Review/)
+    await tick()
+    form.set('title', 'Mine')
+    form.set('notes', 'New notes')
+    form.requests[0].resolve({
+        result: null,
+        submitted: {
+            schema: [],
+            state: { title: 'Theirs', notes: 'Old' },
+            editBaseline: 'next',
+        },
+    })
+    await save
+    await queued
+    assert.deepEqual(form.values(), { title: 'Mine', notes: 'New notes' })
+    assert.equal(form.review()?.refilled, true)
+    assert.deepEqual(
+        form.review()?.fields.map(({ path }) => path),
+        ['title'],
+    )
+    form.updates.choose('title', 'saved')
+    assert.equal(form.values().title, 'Theirs')
+    form.updates.choose('title', 'draft')
+    form.set('title', 'More typing')
+    await assert.rejects(form.updates.submit(), /Review/)
+    form.updates.choose('title', 'draft')
+    const retry = form.updates.submit()
+    await tick()
+    const { request } = form.requests[1]
+    assert.equal(request.editBaseline, 'next')
+    assert.equal('resolutions' in request, false)
+    assert.equal(request.state.title, 'More typing')
+    assert.equal(request.old.title, 'Theirs')
+    form.requests[1].resolve({
+        result: null,
+        submitted: { schema: [], state: request.state, editBaseline: 'last' },
+    })
+    await retry
+    assert.equal(form.review(), undefined)
+})
+
+test('a protected refill keeps edits to a removed item for manual comparison without sending them to a different row', async () => {
+    const form = harness(
+        { tasks: ['a'], 'tasks.a.name': 'Before' },
+        [],
+        undefined,
+        'first',
+    )
+    const submit = form.updates.submit()
+    await tick()
+    form.set('tasks.a.name', 'Later')
+    form.requests[0].resolve({
+        result: null,
+        submitted: {
+            schema: [],
+            state: { tasks: ['b'], 'tasks.b.name': 'Different' },
+            editBaseline: 'next',
+        },
+    })
+    await submit
+    assert.equal(form.review()?.reason, 'structure')
+    assert.equal(form.values()['tasks.a.name'], 'Later')
+    await assert.rejects(form.updates.submit())
+    assert.equal(form.requests.length, 1)
+})
+
+test('`FormUpdates` without `editBaseline` keeps showing a refusal when the next update has nothing left to send', async () => {
+    for (const status of [401, 403, 404, 419, 422, 500]) {
         const form = harness({ title: 'a' })
         const error = new MethodError(String(status), status)
 

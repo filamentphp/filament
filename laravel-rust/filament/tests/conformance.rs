@@ -4643,7 +4643,17 @@ async fn every_conformance_case_passes() {
             .to_string();
         let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
-        let app = common::app([fixture(), navigation()]);
+        let app = if name.starts_with("cases/persistence/") {
+            let app = common::configure([fixture(), navigation()])
+                .with_migrations(persistence::migrations())
+                .create();
+            app.scope(persistence::seed)
+                .await
+                .expect("persistence fixture");
+            app
+        } else {
+            common::app([fixture(), navigation()])
+        };
         let steps = case["steps"].as_array_mut().expect("steps");
         if steps
             .iter()
@@ -4655,8 +4665,19 @@ async fn every_conformance_case_passes() {
         }
 
         let mut uploaded: Option<Value> = None;
+        let mut baseline = Value::Null;
+        let mut comparison = Value::Null;
         for (index, step) in steps.iter_mut().enumerate() {
             let mut want = expected(&step["response"]);
+            let request = &mut step["request"];
+            if request["json"]["editBaseline"] == "$editBaseline" {
+                assert!(baseline.is_string(), "previous edit baseline");
+                request["json"]["editBaseline"] = baseline.clone();
+            }
+            if request["json"]["resolutions"]["headline"]["token"] == "$comparison" {
+                assert!(comparison.is_string(), "previous comparison");
+                request["json"]["resolutions"]["headline"]["token"] = comparison.clone();
+            }
             for message in [&mut step["request"], &mut want] {
                 if message["json"]["reference"] == "$upload" {
                     message["json"]["reference"] = uploaded.clone().expect("previous upload");
@@ -4677,6 +4698,15 @@ async fn every_conformance_case_passes() {
                     problems.join("\n  ")
                 );
                 break;
+            }
+            if step["request"]["path"] == "/admin/persistence" && want["status"] == 200 {
+                let body = response.json();
+                if step["request"]["method"] == "GET" {
+                    baseline = body["props"]["page"]["schema"][1]["props"]["editBaseline"].clone();
+                }
+                if let Some(token) = body["conflict"]["fields"][0].get("token") {
+                    comparison = token.clone();
+                }
             }
             if step["request"].get("file").is_some() && want["status"] == 201 {
                 let body: Value = serde_json::from_str(&response.text()).expect("upload JSON");

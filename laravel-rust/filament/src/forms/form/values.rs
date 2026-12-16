@@ -208,6 +208,7 @@ impl Form {
         convert: bool,
         browser: bool,
         input: Option<Input<'_>>,
+        shape: Option<&FormState>,
         mut source: impl FnMut(&Tree, usize, &dyn Field, &str) -> Option<Value> + Send,
         protected: Option<&BTreeMap<String, Value>>,
     ) -> laravel::Result<Arc<Tree>> {
@@ -219,9 +220,24 @@ impl Form {
         for _ in 0..RESOLVE_LIMIT {
             let state = FormState::new(values.clone());
             let tree = self.tree(context, key, &state).await?;
+            // Resolve a live schema against the draft's controls, matching rows by
+            // selector. The actual comparison values always come from the fill below.
+            let tree = if let Some(shape) = shape {
+                let controls = shape.snapshot();
+                for (_, field, path) in tree.state_fields() {
+                    if field.item_schema().is_none()
+                        && let Ok(Some(value)) = initial_value(&tree, &controls, values, path)
+                    {
+                        state.set(path, value.clone());
+                    }
+                }
+                self.tree(context, key, &state).await?
+            } else {
+                tree
+            };
             let loaded = match (convert, &self.persistence) {
                 (true, Some(persistence)) => {
-                    (persistence.load)(context.with_state(values.clone()), self.schema.clone())
+                    (persistence.load)(context.with_state(state.snapshot()), self.schema.clone())
                         .await?
                 }
                 _ => Value::Null,
@@ -352,6 +368,52 @@ impl Form {
         Err(unstable(key))
     }
 
+    /// Resolve the live schema using the draft's display controls, but always fill mapped
+    /// values and membership from the authorized records, not from the submitted values.
+    #[cfg(feature = "database")]
+    pub(super) async fn edit_state(
+        &self,
+        context: &Context,
+        key: &str,
+        draft: &FormState,
+        tree: &Tree,
+    ) -> laravel::Result<(FormState, Arc<Tree>)> {
+        if !tree.entries.iter().any(|entry| entry.dynamic) {
+            let state = self.initial_state(context, key).await?;
+            let tree = self.tree(context, key, &state).await?;
+            return Ok((state, tree));
+        }
+        let persistence = self.persistence.as_ref().expect("persistent edit");
+        let filled =
+            (persistence.load)(context.with_state(draft.snapshot()), self.schema.clone()).await?;
+        let mut values = Map::new();
+        for (index, field, path) in tree.state_fields() {
+            if !field.base().has_attribute()
+                && field.item_schema().is_none()
+                && !tree
+                    .ancestors(index)
+                    .iter()
+                    .any(|parent| tree.entries[*parent].item.is_some())
+            {
+                set_path(&mut values, path, draft.get(path));
+            }
+        }
+        let tree = self
+            .fill_missing(
+                context,
+                key,
+                &mut values,
+                true,
+                false,
+                None,
+                Some(draft),
+                |_, _, _, path| get_path(filled.as_object()?, path).cloned(),
+                None,
+            )
+            .await?;
+        Ok((FormState::new(collect(&tree, &values)), tree))
+    }
+
     /// The form's initial values, as [`Form::initial_state`] returns them, which a request loads
     /// once, however many times it needs them, as filling them may query the database.
     pub(crate) async fn filled(
@@ -406,6 +468,7 @@ impl Form {
                 true,
                 false,
                 None,
+                None,
                 |_, _, _, path| get_path(&filled, path).cloned(),
                 None,
             )
@@ -459,6 +522,7 @@ impl Form {
                     false,
                     browser,
                     Some(input),
+                    None,
                     |tree, index, field, path| {
                         if field.item_schema().is_none()
                             && originals.contains_key(path)
@@ -676,6 +740,7 @@ impl Form {
             &mut defaults,
             false,
             false,
+            None,
             None,
             |_, _, _, path| {
                 let original = sources.get(path)?;

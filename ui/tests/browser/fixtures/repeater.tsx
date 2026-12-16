@@ -117,7 +117,26 @@ function RepresentationField({ name }: { name: string }) {
     return <output aria-label={name}>{JSON.stringify(field.value)}</output>
 }
 
+// A disabled fieldset blocks native controls but not a custom editor.
+function EditableField({ name, label }: { name: string; label: string }) {
+    const field = useField({ name, live: null })
+    return (
+        <div
+            role="textbox"
+            aria-label={label}
+            contentEditable
+            suppressContentEditableWarning
+            onInput={(event) => field.setValue(event.currentTarget.textContent)}
+        >
+            {typeof field.value === 'string' ? field.value : ''}
+        </div>
+    )
+}
+
 registerComponents({
+    'editable-field': (props: { name: string; label: string }) => (
+        <EditableField {...props} />
+    ),
     'representation-field': Object.assign(
         (props: { name: string; mode: string }) => (
             <RepresentationField {...props} />

@@ -1100,7 +1100,7 @@ func TestEntriesKeepTheirScopeWhenPersistenceLoadsAndReconstructsRelatedItems(t 
 			client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
 				"notes": []string{"0"}, "notes.0._record": note.ID, "notes.0.body": "Original",
 			})
-			assertSubmitted(t, submit(client, map[string]any{"notes": []string{}}))
+			assertSubmitted(t, submitEdit(client, map[string]any{"notes": []string{}}))
 			client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseHas("persisted_notes", db.Values{"body": "Added"})
 		})
 	}

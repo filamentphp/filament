@@ -394,6 +394,10 @@ impl Field for TextInput {
         &mut self.field
     }
 
+    fn shows_conflict_values<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, bool> {
+        Box::pin(async move { Ok(self.input_type.resolve(context).await? != InputType::Password) })
+    }
+
     fn supports_local_items(&self) -> bool {
         self.input_type.is_local()
             && self.placeholder.is_local()

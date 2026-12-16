@@ -2156,7 +2156,7 @@
                     "items": {
                         "type": "string"
                     },
-                    "description": "On successful submission reset to the opening state, retaining these field paths."
+                    "description": "Reset to the opening state on success, retaining these paths. Forms with `editBaseline` keep the server's refill instead."
                 },
                 "openFromUrl": {
                     "type": "boolean",
@@ -2923,6 +2923,10 @@
                         "$ref": "#/definitions/FormValue"
                     },
                     "description": "Each field's initial value, by state path, such as `address.city`."
+                },
+                "editBaseline": {
+                    "type": "string",
+                    "description": "Opaque proof of the state loaded for editing. Sent on every queued form write, not reads."
                 },
                 "submitActionLabel": {
                     "type": [
@@ -4611,6 +4615,10 @@
                     },
                     "description": "The values the hooks changed in the form."
                 },
+                "editBaseline": {
+                    "type": "string",
+                    "description": "Without `submitted`, extends the edit baseline to cover previously unknown field paths."
+                },
                 "errors": {
                     "type": "object",
                     "additionalProperties": {
@@ -4635,6 +4643,49 @@
                     },
                     "description": "Validation messages that cannot be assigned to a specific field."
                 },
+                "conflict": {
+                    "type": "object",
+                    "properties": {
+                        "fields": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": {
+                                        "type": "string"
+                                    },
+                                    "token": {
+                                        "type": "string"
+                                    },
+                                    "saved": {
+                                        "$ref": "#/definitions/FormValue"
+                                    },
+                                    "draft": {
+                                        "$ref": "#/definitions/FormValue"
+                                    }
+                                },
+                                "required": [
+                                    "path",
+                                    "token"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
+                        "reason": {
+                            "type": "string",
+                            "enum": [
+                                "structure",
+                                "unavailable",
+                                "reload"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "fields"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Nothing was saved. Only supplied comparisons may be displayed."
+                },
                 "savedWithoutReload": {
                     "type": "boolean",
                     "const": true,
@@ -4654,6 +4705,9 @@
                             "items": {
                                 "$ref": "#/definitions/SchemaComponent"
                             }
+                        },
+                        "editBaseline": {
+                            "type": "string"
                         }
                     },
                     "required": [
@@ -5207,6 +5261,10 @@
                     },
                     "description": "The values the hooks changed in the form."
                 },
+                "editBaseline": {
+                    "type": "string",
+                    "description": "Without `submitted`, extends the edit baseline to cover previously unknown field paths."
+                },
                 "errors": {
                     "type": "object",
                     "additionalProperties": {
@@ -5231,6 +5289,49 @@
                     },
                     "description": "Validation messages that cannot be assigned to a specific field."
                 },
+                "conflict": {
+                    "type": "object",
+                    "properties": {
+                        "fields": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": {
+                                        "type": "string"
+                                    },
+                                    "token": {
+                                        "type": "string"
+                                    },
+                                    "saved": {
+                                        "$ref": "#/definitions/FormValue"
+                                    },
+                                    "draft": {
+                                        "$ref": "#/definitions/FormValue"
+                                    }
+                                },
+                                "required": [
+                                    "path",
+                                    "token"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
+                        "reason": {
+                            "type": "string",
+                            "enum": [
+                                "structure",
+                                "unavailable",
+                                "reload"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "fields"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Nothing was saved. Only supplied comparisons may be displayed."
+                },
                 "savedWithoutReload": {
                     "type": "boolean",
                     "const": true,
@@ -5250,6 +5351,9 @@
                             "items": {
                                 "$ref": "#/definitions/SchemaComponent"
                             }
+                        },
+                        "editBaseline": {
+                            "type": "string"
                         }
                     },
                     "required": [

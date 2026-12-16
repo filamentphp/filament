@@ -232,6 +232,8 @@ Action::make('another')
     ->resetFormAfterSubmit(retain: ['role']);
 ```
 
+When `ModelPersistence` edits an existing record or starts editing a record it just created, Filament keeps the saved values instead of restoring the opening values.
+
 The submit action's `arguments()` override matching opening arguments for that submission. Treat them as untrusted input, separate from validated form data.
 
 ### Replacing the footer

@@ -8,6 +8,8 @@ use serde_json::{Map, Value, json};
 use crate::Panel;
 use crate::forms::{CallbackFuture, FormState, get_path, item_keys, relative};
 use crate::infolists::EntryScope;
+#[cfg(feature = "database")]
+use crate::persistence::edit::EditSnapshot;
 use crate::schemas::Trigger;
 use crate::subject::{Replacement, Scope};
 use crate::tree::{Memo, lock};
@@ -145,6 +147,8 @@ pub struct Context {
     pub(crate) filled: Option<FilledState>,
     pub(crate) subject: Option<Arc<Scope>>,
     pub(crate) persistence: PersistenceMode,
+    #[cfg(feature = "database")]
+    pub(crate) edit: Option<Arc<EditSnapshot>>,
     pub(crate) item_scopes: Arc<HashMap<String, ItemScope>>,
     pub(crate) replacement: Option<Replacement>,
     pub(crate) action_replacement: Option<Arc<Mutex<Option<Value>>>>,
@@ -192,6 +196,8 @@ impl Context {
             filled: None,
             subject: None,
             persistence: PersistenceMode::None,
+            #[cfg(feature = "database")]
+            edit: None,
             item_scopes: Arc::default(),
             replacement: None,
             action_replacement: None,

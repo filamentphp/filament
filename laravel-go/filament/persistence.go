@@ -36,6 +36,7 @@ const (
 // and owned relationships to load and write. Each Form owns its own root.
 type ModelPersistence[T any] struct {
 	authorize     func(*Context, PersistenceOperation) error
+	generation    func(*Context, *T) (any, error)
 	attributes    []persistenceAttribute
 	related       []persistedRelation[T]
 	save          func(*Context) (*T, error)
@@ -78,6 +79,14 @@ func (p *ModelPersistence[T]) AuthorizeUsing(authorize func(ctx *Context, operat
 	return p
 }
 
+// GenerationUsing identifies a record's lifetime when a primary key can be
+// reused. Return a different value on replacement or restoration, not on edits.
+func (p *ModelPersistence[T]) GenerationUsing[V ~string | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64](generation func(ctx *Context, record *T) (V, error)) *ModelPersistence[T] {
+	p.generation = func(ctx *Context, record *T) (any, error) { return generation(ctx, record) }
+
+	return p
+}
+
 // Value supplies a server-controlled column value without exposing it in
 // state. It takes a fixed value, a func(*Context) (V, error) for any V or an
 // [Expression], which the server evaluates against the submitted state when
@@ -113,14 +122,54 @@ func (p *ModelPersistence[T]) Value(column string, value any) *ModelPersistence[
 	return p
 }
 
-func prepareRelatedSave[T, R any](relationship string, mapping *ModelPersistence[R], many bool, save func(*Context, *T, any, []R) error) func(*Context, *T, any) (func() error, error) {
+func prepareRelatedSave[T, R any](path, relationship string, mapping *ModelPersistence[R], many bool, save func(*Context, *T, any, []R) error) func(*Context, *T, any) (func() error, error) {
 	return func(ctx *Context, parent *T, value any) (func() error, error) {
-		records, err := mapping.loadedRecords(ctx, model.Related[R](parent, relationship), many)
-		if err != nil {
-			return nil, err
+		// A custom writer or sibling may have changed membership since the
+		// comparison. Never delete a row that wasn't in the checked set.
+		var rows editRows[R]
+		var checked bool
+		if edit := editing(ctx); edit != nil {
+			rows, checked = edit.related[relationshipKey(parent, relationship, path)].(editRows[R])
+		}
+		if !checked {
+			var err error
+			rows.members, err = mapping.loadedRecords(ctx, model.Related[R](parent, relationship), many)
+			if err != nil {
+				return nil, err
+			}
+			if editing(ctx) != nil && len(rows.members) > 0 {
+				// A dynamic schema or transform introduced a mapping that was
+				// missing from the checked shape. Never replace unseen rows.
+				return nil, errEditStructure
+			}
 		}
 
-		return func() error { return save(ctx, parent, value, records) }, nil
+		return func() error { return save(ctx, parent, value, rows.members) }, nil
+	}
+}
+
+func removeChildren[T, R any](path, relationship string, mapping *ModelPersistence[R]) func(*Context, *T) error {
+	return func(ctx *Context, parent *T) error {
+		var rows editRows[R]
+		var checked bool
+		if edit := editing(ctx); edit != nil {
+			rows, checked = edit.related[relationshipKey(parent, relationship, path)].(editRows[R])
+		}
+		if !checked {
+			var err error
+			rows.children, err = model.Related[R](parent, relationship).LockForUpdate().Get(ctx)
+			if err != nil {
+				return err
+			}
+		}
+		for index := range rows.children {
+			record := &rows.children[index]
+			if err := mapping.delete(mapping.scoped(ctx, record, index), record, nil); err != nil {
+				return err
+			}
+		}
+
+		return nil
 	}
 }
 
@@ -135,14 +184,14 @@ func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], c
 			return mapping.checkChild()
 		},
 		load: func(ctx *Context, parent *T) (any, error) {
-			records, err := mapping.loadedRecords(ctx, model.Related[R](parent, relationship), false)
+			records, err := mapping.fillRelated(ctx, parent, relationship, "")
 			if err != nil || len(records) == 0 {
 				return nil, err
 			}
 
 			return mapping.load(mapping.scoped(ctx, &records[0], 0), &records[0])
 		},
-		prepare: prepareRelatedSave(relationship, mapping, false, func(ctx *Context, parent *T, value any, records []R) error {
+		prepare: prepareRelatedSave(path, relationship, mapping, false, func(ctx *Context, parent *T, value any, records []R) error {
 			var record *R
 			if len(records) > 0 {
 				record = &records[0]
@@ -168,20 +217,7 @@ func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], c
 
 			return err
 		}),
-		remove: func(ctx *Context, parent *T) error {
-			// Deleting a record deletes all its children, including those the relationship's query filters out.
-			records, err := model.Related[R](parent, relationship).Get(ctx)
-			if err != nil {
-				return err
-			}
-			for index := range records {
-				if err := mapping.delete(mapping.scoped(ctx, &records[index], index), &records[index], nil); err != nil {
-					return err
-				}
-			}
-
-			return nil
-		},
+		remove: removeChildren[T](path, relationship, mapping),
 	}
 }
 
@@ -196,7 +232,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 			return mapping.checkChild()
 		},
 		load: func(ctx *Context, parent *T) (any, error) {
-			records, err := mapping.loadedRecords(ctx, model.Related[R](parent, relationship), true)
+			records, err := mapping.fillRelated(ctx, parent, relationship, mapping.source.where.path)
 			if err != nil {
 				return nil, err
 			}
@@ -212,7 +248,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 
 			return values, nil
 		},
-		prepare: prepareRelatedSave(relationship, mapping, true, func(ctx *Context, parent *T, value any, records []R) error {
+		prepare: prepareRelatedSave(path, relationship, mapping, true, func(ctx *Context, parent *T, value any, records []R) error {
 			items, ok := value.([]any)
 			if !ok {
 				return errors.New("filament: a collection relationship requires a list")
@@ -288,6 +324,11 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 						return wire.InvalidArguments("_record", "A record may only appear once.")
 					}
 					retained[key] = true
+					// Adopted additions participate in validation and ordering,
+					// but this editor never requested an update to those rows.
+					if edit := editing(ctx); edit != nil && edit.adopted[editItem(mapping.source.where.path, key)] {
+						continue
+					}
 				}
 				local := *mapping
 				local.position = index + 1
@@ -327,20 +368,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 
 			return nil
 		}),
-		remove: func(ctx *Context, parent *T) error {
-			// Deleting a record deletes all its children, including those the relationship's query filters out.
-			records, err := model.Related[R](parent, relationship).Get(ctx)
-			if err != nil {
-				return err
-			}
-			for index := range records {
-				if err := mapping.delete(mapping.scoped(ctx, &records[index], index), &records[index], nil); err != nil {
-					return err
-				}
-			}
-
-			return nil
-		},
+		remove: removeChildren[T](path, relationship, mapping),
 	}
 }
 
@@ -351,6 +379,10 @@ func (p *ModelPersistence[T]) SaveUsing[V any](save func(ctx *Context, input V) 
 	p.save = func(ctx *Context) (*T, error) {
 		var input V
 		if err := ctx.State.decode(&input); err != nil {
+			if edit := editing(ctx); edit != nil && len(edit.preserved) > 0 {
+				return nil, errEditStructure
+			}
+
 			return nil, fmt.Errorf("filament: the persistence input doesn't fit its handler: %w", err)
 		}
 
@@ -461,6 +493,24 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 		subject:       NewSubject[T](),
 		check:         p.check,
 		authorizeRead: authorizeRead,
+		identity: func(ctx *Context) (string, error) {
+			return p.editIdentity(ctx, ctx.subjectInstance().(*T))
+		},
+		lock: func(ctx *Context) error {
+			record := ctx.subjectInstance().(*T)
+			fresh, err := model.Query[T]().LockForUpdate().Find(ctx, model.Keys([]T{*record})[0])
+			if err != nil {
+				return err
+			}
+			if err := authorizeRead(ctx, &fresh); err != nil {
+				return err
+			}
+			ctx.subject.instance = &fresh
+			ctx.subject.revision++
+			memoOf(ctx).forget()
+
+			return p.authorizeRecord(recordContext(rootPersistenceContext(ctx), &fresh), PersistenceOperationUpdate)
+		},
 		read: func(ctx *Context) error {
 			record, err := ctx.Subject[T]()
 			if err != nil || record == nil {
@@ -625,6 +675,20 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 		if err != nil {
 			return nil, err
 		}
+		if edit := editing(ctx); edit != nil && record != nil {
+			base := strings.Join(ctx.where.container, ".")
+			for _, path := range edit.changedChildren {
+				if base != "" && !strings.HasPrefix(path, base+".") {
+					continue
+				}
+				relative := strings.TrimPrefix(path, base+".")
+				before, existed := getPath(values, relative)
+				after, present := getPath(data, relative)
+				if existed != present || !sameEditSelectors(before, after, "_record") || !sameEditSelectors(after, before, "_record") {
+					return nil, errEditStructure
+				}
+			}
+		}
 		values = NewFormState(data)
 		ctx.State = values
 	}
@@ -647,6 +711,10 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 	p = configured
 	var saved *T
 	if p.save != nil {
+		var editing string
+		if record != nil {
+			editing = persistenceKey(record)
+		}
 		var err error
 		saved, err = p.save(ctx)
 		if err != nil {
@@ -654,6 +722,9 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 		}
 		if saved == nil {
 			return nil, errors.New("filament: a persistence handler returned nil")
+		}
+		if record != nil && persistenceKey(saved) != editing {
+			return nil, errors.New("filament: SaveUsing must return the record being edited")
 		}
 	} else {
 		var target T
@@ -814,11 +885,32 @@ func (p *ModelPersistence[T]) delete(parent *Context, record *T, canDelete func(
 
 // query applies ModifyQueryUsing to a relationship query.
 func (p *ModelPersistence[T]) query(ctx *Context, query *model.Builder[T]) *model.Builder[T] {
-	if p.modifyQuery == nil {
-		return query
+	if p.modifyQuery != nil {
+		query = p.modifyQuery(ctx, query)
+	}
+	if editing(ctx) != nil {
+		query = query.LockForUpdate()
 	}
 
-	return p.modifyQuery(ctx, query)
+	return query
+}
+
+type editFillKey struct{}
+
+// Keep the same membership for the proof as for the fill, including when
+// rendering the schema runs callbacks between the two.
+func (p *ModelPersistence[T]) fillRelated[Parent any](ctx *Context, parent *Parent, relationship, collectionPath string) ([]T, error) {
+	loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
+	key := relationshipKey(parent, relationship, collectionPath)
+	if records, ok := loaded[key].([]T); ok {
+		return records, nil
+	}
+	records, err := p.loadedRecords(ctx, model.Related[T](parent, relationship), collectionPath != "")
+	if err == nil && loaded != nil {
+		loaded[key] = records
+	}
+
+	return records, err
 }
 
 // loadedRecords returns the relationship's records, the first one or in
@@ -876,6 +968,8 @@ type persistentForm struct {
 	subject       *Subject
 	check         func() error
 	authorizeRead func(*Context, any) error
+	identity      func(*Context) (string, error)
+	lock          func(*Context) error
 	read          func(*Context) error
 	save          func(*Context, []Component) error
 }
@@ -897,6 +991,8 @@ type persistedRelation[T any] struct {
 type relationshipSetting struct {
 	err            error
 	parent         reflect.Type
+	name           string
+	capture        func(*Context, *editSnapshot, string, string) error
 	build          func(string, []Component, [][]Component, []any, *Context, bool, bool, collectionGuards) any
 	subject        *Subject
 	itemSchemas    [][]Component
@@ -1015,12 +1111,23 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 			if err != nil {
 				return nil, err
 			}
-			record, err = policy.query(ctx, model.Related[Related](parent, name)).Find(ctx, selector)
+			loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
+			members, _ := loaded[relationshipKey(parent, name, strings.Join(ctx.where.container, "."))].([]Related)
+			index := slices.IndexFunc(members, func(member Related) bool { return persistenceKey(&member) == fmt.Sprint(selector) })
+			if index >= 0 {
+				record = members[index]
+			} else {
+				record, err = policy.query(ctx, model.Related[Related](parent, name)).Find(ctx, selector)
+			}
 			if err != nil {
+				if _, missing := errors.AsType[*db.NotFoundError](err); missing && previouslyOwned(ctx, selector) {
+					return nil, errEditStructure
+				}
+
 				return nil, err
 			}
 		} else {
-			records, err := policy.loadedRecords(ctx, model.Related[Related](parent, name), false)
+			records, err := policy.fillRelated(ctx, parent, name, "")
 			if err != nil || len(records) == 0 {
 				return nil, err
 			}
@@ -1036,6 +1143,53 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 	setting := &relationshipSetting{
 		parent:  reflect.TypeFor[Parent](),
 		subject: subject,
+		name:    name,
+	}
+	setting.capture = func(ctx *Context, snapshot *editSnapshot, path, relative string) error {
+		parent, _ := ctx.subjectInstance().(*Parent)
+		if parent == nil {
+			return nil
+		}
+		collectionPath := ""
+		if collection {
+			collectionPath = ctx.where.path
+		}
+		records, _ := snapshot.state.loaded[relationshipKey(parent, name, collectionPath)].([]Related)
+		rows := editRows[Related]{members: records, children: records}
+		edit := editing(ctx)
+		if path != relative && policy.modifiesRecords() {
+			// Removing the parent also deletes descendants excluded from its form.
+			all := model.Related[Related](parent, name)
+			if edit != nil {
+				all = all.LockForUpdate()
+			}
+			var err error
+			rows.children, err = all.Get(ctx)
+			if err != nil {
+				return err
+			}
+			children := map[string]string{}
+			for index := range rows.children {
+				record := &rows.children[index]
+				children[persistenceKey(record)] = recordFingerprint(record)
+			}
+			snapshot.Records[path+".*"] = fingerprint(children)
+			snapshot.Parents[path+".*"] = path
+			// The form never visited descendants of filtered rows. Refuse
+			// ancestor removal before invoking a saver if those rows can own
+			// more records; their fingerprints alone cannot prove the subtree.
+			for index := range records {
+				delete(children, persistenceKey(&records[index]))
+			}
+			if edit != nil && len(children) > 0 && mayOwnChildren(*snapshot.tree.entries[snapshot.indexes[path]].field.ItemSchema()) {
+				snapshot.unverified = append(snapshot.unverified, path)
+			}
+		}
+		if edit != nil {
+			edit.related[relationshipKey(parent, name, relative)] = rows
+		}
+
+		return policy.captureRelated(ctx, snapshot, path, records, collection)
 	}
 	setting.load = func(ctx *Context, schema []Component) (any, bool, error) {
 		parent, err := ctx.Subject[Parent]()
@@ -1072,6 +1226,26 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 	}
 
 	return setting
+}
+
+// A dynamic schema or slot can reveal more relationships when an omitted
+// row is reconstructed for deletion. Only a known leaf is safe to remove.
+func mayOwnChildren(setting Prop[*Schema]) bool {
+	schema, fixed := setting.Value()
+	if !fixed {
+		return true
+	}
+	for _, child := range schema.children() {
+		if field, ok := child.(Field); ok {
+			if field.base().relationship != nil || len(field.base().contentSlots) > 0 {
+				return true
+			}
+		} else if settings := settingsOf(child); settings != nil && (settings.relationship != nil || len(settings.slots) > 0 || mayOwnChildren(settings.schema)) {
+			return true
+		}
+	}
+
+	return false
 }
 
 type persistenceGroup struct {
@@ -1403,7 +1577,15 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 							}
 						}
 					} else if !loading {
-						local.attributes = append(local.attributes, attribute)
+						// A lossy fill or submit transform must not re-encode
+						// a stored value retained during reconciliation.
+						if edit := editing(ctx); edit == nil || !edit.preserved[join(base, path)] {
+							local.attributes = append(local.attributes, attribute)
+						} else if p.save != nil && record != nil {
+							if field, err := persistenceColumn[T](attribute.column); err == nil {
+								ctx.State.Set(path, field.Value(reflect.ValueOf(record).Elem()).Interface())
+							}
+						}
 					}
 				}
 				// A slot sees its owner's loaded value, but maps fields on the enclosing record, not its related rows.

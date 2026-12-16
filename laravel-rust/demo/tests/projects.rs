@@ -7,6 +7,12 @@ fn submit(state: Value) -> Value {
     json!({"component": "project", "method": "submit", "state": state})
 }
 
+fn edit(state: Value, baseline: &Value) -> Value {
+    let mut request = submit(state);
+    request["editBaseline"] = baseline.clone();
+    request
+}
+
 #[laravel::test]
 async fn a_session_continues_editing_its_project_and_orders_owned_tasks(app: Application) {
     let created = app
@@ -28,10 +34,10 @@ async fn a_session_continues_editing_its_project_and_orders_owned_tasks(app: App
     let updated = app
         .post("/admin/projects")
         .with_cookies_from(&created)
-        .json(submit(json!({
+        .json(edit(json!({
             "name": "Launch", "id": 999, "tasks": ["new", "retained"], "tasks.new.name": "Prepare",
             "tasks.retained._record": task.id, "tasks.retained.name": "Approve"
-        })))
+        }), &created.json()["submitted"]["editBaseline"]))
         .await;
     updated.assert_ok().assert_json_fragment(json!({
         "tasks.0.name": "Prepare", "tasks.1._record": task.id, "tasks.1.name": "Approve"
@@ -46,7 +52,10 @@ async fn a_session_continues_editing_its_project_and_orders_owned_tasks(app: App
         .equals("page.schema.0.schema.0.props.state.name", "Launch");
     app.post("/admin/projects")
         .with_cookies_from(&updated)
-        .json(submit(json!({"name":"Launch", "tasks":[]})))
+        .json(edit(
+            json!({"name":"Launch", "tasks":[]}),
+            &updated.json()["submitted"]["editBaseline"],
+        ))
         .await
         .assert_ok()
         .assert_json_missing_path("errors");
@@ -64,20 +73,22 @@ async fn clearing_a_brief_rolls_back_project_changes_while_locked(app: Applicati
     created.assert_ok().assert_json_missing_path("errors");
     let mut brief = ProjectBrief::query().first().await.unwrap().unwrap();
     update!(brief { is_locked: true }).await.unwrap();
-    app.get("/admin/projects")
-        .with_cookies_from(&created)
-        .await
-        .assert_ok()
-        .assert_inertia()
-        .equals(
-            "page.schema.0.schema.0.schema.2.schema.1.props.content",
-            "This brief is locked against deletion.",
-        );
+    let locked = app.get("/admin/projects").with_cookies_from(&created).await;
+    locked.assert_ok().assert_inertia().equals(
+        "page.schema.0.schema.0.schema.2.schema.1.props.content",
+        "This brief is locked against deletion.",
+    );
 
-    let clear = submit(json!({"name":"Updated", "tasks":[], "brief.summary":""}));
+    let clear = json!({"name":"Updated", "tasks":[], "brief.summary":""});
     app.post("/admin/projects")
         .with_cookies_from(&created)
-        .json(clear.clone())
+        .json(edit(
+            clear.clone(),
+            locked
+                .assert_inertia()
+                .prop("page.schema.0.schema.0.props.editBaseline")
+                .unwrap(),
+        ))
         .await
         .assert_status(403);
     assert_eq!(
@@ -90,11 +101,20 @@ async fn clearing_a_brief_rolls_back_project_changes_while_locked(app: Applicati
     );
 
     update!(brief { is_locked: false }).await.unwrap();
+    let unlocked = app.get("/admin/projects").with_cookies_from(&created).await;
     app.post("/admin/projects")
         .with_cookies_from(&created)
-        .json(clear)
+        .json(edit(
+            clear,
+            unlocked
+                .assert_ok()
+                .assert_inertia()
+                .prop("page.schema.0.schema.0.props.editBaseline")
+                .unwrap(),
+        ))
         .await
         .assert_ok()
+        .assert_json_missing_path("conflict")
         .assert_json_missing_path("errors");
     assert_eq!(ProjectBrief::query().count().await.unwrap(), 0);
 }
@@ -120,9 +140,19 @@ async fn foreign_tasks_and_revoked_project_ownership_are_rejected(app: Applicati
     .await
     .unwrap();
     let session = json!({"project-owner":"visitor", "project-id":project.id});
-    app.post("/admin/projects").with_session(session.clone()).json(submit(json!({
+    let opened = app
+        .get("/admin/projects")
+        .with_session(session.clone())
+        .await;
+    let baseline = opened
+        .assert_ok()
+        .assert_inertia()
+        .prop("page.schema.0.schema.0.props.editBaseline")
+        .cloned()
+        .unwrap();
+    app.post("/admin/projects").with_session(session.clone()).json(edit(json!({
         "name":"Changed", "tasks":["foreign"], "tasks.foreign._record":task.id, "tasks.foreign.name":"Changed"
-    }))).await.assert_status(404);
+    }), &baseline)).await.assert_status(404);
     assert_eq!(
         Project::find_or_fail(project.id).await.unwrap().name,
         "Mine"
@@ -136,7 +166,7 @@ async fn foreign_tasks_and_revoked_project_ownership_are_rejected(app: Applicati
         .assert_status(404);
     app.post("/admin/projects")
         .with_session(session)
-        .json(submit(json!({"name":"Changed", "tasks":[]})))
+        .json(edit(json!({"name":"Changed", "tasks":[]}), &baseline))
         .await
         .assert_status(404);
     assert_eq!(

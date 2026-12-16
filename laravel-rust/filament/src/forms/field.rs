@@ -136,6 +136,12 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// field is hidden, unless an `Expression` hides it.
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props>;
 
+    /// Whether an edit conflict may show the two browser values. Opaque by default.
+    #[doc(hidden)]
+    fn shows_conflict_values<'a>(&'a self, _: &'a Context) -> BoxFuture<'a, bool> {
+        Box::pin(async { Ok(false) })
+    }
+
     /// Whether the browser can reuse this field's rendering across collection items.
     /// Opt in only when rendering (including slots and item settings) needs no application
     /// callbacks or server data, and all changing settings use browser expressions.

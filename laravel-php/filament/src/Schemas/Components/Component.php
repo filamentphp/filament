@@ -315,7 +315,7 @@ abstract class Component
                 [$name, $surface] = $resolve($arguments);
                 abort_if(isset($arguments['key']) && $arguments['key'] !== ($surface->getKey() ?? $name), 404);
 
-                return $surface->prepare($context, $surface->mountArguments($arguments), $this);
+                return $surface->prepare($context, $surface->mountArguments($arguments), $this, $name);
             }),
             'surface' => Method::isolated($call),
             'readSurface' => Method::make(static fn (Context $context, array $arguments): array => $call($context, $arguments, true)),

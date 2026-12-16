@@ -24,10 +24,13 @@ import { sameValue } from '../core/expression'
 import { validationMessages } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { FormFooter } from './footer-action'
+import { FormReview } from './form-review'
 import {
+    type EditReview,
     failureMessage,
     FormUpdates,
     hasValidationErrors,
+    needsReview,
     type WriteOptions,
 } from './form-updates'
 import { withAttributes } from './input-attributes'
@@ -132,6 +135,7 @@ export function Form({
     componentKey,
     extraAttributes,
     state,
+    editBaseline,
     localItems,
     submitActionLabel,
     schema: initialSchema,
@@ -146,7 +150,7 @@ export function Form({
     const methodsUrl = useContext(MethodsUrlContext)
     const inheritedTransport = useContext(MethodTransportContext)
     const activity = useContext(SurfaceActivityContext)
-    const { forms, primarySubmitters, setSaved } =
+    const { forms, primarySubmitters, blockSubmit } =
         useContext(FormTargetsContext)!
     const send = useMemo<FormTransport>(
         () =>
@@ -174,6 +178,9 @@ export function Form({
     const submitting = useRef(false)
     const [uploading, setUploading] = useState(false)
     const [failure, setFailure] = useState<string | null>(null)
+    const [review, setReview] = useState<EditReview>()
+    const unavailable = review?.reason === 'unavailable'
+    const reviewing = needsReview(review)
     const [schema, setSchema] = useState(initialSchema)
     const last = schema.at(-1)
     const footer =
@@ -245,6 +252,10 @@ export function Form({
     const updates = useRef<FormUpdates | null>(null)
 
     useEffect(() => {
+        if (unavailable) {
+            activity?.unavailable()
+            return
+        }
         const target = element.current
         if (target) forms.set(componentKey, target)
         activity?.dirty(
@@ -254,18 +265,26 @@ export function Form({
         return () => {
             if (forms.get(componentKey) === target) {
                 forms.delete(componentKey)
-                setSaved(componentKey, false)
             }
             activity?.dirty(baseline, null)
         }
-    }, [forms, setSaved, activity, componentKey])
+    }, [forms, activity, componentKey, unavailable])
 
     useEffect(() => {
+        if (!reviewing && status !== 'savedWithoutReload') return
+        blockSubmit(componentKey, true)
+        return () => blockSubmit(componentKey, false)
+    }, [componentKey, blockSubmit, reviewing, status])
+
+    useEffect(() => {
+        if (unavailable) return
         const created = new FormUpdates(
             {
                 values: () => latestValues.current,
                 schema: () => latestSchema.current,
                 localItems,
+                editBaseline,
+                onReview: setReview,
                 // Apply field corrections, such as clearing removed options,
                 // before a queued submit reads the values.
                 setValues: (next, schema, response, removedItem) =>
@@ -276,6 +295,15 @@ export function Form({
                         }
                         if (response?.submitted)
                             setResetVersion((version) => version + 1)
+                        else if (
+                            response?.editBaseline !== undefined &&
+                            response.state
+                        )
+                            // Only newly revealed paths get an original value.
+                            baseline.current = {
+                                ...response.state,
+                                ...baseline.current,
+                            }
                         setValues(next, schema)
                         if (removedItem) {
                             setErrors((errors) =>
@@ -292,12 +320,9 @@ export function Form({
                 send: (request, signal, repeat) =>
                     send(
                         {
+                            ...request,
                             component: request.component ?? componentKey,
-                            method: request.method,
                             arguments: request.arguments ?? {},
-                            state: request.state,
-                            updated: request.updated,
-                            old: request.old,
                         },
                         signal,
                         'write',
@@ -313,7 +338,7 @@ export function Form({
         updates.current = created
 
         return () => created.destroy()
-    }, [send, componentKey])
+    }, [send, componentKey, unavailable])
 
     useEffect(() => {
         if (status !== 'saved') {
@@ -381,6 +406,20 @@ export function Form({
             cancelled = true
         }
     }, [errors])
+
+    if (unavailable) {
+        return (
+            <div className="fi-fo" role="alert">
+                <div className="fi-fo-review">
+                    <h2>Record unavailable</h2>
+                    <p>
+                        You can no longer view or save this record. Nothing was
+                        saved.
+                    </p>
+                </div>
+            </div>
+        )
+    }
 
     return (
         <FormContext.Provider
@@ -491,7 +530,12 @@ export function Form({
 
                         const pending = updates.current
 
-                        if (submitting.current || uploads.current || !pending) {
+                        if (
+                            submitting.current ||
+                            reviewing ||
+                            uploads.current ||
+                            !pending
+                        ) {
                             return
                         }
 
@@ -526,14 +570,16 @@ export function Form({
                                     setErrors(response.errors ?? {})
                                     setFormErrors(response.formErrors ?? [])
 
-                                    if (response.outcome) {
+                                    if (response.conflict) {
+                                        setFailure(null)
+                                        setStatus('idle')
+                                    } else if (response.outcome) {
                                         activity?.completed(
                                             componentKey,
                                             response,
                                         )
                                         setStatus('idle')
                                     } else if (response.savedWithoutReload) {
-                                        setSaved(componentKey, true)
                                         baseline.current = latestValues.current
                                         setStatus('savedWithoutReload')
                                     } else if (hasValidationErrors(response)) {
@@ -543,6 +589,10 @@ export function Form({
                                         if (response.submitted) {
                                             baseline.current =
                                                 response.submitted.state
+                                            if (pending.hasReview) {
+                                                setStatus('idle')
+                                                return
+                                            }
                                             activity?.completed(
                                                 componentKey,
                                                 response as SurfaceResponse,
@@ -565,7 +615,7 @@ export function Form({
                         <button
                             type="submit"
                             hidden
-                            disabled={blocked}
+                            disabled={blocked || reviewing}
                             onClick={(event) => {
                                 event.preventDefault()
                                 primarySubmitters.get(componentKey)?.click()
@@ -573,11 +623,23 @@ export function Form({
                         />
                     )}
                     <Schema schema={body} layout={layout} />
+                    {review && (
+                        <FormReview
+                            review={review}
+                            schema={body}
+                            values={shown}
+                            original={baseline.current}
+                            disabled={blocked}
+                            choose={(path, choice) =>
+                                updates.current?.choose(path, choice)
+                            }
+                        />
+                    )}
                     <div className="fi-sc-actions">
                         {submitActionLabel !== null && (
                             <Button
                                 type="submit"
-                                disabled={blocked || uploading}
+                                disabled={blocked || reviewing || uploading}
                                 aria-busy={status === 'saving' || undefined}
                                 focusableWhenDisabled
                             >

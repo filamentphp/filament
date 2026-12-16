@@ -34,15 +34,19 @@ func TestProjectSessionContinuesEditingAndOrdersOwnedTasks(t *testing.T) {
 	}
 	client.AssertDatabaseHas("tasks", db.Values{"id": task.ID, "project_id": project.ID}).AssertDatabaseCount("project_briefs", 0)
 
-	client.PostJSON("/admin/projects", projectSubmission(map[string]any{
+	update := projectSubmission(map[string]any{
 		"name": "Launch", "id": 999, "tasks": []string{"new", "retained"}, "tasks.new.name": "Prepare",
 		"tasks.retained._record": task.ID, "tasks.retained.name": "Approve",
-	})).AssertOK().AssertJSONFragment(map[string]any{
+	})
+	update["editBaseline"] = created.JSON[map[string]any]()["submitted"].(map[string]any)["editBaseline"]
+	client.PostJSON("/admin/projects", update).AssertOK().AssertJSONFragment(map[string]any{
 		"tasks.0.name": "Prepare", "tasks.1._record": task.ID, "tasks.1.name": "Approve",
 	})
 	client.AssertDatabaseCount("projects", 1).AssertDatabaseHas("tasks", db.Values{"id": task.ID, "position": 2})
-	client.Get("/admin/projects").AssertOK().AssertProp("page.schema.0.schema.0.props.state.name", "Launch")
-	client.PostJSON("/admin/projects", projectSubmission(map[string]any{"name": "Launch", "tasks": []string{}})).AssertOK().AssertJSONMissingPath("errors")
+	page := client.Get("/admin/projects").AssertOK().AssertProp("page.schema.0.schema.0.props.state.name", "Launch")
+	clear := projectSubmission(map[string]any{"name": "Launch", "tasks": []string{}})
+	clear["editBaseline"] = page.Prop[string]("page.schema.0.schema.0.props.editBaseline")
+	client.PostJSON("/admin/projects", clear).AssertOK().AssertJSONMissingPath("errors")
 	client.AssertDatabaseCount("tasks", 0)
 }
 
@@ -59,9 +63,10 @@ func TestClearingALockedBriefRollsBackProjectChanges(t *testing.T) {
 	if err := model.Save(client.Context(), &brief); err != nil {
 		t.Fatal(err)
 	}
-	client.Get("/admin/projects").AssertOK().AssertProp("page.schema.0.schema.0.schema.2.schema.1.props.content", "This brief is locked against deletion.")
+	page := client.Get("/admin/projects").AssertOK().AssertProp("page.schema.0.schema.0.schema.2.schema.1.props.content", "This brief is locked against deletion.")
 
 	clear := projectSubmission(map[string]any{"name": "Updated", "tasks": []string{}, "brief.summary": ""})
+	clear["editBaseline"] = page.Prop[string]("page.schema.0.schema.0.props.editBaseline")
 	client.PostJSON("/admin/projects", clear).AssertStatus(http.StatusForbidden)
 	client.AssertDatabaseHas("projects", db.Values{"id": brief.ProjectID, "name": "Release"}).
 		AssertDatabaseHas("project_briefs", db.Values{"id": brief.ID, "summary": "December launch"})
@@ -70,6 +75,7 @@ func TestClearingALockedBriefRollsBackProjectChanges(t *testing.T) {
 	if err := model.Save(client.Context(), &brief); err != nil {
 		t.Fatal(err)
 	}
+	clear["editBaseline"] = client.Get("/admin/projects").AssertOK().Prop[string]("page.schema.0.schema.0.props.editBaseline")
 	client.PostJSON("/admin/projects", clear).AssertOK().AssertJSONMissingPath("errors")
 	client.AssertDatabaseCount("project_briefs", 0)
 }

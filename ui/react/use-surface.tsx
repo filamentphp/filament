@@ -170,6 +170,10 @@ interface SurfaceOwnerValue {
 
 const SurfaceOwnerContext = createContext<SurfaceOwnerValue | null>(null)
 
+// Reopening a serialized editor after access was lost must ask the server
+// to prepare it again, rather than showing the original values.
+const unavailableContent = new WeakSet<SurfaceContent>()
+
 export type SurfaceAnchor = RefObject<Pick<
     SurfaceOwnerValue,
     'open' | 'canOpen'
@@ -302,9 +306,11 @@ export function SurfaceOwner({
             scope,
             ...opening,
             values,
-            content: definition.content
-                ? initializeContent(definition.content, values)
-                : null,
+            content:
+                definition.content &&
+                !unavailableContent.has(definition.content)
+                    ? initializeContent(definition.content, values)
+                    : null,
             restoreFocus: true,
             version: actions ? ++actions.version : 0,
             confirmation: {
@@ -488,6 +494,11 @@ function MountedSurface({
                 }
             },
             isBusy: () => writes.current > 0 || submissions.current > 0,
+            unavailable: () => {
+                const content = latest.current.definition.content
+                if (content) unavailableContent.add(content)
+                parentActivity?.unavailable()
+            },
             dirty: (owner, check) => {
                 if (check) dirties.set(owner, check)
                 else dirties.delete(owner)

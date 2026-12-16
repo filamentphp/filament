@@ -55,6 +55,32 @@ Form::make('post')
 
 Open this page with a query such as `/admin/posts?post=123`. A missing or denied record keeps its status. Callbacks receive the record as `$subject`, or `null` when creating.
 
+## Resolving concurrent edits
+
+When you save an existing record, Filament compares your draft with the values you opened and the values now in the database. If you edit the title and someone else edits the summary, Filament saves both changes. This works without a timestamp column or live updates.
+
+If you both change the same field to different values, Filament saves nothing. Choose which values to keep, then save again. Filament checks the choices against the latest values and validates the combined changes before writing.
+
+Filament only shows values you can still read. If the record disappears or you lose access, Filament removes the editor and prevents further saves.
+
+Filament matches owned repeater items by record key, even after reordering. If someone edits an item you remove, or you make incompatible changes to the list, open the latest version in another tab and reapply the edits you want to keep.
+
+### Distinguishing records that reuse a key
+
+If your application reuses primary keys, use `generationUsing()` on the root or related persistence to identify each lifetime of a record. Return a string or integer that changes on recreation or restoration and stays the same on ordinary updates:
+
+```php
+use App\Models\Post;
+use Filament\Persistence\ModelPersistence;
+
+ModelPersistence::make()
+    ->generationUsing(static fn (Post $subject): string => $subject->generation);
+```
+
+<DynamicSetting language="php" methods="generationUsing()" expressions="none" />
+
+Without a generation, Filament treats a record with the same key as the same record.
+
 ## Mapping allowed attributes
 
 Each field reads and writes the attribute with its name. Use `attribute()` when they differ, such as `TextInput::make('headline')->attribute('title')`. A section's `statePath()` doesn't change the attribute, and Filament writes only mapped fields.
@@ -415,6 +441,10 @@ ModelPersistence::make()
 ```
 
 `$data` holds every submitted value, so write only the attributes you allow. `saveUsing()` also replaces the `value()` assignments, so apply server-controlled values yourself.
+
+`saveUsing()` receives the reconciled values. Update the supplied record on the same connection and return it. Preserve stored values that your field transformations can't reproduce exactly.
+
+If you use a form's `submitUsing()` instead, or make additional writes, check for conflicts atomically with each write yourself, even in the same transaction.
 
 ## Deleting a root record
 

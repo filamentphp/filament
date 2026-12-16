@@ -2,15 +2,24 @@ use filament::forms::{Form, TextInput};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::schemas::{Component, Text};
 use filament::{Context, Page, Subject};
+use laravel::db::{self, values};
 use laravel::model::model;
 use serde::Deserialize;
 
-#[model]
-#[derive(Default)]
+db::migrations!(pub(super) fn migrations = "tests/fixtures/persistence");
+
+#[model(table = "persisted_articles")]
 struct Article {
     id: u64,
     title: String,
-    secret: String,
+    owner: String,
+}
+
+pub(super) async fn seed() -> laravel::Result<()> {
+    db::table("persisted_articles")
+        .insert(values! { id: 7, title: "Original", owner: "not for the browser" })
+        .await?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -26,15 +35,16 @@ fn mapping() -> ModelPersistence<Article> {
             }
             Ok(())
         })
-        // The shared fixture checks custom-write and subject protocol semantics;
-        // `tests/persistence.rs` exercises real native database writes.
         .save_using(|context: Context, input: Input| async move {
-            Ok(Article {
-                id: context.subject::<Article>()?.map_or(10, |record| record.id),
-                title: input.headline,
-                secret: "not for the browser".to_owned(),
-                ..Default::default()
-            })
+            if let Some(article) = context.subject::<Article>()? {
+                let mut article = Article::clone(&article);
+                article.update().title(input.headline).await?;
+                return Ok(article);
+            }
+            db::table("persisted_articles")
+                .insert(values! { id: 10, title: input.headline, owner: "not for the browser" })
+                .await?;
+            Article::find_or_fail(10).await
         })
 }
 
@@ -57,14 +67,10 @@ pub(super) fn page() -> Page {
     Page::new("persistence").content([
         Form::new("create").persistence(mapping()).schema(fields()),
         Form::new("edit")
-            .subject(Subject::of::<Article>().resolve_using(|_| async {
-                Ok(Article {
-                    id: 7,
-                    title: "Original".to_owned(),
-                    secret: "not for the browser".to_owned(),
-                    ..Default::default()
-                })
-            }))
+            .subject(
+                Subject::of::<Article>()
+                    .resolve_using(|_| async { Article::find_or_fail(7).await }),
+            )
             .persistence(mapping())
             .schema(fields()),
     ])

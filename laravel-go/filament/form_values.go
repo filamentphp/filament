@@ -385,10 +385,18 @@ func collect(resolved *tree, from *FormState, except string) *FormState {
 // have the same keys each time the form fills.
 func (f *formSettings) initialState(ctx context.Context, key string) (*FormState, error) {
 	var source fieldSource
+	var loaded map[relatedKey]any
 	if f.persistence != nil {
 		if err := f.persistence.read(newContext(ctx, nil)); err != nil {
 			return nil, err
 		}
+		bound := newContext(ctx, nil)
+		loaded, _ = ctx.Value(editFillKey{}).(map[relatedKey]any)
+		if loaded == nil {
+			loaded = map[relatedKey]any{}
+			bound.Context = context.WithValue(bound.Context, editFillKey{}, loaded)
+		}
+		ctx = bound
 	} else {
 		filled, err := f.filledValues(ctx, key)
 		if err != nil {
@@ -407,7 +415,10 @@ func (f *formSettings) initialState(ctx context.Context, key string) (*FormState
 		return nil, err
 	}
 
-	return collect(resolved, values, ""), nil
+	filled := collect(resolved, values, "")
+	filled.loaded = loaded
+
+	return filled, nil
 }
 
 // keyedItems returns a repeater's filled value, or one a callback set, as

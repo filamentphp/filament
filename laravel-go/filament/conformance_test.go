@@ -26,6 +26,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.laravel.com/auth"
+	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -2909,7 +2910,12 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			}
 
 			client := newApp(t, true, conformanceFixture(), navigationConformancePanel())
-			var uploaded string
+			var uploaded, editBaseline, comparison string
+			if strings.HasPrefix(filepath.ToSlash(name), "cases/persistence/") {
+				if err := model.Create(client.Context(), &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			for index, step := range testCase.Steps {
 				expected := step.Response
@@ -2927,6 +2933,22 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					body[key] = uploaded
 				}
 				requestBody, _ := step.Request["json"].(map[string]any)
+				if requestBody["editBaseline"] == "$editBaseline" {
+					if editBaseline == "" {
+						t.Fatal("no previous edit form")
+					}
+					requestBody["editBaseline"] = editBaseline
+				}
+				resolutions, _ := requestBody["resolutions"].(map[string]any)
+				for _, resolution := range resolutions {
+					choice, _ := resolution.(map[string]any)
+					if choice["token"] == "$comparison" {
+						if comparison == "" {
+							t.Fatal("no previous comparison")
+						}
+						choice["token"] = comparison
+					}
+				}
 				responseBody, _ := expected["json"].(map[string]any)
 				state, _ := requestBody["state"].(map[string]any)
 				replaceUpload(requestBody, "reference")
@@ -2936,6 +2958,13 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 
 				if problems := checkConformance(step.Request, expected, response, contract); len(problems) > 0 {
 					t.Fatalf("step %d:\n  %s", index+1, strings.Join(problems, "\n  "))
+				}
+				if step.Request["path"] == "/admin/persistence" && response.Status == http.StatusOK {
+					if step.Request["method"] == http.MethodGet {
+						editBaseline = response.Prop[string]("page.schema.1.props.editBaseline")
+					} else if conflict := response.JSON[methodConflict]().Conflict; len(conflict.Fields) > 0 {
+						comparison = conflict.Fields[0]["token"].(string)
+					}
 				}
 				headers, _ := step.Request["headers"].(map[string]any)
 				if headers["X-Filament-Upload"] != nil && response.Status == http.StatusCreated {

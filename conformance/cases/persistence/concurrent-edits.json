@@ -1,0 +1,50 @@
+{
+    "description": "Two drafts start from the same saved title. A stale submit cannot overwrite another edit without a current comparison, even with a custom saver.",
+    "steps": [
+        {
+            "request": { "method": "GET", "path": "/admin/persistence", "headers": { "X-Inertia": "true" } },
+            "response": { "status": 200 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/persistence",
+                "json": { "component": "edit", "method": "submit", "state": { "headline": "Unchecked" } }
+            },
+            "response": { "status": 200, "json": { "result": null, "conflict": { "fields": [], "reason": "reload" } } }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/persistence",
+                "json": { "component": "edit", "method": "submit", "editBaseline": "$editBaseline", "state": { "headline": "Published" } }
+            },
+            "response": { "status": 200, "json": { "submitted": { "state": { "headline": "Published" }, "$etc": true }, "$etc": true } }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/persistence",
+                "json": { "component": "edit", "method": "submit", "editBaseline": "$editBaseline", "state": { "headline": "Original" } }
+            },
+            "response": { "status": 200, "json": { "submitted": { "state": { "headline": "Published" }, "$etc": true }, "$etc": true } }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/persistence",
+                "json": { "component": "edit", "method": "submit", "editBaseline": "$editBaseline", "state": { "headline": "Revised" } }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": null, "conflict": { "fields": [{ "path": "headline", "draft": "Revised", "saved": "Published", "token": "$any" }] }, "$etc": true }
+            }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/persistence",
+                "json": {
+                    "component": "edit", "method": "submit", "editBaseline": "$editBaseline", "state": { "headline": "Revised" },
+                    "resolutions": { "headline": { "token": "$comparison", "choice": "draft" } }
+                }
+            },
+            "response": { "status": 200, "json": { "submitted": { "state": { "headline": "Revised" }, "$etc": true }, "$etc": true } }
+        }
+    ]
+}

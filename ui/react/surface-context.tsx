@@ -9,6 +9,7 @@ export interface SurfaceActivity {
     beginWrite: () => () => void
     beginSubmit: (formKey: string | null) => () => void
     isBusy: () => boolean
+    unavailable: () => void
     dirty: (owner: object, check: (() => boolean) | null) => void
     close: () => boolean
     childOpened: () => void

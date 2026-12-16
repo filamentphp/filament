@@ -44,8 +44,8 @@ interface Targets {
     }
     forms: Map<string, HTMLFormElement>
     primarySubmitters: Map<string, HTMLElement>
-    saved: Set<string>
-    setSaved: (key: string, saved: boolean) => void
+    blockedForms: Set<string>
+    blockSubmit: (key: string, blocked: boolean) => void
 }
 
 export const FormTargetsContext = createContext<Targets | null>(null)
@@ -125,19 +125,25 @@ export function FormTargets({
 
     const [forms] = useState(() => new Map<string, HTMLFormElement>())
     const [primarySubmitters] = useState(() => new Map<string, HTMLElement>())
-    const [saved, update] = useState(() => new Set<string>())
-    const [setSaved] = useState(() => (key: string, saved: boolean) => {
+    const [blockedForms, update] = useState(() => new Set<string>())
+    const [blockSubmit] = useState(() => (key: string, blocked: boolean) => {
         update((current) => {
-            if (current.has(key) === saved) return current
+            if (current.has(key) === blocked) return current
             const next = new Set(current)
-            if (saved) next.add(key)
+            if (blocked) next.add(key)
             else next.delete(key)
             return next
         })
     })
     const targets = useMemo(
-        () => ({ actions, forms, primarySubmitters, saved, setSaved }),
-        [actions, forms, primarySubmitters, saved, setSaved],
+        () => ({
+            actions,
+            forms,
+            primarySubmitters,
+            blockedForms,
+            blockSubmit,
+        }),
+        [actions, forms, primarySubmitters, blockedForms, blockSubmit],
     )
     return (
         <FormTargetsContext.Provider value={targets}>

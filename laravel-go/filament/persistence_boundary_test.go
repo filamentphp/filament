@@ -65,7 +65,7 @@ func TestRootAuthorizationAllowsOrdinaryOwnedRelationshipsAndTheirDescendants(t 
 		"title": "Created", "details.summary": "Details", "notes": []string{"0"}, "notes.0._record": note.ID,
 		"notes.0.body": "Note", "notes.0.annotation.content": "Annotation",
 	})
-	assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{"component": "edit", "method": "submit", "state": map[string]any{
+	assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{"component": "edit", "method": "submit", "editBaseline": client.Get(editPage).Prop[string]("page.schema.1.props.editBaseline"), "state": map[string]any{
 		"title": "Updated", "details.summary": "Updated details", "notes": []string{"existing"},
 		"notes.existing._record": note.ID, "notes.existing.body": "Updated note", "notes.existing.annotation.content": "Updated annotation",
 	}}))
@@ -73,7 +73,7 @@ func TestRootAuthorizationAllowsOrdinaryOwnedRelationshipsAndTheirDescendants(t 
 		AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Updated note"}).
 		AssertDatabaseHas("persisted_annotations", db.Values{"note_id": note.ID, "content": "Updated annotation"})
 	keepDetails = false
-	assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{"component": "edit", "method": "submit", "state": map[string]any{
+	assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{"component": "edit", "method": "submit", "editBaseline": client.Get(editPage).Prop[string]("page.schema.1.props.editBaseline"), "state": map[string]any{
 		"title": "Final", "details.summary": "Deleted", "notes": []string{},
 	}}))
 	client.AssertDatabaseHas("persisted_articles", db.Values{"id": selected, "title": "Final"}).
@@ -95,11 +95,14 @@ func TestAnOpenPersistentEditorReloadsRelatedSelectorsForItsNextSave(t *testing.
 		t.Fatal(err)
 	}
 	child := call("editor", "submit", map[string]any{}, map[string]any{"notes": []string{"new"}, "notes.new.body": "First"})
+	prepared := client.PostJSON(methodsURL, call("open", "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertOK().JSON[map[string]any]()
+	child["editBaseline"] = prepared["result"].(map[string]any)["schema"].([]any)[0].(map[string]any)["props"].(map[string]any)["editBaseline"]
 	request := call("open", "surface", map[string]any{"surface": "modal", "key": "modal", "request": child}, nil)
 	response := client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.completion.close", false).JSON[struct {
 		Result struct {
 			Submitted struct {
-				State map[string]any `json:"state"`
+				State        map[string]any `json:"state"`
+				EditBaseline string         `json:"editBaseline"`
 			} `json:"submitted"`
 		} `json:"result"`
 	}]()
@@ -113,6 +116,7 @@ func TestAnOpenPersistentEditorReloadsRelatedSelectorsForItsNextSave(t *testing.
 	}
 	state["notes.0.body"] = "Second"
 	child["state"] = state
+	child["editBaseline"] = response.Result.Submitted.EditBaseline
 	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.completion.close", false)
 	client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Second"})
 }
@@ -199,7 +203,11 @@ func TestRootDenialProtectsCustomAndPermissiveChildPersistence(t *testing.T) {
 				{"title": "Forbidden", "notes": []string{"existing"}, "notes.existing._record": note.ID, "notes.existing.body": "Forbidden"},
 				{"title": "Forbidden", "notes": []string{}},
 			} {
-				submit(client, state).AssertStatus(http.StatusForbidden)
+				if operation == filament.PersistenceOperationUpdate {
+					submitEdit(client, state).AssertStatus(http.StatusForbidden).AssertHeaderMissing("X-Filament-Edit-Refusal")
+				} else {
+					submit(client, state).AssertStatus(http.StatusForbidden)
+				}
 			}
 			if operation == filament.PersistenceOperationRead {
 				client.Get(editPage).AssertStatus(http.StatusForbidden)
@@ -262,7 +270,11 @@ func TestOptionalChildDenialsRollBackTheWholeOwnedTree(t *testing.T) {
 			case filament.PersistenceOperationDelete:
 				state["notes"] = []string{}
 			}
-			submit(client, state).AssertStatus(http.StatusForbidden)
+			if denied == filament.PersistenceOperationRead {
+				submit(client, state).AssertStatus(http.StatusForbidden)
+			} else {
+				submitEdit(client, state).AssertStatus(http.StatusForbidden).AssertHeader("X-Filament-Edit-Refusal", "operation")
+			}
 			if denied == filament.PersistenceOperationRead {
 				client.Get(editPage).AssertStatus(http.StatusForbidden)
 			}
@@ -306,6 +318,21 @@ func TestChildCustomSavesNeedNoAuthorizerAndDoNotAuthorizeAReusedRootPolicy(t *t
 				schemas.NewSection("").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]().Value("content", "Server")).Schema([]filament.Component{forms.NewTextInput("content")}),
 			}),
 		}),
+	)
+	record := persistedArticle{Title: "Original", Owner: "server"}
+	if err := model.Create(client.Context(), &record); err != nil {
+		t.Fatal(err)
+	}
+	selected = record.ID
+	assertSubmitted(t, submitEdit(client, map[string]any{"notes": []string{"row"}, "notes.row.body": "create", "notes.row.annotation.content": "Forged"}))
+	note, err := model.Query[persistedNote]().First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.AssertDatabaseHas("persisted_notes", db.Values{"body": "Custom create"}).AssertDatabaseHas("persisted_annotations", db.Values{"content": "Server"})
+	assertSubmitted(t, submitEdit(client, map[string]any{"notes": []string{"row"}, "notes.row._record": note.ID, "notes.row.body": "update", "notes.row.annotation.content": "Forged"}))
+	client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Custom update"})
+	invalid := newPage(t,
 		forms.NewForm("reused").Subject(filament.NewSubject[persistedNote]().ResolveUsing(func(ctx *filament.Context) (*persistedNote, error) {
 			rootResolutions++
 			record, err := model.Query[persistedNote]().First(ctx)
@@ -314,21 +341,8 @@ func TestChildCustomSavesNeedNoAuthorizerAndDoNotAuthorizeAReusedRootPolicy(t *t
 		})).Persistence(child).Schema([]filament.Component{forms.NewTextInput("body")}),
 		forms.NewForm("missing").Persistence(filament.NewModelPersistence[persistedNote]()).Schema([]filament.Component{forms.NewTextInput("body")}),
 	)
-	record := persistedArticle{Title: "Original", Owner: "server"}
-	if err := model.Create(client.Context(), &record); err != nil {
-		t.Fatal(err)
-	}
-	selected = record.ID
-	assertSubmitted(t, submit(client, map[string]any{"notes": []string{"row"}, "notes.row.body": "create", "notes.row.annotation.content": "Forged"}))
-	note, err := model.Query[persistedNote]().First(client.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	client.AssertDatabaseHas("persisted_notes", db.Values{"body": "Custom create"}).AssertDatabaseHas("persisted_annotations", db.Values{"content": "Server"})
-	assertSubmitted(t, submit(client, map[string]any{"notes": []string{"row"}, "notes.row._record": note.ID, "notes.row.body": "update", "notes.row.annotation.content": "Forged"}))
-	client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Custom update"})
 	for _, form := range []string{"reused", "missing"} {
-		client.PostJSON(methodsURL, map[string]any{"component": form, "method": "submit", "state": map[string]any{"body": "Forbidden"}}).AssertStatus(http.StatusInternalServerError)
+		invalid.PostJSON(methodsURL, map[string]any{"component": form, "method": "submit", "state": map[string]any{"body": "Forbidden"}}).AssertStatus(http.StatusInternalServerError)
 	}
 	if saves != 2 {
 		t.Fatalf("got %d custom saves, want 2", saves)

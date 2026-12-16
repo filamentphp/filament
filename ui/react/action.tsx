@@ -210,7 +210,7 @@ export function Action({
         blocked ||
         operation.busy ||
         pending ||
-        Boolean(formKey && targets?.saved.has(formKey))
+        Boolean(formKey && targets?.blockedForms.has(formKey))
     const modalText =
         modalLabel && scope.modalLabels?.[`${modalLabel}ActionLabel`]
     const text = (modalText ?? label).trim()

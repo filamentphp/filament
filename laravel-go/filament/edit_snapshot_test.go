@@ -1,0 +1,806 @@
+package filament_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/webtest"
+)
+
+type methodConflict struct {
+	Conflict struct {
+		Fields []map[string]any `json:"fields"`
+	} `json:"conflict"`
+}
+
+func submitEdit(client *laraveltest.Client, state map[string]any, updated ...string) *webtest.Response {
+	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+
+	return client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": state, "updated": updated})
+}
+
+func revealEdit(client *laraveltest.Client, driver string, state map[string]any) *webtest.Response {
+	request := update(driver, state)
+	request["editBaseline"] = client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+
+	return client.PostJSON(methodsURL, request).AssertOK()
+}
+
+func submitRevealed(client *laraveltest.Client, reveal *webtest.Response, state map[string]any, updated ...string) *webtest.Response {
+	baseline := reveal.JSON[map[string]any]()["editBaseline"]
+
+	return client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": state, "updated": updated})
+}
+
+func TestConcurrentEditsExtendOnlyNewFieldsWhenALiveDriverRevealsMappedAttributes(t *testing.T) {
+	article := persistedArticle{Title: "Stored", Subtitle: new("Original"), Owner: "private"}
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
+		forms.NewTextInput("subtitle"), forms.NewTextInput("mode").Default("closed").Live(true).Submitted(false),
+		schemas.NewSection("Fields").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("mode") != "open" {
+				return nil, nil
+			}
+
+			return []filament.Component{forms.NewTextInput("headline").Attribute("title")}, nil
+		})))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{"mode": "open", "subtitle": "Draft"}
+	request := update("mode", state)
+	request["editBaseline"] = client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	if err := model.Update(client.Context(), &article, db.Values{"subtitle": "Revised"}); err != nil {
+		t.Fatal(err)
+	}
+	reveal := client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("state.headline", "Stored")
+	if err := model.Update(client.Context(), &article, db.Values{"title": "Published"}); err != nil {
+		t.Fatal(err)
+	}
+	state["headline"] = "Mine"
+	submitRevealed(client, reveal, state).AssertOK().AssertJSONPath("conflict.fields.0.saved", "Revised").AssertJSONPath("conflict.fields.1.saved", "Published")
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Published", "subtitle": "Revised"})
+}
+
+func TestConcurrentEditsRequireARevealedBaselineBeforeRemovingExistingChildren(t *testing.T) {
+	client, article := newNotesPage(t, 2, false, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}))
+	note := persistedNote{Body: "Saved"}
+	if err := model.CreateRelated(client.Context(), article, "notes", &note); err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{"show": "yes", "notes": []string{}}
+	revealEdit(client, "show", state).AssertJSONMissingPath("editBaseline")
+	submitEdit(client, state).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	client.AssertDatabaseCount("persisted_notes", 1)
+	reveal := revealEdit(client, "show", map[string]any{"show": "yes"})
+	if err := model.Update(client.Context(), &note, db.Values{"body": "Published"}); err != nil {
+		t.Fatal(err)
+	}
+	submitRevealed(client, reveal, state).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	client.AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Published"})
+	reveal = revealEdit(client, "show", map[string]any{"show": "yes"})
+	assertSubmitted(t, submitRevealed(client, reveal, state))
+	client.AssertDatabaseCount("persisted_notes", 0)
+}
+
+func TestConcurrentEditsRecheckChoicesBeforeCallingTheCustomSaver(t *testing.T) {
+	article := persistedArticle{Title: "Original", Subtitle: new("Overview"), Owner: "private"}
+	saves := 0
+	policy := filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		GenerationUsing(func(_ *filament.Context, article *persistedArticle) (string, error) { return article.Owner, nil }).
+		SaveUsing(func(ctx *filament.Context, input struct{ Title, Subtitle string }) (*persistedArticle, error) {
+			saves++
+			record, err := ctx.Subject[persistedArticle]()
+			if err != nil {
+				return nil, err
+			}
+			if record.Subtitle == nil || *record.Subtitle != "Published" {
+				t.Fatal("the custom saver didn't receive the freshly locked subject")
+			}
+
+			return record, model.Update(ctx, record, db.Values{"title": input.Title, "subtitle": input.Subtitle})
+		})
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {
+		return &article, nil
+	})).Persistence(policy).Schema([]filament.Component{forms.NewTextInput("title").Required(true), forms.NewTextInput("subtitle").Required(true)}))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	choices := map[string]map[string]any{}
+	request := map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": map[string]any{"title": "Mine", "subtitle": nil}, "resolutions": choices}
+	remote := article
+	update := func(values db.Values) {
+		t.Helper()
+		if err := model.Update(client.Context(), &remote, values); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update(db.Values{"title": "Theirs", "subtitle": "Published"})
+	fields := client.PostJSON(methodsURL, request).AssertOK().AssertJSONMissingPath("submitted").AssertJSONPath("conflict.fields.1.draft", nil).JSON[methodConflict]().Conflict.Fields
+	for _, field := range fields {
+		choices[field["path"].(string)] = map[string]any{"token": field["token"], "choice": "draft"}
+	}
+	assertErrors(t, client.PostJSON(methodsURL, request), "subtitle")
+	choices["subtitle"]["choice"] = "saved"
+	for _, title := range []string{"Third", "Original"} {
+		update(db.Values{"title": title})
+		fields = client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.fields.0.saved", title).JSON[methodConflict]().Conflict.Fields
+		choices["title"]["token"] = fields[0]["token"]
+	}
+	if saves != 0 {
+		t.Fatalf("got %d saves before resolution, want 0", saves)
+	}
+	assertSubmitted(t, client.PostJSON(methodsURL, request).AssertJSONPath("submitted.state", map[string]any{"title": "Mine", "subtitle": "Published"}))
+	update(db.Values{"owner": "generation 2"})
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "reload")
+	if saves != 1 {
+		t.Fatalf("got %d saves, want 1", saves)
+	}
+}
+
+func articleEditor(selected *int64, policy *filament.ModelPersistence[persistedArticle], fields ...filament.Component) *forms.Form {
+	return forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+		record, err := model.Find[persistedArticle](ctx, *selected)
+
+		return &record, err
+	})).Persistence(policy.AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema(fields)
+}
+
+func TestConcurrentEditsCheckEveryWriterSharingAStatePath(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		copy   *forms.TextInput
+		column string
+	}{
+		{"display copy", forms.NewTextInput("title").Key("copy").Submitted(false), "title"},
+		{"conditional copy", forms.NewTextInput("title").Key("copy").Submitted(filament.State("title").Is("other")), "title"},
+		{"other column", forms.NewTextInput("title").Key("copy").Attribute("subtitle"), "subtitle"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			article := persistedArticle{Title: "Original", Subtitle: new("Original"), Owner: "private"}
+			client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](), forms.NewTextInput("title"), test.copy))
+			if err := model.Create(client.Context(), &article); err != nil {
+				t.Fatal(err)
+			}
+			baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+			if err := model.Update(client.Context(), &article, db.Values{test.column: "Remote"}); err != nil {
+				t.Fatal(err)
+			}
+			response := client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": map[string]any{"title": "Mine"}}).AssertOK().AssertJSONMissingPath("submitted")
+			if test.column == "title" {
+				response.AssertJSONPath("conflict.fields.0.path", "title").AssertJSONPath("conflict.fields.0.saved", "Remote").AssertJSONMissingPath("conflict.fields.1")
+			} else {
+				response.AssertJSONPath("conflict.reason", "structure").AssertJSONMissingPath("conflict.fields.0")
+			}
+			client.AssertDatabaseHas("persisted_articles", db.Values{test.column: "Remote"})
+		})
+	}
+}
+
+func TestConcurrentEditsCheckTheExcludedBindingThatFillsASharedPath(t *testing.T) {
+	article := persistedArticle{Title: "Original", Subtitle: new("Original"), Owner: "private"}
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
+		forms.NewTextInput("title").Key("copy").Attribute("subtitle").Submitted(false), forms.NewTextInput("title")))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	if err := model.Update(client.Context(), &article, db.Values{"title": "Theirs", "subtitle": "Mine"}); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": map[string]any{"title": "Mine"}}).
+		AssertOK().AssertJSONMissingPath("submitted").AssertJSONPath("conflict.reason", "structure").AssertJSONMissingPath("conflict.fields.0")
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Theirs", "subtitle": "Mine"})
+
+	assertSubmitted(t, submitEdit(client, map[string]any{"title": "Edited"}))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Edited", "subtitle": "Mine"})
+}
+
+func TestConcurrentEditsDistinguishOwnersOfTheSameColumnAtASharedPath(t *testing.T) {
+	article := persistedArticle{Title: "Original", Owner: "private"}
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
+		schemas.NewSection("Details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").Schema([]filament.Component{forms.NewTextInput("title").Key("copy").Submitted(false)}),
+		schemas.NewSection("Article").StatePath("details").Schema([]filament.Component{forms.NewTextInput("title")})))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	details := persistedDetails{Summary: "Overview", Title: new("Original")}
+	if err := model.CreateRelated(client.Context(), &article, "details", &details); err != nil {
+		t.Fatal(err)
+	}
+	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	if err := model.Update(client.Context(), &details, db.Values{"title": "Mine"}); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": map[string]any{"details.title": "Mine"}}).
+		AssertOK().AssertJSONMissingPath("submitted").AssertJSONPath("conflict.reason", "structure").AssertJSONMissingPath("conflict.fields.0")
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Original"})
+
+	assertSubmitted(t, submitEdit(client, map[string]any{"details.title": "Edited"}))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Edited"}).AssertDatabaseHas("persisted_details", db.Values{"title": "Mine"})
+}
+
+func TestConcurrentEditsWithholdComparisonsWhenTheSavedFieldIsHiddenOrDisabled(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		field *forms.TextInput
+	}{
+		{"hidden", forms.NewTextInput("title").Hidden(filament.State("subtitle").Is("locked"))},
+		{"disabled", forms.NewTextInput("title").Disabled(filament.State("subtitle").Is("locked"))},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			article := persistedArticle{Title: "Original", Subtitle: new("open"), Owner: "private"}
+			client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](), test.field, forms.NewTextInput("subtitle")))
+			if err := model.Create(client.Context(), &article); err != nil {
+				t.Fatal(err)
+			}
+			baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+			if err := model.Update(client.Context(), &article, db.Values{"title": "Withheld", "subtitle": "locked"}); err != nil {
+				t.Fatal(err)
+			}
+			state := map[string]any{"title": "Mine", "subtitle": "editing"}
+			client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": state}).AssertOK().AssertJSONPath("conflict.reason", "structure").AssertJSONMissingPath("conflict.fields.0").AssertDontSee("Withheld")
+			client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Withheld", "subtitle": "locked"})
+		})
+	}
+}
+
+func TestConcurrentEditsCannotDeleteASingularChildRevealedByARemoteDriver(t *testing.T) {
+	var selected int64
+	client := newPage(t, articleEditor(&selected, filament.NewModelPersistence[persistedArticle](), forms.NewTextInput("title"),
+		schemas.NewSection("More").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("title") != "published" {
+				return nil, nil
+			}
+
+			return []filament.Component{schemas.NewSection("Details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").RelationshipCondition(false).Schema([]filament.Component{forms.NewTextInput("summary")})}, nil
+		})))
+	tree := seedRecoveryTree(client.Context(), t, "draft")
+	selected = tree.article.ID
+	page := client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{"title": "draft"})
+	if err := model.Update(client.Context(), &tree.article, db.Values{"title": "published"}); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": page.Prop[string]("page.schema.0.props.editBaseline"), "state": page.Prop[map[string]any]("page.schema.0.props.state")}).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	client.AssertDatabaseHas("persisted_details", db.Values{"id": tree.details.ID, "summary": tree.details.Summary})
+}
+
+func TestConcurrentEditsKeepStoredValuesThroughLossyFillsAndWithholdPasswords(t *testing.T) {
+	article := persistedArticle{Title: "Example", Owner: "private"}
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
+		forms.NewTextInput("headline").Attribute("title").Password().FillUsing(func(_ *filament.Context, value any) (string, error) {
+			return strings.ToUpper(value.(string)), nil
+		}), forms.NewTextInput("subtitle")))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	for _, draft := range []string{"EXAMPLE", "Mine"} {
+		page := client.Get(editPage).AssertOK()
+		request := map[string]any{"component": "form", "method": "submit", "editBaseline": page.Prop[string]("page.schema.0.props.editBaseline"), "state": map[string]any{"headline": draft, "subtitle": draft}}
+		saved := "example"
+		if draft == "Mine" {
+			saved = "exAmple"
+		}
+		if err := model.Update(client.Context(), &article, db.Values{"title": saved}); err != nil {
+			t.Fatal(err)
+		}
+		if draft == "Mine" {
+			fields := client.PostJSON(methodsURL, request).AssertOK().AssertJSONMissingPath("conflict.fields.0.draft").AssertJSONMissingPath("conflict.fields.0.saved").JSON[methodConflict]().Conflict.Fields
+			request["resolutions"] = map[string]any{"headline": map[string]any{"token": fields[0]["token"], "choice": "saved"}}
+		}
+		assertSubmitted(t, client.PostJSON(methodsURL, request))
+		client.AssertDatabaseHas("persisted_articles", db.Values{"title": saved, "subtitle": draft})
+	}
+}
+
+func TestConcurrentEditsProtectSingularMembershipAndCheckRemovalAfterValidation(t *testing.T) {
+	var selected int64
+	policy := filament.NewModelPersistence[persistedArticle]().SaveUsing(func(*filament.Context, map[string]any) (*persistedArticle, error) {
+		t.Fatal("a conflicting edit ran the saver")
+
+		return nil, nil
+	})
+	client := newPage(t, articleEditor(&selected, policy, forms.NewTextInput("title").Required(true), forms.NewTextInput("mode").Submitted(false),
+		schemas.NewSection("Details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").
+			RelationshipCondition(filament.State("mode").Is("keep")).Schema([]filament.Component{forms.NewTextInput("summary")})))
+	tree := seedRecoveryTree(client.Context(), t, "Original")
+	selected = tree.article.ID
+	page := client.Get(editPage).AssertOK()
+	state := page.Prop[map[string]any]("page.schema.0.props.state")
+	request := map[string]any{"component": "form", "method": "submit", "editBaseline": page.Prop[string]("page.schema.0.props.editBaseline"), "state": state}
+	if err := model.Update(client.Context(), &tree.details, db.Values{"summary": "Published"}); err != nil {
+		t.Fatal(err)
+	}
+	state["title"], state["mode"] = nil, "remove"
+	assertErrors(t, client.PostJSON(methodsURL, request), "title")
+	state["title"] = "Mine"
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	client.AssertDatabaseHas("persisted_details", db.Values{"summary": "Published"})
+	if err := model.Delete(client.Context(), &tree.details); err != nil {
+		t.Fatal(err)
+	}
+	state["mode"] = "keep"
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	client.AssertDatabaseCount("persisted_details", 0)
+}
+
+func newOverlappingRelationshipsPage(t *testing.T, live bool) (*laraveltest.Client, *persistedArticle) {
+	t.Helper()
+	article := persistedArticle{Title: "Article", Owner: "private"}
+	details := schemas.NewSection("Article").Key("article").StatePath("details").Schema([]filament.Component{
+		schemas.NewSection("Details").StatePath("content").Relationship[persistedArticle, persistedDetails]("Details").RelationshipCondition(false).Schema([]filament.Component{forms.NewTextInput("summary")}),
+	})
+	fields := []filament.Component{details}
+	if live {
+		fields = []filament.Component{
+			forms.NewTextInput("mode").Default("closed").Live(true).Submitted(false),
+			schemas.NewSection("More").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+				if ctx.String("mode") != "open" {
+					return nil, nil
+				}
+
+				return []filament.Component{details}, nil
+			}),
+		}
+	}
+	fields = append(fields,
+		schemas.NewSection("Note").Key("note").StatePath("details").Relationship[persistedArticle, persistedNote]("Note").Schema([]filament.Component{
+			schemas.NewSection("Annotation").StatePath("content").Relationship[persistedNote, persistedAnnotation]("Annotation").
+				RelationshipCondition(func(ctx *filament.Context) (bool, error) { return ctx.String("/mode") != "closed", nil }).Schema([]filament.Component{
+				forms.NewTextInput("content"),
+				forms.NewRepeater("attachments").DefaultItems(0).Relationship[persistedAnnotation, persistedAttachment]("Attachments").Schema([]filament.Component{forms.NewTextInput("name")}),
+			}),
+		}))
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](), fields...))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	note := persistedNote{Body: "Note"}
+	if err := model.CreateRelated(client.Context(), &article, "note", &note); err != nil {
+		t.Fatal(err)
+	}
+	annotation := persistedAnnotation{Content: "Original"}
+	if err := model.CreateRelated(client.Context(), &note, "annotation", &annotation); err != nil {
+		t.Fatal(err)
+	}
+
+	return client, &article
+}
+
+func TestConcurrentEditsKeepBothSingularRelationshipsAtASharedAbsolutePath(t *testing.T) {
+	client, article := newOverlappingRelationshipsPage(t, false)
+	state := map[string]any{"details.content.summary": "Summary", "details.content.content": "Edited"}
+	request := map[string]any{"component": "form", "method": "submit", "editBaseline": client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline"), "state": state}
+	details := persistedDetails{Summary: "Summary"}
+	if err := model.CreateRelated(client.Context(), article, "details", &details); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	client.AssertDatabaseCount("persisted_details", 1)
+
+	request["editBaseline"] = client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	if err := model.Update(client.Context(), &details, db.Values{"title": "Changed outside the form"}); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	client.AssertDatabaseHas("persisted_details", db.Values{"title": "Changed outside the form"}).AssertDatabaseHas("persisted_annotations", db.Values{"content": "Original"})
+
+	assertSubmitted(t, submitEdit(client, state))
+	client.AssertDatabaseCount("persisted_details", 0).AssertDatabaseHas("persisted_annotations", db.Values{"content": "Edited"})
+}
+
+func TestConcurrentEditsCertifyARevealedRelationshipAtAnExistingPathIndependently(t *testing.T) {
+	client, article := newOverlappingRelationshipsPage(t, true)
+	details := persistedDetails{Summary: "Summary"}
+	if err := model.CreateRelated(client.Context(), article, "details", &details); err != nil {
+		t.Fatal(err)
+	}
+	draft := map[string]any{"mode": "open", "details.content.content": "Edited"}
+	state := map[string]any{"mode": "open", "details.content.content": "Edited", "details.content.summary": "Summary"}
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{"mode": "closed", "details.content.content": "Original", "details.content.attachments": []string{}})
+	reveal := revealEdit(client, "mode", draft)
+	if err := model.Update(client.Context(), &details, db.Values{"title": "Changed outside the form"}); err != nil {
+		t.Fatal(err)
+	}
+	submitRevealed(client, reveal, state).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	client.AssertDatabaseHas("persisted_details", db.Values{"title": "Changed outside the form"}).AssertDatabaseHas("persisted_annotations", db.Values{"content": "Original"})
+
+	assertSubmitted(t, submitRevealed(client, revealEdit(client, "mode", draft), state))
+	client.AssertDatabaseCount("persisted_details", 0).AssertDatabaseHas("persisted_annotations", db.Values{"content": "Edited"})
+}
+
+func TestConcurrentEditsDeleteOnlyTheActiveRelationshipAfterHidingASharedPath(t *testing.T) {
+	client, article := newOverlappingRelationshipsPage(t, true)
+	details := persistedDetails{Summary: "Summary"}
+	if err := model.CreateRelated(client.Context(), article, "details", &details); err != nil {
+		t.Fatal(err)
+	}
+	open := map[string]any{"mode": "open", "details.content.content": "Original", "details.content.attachments": []string{}}
+	closed := map[string]any{"mode": "closed", "details.content.content": "Original", "details.content.attachments": []string{}}
+	reveal := revealEdit(client, "mode", open)
+	hide := update("mode", closed)
+	hide["editBaseline"] = reveal.JSON[map[string]any]()["editBaseline"]
+	client.PostJSON(methodsURL, hide).AssertOK().AssertJSONMissingPath("editBaseline")
+	if err := model.Update(client.Context(), &details, db.Values{"title": "Changed while hidden"}); err != nil {
+		t.Fatal(err)
+	}
+	reopen := update("mode", open)
+	reopen["editBaseline"] = hide["editBaseline"]
+	client.PostJSON(methodsURL, reopen).AssertOK().AssertJSONMissingPath("editBaseline")
+	open["details.content.summary"] = "Summary"
+	submitRevealed(client, reveal, open).AssertOK().AssertJSONPath("conflict.reason", "structure")
+
+	annotation, err := model.Query[persistedAnnotation]().First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	attachment := persistedAttachment{Name: "Added"}
+	if err := model.CreateRelated(client.Context(), &annotation, "attachments", &attachment); err != nil {
+		t.Fatal(err)
+	}
+	submitRevealed(client, reveal, closed).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	client.AssertDatabaseCount("persisted_annotations", 1).AssertDatabaseCount("persisted_attachments", 1)
+	if err := model.Delete(client.Context(), &attachment); err != nil {
+		t.Fatal(err)
+	}
+	assertSubmitted(t, submitRevealed(client, reveal, closed))
+	client.AssertDatabaseCount("persisted_annotations", 0).AssertDatabaseHas("persisted_details", db.Values{"title": "Changed while hidden"})
+	submitRevealed(client, reveal, closed).AssertOK().AssertJSONPath("conflict.reason", "structure")
+}
+
+func TestConcurrentEditsMatchRowsAcrossReorderingAndAdditionsAndRejectDestructiveClears(t *testing.T) {
+	var selected int64
+	client := newPage(t, articleEditor(&selected, filament.NewModelPersistence[persistedArticle](), forms.NewTextInput("title"),
+		forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").OrderColumn("position").Schema([]filament.Component{
+			forms.NewTextInput("body"),
+			schemas.NewSection("Annotation").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").Schema([]filament.Component{forms.NewTextInput("content")}),
+		})))
+	tree := seedRecoveryTree(client.Context(), t, "Original")
+	selected = tree.article.ID
+	page := client.Get(editPage).AssertOK()
+	state := page.Prop[map[string]any]("page.schema.0.props.state")
+	request := map[string]any{"component": "form", "method": "submit", "editBaseline": page.Prop[string]("page.schema.0.props.editBaseline"), "state": state}
+	state["notes.0.annotation.content"] = "Revised"
+	if err := model.Update(client.Context(), &tree.notes[0], db.Values{"position": 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Update(client.Context(), &tree.notes[1], db.Values{"body": "Published"}); err != nil {
+		t.Fatal(err)
+	}
+	added := persistedNote{Body: "Added", Position: 3}
+	if err := model.CreateRelated(client.Context(), &tree.article, "notes", &added); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.CreateRelated(client.Context(), &added, "annotation", &persistedAnnotation{Content: "New"}); err != nil {
+		t.Fatal(err)
+	}
+	assertSubmitted(t, client.PostJSON(methodsURL, request))
+	client.AssertDatabaseCount("persisted_notes", 3).AssertDatabaseHas("persisted_notes", db.Values{"id": tree.notes[1].ID, "body": "Published", "position": 1}).
+		AssertDatabaseHas("persisted_annotations", db.Values{"id": tree.annotations[0].ID, "content": "Revised"})
+	page = client.Get(editPage).AssertOK()
+	request["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	request["state"] = map[string]any{"title": "Mine", "notes": []string{}}
+	if err := model.Update(client.Context(), &tree.annotations[0], db.Values{"content": "Newer"}); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	if err := model.Delete(client.Context(), &tree.annotations[1]); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Delete(client.Context(), &tree.notes[1]); err != nil {
+		t.Fatal(err)
+	}
+	request["state"] = page.Prop[map[string]any]("page.schema.0.props.state")
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Original"}).AssertDatabaseCount("persisted_notes", 2)
+}
+
+func TestConcurrentEditsAdoptLaterDriversBeforeCheckingSubmissionAndPreserveNativeInput(t *testing.T) {
+	article := persistedArticle{Title: "draft", Subtitle: new("Original"), Owner: "private"}
+	policy := filament.NewModelPersistence[persistedArticle]().SaveUsing(func(ctx *filament.Context, input struct{ Title, Subtitle string }) (*persistedArticle, error) {
+		record, err := ctx.Subject[persistedArticle]()
+		if err != nil {
+			return nil, err
+		}
+
+		return record, model.Update(ctx, record, db.Values{"title": input.Title, "subtitle": input.Subtitle})
+	})
+	client := newPage(t, articleEditor(&article.ID, policy,
+		forms.NewTextInput("subtitle").Submitted(filament.State("title").Is("published")).FillUsing(func(_ *filament.Context, value any) (string, error) {
+			return strings.ToUpper(value.(string)), nil
+		}), forms.NewTextInput("title")))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	page := client.Get(editPage).AssertOK()
+	state := page.Prop[map[string]any]("page.schema.0.props.state")
+	request := map[string]any{"component": "form", "method": "submit", "editBaseline": page.Prop[string]("page.schema.0.props.editBaseline"), "state": state}
+	if err := model.Update(client.Context(), &article, db.Values{"title": "published", "subtitle": "Remote"}); err != nil {
+		t.Fatal(err)
+	}
+	state["subtitle"] = "Mine"
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.fields.0.saved", "REMOTE")
+	state["subtitle"] = "ORIGINAL"
+	assertSubmitted(t, client.PostJSON(methodsURL, request))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "published", "subtitle": "Remote"})
+}
+
+func TestSavedChoicesSurviveARevealAndDetermineWhichOtherFieldsNeedReview(t *testing.T) {
+	article := persistedArticle{Title: "draft", Subtitle: new("Original"), Owner: "private"}
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
+		forms.NewTextInput("subtitle").Submitted(filament.State("title").Is("published")), forms.NewTextInput("title"),
+		forms.NewTextInput("mode").Live(true).Submitted(false),
+		schemas.NewSection("More").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("mode") != "open" {
+				return nil, nil
+			}
+
+			return []filament.Component{forms.NewTextInput("extra").Submitted(false)}, nil
+		})))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	if err := model.Update(client.Context(), &article, db.Values{"title": "published", "subtitle": "Remote"}); err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{"title": "archived", "subtitle": "Mine"}
+	request := map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": state}
+	first := client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.fields.0.path", "title").JSON[methodConflict]().Conflict.Fields
+	state["mode"] = "open"
+	hook := update("mode", state)
+	hook["editBaseline"] = baseline
+	request["editBaseline"] = client.PostJSON(methodsURL, hook).AssertOK().JSON[map[string]any]()["editBaseline"]
+	choices := map[string]map[string]any{"title": {"token": first[0]["token"], "choice": "saved"}}
+	request["resolutions"] = choices
+	second := client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.fields.0.path", "subtitle").AssertJSONMissingPath("conflict.fields.1").JSON[methodConflict]().Conflict.Fields
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "published", "subtitle": "Remote"})
+	choices["subtitle"] = map[string]any{"token": second[0]["token"], "choice": "draft"}
+	assertSubmitted(t, client.PostJSON(methodsURL, request))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "published", "subtitle": "Mine"})
+}
+
+func TestResolvingADriverCannotRemapAnExistingDraftToAnotherColumn(t *testing.T) {
+	article := persistedArticle{Title: "draft", Subtitle: new("Original"), Owner: "private"}
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
+		forms.NewTextInput("title"), forms.NewTextInput("mode").Submitted(false),
+		schemas.NewSection("More").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			column := "subtitle"
+			if ctx.String("title") == "published" && ctx.String("mode") == "open" {
+				column = "owner"
+			}
+
+			return []filament.Component{forms.NewTextInput("copy").Attribute(column)}, nil
+		})))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	if err := model.Update(client.Context(), &article, db.Values{"title": "published"}); err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{"title": "archived", "mode": "open", "copy": "Mine"}
+	request := map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": state}
+	first := client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.fields.0.path", "title").JSON[methodConflict]().Conflict.Fields
+	request["resolutions"] = map[string]map[string]any{"title": {"token": first[0]["token"], "choice": "saved"}}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	client.AssertDatabaseHas("persisted_articles", db.Values{"owner": "private", "subtitle": "Original"})
+}
+
+func TestRemotelyAddedItemsAndTheirDescendantsKeepNativeValuesThroughLossyFills(t *testing.T) {
+	article := persistedArticle{Title: "Original", Owner: "private"}
+	upper := func(_ *filament.Context, value any) (string, error) { return strings.ToUpper(value.(string)), nil }
+	var body, nested string
+	root := filament.NewModelPersistence[persistedArticle]().SaveUsing(func(ctx *filament.Context, input struct {
+		Title string
+		Notes []struct {
+			Body       string
+			Annotation struct{ Content string }
+		}
+	}) (*persistedArticle, error) {
+		body, nested = input.Notes[0].Body, input.Notes[0].Annotation.Content
+		record, err := ctx.Subject[persistedArticle]()
+		if err != nil {
+			return nil, err
+		}
+
+		return record, model.Update(ctx, record, db.Values{"title": input.Title})
+	})
+	writes := 0
+	policy := filament.NewModelPersistence[persistedNote]().MutateDataBeforeSaveUsing(func(_ *filament.Context, data map[string]any) (map[string]any, error) {
+		writes++
+
+		return data, nil
+	}).SaveUsing(func(ctx *filament.Context, _ struct{}) (*persistedNote, error) {
+		writes++
+
+		return ctx.Subject[persistedNote]()
+	})
+	client := newPage(t, articleEditor(&article.ID, root, forms.NewTextInput("title"),
+		forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").RelationshipPersistence(policy).Schema([]filament.Component{
+			forms.NewTextInput("body").FillUsing(upper),
+			schemas.NewSection("Annotation").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]().Value("content", "Overwrite")).Schema([]filament.Component{forms.NewTextInput("content").FillUsing(upper)}),
+		})))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	note := persistedNote{Body: "From elsewhere"}
+	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.CreateRelated(client.Context(), &note, "annotation", &persistedAnnotation{Content: "Mixed case"}); err != nil {
+		t.Fatal(err)
+	}
+	assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": map[string]any{"title": "Mine", "notes": []string{}}}))
+	if body != "From elsewhere" || nested != "Mixed case" || writes != 0 {
+		t.Fatalf("custom saver received %q and %q with %d child writes, want native values and no child writes", body, nested, writes)
+	}
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Mine"}).AssertDatabaseHas("persisted_notes", db.Values{"body": "From elsewhere"}).AssertDatabaseHas("persisted_annotations", db.Values{"content": "Mixed case"})
+}
+
+func TestMutatingAChangedCollectionCannotDropItsRowsBeforeSaving(t *testing.T) {
+	article := persistedArticle{Title: "Original", Owner: "private"}
+	saves := 0
+	root := filament.NewModelPersistence[persistedArticle]().MutateDataBeforeSaveUsing(func(_ *filament.Context, data map[string]any) (map[string]any, error) {
+		data["notes"] = []any{}
+
+		return data, nil
+	}).SaveUsing(func(ctx *filament.Context, _ struct{}) (*persistedArticle, error) {
+		saves++
+
+		return ctx.Subject[persistedArticle]()
+	})
+	client := newPage(t, articleEditor(&article.ID, root, forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{forms.NewTextInput("body")})))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	note := persistedNote{Body: "Original"}
+	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+		t.Fatal(err)
+	}
+	page := client.Get(editPage).AssertOK()
+	if err := model.Update(client.Context(), &note, db.Values{"body": "Revised"}); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": page.Prop[string]("page.schema.0.props.editBaseline"), "state": page.Prop[map[string]any]("page.schema.0.props.state")}).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	if saves != 0 {
+		t.Fatalf("got %d saves before rejecting the mutated relationship, want 0", saves)
+	}
+	client.AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Revised"})
+}
+
+func TestLiveRevealCertifiesOnlyTheRowsThatItDisplayed(t *testing.T) {
+	var article *persistedArticle
+	note := persistedNote{Body: "Inserted while revealing"}
+	policy := filament.NewModelPersistence[persistedNote]().ModifyRecordsUsing(func(ctx *filament.Context, records []persistedNote) ([]persistedNote, error) {
+		if note.ID == 0 {
+			return records, model.CreateRelated(ctx, article, "notes", &note)
+		}
+
+		return records, nil
+	})
+	client, article := newNotesPage(t, 2, false, forms.NewRepeater("notes").DefaultItems(0).RelationshipPersistence(policy).Schema([]filament.Component{forms.NewTextInput("body")}))
+	reveal := revealEdit(client, "show", map[string]any{"show": "yes"}).AssertJSONPath("state.notes", []string{})
+	assertSubmitted(t, submitRevealed(client, reveal, map[string]any{"show": "yes", "notes": []string{}}))
+	client.AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Inserted while revealing"})
+}
+
+func TestConcurrentEditsOnlyCertifyFilledRowsAndRejectTransformsDroppingChanges(t *testing.T) {
+	article := persistedArticle{Title: "Original", Owner: "private"}
+	added := persistedNote{Body: "Added"}
+	remove := false
+	policy := filament.NewModelPersistence[persistedNote]().ModifyRecordsUsing(func(ctx *filament.Context, records []persistedNote) ([]persistedNote, error) {
+		if added.ID == 0 {
+			return records, model.CreateRelated(ctx, &article, "notes", &added)
+		}
+
+		return records, nil
+	})
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](), forms.NewTextInput("title"),
+		forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").RelationshipPersistence(policy).
+			Schema([]filament.Component{forms.NewTextInput("body")}).SubmitUsing(func(_ *filament.Context, value any) (any, error) {
+			if remove {
+				return []any{}, nil
+			}
+
+			return value, nil
+		})))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	page := client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.notes", []string{})
+	request := map[string]any{"component": "form", "method": "submit", "editBaseline": page.Prop[string]("page.schema.0.props.editBaseline"), "state": map[string]any{"notes": []string{}, "title": "Mine"}}
+	assertSubmitted(t, client.PostJSON(methodsURL, request))
+	client.AssertDatabaseHas("persisted_notes", db.Values{"id": added.ID, "body": "Added"})
+	page = client.Get(editPage).AssertOK()
+	request["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	request["state"] = page.Prop[map[string]any]("page.schema.0.props.state")
+	if err := model.Update(client.Context(), &added, db.Values{"body": "Published"}); err != nil {
+		t.Fatal(err)
+	}
+	remove = true
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	client.AssertDatabaseHas("persisted_notes", db.Values{"id": added.ID, "body": "Published"})
+}
+
+func TestConcurrentEditsCheckFilteredDescendantsBeforeDeletingTheirParent(t *testing.T) {
+	article := conditionalCollectionArticle{Title: "Original", Owner: "private"}
+	policy := filament.NewModelPersistence[persistedAnnotation]().ModifyQueryUsing(func(_ *filament.Context, query *model.Builder[persistedAnnotation]) *model.Builder[persistedAnnotation] {
+		return query.Where("content", "!=", "Hidden")
+	})
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[conditionalCollectionArticle]().ResolveUsing(func(*filament.Context) (*conditionalCollectionArticle, error) {
+		return &article, nil
+	})).Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
+		forms.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{
+			forms.NewTextInput("body"),
+			forms.NewRepeater("annotations").Relationship[conditionalNote, persistedAnnotation]("Annotations").RelationshipPersistence(policy).Schema([]filament.Component{forms.NewTextInput("content")}),
+		}),
+	}))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	note := conditionalNote{Body: "Keep"}
+	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+		t.Fatal(err)
+	}
+	page := client.Get(editPage).AssertOK()
+	if err := model.CreateRelated(client.Context(), &note, "annotations", &persistedAnnotation{Content: "Hidden"}); err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{"notes": []string{}}
+	client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": page.Prop[string]("page.schema.0.props.editBaseline"), "state": state}).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	client.AssertDatabaseCount("persisted_annotations", 1)
+	assertSubmitted(t, submitEdit(client, state))
+	client.AssertDatabaseCount("persisted_annotations", 0).AssertDatabaseCount("persisted_notes", 0)
+}
+
+func TestRemovingAParentWithUnverifiedFilteredGrandchildrenRefusesBeforeSaving(t *testing.T) {
+	article := conditionalCollectionArticle{Title: "Original", Owner: "private"}
+	policy := filament.NewModelPersistence[persistedAnnotation]().ModifyQueryUsing(func(_ *filament.Context, query *model.Builder[persistedAnnotation]) *model.Builder[persistedAnnotation] {
+		return query.Where("content", "!=", "Hidden")
+	})
+	saves := 0
+	root := filament.NewModelPersistence[conditionalCollectionArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).SaveUsing(func(ctx *filament.Context, _ struct{}) (*conditionalCollectionArticle, error) {
+		saves++
+
+		return ctx.Subject[conditionalCollectionArticle]()
+	})
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[conditionalCollectionArticle]().ResolveUsing(func(*filament.Context) (*conditionalCollectionArticle, error) {
+		return &article, nil
+	})).Persistence(root).Schema([]filament.Component{
+		forms.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{
+			forms.NewTextInput("body"),
+			forms.NewRepeater("annotations").Relationship[conditionalNote, persistedAnnotation]("Annotations").RelationshipPersistence(policy).Schema([]filament.Component{
+				forms.NewTextInput("content"), forms.NewRepeater("attachments").Relationship[persistedAnnotation, persistedAttachment]("Attachments").Schema([]filament.Component{forms.NewTextInput("name")}),
+			}),
+		}),
+	}))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	note := conditionalNote{Body: "Keep"}
+	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+		t.Fatal(err)
+	}
+	hidden := persistedAnnotation{Content: "Hidden"}
+	if err := model.CreateRelated(client.Context(), &note, "annotations", &hidden); err != nil {
+		t.Fatal(err)
+	}
+	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	if err := model.CreateRelated(client.Context(), &hidden, "attachments", &persistedAttachment{Name: "Keep"}); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": map[string]any{"notes": []string{}}}).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	if saves != 0 {
+		t.Fatalf("got %d saves before detecting an unverified removal, want 0", saves)
+	}
+	client.AssertDatabaseCount("persisted_attachments", 1).AssertDatabaseCount("persisted_annotations", 1).AssertDatabaseCount("persisted_notes", 1)
+}

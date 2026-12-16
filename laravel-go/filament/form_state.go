@@ -26,6 +26,8 @@ type FormState struct {
 	// During hooks and writing methods, true marks explicit writes and
 	// false marks containers created only to reach a descendant.
 	written map[string]bool
+	// Only on an initial fill, never copied to a callback or the browser.
+	loaded map[relatedKey]any
 }
 
 // NewFormState creates state detached from values, which may be nil.

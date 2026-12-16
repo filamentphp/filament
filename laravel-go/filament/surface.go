@@ -348,6 +348,8 @@ func nestedRequest(value any) (*methodRequest, error) {
 		return nil, badSurfaceArguments()
 	}
 	request := &methodRequest{Component: component, Method: method, State: state, Arguments: arguments}
+	request.EditBaseline, _ = input["editBaseline"].(string)
+	request.Resolutions, _ = input["resolutions"].(map[string]any)
 	if raw, exists := input["old"]; exists {
 		old, ok := raw.(map[string]any)
 		if !ok {

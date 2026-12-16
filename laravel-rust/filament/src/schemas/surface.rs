@@ -490,6 +490,9 @@ struct NestedRequest {
     method: String,
     arguments: Map<String, Value>,
     state: Map<String, Value>,
+    #[serde(rename = "editBaseline")]
+    edit_baseline: Option<Value>,
+    resolutions: Option<Value>,
     #[serde(default)]
     updated: Vec<String>,
     #[serde(default)]
@@ -504,6 +507,8 @@ impl From<NestedRequest> for MethodRequest {
             method: request.method,
             arguments: Some(request.arguments),
             state: Some(request.state),
+            edit_baseline: request.edit_baseline,
+            resolutions: request.resolutions,
             updated: Some(request.updated),
             old: Some(request.old),
         }

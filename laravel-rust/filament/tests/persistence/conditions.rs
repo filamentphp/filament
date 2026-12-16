@@ -10,7 +10,7 @@ use filament::{Context, Page, Panel, Subject};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use super::{Annotation, Article, Details, Note, common, mapping, migrations};
+use super::{Annotation, Article, Details, Note, common, edit, mapping, migrations};
 use common::{METHODS, PAGE, Submission};
 
 #[laravel::test]
@@ -346,7 +346,7 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
             "loading never evaluates the condition"
         );
         app.post(METHODS)
-            .json(common::submit(
+            .json(edit(&app).await(
                 json!({"title": "Submitted", "mode": "drop", "details.summary": ""}),
             ))
             .await
@@ -372,7 +372,7 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
             disabled.store(disable, Ordering::SeqCst);
             transformed.store(false, Ordering::SeqCst);
             app.post(METHODS)
-                .json(common::submit(
+                .json(edit(&app).await(
                     json!({"title": "Submitted", "mode": mode, "details.summary": summary}),
                 ))
                 .await
@@ -397,7 +397,7 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
         }
         transformed.store(false, Ordering::SeqCst);
         app.post(METHODS)
-            .json(common::submit(
+            .json(edit(&app).await(
                 json!({"title": "Submitted", "mode": "error", "details.summary": "Ignored"}),
             ))
             .await
@@ -502,12 +502,12 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
             checking_annotation.store(deny_child, Ordering::SeqCst);
             let response = app
                 .post(METHODS)
-                .json(common::submit(json!({
+                .json(edit(&app).await(json!({
                     "title": "Updated", "featured.body": "Ignored", "featured.annotation.content": "Ignored"
                 })))
                 .await;
             if deny_parent || deny_child {
-                response.assert_status(403);
+                response.assert_status(403).assert_header("x-filament-edit-refusal", "operation");
                 assert_eq!(
                     Article::find_or_fail(article.id).await.expect("article").title,
                     "Original"
@@ -581,13 +581,20 @@ async fn deleting_a_nested_singular_record_resolves_its_schema_beside_its_own_si
             .await
             .expect("annotation");
 
+        let mut submit = edit(&app).await(json!({
+            "editor.mode": "annotated", "editor.featured.body": "Ignored",
+            "editor.featured.annotation.content": "Ignored"
+        }));
         app.post(METHODS)
-            .json(common::submit(json!({
-                "editor.mode": "annotated", "editor.featured.body": "Ignored",
-                "editor.featured.annotation.content": "Ignored"
-            })))
+            .json(submit.clone())
             .await
-            .assert_submitted();
+            .assert_ok()
+            .assert_json_path("conflict.reason", "structure");
+        let mut update = common::update("editor.mode", &json!({"editor.mode":"annotated"}));
+        update["editBaseline"] = submit["editBaseline"].clone();
+        let revealed = app.post(METHODS).json(update).await.assert_ok().json();
+        submit["editBaseline"] = revealed["editBaseline"].clone();
+        app.post(METHODS).json(submit).await.assert_submitted();
         assert_eq!(Note::query().count().await.expect("notes"), 0);
         assert_eq!(Annotation::query().count().await.expect("annotations"), 0);
     })
@@ -679,7 +686,7 @@ async fn singular_conditions_keep_item_scopes_and_identity_across_collection_tra
         let second = article.notes().create().body("Second").await.expect("second note");
         let kept = first.annotation().create().content("First annotation").await.expect("first annotation");
         second.annotation().create().content("Second annotation").await.expect("second annotation");
-        app.post(METHODS).json(common::submit(json!({
+        app.post(METHODS).json(edit(&app).await(json!({
             "mode": "allow", "notes": ["second-browser-key", "first-browser-key"],
             "notes.second-browser-key._record": second.id, "notes.second-browser-key.body": "Edited second",
             "notes.second-browser-key.keep": "no", "notes.second-browser-key.annotation.content": "Must delete",

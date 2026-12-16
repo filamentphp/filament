@@ -1408,6 +1408,9 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 					if err != nil {
 						return nil, err
 					}
+					if edit := editing(ctx); !condition && edit != nil && edit.changedChildren[t.editSingularPath(index, state, relationship.name)] != "" {
+						return nil, errEditStructure
+					}
 				}
 				local.relationshipCondition = fixed(condition)
 				if !condition || relationship.excluded {

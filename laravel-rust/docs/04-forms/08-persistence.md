@@ -58,6 +58,36 @@ Form::new("post")
 
 Open this page with a query such as `/admin/posts?post=123`. A missing or denied record keeps its status. Callbacks read the record with `context.subject::<Post>()?`, or `None` when creating.
 
+## Resolving concurrent edits
+
+When you save an existing record, Filament compares your draft with the values you opened and the values now in the database. If you edit the title and someone else edits the summary, Filament saves both changes. This works without a timestamp column or live updates.
+
+If you both change the same field to different values, Filament saves nothing. Choose which values to keep, then save again. Filament checks the choices against the latest values and validates the combined changes before writing.
+
+Filament only shows values you can still read. If the record disappears or you lose access, Filament removes the editor and prevents further saves.
+
+Filament matches owned repeater items by record key, even after reordering. If someone edits an item you remove, or you make incompatible changes to the list, open the latest version in another tab and reapply the edits you want to keep.
+
+### Distinguishing records that reuse a key
+
+If your application reuses primary keys, use `generation_using()` on the root or related persistence to identify each lifetime of a record. Return a string or integer that changes on recreation or restoration and stays the same on ordinary updates:
+
+```rust
+use filament::persistence::ModelPersistence;
+use laravel::model::model;
+
+#[model]
+struct Post {
+    id: u64,
+    generation: u64,
+}
+
+ModelPersistence::<Post>::new()
+    .generation_using(|post| post.generation)
+```
+
+Without a generation, Filament treats a record with the same key as the same record.
+
 ## Mapping allowed attributes
 
 Pass a model column to a field's constructor, such as `TextInput::new(Post::title)`, to read and write that attribute. A field with a string name isn't written, even when it matches a column. Use `attribute()` when the field's name differs, such as `TextInput::new("headline").attribute(Post::title)`. A section's `state_path()` doesn't change the attribute, and Filament writes only mapped fields.
@@ -453,6 +483,10 @@ ModelPersistence::<Post>::new()
 ```
 
 The input holds every submitted value, so write only the attributes you allow. `save_using()` also replaces the `value()` assignments, so apply server-controlled values yourself.
+
+`save_using()` receives the reconciled values. Update the supplied record on the same connection and return it. Preserve stored values that your field transformations can't reproduce exactly.
+
+If you use a form's `submit_using()` instead, or make additional writes, check for conflicts atomically with each write yourself, even in the same transaction.
 
 ## Deleting a root record
 

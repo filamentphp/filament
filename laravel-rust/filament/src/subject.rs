@@ -275,6 +275,13 @@ impl Context {
         self.subject.as_ref().map(|scope| scope.subject_type)
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) fn has_subject(&self) -> bool {
+        self.subject
+            .as_ref()
+            .is_some_and(|scope| lock(&scope.instance).value.is_some())
+    }
+
     /// The nearest resolved instance, or `None` when none is bound. Asking
     /// for another subject type is a developer error. Shared ownership keeps
     /// the instance available across asynchronous callbacks without copying it.

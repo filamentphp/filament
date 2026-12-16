@@ -369,7 +369,9 @@ type methodRequest struct {
 	Arguments map[string]any `json:"arguments"`
 	// State holds the values of the form around the component, as the
 	// browser has them.
-	State map[string]any `json:"state"`
+	State        map[string]any `json:"state"`
+	EditBaseline string         `json:"editBaseline"`
+	Resolutions  map[string]any `json:"resolutions"`
 	// Updated holds, for a form's afterStateUpdated and submit, the state
 	// paths of the fields the user changed since the browser's last request,
 	// in the order of their last change, whose hooks run. Other methods
@@ -385,6 +387,7 @@ type methodRequest struct {
 	nested  *methodRequest
 	saved   bool
 	applied bool
+	moves   uploadMoves
 }
 
 // maxMethodBody is the largest body, in bytes, of a request that calls a

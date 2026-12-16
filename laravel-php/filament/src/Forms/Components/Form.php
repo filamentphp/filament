@@ -16,6 +16,7 @@ use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Submission;
 use Filament\Http\UploadRequest;
 use Filament\Persistence\AfterSaveException;
+use Filament\Persistence\EditSnapshot;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
@@ -23,6 +24,7 @@ use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
 use Filament\Upload;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -167,12 +169,13 @@ class Form extends Component
 
     /**
      * @param  list<string>  $fillPaths  Internal surface opening targets, validated against this preparation.
-     * @return array{props: array{state: object, submitActionLabel: string | null, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
+     * @return array{props: array{state: object, editBaseline?: string, submitActionLabel: string | null, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
      */
     public function render(Context $context, string $key, bool $isDisabled = false, array $fillPaths = [], bool $withLocalItems = true): array
     {
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
-        $state = $this->initialState($context, $key);
+        $snapshot = $this->persistence !== null && $context->getSubject() !== null ? new EditSnapshot($context, $key) : null;
+        $state = $this->initialState($context, $key, $snapshot);
         $tree = $this->tree($context, $state, $key, $isDisabled);
 
         if ($fillPaths !== []) {
@@ -198,6 +201,11 @@ class Form extends Component
         $surfaces = $this->renderOwnSurfaces($context, $state, $tree);
         $props = ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label];
 
+        if ($snapshot !== null) {
+            $snapshot->capture($context, $state, $tree);
+            $props['editBaseline'] = $snapshot->seal();
+        }
+
         if (($attributes = $this->getExtraAttributes($context->at(clone $state))) !== []) {
             $props['extraAttributes'] = $attributes;
         }
@@ -217,11 +225,19 @@ class Form extends Component
         ];
     }
 
-    protected function initialState(Context $context, string $key): FormState
+    protected function initialState(Context $context, string $key, ?EditSnapshot $snapshot = null, ?FormState $shape = null): FormState
     {
         $persistence = $this->getPersistence($context);
-        $filled = $persistence?->load($context) ?? ($this->fillUsing === null ? [] : ($this->evaluate($this->fillUsing, $context->at(new FormState)) ?? []));
+        $filled = $persistence?->load($context, $snapshot, $shape) ?? ($this->fillUsing === null ? [] : ($this->evaluate($this->fillUsing, $context->at(new FormState)) ?? []));
         $state = new FormState;
+
+        if ($shape !== null) {
+            foreach ($this->tree($context, $shape, $key)->fields() as $entry) {
+                if (! $entry->isCollectionField() && ! array_any($entry->getStateAncestors(), static fn (ResolvedComponent $ancestor): bool => $ancestor->isCollectionField()) && ! Arr::has($filled, $entry->path)) {
+                    Arr::set($filled, $entry->path, $shape->get($entry->path));
+                }
+            }
+        }
         $this->complete($context, $state, $key, $filled, true);
 
         return $state;
@@ -735,8 +751,21 @@ class Form extends Component
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $initial = null;
         $input = $request instanceof UploadRequest ? $request->state : $request['state'];
+
+        if (is_array($request) && $request['method'] !== 'submit' && isset($context->wireRequest->editBaseline) && $this->persistence !== null) {
+            $context->editSnapshot = new EditSnapshot($context, $key);
+        }
+
         // Every field of a form that a disabled component encloses holds its initial value, whatever the browser sends.
-        $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $input, $initial);
+        try {
+            $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $input, $initial);
+        } catch (ModelNotFoundException $exception) {
+            if (is_array($request) && $request['component'] === $key && $request['method'] === 'submit' && isset($exception->getIds()[0]) && EditSnapshot::hadItem($context, $exception->getIds()[0])) {
+                return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'structure']];
+            }
+
+            throw $exception;
+        }
 
         // Uploads trust existing files the server fills, never values only the browser sent.
         // A mounted form's fill can read the browser's arguments and drafts, so it trusts nothing.
@@ -1029,7 +1058,48 @@ class Form extends Component
             $committed = false;
 
             try {
-                $errors = $this->handleSubmit($context, $state, $key, $request['state'], $result, $afterSubmit, arguments: $request['arguments'], moves: $moves);
+                $persistence = $this->getPersistence($context);
+
+                if ($persistence !== null && $context->getSubject() !== null) {
+                    $handoff = null;
+                    $errors = $persistence->edit($context, function () use ($context, $state, $key, $request, &$result, $afterSubmit, $moves, &$initial, &$handoff): array {
+                        $context = clone $context;
+                        $snapshot = new EditSnapshot($context, $key, locking: true);
+                        $context->editSnapshot = $snapshot;
+                        $initial = $this->initialState($context, $key, $snapshot);
+                        $snapshot->capture($context, $initial, $this->tree($context, $initial, $key));
+                        $merged = clone $state;
+                        $draftTree = $this->tree($context, $merged, $key);
+                        $fresh = $initial;
+
+                        if ($snapshot->needsShape($draftTree, $merged)) {
+                            $snapshot = new EditSnapshot($context, $key, locking: true);
+                            $context->editSnapshot = $snapshot;
+                            $fresh = $this->initialState($context, $key, $snapshot, $merged);
+                            $snapshot->capture($context, $fresh, $this->tree($context, $fresh, $key));
+                        }
+                        $conflict = $snapshot->reconcile($context, $fresh, $merged, $draftTree, fn (): Tree => $this->tree($context, $merged, $key));
+
+                        if ($conflict !== []) {
+                            return ['conflict' => $conflict];
+                        }
+                        $merged = $this->browserState($context, $key, $merged, $initial);
+
+                        return $this->handleSubmit($context, $merged, $key, $request['state'], $result, $afterSubmit, arguments: $request['arguments'], moves: $moves, handoff: $handoff);
+                    });
+
+                    if ($handoff !== null) {
+                        try {
+                            $handoff();
+                        } catch (ActionInterrupted | ValidationException $exception) {
+                            throw new AfterSaveException("Form [{$key}] was saved but its handoff was rejected.", previous: $exception);
+                        }
+                    }
+                } elseif (isset($context->wireRequest->editBaseline)) {
+                    return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'reload']];
+                } else {
+                    $errors = $this->handleSubmit($context, $state, $key, $request['state'], $result, $afterSubmit, arguments: $request['arguments'], moves: $moves);
+                }
             } catch (ActionInterrupted $interruption) {
                 $errors = ['outcome' => $interruption->outcome];
             } catch (AfterSaveException $exception) {
@@ -1052,6 +1122,10 @@ class Form extends Component
                     'schema' => $afterTree->render($context, $browserState),
                 ];
                 $response['submitted'] = ['state' => $rendered['props']['state'], 'schema' => $rendered['schema']];
+
+                if (isset($rendered['props']['editBaseline'])) {
+                    $response['submitted']['editBaseline'] = $rendered['props']['editBaseline'];
+                }
                 $surfaces = $reloadAfterSubmit ? ($rendered['surfaces'] ?? (object) []) : (object) $this->renderOwnSurfaces($context, $browserState, $afterTree);
 
                 if (get_object_vars($surfaces) !== []) {
@@ -1061,7 +1135,19 @@ class Form extends Component
                 return $response;
             }
 
+            if (is_array($errors['conflict'] ?? null) && isset($errors['conflict']['reason'])) {
+                return ['result' => null, ...$errors];
+            }
             $response += $errors;
+        } elseif ($context->editSnapshot !== null && $context->getSubject() !== null) {
+            $extended = $context->editSnapshot->extend($context, $browserState, $afterTree, function (EditSnapshot $snapshot) use ($context, $key, $browserState): void {
+                $fresh = $this->initialState($context, $key, $snapshot, $browserState);
+                $snapshot->capture($context, $fresh, $this->tree($context, $fresh, $key));
+            });
+
+            if ($extended !== null) {
+                $response['editBaseline'] = $extended;
+            }
         }
 
         if (($surfaces = $this->renderOwnSurfaces($context, $browserState, $afterTree)) !== []) {
@@ -1244,12 +1330,16 @@ class Form extends Component
      *
      * @param  array<string, mixed>  $input
      * @param  array<string, mixed>  $arguments
-     * @return array{errors?: object, formErrors?: list<string>}
+     * @return array{errors?: object, formErrors?: list<string>, conflict?: array<string, mixed>}
      */
-    protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null, array $arguments = [], ?string $onlyPath = null, bool $validate = true, ?PendingUploadMoves $moves = null): array
+    protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null, array $arguments = [], ?string $onlyPath = null, bool $validate = true, ?PendingUploadMoves $moves = null, ?Closure &$handoff = null): array
     {
         $wireState = (array) ($context->wireRequest->state ?? $input);
         $tree = $this->tree($context, $state, $key);
+
+        if ($context->editSnapshot?->changesMapping($state, $tree)) {
+            return ['conflict' => ['fields' => [], 'reason' => 'structure']];
+        }
         $locked = array_fill_keys($this->lockedPaths($tree, $context, $state), true);
         $values = $validateOnly ?? new FormState;
         $errors = [];
@@ -1457,6 +1547,10 @@ class Form extends Component
                 $transformed = $field->submitValue($entry->context($context, $state), $transformed);
                 $canMap = $canMap && $field->getSimpleItem() === $name && $transformed === $items;
             }
+
+            if ($transformed !== $items && $context->editSnapshot?->changesCheckedItems($entries[0], $state, $items, $transformed)) {
+                return ['conflict' => ['fields' => [], 'reason' => 'structure']];
+            }
             $values->set($path, $transformed);
 
             // A collection transform can reorder or replace items, even when the count stays the same.
@@ -1467,6 +1561,10 @@ class Form extends Component
 
         if ($validateOnly !== null) {
             return [];
+        }
+
+        if ($context->editSnapshot?->deletesChangedChild($context, $state, $tree, $submittedLocations)) {
+            return ['conflict' => ['fields' => [], 'reason' => 'structure']];
         }
 
         try {
@@ -1484,13 +1582,19 @@ class Form extends Component
                 $context->request->attributes->set('filament.savedForm', $key);
             }
 
-            if ($afterSubmit !== null) {
-                $result = $afterSubmit($values->all(), $submittedResult);
-                $context->request->attributes->set('filament.appliedForm', $key);
-            } else {
-                $result = $submittedResult;
+            $handoff = static function () use ($afterSubmit, &$result, $values, $submittedResult, $context, $key, $writing): void {
+                if ($afterSubmit !== null) {
+                    $result = $afterSubmit($values->all(), $submittedResult);
+                    $context->request->attributes->set('filament.appliedForm', $key);
+                } else {
+                    $result = $submittedResult;
+                }
+                $writing?->publishSubjects();
+            };
+
+            if ($context->editSnapshot === null) {
+                $handoff();
             }
-            $writing?->publishSubjects();
         } catch (ActionInterrupted | ValidationException $exception) {
             if ($context->request->attributes->has('filament.savedForm')) {
                 throw new AfterSaveException("Form [{$key}] was saved but its handoff was rejected.", previous: $exception);

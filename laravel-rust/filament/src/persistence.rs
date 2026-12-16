@@ -2,6 +2,8 @@
 //! driver to use native model mappings. Data-only forms need neither.
 
 #[cfg(feature = "database")]
+pub(crate) mod edit;
+#[cfg(feature = "database")]
 pub(crate) mod model;
 
 use std::collections::{HashMap, HashSet};
@@ -32,6 +34,10 @@ pub(crate) struct PersistentForm {
     /// The subject of a form without its own `subject()`: the model's type, for creating.
     pub subject: Subject,
     pub model: std::any::TypeId,
+    #[cfg(feature = "database")]
+    pub connection: Option<&'static str>,
+    #[cfg(feature = "database")]
+    pub lock: Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>,
     /// Checks the bound root record and authorizes reading it.
     pub authorize_read: Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>,
     pub check: Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>,
