@@ -31,6 +31,7 @@ type localItemField struct {
 	// DefaultItems is how many empty items a new surrounding item starts
 	// this collection with.
 	DefaultItems int `json:"defaultItems,omitzero"`
+	reorderOnly  bool
 }
 
 type localItems struct {
@@ -84,7 +85,7 @@ func (f *formSettings) localItems(ctx context.Context, resolved *tree, rendered 
 	}
 	if !schemaHasExamples(schema) {
 		for _, field := range template.Fields {
-			if field.Mode == "existing" {
+			if field.Mode != "server" {
 				return &template.localItems
 			}
 		}
@@ -176,6 +177,8 @@ func (t *itemTemplate) project(resolved *tree, indexes []int, rendered []wireNod
 					field.Mode, field.DefaultItems = "existing", 0
 					if branch.protected {
 						field.Mode = "server"
+					} else if field.reorderOnly {
+						field.Mode = "reorder"
 					}
 				}
 
@@ -243,6 +246,11 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 
 	if len(base.contentSlots) > 0 || len(base.hints.hintSlots("")) > 0 {
 		return false
+	}
+
+	if owner != nil && field.DependsOnSiblingItems() {
+		branch.existingOnly = true
+		owner.reorderOnly = true
 	}
 
 	support := itemSupport(field)

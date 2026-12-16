@@ -114,6 +114,8 @@ By default, a custom field needs the server to [create or clone a repeater item]
 
 For a scalar field, `hasLocalItemDefault()` checks for a fixed scalar or `null` default without `fillUsing()`. If you override `getDefault()` or `toBrowser()`, return `false` from `hasLocalItemDefault()` unless the result is constant and safe to send to the browser even when the repeater is empty.
 
+If adding, cloning or deleting a sibling item changes how your field renders, return `true` from `dependsOnSiblingItems()`.
+
 ### Adding server methods
 
 You may give the field methods its React control calls using `methods()`. `Method::make()` makes one that only reads, and `Method::write()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-server-methods) explains.

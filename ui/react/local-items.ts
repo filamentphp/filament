@@ -251,7 +251,12 @@ export function editItems(
     const { name } = edit
     const source = templatePath(plan, name)
     const field = ownValue(plan.fields, source)
-    if (!field || !['create', 'copy', 'existing'].includes(field.mode)) return
+    if (
+        !field ||
+        !['create', 'copy', 'existing', 'reorder'].includes(field.mode)
+    )
+        return
+    if (field.mode === 'reorder' && !('order' in edit)) return
 
     if (!Object.hasOwn(previous, name)) return
     const items = keys(previous, name)

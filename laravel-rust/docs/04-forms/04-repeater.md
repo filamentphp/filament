@@ -562,6 +562,7 @@ Filament falls back to requests for a repeater when an edit depends on the serve
 - A closure on `addable()`, `deletable()`, `cloneable()`, `reorderable()`, `item_label()` or `max_items()`, a customized button or an extra item action sends every edit to the server. Use [expressions](../schemas/expressions) to keep these settings in the browser.
 - A default closure or `fill_using()` on a field inside the items makes adding request the server, as does a `default_items()` closure on a nested repeater.
 - A [custom field](custom-fields) without reusable rendering, a server search, a relationship or `fill_using()` on the repeater makes adding and cloning request the server.
+- A select with `disable_options_when_selected_in_sibling_repeater_items()` refreshes its options on the server when you add, clone or delete an item.
 
 The page sends an example item to the browser even when the repeater is empty, so don't put protected information in item defaults or options.
 

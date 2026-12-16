@@ -487,8 +487,10 @@ it('disables options chosen in the repeater\'s other items alongside `disableOpt
     ])])->register();
 
     $page = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk();
-    // Adding or duplicating an item asks the server, which disables options in every item again.
-    expect($page->json('props.page.schema.0.props.localItems.fields.teams.mode'))->toBe('existing');
+    // Only reordering leaves every item's sibling choices unchanged.
+    expect($page->json('props.page.schema.0.props.localItems.fields.members.mode'))->toBe('reorder')
+        ->and($page->json('props.page.schema.0.props.localItems.fields.teams.mode'))->toBe('reorder');
+
     $items = $page->json('props.page.schema.0.schema.0.schema');
     $disabled = array_map(static fn (array $item): array => array_values(array_map(
         static fn (array $option): string => $option['value'],

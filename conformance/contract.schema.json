@@ -2936,9 +2936,10 @@
                                     "create",
                                     "copy",
                                     "existing",
+                                    "reorder",
                                     "server"
                                 ],
-                                "description": "Most the browser can do: create from defaults, copy a row, move/remove existing rows, or just count them toward the limit."
+                                "description": "Most the browser can do: create from defaults, copy a row, move/remove existing rows, reorder only, or just count them toward the limit."
                             },
                             "defaultItems": {
                                 "type": "number",

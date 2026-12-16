@@ -115,6 +115,9 @@ type Field interface {
 	// ItemIdentity names an untrusted selector carried with each item without
 	// rendering an input. ModelPersistence must resolve and authorize it.
 	ItemIdentity() string
+	// DependsOnSiblingItems reports whether adding, cloning or removing a
+	// sibling item requires rendering this field again.
+	DependsOnSiblingItems() bool
 	// LocalDefaultItemCount returns how many empty items a new surrounding
 	// item starts this field's items with in the browser, and false when only
 	// the server can build them. 0 and true by default.
@@ -788,6 +791,9 @@ func (f *FieldBase[Self]) ShouldRenderWithItem() bool { return false }
 
 // ItemProps returns no props for a field's items, as fields do by default.
 func (f *FieldBase[Self]) ItemProps(*Context) (map[string]any, error) { return nil, nil }
+
+// DependsOnSiblingItems lets the browser keep existing items by default.
+func (f *FieldBase[Self]) DependsOnSiblingItems() bool { return false }
 
 // LocalDefaultItemCount returns 0 and true: a new surrounding item starts
 // with no items by default.
