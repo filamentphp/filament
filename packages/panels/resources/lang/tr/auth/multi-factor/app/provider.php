@@ -23,7 +23,7 @@ return [
 
     'login_form' => [
 
-        'label' => 'Use a code from your authenticator app',
+        'label' => 'Doğrulama uygulamanızdaki kodu kullanın',
 
         'code' => [
 
