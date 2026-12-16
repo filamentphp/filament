@@ -93,7 +93,9 @@ function focusInput(event: MouseEvent<HTMLElement>) {
     }
 
     event.currentTarget.parentElement
-        ?.querySelector<HTMLElement>('.fi-input-wrp-content-ctn input')
+        ?.querySelector<HTMLElement>(
+            '.fi-input-wrp-content-ctn :is(input, .fi-select-input-btn)',
+        )
         ?.focus()
 }
 

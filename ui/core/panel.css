@@ -94,6 +94,7 @@
 .fi-dropdown-list-item {
     @apply rounded-fi-option p-fi-item gap-fi-control-gap flex items-center no-underline;
 
+    min-height: var(--fi-control-min-height);
     color: var(--fi-text-color);
     outline: none;
 

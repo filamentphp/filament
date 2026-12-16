@@ -112,6 +112,7 @@ test('affix actions run inside the input wrapper with the current form state', a
             label: name,
             multiple: name !== 'category',
             searchable: name === 'topics',
+            prefix: `Choose ${name}`,
             options: [{ value: 'one', label: 'One' }],
         },
     }))
@@ -175,6 +176,12 @@ test('affix actions run inside the input wrapper with the current form state', a
     )
 
     await page.getByRole('textbox', { name: 'text', exact: true }).fill('Grace')
+    for (const { props } of choices) {
+        await page.getByText(props.prefix).click()
+        await expect(
+            page.getByRole('combobox', { name: props.label }),
+        ).toBeFocused()
+    }
     for (const control of [...inputs, ...choices]) {
         const name = control.props.name
         for (const side of ['prefix', 'suffix']) {

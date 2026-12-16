@@ -50,12 +50,27 @@
         }
     }
 
-    &.fi-align-end,
-    &.fi-align-right {
+    &.fi-align-end {
         @apply text-end;
 
         & ul {
             @apply justify-end;
+        }
+    }
+
+    &.fi-align-left {
+        @apply text-left;
+
+        & ul {
+            justify-content: left;
+        }
+    }
+
+    &.fi-align-right {
+        @apply text-right;
+
+        & ul {
+            justify-content: right;
         }
     }
 
@@ -276,7 +291,12 @@
 }
 
 .fi-in-text-item {
-    @apply inline-flex max-w-full items-center gap-1.5 align-top;
+    @apply relative inline-flex max-w-full items-center gap-1.5 align-top;
+
+    /* Use the item's direction, not the feedback message's `dir="auto"`. */
+    & > .fi-clipboard-feedback {
+        @apply inset-x-auto;
+    }
 
     /* A colored value keeps its color as a link, as in Classic. */
     .fi-in-entry-content &.fi-color a {

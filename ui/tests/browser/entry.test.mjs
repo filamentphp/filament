@@ -60,6 +60,48 @@ async function renderEntries(context, schema) {
     return page
 }
 
+test('`TextEntry` anchors copy feedback above the value', async (context) => {
+    const page = await renderEntries(context, [
+        entry('Customer', 'Ada Lovelace'),
+        entry('Reference', 'INV-123', { copyable: true }),
+    ])
+    const button = page.getByRole('button', { name: 'Copy INV-123' })
+    await button.click()
+    // The HTTP fixture has no clipboard access.
+    const feedback = page.getByRole('status')
+    await expect(feedback).toContainText('Could not copy')
+    for (const direction of ['ltr', 'rtl']) {
+        await page.evaluate(
+            (direction) => (document.documentElement.dir = direction),
+            direction,
+        )
+        await expect(feedback).toBeInViewport({ ratio: 1 })
+        const box = await feedback.boundingBox()
+        expect(box.y + box.height).toBeLessThanOrEqual(
+            (await button.boundingBox()).y,
+        )
+    }
+})
+
+test('`TextEntry` keeps physical alignment in RTL for text and badge lists', async (context) => {
+    const page = await renderEntries(
+        context,
+        ['left', 'right'].map((alignment) =>
+            entry(alignment, null, {
+                alignment,
+                badge: true,
+                items: [{ text: 'First' }, { text: 'Second' }],
+            }),
+        ),
+    )
+    await page.evaluate(() => (document.documentElement.dir = 'rtl'))
+    for (const side of ['left', 'right']) {
+        const list = page.getByRole('group', { name: side }).getByRole('list')
+        await expect(list).toHaveCSS('text-align', side)
+        await expect(list).toHaveCSS('justify-content', side)
+    }
+})
+
 test('`TextEntry` preserves accessible labels, keyboard hints and link destinations without wrapping contextual schemas', async (context) => {
     const page = await renderEntries(context, [
         {
