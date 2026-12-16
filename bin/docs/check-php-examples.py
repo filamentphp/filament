@@ -16,6 +16,7 @@ from examples import examples, files, fixtures, named_example, report, repositor
 directory = workspace("php")
 standalone, contextual = [], []
 sources = []
+rating = named_example("laravel-php/docs/04-forms/06-custom-fields.md", "php", r"\s*public function stars")
 for path in files(["laravel-php"]):
     for example in examples(path):
         if re.split(r"[,\s]", example.tag)[0] != "php":
@@ -25,7 +26,10 @@ for path in files(["laravel-php"]):
                 f"{example.location}: unsupported PHP fence {example.tag!r}"
             )
         source = example.source
-        if "->withMiddleware(" in source and re.search(r"^->", source, re.M):
+        if path == rating.path and source.startswith("public function validate("):
+            source = rating.source.rstrip().removesuffix("}") + source + "}\n"
+            contextual.append(example)
+        elif "->withMiddleware(" in source and re.search(r"^->", source, re.M):
             source = source.replace(
                 "\n->withMiddleware(",
                 "\n\\Illuminate\\Foundation\\Application::configure()->withMiddleware(",
@@ -46,17 +50,19 @@ for path in files(["laravel-php"]):
 
 # Only autoload classes used by other snippets. Several examples intentionally
 # declare different versions of the same class, so fence order can't choose one.
-declarations = {}
+classes = {r"App\Filament\Forms\Rating": rating}
 origins = {snippet.name: example for example, snippet in sources}
 for name, (page, declaration) in {
     r"App\Filament\Pages\Settings": ("02-panels/02-pages.md", r"namespace App\\Filament\\Pages"),
     "StatusCard": ("03-schemas/05-custom-components.md", "class StatusCard"),
     "MemberDirectory": ("03-schemas/05-custom-components.md", "class MemberDirectory"),
-    r"App\Filament\Forms\Rating": ("04-forms/06-custom-fields.md", r"\s*public function stars"),
     r"App\Filament\Forms\Receipt": ("04-forms/11-upload-policies.md", "class Receipt"),
     r"App\Rules\Uppercase": ("04-forms/11-validation.md", "class Uppercase"),
 }.items():
-    example = named_example("laravel-php/docs/" + page, "php", declaration)
+    classes[name] = named_example("laravel-php/docs/" + page, "php", declaration)
+
+declarations = {}
+for name, example in classes.items():
     snippet = directory / f"declaration-{len(declarations)}.php"
     snippet.write_text("<?php\n\n" + example.source)
     declarations[name] = str(snippet)

@@ -76,7 +76,10 @@ for path in files(["laravel-rust"]):
                 f"{example.location}: unsupported guide fence {example.tag!r}; add explicit validation"
             )
         source = example.source
-        if method := re.match(r"fn (props|validate_state|validate)\b", source):
+        if source.startswith("impl Rating {"):
+            source = custom_field.source + "\n" + source
+            contextual.append(example)
+        elif method := re.match(r"fn (props|validate_state|validate)\b", source):
             # Let Rust skip the original method rather than parsing its body here.
             base = custom_field.source
             if method[1] == "props":

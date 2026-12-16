@@ -156,10 +156,12 @@ Abort the previous call when its input changes or the component unmounts. This e
 
 ### Changing the form's state from a method
 
-`write()` runs a method that changes the form's state, such as a template picker's `apply`. It runs after the user's pending changes, then the form applies the new values and renders again. The form shows failures itself, so you only need to catch them:
+`write()` runs a method that changes the form's state. The template picker in [Laravel PHP](../../laravel-php/docs/03-schemas/05-custom-components.md#changing-the-forms-state-from-a-method), [Laravel Go](../../laravel-go/docs/03-schemas/05-custom-components.md#changing-the-forms-state-from-a-method) and [Laravel Rust](../../laravel-rust/docs/03-schemas/05-custom-components.md#changing-the-forms-state-from-a-method) has an `apply` method that sets `site_name` to `Acme Inc.`.
+
+Register the renderer under `template-picker` and pass its absolute `key` to the React component:
 
 ```tsx
-import { Button, useComponentMethod } from '@filament-hq/ui/react'
+import { Button, registerComponents, useComponentMethod } from '@filament-hq/ui/react'
 
 interface TemplatePickerProps {
     componentKey: string
@@ -174,7 +176,13 @@ export function TemplatePicker({ componentKey }: TemplatePickerProps) {
         </Button>
     )
 }
+
+registerComponents({
+    'template-picker': (_props, { key }) => <TemplatePicker componentKey={key} />,
+})
 ```
+
+The method runs after the user's pending changes, then the form applies the new values and renders again. The form shows failures itself, so you only need to catch them.
 
 Outside a form, `write()` sends empty state and doesn't update other components, so handle its errors in your component.
 

@@ -175,7 +175,11 @@ This example only uppercases the text; a real preview must return sanitized HTML
 
 Arguments that don't fit the type fail with a `422`. Each field is required unless it's an `Option` or has `#[serde(default)]`. A method without arguments takes `serde::de::IgnoredAny`.
 
-A method may run alongside the form's other requests, so it only reads the form's state. To change it, such as to fill fields from a template, use `write_method()`:
+A reading method may run alongside the form's other requests, so it only reads the form's state.
+
+### Changing the form's state from a method
+
+Use `write_method()` to change the form's state. For example, add this template picker to a form with a `site_name` field and register its [React renderer](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method):
 
 ```rust
 use filament::schemas::CustomComponent;
@@ -190,7 +194,7 @@ CustomComponent::new("template-picker", ())
     })
 ```
 
-A writing method runs after the hooks of the user's pending changes, and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`. Its React renderer calls a writing method with `useComponentMethod()`'s `write()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method) explains.
+A writing method runs after the hooks of the user's pending changes and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`.
 
 > [!WARNING]
 > The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains.

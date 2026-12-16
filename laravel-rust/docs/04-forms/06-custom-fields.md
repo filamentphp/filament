@@ -59,18 +59,11 @@ Keep each custom field in its own file. With several panels, keep the ones they 
 
 ### Adding settings
 
-Keep each setting that can depend on the form in a `Prop<T>`, and give it one setter taking `impl Into<Prop<T>>`. `Prop::fixed()` holds a value, and `resolve()` works out the value from the `Context`:
+Keep each setting that can depend on the form in a `Prop<T>`. `Prop::fixed()` holds a value, and `resolve()` works out the value from the `Context`.
+
+Add a setter taking `impl Into<Prop<T>>` in a second `impl` block for the same `Rating` type:
 
 ```rust
-use filament::forms::FieldBase;
-use filament::props::Prop;
-
-#[derive(Clone, Debug)]
-pub struct Rating {
-    field: FieldBase,
-    stars: Prop<u64>,
-}
-
 impl Rating {
     #[must_use]
     pub fn stars(mut self, stars: impl Into<Prop<u64>>) -> Self {

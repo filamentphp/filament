@@ -27,7 +27,7 @@ Filament renders every page with its shared `filament/Page` frontend page, so yo
 
 To [set the layout](../schemas/layouts#grid-system), pass a `Schema` to `content()` instead of an array, such as `Schema::make()->columns(2)->components([...])`.
 
-## Defining a page in its own file
+## Defining a page class
 
 To define a page in its own class, extend `Page` and override its getters:
 

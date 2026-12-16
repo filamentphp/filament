@@ -122,33 +122,15 @@ You may give the field methods its React control calls using `methods()`. `Metho
 
 ### Validating custom configuration
 
-Override `validate(): void` to reject invalid configuration with a `LogicException`. Filament calls it at startup and when resolving components. Don't evaluate request callbacks in it:
+Add this `validate()` method to the [configurable `Rating` class](#adding-settings) to reject a fixed star count below one. Filament calls it at startup and when resolving components, so don't evaluate request callbacks in it:
 
 ```php
-namespace App\Filament\Forms;
-
-use Closure;
-use Filament\Expression;
-use Filament\Forms\Components\Field;
-use LogicException;
-
-class Rating extends Field
+public function validate(): void
 {
-    /** @var int | Expression<int> | Closure */
-    protected int | Expression | Closure $stars = 5;
+    parent::validate();
 
-    public function getType(): string
-    {
-        return 'rating';
-    }
-
-    public function validate(): void
-    {
-        parent::validate();
-
-        if (is_int($this->stars) && ($this->stars < 1)) {
-            throw new LogicException('The rating field needs at least one star.');
-        }
+    if (is_int($this->stars) && ($this->stars < 1)) {
+        throw new \LogicException('The rating field needs at least one star.');
     }
 }
 ```

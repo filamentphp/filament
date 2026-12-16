@@ -89,7 +89,7 @@ A heading's label may come from a server callback. `markAsRequired()` adds a req
 
 Hidden components still occupy a cell. A different number of headings and components throws a `LogicException`, at startup for fixed declarations or when rendering for callbacks. Pass `null` or `[]` to `table()` to return to the list layout.
 
-## Reading a relationship
+## Reading an Eloquent relationship
 
 Use the relationship name as the entry name. Here users may read all their own posts, so the subject loads the signed-in user's `posts`:
 
