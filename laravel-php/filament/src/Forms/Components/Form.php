@@ -29,6 +29,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\ValidationRuleParser;
 use LogicException;
+use stdClass;
 
 class Form extends Component
 {
@@ -203,9 +204,9 @@ class Form extends Component
 
         $schema = $tree->render($context, $state);
 
-        if ($withLocalItems && $tree->hasCollections() && ! $isDisabled && $this->isDisabled === false
+        if ($withLocalItems && ($collections = $tree->getCollectionPaths()) !== [] && ! $isDisabled && $this->isDisabled === false
             && static::class === self::class && $this->hasFixedMaxItemsForProcessing()) {
-            $props += LocalItems::props($this->getSchema(), $schema, $context->forItemTemplate(), $key, $this->getMaxItemsForProcessing($context));
+            $props += LocalItems::props($this->getSchema(), $schema, $context->forItemTemplate(), $key, $this->getMaxItemsForProcessing($context), $collections);
         }
 
         return [
@@ -248,6 +249,7 @@ class Form extends Component
 
         for ($pass = 0; $pass < 32; $pass++) {
             $tree = $this->tree($context, $state, $key, isBrowserInput: $isBrowserInput);
+            $itemCount = $tree->getItemCount();
             $missing = [];
             $relationships = [];
             $replaced = [];
@@ -275,6 +277,10 @@ class Form extends Component
 
                 // Place source values first, so defaults can read later filled fields.
                 $provided = [];
+
+                if ($entry->isCollectionField() && is_array($previous = $state->get($entry->path))) {
+                    $itemCount -= count($previous);
+                }
 
                 if ($filling && isset($replaced[$entry->path])) {
                     $has = false;
@@ -347,6 +353,15 @@ class Form extends Component
                 return;
             }
 
+            // Supplied rows consume the same budget even when their field follows a default.
+            $reserved = [];
+            foreach ($missing as [$entry, $has, $value]) {
+                if ($has && $entry->isCollectionField() && (is_array($value) || $value instanceof stdClass)) {
+                    $reserved[$entry->path] = count((array) $value);
+                    $itemCount += $reserved[$entry->path];
+                }
+            }
+
             foreach ($missing as [$entry, $has, $value, $filling, $writtenItems]) {
                 /** @var Field $field */
                 $field = $entry->component;
@@ -354,6 +369,10 @@ class Form extends Component
                 $cachedDefault = ! $has && array_key_exists($entry->path, $defaults);
 
                 if (! $has) {
+                    if ($entry->isCollectionField() && ! $cachedDefault) {
+                        $here->checkDefaultItems = static fn (int $count) => $tree->checkItemCount($entry->path, $count, $itemCount);
+                    }
+
                     $value = $cachedDefault ? $defaults[$entry->path] : ($defaults[$entry->path] = $field->getDefault($here));
                 } elseif ($filling) {
                     $value = $field->fillValue($here, $value);
@@ -395,6 +414,9 @@ class Form extends Component
 
                     $itemSources->set($entry->path, $items);
                     $value = Items::skeleton($items, $field->getItemIdentity());
+                }
+                if ($entry->isCollectionField() && is_array($value)) {
+                    $itemCount += count($value) - ($reserved[$entry->path] ?? 0);
                 }
                 $state->set($entry->path, $value);
             }

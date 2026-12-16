@@ -172,9 +172,8 @@ pub struct Context {
     /// Whether a component around the form, outside it, is disabled, which disables the form's
     /// fields.
     disabled: bool,
-    /// The state paths of the form's fields with items, which expressions read as their
-    /// item keys.
-    items: Arc<BTreeSet<String>>,
+    /// Collection paths and their optional item selectors, including withheld collections.
+    pub(crate) items: Arc<BTreeMap<String, Option<String>>>,
     paths: Option<Arc<BrowserPaths>>,
     /// The triggers the slot around an action or an action group gives it, for an action and
     /// for a group.
@@ -575,7 +574,7 @@ impl Context {
     /// resolved, `paths` limits expressions to the browser's fields and rendered item selectors.
     pub(crate) fn with_paths(
         &self,
-        items: Arc<BTreeSet<String>>,
+        items: Arc<BTreeMap<String, Option<String>>>,
         paths: Option<Arc<BrowserPaths>>,
     ) -> Self {
         Self {
@@ -592,7 +591,7 @@ impl Context {
         let Some(paths) = &self.paths else {
             return (Value::Null, None);
         };
-        if !paths.fields.contains(&path) || self.items.contains(&path) {
+        if !paths.fields.contains(&path) || self.items.contains_key(&path) {
             return (Value::Null, None);
         }
 
@@ -611,7 +610,7 @@ impl Context {
     // item as a subject: it can include hidden fields and record identity metadata.
     pub(crate) fn entry_items_at(&self, path: &str, limit: usize) -> Vec<String> {
         let path = relative(&self.container, &[], path);
-        if !self.items.contains(&path)
+        if !self.items.contains_key(&path)
             || self
                 .paths
                 .as_ref()
@@ -641,7 +640,7 @@ impl Context {
 
         let value = self.state.get(&path);
 
-        if self.items.contains(&path) {
+        if self.items.contains_key(&path) {
             return Value::Array(item_keys(&value).map(Value::String).collect());
         }
 

@@ -6,8 +6,10 @@ import {
     type HTMLAttributes,
     type ReactElement,
     type ReactNode,
+    type Ref,
     useContext,
     useEffect,
+    useImperativeHandle,
     useLayoutEffect,
     useRef,
     useState,
@@ -46,6 +48,8 @@ import { useSurface } from './use-surface'
 
 interface ButtonScope {
     edit?: () => ItemEdit
+    /** A drag handle invokes its action on drop instead of on click. */
+    drop?: Ref<(items: string[]) => void>
     modalLabels?: ModalProps
     footerForm?: string
     defaultFooter?: boolean
@@ -606,6 +610,14 @@ export function Action({
         }
     })
 
+    useImperativeHandle(scope.drop, () => (items: string[]) => {
+        if (surface) open(element.current ?? undefined, { items })
+        else
+            void execute(undefined, undefined, { ...defaults, items }).catch(
+                () => {},
+            )
+    })
+
     if (hiddenTrigger) return null
 
     const look = actionTrigger(
@@ -698,6 +710,10 @@ export function Action({
             {...attributes}
             type="button"
             onClick={(event) => {
+                if (scope.drop) {
+                    event.stopPropagation()
+                    return
+                }
                 if (!surface) {
                     void execute().catch(() => {})
                     return

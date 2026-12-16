@@ -259,6 +259,92 @@ func TestACustomFieldWithItemsCannotHaveADefaultYet(t *testing.T) {
 	}
 }
 
+type checklist struct {
+	filament.FieldBase[*checklist]
+	count  filament.Prop[int]
+	simple string
+}
+
+var _ filament.Field = (*checklist)(nil)
+
+func (c *checklist) Props(*filament.Context, filament.ResolvedField) (any, error) {
+	return map[string]any{}, nil
+}
+
+func (c *checklist) ItemSchema() *filament.Prop[*filament.Schema] {
+	schema := filament.NewProp[*filament.Schema](filament.NewSchema(forms.NewTextInput("title")))
+
+	return &schema
+}
+
+func (c *checklist) SimpleItem() string { return c.simple }
+
+func (c *checklist) DefaultState(ctx *filament.Context) (any, error) {
+	count, err := c.count.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.CheckDefaultItems(ctx, count); err != nil {
+		return nil, err
+	}
+
+	return make([]any, count), nil
+}
+
+func (c *checklist) LocalItemSupport() filament.LocalItemSupport {
+	return filament.LocalItemSupport{Component: c}
+}
+
+func (c *checklist) LocalDefaultItemCount() (int, bool) {
+	count, fixed := c.count.Value()
+
+	return count, fixed && (c.simple == "" || count == 0)
+}
+
+func TestACustomFieldWithItemsChecksTheRemainingBudgetBeforeAllocatingDefaults(t *testing.T) {
+	field := &checklist{count: filament.NewProp[int](2)}
+	field.FieldBase = filament.NewFieldBase(field, "checklist", "tasks")
+	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(2).Schema([]filament.Component{
+		field.FillUsing(func(_ *filament.Context, value any) (any, error) {
+			t.Error("unexpected fill of over-budget defaults")
+
+			return value, nil
+		}),
+		forms.NewRepeater("notes"),
+	}))
+	client.PostJSON(methodsURL, update("notes", map[string]any{"notes": []string{"a"}})).AssertUnprocessable().AssertInvalid("state")
+}
+
+func TestACustomFieldWithItemsDeclaresWhichDefaultsTheBrowserCanCreate(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		field *checklist
+		mode  string
+		count int
+	}{
+		{"fixed", &checklist{count: filament.NewProp[int](2)}, "create", 2},
+		{"negative", &checklist{count: filament.NewProp[int](-1)}, "copy", 0},
+		{"empty simple", &checklist{count: filament.NewProp[int](0), simple: "title"}, "create", 0},
+		{"positive simple", &checklist{count: filament.NewProp[int](1), simple: "title"}, "copy", 0},
+		{"server only", &checklist{count: filament.NewProp[int](func(*filament.Context) (int, error) { return 1, nil })}, "copy", 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			test.field.FieldBase = filament.NewFieldBase(test.field, "checklist", "tasks")
+			client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+				forms.NewRepeater("projects").DefaultItems(0).Schema([]filament.Component{test.field}),
+			}))
+			inner := map[string]any{"mode": "create", "limit": 100}
+			if test.count > 0 {
+				inner["defaultItems"] = test.count
+			}
+			client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.localItems.fields", map[string]any{
+				"projects":              map[string]any{"mode": test.mode, "limit": 100},
+				"projects.__fi__.tasks": inner,
+			})
+		})
+	}
+}
+
 // tasks is a custom field whose value is a list of tasks, each holding a
 // title and a done flag.
 type tasks struct {

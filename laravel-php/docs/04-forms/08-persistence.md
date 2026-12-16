@@ -286,7 +286,7 @@ Repeater::make('comments')
     ]);
 ```
 
-`afterCreate()`, `afterUpdate()` and `afterDelete()` run once the save's transaction commits, like [`afterSave()`](#continuing-after-a-save).
+`afterCreate()`, `afterUpdate()` and `afterDelete()` run inside the save transaction. If a hook or a later write fails, the entire save rolls back, including database writes the hooks made on the same connection. Use [`afterSave()`](#continuing-after-a-save) on the form's root persistence mapping for work that should only run after commit.
 
 ### Running code after updating a related item
 
@@ -315,12 +315,12 @@ You may run code after a related item is deleted using the `afterDelete()` metho
 use App\Models\Comment;
 use Filament\Forms\Components\Repeater;
 use Filament\Persistence\ModelPersistence;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 
 Repeater::make('comments')
     ->relationship(persistence: static fn (ModelPersistence $persistence): ModelPersistence => $persistence
         ->afterDelete(static function (Comment $subject): void {
-            Log::info('Deleted comment ' . $subject->getKey());
+            DB::table('deleted_comments')->insert(['comment_id' => $subject->getKey()]);
         }))
     ->schema([
         // ...

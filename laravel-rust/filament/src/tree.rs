@@ -357,9 +357,8 @@ pub(crate) struct Tree {
     /// The fields at each state path, in definition order.
     by_path: HashMap<String, Vec<usize>>,
     pub(crate) paths: Arc<BrowserPaths>,
-    /// The state paths of the fields with items, which expressions read as the browser holds
-    /// them: their item keys in order.
-    items: Arc<BTreeSet<String>>,
+    /// Collection paths and their optional item selectors, including withheld collections.
+    items: Arc<BTreeMap<String, Option<String>>>,
     /// What each `hidden()` closure returned for `values`, by entry, so working out the
     /// withheld paths doesn't run them again.
     hidden_by_closure: HashMap<usize, bool>,
@@ -563,7 +562,7 @@ impl Tree {
 
     pub(crate) fn shared_item_paths(&self) -> impl Iterator<Item = &str> {
         self.items
-            .iter()
+            .keys()
             .map(String::as_str)
             .filter(|path| self.by_path[*path].len() > 1)
     }
@@ -1367,7 +1366,7 @@ pub(crate) async fn resolve<'a>(
     // entries each time.
     let mut by_key = HashMap::new();
     let mut by_path: HashMap<String, Vec<usize>> = HashMap::new();
-    let mut items = BTreeSet::new();
+    let mut items = BTreeMap::new();
 
     for (index, entry) in entries.iter().enumerate() {
         // Static checks collect every duplicate. A live page or form cannot route ambiguous keys.
@@ -1391,16 +1390,16 @@ pub(crate) async fn resolve<'a>(
                 .await?;
         }
 
-        if entry.field().is_some()
+        if let Some(field) = entry.field()
             && let Some(path) = &entry.path
         {
             by_path.entry(path.clone()).or_default().push(index);
 
-            if entry
-                .field()
-                .is_some_and(|field| field.item_schema().is_some())
-            {
-                items.insert(path.clone());
+            if field.item_schema().is_some() {
+                let selector = items.entry(path.clone()).or_insert(None);
+                if let Some(identity) = field.item_identity() {
+                    *selector = Some(identity.to_owned());
+                }
             }
         }
     }
@@ -1410,7 +1409,7 @@ pub(crate) async fn resolve<'a>(
             let mut parent = path.as_str();
             while let Some((prefix, _)) = parent.rsplit_once('.') {
                 parent = prefix;
-                if by_path.contains_key(parent) && !items.contains(parent) {
+                if by_path.contains_key(parent) && !items.contains_key(parent) {
                     return Err(laravel::Error::msg(format!(
                         "the field paths [{parent}] and [{path}] overlap"
                     )));
@@ -1448,7 +1447,7 @@ pub(crate) async fn resolve<'a>(
 async fn browser_paths(
     entries: &[Entry],
     by_path: &HashMap<String, Vec<usize>>,
-    items: &BTreeSet<String>,
+    items: &BTreeMap<String, Option<String>>,
     context: &Context,
     state: &FormState,
 ) -> laravel::Result<(BrowserPaths, HashMap<usize, bool>)> {

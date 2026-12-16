@@ -74,6 +74,10 @@ Repeater::make('members')
 
 You may pass the starting items to `default()` instead, such as `default([['name' => 'Dan Harrin']])`. Each item fills its fields' defaults for the values it doesn't set. `default()` and `defaultItems()` replace each other.
 
+<DynamicSetting language="php" methods="default()" expressions="server" />
+
+Use `defaultItems(0)` to start empty. An empty list or `null` loads no items, and removing every item leaves the repeater empty on subsequent updates. Default items count towards the [processing limits](#limiting-item-processing), including those in nested repeaters.
+
 ## Adding items
 
 An action button is displayed below the repeater to allow the user to add a new item.
@@ -283,7 +287,7 @@ Repeater::make('qualifications')
 
 <DynamicSetting language="php" methods="cloneable()" expressions="browser" />
 
-Like `deletable()`, `cloneable()` is evaluated for each item. Items of a [relationship](#saving-related-records) can't be cloned.
+Like `deletable()`, `cloneable()` is evaluated for each item. It works independently of `addable()`. Pass `false` to turn it off again.
 
 ## Saving related records
 
@@ -306,7 +310,26 @@ Repeater::make('comments')
 
 You may [authorize changes](persistence#authorizing-related-records), [save the item order](persistence#saving-related-row-order), [edit pivot records](persistence#editing-pivot-records) or [customize how items are saved](persistence#mutating-related-item-data-before-saving).
 
-For manual forms, `recordIdentity()` carries each item's `_record` without loading or saving the relationship.
+For manual forms, `recordIdentity()` carries each item's `_record` without loading or saving the relationship. Your handlers must resolve and authorize those selectors themselves.
+
+### Cloning related records
+
+Use `cloneable()` to let users copy an item's current values into a new item:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
+
+Repeater::make('comments')
+    ->relationship()
+    ->cloneable()
+    ->schema([
+        TextInput::make('body')
+            ->required(),
+    ]);
+```
+
+The copy and its nested items get new item keys and no record selectors, including when you use `recordIdentity()` manually. For a mapped relationship, [persistence](persistence#authorizing-related-records) authorizes the copy as a create on submission and runs the usual creation hooks and any custom `saveUsing()` callback.
 
 ## Grid layout
 
@@ -448,6 +471,8 @@ Repeater::make('members')
 
 `simple()` and `table()` replace each other. `table(null)` returns to the default layout.
 
+Tables use the same [reordering controls](#reordering-items) as other repeaters. An empty table shows “No items” and keeps the add action available when allowed.
+
 ### Compact table repeaters
 
 You can make table repeaters more compact by using the `compact()` method, to fit more data in a smaller space:
@@ -588,7 +613,9 @@ Repeater::make('members')
 
 <DynamicSetting language="php" methods="maxItemsForProcessing()" expressions="none" />
 
-A request with more items than a limit fails with a `422` response. The callback receives the request but not the form's state, so a browser can't choose its own limit. Use `maxItems()` for business rules.
+Filament checks `defaultItems()` before building the items and `default()` before running `fillUsing()`. Repeaters sharing a state path count once towards the form's limit and use the lowest limit on that path.
+
+Oversized defaults fail when the form loads. Browser input that exceeds a limit receives a `422` response. The callback receives the request but not the form's state, so a browser can't choose its own limit. Use `maxItems()` for business rules.
 
 ## Editing items without a request
 

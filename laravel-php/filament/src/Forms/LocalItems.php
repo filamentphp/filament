@@ -36,15 +36,33 @@ class LocalItems
 
     /**
      * @param  list<array<string, mixed>>  $rendered
+     * @param  list<string>  $collections
      * @return Props
      */
-    public static function props(Schema $schema, array $rendered, Context $context, string $key, int $limit): array
+    public static function props(Schema $schema, array $rendered, Context $context, string $key, int $limit, array $collections): array
     {
         try {
             $items = new self;
             $projection = $limit === 0 ? null : $items->project($schema, $context, $rendered);
 
-            return $projection === null ? [] : $items->build($projection, $context, $key, $limit);
+            if ($projection === null) {
+                return [];
+            }
+
+            // A custom item's slots can introduce collections outside its declared schema.
+            foreach ($collections as $path) {
+                $template = '';
+
+                foreach (explode('.', $path) as $segment) {
+                    $template .= ($template === '' ? '' : '.') . (isset($items->collections[$template]) ? self::ITEM : $segment);
+                }
+
+                if (! isset($items->collections[$template])) {
+                    return [];
+                }
+            }
+
+            return $items->build($projection, $context, $key, $limit);
         } catch (LogicException | JsonException | TypeError) {
             // An empty collection may never render the offending row. Let the ordinary
             // render report errors only for rows actually present in this request.
@@ -110,6 +128,10 @@ class LocalItems
         $defaults = [];
 
         foreach ($tree->fields() as $entry) {
+            if ($entry->isCollectionField() && ! isset($this->collections[$entry->path])) {
+                return [];
+            }
+
             if ($this->scalars[$entry->path] ?? false) {
                 /** @var Field $field */
                 $field = $entry->component;
@@ -174,6 +196,23 @@ class LocalItems
                 $this->existingOnly[$branch] = ($this->existingOnly[$branch] ?? true) && $component->canMoveLocalItems();
             }
 
+            $collectionCount = count($this->collections);
+            $previewCount = count($this->previews);
+            $body = $node['schema'] ?? null;
+            $slotComponents = [];
+
+            // A field owns its slots' keys, but their state lives beside the field, even when it has no items.
+            if (! $component instanceof HasDisplayItems && ($slots = $component->getSlots()) !== []) {
+                $renderedSlots = $body === null ? null : array_splice($body, 0, count($slots));
+                $projectedSlots = $this->project(Schema::from($slots), $context, $renderedSlots, $component instanceof Field ? $container : $path, $owner, $preview);
+
+                if ($projectedSlots === null || count($this->previews) !== $previewCount) {
+                    return null;
+                }
+
+                $slotComponents = $projectedSlots->getComponents();
+            }
+
             if ($component instanceof Field) {
                 if (isset($this->scalars[$path]) || isset($this->collections[$path]) || $path === '') {
                     return null;
@@ -193,8 +232,9 @@ class LocalItems
                         $this->existingOnly[$root ?? $path] = false;
                     }
 
+                    $slotCollectionCount = count($this->collections) - $collectionCount;
                     $defaultItems = $component->getLocalDefaultItemCount();
-                    $defaultItems = $defaultItems !== null && $defaultItems <= $limit ? $defaultItems : null;
+                    $defaultItems = $defaultItems !== null && $defaultItems >= 0 && $defaultItems <= $limit ? $defaultItems : null;
                     $this->collections[$path] = ['limit' => $limit, 'add' => true, 'root' => $root ?? $path, 'defaultItems' => $defaultItems ?? 0];
 
                     if ($owner !== null && $defaultItems === null) {
@@ -206,6 +246,13 @@ class LocalItems
                     }
 
                     if ($node !== null) {
+                        // A placeholder for the collection leaves no template for its slots either.
+                        if ($slotCollectionCount && isset($this->existingOnly[$path])) {
+                            foreach (array_slice($this->collections, $collectionCount, $slotCollectionCount) as $collection) {
+                                $this->existingOnly[$collection['root']] ??= true;
+                            }
+                        }
+
                         $components[] = isset($this->existingOnly[$path]) ? $this->placeholder($node['type']) : $component;
                     }
 
@@ -236,30 +283,13 @@ class LocalItems
                 continue;
             }
 
-            $before = count($this->collections) + count($this->previews);
-            $body = $node['schema'] ?? null;
-            $slotComponents = [];
-
-            // Slots precede the body but don't inherit its entry scope. Don't move previews between scopes.
-            if (($slots = $component->getSlots()) !== []) {
-                $previewCount = count($this->previews);
-                $renderedSlots = $body === null ? null : array_splice($body, 0, count($slots));
-                $projectedSlots = $this->project(Schema::from($slots), $context, $renderedSlots, $path, $owner, $preview);
-
-                if ($projectedSlots === null || count($this->previews) !== $previewCount) {
-                    return null;
-                }
-
-                $slotComponents = $projectedSlots->getComponents();
-            }
-
             $children = $this->project($component->getSchema(), $context, $body, $path, $owner, $preview);
 
             if ($children === null) {
                 return null;
             }
 
-            $hasItems = $before !== count($this->collections) + count($this->previews);
+            $hasItems = $collectionCount !== count($this->collections) || $previewCount !== count($this->previews);
 
             if ($hasItems && ! $component->hasVisibleItemState()) {
                 return null;
@@ -281,7 +311,7 @@ class LocalItems
                 $components[] = $this->placeholder($node['type']);
             } else {
                 // Keep the layout's already public props, without rendering it or its slots twice.
-                $components[] = $this->placeholder($node['type'], $node['props'])->key($component->getKey())->statePath($name)->schema($children);
+                $components[] = $this->placeholder($node['type'], $node['props'])->key($component->getKey())->statePath($component->getStatePath())->schema($children);
             }
         }
 

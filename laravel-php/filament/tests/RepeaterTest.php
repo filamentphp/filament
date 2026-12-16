@@ -82,6 +82,48 @@ it('starts with `defaultItems()` empty items or the `default()` items, filling t
     ]);
 });
 
+it('checks the strictest processing limit before allocating or filling default items', function (): void {
+    $render = static fn (Form $form): array => Schema::render([$form], new Context(Request::create('/')));
+    $members = Repeater::make('members')->key('names')->defaultItems(static fn (): int => PHP_INT_MAX);
+    $roles = Repeater::make('members')->key('roles')->maxItemsForProcessing(2);
+
+    expect(fn () => $render(Form::make('form')->schema([$members, $roles])))
+        ->toThrow(LogicException::class, 'The members field may not have more than 2 items.');
+
+    $members->defaultItems(static fn (): int => -1);
+    expect(fn () => $render(Form::make('form')->schema([$members])))
+        ->toThrow(LogicException::class, 'The members field needs a non-negative default item count.');
+
+    $calls = 0;
+    $members->default(static fn (): array => [[], []])->fillUsing(static function (array $state) use (&$calls): array {
+        $calls++;
+
+        return $state;
+    });
+    $form = Form::make('form')->maxItemsForProcessing(5)->schema([
+        Repeater::make('teams')->defaultItems(2)->schema([$members]),
+    ]);
+
+    expect(fn () => $render($form))->toThrow(LogicException::class, 'The form may not have more than 5 items.')
+        ->and($calls)->toBe(1);
+
+    $siblings = [$members, Repeater::make('guests')];
+    foreach ([$siblings, array_reverse($siblings)] as $fields) {
+        $calls = 0;
+        $form = Form::make('form')->maxItemsForProcessing(4)->schema([
+            Repeater::make('teams')->default([['guests' => [[], []]]])->schema($fields),
+        ]);
+        expect(fn () => $render($form))->toThrow(LogicException::class, 'The form may not have more than 4 items.')
+            ->and($calls)->toBe(0);
+    }
+
+    $form = Form::make('form')->maxItemsForProcessing(3)
+        ->fillUsing(static fn (): array => ['tags' => (object) ['first' => 'news', 'second' => 'php']])
+        ->schema([$members, Repeater::make('tags')->simple(TextInput::make('tag'))]);
+    expect(fn () => $render($form))->toThrow(LogicException::class, 'The form may not have more than 3 items.')
+        ->and($calls)->toBe(0);
+});
+
 it('resolves `table()` once for all rows and counts hidden and grouped components as cells', function (): void {
     $calls = 0;
     $repeater = Repeater::make('members')

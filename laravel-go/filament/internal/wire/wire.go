@@ -3,8 +3,10 @@ package wire
 
 import (
 	"bytes"
+	"encoding"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"unicode/utf8"
 
 	"go.laravel.com/validation"
@@ -45,6 +47,44 @@ func Normalize(value any) (any, error) {
 	}
 
 	return wrapped["value"], nil
+}
+
+// ItemCount counts JSON rows without walking ordinary lists or objects.
+// A pointer or custom marshaler can represent a list regardless of its Go type.
+func ItemCount(value any) (int, error) {
+	rows := reflect.ValueOf(value)
+	for depth := 0; rows.IsValid() && depth < maxNormalizedDepth; depth++ {
+		if rows.Type().Implements(reflect.TypeFor[json.Marshaler]()) || rows.Type().Implements(reflect.TypeFor[encoding.TextMarshaler]()) {
+			break
+		}
+		switch rows.Kind() {
+		case reflect.Pointer, reflect.Interface:
+			rows = rows.Elem()
+			continue
+		case reflect.Array, reflect.Map:
+			return rows.Len(), nil
+		case reflect.Slice:
+			// JSON encodes byte slices as strings.
+			if rows.Type().Elem().Kind() != reflect.Uint8 {
+				return rows.Len(), nil
+			}
+		}
+
+		break
+	}
+
+	decoded, err := Normalize(value)
+	if err != nil {
+		return 0, err
+	}
+	switch rows := decoded.(type) {
+	case []any:
+		return len(rows), nil
+	case map[string]any:
+		return len(rows), nil
+	}
+
+	return 0, nil
 }
 
 // normalized reports whether value is already as JSON decodes it with

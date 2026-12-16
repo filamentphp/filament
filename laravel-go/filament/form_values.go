@@ -69,14 +69,16 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 		// working out a default, reads the earlier ones as converted or
 		// defaulted, and the later ones as the source has them.
 		type missing struct {
-			index int
-			value any
-			ok    bool
-			fill  bool
-			edits partialItems
+			index    int
+			value    any
+			ok       bool
+			fill     bool
+			edits    partialItems
+			supplied int
 		}
 
 		var placed []missing
+		reserved := 0
 		replaced := map[string]bool{}
 		seen := map[string]bool{}
 
@@ -96,7 +98,8 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 					// A schema callback can reveal a stricter field after this
 					// list was counted. Check it without adding the items again.
 					if items, ok := current.(Items); ok && len(resolved.fieldsAt(entry.path)) > 1 {
-						if err := resolved.checkItems(ctx, entry.path, key, len(items), *total, formMax, browser != nil); err != nil {
+						check := resolved.itemCheck(ctx, entry.path, key, formMax, browser != nil)
+						if err := check(len(items), *total-len(items)); err != nil {
 							return nil, err
 						}
 					}
@@ -149,22 +152,42 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 					fromItems = ok
 				}
 			}
+			item := missing{index: index, value: value, ok: ok, fill: convert || fromItems, edits: edits}
 			if ok {
 				values.Set(entry.path, value)
+				// Defaults must leave room for supplied siblings even when they come later.
+				if entry.itemSchema() != nil {
+					if items, ok := value.(Items); ok {
+						item.supplied = len(items)
+					} else {
+						item.supplied, err = wire.ItemCount(value)
+						if err != nil {
+							return nil, err
+						}
+					}
+					reserved += item.supplied
+				}
 			}
 
-			placed = append(placed, missing{index: index, value: value, ok: ok, fill: convert || fromItems, edits: edits})
+			placed = append(placed, item)
 		}
 
 		state := copyState(values)
 
 		for _, item := range placed {
+			reserved -= item.supplied
 			entry := &resolved.entries[item.index]
 			field := entry.field
 			here := resolved.contextFor(ctx, item.index, state)
 			value := item.value
+			var check func(count, otherItems int) error
 
 			if !item.ok {
+				if field.ItemSchema() != nil {
+					check = resolved.itemCheck(ctx, entry.path, key, formMax, browser != nil)
+					otherItems := *total + reserved
+					here.where.checkDefaultItems = func(count int) error { return check(count, otherItems) }
+				}
 				value, err = field.defaultValue(here, state)
 			} else if item.fill {
 				value, err = field.fillValue(here, state, value)
@@ -210,13 +233,16 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			}
 
 			if items, isItems := value.(Items); isItems {
+				if check == nil {
+					check = resolved.itemCheck(ctx, entry.path, key, formMax, browser != nil)
+				}
+				// Only count realized rows here: a later fill can shrink its reservation.
+				if err := check(len(items), *total); err != nil {
+					return nil, err
+				}
 				*total += len(items)
 				if f.persistence != nil && field.relationship == nil {
 					plainLists[entry.path] = len(items)
-				}
-
-				if err := resolved.checkItems(ctx, entry.path, key, len(items), *total, formMax, browser != nil); err != nil {
-					return nil, err
 				}
 			}
 
@@ -254,24 +280,31 @@ func (t *tree) maxItemsForProcessingAt(ctx context.Context, path string) (int, e
 	return limit, nil
 }
 
-func (t *tree) checkItems(ctx context.Context, path, key string, count, total, formMax int, browser bool) error {
+// Resolve the field limit once for both the default and its transformed items.
+func (t *tree) itemCheck(ctx context.Context, path, key string, formMax int, browser bool) func(count, otherItems int) error {
 	maxItemsForProcessing, err := t.maxItemsForProcessingAt(ctx, path)
-	if err != nil {
-		return err
-	}
 
-	switch {
-	case count > maxItemsForProcessing && browser:
-		return wire.InvalidArguments(path, fmt.Sprintf("The %s field may not have more than %d items.", path, maxItemsForProcessing))
-	case total > formMax && browser:
-		return wire.InvalidArguments("state", fmt.Sprintf("The form may not have more than %d items.", formMax))
-	case count > maxItemsForProcessing:
-		return fmt.Errorf("filament: the field %q of the form %q holds %d items, more than its MaxItemsForProcessing of %d", path, key, count, maxItemsForProcessing)
-	case total > formMax:
-		return fmt.Errorf("filament: the fields of the form %q hold %d items, more than its MaxItemsForProcessing of %d", key, total, formMax)
-	}
+	return func(count, otherItems int) error {
+		if err != nil {
+			return err
+		}
+		if count > maxItemsForProcessing {
+			if browser {
+				return wire.InvalidArguments(path, fmt.Sprintf("The %s field may not have more than %d items.", path, maxItemsForProcessing))
+			}
 
-	return nil
+			return fmt.Errorf("filament: the field %q of the form %q holds %d items, more than its MaxItemsForProcessing of %d", path, key, count, maxItemsForProcessing)
+		}
+		if count > formMax-otherItems {
+			if browser {
+				return wire.InvalidArguments("state", fmt.Sprintf("The form may not have more than %d items.", formMax))
+			}
+
+			return fmt.Errorf("filament: the fields of the form %q exceed its MaxItemsForProcessing of %d", key, formMax)
+		}
+
+		return nil
+	}
 }
 
 // Repeaters sharing a state path hold one list towards the form limit.

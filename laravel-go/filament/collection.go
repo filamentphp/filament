@@ -3,6 +3,7 @@ package filament
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 )
@@ -158,6 +159,55 @@ func (r *CollectionBase[Self]) Items(ctx *Context) Items {
 // keys and use [Items.NewKey] for each added item.
 func (r *CollectionBase[Self]) SetItems(ctx *Context, items Items) {
 	ctx.State.Set(ctx.where.path, items)
+}
+
+// CopyItem clones a row under a new key. Record-backed copies and their
+// descendants start with new item keys and no record selectors.
+func (r *CollectionBase[Self]) CopyItem(ctx *Context, item Item, key string) Item {
+	copied := item.Clone(key)
+	resolved := ctx.where.tree
+	identified := false
+	for _, index := range resolved.fieldsAt(ctx.where.path) {
+		if selector := resolved.entries[index].field.ItemIdentity(); selector != "" {
+			copied.Values[selector] = nil
+			identified = true
+		}
+	}
+
+	// Find every nested collection while paths still use the original keys.
+	prefix := join(ctx.where.path, item.Key) + "."
+	collections := map[string]Items{}
+	for _, index := range resolved.fields() {
+		entry := &resolved.entries[index]
+		path, nested := strings.CutPrefix(entry.path, prefix)
+		if !nested || entry.itemSchema() == nil {
+			continue
+		}
+		selector := entry.field.ItemIdentity()
+		if !identified && selector == "" {
+			continue
+		}
+		value, _ := getPath(copied.Values, path)
+		items, _ := value.(Items)
+		collections[path] = items
+		if selector != "" {
+			for _, child := range items {
+				child.Values[selector] = nil
+			}
+		}
+	}
+	for _, items := range collections {
+		taken := make(map[string]bool, len(items)*2)
+		for _, child := range items {
+			taken[child.Key] = true
+		}
+		for position := range items {
+			items[position].Key = newItemKey(func(key string) bool { return taken[key] })
+			taken[items[position].Key] = true
+		}
+	}
+
+	return copied
 }
 
 // ItemsFull checks the item limit in a collection's write method.

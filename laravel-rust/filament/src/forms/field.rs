@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
@@ -160,11 +161,23 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         false
     }
 
+    /// How many empty items to start with instead of calling [`Self::default_state`] for a
+    /// collection. The form checks this count against its limits before building the items.
+    fn default_item_count(&self) -> Option<&Prop<usize>> {
+        None
+    }
+
     /// How many empty items a new surrounding item starts this field's items with in the
-    /// browser, or `None` when only the server can build them, for a field with
-    /// [`Field::item_schema`]. `Some(0)` by default.
+    /// browser, or `None` when only the server can build them. A simple item starts
+    /// with `null`, not the child field's default, so the server must build it.
     fn local_default_item_count(&self) -> Option<usize> {
-        Some(0)
+        let count = self
+            .default_item_count()
+            .map_or(Some(0), |count| count.value().copied())?;
+        (self.base().default.is_none()
+            && self.base().fill_using.is_none()
+            && (self.simple_item().is_none() || count == 0))
+            .then_some(count)
     }
 
     /// The value the field starts with when the form fills none, in its browser representation.
@@ -1237,18 +1250,43 @@ impl dyn Field {
         }
     }
 
-    /// The items a field with items starts with when the form fills none: the value given to
-    /// `default()`, or [`Field::default_state`], before the form keys them.
+    pub(crate) fn supplied_item_count(&self, value: &Value) -> usize {
+        match (self.item_schema(), value) {
+            (Some(_), Value::Array(items)) => items.len(),
+            (Some(_), Value::Object(items)) => items.len(),
+            _ => 0,
+        }
+    }
+
+    /// Check the size before allocating empty items or copying fixed defaults, and before
+    /// giving any default items to `fill_using()`.
     pub(crate) async fn default_items(
         &self,
         context: &Context,
         state: &FormState,
+        check: impl Fn(usize) -> laravel::Result<()>,
     ) -> laravel::Result<Value> {
         let context = context.with_state(state.snapshot());
-        match &self.base().default {
-            Some(default) => default.resolve(&context).await,
-            None => self.default_state(&context).await,
-        }
+        let items = if let Some(default) = &self.base().default {
+            if let Some(value) = default.value() {
+                Cow::Borrowed(value)
+            } else {
+                Cow::Owned(default.resolve(&context).await?)
+            }
+        } else if let Some(count) = self.default_item_count() {
+            let count = count.resolve(&context).await?;
+            check(count)?;
+            let item = if self.simple_item().is_some() {
+                Value::Null
+            } else {
+                Value::Object(Map::new())
+            };
+            return Ok(Value::Array(vec![item; count]));
+        } else {
+            Cow::Owned(self.default_state(&context).await?)
+        };
+        check(self.supplied_item_count(&items))?;
+        Ok(items.into_owned())
     }
 
     /// The value the browser holds for the field: a field with items holds its item keys in

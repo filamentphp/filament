@@ -12,8 +12,8 @@ mod recovery;
 mod scalars;
 
 use std::io;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use filament::actions::Action;
 use filament::forms::{
@@ -1228,6 +1228,175 @@ async fn a_mounted_form_reloads_new_related_record_selectors_before_the_next_sav
     .await;
 }
 
+async fn save_note(context: Context, input: Value) -> laravel::Result<Note> {
+    let body = input["body"].as_str().expect("body").to_owned();
+    if let Some(record) = context.subject::<Note>()? {
+        let mut record = (*record).clone();
+        record.update().body(body).await?;
+        Ok(record)
+    } else {
+        let parent = context.parent_subject::<Article>()?.expect("parent");
+        parent.notes().create().body(body).await
+    }
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one clone workflow checks ownership, rollback and retry with the same records"
+)]
+async fn cloning_owned_rows_creates_new_children_through_authorized_writes() {
+    for custom_save in [false, true] {
+        let selected = Arc::new(AtomicU64::new(0));
+        let deny_create = Arc::new(AtomicBool::new(true));
+        let denial = Arc::clone(&deny_create);
+        let mut policy = ModelPersistence::<Note>::new()
+            .authorize_using(move |_, operation| {
+                let denied = denial.load(Ordering::SeqCst) && operation == Operation::Create;
+                async move {
+                    if denied {
+                        Err(laravel::abort(403))
+                    } else {
+                        Ok(())
+                    }
+                }
+            })
+            .mutate_data_before_create_using(|_, mut data| async move {
+                let body = format!("{} copy", data["body"].as_str().expect("body"));
+                data.insert("body".to_owned(), Value::String(body));
+                Ok(data)
+            });
+        if custom_save {
+            policy = policy.save_using(save_note);
+        }
+        let form = Form::new("settings")
+            .subject(selected_article(&selected))
+            .persistence(mapping())
+            .schema((
+                TextInput::new(Article::title),
+                Repeater::new("notes")
+                    .relationship(Article::notes)
+                    .relationship_persistence(policy)
+                    .addable(false)
+                    .cloneable(true)
+                    .schema((
+                        TextInput::new(Note::body),
+                        Repeater::new("annotations")
+                            .relationship(Note::annotations)
+                            .schema([TextInput::new(Annotation::content)]),
+                    )),
+            ));
+        let app =
+            common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+                .with_migrations(migrations())
+                .create();
+        app.scope(async || {
+            let article = Article::create()
+                .title("Original")
+                .owner("server")
+                .await
+                .expect("article");
+            selected.store(article.id, Ordering::SeqCst);
+            let note = article.notes().create().body("First").await.expect("note");
+            let child = note
+                .annotations()
+                .create()
+                .content("Nested")
+                .await
+                .expect("child");
+            let other = Article::create()
+                .title("Other")
+                .owner("other")
+                .await
+                .expect("other");
+            let foreign = other
+                .notes()
+                .create()
+                .body("Foreign")
+                .await
+                .expect("foreign");
+
+            let response = app.get(PAGE).await;
+            let page = response.assert_ok().assert_inertia();
+            let state = page
+                .prop("page.schema.0.props.state")
+                .expect("state")
+                .clone();
+            let duplicate =
+                |state| common::call("settings.notes", "clone", json!({"item": "0"}), state);
+            let forged = common::holding(state.clone(), json!({"notes.0._record": foreign.id}));
+            app.post(METHODS)
+                .json(duplicate(forged))
+                .await
+                .assert_not_found();
+            let response = app
+                .post(METHODS)
+                .json(duplicate(state.clone()))
+                .await
+                .assert_ok()
+                .json();
+            let changes = &response["state"];
+            let copy = changes["notes"][1].as_str().expect("copy");
+            let nested = changes[format!("notes.{copy}.annotations")][0]
+                .as_str()
+                .expect("nested");
+            assert_ne!(copy, "0");
+            assert_ne!(nested, "0");
+            assert!(changes[format!("notes.{copy}._record")].is_null());
+            assert!(changes[format!("notes.{copy}.annotations.{nested}._record")].is_null());
+            assert_eq!(
+                changes[format!("notes.{copy}.annotations.{nested}.content")],
+                "Nested"
+            );
+
+            let mut state = common::holding(state, changes.clone());
+            state["title"] = json!("Saved");
+            let submit = common::submit(state);
+            app.post(METHODS)
+                .json(submit.clone())
+                .await
+                .assert_forbidden();
+            assert_eq!(
+                Article::find_or_fail(article.id)
+                    .await
+                    .expect("article")
+                    .title,
+                "Original"
+            );
+            assert_eq!(article.notes().count().await.expect("notes"), 1);
+
+            deny_create.store(false, Ordering::SeqCst);
+            app.post(METHODS).json(submit).await.assert_submitted();
+            let created = article
+                .notes()
+                .filter(Note::id.ne(note.id))
+                .first_or_fail()
+                .await
+                .expect("copy");
+            assert_eq!(
+                Note::find_or_fail(note.id).await.expect("original").body,
+                "First"
+            );
+            assert_eq!(created.body, "First copy");
+            let nested = created
+                .annotations()
+                .first_or_fail()
+                .await
+                .expect("new child");
+            assert_ne!(nested.id, child.id);
+            assert_eq!(nested.content, "Nested");
+            assert_eq!(
+                Annotation::find_or_fail(child.id)
+                    .await
+                    .expect("original")
+                    .note_id,
+                note.id
+            );
+        })
+        .await;
+    }
+}
+
 #[laravel::test]
 #[expect(
     clippy::too_many_lines,
@@ -1250,17 +1419,7 @@ async fn persistence_retains_related_row_order_and_rolls_it_back_on_denial() {
             }
         });
         if custom_save {
-            policy = policy.save_using(|context: Context, input: Value| async move {
-                let body = input["body"].as_str().expect("body").to_owned();
-                if let Some(record) = context.subject::<Note>()? {
-                    let mut record = (*record).clone();
-                    record.update().body(body).await?;
-                    Ok(record)
-                } else {
-                    let parent = context.parent_subject::<Article>()?.expect("parent");
-                    parent.notes().create().body(body).await
-                }
-            });
+            policy = policy.save_using(save_note);
         }
         let app =
             common::configure([Panel::new("admin").pages([Page::new("settings").content([
@@ -3854,9 +4013,8 @@ async fn unique_rejects_an_ignorable_of_another_model() {
     clippy::too_many_lines,
     reason = "one form exercises every hook on a repeater and a section"
 )]
-async fn relationship_hooks_mutate_data_filter_records_and_run_after_commit_for_a_repeater_and_a_section()
- {
-    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+async fn relationship_hooks_mutate_data_and_filter_records_for_a_repeater_and_a_section() {
+    let events = Arc::new(Mutex::new(Vec::new()));
     let log = |event: &'static str| {
         let events = Arc::clone(&events);
         move |context: Context, _: serde_json::Map<String, Value>| {
@@ -4036,4 +4194,102 @@ async fn relationship_hooks_mutate_data_filter_records_and_run_after_commit_for_
         assert_eq!(Note::query().count().await.expect("count"), 4);
     })
     .await;
+}
+
+#[laravel::test]
+async fn a_failed_hook_or_later_denial_rolls_back_writes_and_hooks_without_running_after_save() {
+    for failure in ["update", "create", "delete", "denied"] {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let hook = |event: &'static str| {
+            let events = Arc::clone(&events);
+            move |_: Context| {
+                events.lock().expect("events").push(event);
+                async move {
+                    Article::create().title(event).owner("hook").await?;
+                    if failure == event {
+                        return Err(laravel::Error::msg("hook failed"));
+                    }
+                    Ok(())
+                }
+            }
+        };
+        let create = hook("create");
+        let update = hook("update");
+        let policy = ModelPersistence::<Note>::new()
+            .authorize_using(move |_, operation| async move {
+                if failure == "denied" && operation == Operation::Delete {
+                    return Err(laravel::abort(403));
+                }
+                Ok(())
+            })
+            .after_update(move |context, _| update(context))
+            .after_create(move |context, _| create(context))
+            .after_delete(hook("delete"));
+        let selected = Arc::new(AtomicU64::new(0));
+        let form = Form::new("settings")
+            .subject(selected_article(&selected))
+            .persistence(mapping().after_save(hook("save")))
+            .schema((
+                TextInput::new(Article::title),
+                Repeater::new("notes")
+                    .relationship(Article::notes)
+                    .relationship_persistence(policy)
+                    .schema([TextInput::new(Note::body)]),
+            ));
+        let app =
+            common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+                .with_migrations(migrations())
+                .create();
+        app.scope(async || {
+            let article = Article::create()
+                .title("Original")
+                .owner("server")
+                .await
+                .expect("article");
+            selected.store(article.id, Ordering::SeqCst);
+            let kept = article.notes().create().body("Keep").await.expect("kept");
+            article
+                .notes()
+                .create()
+                .body("Remove")
+                .await
+                .expect("removed");
+            app.post(METHODS)
+                .json(common::submit(json!({
+                    "title": "Changed", "notes": ["kept", "new"], "notes.kept._record": kept.id,
+                    "notes.kept.body": "Updated", "notes.new.body": "New"
+                })))
+                .await
+                .assert_status(if failure == "denied" { 403 } else { 500 });
+
+            let expected: &[&str] = match failure {
+                "update" => &["update"],
+                "create" | "denied" => &["update", "create"],
+                _ => &["update", "create", "delete"],
+            };
+            assert_eq!(events.lock().expect("events").as_slice(), expected);
+            assert_eq!(Article::query().count().await.expect("articles"), 1);
+            assert_eq!(
+                Article::find_or_fail(article.id)
+                    .await
+                    .expect("article")
+                    .title,
+                "Original"
+            );
+            let notes = article
+                .notes()
+                .order_by(Note::id.asc())
+                .get()
+                .await
+                .expect("notes");
+            assert_eq!(
+                notes
+                    .iter()
+                    .map(|note| note.body.as_str())
+                    .collect::<Vec<_>>(),
+                ["Keep", "Remove"]
+            );
+        })
+        .await;
+    }
 }

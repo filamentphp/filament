@@ -369,16 +369,15 @@ func (p *ModelPersistence[T]) AfterSave(callback func(ctx *Context) error) *Mode
 	return p
 }
 
-// AfterCreate runs once the transaction that created a record commits, with
-// the data written and the saved record. An error here cannot roll back
-// committed data.
+// AfterCreate runs inside the save transaction with the data written and the
+// created record. Returning an error rolls back the whole save.
 func (p *ModelPersistence[T]) AfterCreate(callback func(ctx *Context, data map[string]any, record *T) error) *ModelPersistence[T] {
 	p.afterCreate = callback
 
 	return p
 }
 
-// AfterUpdate runs once the transaction that updated a record commits, as
+// AfterUpdate runs inside the save transaction after an update, as
 // [ModelPersistence.AfterCreate] does.
 func (p *ModelPersistence[T]) AfterUpdate(callback func(ctx *Context, data map[string]any, record *T) error) *ModelPersistence[T] {
 	p.afterUpdate = callback
@@ -386,8 +385,7 @@ func (p *ModelPersistence[T]) AfterUpdate(callback func(ctx *Context, data map[s
 	return p
 }
 
-// AfterDelete runs once the transaction that deleted a related record
-// commits, with the deleted record.
+// AfterDelete runs inside the save transaction with the deleted record.
 func (p *ModelPersistence[T]) AfterDelete(callback func(ctx *Context, record *T) error) *ModelPersistence[T] {
 	p.afterDelete = callback
 
@@ -753,8 +751,7 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 		after = p.afterUpdate
 	}
 	if after != nil {
-		data := values.All()
-		if err := afterCommit(ctx, func(ctx *Context) error { return after(ctx, data, saved) }); err != nil {
+		if err := after(ctx, values.All(), saved); err != nil {
 			return nil, err
 		}
 	}
@@ -809,7 +806,7 @@ func (p *ModelPersistence[T]) delete(parent *Context, record *T, canDelete func(
 		return err
 	}
 	if p.afterDelete != nil {
-		return afterCommit(ctx, func(ctx *Context) error { return p.afterDelete(ctx, record) })
+		return p.afterDelete(ctx, record)
 	}
 
 	return nil

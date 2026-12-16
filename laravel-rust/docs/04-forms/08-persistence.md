@@ -287,7 +287,7 @@ Repeater::new("comments")
     .schema([TextInput::new(Comment::body)])
 ```
 
-`after_create()`, `after_update()` and `after_delete()` run once the save's transaction commits, like [`after_save()`](#continuing-after-a-save).
+`after_create()`, `after_update()` and `after_delete()` run inside the save transaction. If a hook or a later write fails, the entire save rolls back, including database writes the hooks made on the same connection. Use [`after_save()`](#continuing-after-a-save) for work that should only run after commit.
 
 ### Running code after updating a related item
 
@@ -318,6 +318,7 @@ You may run code after a related item is deleted using the `after_delete()` meth
 ```rust
 use filament::forms::{Repeater, TextInput};
 use filament::persistence::ModelPersistence;
+use laravel::db::{self, values};
 
 use crate::models::{Comment, Post};
 
@@ -325,8 +326,10 @@ Repeater::new("comments")
     .relationship(Post::comments)
     .relationship_persistence(ModelPersistence::<Comment>::new()
         .after_delete(|context| async move {
-            let _comment = context.subject::<Comment>()?;
-            // ...
+            let comment = context.subject::<Comment>()?.expect("deleted comment");
+            db::table("deleted_comments")
+                .insert(values! { comment_id: comment.id })
+                .await?;
 
             Ok(())
         }))
@@ -387,7 +390,7 @@ When it deletes a repeater item, Filament works out the item's schema from its s
 
 ## Continuing after a save
 
-After a save, the form fills from the saved record. Use `after_save()` to run code once the transaction commits, such as clearing a cached list of recent posts:
+After a save, the form fills from the saved record. Use `after_save()` on the root mapping only, not on a relationship, to run code once the transaction commits, such as clearing a cached list of recent posts:
 
 <DynamicSetting language="rust" methods="after_save()" expressions="none" />
 

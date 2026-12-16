@@ -828,18 +828,19 @@ async fn a_repeaters_methods_add_delete_duplicate_and_reorder_its_items() {
 }
 
 #[laravel::test]
-async fn a_record_backed_repeater_never_advertises_or_accepts_duplication() {
+async fn disabling_cloning_again_keeps_record_backed_items_protected() {
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({"members": [{"_record": 1, "name":"Ada"}]})) })
             .schema([members()
                 .record_identity(true)
-                .cloneable(state("name").is("Ada"))]),
+                .cloneable(state("name").is("Ada"))
+                .cloneable(false)]),
     );
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.schema.0.props.cloneable", false)
+        .equals("page.schema.0.schema.0.props.cloneable", false)
         .missing("page.schema.0.schema.0.schema.0.expressions.cloneable");
     app.post(METHODS)
         .json(common::call(
@@ -850,6 +851,71 @@ async fn a_record_backed_repeater_never_advertises_or_accepts_duplication() {
         ))
         .await
         .assert_forbidden();
+}
+
+#[laravel::test]
+async fn cloning_only_clears_declared_record_selectors_and_keeps_plain_data_keys() {
+    for tracked in [false, true] {
+        let app = common::form_app(
+            Form::new("settings").schema([Repeater::new("teams")
+                .cloneable(true)
+                .record_identity(tracked)
+                .schema((
+                    Repeater::new("members")
+                        .record_identity(true)
+                        .schema([TextInput::new("name")]),
+                    Repeater::new("tags").schema([TextInput::new("_record")]),
+                ))]),
+        );
+        let state = json!({
+            "teams": ["a"], "teams.a._record": 7,
+            "teams.a.members": ["b"], "teams.a.members.b._record": 9, "teams.a.members.b.name": "Ada",
+            "teams.a.tags": ["c"], "teams.a.tags.c._record": "plain data"
+        });
+        if tracked {
+            app.post(METHODS)
+                .json(common::call(
+                    "settings.teams",
+                    "clone",
+                    json!({"item": "a", "identity": 8}),
+                    state.clone(),
+                ))
+                .await
+                .assert_status(422)
+                .assert_invalid(&["arguments"]);
+        }
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "settings.teams",
+                "clone",
+                json!({"item": "a"}),
+                state,
+            ))
+            .await
+            .assert_ok()
+            .json();
+        let changes = &response["state"];
+        let copy = changes["teams"][1].as_str().expect("copy");
+        let member = changes[format!("teams.{copy}.members")][0]
+            .as_str()
+            .expect("member");
+        let tag = changes[format!("teams.{copy}.tags")][0]
+            .as_str()
+            .expect("tag");
+        assert_ne!(member, "b");
+        assert_eq!(tag != "c", tracked);
+        assert!(changes[format!("teams.{copy}._record")].is_null());
+        assert!(changes[format!("teams.{copy}.members.{member}._record")].is_null());
+        assert_eq!(
+            changes[format!("teams.{copy}.members.{member}.name")],
+            "Ada"
+        );
+        assert_eq!(
+            changes[format!("teams.{copy}.tags.{tag}._record")],
+            "plain data"
+        );
+    }
 }
 
 #[laravel::test]

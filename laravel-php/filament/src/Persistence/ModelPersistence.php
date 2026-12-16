@@ -166,7 +166,7 @@ class ModelPersistence
         return $this;
     }
 
-    /** Runs `$callback` once the transaction that created a record commits. */
+    /** Runs `$callback` after creating a record, inside the save transaction. */
     public function afterCreate(?Closure $callback): static
     {
         $this->afterCreate = $callback;
@@ -174,7 +174,7 @@ class ModelPersistence
         return $this;
     }
 
-    /** Runs `$callback` once the transaction that updated a record commits. */
+    /** Runs `$callback` after updating a record, inside the save transaction. */
     public function afterUpdate(?Closure $callback): static
     {
         $this->afterUpdate = $callback;
@@ -182,7 +182,7 @@ class ModelPersistence
         return $this;
     }
 
-    /** Runs `$callback` once the transaction that deleted a record commits. */
+    /** Runs `$callback` after deleting a record, inside the save transaction. */
     public function afterDelete(?Closure $callback): static
     {
         $this->afterDelete = $callback;
@@ -556,7 +556,7 @@ class ModelPersistence
         $context = $this->recordContext($parent->at(new FormState($data)), $saved);
 
         if (($after = $record === null ? $this->afterCreate : $this->afterUpdate) !== null) {
-            $connection->afterCommit(static fn () => $context->evaluate($after, parameters: ['data' => $data]));
+            $context->evaluate($after, parameters: ['data' => $data]);
         }
 
         // A sibling may create or move a record into another repeater's filter during this save.
@@ -744,8 +744,7 @@ class ModelPersistence
         }
 
         if ($this->afterDelete !== null) {
-            $after = $this->afterDelete;
-            $connection->afterCommit(static fn () => $context->evaluate($after));
+            $context->evaluate($this->afterDelete);
         }
     }
 

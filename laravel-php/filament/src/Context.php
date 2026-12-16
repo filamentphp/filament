@@ -9,6 +9,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
+use Filament\Forms\Items;
 use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Set;
 use Filament\Schemas\Components\Component;
@@ -39,6 +40,13 @@ class Context
 
     /** @internal */
     public ?stdClass $wireRequest = null;
+
+    /**
+     * @var Closure(int): void | null
+     *
+     * @internal
+     */
+    public ?Closure $checkDefaultItems = null;
 
     protected ?SubjectScope $subject = null;
 
@@ -768,6 +776,63 @@ class Context
     public function getEntryItemKeys(string $path): array
     {
         return $this->entryFields?->getEntryItemKeys($this->withoutItem(), FormState::relative($this->container, $path)) ?? [];
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<array-key, mixed>  $data
+     * @return array<array-key, mixed>
+     */
+    public function copyItem(Field $field, string $key, array $data): array
+    {
+        $path = FormState::relative($this->container, $field->getName());
+        $prefix = $path . '.' . $key . '.';
+        $copy = new FormState($data);
+        $identity = $field->getItemIdentity();
+        $nested = [];
+
+        // Another collection at the same path can own the record selector.
+        foreach ($this->entryFields?->fields() ?? [] as $entry) {
+            if (! $entry->component instanceof Field || ! $entry->isCollectionField()) {
+                continue;
+            }
+
+            if ($entry->path === $path) {
+                $identity ??= $entry->component->getItemIdentity();
+            } elseif (str_starts_with($entry->path, $prefix)) {
+                $nested[substr($entry->path, strlen($prefix))] ??= $entry->component->getItemIdentity();
+            }
+        }
+
+        if ($identity !== null) {
+            $copy->set($identity, null);
+        }
+
+        // Visit descendants before replacing their parents' keys.
+        foreach (array_reverse($nested, true) as $name => $selector) {
+            if ($identity === null && $selector === null) {
+                continue;
+            }
+
+            $items = Items::keyed($copy->get((string) $name));
+            $copies = [];
+            $used = $items;
+
+            foreach ($items as $item) {
+                if ($selector !== null) {
+                    $item[$selector] = null;
+                }
+
+                $newKey = Items::newKey($used);
+                $used[$newKey] = true;
+                $copies[$newKey] = $item;
+            }
+
+            $copy->set((string) $name, $copies);
+        }
+
+        return $copy->all();
     }
 
     /**

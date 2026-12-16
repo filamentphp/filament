@@ -204,6 +204,8 @@ type where struct {
 	// tree is the form's components, resolved for the request, whose
 	// withheld values an [Expression] reads as nil, or nil outside a form.
 	tree *tree
+	// Defaults must fit the remaining form budget before allocating rows.
+	checkDefaultItems func(int) error
 	// inMenu is whether an action group's dropdown menu draws the action, and
 	// triggers the defaults its parent gives the actions directly inside it.
 	inMenu   bool

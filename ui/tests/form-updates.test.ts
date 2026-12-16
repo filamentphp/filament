@@ -1016,9 +1016,10 @@ test("`FormUpdates.write()` creates a new row's nested default items from their 
         list('groups', 'teams', items, (item) => [
             list(`groups.${item}.people`, `teams.${item}.members`, ['__fi__']),
         ])
-    const form = harness({ teams: [] }, [teams([])], {
-        limit: 10,
+    const plan: LocalItems = {
+        limit: 4,
         fields: {
+            references: { limit: 1, mode: 'existing' },
             teams: { limit: 5, mode: 'create' },
             'teams.__fi__.members': {
                 limit: 3,
@@ -1031,19 +1032,66 @@ test("`FormUpdates.write()` creates a new row's nested default items from their 
             'teams.__fi__.members': ['__fi__'],
             'teams.__fi__.members.__fi__.name': 'New',
         },
-    })
+    }
+    const initial = { references: ['first'], teams: [] }
+    const form = harness(initial, [teams([])], plan)
     await form.updates.write('groups', 'add', {}, { edit: { name: 'teams' } })
     const [team] = form.values().teams as string[]
     const members = form.values()[`teams.${team}.members`] as string[]
     assert.equal(members.length, 2)
     assert.notEqual(members[0], members[1])
     assert.deepEqual(form.values(), {
+        references: ['first'],
         teams: [team],
         [`teams.${team}.members`]: members,
         [`teams.${team}.members.${members[0]}.name`]: 'New',
         [`teams.${team}.members.${members[1]}.name`]: 'New',
     })
     assert.equal(form.requests.length, 0)
+
+    for (const [limit, defaultItems] of [
+        [3, 2],
+        [10, 4],
+        [10, 2 ** 32],
+    ]) {
+        const limited = structuredClone(plan)
+        limited.limit = limit
+        limited.fields['teams.__fi__.members'].defaultItems = defaultItems
+        const blocked = harness(initial, [teams([])], limited)
+        await blocked.updates.write(
+            'groups',
+            'add',
+            {},
+            { edit: { name: 'teams' } },
+        )
+        assert.deepEqual(blocked.values(), initial)
+        assert.equal(blocked.requests.length, 0)
+    }
+
+    const nested = structuredClone(plan)
+    nested.fields['teams.__fi__.members'].mode = 'copy'
+    const remote = harness({ teams: [] }, [teams([])], nested)
+    const addition = remote.updates.write(
+        'groups',
+        'add',
+        {},
+        { edit: { name: 'teams' } },
+    )
+    await tick()
+    assert.deepEqual(remote.values(), { teams: [] })
+    assert.equal(remote.requests[0].request.method, 'add')
+    remote.requests[0].resolve({ result: null })
+    await addition
+
+    nested.fields['teams.__fi__.members'].defaultItems = 0
+    const empty = harness({ teams: [] }, [teams([])], nested)
+    await empty.updates.write('groups', 'add', {}, { edit: { name: 'teams' } })
+    const [key] = empty.values().teams as string[]
+    assert.deepEqual(empty.values(), {
+        teams: [key],
+        [`teams.${key}.members`]: [],
+    })
+    assert.equal(empty.requests.length, 0)
 })
 
 test('`FormUpdates.write()` refreshes a preview inside an unrelated row and skips undone edits to new fields', async () => {

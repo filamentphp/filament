@@ -860,6 +860,27 @@ func conformanceFixture() *filament.Panel {
 		entryWrapperConformancePage(),
 		repeaterOperationsConformancePage(),
 		repeaterSimpleConformancePage(),
+		filament.NewPage("item-defaults").Content([]filament.Component{
+			forms.NewForm("form").MaxItemsForProcessing(4).
+				FillUsing(func(*filament.Context) (any, error) {
+					return map[string]any{"empty": []any{}, "cleared": nil}, nil
+				}).Schema([]filament.Component{
+				forms.NewRepeater("empty"),
+				forms.NewRepeater("cleared"),
+				forms.NewRepeater("teams").Default(func(*filament.Context) (any, error) {
+					return []map[string]any{{"name": "A"}, {"name": "B", "members": []any{}}}, nil
+				}).Schema([]filament.Component{
+					forms.NewTextInput("name"),
+					forms.NewRepeater("members").DefaultItems(func(*filament.Context) (int, error) { return 2, nil }).
+						Table([]schemas.TableColumn{schemas.NewTableColumn("Role")}).Compact(true).
+						Schema([]filament.Component{
+							forms.NewTextInput("role").Default("member").FillUsing(func(_ *filament.Context, value any) (string, error) {
+								return value.(string) + "!", nil
+							}),
+						}),
+				}),
+			}),
+		}),
 		filament.NewPage("repeater-simple-invalid").Content([]filament.Component{
 			forms.NewForm("form").Schema([]filament.Component{
 				schemas.NewSection("Dynamic").Schema(func(*filament.Context) ([]filament.Component, error) {

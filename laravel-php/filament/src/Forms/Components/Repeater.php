@@ -525,7 +525,7 @@ class Repeater extends Field
     }
 
     /**
-     * Evaluated for each item, as `deletable()` is. Record-backed items are never cloned.
+     * Evaluated for each item, as `deletable()` is. Copies start without record selectors.
      *
      * @param  bool | Expression<bool> | Closure  $condition
      */
@@ -644,16 +644,19 @@ class Repeater extends Field
     public function getDefault(Context $context): mixed
     {
         if ($this->defaultItems === null) {
-            return $this->fillValue($context, $this->evaluate($this->default, $context) ?? []);
+            $items = $this->evaluate($this->default, $context) ?? [];
+            $count = count((array) $items);
+        } else {
+            $count = $this->evaluate($this->defaultItems, $context);
+
+            if (! is_int($count)) {
+                throw new LogicException("Repeater [{$this->getName()}] needs an integer defaultItems() count.");
+            }
         }
 
-        $count = $this->evaluate($this->defaultItems, $context);
+        $this->checkDefaultItems($context, $count);
 
-        if (! is_int($count) || $count < 0) {
-            throw new LogicException("Repeater [{$this->getName()}] needs a defaultItems() count that isn't negative.");
-        }
-
-        return $this->fillValue($context, array_fill(0, $count, $this->simpleItem === null ? [] : null));
+        return $this->fillValue($context, $items ?? array_fill(0, $count, $this->simpleItem === null ? [] : null));
     }
 
     public function toBrowser(Context $context, mixed $value): mixed
@@ -708,9 +711,8 @@ class Repeater extends Field
             $props['deletable'] = $this->evaluateBoolean($this->isDeletable, $context, 'deletable', $parameters);
         }
 
-        // The repeater's own `cloneable` prop covers a fixed setting, but record-backed items are never cloned.
-        if ($this->isCloneable !== false && ($this->isCloneable !== true || $this->getItemIdentity() !== null)) {
-            $props['cloneable'] = $this->getItemIdentity() === null && $this->evaluateBoolean($this->isCloneable, $context, 'cloneable', $parameters);
+        if (! is_bool($this->isCloneable)) {
+            $props['cloneable'] = $this->evaluateBoolean($this->isCloneable, $context, 'cloneable', $parameters);
         }
 
         if ($this->itemLabel !== null) {
@@ -751,7 +753,7 @@ class Repeater extends Field
 
         foreach (['add', 'delete', 'clone', 'reorder'] as $operation) {
             $methods[$operation] = Method::write(function (Context $context, array $arguments) use ($operation): void {
-                abort_if($operation === 'clone' && $this->getItemIdentity() !== null, 403);
+                abort_if($operation === 'clone' && $this->isCloneable === false && $this->getItemIdentity() !== null, 403);
 
                 if (in_array($operation, ['delete', 'clone'], true) && ! is_string($arguments['item'] ?? null)) {
                     throw ValidationException::withMessages(['arguments' => 'The arguments are invalid.']);
@@ -781,7 +783,7 @@ class Repeater extends Field
                     $itemContext = $context->inside($this->getName() . '.' . $item)->withItem($item, $index);
                 }
 
-                if ($operation === 'delete' && ($identity = $this->getItemIdentity()) !== null && array_key_exists('identity', $arguments) && ($items[$arguments['item']][$identity] ?? null) !== $arguments['identity']) {
+                if ($itemContext !== null && ($identity = $this->getItemIdentity()) !== null && array_key_exists('identity', $arguments) && ($items[$arguments['item']][$identity] ?? null) !== $arguments['identity']) {
                     throw ValidationException::withMessages(['arguments' => 'The item has changed. Open the confirmation again.']);
                 }
 
@@ -800,7 +802,8 @@ class Repeater extends Field
                 } elseif ($operation === 'delete') {
                     unset($items[$arguments['item']]);
                 } elseif ($operation === 'clone' && count($items) < $this->getMaxItemsForProcessing($context)) {
-                    $items = $this->insertAfter($items, $arguments['item'], Items::newKey($items), $items[$arguments['item']]);
+                    $copy = $context->copyItem($this, $arguments['item'], $items[$arguments['item']]);
+                    $items = $this->insertAfter($items, $arguments['item'], Items::newKey($items), $copy);
                 } elseif ($operation === 'reorder') {
                     $reordered = [];
 

@@ -19,6 +19,7 @@ impl Form {
         context: &Context,
         key: &str,
         rendered: &[Node],
+        collections: &BTreeMap<String, Option<String>>,
     ) -> Option<Value> {
         if context.disabled_outside() {
             return None;
@@ -31,6 +32,23 @@ impl Form {
         let schema = items.project(&self.schema, "", rendered)?;
         if !items.has_edits {
             return None;
+        }
+
+        // A custom field's runtime slots can introduce collections outside its declared
+        // schema. Every real collection must match a path the browser will count.
+        for path in collections.keys() {
+            if items.fields.contains_key(path) {
+                continue;
+            }
+            let mut template = String::new();
+            for segment in path.split('.') {
+                let item = items.fields.contains_key(&template);
+                if !template.is_empty() {
+                    template.push('.');
+                }
+                template.push_str(if item { ITEM } else { segment });
+            }
+            items.fields.get(&template)?;
         }
 
         // A dotted sibling is not a child of a collection, even if it shares its prefix.
@@ -86,6 +104,7 @@ impl Form {
 
         for (index, field, path) in tree.fields() {
             if field.item_schema().is_some() {
+                items.fields.get(path)?;
                 continue;
             }
             if field.base().fill_using.is_some() || !field.has_fixed_default() {
@@ -139,7 +158,10 @@ impl LocalItems {
         for (index, component) in components.iter().enumerate() {
             let kind = match &*component.0 {
                 Inner::Form(_) => return None,
-                Inner::Field(field) if field.item_schema().is_none() => {
+                Inner::Field(field)
+                    if field.item_schema().is_none()
+                        && field.base().wrapper.content_slots.is_empty() =>
+                {
                     self.path(&**field, parent)?;
                     &field.base().kind
                 }
@@ -293,13 +315,22 @@ impl LocalItems {
                     .into_iter()
                     .flatten()
                     .any(|attributes| attributes.value().is_none());
-                let Some(schema) = field.item_schema() else {
-                    return Some(());
-                };
+                // Wrapper slots share the field's container, even on a collection. Their
+                // rows count against other branches' budgets without a reusable template.
+                let before = branch.collections.len();
+                for (_, slot) in &base.wrapper.content_slots {
+                    self.inspect(branch, slot, parent)?;
+                }
                 // Withheld collections consume a budget the browser cannot count.
-                if !visible(&base.hidden) {
+                let schema = field.item_schema();
+                if (branch.collections.len() != before || schema.is_some())
+                    && !visible(&base.hidden)
+                {
                     return None;
                 }
+                let Some(schema) = schema else {
+                    return Some(());
+                };
                 branch.existing_only |= base.fill_using.is_some();
                 let limit = match &base.max_items_for_processing {
                     Some(limit) => limit.fixed().filter(|limit| *limit > 0)?,

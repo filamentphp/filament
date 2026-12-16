@@ -94,7 +94,13 @@ forms.NewRepeater("members").
 
 <DynamicSetting language="go" methods="DefaultItems()" expressions="none" />
 
-You may pass the starting items to `Default()` instead, such as `Default([]any{map[string]any{"name": "Dan Harrin"}})`, or a `func(ctx *filament.Context) (any, error)` that returns them. Each item fills its fields' defaults for the values it doesn't set. `Default()` and `DefaultItems()` replace each other.
+You may pass the starting items to `Default()` instead, such as `Default([]map[string]any{{"name": "Dan Harrin"}})`, or a `func(ctx *filament.Context) (any, error)` that returns them. Each item fills its fields' defaults for the values it doesn't set.
+
+<DynamicSetting language="go" methods="Default()" expressions="none" />
+
+`Default()` and `DefaultItems()` replace each other. Use `DefaultItems(0)` to start empty.
+
+An empty list or `nil` in the loaded data fills no items. Removing every item leaves the repeater empty on subsequent updates. Default items count towards the [processing limits](#limiting-item-processing), including those in nested repeaters.
 
 ## Adding items
 
@@ -340,7 +346,7 @@ forms.NewRepeater("qualifications").
 
 <DynamicSetting language="go" methods="Cloneable()" expressions="browser" />
 
-Like `Deletable()`, `Cloneable()` is evaluated for each item. Items of a [relationship](#saving-related-records) can't be cloned.
+Like `Deletable()`, `Cloneable()` is evaluated for each item. It works independently of `Addable()`. Use `Cloneable(false)` to turn cloning off again.
 
 ## Saving related records
 
@@ -368,6 +374,31 @@ forms.NewRepeater("comments").
 You may [authorize changes](persistence#authorizing-related-records), [save the item order](persistence#saving-related-row-order), [edit pivot records](persistence#editing-pivot-records) or [customize how items are saved](persistence#mutating-related-item-data-before-saving).
 
 For manual forms, `RecordIdentity(true)` carries each item's `_record` without loading or saving the relationship. Your handlers must resolve and authorize those selectors themselves.
+
+### Cloning related records
+
+Use `Cloneable(true)` to let users copy an item's current values into a new item:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+
+	"app/models"
+)
+
+forms.NewRepeater("comments").
+	Relationship[models.Post, models.Comment]("Comments").
+	Cloneable(true).
+	Schema([]filament.Component{
+		forms.NewTextInput("body").
+			Required(true),
+	})
+```
+
+The copy and its nested items get new item keys and no record selectors. For a mapped relationship, [persistence](persistence#authorizing-related-records) authorizes the copy as a create on submission and runs the usual creation hooks and any custom `SaveUsing()` callback.
+
+`RecordIdentity(true)` on a manual form also clears the selectors and assigns new keys, but your handler must authorize and save the copy.
 
 ## Grid layout
 
@@ -518,7 +549,9 @@ forms.NewRepeater("members").
 
 `MarkAsRequired(true)` marks the heading only, so use `Required(true)` on the field to validate it. The [column settings](../infolists/repeatable-entry#displaying-items-in-a-table) are shared with repeatable entries. A section occupies one cell, and the repeater's own buttons don't need columns.
 
-`Simple()` and `Table()` replace each other.
+`Simple()` and `Table()` replace each other. `Table([]schemas.TableColumn{})` returns to the default layout.
+
+Tables use the same [reordering controls](#reordering-items) as other repeaters. An empty table shows “No items” and keeps the add action available when allowed.
 
 ### Compact table repeaters
 
@@ -664,7 +697,11 @@ forms.NewRepeater("members").
 
 <DynamicSetting language="go" methods="MaxItemsForProcessing()" expressions="none" />
 
-A request with more items than a limit fails with a `422` response. The callback receives the request but not the form's state, so a browser can't choose its own limit. Use `MaxItems()` for business rules.
+A shared state path counts once towards the form limit and uses the lowest limit of its repeaters. Both `DefaultItems()` and `Default()` must fit the repeater's limit and the remaining form budget before the field's `FillUsing()` runs, including when a later field already has items.
+
+Exceeding a limit while filling the initial form is a configuration error. Exceeding a limit while processing browser input returns a `422` response.
+
+The `MaxItemsForProcessing()` callback receives the request but not the form's state, so a browser can't choose its own limit. Use `MaxItems()` for business rules.
 
 ## Editing items without a request
 

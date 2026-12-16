@@ -848,6 +848,7 @@ test('`RepeaterItem` keeps responsive field layouts and edits with each key thro
         { state: { members: [] } },
     )
     await addTheme(page)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     const click = (name) =>
         page.getByRole('button', { name, exact: true }).click()
     const names = page.getByRole('textbox', { name: 'Member name' })
@@ -1653,6 +1654,371 @@ test('a custom collection renders ordinary children or its own item renderer wit
         'members.ada.name': '',
         'members.grace.name': 'Grace',
     })
+})
+
+test('an empty compact table keeps Add available after deleting its last row', async (context) => {
+    const table = (items) => {
+        const component = repeater(items)
+        Object.assign(component.props, { compact: true, table: [memberColumn] })
+        return component
+    }
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const members =
+                route.request().postDataJSON().method === 'add' ? ['new'] : []
+            return route.fulfill({
+                json: {
+                    result: true,
+                    state: { members },
+                    nodes: { 'settings.members': table(members) },
+                },
+            })
+        },
+        { component: table([]), state: { members: [] } },
+    )
+    const empty = page.getByText('No items', { exact: true })
+    const add = page.getByRole('button', { name: 'Add member' })
+    await expect(empty).toBeVisible()
+    await expect(page.getByRole('table')).toHaveCount(0)
+    await add.click()
+    await expect(empty).toHaveCount(0)
+    await expect(page.getByRole('textbox')).toBeFocused()
+    await page.getByRole('button', { name: /^Delete item/ }).click()
+    await expect(empty).toBeVisible()
+    await expect(add).toBeFocused()
+})
+
+test('empty tables respect unavailable and disabled add actions', async (context) => {
+    const component = ['archived', 'disabled'].map((name) => {
+        const table = repeater([], {
+            name,
+            label: name,
+            addable: name !== 'archived',
+            disabled: name === 'disabled',
+        })
+        table.props.table = [memberColumn]
+        return table
+    })
+    const page = await renderRepeater(context, undefined, {
+        component,
+        state: { archived: [], disabled: [] },
+    })
+    await expect(page.getByText('No items', { exact: true })).toHaveCount(2)
+    await expect(
+        page.getByRole('button', { name: 'Add member' }),
+    ).toBeDisabled()
+})
+
+test('a nested table returns focus to a visible drag handle after deleting a sibling', async (context) => {
+    const component = repeater(['ada'])
+    const links = (items) => {
+        const field = repeater(items, {
+            name: 'members.ada.links',
+            label: 'Links',
+            reorderableWithDragAndDrop: true,
+            reorderableWithButtons: false,
+        })
+        field.props.table = [memberColumn]
+        field.schema.at(-1).schema.push({
+            type: 'slot',
+            key: 'hidden',
+            props: { slot: 'reorderButton' },
+            schema: [],
+        })
+        return field
+    }
+    const initial = ['one', 'two', 'three']
+    component.schema[0].schema.push(links(initial))
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            const remaining =
+                request.method === 'delete'
+                    ? ['two', 'three']
+                    : request.arguments.items
+            return route.fulfill({
+                json: {
+                    result: true,
+                    state: { 'members.ada.links': remaining },
+                    nodes: { 'settings.members.ada.links': links(remaining) },
+                },
+            })
+        },
+        {
+            component,
+            state: {
+                members: ['ada'],
+                'members.ada.links': initial,
+                'members.ada.links.two.name': 'Two',
+                'members.ada.links.three.name': 'Three',
+            },
+        },
+    )
+    await addTheme(page)
+    const table = page.getByRole('table')
+    await expect(
+        table.getByRole('button', { name: /^Move .*3 of links/ }),
+    ).toHaveCount(0)
+    await table
+        .getByRole('button', { name: 'Delete item 1 of links' })
+        .press('Enter')
+    await expect(table.getByRole('textbox')).toHaveCount(2)
+    await expect(
+        table.getByRole('button', { name: 'Move item 1 of links' }),
+    ).toBeFocused()
+    await page.keyboard.press('Space')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Space')
+    await expect(table.getByRole('textbox').first()).toHaveValue('Three')
+})
+
+// Freeze the first move midway and the reversal at its start, independent of frame rate.
+async function watchRowMotion(rows) {
+    await rows.evaluateAll((items) => {
+        new MutationObserver(() => {
+            window.rowPositions = items.map((item) => {
+                const motion = item
+                    .getAnimations()
+                    .find(({ effect }) =>
+                        effect.getKeyframes().some((frame) => frame.translate),
+                    )
+                if (!motion) return null
+                motion.pause()
+                motion.currentTime = window.rowPositions
+                    ? 0
+                    : motion.effect.getTiming().duration / 2
+                return item.getBoundingClientRect().top
+            })
+        }).observe(items[0].parentElement, { childList: true })
+    })
+}
+
+test('a stacked table queues one keyboard drop behind a pending edit and keeps focus and errors keyed', async (context) => {
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const requests = []
+    const component = repeater(['ada', 'grace', 'linus'], {
+        reorderableWithDragAndDrop: true,
+        reorderableWithButtons: false,
+    })
+    Object.assign(component.props, { compact: true, table: [memberColumn] })
+    component.schema[0].schema[0].props.live = { debounce: 0 }
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            if (requests.length === 1) {
+                await release.promise
+                return route.fulfill({ json: { result: null } })
+            }
+            return route.fulfill({
+                json: {
+                    result: true,
+                    state: { members: request.arguments.items },
+                    errors: { 'members.ada.name': 'Choose another name.' },
+                },
+            })
+        },
+        { component },
+    )
+    await page.setViewportSize({ width: 390, height: 844 })
+    await addTheme(page)
+    const names = page.getByRole('textbox')
+    await names.first().fill('Edited')
+    await expect.poll(() => requests.length).toBe(1)
+    const handle = page.getByRole('button', { name: 'Move item 1 of members' })
+    await watchRowMotion(page.locator('tbody tr'))
+    await handle.press('Space')
+    await page.keyboard.press('ArrowDown')
+    await expect(names.nth(1)).toHaveValue('Edited')
+    await expect(handle).toBeFocused()
+    const midway = await page.evaluate(() => window.rowPositions[0])
+    assert.notEqual(midway, null)
+    await page.keyboard.press('Escape')
+    await expect(names.first()).toHaveValue('Edited')
+    const reversal = await page.evaluate(() => window.rowPositions[0])
+    expect(reversal).toBeCloseTo(midway, 1)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await handle.press('Space')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await expect(names.last()).toHaveValue('Edited')
+    assert.deepEqual(await page.evaluate(() => window.rowPositions), [
+        null,
+        null,
+        null,
+    ])
+    await page.keyboard.press('Space')
+    assert.equal(requests.length, 1)
+    release.resolve()
+    await expect(names.last()).toHaveAccessibleDescription(
+        'Choose another name.',
+    )
+    await expect(names.last()).toHaveValue('Edited')
+    await expect(names.last()).toBeFocused()
+    assert.equal(requests.length, 2)
+    assert.deepEqual(requests[1].arguments, {
+        items: ['grace', 'linus', 'ada'],
+    })
+})
+
+function confirmedDrag() {
+    const component = repeater(['ada', 'grace', 'linus'], {
+        reorderableWithDragAndDrop: true,
+    })
+    const key = 'settings.members.ada.@reorderButton'
+    component.schema[0].schema.push({
+        type: 'slot',
+        key,
+        props: { slot: 'reorderButton' },
+        schema: [
+            confirmedButton(
+                `${key}.button`,
+                {
+                    label: 'Move Ada',
+                    trigger: 'iconButton',
+                    action: {
+                        method: 'action',
+                        writing: true,
+                        repeaterOperation: 'reorder',
+                    },
+                },
+                {
+                    props: {
+                        heading: 'Move Ada?',
+                        submitActionLabel: 'Apply',
+                        cancelActionLabel: 'Cancel',
+                    },
+                },
+            ),
+        ],
+    })
+    return component
+}
+
+test('a pending edit changing the order cancels a stale drag confirmation', async (context) => {
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const requests = []
+    const component = confirmedDrag()
+    component.schema[0].schema[0].props.live = { debounce: 0 }
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            requests.push(route.request().postDataJSON())
+            await release.promise
+            return route.fulfill({
+                json: {
+                    result: null,
+                    state: { members: ['linus', 'ada', 'grace'] },
+                },
+            })
+        },
+        { component },
+    )
+    await page.getByRole('textbox').first().fill('Edited')
+    await expect.poll(() => requests.length).toBe(1)
+    await page.getByRole('button', { name: /^Move Ada/ }).press('Space')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Space')
+    await expect(page.getByRole('alertdialog')).toBeVisible()
+    release.resolve()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await expect(page.getByRole('textbox').first()).toHaveValue('Linus')
+    assert.equal(requests.length, 1)
+})
+
+test('a customized drop confirms the dragged row rather than its displaced neighbor', async (context) => {
+    const requests = []
+    const component = confirmedDrag()
+    const key = 'settings.members.ada.@reorderButton'
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            return route.fulfill({
+                json: {
+                    result: true,
+                    state: { members: request.arguments.items },
+                },
+            })
+        },
+        { component },
+    )
+    const handle = page.getByRole('button', { name: /^Move Ada/ })
+    for (const choice of ['Cancel', 'Apply']) {
+        await handle.press('Space')
+        await page.keyboard.press('ArrowDown')
+        await page.keyboard.press('Space')
+        const dialog = page.getByRole('alertdialog', { name: 'Move Ada?' })
+        await expect(dialog).toBeVisible()
+        assert.deepEqual(requests, [])
+        await dialog.getByRole('button', { name: choice, exact: true }).click()
+        await expect(dialog).toHaveCount(0)
+    }
+    await expect(page.getByRole('textbox').nth(1)).toHaveValue('Ada')
+    assert.deepEqual(
+        requests.map(({ component, arguments: args }) => [component, args]),
+        [[`${key}.button`, { items: ['grace', 'ada', 'linus'] }]],
+    )
+})
+
+test('a touch drag reorders a table once without move buttons', async (context) => {
+    const requests = []
+    const component = repeater(['ada', 'grace', 'linus'], {
+        reorderableWithDragAndDrop: true,
+        reorderableWithButtons: false,
+    })
+    component.props.table = [memberColumn]
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            return route.fulfill({
+                json: {
+                    result: true,
+                    state: { members: request.arguments.items },
+                },
+            })
+        },
+        { component, hasTouch: true },
+    )
+    await addTheme(page)
+    const handles = page.getByRole('button', { name: /^Move item/ })
+    const first = await handles.first().boundingBox()
+    const last = await handles.last().boundingBox()
+    const session = await page.context().newCDPSession(page)
+    const touch = (type, y) =>
+        session.send('Input.dispatchTouchEvent', {
+            type,
+            touchPoints:
+                y === undefined ? [] : [{ x: first.x + first.width / 2, y }],
+        })
+    const drag = async () => {
+        await touch('touchStart', first.y + first.height / 2)
+        await touch('touchMove', first.y + first.height)
+        await touch('touchMove', last.y + last.height)
+        await expect(page.getByRole('textbox').last()).toHaveValue('Ada')
+    }
+    await drag()
+    await touch('touchCancel')
+    await expect(page.getByRole('textbox').first()).toHaveValue('Ada')
+    assert.equal(requests.length, 0)
+    // Wait for the handle to return to the original touch coordinates.
+    await handles.first().click({ trial: true })
+    await drag()
+    await touch('touchEnd')
+    await expect(page.getByRole('textbox').last()).toHaveValue('Ada')
+    await expect.poll(() => requests.length).toBe(1)
+    assert.deepEqual(
+        requests.map((request) => request.arguments.items),
+        [['grace', 'linus', 'ada']],
+    )
 })
 
 test('a table repeater keeps its fields, validation and action focus when its container stacks the cells', async (context) => {
@@ -2597,7 +2963,20 @@ test('`RepeaterField` labels, collapses and caps its items and reorders them by 
     await expect(names).toHaveCount(3)
     expect(requests).toEqual([])
 
+    await group
+        .getByRole('button', { name: 'Collapse item 1 of members' })
+        .click()
+    await expect(names).toHaveCount(2)
     const handle = group.getByRole('button', { name: 'Move item 1 of members' })
+    await watchRowMotion(group.locator('.fi-fo-repeater-item'))
+    await handle.press('Space')
+    await page.keyboard.press('ArrowDown')
+    await expect(group.getByRole('heading').first()).toHaveText('Member 2')
+    assert.equal(await page.evaluate(() => window.rowPositions.at(-1)), null)
+    await page.keyboard.press('Escape')
+    await group
+        .getByRole('button', { name: 'Expand item 1 of members' })
+        .click()
     await handle.focus()
     await page.keyboard.press('Space')
     await page.keyboard.press('ArrowDown')
@@ -2607,6 +2986,9 @@ test('`RepeaterField` labels, collapses and caps its items and reorders them by 
             names.evaluateAll((inputs) => inputs.map((input) => input.value)),
         )
         .toEqual(['Grace', 'Ada', 'Linus'])
+    await expect(
+        group.getByRole('button', { name: 'Move item 2 of members' }),
+    ).toBeFocused()
     expect(
         requests.map(({ component, method, arguments: values }) => [
             component,

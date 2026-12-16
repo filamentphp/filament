@@ -164,6 +164,12 @@ func (i Item) Clone(key string) Item {
 
 // NewKey returns a random key not used by any existing item.
 func (i Items) NewKey() string {
+	return newItemKey(func(key string) bool {
+		return slices.ContainsFunc(i, func(item Item) bool { return item.Key == key })
+	})
+}
+
+func newItemKey(taken func(string) bool) string {
 	const digits = "0123456789abcdefghijklmnopqrstuvwxyz"
 
 	for {
@@ -172,7 +178,7 @@ func (i Items) NewKey() string {
 			key[index] = digits[int(character)%len(digits)]
 		}
 
-		if !slices.ContainsFunc(i, func(item Item) bool { return item.Key == string(key) }) {
+		if !taken(string(key)) {
 			return string(key)
 		}
 	}

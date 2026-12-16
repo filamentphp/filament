@@ -36,7 +36,7 @@ use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Component, CustomComponent, HeadingLevel, Method, Section, Span, Text,
+    Breakpoint, Component, CustomComponent, HeadingLevel, Method, Section, Span, TableColumn, Text,
     UnorderedList,
 };
 use filament::{
@@ -199,6 +199,7 @@ fn fixture() -> Panel {
         subjects::page(),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
+        item_defaults(),
         record_items(),
         Page::new("text-colors").content([text_colors()]),
         Page::new("custom-colors").content([custom_colors()]),
@@ -1922,6 +1923,32 @@ fn text_colors() -> Form {
                     .badge(false),
             )),
     ))
+}
+
+fn item_defaults() -> Page {
+    Page::new("item-defaults").content([Form::new("form")
+        .max_items_for_processing(4)
+        .fill_using(|_| async { Ok(json!({"empty": [], "cleared": null})) })
+        .schema([
+            Repeater::new("empty"),
+            Repeater::new("cleared"),
+            Repeater::new("teams")
+                .default(|_: Context| async {
+                    Ok(json!([{"name":"A"}, {"name":"B", "members":[]}]))
+                })
+                .schema((
+                    TextInput::new("name"),
+                    Repeater::new("members")
+                        .default_items(|_: Context| async { Ok(2) })
+                        .table([TableColumn::new("Role")])
+                        .compact(true)
+                        .schema([TextInput::new("role").default("member").fill_using(
+                            |_, value| async move {
+                                Ok(json!(format!("{}!", value.as_str().expect("role"))))
+                            },
+                        )]),
+                )),
+        ])])
 }
 
 fn record_items() -> Page {

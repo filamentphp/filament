@@ -503,6 +503,38 @@ it('preserves source objects for custom `toBrowser()` conversions', function ():
         ->assertJsonPath('props.page.schema.0.props.state.email', 'ada@example.com');
 });
 
+it('checks custom collection defaults before `fillUsing()` and defers them to the server', function (): void {
+    $field = new class('tasks') extends Field
+    {
+        public function getType(): string
+        {
+            return 'tasks';
+        }
+
+        public function getItemSchema(?Context $context = null): Schema
+        {
+            return Schema::make();
+        }
+
+        public function supportsLocalItems(bool $fromState): bool
+        {
+            return true;
+        }
+
+        public function hasFixedItemControls(): bool
+        {
+            return true;
+        }
+    };
+    $field->default([[], []])->fillUsing(static fn (): never => throw new LogicException('Unexpected fill.'));
+    $form = Form::make('edit')->maxItemsForProcessing(2)->schema([Repeater::make('teams')->schema([$field])]);
+    $render = static fn (): array => Schema::render([$form], new Context(Request::create('/')))[0];
+    expect($render)->toThrow(LogicException::class, 'The form may not have more than 2 items.');
+
+    $form->fillUsing(static fn (): array => ['teams' => []]);
+    expect($render()['props']['localItems']['fields']->teams['mode'])->toBe('copy');
+});
+
 it('keeps custom collection item types and props separate from repeater actions while protecting item identity', function (): void {
     $field = new class('tasks') extends Field
     {

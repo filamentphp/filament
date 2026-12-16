@@ -170,6 +170,10 @@ By default, a custom field needs the server to [create or clone a repeater item]
 
 For a scalar field, set `FixedDefault` to `true` only if `DefaultState()` and `BrowserState()` produce a constant default without application callbacks, since Filament sends it to the browser even when the repeater is empty.
 
+For a [collection field](#building-collection-fields) with custom defaults, override `LocalDefaultItemCount() (int, bool)`. The default, `0, true`, tells the browser to start the collection empty when it adds a surrounding item.
+
+Return `count, true` for a fixed number of empty items the browser can create. Return `0, false` for a [simple collection](repeater#simple-repeaters-with-one-field) with a positive count, or when a callback, supplied values or `FillUsing()` requires the server to build the items.
+
 If adding, cloning or deleting a sibling item changes how your field renders, return `true` from `DependsOnSiblingItems()`.
 
 ### Adding server methods
@@ -200,11 +204,15 @@ In a write method, `items := field.Items(ctx)` returns a copy of the items with 
 
 To add an item, check `field.ItemsFull(ctx, items)`, append a `filament.Item` whose `Key` comes from `items.NewKey()`, then call `field.SetItems(ctx, items)`.
 
+To copy an item, use `field.CopyItem(ctx, item, items.NewKey())` for the new item. For an item with record identity, this clears the record selectors and gives nested items new keys.
+
 Alternatively, implement `ItemSchema() *filament.Prop[*filament.Schema]` on a field that embeds `FieldBase`, returning the address of a setting made with `filament.NewProp[*filament.Schema]()` from a schema or a callback. `nil` means a scalar field, and an empty schema still means a collection. The callback resolves inside each item with its values, subject, `ItemKey()` and zero-based `ItemIndex()`.
 
 The form submits the items as a list without their keys. A collection holds at most `filament.DefaultMaxItemsForProcessing` items. You may change that using `MaxItemsForProcessing()`, such as in the field's constructor. Its callback doesn't receive the form's state, so the user can't raise the limit.
 
 <DynamicSetting language="go" methods="MaxItemsForProcessing()" expressions="none" />
+
+If `DefaultState()` builds a list of items, call `field.CheckDefaultItems(ctx, count)` before allocating it and return any error. Both `FieldBase` and `CollectionBase` check the lowest limit for the state path and the remaining form budget.
 
 Each item renders as a `collection-item` with its key in the `item` prop. To use your own [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component), implement `ItemType() string` with its registered type, and return more props, other than `item`, from `ItemProps()`, where `ctx.Get()` reads the item's fields.
 

@@ -330,7 +330,26 @@ abstract class Field extends Component
 
     public function getDefault(Context $context): mixed
     {
-        return $this->fillValue($context, $this->evaluate($this->default, $context));
+        $value = $this->evaluate($this->default, $context);
+
+        if ((is_array($value) || $value instanceof stdClass) && $this->getItemSchema() !== null) {
+            $this->checkDefaultItems($context, count((array) $value));
+        }
+
+        return $this->fillValue($context, $value);
+    }
+
+    protected function checkDefaultItems(Context $context, int $count): void
+    {
+        if ($count < 0) {
+            throw new LogicException("The {$this->getName()} field needs a non-negative default item count.");
+        }
+
+        if ($context->checkDefaultItems !== null) {
+            ($context->checkDefaultItems)($count);
+        } elseif ($count > ($limit = $this->getMaxItemsForProcessing($context))) {
+            throw new LogicException("The {$this->getName()} field may not have more than {$limit} items.");
+        }
     }
 
     /** @internal Whether the default is a fixed value, which no browser input can change. */
@@ -358,7 +377,7 @@ abstract class Field extends Component
     /** How many empty items a new surrounding item starts this field's items with in the browser, or `null` when only the server can build them. */
     public function getLocalDefaultItemCount(): ?int
     {
-        return 0;
+        return ($this->default === null && $this->fillUsing === null) ? 0 : null;
     }
 
     public function fillUsing(Closure $callback): static

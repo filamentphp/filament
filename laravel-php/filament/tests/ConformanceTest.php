@@ -433,6 +433,19 @@ class ConformanceFixture
                 Text::make(Expression::when(Expression::state('address')->isFilled(), then: 'container', otherwise: 'not a field'))->key('container'),
                 Text::make(Expression::when(Expression::state('address.city')->is('Paris'), then: 'Paris', otherwise: 'other'))->key('city-report'),
             ])]),
+            Page::make('item-defaults')->content([Form::make('form')
+                ->maxItemsForProcessing(4)
+                ->fillUsing(static fn (): array => ['empty' => [], 'cleared' => null])
+                ->schema([
+                    Repeater::make('empty'),
+                    Repeater::make('cleared'),
+                    Repeater::make('teams')->default(static fn (): array => [['name' => 'A'], ['name' => 'B', 'members' => []]])->schema([
+                        TextInput::make('name'),
+                        Repeater::make('members')->defaultItems(static fn (): int => 2)
+                            ->table([TableColumn::make('Role')])->compact()
+                            ->schema([TextInput::make('role')->default('member')->fillUsing(static fn (string $state): string => $state . '!')]),
+                    ]),
+                ])]),
             Page::make('record-items')->content([static::recordingForm('form', [
                 Repeater::make('notes')->defaultItems(0)->recordIdentity()->cloneable(Expression::state('body')->isNot('locked'))
                     ->afterStateUpdated(static function (Context $context): void {

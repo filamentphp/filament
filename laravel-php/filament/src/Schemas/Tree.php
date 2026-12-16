@@ -49,9 +49,31 @@ class Tree
         return $this->itemCount;
     }
 
-    public function hasCollections(): bool
+    public function checkItemCount(string $path, int $count, int $otherItems): void
     {
-        return $this->maxItemsForProcessingByPath !== [];
+        $limit = $this->maxItemsForProcessingByPath[$path];
+
+        if ($count > $limit) {
+            $error = $path;
+            $message = "The {$path} field may not have more than {$limit} items.";
+        } elseif ($count > $this->maxItemsForProcessing - $otherItems) {
+            $error = 'state';
+            $message = "The form may not have more than {$this->maxItemsForProcessing} items.";
+        } else {
+            return;
+        }
+
+        if ($this->isBrowserInput) {
+            throw ValidationException::withMessages([$error => $message]);
+        }
+
+        throw new LogicException($message);
+    }
+
+    /** @return list<string> */
+    public function getCollectionPaths(): array
+    {
+        return array_keys($this->maxItemsForProcessingByPath);
     }
 
     public function exceedsMaxItemsForProcessing(FormState $state): bool
@@ -205,17 +227,7 @@ class Tree
 
                 $limit = $component->getMaxItemsForProcessing($entry->context($context, $state));
                 $this->maxItemsForProcessingByPath[$path] = min($this->maxItemsForProcessingByPath[$path] ?? $limit, $limit);
-                $error = count($items) > $limit ? $path : ($this->itemCount > $this->maxItemsForProcessing ? 'state' : null);
-
-                if ($error !== null) {
-                    $message = $error === $path ? "The {$path} field may not have more than {$limit} items." : "The form may not have more than {$this->maxItemsForProcessing} items.";
-
-                    if ($this->isBrowserInput) {
-                        throw ValidationException::withMessages([$error => $message]);
-                    }
-
-                    throw new LogicException($message);
-                }
+                $this->checkItemCount($path, count($items), $this->itemCount - count($items));
 
                 $children = [];
                 $identity = $component->getItemIdentity();

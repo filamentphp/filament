@@ -320,8 +320,6 @@ You may run code after a new related item is created using the `AfterCreate()` m
 
 ```go
 import (
-	"log/slog"
-
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
 
@@ -332,7 +330,7 @@ forms.NewRepeater("comments").
 	Relationship[models.Post, models.Comment]("Comments").
 	RelationshipPersistence(filament.NewModelPersistence[models.Comment]().
 		AfterCreate(func(ctx *filament.Context, data map[string]any, comment *models.Comment) error {
-			slog.InfoContext(ctx, "Created a comment.", "id", comment.ID)
+			// ...
 
 			return nil
 		})).
@@ -341,7 +339,9 @@ forms.NewRepeater("comments").
 	})
 ```
 
-`AfterCreate()`, `AfterUpdate()` and `AfterDelete()` run once the save's transaction commits, like [`AfterSave()`](#continuing-after-a-save).
+`AfterCreate()`, `AfterUpdate()` and `AfterDelete()` run inside the save transaction. If a hook or a later write fails, the entire save rolls back, including database writes the hooks made using `ctx`.
+
+For work that should only run after commit, use [`AfterSave()`](#continuing-after-a-save) on the form's root mapping, not the relationship.
 
 ### Running code after updating a related item
 
@@ -349,8 +349,6 @@ You may run code after an existing related item is updated using the `AfterUpdat
 
 ```go
 import (
-	"log/slog"
-
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
 
@@ -361,7 +359,7 @@ forms.NewRepeater("comments").
 	Relationship[models.Post, models.Comment]("Comments").
 	RelationshipPersistence(filament.NewModelPersistence[models.Comment]().
 		AfterUpdate(func(ctx *filament.Context, data map[string]any, comment *models.Comment) error {
-			slog.InfoContext(ctx, "Updated a comment.", "id", comment.ID)
+			// ...
 
 			return nil
 		})).
@@ -376,10 +374,9 @@ You may run code after a related item is deleted using the `AfterDelete()` metho
 
 ```go
 import (
-	"log/slog"
-
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/db"
 
 	"app/models"
 )
@@ -388,9 +385,7 @@ forms.NewRepeater("comments").
 	Relationship[models.Post, models.Comment]("Comments").
 	RelationshipPersistence(filament.NewModelPersistence[models.Comment]().
 		AfterDelete(func(ctx *filament.Context, comment *models.Comment) error {
-			slog.InfoContext(ctx, "Deleted a comment.", "id", comment.ID)
-
-			return nil
+			return db.Table("deleted_comments").Insert(ctx, db.Values{"comment_id": comment.ID})
 		})).
 	Schema([]filament.Component{
 		// ...
@@ -463,7 +458,7 @@ When it deletes a repeater item, Filament works out the item's schema from its s
 
 ## Continuing after a save
 
-After a save, the form fills from the saved record. Use `AfterSave()` to run code once the transaction commits, such as clearing a cached list of recent posts:
+After a save, the form fills from the saved record. Use `AfterSave()` on the form's root mapping to run code once the transaction commits, such as clearing a cached list of recent posts:
 
 <DynamicSetting language="go" methods="AfterSave()" expressions="none" />
 

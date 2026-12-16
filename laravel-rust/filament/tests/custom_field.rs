@@ -13,7 +13,7 @@ use filament::forms::{
 };
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
-use filament::schemas::{CustomComponent, Method, Text};
+use filament::schemas::{Component, CustomComponent, Method, Text};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
@@ -693,11 +693,14 @@ async fn an_empty_custom_item_schema_still_submits_a_collection() {
     );
 }
 
-/// A field whose value is a flat list of tags, each item holding one `tag`.
+/// A field whose items hold one `tag`, optionally as a flat list.
 #[derive(Clone, Debug)]
 struct Tags {
     field: FieldBase,
     schema: Prop<Schema>,
+    count: Option<Prop<usize>>,
+    item_slots: Vec<Component>,
+    simple: bool,
 }
 
 filament::field_builders!(Tags);
@@ -723,8 +726,121 @@ impl Field for Tags {
         "tag-item"
     }
 
+    fn slots(&self, _: &Context, item: Option<(&str, usize, usize)>) -> Vec<Component> {
+        item.map_or_else(Vec::new, |_| self.item_slots.clone())
+    }
+
+    fn supports_local_items(&self) -> bool {
+        true
+    }
+
+    fn default_item_count(&self) -> Option<&Prop<usize>> {
+        self.count.as_ref()
+    }
+
     fn simple_item(&self) -> Option<&str> {
-        Some("tag")
+        self.simple.then_some("tag")
+    }
+}
+
+#[laravel::test]
+async fn undeclared_item_slot_collections_in_real_or_template_rows_defer_local_edits() {
+    let tags = Tags {
+        field: FieldBase::new("tags", "tags"),
+        schema: Prop::fixed(Schema::new([TextInput::new("tag")])),
+        count: Some(Prop::fixed(0)),
+        item_slots: vec![Repeater::new("references").into()],
+        simple: false,
+    };
+    for (field, state) in [
+        (tags.clone(), json!({"tags": [], "orders": []})),
+        (
+            tags.default(json!([{"tag": "news"}]))
+                .fill_using(|_, value| async move { Ok(value) }),
+            json!({"tags": ["0"], "tags.0.tag": "news", "tags.0.references": ["0"], "orders": []}),
+        ),
+    ] {
+        common::form_app(
+            Form::new("settings").schema((field, Repeater::new("orders").default_items(0))),
+        )
+        .get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state", state)
+        .missing("page.schema.0.props.localItems");
+    }
+}
+
+#[laravel::test]
+async fn a_nested_custom_collection_uses_only_fixed_counts_for_local_additions() {
+    let tags = Tags {
+        field: FieldBase::new("tags", "tags"),
+        schema: Prop::fixed(Schema::new([TextInput::new("tag").default("Featured")])),
+        count: Some(Prop::fixed(2)),
+        item_slots: Vec::new(),
+        simple: false,
+    };
+    for (field, mode, defaults) in [
+        (
+            Tags {
+                count: None,
+                ..tags.clone()
+            },
+            "create",
+            None,
+        ),
+        (tags.clone(), "create", Some(2)),
+        (
+            Tags {
+                count: Some(Prop::from(|_: Context| async { Ok(2) })),
+                ..tags.clone()
+            },
+            "copy",
+            None,
+        ),
+        (tags.clone().default(json!([{"tag": "news"}])), "copy", None),
+    ] {
+        let app = common::form_app(
+            Form::new("settings").schema([Repeater::new("posts").default_items(0).schema([field])]),
+        );
+        let mut nested = json!({"limit": 100, "mode": "create"});
+        if let Some(count) = defaults {
+            nested["defaultItems"] = json!(count);
+        }
+        app.get(PAGE).await.assert_inertia().equals(
+            "page.schema.0.props.localItems.fields",
+            json!({"posts": {"limit": 100, "mode": mode}, "posts.__fi__.tags": nested}),
+        );
+    }
+
+    let transformed = tags.clone().fill_using(|_, value| async move { Ok(value) });
+    assert_eq!(transformed.local_default_item_count(), None);
+
+    let simple = Tags {
+        simple: true,
+        ..tags
+    };
+    for (field, state) in [
+        (
+            simple.clone().default(json!(["news"])),
+            json!({
+                "posts": ["0"], "posts.0.tags": ["0"], "posts.0.tags.0.tag": "news"
+            }),
+        ),
+        (
+            simple,
+            json!({
+                "posts": ["0"], "posts.0.tags": ["0", "1"],
+                "posts.0.tags.0.tag": null, "posts.0.tags.1.tag": null
+            }),
+        ),
+    ] {
+        common::form_app(Form::new("settings").schema([Repeater::new("posts").schema([field])]))
+            .get(PAGE)
+            .await
+            .assert_inertia()
+            .equals("page.schema.0.props.localItems.fields.posts.mode", "copy")
+            .equals("page.schema.0.props.state", state);
     }
 }
 
@@ -733,6 +849,9 @@ async fn a_custom_field_with_simple_items_fills_and_submits_a_flat_list() {
     let tags = Tags {
         field: FieldBase::new("tags", "tags"),
         schema: Prop::fixed(Schema::new([TextInput::new("tag")])),
+        count: None,
+        item_slots: Vec::new(),
+        simple: true,
     };
     let submitted = Submitted::default();
     let app = common::form_app(

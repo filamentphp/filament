@@ -587,6 +587,26 @@ it('loads and submits relationships through the persistence owner when a layout 
     expect($comment->fresh()->body)->toBe('Edited')->and($other->comments()->sole()->body)->toBe('Unrelated');
 })->with(['class only' => true, 'different record' => false]);
 
+it('drops the mapped selector when cloning through a helper sharing the relationship path', function (): void {
+    $post = PersistedPost::create(['title' => 'Parent']);
+    $comment = $post->comments()->create(['body' => 'Stored']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        Repeater::make('notes')->key('helper')->cloneable()->submitted(false)->schema([TextInput::make('body')]),
+        Repeater::make('notes')->key('mapped')->relationship('comments')->schema([TextInput::make('body')]),
+    ]));
+
+    $state = ['notes' => ['original'], 'notes.original._record' => $comment->id, 'notes.original.body' => 'Stored'];
+    $changes = $this->postJson('/admin/persistence', [
+        'component' => 'form.helper', 'method' => 'clone', 'arguments' => ['item' => 'original'], 'state' => $state,
+    ])->assertOk()->json('state');
+    $copy = $changes['notes'][1];
+    expect($changes["notes.{$copy}._record"])->toBeNull();
+    $this->postJson('/admin/persistence', [
+        'component' => 'form', 'method' => 'submit', 'state' => [...$state, ...$changes, "notes.{$copy}.body" => 'Copied'],
+    ])->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Stored', 'Copied']);
+});
+
 it('retains the mapped rows when a helper repeater shares a revealed relationship path', function (bool $helperFirst, bool $submitHelper): void {
     $post = PersistedPost::create(['title' => 'Parent', 'notes' => []]);
     $comment = $post->comments()->create(['body' => 'Stored']);
@@ -971,6 +991,55 @@ it('loads and saves inferred owned relationships under the main record permissio
     expect($post->fresh()->title)->toBe('Updated')->and($post->comments()->sole()->body)->toBe('Changed')
         ->and(PersistedReply::count())->toBe(0)->and(PersistedMetadata::count())->toBe(0);
 });
+
+it('clones owned items and their children as new records through authorized writes', function (bool $customSave): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $comment = $post->comments()->create(['body' => 'First']);
+    $reply = $comment->replies()->create(['body' => 'Nested']);
+    $foreign = PersistedPost::create(['title' => 'Other'])->comments()->create(['body' => 'Foreign']);
+    $deny = true;
+    $policy = ModelPersistence::make()->authorizeUsing(static function (Operation $operation) use (&$deny): bool {
+        return ! $deny || $operation !== Operation::Create;
+    })->mutateDataBeforeCreateUsing(static fn (array $data): array => [...$data, 'body' => $data['body'] . ' copy']);
+
+    if ($customSave) {
+        $policy->saveUsing(static function (array $data, ?PersistedComment $subject, PersistedPost $parentSubject): PersistedComment {
+            $record = $subject ?? $parentSubject->comments()->make();
+            $record->fill(['body' => $data['body']])->save();
+
+            return $record;
+        });
+    }
+
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        Repeater::make('comments')->relationship(persistence: $policy)->addable(false)->cloneable()->schema([
+            TextInput::make('body'),
+            Repeater::make('replies')->relationship()->schema([TextInput::make('body')]),
+        ]),
+    ]));
+    $clone = ['component' => 'form.comments', 'method' => 'clone', 'arguments' => ['item' => '0']];
+    $state = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    $this->postJson('/admin/persistence', $clone + ['state' => ['comments.0._record' => $foreign->id] + $state])->assertNotFound();
+    $changes = $this->postJson('/admin/persistence', $clone + ['state' => $state])->assertOk()->json('state');
+    $copy = $changes['comments'][1];
+    $child = $changes["comments.{$copy}.replies"][0];
+    expect($copy)->not->toBe('0')->and($child)->not->toBe('0')
+        ->and($changes["comments.{$copy}._record"] ?? null)->toBeNull()
+        ->and($changes["comments.{$copy}.replies.{$child}._record"] ?? null)->toBeNull()
+        ->and($changes["comments.{$copy}.replies.{$child}.body"])->toBe('Nested');
+
+    $submit = ['component' => 'form', 'method' => 'submit', 'state' => ['title' => 'Saved'] + $changes + $state];
+    $this->postJson('/admin/persistence', $submit)->assertForbidden();
+    expect($post->fresh()->title)->toBe('Original')->and($post->comments()->count())->toBe(1);
+
+    $deny = false;
+    $this->postJson('/admin/persistence', $submit)->assertOk()->assertJsonMissingPath('errors');
+    $created = $post->comments()->whereKeyNot($comment->id)->sole();
+    expect($comment->fresh()->body)->toBe('First')->and($created->body)->toBe('First copy')
+        ->and($created->replies()->sole()->id)->not->toBe($reply->id)
+        ->and($created->replies()->sole()->body)->toBe('Nested')->and($reply->fresh()->comment_id)->toBe($comment->id);
+})->with([false, true]);
 
 it('persists related row order across saving and reloading and rolls it back on denial', function (bool $customSave): void {
     $post = PersistedPost::create(['title' => 'Original']);
@@ -2245,8 +2314,42 @@ it('runs relationship data, query and record hooks while loading and saving a re
     expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['First (edited)', 'hidden', 'skipped', 'Second (new)'])
         ->and($removed->fresh())->toBeNull()
         ->and($post->metadata()->value('summary'))->toBe('Summary')
-        ->and($events)->toEqualCanonicalizing(['created Summary', 'updated First (edited)', 'created Second (new)', 'deleted removed']);
+        ->and($events)->toEqualCanonicalizing(['created Summary in transaction', 'updated First (edited) in transaction', 'created Second (new) in transaction', 'deleted removed in transaction']);
 });
+
+it('rolls back related hooks and earlier writes without calling `afterSave()`', function (string $failure): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $kept = $post->comments()->create(['body' => 'Keep']);
+    $post->comments()->create(['body' => 'Remove']);
+    $events = [];
+    $hook = static function (string $event) use (&$events, $failure): Closure {
+        return static function () use (&$events, $event, $failure): void {
+            $events[] = $event;
+            PersistedPost::create(['title' => $event]);
+
+            if ($event === $failure) {
+                throw new RuntimeException('Hook failed.');
+            }
+        };
+    };
+    $comments = postMapping()->afterUpdate($hook('update'))->afterCreate($hook('create'))->afterDelete($hook('delete'));
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())
+        ->persistence(postMapping()->afterSave($hook('save')))->schema([
+            TextInput::make('title'),
+            Repeater::make('comments')->relationship(persistence: $comments)->schema([TextInput::make('body')]),
+        ]));
+
+    $this->withoutExceptionHandling();
+    expect(fn () => $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'title' => 'Changed', 'comments' => ['kept', 'new'], 'comments.kept._record' => $kept->id,
+        'comments.kept.body' => 'Updated', 'comments.new.body' => 'New',
+    ]]))->toThrow(RuntimeException::class, 'Hook failed.');
+
+    expect($events)->toBe(match ($failure) {
+        'update' => ['update'], 'create' => ['update', 'create'], 'delete' => ['update', 'create', 'delete'],
+    })->and(PersistedPost::pluck('title')->all())->toBe(['Original'])
+        ->and($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Keep', 'Remove']);
+})->with(['update', 'create', 'delete']);
 
 it('rejects query and record modifiers on a singular relationship, which would hide its record and save a second one', function (string $modifier): void {
     $post = PersistedPost::create(['title' => 'Post']);

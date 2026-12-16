@@ -145,6 +145,10 @@ Without a context, return fixed components or an empty schema without running ca
 
 If `getItemSchema()` builds different children from `$context` itself, return `true` from `hasDynamicSchema(): bool`, so a partial render refreshes the collection's headings with its rows. Callbacks passed to `schema()` don't need this.
 
+If you override `getDefault()` to generate empty items, call `$this->checkDefaultItems($context, $count)` before allocating them. It checks the lowest processing limit for the state path and the remaining form budget.
+
+For a collection that supports local edits, override `getLocalDefaultItemCount(): ?int` to return the fixed number of empty items. Return `null` if only the server can build the items, including when a simple collection starts with one or more `null` values.
+
 Each item renders as a `collection-item` with its key in the `item` prop. Override `getItemType(): string` to use your own item renderer, and return more props, other than `item`, from `getItemProps(Context $context): array`.
 
 In `getItemProps()`, the context is inside one item, so pass the collection's state to a setting of the collection itself, for example `$context->prop('deletable', $this->isDeletable, $this, ['state' => $context->get('../')])`.

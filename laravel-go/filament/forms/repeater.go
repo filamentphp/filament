@@ -303,29 +303,44 @@ func (r *Repeater) DefaultItems[V int | func(ctx *filament.Context) (int, error)
 // items as [Repeater.DefaultItems] says.
 func (r *Repeater) DefaultState(ctx *filament.Context) (any, error) {
 	if r.hasDefault {
+		value := r.defaultValue
 		if r.defaultUsing != nil {
-			return r.defaultUsing(ctx)
+			var err error
+			value, err = r.defaultUsing(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
+		count, err := wire.ItemCount(value)
+		if err != nil {
+			return nil, err
+		}
+		if err := r.CheckDefaultItems(ctx, count); err != nil {
+			return nil, err
+		}
+		if r.defaultUsing != nil {
+			return value, nil
 		}
 
 		// Each form gets its own copy of the fixed items.
-		encoded, err := json.Marshal(r.defaultValue)
+		encoded, err := json.Marshal(value)
 		if err != nil {
 			return nil, err
 		}
 		decoder := json.NewDecoder(bytes.NewReader(encoded))
 		decoder.UseNumber()
 
-		var items any
+		var decoded any
 
-		return items, decoder.Decode(&items)
+		return decoded, decoder.Decode(&decoded)
 	}
 
 	count, err := r.defaultItems.Resolve(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if count < 0 {
-		return nil, errors.New("filament: a repeater needs a DefaultItems count that isn't negative")
+	if err := r.CheckDefaultItems(ctx, count); err != nil {
+		return nil, err
 	}
 
 	items := make([]any, count)
@@ -408,8 +423,7 @@ func (r *Repeater) Deletable[V bool | func(ctx *filament.Context) (bool, error) 
 }
 
 // Cloneable sets whether the user can clone an item, false until it's set,
-// for each item as [Repeater.Deletable] is. A repeater with record identity
-// never clones.
+// for each item as [Repeater.Deletable] is. Copies start without record selectors.
 func (r *Repeater) Cloneable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](cloneable V) *Repeater {
 	r.cloneable = filament.NewProp[bool](cloneable)
 
@@ -555,7 +569,7 @@ func (r *Repeater) MaxItems[V int | func(ctx *filament.Context) (int, error) | f
 }
 
 // RecordIdentity carries each item's untrusted _record selector for an owned
-// collection mapping. It does not load or save records. Record copying is disabled.
+// collection mapping. It does not load or save records.
 func (r *Repeater) RecordIdentity(enabled bool) *Repeater {
 	r.recordIdentity = enabled
 	return r
@@ -625,7 +639,23 @@ func (r *Repeater) LocalItemSupport() filament.LocalItemSupport {
 // the state the request holds, and changes nothing when it doesn't.
 func (r *Repeater) Methods() map[string]filament.Method {
 	type item struct {
-		Item string `json:"item"`
+		Item     string          `json:"item"`
+		Identity json.RawMessage `json:"identity,omitempty"`
+	}
+	checkIdentity := func(arguments item, current filament.Item) error {
+		identity := r.ItemIdentity()
+		if identity == "" || arguments.Identity == nil {
+			return nil
+		}
+		selector, err := json.Marshal(current.Values[identity])
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(selector, arguments.Identity) {
+			return wire.InvalidArguments("arguments", "The item has changed. Open the confirmation again.")
+		}
+
+		return nil
 	}
 
 	return map[string]filament.Method{
@@ -663,11 +693,7 @@ func (r *Repeater) Methods() map[string]filament.Method {
 
 			return nil, nil
 		}),
-		repeaterDelete: filament.NewWriteMethod(func(ctx *filament.Context, arguments struct {
-			Item     string          `json:"item"`
-			Identity json.RawMessage `json:"identity,omitempty"`
-		},
-		) (any, error) {
+		repeaterDelete: filament.NewWriteMethod(func(ctx *filament.Context, arguments item) (any, error) {
 			items := r.Items(ctx)
 
 			index := itemIndex(items, arguments.Item)
@@ -675,14 +701,8 @@ func (r *Repeater) Methods() map[string]filament.Method {
 				return nil, nil
 			}
 
-			if identity := r.ItemIdentity(); identity != "" && arguments.Identity != nil {
-				current, err := json.Marshal(items[index].Values[identity])
-				if err != nil {
-					return nil, err
-				}
-				if !slices.Equal(current, arguments.Identity) {
-					return nil, wire.InvalidArguments("arguments", "The item has changed. Open the confirmation again.")
-				}
+			if err := checkIdentity(arguments, items[index]); err != nil {
+				return nil, err
 			}
 			if allowed, err := r.deletable.Resolve(r.ItemContext(ctx, arguments.Item)); !allowed || err != nil {
 				return nil, err
@@ -693,7 +713,7 @@ func (r *Repeater) Methods() map[string]filament.Method {
 			return nil, nil
 		}),
 		repeaterClone: filament.NewWriteMethod(func(ctx *filament.Context, arguments item) (any, error) {
-			if r.ItemIdentity() != "" {
+			if allowed, fixed := r.cloneable.Value(); fixed && !allowed && r.ItemIdentity() != "" {
 				return nil, web.Errorf(403, "Forbidden")
 			}
 			items := r.Items(ctx)
@@ -703,6 +723,9 @@ func (r *Repeater) Methods() map[string]filament.Method {
 				return nil, nil
 			}
 
+			if err := checkIdentity(arguments, items[index]); err != nil {
+				return nil, err
+			}
 			if full, err := r.full(ctx, items); full || err != nil {
 				return nil, err
 			}
@@ -711,7 +734,7 @@ func (r *Repeater) Methods() map[string]filament.Method {
 				return nil, err
 			}
 
-			copied := items[index].Clone(items.NewKey())
+			copied := r.CopyItem(ctx, items[index], items.NewKey())
 			r.SetItems(ctx, slices.Insert(items, index+1, copied))
 
 			return nil, nil
@@ -814,7 +837,7 @@ func (r *Repeater) ShouldRenderWithItem() bool { return len(r.table) > 0 }
 
 // ItemProps returns the item's label, whether it can be deleted unless it
 // always can, and whether it can be cloned when the repeater's own
-// `cloneable` doesn't cover it. Record-backed items are never cloned.
+// `cloneable` doesn't cover it.
 func (r *Repeater) ItemProps(*filament.Context) (map[string]any, error) {
 	props := map[string]any{}
 
@@ -822,12 +845,8 @@ func (r *Repeater) ItemProps(*filament.Context) (map[string]any, error) {
 		props["deletable"] = r.deletable
 	}
 
-	if cloneable, fixed := r.cloneable.Value(); !fixed || cloneable {
-		if r.ItemIdentity() != "" {
-			props["cloneable"] = false
-		} else if !fixed {
-			props["cloneable"] = r.cloneable
-		}
+	if _, fixed := r.cloneable.Value(); !fixed {
+		props["cloneable"] = r.cloneable
 	}
 
 	if r.hasItemLabel {

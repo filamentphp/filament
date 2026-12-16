@@ -3,6 +3,7 @@ package filament
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -846,6 +847,26 @@ func (f *FieldBase[Self]) ItemProps(*Context) (map[string]any, error) { return n
 
 // DependsOnSiblingItems lets the browser keep existing items by default.
 func (f *FieldBase[Self]) DependsOnSiblingItems() bool { return false }
+
+// CheckDefaultItems checks the field and remaining form limits before
+// DefaultState allocates items. Outside a form only the field limit applies.
+func (f *FieldBase[Self]) CheckDefaultItems(ctx *Context, count int) error {
+	if count < 0 {
+		return fmt.Errorf("filament: the field %q needs a non-negative DefaultItems count", f.name)
+	}
+	if check := ctx.where.checkDefaultItems; check != nil {
+		return check(count)
+	}
+	limit, err := f.maxItemsForProcessing.resolve(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if count > limit {
+		return fmt.Errorf("filament: the field %q holds %d items, more than its MaxItemsForProcessing of %d", f.name, count, limit)
+	}
+
+	return nil
+}
 
 // LocalDefaultItemCount returns 0 and true: a new surrounding item starts
 // with no items by default.

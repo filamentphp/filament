@@ -16,6 +16,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\UnorderedList;
+use Filament\Schemas\Slot;
 use Filament\Schemas\TableColumn;
 use Illuminate\Http\Request;
 
@@ -90,6 +91,40 @@ it('includes live ancestors and descendants in mixed limits and uses browser def
             'details.teams.__fi__.roles' => ['__fi__'], 'details.teams.__fi__.roles.__fi__.role' => ['5'],
         ])
         ->and(json_encode($local))->not->toContain('Alice', '123');
+});
+
+it('counts `belowContent()` collections beside their owner when adding rows with nested defaults', function (bool $collection): void {
+    $owner = $collection ? Repeater::make('owner')->defaultItems(0) : TextInput::make('owner');
+    $form = Form::make('edit')->maxItemsForProcessing(2)->schema([
+        $owner->belowContent(Repeater::make('references')->schema([TextInput::make('code')])),
+        Repeater::make('orders')->defaultItems(0)->schema([Repeater::make('lines')]),
+    ]);
+    $props = $form->render(new Context(Request::create('/')), 'edit')['props'];
+    $local = $props['localItems'];
+
+    expect($props['state']->references)->toBe(['0'])
+        ->and($local['limit'])->toBe(2)
+        ->and($local['fields']->references['limit'])->toBe(100)
+        ->and($local['fields']->orders['mode'])->toBe('create')
+        ->and($local['fields']->{'orders.__fi__.lines'}['defaultItems'])->toBe(1);
+})->with([false, true]);
+
+it('leaves edits to the server when a custom item slot adds a collection outside the declared schema', function (): void {
+    $groups = new class('groups') extends Repeater
+    {
+        public function getItemSlots(string $item, int $index): array
+        {
+            return [app(Slot::class, ['name' => 'details', 'owner' => $this])->statePath('')->schema([Repeater::make('references')])];
+        }
+    };
+    $form = Form::make('edit')->maxItemsForProcessing(2)->schema([
+        $groups,
+        Repeater::make('orders')->defaultItems(0),
+    ]);
+    $props = $form->render(new Context(Request::create('/')), 'edit')['props'];
+
+    expect($props['state']->{'groups.0.references'})->toBe(['0'])
+        ->and($props)->not->toHaveKey('localItems');
 });
 
 it('defers `afterStateUpdated()` until the browser sends the changed collection', function (): void {

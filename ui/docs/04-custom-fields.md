@@ -232,6 +232,8 @@ function deleteItem(name: string, item: string) {
 
 Use `{ name }` to append, `{ name, after: item }` to insert, `{ name, copy: item }` to clone, or `{ name, order: items }` with the full new order. `name` is the repeater's state path.
 
+Use item keys for reordering, never record selectors or row positions. Send the final order once on drop and discard the draft on cancellation. For record-backed items, let the server clone the item so the copy and its children start without record selectors.
+
 A local edit resolves to `result: true` without running the method, or `result: false` when it reaches the item limit. Omit the edit for a live field, or when the method does more than change the list.
 
 ## Rendering a custom collection

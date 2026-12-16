@@ -337,6 +337,116 @@ func TestPersistenceIsolatesFormsAndAtomicallySavesTheirOwnedTrees(t *testing.T)
 	client.AssertDatabaseCount("persisted_articles", 2)
 }
 
+func TestPersistenceClonesOwnedItemsAndTheirChildrenThroughAuthorizedCreates(t *testing.T) {
+	for _, customSave := range []bool{false, true} {
+		t.Run(fmt.Sprintf("customSave=%t", customSave), func(t *testing.T) {
+			deny := true
+			policy := filament.NewModelPersistence[conditionalNote]().
+				AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
+					if deny && operation == filament.PersistenceOperationCreate {
+						return web.Errorf(http.StatusForbidden, "Cannot create")
+					}
+
+					return nil
+				}).
+				MutateDataBeforeCreateUsing(func(_ *filament.Context, data map[string]any) (map[string]any, error) {
+					data["body"] = data["body"].(string) + " copy"
+
+					return data, nil
+				})
+			customCreates := 0
+			if customSave {
+				policy.SaveUsing(func(ctx *filament.Context, data map[string]any) (*conditionalNote, error) {
+					record, err := ctx.Subject[conditionalNote]()
+					if err != nil {
+						return nil, err
+					}
+					if record != nil {
+						return record, model.Update(ctx, record, db.Values{"body": data["body"]})
+					}
+					parent, err := ctx.ParentSubject[conditionalCollectionArticle]()
+					if err != nil {
+						return nil, err
+					}
+					customCreates++
+					record = &conditionalNote{Body: data["body"].(string)}
+
+					return record, model.CreateRelated(ctx, parent, "notes", record)
+				})
+			}
+			article := conditionalCollectionArticle{Title: "Original", Owner: "Editor"}
+			client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[conditionalCollectionArticle]().ResolveUsing(func(ctx *filament.Context) (*conditionalCollectionArticle, error) {
+				record, err := model.Find[conditionalCollectionArticle](ctx, article.ID)
+
+				return &record, err
+			})).Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().
+				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
+				forms.NewTextInput("title"),
+				forms.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").
+					RelationshipPersistence(policy).Addable(false).Cloneable(true).Schema([]filament.Component{
+					forms.NewTextInput("body"),
+					forms.NewRepeater("annotations").Relationship[conditionalNote, persistedAnnotation]("Annotations").Schema([]filament.Component{
+						forms.NewTextInput("content"),
+					}),
+				}),
+			}))
+			ctx := client.Context()
+			other := conditionalCollectionArticle{Title: "Other", Owner: "Other"}
+			if err := model.Create(ctx, &article); err != nil {
+				t.Fatal(err)
+			}
+			if err := model.Create(ctx, &other); err != nil {
+				t.Fatal(err)
+			}
+			note := conditionalNote{Body: "First"}
+			foreign := conditionalNote{Body: "Foreign"}
+			annotation := persistedAnnotation{Content: "Nested"}
+			if err := model.CreateRelated(ctx, &article, "notes", &note); err != nil {
+				t.Fatal(err)
+			}
+			if err := model.CreateRelated(ctx, &other, "notes", &foreign); err != nil {
+				t.Fatal(err)
+			}
+			if err := model.CreateRelated(ctx, &note, "annotations", &annotation); err != nil {
+				t.Fatal(err)
+			}
+
+			state := client.Get(editPage).AssertOK().Prop[map[string]any]("page.schema.0.props.state")
+			clone := func(state map[string]any) *webtest.Response {
+				return client.PostJSON(methodsURL, call("form.notes", "clone", map[string]any{"item": "0"}, state))
+			}
+			clone(holding(state, map[string]any{"notes.0._record": foreign.ID})).AssertStatus(http.StatusNotFound)
+			changes := clone(state).AssertOK().JSON[map[string]any]()["state"].(map[string]any)
+			copied := changes["notes"].([]any)[1].(string)
+			children := "notes." + copied + ".annotations"
+			child := changes[children].([]any)[0].(string)
+			if copied == "0" || child == "0" || changes["notes."+copied+"._record"] != nil || changes[children+"."+child+"._record"] != nil {
+				t.Fatalf("expected fresh item keys and no record selectors, got %v", changes)
+			}
+			assertJSONEqual(t, changes[children+"."+child+".content"], "Nested")
+
+			state = holding(state, changes)
+			state["title"] = "Saved"
+			submit(client, state).AssertStatus(http.StatusForbidden)
+			client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Original"}).
+				AssertDatabaseCount("persisted_notes", 2).AssertDatabaseCount("persisted_annotations", 1)
+
+			deny = false
+			assertSubmitted(t, submit(client, state))
+			created, err := model.Related[conditionalNote](&article, "notes").Where("body", "=", "First copy").First(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.AssertDatabaseCount("persisted_notes", 3).AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "First"}).
+				AssertDatabaseCount("persisted_annotations", 2).AssertDatabaseHas("persisted_annotations", db.Values{"id": annotation.ID, "note_id": note.ID}).
+				AssertDatabaseHas("persisted_annotations", db.Values{"note_id": created.ID, "content": "Nested"})
+			if customSave && customCreates != 1 {
+				t.Fatalf("got %d custom creates, want 1", customCreates)
+			}
+		})
+	}
+}
+
 func TestPersistenceRetainsRelatedRowOrderAndRollsItBackOnDenial(t *testing.T) {
 	for _, customSave := range []bool{false, true} {
 		t.Run(fmt.Sprintf("customSave=%t", customSave), func(t *testing.T) {
@@ -1598,6 +1708,91 @@ func TestFilteredSiblingRepeatersOnlyDeleteOriginallyMatchingRecords(t *testing.
 	}
 }
 
+func TestRelatedHooksAndEarlierWritesRollBackWithoutAfterSave(t *testing.T) {
+	article := persistedArticle{Title: "Original", Owner: "Editor"}
+	var failure string
+	var events []string
+	hook := func(ctx *filament.Context, event string) error {
+		events = append(events, event)
+		if err := model.Create(ctx, &persistedArticle{Title: event, Owner: "Audit"}); err != nil {
+			return err
+		}
+		if failure == event {
+			return errors.New("hook failed")
+		}
+
+		return nil
+	}
+	notes := filament.NewModelPersistence[persistedNote]().
+		AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
+			if failure == "later write" && operation == filament.PersistenceOperationDelete {
+				return web.Errorf(http.StatusForbidden, "Cannot delete")
+			}
+
+			return nil
+		}).
+		AfterUpdate(func(ctx *filament.Context, _ map[string]any, _ *persistedNote) error {
+			return hook(ctx, "update")
+		}).
+		AfterCreate(func(ctx *filament.Context, _ map[string]any, _ *persistedNote) error {
+			return hook(ctx, "create")
+		}).
+		AfterDelete(func(ctx *filament.Context, _ *persistedNote) error {
+			return hook(ctx, "delete")
+		})
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+		record, err := model.Find[persistedArticle](ctx, article.ID)
+
+		return &record, err
+	})).Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		AfterSave(func(ctx *filament.Context) error { return hook(ctx, "save") })).Schema([]filament.Component{
+		forms.NewTextInput("title"),
+		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").RelationshipPersistence(notes).
+			Schema([]filament.Component{forms.NewTextInput("body")}),
+	}))
+	ctx := client.Context()
+	if err := model.Create(ctx, &article); err != nil {
+		t.Fatal(err)
+	}
+	kept := persistedNote{Body: "Keep"}
+	removed := persistedNote{Body: "Remove"}
+	for _, note := range []*persistedNote{&kept, &removed} {
+		if err := model.CreateRelated(ctx, &article, "notes", note); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := map[string]any{
+		"title": "Changed", "notes": []string{"kept", "new"}, "notes.kept._record": kept.ID,
+		"notes.kept.body": "Updated", "notes.new.body": "New",
+	}
+	for _, test := range []struct {
+		failure string
+		status  int
+		events  []string
+	}{
+		{"update", http.StatusInternalServerError, []string{"update"}},
+		{"create", http.StatusInternalServerError, []string{"update", "create"}},
+		{"delete", http.StatusInternalServerError, []string{"update", "create", "delete"}},
+		{"later write", http.StatusForbidden, []string{"update", "create"}},
+	} {
+		failure, events = test.failure, nil
+		submit(client, state).AssertStatus(test.status)
+		if diff := gocmp.Diff(test.events, events); diff != "" {
+			t.Fatalf("hooks before %s failure differ (-want +got):\n%s", failure, diff)
+		}
+		client.AssertDatabaseCount("persisted_articles", 1).AssertDatabaseHas("persisted_articles", db.Values{"title": "Original"}).
+			AssertDatabaseCount("persisted_notes", 2).AssertDatabaseHas("persisted_notes", db.Values{"id": kept.ID, "body": "Keep"}).
+			AssertDatabaseHas("persisted_notes", db.Values{"id": removed.ID, "body": "Remove"})
+	}
+	failure, events = "", nil
+	assertSubmitted(t, submit(client, state))
+	if diff := gocmp.Diff([]string{"update", "create", "delete", "save"}, events); diff != "" {
+		t.Fatalf("hooks on success differ (-want +got):\n%s", diff)
+	}
+	client.AssertDatabaseCount("persisted_articles", 5)
+}
+
 func TestPersistenceRunsRelationshipDataQueryAndRecordHooksForARepeaterAndASection(t *testing.T) {
 	var selected int64
 	var events []string
@@ -1686,6 +1881,9 @@ func TestPersistenceRunsRelationshipDataQueryAndRecordHooksForARepeaterAndASecti
 	}).AssertStatus(http.StatusNotFound).AssertJSONPath("message", "db: no row in persisted_notes matched the query")
 	client.AssertDatabaseHas("persisted_notes", db.Values{"id": records["skipped"].ID, "body": "skipped"}).
 		AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Original"}).AssertDatabaseCount("persisted_details", 0)
+	// The details hook runs before the notes reject the selector and roll back the save.
+	assertJSONEqual(t, events, []string{"created Forged"})
+	events = nil
 
 	assertSubmitted(t, submit(client, map[string]any{
 		"title": "Saved", "details.summary": " Summary ", "notes": []string{"first", "new"},

@@ -74,6 +74,23 @@ func (f *formSettings) localItems(ctx context.Context, resolved *tree, rendered 
 	if schema == nil {
 		return nil
 	}
+	// A custom item's slots can add collections outside the declared schema.
+	for _, index := range resolved.fields() {
+		entry := &resolved.entries[index]
+		if entry.itemSchema() == nil || template.Fields[entry.path] != nil {
+			continue
+		}
+		path := ""
+		for segment := range strings.SplitSeq(entry.path, ".") {
+			if template.Fields[path] != nil {
+				segment = templateItem
+			}
+			path = join(path, segment)
+		}
+		if template.Fields[path] == nil {
+			return nil
+		}
+	}
 	// A dotted sibling under a collection is not a child of its item.
 	for path := range template.paths {
 		for parent := path; strings.Contains(parent, "."); {
@@ -103,6 +120,9 @@ func (f *formSettings) localItems(ctx context.Context, resolved *tree, rendered 
 	example.template = template
 	for _, index := range example.fields() {
 		entry := &example.entries[index]
+		if entry.itemSchema() != nil && template.Fields[entry.path] == nil {
+			return nil
+		}
 		if entry.itemSchema() != nil || !template.paths[entry.path] {
 			continue
 		}
@@ -165,6 +185,10 @@ func (t *itemTemplate) project(resolved *tree, indexes []int, rendered []wireNod
 				return nil
 			}
 			if entry.itemSchema() == nil {
+				if !t.projectChildren(resolved, entry, current, node) {
+					return nil
+				}
+
 				continue
 			}
 			if branch.protected || branch.existingOnly {
@@ -193,26 +217,8 @@ func (t *itemTemplate) project(resolved *tree, indexes []int, rendered []wireNod
 				return nil
 			}
 		default:
-			if len(entry.children) == 0 {
-				continue
-			}
-			before := len(t.Fields)
-			body := t.project(resolved, entry.children, current.Schema)
-			if body == nil {
+			if !t.projectChildren(resolved, entry, current, node) {
 				return nil
-			}
-			hasExamples := schemaHasExamples(body)
-			if before == len(t.Fields) && !hasExamples {
-				continue
-			}
-			settings := settingsOf(component)
-			if settings == nil || current.Hidden || !localVisibility(settings.hidden, settings.disabled) || hasTemplateItem(settings.key) || hasTemplateItem(settings.statePath) {
-				return nil
-			}
-			if hasExamples {
-				node.hidden = fixed(false)
-				node.node.Props = current.Props
-				node.key, node.statePath, node.schema = settings.key, settings.statePath, fixed(body)
 			}
 
 			continue
@@ -222,6 +228,49 @@ func (t *itemTemplate) project(resolved *tree, indexes []int, rendered []wireNod
 	}
 
 	return projected
+}
+
+func (t *itemTemplate) projectChildren(resolved *tree, entry *entry, current wireNode, node *projectedNode) bool {
+	children := entry.children
+	if entry.field != nil {
+		children = entry.slots
+	}
+	if len(children) == 0 {
+		return true
+	}
+	before := len(t.Fields)
+	body := t.project(resolved, children, current.Schema)
+	if body == nil {
+		return false
+	}
+	hasExamples := schemaHasExamples(body)
+	if before == len(t.Fields) && !hasExamples {
+		return true
+	}
+	if current.Hidden || len(children) != len(current.Schema) {
+		return false
+	}
+	var key, statePath string
+	if field := entry.field; field != nil {
+		if !localVisibility(field.hidden, field.disabled) {
+			return false
+		}
+		// Field slots inherit the enclosing state path, not the field's name.
+		key = field.fieldKey()
+	} else {
+		settings := settingsOf(entry.component)
+		if settings == nil || !localVisibility(settings.hidden, settings.disabled) || hasTemplateItem(settings.key) || hasTemplateItem(settings.statePath) {
+			return false
+		}
+		key, statePath = settings.key, settings.statePath
+	}
+	if hasExamples {
+		node.hidden = fixed(false)
+		node.node.Props = current.Props
+		node.key, node.statePath, node.schema = key, statePath, fixed(body)
+	}
+
+	return true
 }
 
 func itemSupport(component Component) LocalItemSupport {
@@ -244,7 +293,10 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 		return true
 	}
 
-	if len(base.contentSlots) > 0 || len(base.hints.hintSlots("")) > 0 {
+	if len(base.hints.hintSlots("")) > 0 || len(base.affixActions) > 0 || len(base.suffixActions) > 0 {
+		return false
+	}
+	if len(base.contentSlots) > 0 && (owner == nil || base.hidden.using != nil || base.hidden.value) {
 		return false
 	}
 
@@ -281,7 +333,7 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 	}
 	local := &localItemField{Limit: limit, Mode: "create"}
 	// Only the server can start a new item's collection with items it can't count.
-	if count, ok := field.LocalDefaultItemCount(); !ok || count > limit {
+	if count, ok := field.LocalDefaultItemCount(); !ok || count < 0 || count > limit {
 		if owner != nil {
 			owner.Mode = "copy"
 		}
@@ -304,6 +356,12 @@ func (t *itemTemplate) inspect(branch *itemBranch, schema *Schema, parent string
 		if field, ok := component.(Field); ok {
 			if owner == nil || !t.field(branch, field, join(parent, field.base().name), field.ItemSchema(), owner) {
 				return false
+			}
+			// The enclosing row may not exist yet, so inspect its declared slots.
+			for _, slot := range field.base().contentSlots {
+				if slot.schema.dynamic() || !t.inspect(branch, slot.schema.value, parent, owner) {
+					return false
+				}
 			}
 		} else if !t.content(branch, component, parent, owner) {
 			return false

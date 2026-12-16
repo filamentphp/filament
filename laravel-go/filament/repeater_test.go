@@ -385,6 +385,38 @@ func TestARepeatersMethodsAddDeleteDuplicateAndReorderItsItems(t *testing.T) {
 	client.PostJSON(methodsURL, call("form.members.a", "add", map[string]any{}, state)).AssertNotFound()
 }
 
+func TestCloningARepeaterClearsOnlyDeclaredSelectorsAndKeepsPlainDataKeys(t *testing.T) {
+	for _, identified := range []bool{false, true} {
+		t.Run(fmt.Sprintf("identified=%t", identified), func(t *testing.T) {
+			client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+				forms.NewRepeater("teams").RecordIdentity(identified).Cloneable(true).Schema([]filament.Component{
+					forms.NewRepeater("members").RecordIdentity(identified).Schema([]filament.Component{
+						forms.NewTextInput("name"),
+					}),
+				}),
+			}))
+			state := map[string]any{
+				"teams": []string{"a"}, "teams.a.members": []string{"b"}, "teams.a.members.b.name": "Ada",
+			}
+			arguments := map[string]any{"item": "a"}
+			if identified {
+				state["teams.a._record"], state["teams.a.members.b._record"] = 1, 2
+				arguments["identity"] = 3
+				client.PostJSON(methodsURL, call("form.teams", "clone", arguments, state)).AssertUnprocessable().AssertInvalid("arguments")
+				arguments["identity"] = 1
+			}
+			response := client.PostJSON(methodsURL, call("form.teams", "clone", arguments, state)).AssertOK()
+			changes := response.JSON[map[string]any]()["state"].(map[string]any)
+			copyPath := "teams." + changes["teams"].([]any)[1].(string)
+			member := changes[copyPath+".members"].([]any)[0].(string)
+			if (member == "b") == identified || changes[copyPath+"._record"] != nil || changes[copyPath+".members."+member+"._record"] != nil {
+				t.Fatalf("unexpected copy keys or selectors: %v", changes)
+			}
+			assertJSONEqual(t, changes[copyPath+".members."+member+".name"], "Ada")
+		})
+	}
+}
+
 func TestADisabledRepeaterCantChangeAndAHiddenOneCantBeCalled(t *testing.T) {
 	var submitted map[string]any
 

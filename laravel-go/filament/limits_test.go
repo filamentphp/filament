@@ -1,7 +1,9 @@
 package filament_test
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -99,6 +101,258 @@ func TestRepeatersSharingAPathRespectTheLowestMaxItemsForProcessingInEitherOrder
 			state["members"] = []string{"a", "b", "c"}
 			client.PostJSON(methodsURL, update("members", state)).AssertUnprocessable().AssertInvalid("members")
 			submit(client, state).AssertUnprocessable().AssertInvalid("members")
+		})
+	}
+}
+
+func TestRepeaterDefaultsRespectTheStrictestSharedLimitBeforeAllocationOrFill(t *testing.T) {
+	for name, members := range map[string]*forms.Repeater{
+		"count": forms.NewRepeater("members").DefaultItems(func(*filament.Context) (int, error) { return math.MaxInt, nil }),
+		"rows":  forms.NewRepeater("members").Default([]map[string]any{{}, {}, {}}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+				members.Key("names").MaxItemsForProcessing(math.MaxInt).FillUsing(func(_ *filament.Context, value any) (any, error) {
+					calls++
+
+					return value, nil
+				}),
+				forms.NewRepeater("members").Key("roles").MaxItemsForProcessing(2),
+			}))
+			client.Get(editPage).AssertStatus(http.StatusInternalServerError)
+			client.PostJSON(methodsURL, update("members", map[string]any{})).AssertUnprocessable().AssertInvalid("members")
+			if calls != 0 {
+				t.Fatalf("got %d fills, want 0", calls)
+			}
+		})
+	}
+}
+
+func TestRepeaterDefaultsLeaveRoomForSuppliedSiblingsInEitherOrder(t *testing.T) {
+	for _, nested := range []bool{false, true} {
+		for _, suppliedFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("nested=%t/suppliedFirst=%t", nested, suppliedFirst), func(t *testing.T) {
+				calls := 0
+				members := forms.NewRepeater("members").DefaultItems(2).FillUsing(func(_ *filament.Context, value any) (any, error) {
+					calls++
+
+					return value, nil
+				})
+				fields := []filament.Component{members, forms.NewRepeater("guests")}
+				if suppliedFirst {
+					slices.Reverse(fields)
+				}
+				loaded := map[string]any{"guests": []map[string]any{{}, {}}}
+				state := map[string]any{"guests": []string{"a", "b"}}
+				if nested {
+					members.Default([]map[string]any{{}, {}})
+					fields = []filament.Component{forms.NewRepeater("teams").Schema(fields)}
+					loaded = map[string]any{"teams": []any{loaded}}
+					state = map[string]any{"teams": []string{"t"}, "teams.t.guests": []string{"a", "b"}}
+				}
+				client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(3).
+					FillUsing(func(*filament.Context) (any, error) { return loaded, nil }).Schema(fields))
+				client.Get(editPage).AssertStatus(http.StatusInternalServerError)
+				client.PostJSON(methodsURL, update("members", state)).AssertUnprocessable().AssertInvalid("state")
+				if calls != 0 {
+					t.Fatalf("got %d default fills, want 0", calls)
+				}
+			})
+		}
+	}
+}
+
+func TestRepeaterDefaultsUseTheTransformedCountOfEarlierSuppliedSiblings(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(3).
+		FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"guests": []map[string]any{{}, {}}}, nil
+		}).Schema([]filament.Component{
+		forms.NewRepeater("guests").FillUsing(func(_ *filament.Context, value any) (any, error) {
+			return value.([]any)[:1], nil
+		}),
+		forms.NewRepeater("members").DefaultItems(2),
+	}))
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
+		"guests": []any{"0"}, "members": []any{"0", "1"},
+	})
+}
+
+func TestRepeaterDefaultsCanGrowWhenSuppliedSiblingsShrinkInEitherOrder(t *testing.T) {
+	for _, suppliedFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("suppliedFirst=%t", suppliedFirst), func(t *testing.T) {
+			fields := []filament.Component{
+				forms.NewRepeater("members").DefaultItems(1).FillUsing(func(_ *filament.Context, value any) (any, error) {
+					return append(value.([]any), map[string]any{}), nil
+				}),
+				forms.NewRepeater("guests").FillUsing(func(_ *filament.Context, value any) (any, error) {
+					return value.([]any)[:1], nil
+				}),
+			}
+			if suppliedFirst {
+				slices.Reverse(fields)
+			}
+			client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(3).
+				FillUsing(func(*filament.Context) (any, error) {
+					return map[string]any{"guests": []map[string]any{{}, {}}}, nil
+				}).Schema(fields))
+			client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
+				"guests": []any{"0"}, "members": []any{"0", "1"},
+			})
+		})
+	}
+}
+
+func TestRepeaterDefaultsCountDecodedRowsButGiveTheOriginalValueToFill(t *testing.T) {
+	var rows any = json.RawMessage(`[{}]`)
+	calls := 0
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewRepeater("members").MaxItemsForProcessing(1).
+			Default(func(*filament.Context) (any, error) { return rows, nil }).
+			FillUsing(func(_ *filament.Context, value any) (any, error) {
+				calls++
+				if raw, ok := value.(json.RawMessage); !ok || string(raw) != `[{}]` {
+					t.Errorf("got %T %v, want the raw JSON", value, value)
+				}
+
+				return value, nil
+			}),
+	}))
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.members", []any{"0"})
+	rows = &[]map[string]any{{}, {}}
+	client.PostJSON(methodsURL, update("members", map[string]any{})).AssertUnprocessable().AssertInvalid("members")
+	// The length alone exceeds the limit, so even non-serializable rows need no conversion.
+	type namedRows []func()
+	rows = &namedRows{nil, nil}
+	client.PostJSON(methodsURL, update("members", map[string]any{})).AssertUnprocessable().AssertInvalid("members")
+	if calls != 1 {
+		t.Fatalf("got %d fills, want 1", calls)
+	}
+}
+
+func TestNestedDefaultsReserveTheDecodedRowsOfSuppliedSiblings(t *testing.T) {
+	var guests any = json.RawMessage(`[{}]`)
+	calls := 0
+	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(3).Schema([]filament.Component{
+		forms.NewRepeater("teams").Default(func(*filament.Context) (any, error) {
+			return filament.Items{{Key: "a", Values: map[string]any{"guests": guests}}}, nil
+		}).Schema([]filament.Component{
+			forms.NewRepeater("members").DefaultItems(1).FillUsing(func(_ *filament.Context, value any) (any, error) {
+				calls++
+
+				return value, nil
+			}),
+			forms.NewRepeater("guests"),
+		}),
+	}))
+	client.Get(editPage).AssertOK()
+	guests = &[]map[string]any{{}, {}}
+	client.PostJSON(methodsURL, update("teams", map[string]any{})).AssertUnprocessable().AssertInvalid("state")
+	if calls != 1 {
+		t.Fatalf("got %d fills, want 1", calls)
+	}
+}
+
+func TestNestedDefaultsShareTheRemainingFormBudgetBeforeFillingSiblings(t *testing.T) {
+	for name, members := range map[string]*forms.Repeater{
+		"count": forms.NewRepeater("members").DefaultItems(2),
+		"rows": forms.NewRepeater("members").Default(func(*filament.Context) (any, error) {
+			return []map[string]any{{}, {}}, nil
+		}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(5).Schema([]filament.Component{
+				forms.NewRepeater("teams").DefaultItems(2).Schema([]filament.Component{
+					members.FillUsing(func(_ *filament.Context, value any) (any, error) {
+						calls++
+
+						return value, nil
+					}),
+				}),
+			}))
+			client.Get(editPage).AssertStatus(http.StatusInternalServerError)
+			if calls != 1 {
+				t.Fatalf("got %d fills, want 1", calls)
+			}
+			calls = 0
+			client.PostJSON(methodsURL, update("teams", map[string]any{"teams": []string{"a", "b"}})).AssertUnprocessable().AssertInvalid("state")
+			if calls != 1 {
+				t.Fatalf("got %d fills from browser input, want 1", calls)
+			}
+		})
+	}
+}
+
+func TestTheLocalFormBudgetIncludesRowsInFieldContentSlots(t *testing.T) {
+	// The reference, a new order and its first line fit exactly at three.
+	for _, limit := range []int{2, 3} {
+		t.Run(fmt.Sprintf("limit %d", limit), func(t *testing.T) {
+			client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(limit).Schema([]filament.Component{
+				forms.NewTextInput("name").BelowContent([]filament.Component{forms.NewRepeater("references")}),
+				forms.NewRepeater("orders").DefaultItems(0).Schema([]filament.Component{forms.NewRepeater("lines")}),
+			}))
+
+			const local = "page.schema.0.props.localItems."
+			client.Get(editPage).AssertOK().
+				AssertProp("page.schema.0.props.state", map[string]any{"name": "", "references": []string{"0"}, "orders": []string{}}).
+				AssertProp(local+"limit", limit).
+				AssertProp(local+"fields", map[string]any{
+					"references":          map[string]any{"limit": 100, "mode": "create"},
+					"orders":              map[string]any{"limit": 100, "mode": "create"},
+					"orders.__fi__.lines": map[string]any{"limit": 100, "mode": "create", "defaultItems": 1},
+				}).
+				AssertProp(local+"state", map[string]any{"orders.__fi__.lines": []string{"__fi__"}}).
+				AssertProp(local+"schema.0.schema.0.schema.0.key", "form.name.@belowContent.references")
+		})
+	}
+}
+
+func TestTheLocalFormBudgetIncludesSlotsWithinAnEmptyRepeaterAtTheirEnclosingPath(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewRepeater("orders").DefaultItems(0).Schema([]filament.Component{
+			schemas.NewSection("Details").StatePath("details").Schema([]filament.Component{
+				forms.NewTextInput("name").BelowContent([]filament.Component{forms.NewRepeater("lines")}),
+			}),
+		}),
+	}))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.localItems.fields", map[string]any{
+			"orders":                      map[string]any{"limit": 100, "mode": "create"},
+			"orders.__fi__.details.lines": map[string]any{"limit": 100, "mode": "create", "defaultItems": 1},
+		}).
+		AssertProp("page.schema.0.props.localItems.state", map[string]any{
+			"orders.__fi__.details.name":  "",
+			"orders.__fi__.details.lines": []string{"__fi__"},
+		})
+}
+
+func TestAnUndeclaredCollectionInAnItemSlotLeavesTheFormBudgetToTheServer(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(3).Schema([]filament.Component{
+		forms.NewRepeater("groups").ExtraItemActionsUsing(func(*filament.Context) ([]filament.Component, error) {
+			return []filament.Component{forms.NewRepeater("references")}, nil
+		}),
+		forms.NewRepeater("orders").DefaultItems(0).Schema([]filament.Component{forms.NewRepeater("lines")}),
+	}))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.state", map[string]any{"groups": []string{"0"}, "groups.0.references": []string{"0"}, "orders": []string{}}).
+		AssertPropMissing("page.schema.0.props.localItems")
+}
+
+func TestDynamicFieldContentSlotsLeaveTheFormBudgetToTheServer(t *testing.T) {
+	for name, field := range map[string]filament.Component{
+		"scalar": forms.NewTextInput("name").BelowContent(func(*filament.Context) ([]filament.Component, error) {
+			return []filament.Component{forms.NewRepeater("references")}, nil
+		}),
+		"empty repeater": forms.NewRepeater("orders").DefaultItems(0).Schema([]filament.Component{
+			forms.NewTextInput("name").BelowContent(func(*filament.Context) ([]filament.Component, error) {
+				panic("an empty repeater must not evaluate item slots")
+			}),
+		}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := newPage(t, forms.NewForm("form").Schema([]filament.Component{field, forms.NewRepeater("guests")}))
+			client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.localItems")
 		})
 	}
 }

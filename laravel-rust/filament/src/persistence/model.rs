@@ -676,8 +676,8 @@ impl<M: Model> ModelPersistence<M> {
         self
     }
 
-    /// Runs once the transaction that created a record commits, with the data it wrote and the
-    /// record in [`Context::subject`]. An error here cannot roll back committed data.
+    /// Runs inside the transaction after creating a record, with the data it wrote and the
+    /// record in [`Context::subject`]. Returning an error rolls back the save.
     #[must_use]
     pub fn after_create<F, Fut>(mut self, callback: F) -> Self
     where
@@ -690,8 +690,8 @@ impl<M: Model> ModelPersistence<M> {
         self
     }
 
-    /// Runs once the transaction that updated a record commits, with the data it wrote and the
-    /// record in [`Context::subject`]. An error here cannot roll back committed data.
+    /// Runs inside the transaction after updating a record, with the data it wrote and the
+    /// record in [`Context::subject`]. Returning an error rolls back the save.
     #[must_use]
     pub fn after_update<F, Fut>(mut self, callback: F) -> Self
     where
@@ -704,8 +704,8 @@ impl<M: Model> ModelPersistence<M> {
         self
     }
 
-    /// Runs once the transaction that deleted a record commits, with the deleted record in
-    /// [`Context::subject`]. An error here cannot roll back committed data.
+    /// Runs inside the transaction after deleting a record, with the deleted record in
+    /// [`Context::subject`]. Returning an error rolls back the save.
     #[must_use]
     pub fn after_delete<F, Fut>(mut self, callback: F) -> Self
     where
@@ -1141,8 +1141,7 @@ impl<M: Model> ModelPersistence<M> {
                 _ => &mapping.after_update,
             };
             if let Some(after) = after {
-                let (after, context, data) = (Arc::clone(after), context.clone(), values.clone());
-                db::after_commit(move || async move { after(context, data).await }).await?;
+                after(context.clone(), values.clone()).await?;
             }
             // A sibling may create or move a record into another repeater's filter during this save.
             let mut pending = Vec::new();
@@ -1207,8 +1206,7 @@ impl<M: Model> ModelPersistence<M> {
 
             laravel::model::__delete(record).await?;
             if let Some(after) = &mapping.after_delete {
-                let after = Arc::clone(after);
-                db::after_commit(move || async move { after(context).await }).await?;
+                after(context).await?;
             }
             Ok(())
         })

@@ -96,6 +96,7 @@ export async function renderRepeater(
         localItems,
         inForm = true,
         strict = false,
+        hasTouch = false,
         query = '',
     } = {},
 ) {
@@ -116,7 +117,7 @@ export async function renderRepeater(
     })
     const browser = await chromium.launch()
     context.after(() => browser.close())
-    const page = await browser.newPage()
+    const page = await browser.newPage({ hasTouch })
     await page.route('http://filament.test/', (route) => {
         if (route.request().method() === 'POST') {
             return method(route)

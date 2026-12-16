@@ -72,9 +72,13 @@ Repeater::new("members")
     .default_items(3)
 ```
 
-<DynamicSetting language="rust" methods="default_items()" expressions="none" />
+<DynamicSetting language="rust" methods="default_items()" expressions="server" />
 
 You may pass the starting items to `default()` instead, such as `default(json!([{ "name": "Dan Harrin" }]))`. Each item fills its fields' defaults for the values it doesn't set. `default()` and `default_items()` replace each other.
+
+<DynamicSetting language="rust" methods="default()" expressions="server" />
+
+Use `default_items(0)` to start empty. An empty list or `null` loads no items, and removing every item leaves the repeater empty on subsequent updates. Default items count towards the [processing limits](#limiting-item-processing), including those in nested repeaters.
 
 ## Adding items
 
@@ -264,7 +268,7 @@ Repeater::new("qualifications")
 
 <DynamicSetting language="rust" methods="cloneable()" expressions="browser" />
 
-Like `deletable()`, `cloneable()` is evaluated for each item. Items of a [relationship](#saving-related-records) can't be cloned.
+Like `deletable()`, `cloneable()` is evaluated for each item. It works independently of `addable()`. Pass `false` to turn it off again.
 
 ## Saving related records
 
@@ -286,6 +290,26 @@ Repeater::new("notes")
 You may [authorize changes](persistence#authorizing-related-records), [save the item order](persistence#saving-related-row-order), [edit pivot records](persistence#editing-pivot-records) or [customize how items are saved](persistence#mutating-related-item-data-before-saving).
 
 For manual forms, `record_identity(true)` carries each item's `_record` without loading or saving the relationship. Your handlers must resolve and authorize those selectors themselves.
+
+### Cloning related records
+
+Use `cloneable(true)` to let users copy an item's current values into a new item:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+
+use crate::models::{Comment, Post};
+
+Repeater::new("comments")
+    .relationship(Post::comments)
+    .cloneable(true)
+    .schema([TextInput::new(Comment::body)
+        .required(true)])
+```
+
+The copy and its nested items get new item keys and no record selectors. For a mapped relationship, [persistence](persistence#authorizing-related-records) authorizes the copy as a create on submission and runs the usual creation hooks and any custom `save_using()` callback.
+
+Using `record_identity(true)` manually gives you the same copy without selectors, but you must authorize and save it yourself.
 
 ## Grid layout
 
@@ -433,7 +457,9 @@ Repeater::new("members")
 
 `mark_as_required(true)` marks the heading only, so use `required(true)` on the field to validate it. The [column settings](../infolists/repeatable-entry#displaying-items-in-a-table) are shared with repeatable entries. A section occupies one cell, and the repeater's own buttons don't need columns.
 
-`table()` and `simple()` replace each other.
+`table()` and `simple()` replace each other. `table([])` returns to the default layout.
+
+Tables use the same [reordering controls](#reordering-items) as other repeaters. An empty table shows “No items” and keeps the add action available when allowed.
 
 ### Compact table repeaters
 
@@ -549,7 +575,11 @@ Repeater::new("members")
 
 <DynamicSetting language="rust" methods="max_items_for_processing()" expressions="none" />
 
-A request with more items than a limit fails with a `422` response. The closure receives the request but not the form's state, so a browser can't choose its own limit. Each request also holds at most as many values as the app's `SERVER_MAX_INPUT_VARS` allows, 1,000 by default. Use `max_items()` for business rules.
+Filament checks `default_items()` before building the items and `default()` before running `fill_using()`. Supplied items count towards the form's limit even when their repeater comes after a default. Repeaters sharing a state path count once and use the lowest limit on that path.
+
+Exceeding a limit while processing browser input returns a `422` response. Exceeding it when filling the initial form is a configuration error. Use `max_items()` for business rules.
+
+The limit closure receives the request but not the form's state, so a browser can't choose its own limit. Each request also holds at most as many values as the app's `SERVER_MAX_INPUT_VARS` allows, 1,000 by default.
 
 ## Editing items without a request
 
@@ -558,7 +588,7 @@ In a fixed form, the browser adds, inserts, clones, deletes and reorders items w
 Filament falls back to requests for a repeater when an edit depends on the server:
 
 - A closure on `addable()`, `deletable()`, `cloneable()`, `reorderable()`, `item_label()` or `max_items()`, a customized button or an extra item action sends every edit to the server. Use [expressions](../schemas/expressions) to keep these settings in the browser.
-- A default closure or `fill_using()` on a field inside the items makes adding request the server, as does a `default_items()` closure on a nested repeater.
+- A default closure or `fill_using()` on a field inside the items makes adding request the server, as does a `default_items()` closure or expression on a nested repeater.
 - A [custom field](custom-fields) without reusable rendering, a server search, a relationship or `fill_using()` on the repeater makes adding and cloning request the server.
 - A select with `disable_options_when_selected_in_sibling_repeater_items()` refreshes its options on the server when you add, clone or delete an item.
 

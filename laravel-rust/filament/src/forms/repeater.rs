@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
@@ -374,8 +374,8 @@ impl Repeater {
     }
 
     /// Sets how many empty items the repeater starts with when the form has no value for it,
-    /// `1` until it's set: a number, or a closure that works it out from the [`Context`]. It
-    /// replaces [`Self::default`].
+    /// `1` until it's set: a number, a server-side expression or a closure that works it out
+    /// from the [`Context`]. It replaces [`Self::default`].
     #[must_use]
     pub fn default_items(mut self, count: impl Into<Prop<usize>>) -> Self {
         self.field.default = None;
@@ -558,7 +558,8 @@ impl Repeater {
     }
 
     /// Sets whether the user can clone an item, `false` until it's set, for each item as
-    /// [`Repeater::deletable`] is. A repeater with [`Repeater::record_identity`] never clones.
+    /// [`Repeater::deletable`] is. A copy starts without record selectors, so saving a
+    /// relationship creates new records for it and its children.
     #[must_use]
     pub fn cloneable(mut self, cloneable: impl Into<Prop<bool>>) -> Self {
         self.cloneable = cloneable.into();
@@ -669,7 +670,7 @@ impl Repeater {
     }
 
     /// Carries each item's untrusted `_record` selector for an owned collection mapping.
-    /// This does not load or save records by itself. Record copying is disabled.
+    /// This does not load or save records by itself. Copies start without a selector.
     #[must_use]
     pub fn record_identity(mut self, enabled: bool) -> Self {
         self.record_identity = enabled;
@@ -776,25 +777,8 @@ impl Field for Repeater {
             && self.item_count.max.is_local()
     }
 
-    fn local_default_item_count(&self) -> Option<usize> {
-        let count = *self.default_items.value()?;
-        (self.field.default.is_none()
-            && self.field.fill_using.is_none()
-            && (self.simple_item.is_none() || count == 0))
-            .then_some(count)
-    }
-
-    /// `default_items()` empty items, which the form fills with their fields' defaults.
-    fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
-        Box::pin(async move {
-            let count = self.default_items.resolve(context).await?;
-            let item = if self.simple_item.is_some() {
-                Value::Null
-            } else {
-                Value::Object(Map::new())
-            };
-            Ok(Value::Array(vec![item; count]))
-        })
+    fn default_item_count(&self) -> Option<&Prop<usize>> {
+        Some(&self.default_items)
     }
 
     fn validate_state<'a>(
@@ -884,12 +868,8 @@ impl Field for Repeater {
             if self.deletable.value() != Some(&true) {
                 props = props.prop("deletable", &self.deletable, context).await?;
             }
-            match self.cloneable.value() {
-                Some(false) => {}
-                // Record-backed items are never cloned.
-                _ if self.item_identity().is_some() => props = props.insert("cloneable", false),
-                Some(true) => {}
-                None => props = props.prop("cloneable", &self.cloneable, context).await?,
+            if self.cloneable.value().is_none() {
+                props = props.prop("cloneable", &self.cloneable, context).await?;
             }
             if let Some(label) = &self.item_label {
                 props = props
@@ -1201,7 +1181,7 @@ impl Repeater {
                     return Ok(Value::Null);
                 }
 
-                let key = new_key(&items);
+                let key = new_key(|key| items.contains_key(key));
                 let added = if let Some(after) = &after {
                     insert_after(items, after, &key, Value::Object(Map::new()))
                 } else {
@@ -1219,30 +1199,22 @@ impl Repeater {
     }
 
     fn delete(&self) -> Method {
-        let identity = self.item_identity().map(ToOwned::to_owned);
         let (path, name, permissions) = (
             self.path(),
             self.field.name.clone(),
             self.item_permissions(),
         );
 
-        Method::write(move |context: Context, Item { item, arguments }: Item| {
-            let identity = identity.clone();
+        Method::write(move |context: Context, arguments: Item| {
             let path = path(&context);
             let (name, permissions) = (name.clone(), permissions.clone());
             async move {
                 let mut items = items(&context, &path);
 
-                let Some((position, current)) = indexed_item(&items, &item) else {
+                let Some((position, _)) = arguments.find(&context, &path, &items)? else {
                     return Ok(Value::Null);
                 };
-                if let Some(identity) = identity
-                    && arguments.get("identity").is_some_and(|expected| {
-                        expected != current.get(&identity).unwrap_or(&Value::Null)
-                    })
-                {
-                    return Err(changed_item());
-                }
+                let item = arguments.item;
                 if !permissions
                     .can_delete_item(&inside(&context, &name, &item, position))
                     .await?
@@ -1261,9 +1233,9 @@ impl Repeater {
         let (path, name, max_items_for_processing) =
             (self.path(), self.field.name.clone(), self.limit());
         let (cloneable, max_items) = (self.cloneable.clone(), self.item_count.max.clone());
-        let copies_records = self.item_identity().is_some();
+        let forbidden = self.item_identity().is_some() && cloneable.value() == Some(&false);
 
-        Method::write(move |context: Context, Item { item, .. }: Item| {
+        Method::write(move |context: Context, arguments: Item| {
             let path = path(&context);
             let (name, max_items_for_processing, cloneable, max_items) = (
                 name.clone(),
@@ -1272,13 +1244,14 @@ impl Repeater {
                 max_items.clone(),
             );
             async move {
-                if copies_records {
+                if forbidden {
                     return Err(laravel::abort(403));
                 }
                 let items = items(&context, &path);
-                let Some((position, current)) = indexed_item(&items, &item) else {
+                let Some((position, current)) = arguments.find(&context, &path, &items)? else {
                     return Ok(Value::Null);
                 };
+                let item = arguments.item;
 
                 if items.len() >= max_items_for_processing.resolve(&context).await?
                     || at_most(&max_items, &context, items.len()).await?
@@ -1289,9 +1262,8 @@ impl Repeater {
                     return Ok(Value::Null);
                 }
 
-                let key = new_key(&items);
-
-                let copy = current.clone();
+                let key = new_key(|key| items.contains_key(key));
+                let copy = copy_item(&context, &path, &item, current.clone());
                 if let Some(cloned) = insert_after(items, &item, &key, copy) {
                     context.state().set(&path, Value::Object(cloned));
                 }
@@ -1362,6 +1334,32 @@ struct Item {
     arguments: Map<String, Value>,
 }
 
+impl Item {
+    fn find<'a>(
+        &self,
+        context: &Context,
+        path: &str,
+        items: &'a Map<String, Value>,
+    ) -> laravel::Result<Option<(usize, &'a Value)>> {
+        let Some((position, (_, current))) = items
+            .iter()
+            .enumerate()
+            .find(|(_, (key, _))| **key == self.item)
+        else {
+            return Ok(None);
+        };
+        if let Some(Some(identity)) = context.items.get(path)
+            && self
+                .arguments
+                .get("identity")
+                .is_some_and(|expected| expected != current.get(identity).unwrap_or(&Value::Null))
+        {
+            return Err(changed_item());
+        }
+        Ok(Some((position, current)))
+    }
+}
+
 fn changed_item() -> laravel::Error {
     InvalidInput::new()
         .with(
@@ -1371,11 +1369,39 @@ fn changed_item() -> laravel::Error {
         .into()
 }
 
-fn indexed_item<'a>(items: &'a Map<String, Value>, item: &str) -> Option<(usize, &'a Value)> {
-    items
-        .iter()
-        .enumerate()
-        .find_map(|(index, (key, value))| (key == item).then_some((index, value)))
+fn copy_item(context: &Context, path: &str, item: &str, mut copy: Value) -> Value {
+    let identity = context.items.get(path).and_then(Option::as_deref);
+    if let Some(identity) = identity {
+        copy[identity] = Value::Null;
+    }
+
+    // Descendants precede their parents so each lookup still uses the original item keys.
+    let prefix = format!("{path}.{item}.");
+    for (child, selector) in context.items.iter().rev() {
+        if identity.is_none() && selector.is_none() {
+            continue;
+        }
+        let Some(relative) = child.strip_prefix(&prefix) else {
+            continue;
+        };
+        let Some(Value::Object(rows)) = relative
+            .split('.')
+            .try_fold(&mut copy, |value, segment| value.get_mut(segment))
+        else {
+            continue;
+        };
+        let original: HashSet<_> = rows.keys().cloned().collect();
+        let mut copies = Map::with_capacity(rows.len());
+        for row in rows.values_mut() {
+            if let Some(selector) = selector {
+                row[selector] = Value::Null;
+            }
+            let key = new_key(|key| original.contains(key) || copies.contains_key(key));
+            copies.insert(key, row.take());
+        }
+        *rows = copies;
+    }
+    copy
 }
 
 /// `items` with `value` under `key` right after the item `after`, or `None` when it's gone.
@@ -1430,12 +1456,12 @@ fn items(context: &Context, path: &str) -> Map<String, Value> {
     }
 }
 
-/// A key for a new item that none of `items` has: eight random lowercase letters and digits.
-fn new_key(items: &Map<String, Value>) -> String {
+/// A fresh item key: eight random lowercase letters and digits.
+fn new_key(taken: impl Fn(&str) -> bool) -> String {
     loop {
         let key = str::random(8).to_lowercase();
 
-        if !items.contains_key(&key) {
+        if !taken(&key) {
             return key;
         }
     }

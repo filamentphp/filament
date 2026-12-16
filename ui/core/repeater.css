@@ -25,7 +25,54 @@
 
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
     background: var(--fi-surface-bg, transparent);
+}
 
+.fi-fo-table-repeater {
+    @apply min-w-0;
+}
+
+.fi-fo-table-repeater-empty-state {
+    @apply rounded-fi-surface text-fi-muted text-fi-label p-fi-group text-center;
+
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+}
+
+/* UI SDK moves the preview outside the table and copies the row's background. */
+.fi-fo-table-repeater-row {
+    @apply bg-fi-surface;
+
+    &[data-drag-preview] {
+        @apply flex flex-wrap items-center overflow-hidden;
+
+        container: fi-repeatable / inline-size;
+        box-shadow: var(--fi-overlay-shadow);
+
+        & > td {
+            @apply min-w-0 px-2;
+
+            & > .fi-repeatable-table-label {
+                @apply hidden;
+            }
+
+            @container fi-repeatable (width >= 36rem) {
+                &:not(.fi-repeatable-table-actions) {
+                    @apply flex-1;
+                }
+
+                & > .fi-sc > .fi-sc-item > * > .fi-fo-field-label-col {
+                    @apply sr-only;
+                }
+            }
+
+            @container fi-repeatable (width < 36rem) {
+                @apply w-full;
+            }
+        }
+    }
+}
+
+.fi-fo-repeater-item,
+.fi-fo-table-repeater-row {
     &[data-moving] {
         outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
         box-shadow: 0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
@@ -135,7 +182,7 @@
     }
 }
 
-.fi-fo-repeater-item-hidden-action {
+.fi-fo-repeater-item-hidden-action:not(:focus-visible) {
     @apply sr-only;
 }
 
@@ -154,7 +201,7 @@
         @apply cursor-grabbing;
     }
 
-    &:disabled {
+    &[aria-disabled='true'] {
         @apply cursor-not-allowed;
 
         opacity: var(--fi-opacity-disabled);

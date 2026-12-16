@@ -1,5 +1,5 @@
 {
-    "description": "Opt-in record selectors survive filling, nested items, reordering, deletion, validation and ordered submission without becoming browser item keys. Copying record-backed items is forbidden, and each item says so.",
+    "description": "Opt-in record selectors survive filling, nested items, reordering, deletion, validation and ordered submission without becoming browser item keys. Cloning an allowed item creates a new item without a selector.",
     "steps": [
         {
             "request": {
@@ -293,7 +293,10 @@
                                                     "key": "form.notes.0",
                                                     "props": {
                                                         "item": "0",
-                                                        "cloneable": false
+                                                        "cloneable": true
+                                                    },
+                                                    "expressions": {
+                                                        "cloneable": { "not": { "eq": [{ "state": "notes.0.body" }, { "value": "locked" }] } }
                                                     },
                                                     "schema": [
                                                         "$any",
@@ -449,7 +452,27 @@
                     }
                 }
             },
-            "response": { "status": 403 }
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": { "notes": ["a", "$any"], "$etc": true },
+                    "schema": [{ "$etc": true, "schema": [
+                        { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "props": { "$etc": true, "state": "Existing" } }] },
+                        { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "props": { "$etc": true, "state": "New" } }] }
+                    ] }, "$any"]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/record-items",
+                "json": {
+                    "component": "form.notes", "method": "clone", "arguments": { "item": "a" },
+                    "state": { "notes": ["a"], "notes.a._record": 7, "notes.a.body": "locked", "notes.a.parts": [] }
+                }
+            },
+            "response": { "status": 200, "json": { "result": null, "schema": [{ "$etc": true, "schema": ["$any"] }, "$any"] } }
         },
         {
             "request": {

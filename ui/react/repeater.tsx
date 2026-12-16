@@ -2,9 +2,11 @@ import type { Reorder, ReorderDraft } from '@ui-sdk/core'
 import { createParts, usePart, usePrimitive } from '@ui-sdk/react/primitive'
 import { Toolbar } from '@ui-sdk/react/toolbar'
 import {
+    Component,
     createContext,
     type HTMLAttributes,
     type ReactNode,
+    type RefObject,
     useContext,
     useLayoutEffect,
     useRef,
@@ -64,6 +66,8 @@ interface RepeaterContextValue {
     simple: boolean
     table: RepeaterFieldProps['table']
     reorder: Reorder
+    reorderLifetime: string
+    customDrop: RefObject<((items: string[]) => void) | null>
     run: (
         execute: () => Promise<MethodResponse>,
         component: string,
@@ -178,6 +182,15 @@ export function RepeaterField({
         ? field.value.filter((item) => typeof item === 'string')
         : []
     const itemKeys = JSON.stringify(items)
+    const reorderLifetime = JSON.stringify([
+        owner.lifetime,
+        items,
+        itemIdentity &&
+            items.map(
+                (item) =>
+                    form.values[`${name}.${item}.${itemIdentity}`] ?? null,
+            ),
+    ])
     const full = maxItems !== null && items.length >= maxItems
     const isDisabled = disabled || inDisabledFieldset
     const [collapsedItems, setCollapsedItems] = useState(
@@ -229,7 +242,7 @@ export function RepeaterField({
             const next = typeof key === 'string' ? elements.get(key) : undefined
             // The item's own actions, not those of a repeater inside it.
             const action = next?.querySelector<HTMLElement>(
-                ':scope > :is(.fi-fo-repeater-item-header, td) > .fi-fo-repeater-item-actions .fi-fo-repeater-item-action, :scope > .fi-fo-repeater-item-actions .fi-fo-repeater-item-action',
+                ':is(:scope > td > .fi-fo-repeater-item-actions, :scope > .fi-fo-repeater-item-actions) :is(.fi-fo-repeater-item-handle, .fi-fo-repeater-item-action:not(.fi-fo-repeater-item-hidden-action))',
             )
             ;(action ?? addButton.current ?? fieldset.current)?.focus()
             return
@@ -303,21 +316,18 @@ export function RepeaterField({
     }
 
     // A drop runs the reorder button's operation, or the repeater's own.
+    const customDrop = useRef<((items: string[]) => void) | null>(null)
     const drop = (order: string[]) => {
-        const moved = order.find((item, index) => items[index] !== item)
-        const customized = Object.hasOwn(slots, 'reorderButton')
-        const component = customized
-            ? `${componentKey}.${moved}.@reorderButton.button`
-            : componentKey
+        if (customDrop.current) return customDrop.current(order)
         run(
             () =>
                 form.write(
-                    component,
-                    customized ? 'action' : 'reorder',
+                    componentKey,
+                    'reorder',
                     { items: order },
-                    { edit: live || customized ? undefined : { name, order } },
+                    { edit: live ? undefined : { name, order } },
                 ),
-            component,
+            componentKey,
             undefined,
             { expectsItemChange: true },
         ).catch((failure: unknown) =>
@@ -327,17 +337,19 @@ export function RepeaterField({
     const draggable =
         reorderable &&
         reorderableWithDragAndDrop &&
-        !table?.length &&
         !isDisabled &&
         items.length > 1
     const list = usePrimitive(reorderList, {
         value: items,
-        grid: grid !== undefined,
+        grid: !table?.length && grid !== undefined,
         labelFor: (item) => `item ${items.indexOf(item) + 1}`,
         onValueChange: drop,
     })
     const reorder = list.api
-    useLayoutEffect(() => () => reorder.cancel(), [reorder, itemKeys])
+    useLayoutEffect(
+        () => () => reorder.cancel(),
+        [reorder, reorderLifetime, draggable],
+    )
 
     const describedBy = [
         helperText && field.descriptionId,
@@ -350,9 +362,12 @@ export function RepeaterField({
         'root',
         {},
         {
-            className: 'fi-sc fi-fo-repeater-items',
-            ...(grid ? { 'data-columns': '' } : {}),
-            style: grid && gridStyle(grid),
+            className: table?.length
+                ? 'fi-fo-table-repeater'
+                : 'fi-sc fi-fo-repeater-items',
+            ...(grid && !table?.length
+                ? { 'data-columns': '', style: gridStyle(grid) }
+                : {}),
             children: ({
                 order,
                 moving,
@@ -368,9 +383,21 @@ export function RepeaterField({
                 const ordered = schema.toSorted(
                     (first, second) => at(first) - at(second),
                 )
+                const content = <Schema schema={ordered} unwrapped />
                 return (
                     <MovingContext.Provider value={moving}>
-                        <Schema schema={ordered} unwrapped />
+                        {table?.length ? (
+                            <RepeatableTable
+                                label={label}
+                                columns={table}
+                                actions={!isDisabled}
+                            >
+                                {content}
+                            </RepeatableTable>
+                        ) : (
+                            content
+                        )}
+                        <ReorderAnimation elements={elements} order={order} />
                     </MovingContext.Provider>
                 )
             },
@@ -456,8 +483,7 @@ export function RepeaterField({
                     cloneable: cloneable && !full,
                     reorderable,
                     reorderableWithButtons:
-                        reorderable &&
-                        (reorderableWithButtons || !!table?.length),
+                        reorderable && reorderableWithButtons,
                     draggable,
                     addBetween,
                     addBetweenActionLabel,
@@ -472,27 +498,26 @@ export function RepeaterField({
                     simple,
                     table,
                     reorder,
+                    reorderLifetime,
+                    customDrop,
                     run,
                     elements,
                 }}
             >
-                {items.length > 0 && (
+                {items.length > 0 ? (
                     <DisabledFieldsetContext.Provider
                         value={inDisabledFieldset || disabled}
                     >
-                        {table?.length ? (
-                            <RepeatableTable
-                                label={label}
-                                columns={table}
-                                actions={!isDisabled}
-                            >
-                                <Schema schema={schema} unwrapped />
-                            </RepeatableTable>
-                        ) : (
-                            rows
-                        )}
+                        {rows}
                     </DisabledFieldsetContext.Provider>
-                )}
+                ) : table?.length ? (
+                    <div
+                        className="fi-fo-table-repeater-empty-state"
+                        role="status"
+                    >
+                        No items
+                    </div>
+                ) : null}
             </RepeaterContext.Provider>
             {addable && !full && slots.addButton !== null && (
                 <div
@@ -549,6 +574,65 @@ export function RepeaterField({
     )
 }
 
+// Measure immediately before React moves the rows. A collapse or validation error can change their heights between moves.
+class ReorderAnimation extends Component<{
+    elements: Map<string, HTMLElement>
+    order: string[]
+}> {
+    animations: Animation[] = []
+
+    getSnapshotBeforeUpdate(previous: ReorderAnimation['props']) {
+        const { order, elements } = this.props
+        if (sameValue(previous.order, order)) return null
+        if (
+            previous.order.length !== order.length ||
+            matchMedia('(prefers-reduced-motion: reduce)').matches
+        )
+            return []
+
+        return Array.from(elements.values(), (element) => ({
+            element,
+            position: element.getBoundingClientRect(),
+        }))
+    }
+
+    componentDidUpdate(
+        _previous: ReorderAnimation['props'],
+        _state: unknown,
+        before: ReturnType<ReorderAnimation['getSnapshotBeforeUpdate']>,
+    ) {
+        if (!before) return
+        this.cancel()
+        for (const { element, position } of before) {
+            if (!element.isConnected || element.hasAttribute('data-dragging'))
+                continue
+            const after = element.getBoundingClientRect()
+            const x = position.left - after.left
+            const y = position.top - after.top
+            if (x || y)
+                this.animations.push(
+                    element.animate(
+                        [{ translate: `${x}px ${y}px` }, { translate: '0 0' }],
+                        { duration: 300, easing: 'ease-out' },
+                    ),
+                )
+        }
+    }
+
+    cancel() {
+        for (const animation of this.animations) animation.cancel()
+        this.animations = []
+    }
+
+    componentWillUnmount() {
+        this.cancel()
+    }
+
+    render() {
+        return null
+    }
+}
+
 function canClone(
     schema: SchemaComponent[],
     values: Record<string, FormValue>,
@@ -601,6 +685,7 @@ export function RepeaterItem({
     const repeater = useContext(RepeaterContext)
     const owner = useContext(OperationScopeContext)
     const form = useFormContext()
+    const drop = useRef<((items: string[]) => void) | null>(null)
     if (!repeater) throw new Error('A repeater item must be inside a repeater.')
     const {
         componentKey,
@@ -678,7 +763,8 @@ export function RepeaterItem({
         writing: false,
     })
     // Keyboard users keep the move buttons when drag and drop replaces them.
-    const moveButtons = reorderableWithButtons || draggable
+    const moveButtons =
+        reorderableWithButtons || (draggable && slots.reorderButton !== null)
     const startControls: ItemControl[] = moveButtons
         ? [
               {
@@ -788,40 +874,82 @@ export function RepeaterItem({
             })}
         </ButtonScope>
     )
-    const handle = draggable && slots.reorderButton !== null && (
-        <button
-            type="button"
-            className="fi-fo-repeater-item-handle"
-            aria-label={`Move ${position}`}
-            title="Drag to reorder"
-            aria-description="Press Space to pick up, use the arrow keys to move, then Space to drop or Escape to cancel."
-            disabled={busy}
-            onPointerDown={(event) =>
-                reorder.pointerdown(event.nativeEvent, item)
-            }
-            onClick={(event) => event.stopPropagation()}
-            onBlur={(event) => {
-                if (moving?.key === item && event.relatedTarget)
-                    reorder.cancel()
-            }}
-            onKeyDown={(event) => {
-                if (
-                    event.key === ' ' ||
-                    event.key === 'Enter' ||
-                    moving?.key === item
-                ) {
-                    if (event.key === 'Tab') reorder.cancel()
-                    else if (reorder.keydown(event.nativeEvent, item)) {
-                        // The toolbar's arrow keys would move focus off the picked-up item.
-                        event.preventDefault()
-                        event.stopPropagation()
-                    }
+    const pickUp = () => {
+        repeater.customDrop.current = slots.reorderButton
+            ? (order) => drop.current?.(order)
+            : null
+    }
+    const handleAttributes: HTMLAttributes<HTMLElement> = {
+        title: 'Drag to reorder',
+        'aria-description':
+            'Press Space to pick up, use the arrow keys to move, then Space to drop or Escape to cancel.',
+        onPointerDown(event) {
+            if (
+                busy ||
+                moving ||
+                event.currentTarget.matches(':disabled, [aria-disabled=true]')
+            )
+                return
+            pickUp()
+            reorder.pointerdown(event.nativeEvent, item)
+        },
+        onBlur(event) {
+            if (moving?.key === item && event.relatedTarget) reorder.cancel()
+        },
+        onKeyDown(event) {
+            if (
+                busy ||
+                event.currentTarget.matches(':disabled, [aria-disabled=true]')
+            )
+                return
+            if (
+                event.key === ' ' ||
+                event.key === 'Enter' ||
+                moving?.key === item
+            ) {
+                if (!moving) pickUp()
+                if (event.key === 'Tab') reorder.cancel()
+                else if (reorder.keydown(event.nativeEvent, item)) {
+                    // The toolbar's arrow keys would move focus off the picked-up item.
+                    event.preventDefault()
+                    event.stopPropagation()
                 }
-            }}
-        >
-            <Icon alias="forms::components.repeater.actions.reorder" />
-        </button>
-    )
+            }
+        },
+    }
+    const handle =
+        draggable &&
+        slots.reorderButton !== null &&
+        (slots.reorderButton ? (
+            <ButtonScope
+                value={{
+                    drop,
+                    attributes: handleAttributes,
+                    className: 'fi-fo-repeater-item-handle',
+                    labelSuffix: position,
+                    defaultIcon: 'forms::components.repeater.actions.reorder',
+                    busy,
+                    arguments: identity,
+                    lifetime: repeater.reorderLifetime,
+                    isCurrent,
+                    run: (execute, component, options) =>
+                        run(execute, component, undefined, options),
+                }}
+            >
+                {slots.reorderButton}
+            </ButtonScope>
+        ) : (
+            <button
+                {...handleAttributes}
+                type="button"
+                className="fi-fo-repeater-item-handle"
+                aria-label={`Move ${position}`}
+                aria-disabled={busy || undefined}
+                onClick={(event) => event.stopPropagation()}
+            >
+                <Icon alias="forms::components.repeater.actions.reorder" />
+            </button>
+        ))
     const extra =
         !disabled &&
         Object.hasOwn(slots, 'extraItemActions') &&
@@ -940,7 +1068,12 @@ export function RepeaterItem({
     if (table?.length) {
         return (
             <>
-                <tr ref={register}>
+                <SortableItem
+                    render={<tr />}
+                    value={item}
+                    ref={register}
+                    className="fi-fo-table-repeater-row"
+                >
                     {content}
                     {!disabled && (
                         <td className="fi-repeatable-table-actions">
@@ -951,7 +1084,7 @@ export function RepeaterItem({
                                 ])}
                         </td>
                     )}
-                </tr>
+                </SortableItem>
                 {between && (
                     <tr>
                         <td colSpan={table.length + 1}>{between}</td>

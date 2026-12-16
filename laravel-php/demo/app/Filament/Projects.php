@@ -14,6 +14,7 @@ use Filament\Persistence\Operation;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\TableColumn;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -48,6 +49,10 @@ class Projects extends Page
                         Repeater::make('tasks')
                             ->relationship()
                             ->orderColumn('position')
+                            ->table([TableColumn::make('Task name')->markAsRequired()])
+                            ->compact()
+                            ->cloneable()
+                            ->reorderableWithButtons()
                             ->addActionLabel('Add task')->maxItemsForProcessing(20)->schema([
                                 TextInput::make('name')->label('Task name')->required()->maxLength(100),
                             ]),

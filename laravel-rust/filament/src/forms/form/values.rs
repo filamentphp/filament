@@ -196,6 +196,10 @@ impl Form {
         clippy::too_many_arguments,
         reason = "protected sources normalize without reapplying fill callbacks"
     )]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each pass reserves supplied rows and resolves defaults against the same budget"
+    )]
     async fn fill_missing(
         &self,
         context: &Context,
@@ -208,8 +212,7 @@ impl Form {
         protected: Option<&BTreeMap<String, Value>>,
     ) -> laravel::Result<Arc<Tree>> {
         let form_max = self.max_items_for_processing.resolve(context).await?;
-        let mut total = 0;
-        let mut helper_counts = BTreeMap::new();
+        let mut helpers = HashSet::new();
         let mut filled = Map::new();
         let mut filled_items = Vec::<String>::new();
 
@@ -230,6 +233,8 @@ impl Form {
             // the source has them.
             let mut missing = Vec::new();
             let mut replaced = HashSet::new();
+            let mut total = 0_usize;
+            let mut reserved = 0_usize;
 
             for (index, field, path) in tree.state_fields() {
                 // An earlier pass may have placed a helper's default or stripped the
@@ -238,10 +243,7 @@ impl Form {
                 if !replaced.is_empty() && within(path, &replaced) {
                     continue;
                 }
-                if field.base().has_relationship()
-                    && let Some(count) = helper_counts.remove(path)
-                {
-                    total -= count;
+                if field.base().has_relationship() && helpers.remove(path) {
                     replaced.insert(path.to_owned());
                 }
                 if replaced.contains(path) || get_path(values, path).is_none() {
@@ -276,7 +278,17 @@ impl Form {
                         set_path(values, path, value.clone());
                     }
 
-                    missing.push((index, field, path, filling, value));
+                    // Reserve supplied rows even when a sibling's default comes first.
+                    let supplied = value
+                        .as_ref()
+                        .map_or(0, |value| field.supplied_item_count(value));
+                    reserved += supplied;
+                    missing.push((index, field, path, filling, value, supplied));
+                } else if field.item_schema().is_some()
+                    && let Some(Value::Object(items)) = get_path(values, path)
+                {
+                    // Earlier passes and restored protected state already occupy these rows.
+                    total += items.len();
                 }
             }
 
@@ -287,12 +299,25 @@ impl Form {
 
             let placed = FormState::new(values.clone());
 
-            for (index, field, path, filling, value) in missing {
+            for (index, field, path, filling, value, supplied) in missing {
+                reserved -= supplied;
                 let here = tree.at(context, index);
                 // Custom defaults already use their browser representation unless a fill
                 // callback transforms them, so preserve their existing conversion contract.
                 let normalize = filling && (value.is_some() || field.base().fill_using.is_some());
-                let mut value = fill_value(field, &here, &placed, value, filling).await?;
+                let max = if field.item_schema().is_some() {
+                    tree.max_items_for_processing_at(context, path).await?
+                } else {
+                    0
+                };
+                // Only defaults must leave room for raw supplied rows. Supplied rows
+                // themselves count after their fill callbacks may have reduced them.
+                let check_default = |count| {
+                    let total = (total + reserved).saturating_add(count);
+                    check_items(path, key, count, max, total, form_max, browser)
+                };
+                let mut value =
+                    fill_value(field, &here, &placed, value, filling, check_default).await?;
                 if filling && field.item_schema().is_some() {
                     // Keep transformed item values as the source for descendants, before
                     // the working state drops everything except their keys and identities.
@@ -313,10 +338,9 @@ impl Form {
                     && let Value::Object(items) = &value
                 {
                     if self.persistence.is_some() && !field.base().has_relationship() {
-                        helper_counts.insert(path.to_owned(), items.len());
+                        helpers.insert(path.to_owned());
                     }
                     total += items.len();
-                    let max = tree.max_items_for_processing_at(context, path).await?;
                     check_items(path, key, items.len(), max, total, form_max, browser)?;
                 }
 
@@ -825,10 +849,11 @@ async fn fill_value(
     state: &FormState,
     value: Option<Value>,
     filling: bool,
+    check: impl Fn(usize) -> laravel::Result<()>,
 ) -> laravel::Result<Value> {
     let value = match value {
         Some(value) => value,
-        None if field.item_schema().is_some() => field.default_items(context, state).await?,
+        None if field.item_schema().is_some() => field.default_items(context, state, check).await?,
         None => field.default(context, state).await?,
     };
 

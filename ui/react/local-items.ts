@@ -219,7 +219,8 @@ function createItem(
     values: Values,
     source: string,
     target: string,
-) {
+    remaining: number,
+): number | null | undefined {
     const prefix = `${source}.__fi__.`
     for (const [path, value] of Object.entries(plan.state!)) {
         if (!path.startsWith(prefix)) continue
@@ -230,14 +231,25 @@ function createItem(
             values[`${target}.${suffix}`] = value
             continue
         }
-        const items = Array.from(
-            { length: plan.fields[path].defaultItems ?? 0 },
-            itemKey,
-        )
+        const count = plan.fields[path].defaultItems ?? 0
+        if (count > remaining || count > plan.fields[path].limit) return null
+        if (count > 0 && plan.fields[path].mode !== 'create') return
+        remaining -= count
+        const items = Array.from({ length: count }, itemKey)
         values[`${target}.${suffix}`] = items
-        for (const item of items)
-            createItem(plan, values, path, `${target}.${suffix}.${item}`)
+        for (const item of items) {
+            const next = createItem(
+                plan,
+                values,
+                path,
+                `${target}.${suffix}.${item}`,
+                remaining,
+            )
+            if (next == null) return next
+            remaining = next
+        }
     }
+    return remaining
 }
 
 /** Return `undefined` to defer to the server or `null` for a no-op at the limit. */
@@ -303,16 +315,24 @@ export function editItems(
                     values[`${name}.${key}.${path.slice(prefix.length)}`] =
                         value
             }
-        } else {
-            createItem(plan, values, source, `${name}.${key}`)
         }
-        let count = 0
+        let remaining = plan.limit
         for (const [path, value] of Object.entries(values)) {
             if (Array.isArray(value) && isCollection(plan, path)) {
-                count += value.length
+                remaining -= value.length
             }
         }
-        if (count > plan.limit) return null
+        if (remaining < 0) return null
+        if (!edit.copy) {
+            const next = createItem(
+                plan,
+                values,
+                source,
+                `${name}.${key}`,
+                remaining,
+            )
+            if (next == null) return next
+        }
     }
 
     const updated = updateSchema(plan, schema, previous, values, name, owner)

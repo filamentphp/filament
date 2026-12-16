@@ -1,7 +1,7 @@
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation};
-use filament::schemas::{Component, Section, Text};
+use filament::schemas::{Component, Section, TableColumn, Text};
 use filament::{Context, Page, Subject};
 
 use crate::models::{Project, ProjectBrief, Task};
@@ -69,6 +69,10 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
                 Repeater::new("tasks")
                     .relationship(Project::tasks)
                     .order_column(Task::position)
+                    .table([TableColumn::new("Task name").mark_as_required(true)])
+                    .compact(true)
+                    .cloneable(true)
+                    .reorderable_with_buttons(true)
                     .add_action_label("Add task")
                     .max_items_for_processing(20)
                     .schema([TextInput::new(Task::name)

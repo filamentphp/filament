@@ -498,7 +498,7 @@ impl Form {
         }
         let schema = tree.render_all(&tree.roots, context, &state).await?;
         if tree.has_collections()
-            && let Some(items) = self.local_items(context, key, &schema).await
+            && let Some(items) = self.local_items(context, key, &schema, &root.items).await
         {
             props.insert("localItems".to_owned(), items);
         }

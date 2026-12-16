@@ -64,6 +64,10 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 			forms.NewTextInput("name").Label("Project name").Required(true).MaxLength(100),
 			forms.NewRepeater("tasks").
 				Relationship[models.Project, models.Task]("Tasks").OrderColumn("position").
+				Table([]schemas.TableColumn{schemas.NewTableColumn("Task name").MarkAsRequired(true)}).
+				Compact(true).
+				Cloneable(true).
+				ReorderableWithButtons(true).
 				AddActionLabel("Add task").MaxItemsForProcessing(20).
 				Schema([]filament.Component{forms.NewTextInput("name").Label("Task name").Required(true).MaxLength(100)}),
 			projectBrief(),

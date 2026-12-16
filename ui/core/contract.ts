@@ -1081,7 +1081,7 @@ export interface CollectionItemProps {
  * The `props` of a `repeater-item` component: its key in its repeater, and
  * whether the user can delete it, allowed when left out, whether the user
  * can clone it, which follows the repeater's `cloneable` when left out, and
- * its label. Record-backed items send `cloneable: false`.
+ * its label. Copies start without record selectors.
  */
 export interface RepeaterItemProps extends CollectionItemProps {
     deletable?: boolean

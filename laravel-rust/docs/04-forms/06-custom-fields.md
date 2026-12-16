@@ -181,6 +181,12 @@ A field whose value is a list of items, as a [repeater](repeater)'s is, stores a
 
 Use `Prop::fixed(schema)` for fixed components or `Prop::from(|context: Context| async move { Ok(schema) })` for a callback, which resolves inside each item with its values, subject, `item_key()` and zero-based `item_index()`. The form gives the items keys and submits them as a list.
 
+To start with empty items, return the count from `fn default_item_count(&self) -> Option<&Prop<usize>>` instead of allocating a list in `default_state()`. Filament checks the count against the [processing limits](repeater#limiting-item-processing) before creating the items.
+
+When your field [supports local edits](#supporting-local-repeater-edits) inside another repeater, `local_default_item_count()` returns the fixed count or `Some(0)` if you haven't configured one. If you use a dynamic count, `default()` or `fill_using()`, it returns `None` so the server builds the starting items.
+
+The server also builds [simple items](repeater#simple-repeaters-with-one-field) when the count is positive, since each starts with `null` rather than the child field's default. Override `local_default_item_count()` to return `None` if your field needs the server for another reason.
+
 A collection holds at most `DEFAULT_MAX_ITEMS_FOR_PROCESSING` items. You may change that using `max_items_for_processing()`, such as in the field's constructor. Its closure doesn't receive the form's state, so the user can't raise the limit.
 
 <DynamicSetting language="rust" methods="max_items_for_processing()" expressions="none" />

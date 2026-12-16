@@ -2,9 +2,13 @@
 
 mod common;
 
-use filament::Context;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use filament::expression::{state, when};
 use filament::forms::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Repeater, TextInput};
-use filament::schemas::Section;
+use filament::schemas::{Component, Section};
+use filament::{Context, Schema};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -140,6 +144,264 @@ async fn repeaters_sharing_a_path_enforce_the_lower_limit_in_either_order() {
         .get(PAGE)
         .await
         .assert_status(500);
+    }
+}
+
+#[laravel::test]
+async fn default_items_obey_the_strictest_limit_before_allocation_or_fill() {
+    for members in [
+        Repeater::new("members").default_items(|_: Context| async { Ok(usize::MAX) }),
+        Repeater::new("members").default_items(3),
+        Repeater::new("members").default(json!([{}, {}, {}])),
+        Repeater::new("members")
+            .default(|_: Context| async { Ok(json!({"a": {}, "b": {}, "c": {}})) }),
+    ] {
+        let submitted = Submitted::default();
+        let saved = submitted.clone();
+        let app = common::form_app(
+            submitted
+                .form()
+                .fill_using(move |_| {
+                    let values = saved.get();
+                    async move { Ok(values.unwrap_or(Value::Null)) }
+                })
+                .schema([
+                    members.key("wide").fill_using(|_, value| async move {
+                        assert_eq!(value, json!([]));
+                        Ok(value)
+                    }),
+                    Repeater::new("members")
+                        .key("narrow")
+                        .max_items_for_processing(2),
+                ]),
+        );
+        app.get(PAGE).await.assert_status(500);
+        app.post(METHODS)
+            .json(common::submit(json!({})))
+            .await
+            .assert_status(422)
+            .assert_invalid(&["members"]);
+        app.post(METHODS)
+            .json(common::submit(json!({"members": []})))
+            .await
+            .assert_submitted();
+        assert_eq!(submitted.get(), Some(json!({"members": []})));
+    }
+}
+
+#[laravel::test]
+async fn nested_defaults_share_the_remaining_form_budget_with_siblings_in_the_same_pass() {
+    for members in [
+        Repeater::new("members").default_items(|_: Context| async { Ok(2) }),
+        Repeater::new("members").default(|_: Context| async { Ok(json!([{}, {}])) }),
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let fills = Arc::clone(&calls);
+        let app = common::form_app(
+            Submitted::default()
+                .form()
+                .max_items_for_processing(5)
+                .schema([Repeater::new("teams")
+                    .default_items(2)
+                    .schema([members.fill_using(move |_, value| {
+                        fills.fetch_add(1, Ordering::SeqCst);
+                        async move { Ok(value) }
+                    })])]),
+        );
+        app.get(PAGE).await.assert_status(500);
+        assert_eq!(calls.swap(0, Ordering::SeqCst), 1);
+        app.post(METHODS)
+            .json(common::submit(json!({"teams": ["a", "b"]})))
+            .await
+            .assert_status(422)
+            .assert_invalid(&["state"]);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[laravel::test]
+async fn a_slot_collection_leaves_only_the_remaining_budget_for_local_nested_defaults() {
+    for limit in [2, 3] {
+        let app = common::form_app(
+            Submitted::default()
+                .form()
+                .max_items_for_processing(limit)
+                .schema((
+                    TextInput::new("title").below_content(Repeater::new("references")),
+                    Repeater::new("orders")
+                        .default_items(0)
+                        .schema([Repeater::new("lines")]),
+                )),
+        );
+        app.get(PAGE)
+            .await
+            .assert_inertia()
+            .equals(
+                "page.schema.0.props.state",
+                json!({"title": "", "references": ["0"], "orders": []}),
+            )
+            .equals("page.schema.0.props.localItems.limit", limit)
+            .equals(
+                "page.schema.0.props.localItems.fields",
+                json!({
+                    "references": {"limit": 100, "mode": "existing"},
+                    "orders": {"limit": 100, "mode": "create"},
+                    "orders.__fi__.lines": {"limit": 100, "mode": "create", "defaultItems": 1}
+                }),
+            )
+            .equals(
+                "page.schema.0.props.localItems.state",
+                json!({"orders.__fi__.lines": ["__fi__"]}),
+            );
+
+        let response = app
+            .post(METHODS)
+            .json(common::update(
+                "orders",
+                &json!({"title": "", "references": ["0"], "orders": ["new"]}),
+            ))
+            .await;
+        if limit == 2 {
+            response.assert_status(422).assert_invalid(&["state"]);
+        } else {
+            response.assert_ok();
+        }
+    }
+}
+
+#[laravel::test]
+async fn collection_and_item_slots_count_at_their_enclosing_state_paths() {
+    let app = common::form_app(
+        Submitted::default().form().schema((
+            Section::new("Details")
+                .state_path("data")
+                .schema([Repeater::new("groups")
+                    .below_content(Repeater::new("references"))
+                    .schema([TextInput::new("name").below_content(Repeater::new("tags"))])]),
+            Repeater::new("orders").default_items(0),
+        )),
+    );
+    let existing = json!({"limit": 100, "mode": "existing"});
+    app.get(PAGE).await.assert_inertia()
+        .equals("page.schema.0.props.state", json!({
+            "data.groups": ["0"], "data.references": ["0"],
+            "data.groups.0.name": "", "data.groups.0.tags": ["0"], "orders": []
+        }))
+        .equals("page.schema.0.props.localItems.fields", json!({
+            "data.groups": existing, "data.references": existing, "data.groups.__fi__.tags": existing,
+            "orders": {"limit": 100, "mode": "create"}
+        }));
+}
+
+#[laravel::test]
+async fn unknown_or_withheld_slot_collections_defer_local_edits_without_probing_empty_items() {
+    for owner in [
+        Component::from(
+            TextInput::new("title")
+                .hidden(true)
+                .below_content(Repeater::new("references")),
+        ),
+        TextInput::new("title")
+            .below_content(|_: Context| async { Ok(Schema::new([Repeater::new("references")])) })
+            .into(),
+        Repeater::new("groups")
+            .default_items(0)
+            .schema([TextInput::new("name").below_content(
+                async |_: Context| -> laravel::Result<Schema> { panic!("no real rows") },
+            )])
+            .into(),
+    ] {
+        common::form_app(
+            Submitted::default()
+                .form()
+                .schema((owner, Repeater::new("orders").default_items(0))),
+        )
+        .get(PAGE)
+        .await
+        .assert_inertia()
+        .missing("page.schema.0.props.localItems");
+    }
+}
+
+#[laravel::test]
+async fn supplied_siblings_reserve_their_rows_before_defaults_in_either_order() {
+    for nested in [false, true] {
+        for supplied_first in [false, true] {
+            let calls = Arc::new(AtomicUsize::new(0));
+            let fills = Arc::clone(&calls);
+            let members = if nested {
+                Repeater::new("members").default(json!([{}, {}]))
+            } else {
+                Repeater::new("members").default_items(2)
+            };
+            let mut fields = [
+                members.fill_using(move |_, value| {
+                    fills.fetch_add(1, Ordering::SeqCst);
+                    async move { Ok(value) }
+                }),
+                Repeater::new("guests"),
+            ];
+            if supplied_first {
+                fields.reverse();
+            }
+            let form = Submitted::default().form().max_items_for_processing(3);
+            let (form, input) = if nested {
+                (
+                    form.fill_using(|_| async {
+                        Ok(json!({"teams": [{"guests": {"a": {}, "b": {}}}]}))
+                    })
+                    .schema([Repeater::new("teams").schema(fields)]),
+                    json!({"teams": ["t"], "teams.t.guests": ["a", "b"]}),
+                )
+            } else {
+                (
+                    form.fill_using(|_| async { Ok(json!({"guests": [{}, {}]})) })
+                        .schema(fields),
+                    json!({"guests": ["a", "b"]}),
+                )
+            };
+            let app = common::form_app(form);
+            app.get(PAGE).await.assert_status(500);
+            app.post(METHODS)
+                .json(common::submit(input))
+                .await
+                .assert_status(422)
+                .assert_invalid(&["state"]);
+            assert_eq!(calls.load(Ordering::SeqCst), 0);
+        }
+    }
+}
+
+#[laravel::test]
+async fn supplied_rows_count_after_fill_even_when_an_earlier_sibling_has_already_filled() {
+    for (guests_first, supplied_members) in [(true, false), (true, true), (false, true)] {
+        let mut fields = [
+            Repeater::new("guests").fill_using(|_, _| async { Ok(json!([{}])) }),
+            Repeater::new("members").default_items(when(state("guests").is_filled(), 2_usize, 0)),
+        ];
+        if !guests_first {
+            fields.reverse();
+        }
+        common::form_app(
+            Submitted::default()
+                .form()
+                .max_items_for_processing(3)
+                .fill_using(move |_| async move {
+                    let mut values = json!({"guests": [{}, {}]});
+                    if supplied_members {
+                        values["members"] = json!([{}, {}]);
+                    }
+                    Ok(values)
+                })
+                .schema(fields),
+        )
+        .get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.state",
+            json!({"guests": ["0"], "members": ["0", "1"]}),
+        );
     }
 }
 
