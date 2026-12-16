@@ -11,6 +11,7 @@ use Filament\Page;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 
 class Publishing extends Page
 {
@@ -63,11 +64,7 @@ class Publishing extends Page
                             Select::make('reviewer')
                                 ->placeholder('Search for a reviewer')
                                 ->getSearchResultsUsing(static fn (string $search): array => array_filter($people, static fn (string $name): bool => str_contains(strtolower($name), strtolower($search))))
-                                ->getOptionLabelsUsing(static fn (array $values): array => array_filter(
-                                    $people,
-                                    static fn (int | string $id): bool => in_array((string) $id, $values, true),
-                                    ARRAY_FILTER_USE_KEY,
-                                )),
+                                ->getOptionLabelsUsing(static fn (array $values): array => Arr::only($people, $values)),
                         ]),
                 ]),
         ]);
