@@ -111,10 +111,6 @@ class FileUpload extends Field
 
     protected bool | Closure $shouldAutomaticallyUpscaleImagesWhenResizing = true;
 
-    protected int | Closure | null $imageEditorViewportWidth = null;
-
-    protected int | Closure | null $imageEditorViewportHeight = null;
-
     protected string | Closure | null $imageEditorEmptyFillColor = null;
 
     public function getType(): string
@@ -529,20 +525,6 @@ class FileUpload extends Field
         return $this;
     }
 
-    public function imageEditorViewportWidth(int | Closure | null $width): static
-    {
-        $this->imageEditorViewportWidth = $width;
-
-        return $this;
-    }
-
-    public function imageEditorViewportHeight(int | Closure | null $height): static
-    {
-        $this->imageEditorViewportHeight = $height;
-
-        return $this;
-    }
-
     public function imageEditorEmptyFillColor(string | Closure | null $color): static
     {
         $this->imageEditorEmptyFillColor = $color;
@@ -708,8 +690,6 @@ class FileUpload extends Field
             'automaticallyResizeImagesToWidth' => $resolve($this->automaticallyResizeImagesWidth),
             'automaticallyResizeImagesToHeight' => $resolve($this->automaticallyResizeImagesHeight),
             'automaticallyUpscaleImagesWhenResizing' => $resolve($this->shouldAutomaticallyUpscaleImagesWhenResizing),
-            'imageEditorViewportWidth' => $known($width = $resolve($this->imageEditorViewportWidth)) ? ($width ?? 600) : $this,
-            'imageEditorViewportHeight' => $known($height = $resolve($this->imageEditorViewportHeight)) ? ($height ?? 400) : $this,
             'imageEditorEmptyFillColor' => $known($color = $resolve($this->imageEditorEmptyFillColor)) ? (filled($color) ? $color : null) : $this,
         ];
 
@@ -727,12 +707,6 @@ class FileUpload extends Field
         foreach (['automaticallyResizeImagesToWidth', 'automaticallyResizeImagesToHeight'] as $name) {
             if ($known($image[$name]) && $image[$name] !== null && (! is_int($image[$name]) || $image[$name] < 1)) {
                 throw new LogicException('Image resize dimensions must be positive.');
-            }
-        }
-
-        foreach (['imageEditorViewportWidth', 'imageEditorViewportHeight'] as $name) {
-            if ($known($image[$name]) && (! is_int($image[$name]) || $image[$name] < 1)) {
-                throw new LogicException('Image editor viewport dimensions must be positive.');
             }
         }
 

@@ -48,8 +48,6 @@ macro_rules! settings {
                 resize_width: $read!($upload.automatically_resize_images_to_width),
                 resize_height: $read!($upload.automatically_resize_images_to_height),
                 upscale: $read!($upload.automatically_upscale_images_when_resizing),
-                viewport_width: $read!($upload.image_editor_viewport_width),
-                viewport_height: $read!($upload.image_editor_viewport_height),
                 fill_color: $read!($upload.image_editor_empty_fill_color),
             },
         }
@@ -272,8 +270,6 @@ pub struct FileUpload {
     automatically_resize_images_to_width: Prop<Option<u32>>,
     automatically_resize_images_to_height: Prop<Option<u32>>,
     automatically_upscale_images_when_resizing: Prop<bool>,
-    image_editor_viewport_width: Prop<u32>,
-    image_editor_viewport_height: Prop<u32>,
     image_editor_empty_fill_color: Prop<Option<String>>,
 }
 
@@ -326,8 +322,6 @@ impl FileUpload {
             automatically_resize_images_to_width: Prop::fixed(None),
             automatically_resize_images_to_height: Prop::fixed(None),
             automatically_upscale_images_when_resizing: true.into(),
-            image_editor_viewport_width: 600.into(),
-            image_editor_viewport_height: 400.into(),
             image_editor_empty_fill_color: Prop::fixed(None),
         }
         .with_storage()
@@ -749,20 +743,6 @@ impl FileUpload {
         self
     }
 
-    /// Sets the editor viewport width in pixels, 600 by default.
-    #[must_use]
-    pub fn image_editor_viewport_width(mut self, width: impl Into<Prop<u32>>) -> Self {
-        self.image_editor_viewport_width = width.into();
-        self
-    }
-
-    /// Sets the editor viewport height in pixels, 400 by default.
-    #[must_use]
-    pub fn image_editor_viewport_height(mut self, height: impl Into<Prop<u32>>) -> Self {
-        self.image_editor_viewport_height = height.into();
-        self
-    }
-
     /// Sets the color filling the editor's empty space, transparent by default.
     ///
     /// # Panics
@@ -859,8 +839,6 @@ impl FileUpload {
             || self
                 .automatically_upscale_images_when_resizing
                 .is_expression()
-            || self.image_editor_viewport_width.is_expression()
-            || self.image_editor_viewport_height.is_expression()
             || self.image_editor_empty_fill_color.is_expression()
     }
 
@@ -1190,12 +1168,8 @@ impl Settings {
         if image.fill_color.as_deref() == Some("") {
             problems.push("image_editor_empty_fill_color() must not return empty text".to_owned());
         }
-        if image.resize_width == Some(0)
-            || image.resize_height == Some(0)
-            || (known!(image_editor_viewport_width) && image.viewport_width == 0)
-            || (known!(image_editor_viewport_height) && image.viewport_height == 0)
-        {
-            problems.push("resize and viewport dimensions must be positive".to_owned());
+        if image.resize_width == Some(0) || image.resize_height == Some(0) {
+            problems.push("image resize dimensions must be positive".to_owned());
         }
         problems
     }
@@ -1219,8 +1193,6 @@ struct ImageSettings {
     resize_width: Option<u32>,
     resize_height: Option<u32>,
     upscale: bool,
-    viewport_width: u32,
-    viewport_height: u32,
     fill_color: Option<String>,
 }
 
@@ -1255,8 +1227,6 @@ impl ImageSettings {
                 "automaticallyResizeImagesToWidth": self.resize_width,
                 "automaticallyResizeImagesToHeight": self.resize_height,
                 "automaticallyUpscaleImagesWhenResizing": self.upscale,
-                "imageEditorViewportWidth": self.viewport_width,
-                "imageEditorViewportHeight": self.viewport_height,
                 "imageEditorEmptyFillColor": self.fill_color,
             })
         })

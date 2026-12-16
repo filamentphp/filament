@@ -108,8 +108,6 @@
                                                     "automaticallyResizeImagesToWidth": null,
                                                     "automaticallyResizeImagesToHeight": null,
                                                     "automaticallyUpscaleImagesWhenResizing": true,
-                                                    "imageEditorViewportWidth": 600,
-                                                    "imageEditorViewportHeight": 400,
                                                     "imageEditorEmptyFillColor": null
                                                 }
                                             }

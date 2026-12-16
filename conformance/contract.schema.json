@@ -3658,12 +3658,6 @@
                 "automaticallyUpscaleImagesWhenResizing": {
                     "type": "boolean"
                 },
-                "imageEditorViewportWidth": {
-                    "type": "number"
-                },
-                "imageEditorViewportHeight": {
-                    "type": "number"
-                },
                 "imageEditorEmptyFillColor": {
                     "type": [
                         "string",
@@ -3684,8 +3678,6 @@
                 "automaticallyResizeImagesToWidth",
                 "automaticallyResizeImagesToHeight",
                 "automaticallyUpscaleImagesWhenResizing",
-                "imageEditorViewportWidth",
-                "imageEditorViewportHeight",
                 "imageEditorEmptyFillColor"
             ],
             "additionalProperties": false,

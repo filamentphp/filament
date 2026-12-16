@@ -38,7 +38,7 @@ func TestFileUploadsUseThePageURLAndReplaceSettingsIndependently(t *testing.T) {
 			ImageEditorAspectRatioOptions(options).ImageEditorFreeAspectRatio(true).OrientImagesFromExif(false).
 			AutomaticallyResizeImagesToWidth(64).AutomaticallyResizeImagesToHeight(64).
 			AutomaticallyResizeImagesMode("invalid").AutomaticallyResizeImagesMode("contain").
-			AutomaticallyUpscaleImagesWhenResizing(false).ImageEditorViewportWidth(300).ImageEditorViewportHeight(200).
+			AutomaticallyUpscaleImagesWhenResizing(false).
 			ImageEditorEmptyFillColor("#fff").PanelLayout("grid").
 			MinFiles(1).Reorderable(true).Pasteable(false).
 			Previewable(false).Deletable(false).Openable(true).Downloadable(true).
@@ -67,7 +67,7 @@ func TestFileUploadsUseThePageURLAndReplaceSettingsIndependently(t *testing.T) {
 				"automaticallyOpenImageEditorForAspectRatio": false, "imageEditorAspectRatioOptions": []any{nil, 4.0 / 3},
 				"automaticallyResizeImagesMode": "contain", "automaticallyResizeImagesToWidth": 64,
 				"automaticallyResizeImagesToHeight": 64, "automaticallyUpscaleImagesWhenResizing": false,
-				"imageEditorViewportWidth": 300, "imageEditorViewportHeight": 200, "imageEditorEmptyFillColor": "#fff",
+				"imageEditorEmptyFillColor": "#fff",
 			},
 		})
 }
@@ -98,7 +98,7 @@ func TestFileUploadsSendAvatarPropsAndReplaceItsSettingsAndExtensionHintsIndepen
 			"automaticallyOpenImageEditorForAspectRatio": false, "imageEditorAspectRatioOptions": []any{},
 			"automaticallyResizeImagesMode": "cover", "automaticallyResizeImagesToWidth": 500,
 			"automaticallyResizeImagesToHeight": 500, "automaticallyUpscaleImagesWhenResizing": false,
-			"imageEditorViewportWidth": 600, "imageEditorViewportHeight": 400, "imageEditorEmptyFillColor": nil,
+			"imageEditorEmptyFillColor": nil,
 		}).
 		AssertProp("page.schema.0.schema.1.props.avatar", true).
 		AssertProp("page.schema.0.schema.1.props.image.circleCropper", true).
@@ -222,8 +222,6 @@ func TestFileUploadsRejectInvalidSettingsBeforeHandlingRequests(t *testing.T) {
 		{field().AutomaticallyResizeImagesToHeight(-1), "AutomaticallyResizeImagesToHeight"},
 		{field().AutomaticallyResizeImagesToWidth(0), "AutomaticallyResizeImagesToWidth"},
 		{field().AutomaticallyResizeImagesToHeight(0), "AutomaticallyResizeImagesToHeight"},
-		{field().ImageEditorViewportWidth(0), "ImageEditorViewportWidth"},
-		{field().ImageEditorViewportHeight(-1), "ImageEditorViewportHeight"},
 		{field().AutomaticallyResizeImagesMode("stretch"), "AutomaticallyResizeImagesMode"},
 	} {
 		form := forms.NewForm("form").Schema([]filament.Component{test.field})

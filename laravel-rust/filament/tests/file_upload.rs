@@ -104,8 +104,6 @@ async fn a_field_uses_the_page_url_and_its_own_policy_and_presentation_settings(
             .automatically_resize_images_to_height(120)
             .automatically_resize_images_mode(FileUploadResizeMode::Contain)
             .automatically_upscale_images_when_resizing(false)
-            .image_editor_viewport_width(300)
-            .image_editor_viewport_height(250)
             .image_editor_empty_fill_color("#fff"),
     ]);
     let app = common::configure([Panel::new("admin")
@@ -165,7 +163,7 @@ async fn a_field_uses_the_page_url_and_its_own_policy_and_presentation_settings(
             "automaticallyOpenImageEditorForAspectRatio": false, "imageEditorAspectRatioOptions": [],
             "automaticallyResizeImagesMode": "contain", "automaticallyResizeImagesToWidth": 200,
             "automaticallyResizeImagesToHeight": 120, "automaticallyUpscaleImagesWhenResizing": false,
-            "imageEditorViewportWidth": 300, "imageEditorViewportHeight": 250, "imageEditorEmptyFillColor": "#fff"
+            "imageEditorEmptyFillColor": "#fff"
         }),
     );
 }
@@ -665,7 +663,7 @@ async fn unrelated_callbacks_do_not_defer_fixed_upload_errors_until_rendering() 
         .max_files(2)
         .min_files(3)
         .max_parallel_uploads(0)
-        .image_editor_viewport_width(0)]);
+        .automatically_resize_images_to_width(0)]);
     let error = common::form_app(form)
         .boot()
         .await
@@ -687,10 +685,15 @@ async fn upload_checks_wait_for_the_callbacks_they_depend_on() {
         .min_files(2)
         .automatically_crop_images_to_aspect_ratio(true)
         .image_aspect_ratio(|_| async { Ok(vec!["1:1".to_owned()]) })
-        .image_editor_viewport_width(|_| async { Ok(300) })]);
+        .automatically_resize_images_to_width(|_| async { Ok(480) })]);
     let app = common::form_app(form);
     app.boot().await.expect("closures are checked later");
-    app.get(PAGE).await.assert_status(200);
+    let response = app.get(PAGE).await;
+    response.assert_status(200);
+    response.assert_inertia().equals(
+        "page.schema.0.schema.0.props.image.automaticallyResizeImagesToWidth",
+        480,
+    );
 }
 
 #[laravel::test]
@@ -820,11 +823,9 @@ async fn the_panel_rejects_incompatible_svg_editing_and_automatic_cropping_setti
 
 #[laravel::test]
 async fn browser_image_dimensions_must_be_positive() {
-    let cases: [Configure; 4] = [
+    let cases: [Configure; 2] = [
         |field| field.automatically_resize_images_to_width(0),
         |field| field.automatically_resize_images_to_height(0),
-        |field| field.image_editor_viewport_width(0),
-        |field| field.image_editor_viewport_height(0),
     ];
     for configure in cases {
         let form =

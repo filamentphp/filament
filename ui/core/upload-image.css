@@ -57,7 +57,7 @@
     @apply gap-fi-action grid min-w-0 grid-cols-1;
 
     & .fi-fo-file-upload-editor-image {
-        @apply rounded-fi relative mx-auto max-w-full touch-none overflow-hidden p-5;
+        @apply rounded-fi relative aspect-3/2 w-full touch-none overflow-hidden p-5;
 
         max-height: clamp(10rem, 100dvh - 22rem, 65dvh);
         background-color: var(--fi-track-fill);
@@ -70,6 +70,8 @@
         background-size: 1.25rem 1.25rem;
 
         @media (width < 40rem) {
+            @apply aspect-square;
+
             max-height: clamp(10rem, 100dvh - 27rem, 50dvh);
         }
 

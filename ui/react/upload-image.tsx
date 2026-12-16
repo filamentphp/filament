@@ -533,13 +533,7 @@ export function UploadImageEditor({
                     >
                         {({ zoom }) => (
                             <>
-                                <ImageCropperViewport
-                                    className="fi-fo-file-upload-editor-image"
-                                    style={{
-                                        width: image.imageEditorViewportWidth,
-                                        height: image.imageEditorViewportHeight,
-                                    }}
-                                >
+                                <ImageCropperViewport className="fi-fo-file-upload-editor-image">
                                     <ImageCropperImage
                                         alt={file.name}
                                         style={{

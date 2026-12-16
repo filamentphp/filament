@@ -168,22 +168,6 @@ forms.NewFileUpload("image").
 
 <DynamicSetting language="go" methods="ImageEditorEmptyFillColor()" expressions="none" />
 
-### Setting the image editor's viewport size
-
-You can change the size of the image editor's viewport using the `ImageEditorViewportWidth()` and `ImageEditorViewportHeight()` methods. They default to 600 × 400 pixels:
-
-```go
-import "github.com/filamentphp/filament-laravel-go/forms"
-
-forms.NewFileUpload("image").
-	Image().
-	ImageEditor(true).
-	ImageEditorViewportWidth(1920).
-	ImageEditorViewportHeight(1080)
-```
-
-<DynamicSetting language="go" methods="ImageEditorViewportWidth() ImageEditorViewportHeight()" expressions="none" />
-
 ### Allowing users to crop images as a circle
 
 You can allow users to crop images as a circle using the `CircleCropper()` method:

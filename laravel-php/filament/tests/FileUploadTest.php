@@ -45,7 +45,7 @@ it('derives direct upload settings from the selected policy and evaluates contex
         FileUpload::make('photos')->upload($this->upload)->maxFiles(3)->multiple()->maxFiles(null)->fetchFileInformation(false)
             ->circleCropper()->imageAspectRatio('1:1')->automaticallyCropImagesToAspectRatio()
             ->automaticallyResizeImagesToWidth(100)->automaticallyResizeImagesToHeight(100)->automaticallyResizeImagesMode('cover')
-            ->automaticallyUpscaleImagesWhenResizing()->imageEditorViewportWidth(500)->imageEditorViewportHeight(300)->imageEditorEmptyFillColor('#fff'),
+            ->automaticallyUpscaleImagesWhenResizing()->imageEditorEmptyFillColor('#fff'),
     ]);
     Panel::make('admin')->path('staff')->pages([Page::make('edit')->content([$form])])->register();
 
@@ -66,7 +66,7 @@ it('derives direct upload settings from the selected policy and evaluates contex
             'imageAspectRatio' => 1, 'automaticallyCropImagesToAspectRatio' => true, 'automaticallyOpenImageEditorForAspectRatio' => false,
             'imageEditorAspectRatioOptions' => [], 'automaticallyResizeImagesMode' => 'cover', 'automaticallyResizeImagesToWidth' => 100,
             'automaticallyResizeImagesToHeight' => 100, 'automaticallyUpscaleImagesWhenResizing' => true,
-            'imageEditorViewportWidth' => 500, 'imageEditorViewportHeight' => 300, 'imageEditorEmptyFillColor' => '#fff',
+            'imageEditorEmptyFillColor' => '#fff',
         ]);
 });
 
@@ -644,7 +644,6 @@ it('rejects invalid settings and incompatible types at panel registration', func
         (clone $field)->imageEditor()->imageEditorAspectRatioOptions(['square' => '1:1']),
         (clone $field)->automaticallyResizeImagesToWidth(-1),
         (clone $field)->automaticallyResizeImagesToHeight(0),
-        (clone $field)->imageEditor()->imageEditorViewportHeight(0),
         (clone $field)->imageEditor()->automaticallyResizeImagesMode('unknown'),
     ] as $invalid) {
         $page = Page::make('edit')->content([Form::make('files')->schema([$invalid])]);

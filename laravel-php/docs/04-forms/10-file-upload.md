@@ -167,22 +167,6 @@ FileUpload::make('image')
 
 <DynamicSetting language="php" methods="imageEditorEmptyFillColor()" expressions="none" />
 
-### Setting the image editor's viewport size
-
-You can change the size of the image editor's viewport using the `imageEditorViewportWidth()` and `imageEditorViewportHeight()` methods. They default to 600 × 400 pixels:
-
-```php
-use Filament\Forms\Components\FileUpload;
-
-FileUpload::make('image')
-    ->image()
-    ->imageEditor()
-    ->imageEditorViewportWidth(1920)
-    ->imageEditorViewportHeight(1080);
-```
-
-<DynamicSetting language="php" methods="imageEditorViewportWidth() imageEditorViewportHeight()" expressions="none" />
-
 ### Allowing users to crop images as a circle
 
 You can allow users to crop images as a circle using the `circleCropper()` method:

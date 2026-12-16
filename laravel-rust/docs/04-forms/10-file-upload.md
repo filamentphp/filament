@@ -164,22 +164,6 @@ FileUpload::new("image")
 
 <DynamicSetting language="rust" methods="image_editor_empty_fill_color()" expressions="none" />
 
-### Setting the image editor's viewport size
-
-You can change the size of the image editor's viewport using the `image_editor_viewport_width()` and `image_editor_viewport_height()` methods. They default to 600 × 400 pixels:
-
-```rust
-use filament::forms::FileUpload;
-
-FileUpload::new("image")
-    .image()
-    .image_editor(true)
-    .image_editor_viewport_width(1920)
-    .image_editor_viewport_height(1080)
-```
-
-<DynamicSetting language="rust" methods="image_editor_viewport_width() image_editor_viewport_height()" expressions="none" />
-
 ### Allowing users to crop images as a circle
 
 You can allow users to crop images as a circle using the `circle_cropper()` method:

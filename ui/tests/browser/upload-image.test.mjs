@@ -196,8 +196,16 @@ test('the image editor resets pan, zoom and crop mode, applies transformations a
     await expect(option('1:1')).toBeChecked()
     await expect(selection).toHaveAttribute('aria-valuetext', initial)
 
-    await page.setViewportSize({ width: 390, height: 844 })
     await option('16:9').click()
+    const widescreen = await selection.getAttribute('aria-valuetext')
+    const viewport = dialog.locator('.fi-fo-file-upload-editor-image')
+    await page.setViewportSize({ width: 480, height: 844 })
+    const wider = await viewport.boundingBox()
+    await page.setViewportSize({ width: 390, height: 844 })
+    const narrow = await viewport.boundingBox()
+    assert.ok(narrow.width < wider.width && narrow.height < wider.height)
+    await expect(selection).toBeInViewport({ ratio: 1 })
+    await expect(selection).toHaveAttribute('aria-valuetext', widescreen)
     await button('Rotate right').click()
     await button('Flip vertically').click()
     await button('Apply').click()
@@ -209,6 +217,7 @@ test('the image editor resets pan, zoom and crop mode, applies transformations a
     })
 
     await page.getByRole('button', { name: 'Edit sunset.png' }).click()
+    await expect(selection).toHaveAttribute('aria-valuetext', initial)
     await button('Apply').click()
     assert.deepEqual(await uploaded(), {
         width: 480,

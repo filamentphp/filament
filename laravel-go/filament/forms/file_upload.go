@@ -75,8 +75,6 @@ type FileUpload struct {
 	hasResizeWidth           bool
 	hasResizeHeight          bool
 	upscale                  filament.Prop[bool]
-	viewportWidth            filament.Prop[int]
-	viewportHeight           filament.Prop[int]
 	emptyFillColor           filament.Prop[string]
 	editableSVGs             filament.Prop[bool]
 	orientFromExif           filament.Prop[bool]
@@ -109,8 +107,6 @@ func NewFileUpload(name string) *FileUpload {
 		previewable:          filament.NewProp[bool](true),
 		resizeMode:           filament.NewProp[string]("cover"),
 		upscale:              filament.NewProp[bool](true),
-		viewportWidth:        filament.NewProp[int](600),
-		viewportHeight:       filament.NewProp[int](400),
 		orientFromExif:       filament.NewProp[bool](true),
 	}
 	field.FieldBase = filament.NewFieldBase(field, "file-upload", name)
@@ -545,20 +541,6 @@ func (f *FileUpload) AutomaticallyUpscaleImagesWhenResizing[V bool | func(ctx *f
 	return f
 }
 
-// ImageEditorViewportWidth sets the editor's crop area width in pixels, 600 by default.
-func (f *FileUpload) ImageEditorViewportWidth[V int | func(ctx *filament.Context) (int, error)](width V) *FileUpload {
-	f.viewportWidth = filament.NewProp[int](width)
-
-	return f
-}
-
-// ImageEditorViewportHeight sets the editor's crop area height in pixels, 400 by default.
-func (f *FileUpload) ImageEditorViewportHeight[V int | func(ctx *filament.Context) (int, error)](height V) *FileUpload {
-	f.viewportHeight = filament.NewProp[int](height)
-
-	return f
-}
-
 // ImageEditorEmptyFillColor fills the area the editor's crop leaves empty,
 // such as "#000000". By default, it's transparent.
 func (f *FileUpload) ImageEditorEmptyFillColor[V string | func(ctx *filament.Context) (string, error)](color V) *FileUpload {
@@ -784,8 +766,6 @@ type fileUploadSettings struct {
 	resizeWidth              int
 	resizeHeight             int
 	upscale                  bool
-	viewportWidth            int
-	viewportHeight           int
 	emptyFillColor           string
 	editableSVGs             bool
 	orientFromExif           bool
@@ -856,8 +836,6 @@ func (f *FileUpload) settings(ctx *filament.Context) (fileUploadSettings, func(n
 		resizeWidth:              read(reader, "AutomaticallyResizeImagesToWidth", f.resizeWidth),
 		resizeHeight:             read(reader, "AutomaticallyResizeImagesToHeight", f.resizeHeight),
 		upscale:                  read(reader, "AutomaticallyUpscaleImagesWhenResizing", f.upscale),
-		viewportWidth:            read(reader, "ImageEditorViewportWidth", f.viewportWidth),
-		viewportHeight:           read(reader, "ImageEditorViewportHeight", f.viewportHeight),
 		emptyFillColor:           read(reader, "ImageEditorEmptyFillColor", f.emptyFillColor),
 		editableSVGs:             read(reader, "EditableSVGs", f.editableSVGs),
 		orientFromExif:           read(reader, "OrientImagesFromExif", f.orientFromExif),
@@ -930,8 +908,6 @@ func (f *FileUpload) problems(settings fileUploadSettings, accepted []string, kn
 	add(known("AutomaticallyResizeImagesToWidth", "AutomaticallyResizeImagesToHeight") &&
 		(f.hasResizeWidth && settings.resizeWidth < 1 || f.hasResizeHeight && settings.resizeHeight < 1),
 		"AutomaticallyResizeImagesToWidth and AutomaticallyResizeImagesToHeight must be positive")
-	add(known("ImageEditorViewportWidth", "ImageEditorViewportHeight") && (settings.viewportWidth < 1 || settings.viewportHeight < 1),
-		"ImageEditorViewportWidth and ImageEditorViewportHeight must be positive")
 	add(known("AutomaticallyResizeImagesMode") && !slices.Contains(resizeModes, settings.resizeMode),
 		"AutomaticallyResizeImagesMode must be contain, cover or force")
 
@@ -970,8 +946,6 @@ func (f *FileUpload) imageProps(settings fileUploadSettings) any {
 		"automaticallyResizeImagesToWidth":           positiveOrNull(settings.resizeWidth),
 		"automaticallyResizeImagesToHeight":          positiveOrNull(settings.resizeHeight),
 		"automaticallyUpscaleImagesWhenResizing":     settings.upscale,
-		"imageEditorViewportWidth":                   settings.viewportWidth,
-		"imageEditorViewportHeight":                  settings.viewportHeight,
 		"imageEditorEmptyFillColor":                  wire.TextOrNull(settings.emptyFillColor),
 	}
 }

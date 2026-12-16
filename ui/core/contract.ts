@@ -852,8 +852,6 @@ export interface FileUploadImage {
     automaticallyResizeImagesToWidth: number | null
     automaticallyResizeImagesToHeight: number | null
     automaticallyUpscaleImagesWhenResizing: boolean
-    imageEditorViewportWidth: number
-    imageEditorViewportHeight: number
     imageEditorEmptyFillColor: string | null
 }
 
