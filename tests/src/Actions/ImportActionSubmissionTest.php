@@ -120,9 +120,12 @@ it('uses `csvEncoding()` for column mapping and imported values', function (?str
 it('leaves importer columns unmapped when no CSV header matches their guesses', function (string $csv): void {
     $this->withoutDeprecationHandling();
 
+    // Report a whole kilobyte so Laravel 11 doesn't pass a float to `brick/math` during upload validation.
+    $file = UploadedFile::fake()->createWithContent('articles.csv', $csv)->size(1);
+
     livewire(ImportActionSubmissionPage::class)
         ->mountAction('import')
-        ->fillForm(['file' => UploadedFile::fake()->createWithContent('articles.csv', $csv)])
+        ->fillForm(['file' => $file])
         ->assertSet('mountedActions.0.data.columnMap', ['title' => 'Title', 'content' => null], strict: true);
 })->with([
     'no matching header' => ["Title,Article body\nFirst article,First body\n"],
