@@ -121,6 +121,14 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// What the field has in common with every other field, for its builders to change.
     fn base_mut(&mut self) -> &mut FieldBase;
 
+    /// Configures shared settings that depend on the completed field declaration, once
+    /// when it becomes a component. Do not evaluate callbacks here.
+    fn configure(&mut self)
+    where
+        Self: Sized,
+    {
+    }
+
     /// The props of the field's React component, besides those every field has, for the form's
     /// state in `context` and the field's shared settings `field`, built with [`Props`] so the
     /// browser follows its settings' [`Expression`](crate::expression::Expression)s. It isn't called while the
@@ -297,7 +305,8 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
 }
 
 impl<F: Field> From<F> for Component {
-    fn from(field: F) -> Self {
+    fn from(mut field: F) -> Self {
+        field.configure();
         Component(Arc::new(Inner::Field(Arc::new(field))))
     }
 }
@@ -472,6 +481,8 @@ pub struct FieldWrapper {
     /// were first set.
     pub(crate) content_slots: Vec<(&'static str, Component)>,
     pub(crate) affix_actions: Vec<(&'static str, Vec<Prop<Schema>>)>,
+    /// Fixed forms on dynamically resolved actions, for startup validation only.
+    pub(crate) action_forms: Option<Surfaces>,
 }
 
 impl Default for FieldWrapper {
@@ -487,6 +498,7 @@ impl Default for FieldWrapper {
             marked_as_required: None,
             content_slots: Vec::new(),
             affix_actions: Vec::new(),
+            action_forms: None,
         }
     }
 }

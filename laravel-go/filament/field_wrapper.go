@@ -18,9 +18,23 @@ type fieldWrapper struct {
 	markedAsRequired *Prop[bool]
 	contentSlots     []*slot
 	affixActions     map[string][]Prop[[]ActionGroupItem]
+	suffixActions    []Component
+	resolveSuffix    func(*Context) ([]Component, error)
 }
 
 func init() {
+	slots.SetSuffixActions = func(field, declared, resolve any) {
+		wrapper := &field.(Field).base().fieldWrapper
+		wrapper.suffixActions = declared.([]Component)
+		wrapper.resolveSuffix = resolve.(func(*Context) ([]Component, error))
+		if len(wrapper.affixActions["suffixActions"]) == 0 {
+			if len(wrapper.suffixActions) == 0 {
+				wrapper.contentSlots = slices.DeleteFunc(wrapper.contentSlots, func(child *slot) bool { return child.name == "suffixActions" })
+			} else {
+				wrapper.setContentSlot("suffixActions", actionsSlot("suffixActions", "", nil))
+			}
+		}
+	}
 	slots.AddActions = func(field any, name string, setting any) {
 		wrapper := &field.(Field).base().fieldWrapper
 		if wrapper.affixActions == nil {

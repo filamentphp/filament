@@ -51,6 +51,8 @@ export const iconAliases = {
     'forms::components.repeater.actions.move-up': 'heroicon-m-arrow-up',
     'forms::components.repeater.actions.reorder': 'heroicon-m-arrows-up-down',
     'forms::components.select.actions.clear': 'heroicon-c-x-mark',
+    'forms::components.select.actions.create-option': 'heroicon-m-plus',
+    'forms::components.select.actions.edit-option': 'heroicon-m-pencil-square',
     'forms::components.text-input.actions.copy':
         'heroicon-m-clipboard-document-list',
     'forms::components.text-input.actions.hide-password':

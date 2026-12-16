@@ -841,6 +841,18 @@ impl Tree {
         writes: bool,
     ) -> laravel::Result<bool> {
         let (hidden, disabled) = self.hidden_disabled(index, context, state).await?;
+        if disabled
+            && let Some(Inner::Node(node)) = self.entries[index]
+                .component
+                .as_ref()
+                .map(|component| &*component.0)
+            && node
+                .action
+                .as_ref()
+                .is_some_and(|action| action.requires_enabled_owner)
+        {
+            return Ok(false);
+        }
 
         if hidden {
             return Ok(false);
@@ -1974,6 +1986,13 @@ async fn walk_field(
 ) -> laravel::Result<()> {
     if !field.base().surfaces.is_empty() && field.key().is_empty() {
         return Err(laravel::Error::msg("a surface owner needs a key"));
+    }
+    if let Mode::Static = mode
+        && let Some(forms) = &field.base().wrapper.action_forms
+    {
+        forms
+            .validate(Some(field.key()), &BTreeMap::new(), true)
+            .await?;
     }
     let container = state;
     let keys = with(keys, field.key());

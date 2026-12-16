@@ -17,6 +17,7 @@ mod select_defaults;
 #[path = "conformance/subjects.rs"]
 mod subjects;
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::future;
@@ -202,6 +203,8 @@ fn fixture() -> Panel {
         Page::new("text-colors").content([text_colors()]),
         Page::new("custom-colors").content([custom_colors()]),
         selects(),
+        select_actions(),
+        select_labels(),
         select_groups(),
         select_siblings(),
         select_counts(),
@@ -934,6 +937,106 @@ fn select_groups() -> Page {
     )])
 }
 
+fn select_labels() -> Page {
+    let label = || HtmlString::new("<strong>Ada &amp; Eve</strong><br>Owner");
+    Page::new("select-labels").content([accepting(
+        "form",
+        [
+            Select::new("local")
+                .default("7")
+                .options([
+                    SelectOption::new("7", label()),
+                    SelectOption::new("8", "<b>Literal</b>"),
+                ])
+                .disable_option_when(|_, _, label| async move { Ok(label == "Ada & Eve Owner") }),
+            Select::new("remote")
+                .multiple(true)
+                .default(["7", "9"])
+                .get_search_results_using(move |_, _| async move {
+                    Ok(vec![SelectOption::new("7", label())])
+                })
+                .get_option_labels_using(move |_, values| async move {
+                    Ok(values
+                        .into_iter()
+                        .filter(|value| value == "7")
+                        .map(|value| SelectOption::new(value, label()))
+                        .collect())
+                }),
+        ],
+    )])
+}
+
+#[derive(Deserialize)]
+struct Person {
+    name: String,
+}
+
+fn select_actions() -> Page {
+    let initial = [("0", "Ada"), ("1", "Grace"), ("2", "Alan"), ("3", "Lin")];
+    let people = Arc::new(Mutex::new(BTreeMap::from(
+        initial.map(|(id, name)| (id.to_owned(), name.to_owned())),
+    )));
+    let labels = Arc::clone(&people);
+    let fill = Arc::clone(&people);
+    let create = Arc::clone(&people);
+    let form = [TextInput::new("name").required(true)];
+
+    let locked = Form::new("locked")
+        .disabled(true)
+        .schema([Select::new("owner")
+            .default("0")
+            .options(initial)
+            .edit_option_form(form.clone())]);
+
+    Page::new("select-actions").content([
+        Form::new("form").schema((
+            Select::new("owner")
+                .disabled(state("title").is("locked"))
+                .get_search_results_using(move |_, _| async move {
+                    Ok(initial.map(SelectOption::from).to_vec())
+                })
+                .get_option_labels_using(move |_, values| {
+                    let people = labels.lock().expect("people");
+                    let options = values
+                        .iter()
+                        .filter_map(|value| {
+                            people.get(value).map(|name| SelectOption::new(value, name))
+                        })
+                        .collect();
+                    async move { Ok(options) }
+                })
+                .disable_option_when(|_, value, _| async move { Ok(value == "2") })
+                .manage_option_form(form.clone())
+                .edit_option_action(|_: Context, action: Action, value: String| async move {
+                    Ok(action.authorize(value != "3"))
+                })
+                .fill_edit_option_action_form_using(move |_, value| {
+                    let data = json!({"name": fill.lock().expect("people")[&value]});
+                    async move { Ok(data) }
+                })
+                .create_option_using(move |_, data: Person| {
+                    create
+                        .lock()
+                        .expect("people")
+                        .insert("4".to_owned(), data.name);
+                    async { Ok(4) }
+                })
+                .update_option_using(move |_, value, data: Person| {
+                    people.lock().expect("people").insert(value, data.name);
+                    async { Ok(()) }
+                }),
+            Select::new("members")
+                .multiple(true)
+                .options(initial)
+                .max_items(2)
+                .manage_option_form(form)
+                .create_option_using(|_, _: Value| async { Ok("1") }),
+            TextInput::new("title"),
+        )),
+        locked,
+    ])
+}
+
 /// Selects with fixed messages, callback messages, and expression messages.
 fn selects() -> Page {
     let portuguese = || state("mode").is("pt");
@@ -983,6 +1086,8 @@ fn selects() -> Page {
                 Select::new("plain").options([("a", "A")]),
                 Select::new("worded")
                     .selectable_placeholder(false)
+                    .native(false)
+                    .loading_placeholder("Loading statuses…")
                     .no_options_message("No statuses yet.")
                     .no_search_results_message("No matching statuses.")
                     .search_prompt("Type a status.")

@@ -77,6 +77,8 @@ An app then calls `stars(10)`, `stars(|context: Context| async move { Ok(10) })`
 
 <DynamicSetting language="rust" methods="stars()" expressions="browser" />
 
+When one setting depends on the final value of another, override `Field::configure(&mut self)`. Filament calls it once after the builders run, before the field has a form context.
+
 Send each setting from `props()` with `Props::prop()`, so the browser follows its expression as the user changes the form. Add plain values with `Props::insert()`:
 
 ```rust

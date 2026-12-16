@@ -23,6 +23,34 @@ Each pair is an option's value and label. For [option groups](#grouping-options)
 
 The form submits the chosen value as a string, or `null` when nothing is chosen.
 
+## Enabling the JavaScript select
+
+By default, a single select uses the browser's native control. Use `Native(false)` to use the JavaScript select instead. Searching, multiple selection and HTML option labels enable it automatically.
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewSelect("status").
+	Options([][2]string{{"draft", "Draft"}, {"review", "In review"}}).
+	Native(false)
+```
+
+<DynamicSetting language="go" methods="Native()" expressions="browser" />
+
+### Customizing the loading placeholder
+
+Use `LoadingPlaceholder()` to show plain text instead of a skeleton while the JavaScript select loads. Call `WithoutLoadingPlaceholder()` to restore the skeleton. To change the message while searching for options, use [`SearchingMessage()`](#setting-a-custom-searching-message).
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewSelect("author_id").
+	Searchable(true).
+	LoadingPlaceholder("Loading authors…")
+```
+
+<DynamicSetting language="go" methods="LoadingPlaceholder()" expressions="browser" />
+
 ## Searching options
 
 You may enable a search input to allow easier access to many options, using the `Searchable()` method:
@@ -122,12 +150,13 @@ forms.NewSelect("author_id").
 
 ### Setting a custom no options message
 
-You may change the message shown when the select has no options, using the `NoOptionsMessage()` method:
+Use `NoOptionsMessage()` to change the message shown when the JavaScript select has no options:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
 
 forms.NewSelect("author_id").
+	Native(false).
 	NoOptionsMessage("No authors available.")
 ```
 
@@ -299,14 +328,169 @@ forms.NewSelect("city").
 
 Every branch reaches the browser, so don't put options the user mustn't see in an expression.
 
+## Creating a new option in a modal
+
+Use `CreateOptionForm()` to add a button beside the select that opens a modal. Return the new option's key from `CreateOptionUsing()` as a non-empty string or an integer.
+
+[Authorize](../actions/overview#authorizing-and-controlling-execution) option creation and updates separately from the parent form.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/model"
+)
+
+type Category struct {
+	ID   int64
+	Name string
+}
+
+func CategorySelect(options func(*filament.Context) ([]forms.SelectOption, error), authorizeCreate func(*filament.Context) error) *forms.Select {
+	return forms.NewSelect("category_id").
+		Options(options).
+		CreateOptionForm([]filament.Component{
+			forms.NewTextInput("name").
+				Required(true),
+		}).
+		CreateOptionAction(func(action *actions.Action) *actions.Action {
+			return action.
+				AuthorizeUsing(authorizeCreate).
+				Label("Add category")
+		}).
+		CreateOptionUsing(func(ctx *filament.Context, data map[string]string) (int64, error) {
+			category := Category{Name: data["name"]}
+			err := model.Create(ctx, &category)
+
+			return category.ID, err
+		})
+}
+```
+
+<DynamicSetting language="go" methods="CreateOptionForm() CreateOptionUsing()" expressions="none" />
+
+Filament selects the new option or appends it to a multiple select. Return it from `Options()` or `GetOptionLabelsUsing()` so Filament can display and validate it.
+
+On a multiple select, **Create & create another** resets the modal for the next option.
+
+## Editing the selected option in a modal
+
+Use `EditOptionForm()` on a single select. `FillEditOptionActionFormUsing()` fills the form for the selected `value`, and `UpdateOptionUsing()` receives that key and the validated `data`.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/model"
+)
+
+type Category struct {
+	ID   int64
+	Name string
+}
+
+type RenameCategory struct {
+	Name string `json:"name"`
+}
+
+func AllowRenaming(field *forms.Select, authorizeUpdate func(*filament.Context, string) error) *forms.Select {
+	return field.
+		EditOptionForm([]filament.Component{
+			forms.NewTextInput("name").
+				Required(true),
+		}).
+		EditOptionAction(func(ctx *filament.Context, action *actions.Action, value string) (*actions.Action, error) {
+			return action.
+				AuthorizeUsing(func(ctx *filament.Context) error {
+					return authorizeUpdate(ctx, value)
+				}).
+				Label("Rename category").
+				Modal(func(modal *schemas.Modal) { modal.SubmitActionLabel("Rename") }), nil
+		}).
+		FillEditOptionActionFormUsing(func(ctx *filament.Context, value string) (RenameCategory, error) {
+			category, err := model.Find[Category](ctx, value)
+
+			return RenameCategory{Name: category.Name}, err
+		}).
+		UpdateOptionUsing(func(ctx *filament.Context, value string, data RenameCategory) error {
+			category, err := model.Find[Category](ctx, value)
+			if err != nil {
+				return err
+			}
+			category.Name = data.Name
+
+			return model.Save(ctx, &category)
+		})
+}
+```
+
+<DynamicSetting language="go" methods="EditOptionForm() FillEditOptionActionFormUsing() UpdateOptionUsing()" expressions="none" />
+
+Only enabled choices returned by `Options()` or `GetOptionLabelsUsing()` can be edited. Restrict those queries to records the user may see. Filament checks authorization for the selected record again when the user saves.
+
+Use `ManageOptionForm()` to set both forms at once. An edit form, or a create form on a multiple select, makes the field [live](live-updates) even if you call `Live(false)`. Filament also sends pending changes to refresh the buttons when a browser expression switches between single and multiple selection, changes the item limit on a multiple select, or enables or disables the selected option on a single select.
+
+Call `WithoutCreateOptionForm()` or `WithoutEditOptionForm()` to remove one button, or `WithoutManageOptionForm()` to remove both. To clear a fill or save callback, use `WithoutFillEditOptionActionFormUsing()`, `WithoutCreateOptionUsing()` or `WithoutUpdateOptionUsing()`.
+
+### Customizing the select action objects
+
+Customize each button and its modal in the same callback that authorizes the action, as shown above. Calling `CreateOptionAction()` or `EditOptionAction()` again replaces that method's previous callback.
+
+On a select with option forms, `ManageOptionActions()` runs before each action's own callback:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+func CustomizeCategorySelect(field *forms.Select) *forms.Select {
+	return field.
+		CreateOptionModalHeading("Add category").
+		EditOptionModalHeading("Rename category").
+		ManageOptionActions(func(action *actions.Action) *actions.Action {
+			return action.Color(filament.ColorPrimary)
+		})
+}
+```
+
+<DynamicSetting language="go" methods="CreateOptionModalHeading() EditOptionModalHeading()" expressions="server" />
+<DynamicSetting language="go" methods="ManageOptionForm() ManageOptionActions() CreateOptionAction() EditOptionAction()" expressions="none" />
+
+Use `WithoutManageOptionActions()`, `WithoutCreateOptionAction()` or `WithoutEditOptionAction()` to clear the corresponding callback. Use `WithoutCreateOptionModalHeading()` or `WithoutEditOptionModalHeading()` to restore **Create** or **Edit**.
+
+## Using HTML in option labels
+
+Strings display as plain text. Pass a `filament.HTMLString` to `forms.NewSelectOption()` to format an option, including in custom search results and selected labels:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewSelect("author_id").
+	Options([]forms.SelectOption{
+		forms.NewSelectOption("1", filament.HTMLString("<strong>Ada</strong> · Owner")),
+		forms.NewSelectOption("2", "Grace"),
+	})
+```
+
+Filament sanitizes inline HTML and removes links. Escape user input with `html.EscapeString()` before including it in HTML. Local search, screen readers, `SelectOption.Label` and `DisableOptionWhen()` use the text without markup.
+
 ## Wrap or truncate option labels
 
-Labels that exceed the width of the select wrap onto multiple lines by default. Alternatively, you may choose to truncate overflowing labels:
+In the JavaScript select, long option labels wrap by default. You may truncate them instead:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
 
 forms.NewSelect("truncate").
+	Native(false).
 	WrapOptionLabels(false)
 ```
 

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"go.laravel.com/auth"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -579,6 +580,8 @@ func conformanceFixture() *filament.Panel {
 		}),
 		persistenceConformancePage(),
 		conformanceSelects(),
+		conformanceSelectActions(),
+		conformanceSelectLabels(),
 		conformanceSelectGroups(),
 		conformanceSelectSiblings(),
 		conformanceSelectCounts(),
@@ -1715,6 +1718,73 @@ func conformanceRepeaterCounts() *filament.Page {
 	)})
 }
 
+func conformanceSelectLabels() *filament.Page {
+	owner := forms.NewSelectOption("7", filament.HTMLString("<strong>Ada &amp; Eve</strong><br>Owner"))
+
+	return filament.NewPage("select-labels").Content([]filament.Component{acceptingConformanceForm("form",
+		forms.NewSelect("local").Default("7").Options([]forms.SelectOption{owner, forms.NewSelectOption("8", "<b>Literal</b>")}).
+			DisableOptionWhen(func(_ *filament.Context, _, label string) (bool, error) { return label == "Ada & Eve Owner", nil }),
+		forms.NewSelect("remote").Multiple(true).Default([]string{"7", "9"}).
+			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return []forms.SelectOption{owner}, nil }).
+			GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+				if slices.Contains(values, owner.Value) {
+					return []forms.SelectOption{owner}, nil
+				}
+
+				return nil, nil
+			}),
+	)})
+}
+
+func conformanceSelectActions() *filament.Page {
+	people := []forms.SelectOption{
+		forms.NewSelectOption("0", "Ada"), forms.NewSelectOption("1", "Grace"),
+		forms.NewSelectOption("2", "Alan"), forms.NewSelectOption("3", "Lin"),
+	}
+	fields := []filament.Component{forms.NewTextInput("name").Required(true)}
+	type person struct {
+		Name string `json:"name"`
+	}
+
+	return filament.NewPage("select-actions").Content([]filament.Component{forms.NewForm("form").Schema([]filament.Component{
+		forms.NewSelect("owner").
+			Disabled(filament.State("title").Is("locked")).
+			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return people, nil }).
+			GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+				return slices.DeleteFunc(slices.Clone(people), func(person forms.SelectOption) bool {
+					return !slices.Contains(values, person.Value)
+				}), nil
+			}).
+			DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "2", nil }).
+			ManageOptionForm(fields).
+			EditOptionAction(func(_ *filament.Context, action *actions.Action, value string) (*actions.Action, error) {
+				return action.AuthorizeUsing(func(*filament.Context) error { return auth.Allow(value != "3") }), nil
+			}).
+			FillEditOptionActionFormUsing(func(_ *filament.Context, value string) (person, error) {
+				index, err := strconv.Atoi(value)
+
+				return person{Name: people[index].Label}, err
+			}).
+			CreateOptionUsing(func(_ *filament.Context, data person) (int, error) {
+				key := len(people)
+				people = append(people, forms.NewSelectOption(strconv.Itoa(key), data.Name))
+
+				return key, nil
+			}).
+			UpdateOptionUsing(func(_ *filament.Context, value string, data person) error {
+				index, err := strconv.Atoi(value)
+				people[index].Label = data.Name
+
+				return err
+			}),
+		forms.NewSelect("members").Multiple(true).Options(people).MaxItems(2).
+			ManageOptionForm(fields).CreateOptionUsing(func(*filament.Context, person) (string, error) { return "1", nil }),
+		forms.NewTextInput("title"),
+	}), forms.NewForm("locked").Disabled(true).Schema([]filament.Component{
+		forms.NewSelect("owner").Default("0").Options(people).EditOptionForm(fields),
+	})})
+}
+
 // conformanceSelects returns selects with fixed, callback, and expression messages.
 func conformanceSelects() *filament.Page {
 	portuguese := func() filament.Expression[bool] { return filament.State("mode").Is("pt") }
@@ -1724,6 +1794,8 @@ func conformanceSelects() *filament.Page {
 		forms.NewSelect("plain").Options([]forms.SelectOption{forms.NewSelectOption("a", "A")}),
 		forms.NewSelect("worded").
 			SelectablePlaceholder(false).
+			Native(false).
+			LoadingPlaceholder("Loading statuses…").
 			NoOptionsMessage("No statuses yet.").
 			NoSearchResultsMessage("No matching statuses.").
 			SearchPrompt("Type a status.").

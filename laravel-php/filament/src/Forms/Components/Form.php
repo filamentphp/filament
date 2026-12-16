@@ -737,7 +737,7 @@ class Form extends Component
         abort_if($isForm && $isDisabled, 403, 'This component is disabled.');
 
         if (! $isForm) {
-            if ($entry === null || $method === null || $entry->isHidden($context, $state)) {
+            if ($entry === null || $method === null || $entry->isHidden($context, $state) || ($isDisabled && $entry->component instanceof Action && $entry->component->requiresEnabled)) {
                 abort(404);
             }
 

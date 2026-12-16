@@ -108,6 +108,8 @@ type entry struct {
 	entryScope   entryScope
 	// A callback anywhere above this component can replace it on a live update.
 	fromDynamicSchema bool
+	// Built-in suffix actions must be enabled even to open their modal.
+	requiresEnabled bool
 	// dynamic is whether the components inside it come from a
 	// [ComponentBase.Schema] callback.
 	dynamic     bool
@@ -240,6 +242,9 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 	}
 
 	resolved.index()
+	if err := resolved.appendSuffixActions(mode); err != nil {
+		return nil, err
+	}
 	if mode.live {
 		if repeated := resolved.duplicateKeys(); len(repeated) > 0 {
 			return nil, fmt.Errorf("filament: more than one component has the key %q", repeated[0])
@@ -259,6 +264,50 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 	}
 
 	return resolved, nil
+}
+
+// Resolve built-in suffix actions after indexing: their availability can
+// depend on the field's ancestors, sibling items and expressions over fields
+// that appear later in the schema.
+func (t *tree) appendSuffixActions(mode resolveMode) error {
+	before := len(t.entries)
+	for _, index := range t.fieldIndexes {
+		owner := &t.entries[index]
+		actions := owner.field.suffixActions
+		if len(actions) == 0 {
+			continue
+		}
+		parent := t.indexOf(owner.key + ".@suffixActions")
+		child := resolveMode{live: mode.live, dynamic: mode.live, state: mode.state, entryScope: owner.entryScope}
+		if mode.live {
+			// The browser can reveal or enable the slot without a server render.
+			slot, err := t.contextAround(mode.ctx, parent, mode.state)
+			if err != nil {
+				return err
+			}
+			if slot.where.rendersHidden || slot.where.locked {
+				continue
+			}
+			ctx := t.contextFor(mode.ctx, index, copyState(mode.state))
+			actions, err = owner.field.resolveSuffix(ctx)
+			if err != nil {
+				return err
+			}
+			child.ctx = ctx
+		}
+		start := len(t.entries)
+		if err := t.walk(NewSchema(actions...), levels(t.entries[parent].key), owner.container, parent, child); err != nil {
+			return err
+		}
+		for added := start; added < len(t.entries); added++ {
+			t.entries[added].requiresEnabled = true
+		}
+	}
+	if len(t.entries) != before {
+		t.index()
+	}
+
+	return nil
 }
 
 func (t *tree) index() {
@@ -1140,15 +1189,14 @@ func (t *tree) hiddenDisabled(ctx context.Context, index int, state *FormState) 
 	return here.where.hidden || flags.hidden, here.where.disabled || flags.disabled, fixed, nil
 }
 
-// usable reports whether the component at index can run a method, which
-// writes when writes is set, for state, and whether it's disabled: a hidden
-// component can't, which is a 404, and a disabled one's writing method fails
-// with a 403.
+// usable reports whether the component at index can run a method. Hidden
+// components and disabled built-in suffix actions return 404. Other disabled
+// components reject writes with a 403.
 func (t *tree) usable(ctx context.Context, index int, state *FormState, writes bool) (usable, disabled bool, err error) {
 	hidden, disabled, _, err := t.hiddenDisabled(ctx, index, state)
 
 	switch {
-	case err != nil || hidden:
+	case err != nil || hidden || disabled && t.entries[index].requiresEnabled:
 		return false, false, err
 	case disabled && writes:
 		return false, true, errDisabledComponent()

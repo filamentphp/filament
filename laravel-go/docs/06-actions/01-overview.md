@@ -200,7 +200,9 @@ actions.NewAction("editTitle").
 	}))
 ```
 
-`ctx.Get()` and `ctx.Set()` read and write the surrounding draft. To [preview fields](../infolists/overview#showing-entries-alongside-fields) in the editor, pass a schema with `FromState(true)` to `Schema()`.
+<DynamicSetting language="go" methods="Schema()" expressions="none" />
+
+A `Schema()` callback reads the surrounding draft when the modal opens and again when it submits. `ctx.Get()` and `ctx.Set()` in the handler read and write that draft. To [preview fields](../infolists/overview#showing-entries-alongside-fields) in the editor, pass a schema with `FromState(true)` to `Schema()`.
 
 ### Filling the form on the server
 

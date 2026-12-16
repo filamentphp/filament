@@ -19,7 +19,7 @@ class Slot extends Component
 {
     protected bool $hasSmallActionTriggers = false;
 
-    /** @var list<list<Component> | Closure(mixed ...): (list<Component> | Component | Schema | null)> */
+    /** @var list<list<Component> | Closure(Context): list<Component> | Closure(mixed ...): (list<Component> | Component | Schema | null)> */
     protected array $additionalActions = [];
 
     public function __construct(protected string $name, protected Component $owner)
@@ -60,10 +60,15 @@ class Slot extends Component
         return $this;
     }
 
-    /** @param list<Component> | Closure(mixed ...): (list<Component> | Component | Schema | null) $actions */
+    /** @param list<Component> | Closure(Context): list<Component> | Closure(mixed ...): (list<Component> | Component | Schema | null) $actions */
     public function appendActions(array | Closure $actions): void
     {
         $this->additionalActions[] = $actions;
+    }
+
+    public function needsFieldIndex(): bool
+    {
+        return $this->name === 'suffixActions' && $this->additionalActions !== [];
     }
 
     public function hasDynamicSchema(): bool

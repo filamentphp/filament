@@ -73,6 +73,27 @@ func TestPublishingChecksCountryOptionsAndResolvesTheSavedReviewer(t *testing.T)
 		AssertProp("page.schema.0.schema.0.schema.4.props.optionLabels.3", "Grace Hopper")
 }
 
+func TestPublishingReviewerChangesBelongToTheCurrentBrowser(t *testing.T) {
+	client := tests.New(t)
+	for _, test := range []struct{ action, key, reviewer, name string }{
+		{"createOption", "modal", "1", "Dorothy"},
+		{"editOption", "editOption:4", "4", "Dorothy Vaughan"},
+	} {
+		client.PostJSON("/admin/publishing", map[string]any{
+			"component": "publishing.reviewer.@suffixActions." + test.action, "method": "applySurface",
+			"state": map[string]any{"reviewer": test.reviewer},
+			"arguments": map[string]any{"surface": "modal", "key": test.key, "request": map[string]any{
+				"component": "form", "method": "submit", "arguments": map[string]any{}, "state": map[string]any{"name": test.name},
+			}},
+		}).AssertOK().AssertJSONPath("schema.4.props.optionLabels.4", test.name)
+	}
+	search := map[string]any{
+		"component": "publishing.reviewer", "method": "search", "arguments": map[string]any{"search": "Vaughan"},
+	}
+	client.PostJSON("/admin/publishing", search).AssertOK().AssertJSONPath("result.0.value", "4")
+	client.NewBrowser().PostJSON("/admin/publishing", search).AssertOK().AssertJSONPath("result", []any{})
+}
+
 func TestTeamsReloadTheirNestedMembers(t *testing.T) {
 	client := tests.New(t)
 	client.Get("/admin/teams").AssertProp("page.schema.0.schema.0.props.state", map[string]any{

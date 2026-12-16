@@ -35,6 +35,9 @@ class Tree
     /** @var array<string, list<ResolvedComponent>> */
     private array $children = [];
 
+    /** @var list<array{ResolvedComponent, Context, Context}> */
+    private array $deferredSlots = [];
+
     /** @var array<string, int> */
     private array $maxItemsForProcessingByPath = [];
 
@@ -73,6 +76,13 @@ class Tree
         $schema = Schema::from($components);
         $container = $entryFields === null ? '' : $context->getContainer();
         $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state, $container), $root, $container), $state, $root, $container, [], '');
+
+        // A suffix action can depend on an option expression over a later field.
+        foreach ($this->deferredSlots as [$entry, $scope, $bound]) {
+            $this->resolveChildren($entry, $scope, $bound, $state);
+        }
+        $this->deferredSlots = [];
+
         $keys = [];
 
         foreach ($this->entries as $entry) {
@@ -229,25 +239,40 @@ class Tree
                 continue;
             }
 
-            // An opt-in needs the same protected fields during fill, updates and submission.
-            $resolve = ! $entry->isServerHidden($context, $state) || ($component instanceof Item && $entry->maySubmitWhenHidden());
-            $children = $component->getSchema($resolve ? $entry->context($context, $state, resolvingSchema: true) : null);
-            $entry->schemaLayoutProps = $children->getLayoutProps();
-            $childContext = $children->scopeContext($bound, $key . '/' . $entry->location, $path, $component instanceof Item ? $component : null);
+            if ($component instanceof Slot && $component->needsFieldIndex()) {
+                $this->deferredSlots[] = [$entry, $context, $bound];
 
-            if ($component instanceof Item && $parent !== null) {
-                $parent->itemSubjects[$path] = $entry->subject = $childContext->getSubjectScope();
-                $entry->entryScope = $childContext->getEntryScope();
-
-                if ($entry->entryScope !== null) {
-                    $parent->itemEntryScopes[$path] = $entry->entryScope;
-                }
-
-                $this->resolve($component->getSlots(), $childContext, $state, $key, $path, [...$ancestors, $entry], $entry->location . '/slots');
+                continue;
             }
 
-            $this->resolve($children->getComponents(), $childContext, $state, $key, $path, [...$ancestors, $entry], $entry->location);
+            $this->resolveChildren($entry, $context, $bound, $state);
         }
+    }
+
+    private function resolveChildren(ResolvedComponent $entry, Context $context, Context $bound, FormState $state): void
+    {
+        $component = $entry->component;
+        $parent = $entry->ancestors[array_key_last($entry->ancestors)] ?? null;
+        $ancestors = [...$entry->ancestors, $entry];
+        $path = $entry->path;
+        // An opt-in needs the same protected fields during fill, updates and submission.
+        $resolve = ! $entry->isServerHidden($context, $state) || ($component instanceof Item && $entry->maySubmitWhenHidden());
+        $children = $component->getSchema($resolve ? $entry->context($context, $state, resolvingSchema: true) : null);
+        $entry->schemaLayoutProps = $children->getLayoutProps();
+        $childContext = $children->scopeContext($bound, $entry->key . '/' . $entry->location, $path, $component instanceof Item ? $component : null);
+
+        if ($component instanceof Item && $parent !== null) {
+            $parent->itemSubjects[$path] = $entry->subject = $childContext->getSubjectScope();
+            $entry->entryScope = $childContext->getEntryScope();
+
+            if ($entry->entryScope !== null) {
+                $parent->itemEntryScopes[$path] = $entry->entryScope;
+            }
+
+            $this->resolve($component->getSlots(), $childContext, $state, $entry->key, $path, $ancestors, $entry->location . '/slots');
+        }
+
+        $this->resolve($children->getComponents(), $childContext, $state, $entry->key, $path, $ancestors, $entry->location);
     }
 
     /** @return list<ResolvedComponent> */

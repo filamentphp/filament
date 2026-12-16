@@ -940,7 +940,7 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
 /** One option of a select. */
 export interface SelectOption {
     value: string
-    label: string
+    label: TextContent
     disabled?: boolean
 }
 
@@ -953,6 +953,12 @@ export interface SelectOptionGroup {
 /** The `props` of a `select` component. */
 export interface SelectFieldProps extends FieldProps, AffixProps {
     placeholder: string | null
+    /** Use the browser's single select when the options don't require the enhanced control. */
+    native: boolean
+    /** Text in place of the skeleton while the enhanced control loads. */
+    loadingPlaceholder: string | null
+    /** Retain the query when leaving the list to create or edit an option. */
+    managesOptions?: boolean
     multiple: boolean
     /** Whether the user can filter the options by typing. */
     searchable: boolean
@@ -961,7 +967,7 @@ export interface SelectFieldProps extends FieldProps, AffixProps {
     /** The full local list, or the initial options shown while a server search is empty. */
     options: (SelectOption | SelectOptionGroup)[]
     /** Labels of chosen values, using the ID itself for unresolved remote choices. */
-    optionLabels: Record<string, string>
+    optionLabels: Record<string, TextContent>
     /** How long typing must pause before a server search runs. */
     searchDebounce: SelectSearchDebounce
     /**

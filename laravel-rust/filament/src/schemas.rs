@@ -753,6 +753,8 @@ pub struct CustomComponent {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ActionNode {
     pub(crate) parent_form: Option<ParentForm>,
+    /// Whether disabling the owner also blocks reads such as opening the action's form.
+    pub(crate) requires_enabled_owner: bool,
     /// For an action group, whether it draws its actions in a dropdown menu, as it does unless
     /// it's a button group or has no dropdown.
     pub(crate) menu: Option<bool>,

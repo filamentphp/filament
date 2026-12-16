@@ -156,6 +156,10 @@ class ResolvedComponent
 
     public function isHidden(Context $context, FormState $state): bool
     {
+        if ($this->component instanceof Action && $this->component->requiresEnabled && $this->isDisabled($context, $state)) {
+            return true;
+        }
+
         return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->isHidden(
             $entry->context($context, $state, resolvingSchema: $entry->component->getHiddenExpression() === null),
         ));

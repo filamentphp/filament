@@ -3870,6 +3870,21 @@
                         "null"
                     ]
                 },
+                "native": {
+                    "type": "boolean",
+                    "description": "Use the browser's single select when the options don't require the enhanced control."
+                },
+                "loadingPlaceholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text in place of the skeleton while the enhanced control loads."
+                },
+                "managesOptions": {
+                    "type": "boolean",
+                    "description": "Retain the query when leaving the list to create or edit an option."
+                },
                 "multiple": {
                     "type": "boolean"
                 },
@@ -3898,7 +3913,7 @@
                 "optionLabels": {
                     "type": "object",
                     "additionalProperties": {
-                        "type": "string"
+                        "$ref": "#/definitions/TextContent"
                     },
                     "description": "Labels of chosen values, using the ID itself for unresolved remote choices."
                 },
@@ -3991,11 +4006,13 @@
                 "inlineSuffix",
                 "label",
                 "live",
+                "loadingPlaceholder",
                 "maxItems",
                 "maxItemsMessage",
                 "minItems",
                 "multiple",
                 "name",
+                "native",
                 "noOptionsMessage",
                 "noSearchResultsMessage",
                 "optionLabels",
@@ -4029,7 +4046,7 @@
                     "type": "string"
                 },
                 "label": {
-                    "type": "string"
+                    "$ref": "#/definitions/TextContent"
                 },
                 "disabled": {
                     "type": "boolean"

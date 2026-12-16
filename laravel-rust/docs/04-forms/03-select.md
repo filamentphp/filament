@@ -21,6 +21,34 @@ Select::new("status")
 
 The form submits the chosen value as a string, or `null` when nothing is chosen.
 
+## Enabling the JavaScript select
+
+By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, multiple selection and HTML option labels enable it automatically.
+
+```rust
+use filament::forms::Select;
+
+Select::new("status")
+    .options([("draft", "Draft"), ("review", "In review")])
+    .native(false)
+```
+
+<DynamicSetting language="rust" methods="native()" expressions="browser" />
+
+### Customizing the loading placeholder
+
+Use `loading_placeholder()` to show text instead of a skeleton while the JavaScript select loads. Use `without_loading_placeholder()` to restore the skeleton. To change the message while searching for options, use [`searching_message()`](#setting-a-custom-searching-message).
+
+```rust
+use filament::forms::Select;
+
+Select::new("author_id")
+    .searchable(true)
+    .loading_placeholder("Loading authors…")
+```
+
+<DynamicSetting language="rust" methods="loading_placeholder()" expressions="browser" />
+
 ## Searching options
 
 You may enable a search input to allow easier access to many options, using the `searchable()` method:
@@ -117,12 +145,13 @@ Select::new("author_id")
 
 ### Setting a custom no options message
 
-You may change the message shown when the select has no options, using the `no_options_message()` method:
+Use `no_options_message()` to change the message shown when the JavaScript select has no options:
 
 ```rust
 use filament::forms::Select;
 
 Select::new("author_id")
+    .native(false)
     .no_options_message("No authors available.")
 ```
 
@@ -298,14 +327,164 @@ Select::new("city")
 
 Every branch reaches the browser, so don't put options the user mustn't see in an expression.
 
+## Creating a new option in a modal
+
+Use `create_option_form()` to add a button beside the select that opens a modal. Return the new option's key from `create_option_using()` as a non-empty string or an integer.
+
+[Authorize](../actions/overview#authorizing-and-controlling-execution) option creation and updates separately from the parent form.
+
+This example stores draft categories in the user's session:
+
+```rust
+use std::collections::BTreeMap;
+
+use filament::Context;
+use filament::actions::Action;
+use filament::forms::{Select, SelectOption, TextInput};
+use serde::Deserialize;
+
+use crate::models::User;
+
+#[derive(Deserialize)]
+struct Category {
+    name: String,
+}
+
+Select::new("category_id")
+    .options(|context: Context| async move {
+        let categories: BTreeMap<String, String> = context.request().session()?.get("categories").unwrap_or_default();
+        Ok(categories.into_iter().map(SelectOption::from).collect())
+    })
+    .create_option_form([TextInput::new("name")
+        .required(true)])
+    .create_option_action(|action: Action| action
+        .authorize(|context: Context| async move {
+            Ok(context.request().user::<User>().await?.is_some())
+        })
+        .label("Add category"))
+    .create_option_using(|context, data: Category| async move {
+        let session = context.request().session()?;
+        let mut categories: BTreeMap<String, String> = session.get("categories").unwrap_or_default();
+        let id = categories.len() + 1;
+        categories.insert(id.to_string(), data.name);
+        session.put("categories", categories);
+        Ok(id)
+    })
+```
+
+<DynamicSetting language="rust" methods="create_option_form() create_option_using()" expressions="none" />
+
+Filament selects the new option or appends it to a multiple select. Return it from `options()` or `get_option_labels_using()` so Filament can display and validate it.
+
+On a multiple select, **Create & create another** resets the modal for the next option.
+
+## Editing the selected option in a modal
+
+Use `edit_option_form()` on a single select. `fill_edit_option_action_form_using()` fills the form for the selected `value`, and `update_option_using()` receives that key and the validated `data`.
+
+```rust
+use std::collections::BTreeMap;
+
+use filament::Context;
+use filament::actions::Action;
+use filament::forms::{Select, SelectOption, TextInput};
+use filament::schemas::Modal;
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::models::User;
+
+#[derive(Deserialize)]
+struct Category {
+    name: String,
+}
+
+fn categories(context: &Context) -> laravel::Result<BTreeMap<String, String>> {
+    Ok(context.request().session()?.get("categories").unwrap_or_default())
+}
+
+Select::new("category_id")
+    .options(|context: Context| async move {
+        Ok(categories(&context)?.into_iter().map(SelectOption::from).collect())
+    })
+    .edit_option_form([TextInput::new("name")
+        .required(true)])
+    .edit_option_action(|context: Context, action: Action, value: String| async move {
+        let user = context.request().user::<User>().await?;
+        Ok(action
+            .authorize(user.is_some() && categories(&context)?.contains_key(&value))
+            .label("Rename category")
+            .modal(|modal: Modal| modal.submit_action_label("Rename")))
+    })
+    .fill_edit_option_action_form_using(|context, value| async move {
+        Ok(json!({"name": categories(&context)?[&value]}))
+    })
+    .update_option_using(|context, value, data: Category| async move {
+        let mut categories = categories(&context)?;
+        categories.insert(value, data.name);
+        context.request().session()?.put("categories", categories);
+        Ok(())
+    })
+```
+
+<DynamicSetting language="rust" methods="edit_option_form() fill_edit_option_action_form_using() update_option_using()" expressions="none" />
+
+Only enabled choices returned by `options()` or `get_option_labels_using()` can be edited. Restrict those queries to records the user may see. Filament checks authorization for the selected record again when the user saves.
+
+Use `manage_option_form()` to set both forms at once. An edit form, or a create form on a multiple select, makes the field [live](live-updates) even if you call `live(false)`. Filament also sends pending changes to refresh the buttons when a browser expression switches between single and multiple selection, changes the item limit on a multiple select, or enables or disables the selected option on a single select.
+
+Use `without_create_option_form()` or `without_edit_option_form()` to remove one button, or `without_manage_option_form()` to remove both. To clear a fill or save callback, use `without_fill_edit_option_action_form_using()`, `without_create_option_using()` or `without_update_option_using()`.
+
+### Customizing the select action objects
+
+Customize each button and its modal in the same callback that authorizes the action, as shown above. Calling `create_option_action()` or `edit_option_action()` again replaces that method's previous callback.
+
+On a select with option forms, `manage_option_actions()` runs before each action's own callback:
+
+```rust
+use filament::Color;
+use filament::actions::Action;
+use filament::forms::Select;
+
+fn customize_category_select(select: Select) -> Select {
+    select
+        .create_option_modal_heading("Add category")
+        .edit_option_modal_heading("Rename category")
+        .manage_option_actions(|action: Action| action.color(Color::Primary))
+}
+```
+
+<DynamicSetting language="rust" methods="create_option_modal_heading() edit_option_modal_heading()" expressions="server" />
+<DynamicSetting language="rust" methods="manage_option_form() manage_option_actions() create_option_action() edit_option_action()" expressions="none" />
+
+Use `without_manage_option_actions()`, `without_create_option_action()` or `without_edit_option_action()` to clear the corresponding callback. Use `without_create_option_modal_heading()` or `without_edit_option_modal_heading()` to restore **Create** or **Edit**.
+
+## Using HTML in option labels
+
+Strings display as plain text. Pass an `HtmlString` to format an option, including in custom search results and selected labels:
+
+```rust
+use filament::HtmlString;
+use filament::forms::{Select, SelectOption};
+
+Select::new("author_id")
+    .options([
+        SelectOption::new("1", HtmlString::new("<strong>Ada</strong> · Owner")),
+        SelectOption::new("2", "Grace"),
+    ])
+```
+
+Filament sanitizes inline HTML and removes links. Escape user input before including it in HTML. Local search, screen readers, `SelectOption::label()` and `disable_option_when()` use the text without markup.
+
 ## Wrap or truncate option labels
 
-Labels that exceed the width of the select wrap onto multiple lines by default. Alternatively, you may choose to truncate overflowing labels:
+In the JavaScript select, long option labels wrap by default. You may truncate them instead:
 
 ```rust
 use filament::forms::Select;
 
 Select::new("truncate")
+    .native(false)
     .wrap_option_labels(false)
 ```
 

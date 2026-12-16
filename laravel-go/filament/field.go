@@ -77,6 +77,8 @@ type Field interface {
 	// compare values that read as numbers as numbers, as Laravel does for a
 	// field with its `numeric` rule. False by default.
 	IsNumeric(ctx *Context) (bool, error)
+	// IsLive reports whether changes need a server round trip.
+	IsLive(ctx *Context) (bool, error)
 	// ValidatesProtectedState opts into checking even a submitted value
 	// restored from the server, for example a reference whose access can expire.
 	ValidatesProtectedState() bool
@@ -816,6 +818,9 @@ func (f *FieldBase[Self]) ValidateState(_ *Context, value any, field ResolvedFie
 
 // IsNumeric returns false: by default a field's rules compare its size.
 func (f *FieldBase[Self]) IsNumeric(*Context) (bool, error) { return false, nil }
+
+// IsLive resolves the configured Live condition.
+func (f *FieldBase[Self]) IsLive(ctx *Context) (bool, error) { return f.live.Resolve(ctx) }
 
 // ValidatesProtectedState skips validation of restored server values by default.
 func (f *FieldBase[Self]) ValidatesProtectedState() bool { return false }

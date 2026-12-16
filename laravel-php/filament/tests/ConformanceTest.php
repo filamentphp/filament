@@ -271,7 +271,7 @@ class ConformanceFixture
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
                 TextInput::make('weight')->numeric(),
             ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
-            static::selectsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
                 FileUpload::make('photos')->upload($documents)->multiple()->withFileNames()->reorderable()->panelLayout('grid')
@@ -1206,6 +1206,51 @@ class ConformanceFixture
         ]);
     }
 
+    protected static function selectLabelsPage(): Page
+    {
+        $label = new HtmlString('<strong>Ada &amp; Eve</strong><br>Owner');
+
+        return Page::make('select-labels')->content([Form::make('form')->schema([
+            Select::make('local')->default('7')->options(['7' => $label, '8' => '<b>Literal</b>'])
+                ->disableOptionWhen(static fn (string $label): bool => $label === 'Ada & Eve Owner'),
+            Select::make('remote')->multiple()->default(['7', '9'])
+                ->getSearchResultsUsing(static fn (): array => [SelectOption::make('7', $label)])
+                ->getOptionLabelsUsing(static fn (array $values): array => Arr::only(['7' => $label], $values)),
+        ])->submitUsing(static fn (): null => null)]);
+    }
+
+    protected static function selectActionsPage(): Page
+    {
+        $people = ['0' => 'Ada', '1' => 'Grace', '2' => 'Alan', '3' => 'Lin'];
+        $form = [TextInput::make('name')->required()];
+
+        return Page::make('select-actions')->content([Form::make('form')->schema([
+            Select::make('owner')
+                ->disabled(Expression::state('title')->is('locked'))
+                ->getSearchResultsUsing(static fn (): array => $people)
+                ->getOptionLabelsUsing(static function (array $values) use (&$people): array {
+                    return Arr::only($people, $values);
+                })
+                ->disableOptionWhen(static fn (string $value): bool => $value === '2')
+                ->manageOptionForm($form)
+                ->editOptionAction(static fn (Action $action, string $value): Action => $action->authorize($value !== '3'))
+                ->fillEditOptionActionFormUsing(static fn (string $value): array => ['name' => $people[$value]])
+                ->createOptionUsing(static function (array $data) use (&$people): int {
+                    $people[4] = $data['name'];
+
+                    return 4;
+                })
+                ->updateOptionUsing(static function (string $value, array $data) use (&$people): void {
+                    $people[$value] = $data['name'];
+                }),
+            Select::make('members')->multiple()->options($people)->maxItems(2)
+                ->manageOptionForm($form)->createOptionUsing(static fn (): string => '1'),
+            TextInput::make('title'),
+        ]), Form::make('locked')->disabled()->schema([
+            Select::make('owner')->default('0')->options($people)->editOptionForm($form),
+        ])]);
+    }
+
     protected static function selectsPage(): Page
     {
         $portuguese = Expression::state('mode')->is('pt');
@@ -1214,6 +1259,7 @@ class ConformanceFixture
             TextInput::make('mode'),
             Select::make('plain')->options(['a' => 'A']),
             Select::make('worded')->selectablePlaceholder(false)
+                ->native(false)->loadingPlaceholder('Loading statuses…')
                 ->noOptionsMessage('No statuses yet.')
                 ->noSearchResultsMessage('No matching statuses.')
                 ->searchPrompt('Type a status.')

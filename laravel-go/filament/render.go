@@ -414,7 +414,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	var live *liveProps
 
 	if !locked {
-		isLive, err := f.live.resolve(ctx, ctx.State)
+		isLive, err := f.IsLive(ctx)
 		if err != nil {
 			return wireNode{}, err
 		}

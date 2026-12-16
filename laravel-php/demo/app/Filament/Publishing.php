@@ -2,9 +2,11 @@
 
 namespace App\Filament;
 
+use Filament\Actions\Action;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
 use Filament\Page;
@@ -12,6 +14,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\HtmlString;
 
 class Publishing extends Page
 {
@@ -22,7 +25,11 @@ class Publishing extends Page
 
     public function getContent(): Schema
     {
-        $people = ['1' => 'Ada Lovelace', '2' => 'Alan Turing', '3' => 'Grace Hopper'];
+        $people = static function (Request $request): array {
+            $reviewers = $request->session()->get('reviewers');
+
+            return is_array($reviewers) ? array_filter($reviewers, is_string(...)) : [1 => 'Ada Lovelace', 2 => 'Alan Turing', 3 => 'Grace Hopper'];
+        };
 
         return Schema::make()->components([
             Section::make('Publication settings')
@@ -39,7 +46,7 @@ class Publishing extends Page
                                 ->required()
                                 ->options([
                                     SelectOption::make('draft', 'Draft'),
-                                    SelectOption::make('review', 'In review'),
+                                    SelectOption::make('review', new HtmlString('<strong>In review</strong> · Awaiting feedback')),
                                     SelectOption::make('published', 'Published')->disabled(),
                                 ]),
                             Select::make('country')
@@ -63,8 +70,27 @@ class Publishing extends Page
                                 ->disableOptionWhen(static fn (Get $get, string $value): bool => $value === 'releases' && $get('country') === 'fr'),
                             Select::make('reviewer')
                                 ->placeholder('Search for a reviewer')
-                                ->getSearchResultsUsing(static fn (string $search): array => array_filter($people, static fn (string $name): bool => str_contains(strtolower($name), strtolower($search))))
-                                ->getOptionLabelsUsing(static fn (array $values): array => Arr::only($people, $values)),
+                                ->loadingPlaceholder('Loading reviewers…')
+                                ->getSearchResultsUsing(static fn (Request $request, string $search): array => array_filter($people($request), static fn (string $name): bool => str_contains(strtolower($name), strtolower($search))))
+                                ->getOptionLabelsUsing(static fn (Request $request, array $values): array => Arr::only($people($request), $values))
+                                ->manageOptionForm([TextInput::make('name')->required()->maxLength(100)])
+                                ->createOptionModalHeading('Add reviewer')
+                                ->editOptionModalHeading('Edit reviewer')
+                                ->createOptionAction(static fn (Action $action): Action => $action->label('Add reviewer'))
+                                ->editOptionAction(static fn (Action $action): Action => $action->label('Edit reviewer'))
+                                ->createOptionUsing(static function (Request $request, array $data) use ($people): int {
+                                    $reviewers = $people($request);
+                                    $reviewers[] = $data['name'];
+                                    $request->session()->put('reviewers', $reviewers);
+
+                                    return array_key_last($reviewers);
+                                })
+                                ->fillEditOptionActionFormUsing(static fn (Request $request, string $value): array => ['name' => $people($request)[$value]])
+                                ->updateOptionUsing(static function (Request $request, string $value, array $data) use ($people): void {
+                                    $reviewers = $people($request);
+                                    $reviewers[$value] = $data['name'];
+                                    $request->session()->put('reviewers', $reviewers);
+                                }),
                         ]),
                 ]),
         ]);

@@ -202,7 +202,7 @@ pub struct Action {
     color: Option<Prop<Color>>,
     hidden_trigger: bool,
     operation: Option<Operation>,
-    schema: Option<Schema>,
+    schema: Option<Prop<Schema>>,
     fill: Option<Fill>,
     requires_confirmation: Option<Prop<bool>>,
     modal_label: Option<&'static str>,
@@ -305,6 +305,11 @@ impl Action {
     #[must_use]
     pub fn parent_form(mut self, form: impl Into<ParentForm>) -> Self {
         self.component.action_node().parent_form = Some(form.into());
+        self
+    }
+
+    pub(crate) fn require_enabled_owner(mut self) -> Self {
+        self.component.action_node().requires_enabled_owner = true;
         self
     }
 
@@ -546,8 +551,12 @@ impl Action {
 
     /// Sets fixed modal content, or an isolated input schema for a writing action.
     #[must_use]
-    pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
-        self.schema = Some(schema.into());
+    pub fn schema(self, schema: impl Into<Schema>) -> Self {
+        self.form_schema(Prop::fixed(schema.into()))
+    }
+
+    pub(crate) fn form_schema(mut self, schema: Prop<Schema>) -> Self {
+        self.schema = Some(schema);
         self
     }
 
@@ -687,7 +696,7 @@ impl Action {
                 );
             }
             let Some(operation) = self.operation.take() else {
-                modal.surface.schema = Prop::fixed(schema);
+                modal.surface.schema = schema;
                 return Ok(());
             };
             let Operation::Call(method, _) = operation else {
@@ -708,8 +717,14 @@ impl Action {
                 }
             };
             modal.surface.apply = Some(("form".to_owned(), method));
-            modal.surface.schema =
-                Prop::fixed(Schema::new([form.schema(schema).submit_action_label("")]));
+            let form = form.submit_action_label("");
+            modal.surface.schema = match schema.value() {
+                Some(fixed) => Prop::fixed(Schema::new([form.schema(fixed.clone())])),
+                None => Prop::from(move |context: Context| {
+                    let (form, schema) = (form.clone(), schema.clone());
+                    async move { Ok(Schema::new([form.schema(schema.resolve(&context).await?)])) }
+                }),
+            };
             return Ok(());
         }
         if self

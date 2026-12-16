@@ -79,6 +79,8 @@ interface FormContextValue {
     shownValues: Record<string, FormValue>
     applyingChange: FormUpdates['applyingChange']
     reportFailure: (message: string) => void
+    /** Sends pending changes when an expression changes a server-rendered control. */
+    flushChanges: () => void
     /** Sets a field and returns the live update for this batch of changes. */
     setValue: (name: string, value: FormValue) => (() => void) | undefined
     errors: Partial<Record<string, string | string[]>>
@@ -403,6 +405,10 @@ export function Form({
                 errors,
                 applyingChange: (name) => updates.current?.applyingChange(name),
                 reportFailure: setFailure,
+                flushChanges: () => {
+                    // The form shows the failure.
+                    updates.current?.update().catch(() => {})
+                },
                 setValue: (name, value) => {
                     setValues({ ...latestValues.current, [name]: value })
                     const pending = updates.current

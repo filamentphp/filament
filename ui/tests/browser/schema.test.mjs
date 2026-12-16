@@ -111,6 +111,7 @@ test('field descriptions include explicit instructions and errors, never nested 
         'password',
         'numeric',
         'select',
+        'enhanced',
         'multiple',
         'search',
     ].map((name, index) => ({
@@ -121,7 +122,8 @@ test('field descriptions include explicit instructions and errors, never nested 
             label: name,
             type: name,
             revealable: name === 'password',
-            multiple: index > 3,
+            native: name !== 'enhanced',
+            multiple: name === 'multiple' || name === 'search',
             searchable: name === 'search',
             options: [{ value: 'one', label: 'One' }],
             helperText: 'Helper',

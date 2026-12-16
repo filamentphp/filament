@@ -863,7 +863,7 @@ pub use rule_shortcut::RuleShortcut;
 #[cfg(feature = "database")]
 #[doc(hidden)]
 pub use rule_shortcut::{DatabaseRuleSettings, ModifyRule};
-pub use select::{Select, SelectDefault, SelectOption};
+pub use select::{Select, SelectActionCustomizer, SelectDefault, SelectOption, SelectOptionLabel};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
 pub use text_input::{InputType, IntoNumericBound, TextInput};

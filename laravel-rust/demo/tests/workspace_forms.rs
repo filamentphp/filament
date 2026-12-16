@@ -106,6 +106,52 @@ async fn publishing_filters_reviewers_and_checks_the_city_and_topics_against_the
 }
 
 #[laravel::test]
+async fn creating_and_renaming_a_reviewer_changes_only_this_sessions_options(app: Application) {
+    let reviewer_form = |name: &str| {
+        json!({"component":"form", "method":"submit", "arguments":{}, "state":{"name":name}})
+    };
+    let create = app.post("/admin/publishing").json(json!({
+        "component": "publishing.reviewer.@suffixActions.createOption", "method": "applySurface",
+        "state": {"reviewer": "1"},
+        "arguments": {"surface":"modal", "key":"modal", "request":reviewer_form("Katherine")},
+    })).await;
+    create
+        .assert_ok()
+        .assert_session_has("reviewers.4", "Katherine")
+        .assert_session_missing("publication")
+        .assert_json_path("state.reviewer", "4");
+
+    let edit = app.post("/admin/publishing").with_cookies_from(&create).json(json!({
+        "component": "publishing.reviewer.@suffixActions.editOption", "method": "applySurface",
+        "state": {"reviewer": "4"},
+        "arguments": {"surface":"modal", "key":"editOption:4", "request":reviewer_form("Katherine Johnson")},
+    })).await;
+    edit.assert_ok()
+        .assert_session_has("reviewers.4", "Katherine Johnson")
+        .assert_json_path(
+            "schema.4.props.optionLabels",
+            json!({"4":"Katherine Johnson"}),
+        );
+    let search = json!({
+        "component": "publishing.reviewer", "method":"search", "arguments":{"search":"johnson"},
+    });
+    app.post("/admin/publishing")
+        .with_cookies_from(&edit)
+        .json(search.clone())
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result",
+            json!([{"value":"4", "label":"Katherine Johnson"}]),
+        );
+    app.post("/admin/publishing")
+        .json(search)
+        .await
+        .assert_ok()
+        .assert_json_path("result", json!([]));
+}
+
+#[laravel::test]
 async fn teams_save_their_members_as_nested_lists(app: Application) {
     app.post("/admin/teams").json(submit("teams", json!({
         "teams": ["design"], "teams.design.name": "Design", "teams.design.members": ["grace"],
