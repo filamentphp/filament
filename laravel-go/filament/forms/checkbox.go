@@ -81,20 +81,7 @@ func (c *Checkbox) FixIndistinctState[V bool | func(ctx *filament.Context) (bool
 	fields.DistinctWhen(c, fix)
 
 	return c.Live(condition).AfterStateUpdated(func(ctx *filament.Context) error {
-		if ctx.Get(c.stateName) != true {
-			return nil
-		}
-		if applies, err := fix.Resolve(ctx); err != nil || !applies {
-			return err
-		}
-
-		for path, sibling := range fields.SiblingRepeaterItemStates(ctx, c) {
-			if sibling == true {
-				ctx.Set("/"+path, false)
-			}
-		}
-
-		return nil
+		return uncheckSiblingItems(ctx, c, c.stateName, fix)
 	})
 }
 
@@ -179,6 +166,25 @@ func submittedBoolean(value any) any {
 	default:
 		return value
 	}
+}
+
+// uncheckSiblingItems unchecks field's value name in its repeater's other
+// items once it's checked and fix holds.
+func uncheckSiblingItems(ctx *filament.Context, field any, name string, fix filament.Prop[bool]) error {
+	if ctx.Get(name) != true {
+		return nil
+	}
+	if applies, err := fix.Resolve(ctx); err != nil || !applies {
+		return err
+	}
+
+	for path, sibling := range fields.SiblingRepeaterItemStates(ctx, field) {
+		if sibling == true {
+			ctx.Set("/"+path, false)
+		}
+	}
+
+	return nil
 }
 
 // booleanError returns the message for a value that isn't true or false, or

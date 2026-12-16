@@ -82,19 +82,7 @@ impl Checkbox {
                 let condition = condition.clone();
                 let name = name.clone();
 
-                async move {
-                    if context.get(&name) == Value::Bool(true)
-                        && condition.resolve(&context).await?
-                    {
-                        for (path, sibling) in sibling_repeater_item_states(&context, &name) {
-                            if sibling == Value::Bool(true) {
-                                context.set(&format!("/{path}"), false);
-                            }
-                        }
-                    }
-
-                    Ok(())
-                }
+                async move { uncheck_sibling_items(&context, &name, &condition).await }
             })
     }
 }
@@ -174,6 +162,24 @@ pub(super) fn submitted_boolean(value: Value) -> Value {
         },
         _ => value,
     }
+}
+
+/// Unchecks the field `name` in its repeater's other items once it's checked and `condition`
+/// holds.
+pub(super) async fn uncheck_sibling_items(
+    context: &Context,
+    name: &str,
+    condition: &Prop<bool>,
+) -> laravel::Result<()> {
+    if context.get(name) == Value::Bool(true) && condition.resolve(context).await? {
+        for (path, sibling) in sibling_repeater_item_states(context, name) {
+            if sibling == Value::Bool(true) {
+                context.set(&format!("/{path}"), false);
+            }
+        }
+    }
+
+    Ok(())
 }
 
 /// The message for a boolean `value` that isn't one, or that `accepted` or `declined` rejects.
