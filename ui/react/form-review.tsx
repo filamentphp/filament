@@ -1,21 +1,23 @@
 import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio'
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 
 import type { FormValue, SchemaComponent } from '../core/contract'
 import { evaluate } from '../core/expression'
 import { ownValue } from '../core/object'
+import { Badge } from './badge'
 import {
     type EditReview,
     type FormUpdates,
     replacedItems,
 } from './form-updates'
+import { Icon } from './icon'
 import { componentProps } from './schema-values'
 
 function labelsFor(
     schema: SchemaComponent[],
     values: Record<string, FormValue>,
 ) {
-    const labels = new Map<string, string>()
+    const labels = new Map<string, string[]>()
     const collect = (nodes: SchemaComponent[], context: string[]) => {
         let position = 0
         for (const node of nodes) {
@@ -40,7 +42,7 @@ function labelsFor(
                 label
             ) {
                 parts = [...parts, label]
-                labels.set(name, parts.join(' › '))
+                labels.set(name, parts)
             } else if (typeof heading === 'string' && heading) {
                 parts = [...parts, heading]
             }
@@ -74,6 +76,7 @@ export function FormReview({
     choose: FormUpdates['choose']
 }) {
     const heading = useRef<HTMLHeadingElement>(null)
+    const description = useId()
     const labels = labelsFor(schema, values)
     const replaced = replacedItems(original, values, schema)
     const remaining = fields.filter((field) => !field.choice).length
@@ -91,34 +94,55 @@ export function FormReview({
 
     return (
         <div className="fi-fo-review">
-            <div>
-                <h2 tabIndex={-1} ref={heading}>
-                    {reason === 'structure'
-                        ? 'Compare your draft with the latest version'
-                        : reason === 'reload'
-                          ? 'This form needs to be reloaded'
-                          : refilled
-                            ? 'You made more changes while saving'
-                            : again
-                              ? 'This record changed again'
-                              : 'Someone else updated this record'}
-                </h2>
-                <p role={refilled && !fields.length ? 'status' : undefined}>
-                    {refilled
-                        ? 'Your earlier changes were saved. Your latest edits are still here. '
-                        : 'Nothing was saved. '}
-                    {reason
-                        ? 'Open the latest version in a new tab and compare it with this draft. Reapply the changes you want to keep there.'
-                        : refilled && !fields.length
-                          ? 'Save again to keep your latest edits.'
-                          : refilled
-                            ? 'Select a value to see it in the form before saving again.'
-                            : fields.length
-                              ? 'Choose which values to keep. Your other edits are still here.'
-                              : 'Save again to check your latest edits.'}
-                </p>
+            <div className="fi-fo-review-header">
+                <Icon alias="forms::review" size="lg" />
+                <div>
+                    <h2
+                        tabIndex={-1}
+                        ref={heading}
+                        aria-describedby={description}
+                    >
+                        {reason === 'structure'
+                            ? 'Compare your draft with the latest version'
+                            : reason === 'reload'
+                              ? 'This form needs to be reloaded'
+                              : refilled
+                                ? 'You made more changes while saving'
+                                : again
+                                  ? 'This record changed again'
+                                  : 'This record changed while you were editing'}
+                    </h2>
+                    <p
+                        id={description}
+                        role={refilled && !fields.length ? 'status' : undefined}
+                    >
+                        <bdi>
+                            {refilled
+                                ? 'Your earlier changes were saved. Your latest edits are still here. '
+                                : 'Nothing was saved. '}
+                            {reason
+                                ? 'Open the latest version in a new tab and compare it with this draft. Reapply the changes you want to keep there.'
+                                : refilled && !fields.length
+                                  ? 'Save again to keep your latest edits.'
+                                  : refilled
+                                    ? 'Select a value to see it in the form before saving again.'
+                                    : fields.length
+                                      ? 'Choose which values to keep. Your other edits are still here.'
+                                      : 'Save again to check your latest edits.'}
+                        </bdi>
+                    </p>
+                </div>
+                {fields.length > 0 && (
+                    <Badge
+                        role="status"
+                        dir="auto"
+                        color={remaining ? 'warning' : 'success'}
+                    >
+                        {remaining ? `${remaining} to review` : 'Ready to save'}
+                    </Badge>
+                )}
             </div>
-            {fields.map(({ path, draft, saved, choice }) => {
+            {fields.map(({ path, draft, saved, choice }, index) => {
                 const label = labels.get(path)
                 const options = { draft: display(draft), saved: display(saved) }
                 const compare =
@@ -133,19 +157,26 @@ export function FormReview({
                     Object.hasOwn(original, path) &&
                     !replaced.some((prefix) => path.startsWith(prefix)) &&
                     display(ownValue(original, path))
-                const title = label ?? 'Changed field'
+                const title = label ?? ['Changed field']
+                const originalId = `${description}-original-${index}`
                 return (
                     <div key={path} className="fi-fo-review-field">
-                        <div>
-                            {title}
+                        <div className="fi-fo-review-label">
+                            {title.length > 1 && (
+                                <small>{title.slice(0, -1).join(' › ')}</small>
+                            )}
+                            {title.at(-1)}
                             {before && (
-                                <small>
-                                    Originally: <bdi>{before}</bdi>
+                                <small id={originalId}>
+                                    <bdi>
+                                        Originally: <bdi>{before}</bdi>
+                                    </bdi>
                                 </small>
                             )}
                         </div>
                         <RadioGroup
-                            aria-label={title}
+                            aria-label={title.join(' › ')}
+                            aria-describedby={before ? originalId : undefined}
                             className="fi-fo-review-options"
                             value={choice ?? null}
                             disabled={disabled}
@@ -163,11 +194,11 @@ export function FormReview({
                                         <RadioIndicator />
                                     </Radio>
                                     <span>
-                                        <small>
+                                        <span className="fi-fo-review-source">
                                             {option === 'draft'
                                                 ? 'Your draft'
-                                                : 'Saved now'}
-                                        </small>
+                                                : 'Saved version'}
+                                        </span>
                                         {compare && (
                                             <bdi>{options[option]}</bdi>
                                         )}
@@ -178,15 +209,6 @@ export function FormReview({
                     </div>
                 )
             })}
-            {fields.length > 0 && (
-                <p role="status">
-                    {remaining === 0
-                        ? 'Ready to save'
-                        : remaining === 1
-                          ? 'Choose one more value'
-                          : `Choose ${remaining} more values`}
-                </p>
-            )}
         </div>
     )
 }

@@ -413,8 +413,10 @@ export function Form({
                 <div className="fi-fo-review">
                     <h2>Record unavailable</h2>
                     <p>
-                        You can no longer view or save this record. Nothing was
-                        saved.
+                        <bdi>
+                            You can no longer view or save this record. Nothing
+                            was saved.
+                        </bdi>
                     </p>
                 </div>
             </div>

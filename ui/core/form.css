@@ -15,23 +15,50 @@
 }
 
 .fi-fo-review {
-    @apply gap-fi-group p-fi-section rounded-fi-surface bg-fi-surface text-fi-text grid min-w-0 wrap-anywhere;
+    @apply p-fi-section rounded-fi-surface bg-fi-surface text-fi-text min-w-0 wrap-anywhere;
 
+    container: fi-fo-review / inline-size;
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
     box-shadow: var(--fi-surface-shadow);
 
     & h2 {
-        @apply text-fi-title m-0 mb-1;
+        @apply text-fi-title m-0 text-balance;
 
         font-weight: var(--font-weight-semibold, 600);
         letter-spacing: var(--fi-letter-spacing-title);
     }
 
-    & p,
-    & small {
-        @apply text-fi-caption text-fi-muted m-0;
+    & p {
+        @apply text-fi-tight text-fi-muted m-0 mt-1 text-pretty;
+    }
+}
 
-        font-weight: var(--font-weight-normal, 400);
+.fi-fo-review-header {
+    @apply grid items-start gap-3;
+
+    grid-template-columns: auto minmax(0, 1fr) auto;
+
+    & .fi-icon {
+        @apply text-fi-muted;
+    }
+
+    @container fi-fo-review (width < 32rem) {
+        grid-template-columns: auto minmax(0, 1fr);
+
+        & .fi-badge {
+            @apply col-start-2 justify-self-start;
+        }
+    }
+}
+
+.fi-fo-review-field {
+    @apply gap-y-fi-field gap-x-fi-schema mt-fi-group pt-fi-group text-fi-tight grid min-w-0 items-center;
+
+    border-top: var(--fi-border-width) solid var(--fi-divider-color);
+    font-weight: var(--font-weight-medium, 500);
+
+    @container fi-fo-review (min-width: 42rem) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr);
     }
 
     & bdi {
@@ -39,38 +66,52 @@
     }
 }
 
-.fi-fo-review-field {
-    @apply gap-fi-field grid min-w-0;
+.fi-fo-review-label {
+    @apply grid gap-0.5;
 
-    font-weight: var(--font-weight-medium, 500);
+    & small {
+        @apply text-fi-caption text-fi-muted;
 
-    & > div:first-child {
-        @apply gap-x-fi-field flex flex-wrap items-baseline;
+        font-weight: var(--font-weight-normal, 400);
     }
 }
 
 .fi-fo-review-options {
-    @apply gap-fi-field grid;
+    @apply gap-x-fi-action gap-y-fi-field grid;
 
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 
     & label {
-        @apply gap-fi-control-gap rounded-fi px-fi-control-inline py-fi-control-block flex min-w-0 cursor-pointer items-center;
+        @apply gap-fi-control-inline rounded-fi px-fi-control-inline py-fi-item flex min-w-0 cursor-pointer items-center;
 
         min-height: var(--fi-control-min-height);
-        border: var(--fi-border-width) solid var(--fi-divider-color);
+        outline: var(--fi-border-width) solid var(--fi-control-ring-color);
+        box-shadow: var(--fi-control-shadow);
+        transition:
+            background-color var(--fi-motion-duration) var(--fi-motion-easing),
+            outline-color var(--fi-motion-duration) var(--fi-motion-easing),
+            box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
 
-        &:hover {
-            border-color: var(--fi-muted-color);
+        &:where(:hover:not(:has([data-disabled]))) {
+            @apply bg-fi-hover;
+
+            outline-color: var(--fi-control-hover-ring-color);
+        }
+
+        &:has([data-checked]) {
+            outline-color: var(--fi-selected-indicator-color);
+            background-color: color-mix(
+                in oklab,
+                var(--fi-selected-indicator-color) 6%,
+                transparent
+            );
         }
 
         &:has(:focus-visible) {
             outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
-            outline-offset: var(--fi-focus-offset);
-        }
-
-        &:has([data-checked]) {
-            border-color: var(--fi-selected-indicator-color);
+            box-shadow:
+                var(--fi-control-shadow),
+                0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
         }
 
         &:has([data-disabled]) {
@@ -78,8 +119,8 @@
         }
     }
 
-    & small {
-        @apply block;
+    & .fi-fo-review-source:has(+ bdi) {
+        @apply text-fi-caption text-fi-label mb-0.5 block;
     }
 }
 
