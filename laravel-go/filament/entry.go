@@ -273,7 +273,7 @@ func init() {
 }
 
 // Slot replaces a named child schema. Built-in entries only accept positions their renderer displays.
-func (e *EntryLabelBase[Self]) Slot[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](name string, components V) Self {
+func (e *EntryLabelBase[Self]) Slot[V SlotContent](name string, components V) Self {
 	switch name {
 	case "aboveLabel", "belowLabel", "beforeLabel", "afterLabel", "aboveContent", "belowContent", "beforeContent", "afterContent":
 	default:
@@ -286,51 +286,99 @@ func (e *EntryLabelBase[Self]) Slot[V []Component | *Schema | func(ctx *Context)
 	return e.ComponentBase.Slot(name, components)
 }
 
-func (e *EntryLabelBase[Self]) entrySlot[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](name string, components V) Self {
+func (e *EntryLabelBase[Self]) entrySlot[V SlotContent](name string, components V) Self {
 	owner := e.Slot(name, components)
 	slots.SmallTriggers(owner, name)
 
 	return owner
 }
 
-// AboveLabel replaces the components above the label, in the slot named aboveLabel.
-func (e *EntryLabelBase[Self]) AboveLabel[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.entrySlot("aboveLabel", components)
+// AboveLabel sets text, components, a schema or a callback returning one of them above the label.
+func (e *EntryLabelBase[Self]) AboveLabel[V SlotContent](content V) Self {
+	return e.entrySlot("aboveLabel", content)
 }
 
-// BelowLabel replaces the components below the label, in the slot named belowLabel.
-func (e *EntryLabelBase[Self]) BelowLabel[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.entrySlot("belowLabel", components)
+// BelowLabel sets the content below the label, as AboveLabel takes it.
+func (e *EntryLabelBase[Self]) BelowLabel[V SlotContent](content V) Self {
+	return e.entrySlot("belowLabel", content)
 }
 
-// BeforeLabel replaces the components before the label, in the slot named beforeLabel.
-func (e *EntryLabelBase[Self]) BeforeLabel[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.entrySlot("beforeLabel", components)
+// BeforeLabel sets the content before the label, as AboveLabel takes it.
+func (e *EntryLabelBase[Self]) BeforeLabel[V SlotContent](content V) Self {
+	return e.entrySlot("beforeLabel", content)
 }
 
-// AfterLabel replaces the components after the label, in the slot named afterLabel.
-func (e *EntryLabelBase[Self]) AfterLabel[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.entrySlot("afterLabel", components)
+// AfterLabel sets the content after the label, as AboveLabel takes it.
+func (e *EntryLabelBase[Self]) AfterLabel[V SlotContent](content V) Self {
+	return e.entrySlot("afterLabel", content)
 }
 
-// AboveContent replaces the components above the value, in the slot named aboveContent.
-func (e *EntryLabelBase[Self]) AboveContent[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.entrySlot("aboveContent", components)
+// AboveContent sets the content above the value, as AboveLabel takes it.
+func (e *EntryLabelBase[Self]) AboveContent[V SlotContent](content V) Self {
+	return e.entrySlot("aboveContent", content)
 }
 
-// BelowContent replaces the components below the value, in the slot named belowContent.
-func (e *EntryLabelBase[Self]) BelowContent[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.entrySlot("belowContent", components)
+// BelowContent sets the content below the value, as AboveLabel takes it.
+func (e *EntryLabelBase[Self]) BelowContent[V SlotContent](content V) Self {
+	return e.entrySlot("belowContent", content)
 }
 
-// BeforeContent replaces the components before the value, in the slot named beforeContent.
-func (e *EntryLabelBase[Self]) BeforeContent[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.entrySlot("beforeContent", components)
+// BeforeContent sets the content before the value, as AboveLabel takes it.
+func (e *EntryLabelBase[Self]) BeforeContent[V SlotContent](content V) Self {
+	return e.entrySlot("beforeContent", content)
 }
 
-// AfterContent replaces the components after the value, in the slot named afterContent.
-func (e *EntryLabelBase[Self]) AfterContent[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](components V) Self {
-	return e.entrySlot("afterContent", components)
+// AfterContent sets the content after the value, as AboveLabel takes it.
+func (e *EntryLabelBase[Self]) AfterContent[V SlotContent](content V) Self {
+	return e.entrySlot("afterContent", content)
+}
+
+// WithoutAboveLabel removes the content above the label.
+func (e *EntryLabelBase[Self]) WithoutAboveLabel() Self {
+	e.withoutSlot("aboveLabel")
+	return e.self
+}
+
+// WithoutBelowLabel removes the content below the label.
+func (e *EntryLabelBase[Self]) WithoutBelowLabel() Self {
+	e.withoutSlot("belowLabel")
+	return e.self
+}
+
+// WithoutBeforeLabel removes the content before the label.
+func (e *EntryLabelBase[Self]) WithoutBeforeLabel() Self {
+	e.withoutSlot("beforeLabel")
+	return e.self
+}
+
+// WithoutAfterLabel removes the content after the label.
+func (e *EntryLabelBase[Self]) WithoutAfterLabel() Self {
+	e.withoutSlot("afterLabel")
+	return e.self
+}
+
+// WithoutAboveContent removes the content above the value.
+func (e *EntryLabelBase[Self]) WithoutAboveContent() Self {
+	e.withoutSlot("aboveContent")
+	return e.self
+}
+
+// WithoutBelowContent removes the content below the value.
+func (e *EntryLabelBase[Self]) WithoutBelowContent() Self {
+	e.withoutSlot("belowContent")
+	return e.self
+}
+
+// WithoutBeforeContent removes the content before the value.
+func (e *EntryLabelBase[Self]) WithoutBeforeContent() Self {
+	e.withoutSlot("beforeContent")
+	return e.self
+}
+
+// WithoutAfterContent removes the content after the value.
+func (e *EntryLabelBase[Self]) WithoutAfterContent() Self {
+	e.withoutSlot("afterContent")
+	return e.self
 }
 
 // Tooltip sets supplementary text for the value.

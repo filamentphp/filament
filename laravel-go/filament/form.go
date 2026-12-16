@@ -231,7 +231,7 @@ func (f *FormBase[Self]) Dense(dense bool) Self {
 }
 
 // Schema sets the fields and other components inside the form.
-func (f *FormBase[Self]) Schema[V []Component | *Schema](components V) Self {
+func (f *FormBase[Self]) Schema[V fixedSchemaContent](components V) Self {
 	f.schema = fixedSchema(components)
 
 	return f.self

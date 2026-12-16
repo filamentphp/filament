@@ -333,7 +333,7 @@ forms.NewTextInput("company").
 	BelowLabel("Use the name on your tax records.")
 ```
 
-You may use these slots alongside hints and helper text. Each accepts plain text, [schema components](../schemas/overview), [actions](../actions/overview) and action groups:
+You may use these slots alongside hints and helper text. Each accepts plain text, a [`filament.HTMLString`](../schemas/primes#rendering-html), a [list of text or components](../schemas/overview#adding-text-to-a-schema), a `*filament.Schema` or a callback returning any of these. Components may include [actions](../actions/overview) and action groups:
 
 - `AboveLabel()`
 - `BeforeLabel()`

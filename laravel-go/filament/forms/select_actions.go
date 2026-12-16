@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
@@ -20,10 +19,6 @@ type optionManagement struct {
 	configure, configureCreate, configureEdit configureOption
 }
 
-type optionForm interface {
-	[]filament.Component | *filament.Schema | func(*filament.Context) ([]filament.Component, error) | func(*filament.Context) (*filament.Schema, error)
-}
-
 type optionActionForm func(*actions.Action)
 
 type optionCustomizer interface {
@@ -35,7 +30,7 @@ type optionCustomizer interface {
 type configureOption func(ctx *filament.Context, action *actions.Action, value string) (*actions.Action, error)
 
 // ManageOptionForm gives creation and editing the same modal schema.
-func (s *Select) ManageOptionForm[V optionForm](schema V) *Select {
+func (s *Select) ManageOptionForm[V filament.SchemaContent](schema V) *Select {
 	s.management.createForm = optionSchema(schema)
 	s.management.editForm = s.management.createForm
 
@@ -50,7 +45,7 @@ func (s *Select) WithoutManageOptionForm() *Select {
 }
 
 // CreateOptionForm sets the schema for adding an option with CreateOptionUsing.
-func (s *Select) CreateOptionForm[V optionForm](schema V) *Select {
+func (s *Select) CreateOptionForm[V filament.SchemaContent](schema V) *Select {
 	s.management.createForm = optionSchema(schema)
 
 	return s.syncOptionActions()
@@ -64,7 +59,7 @@ func (s *Select) WithoutCreateOptionForm() *Select {
 }
 
 // EditOptionForm sets the schema for editing the single enabled selection.
-func (s *Select) EditOptionForm[V optionForm](schema V) *Select {
+func (s *Select) EditOptionForm[V filament.SchemaContent](schema V) *Select {
 	s.management.editForm = optionSchema(schema)
 
 	return s.syncOptionActions()
@@ -228,15 +223,14 @@ func (s *Select) IsLive(ctx *filament.Context) (bool, error) {
 	return s.FieldBase.IsLive(ctx)
 }
 
-func optionSchema[V optionForm](schema V) optionActionForm {
+func optionSchema[V filament.SchemaContent](schema V) optionActionForm {
 	switch fixed := any(schema).(type) {
 	case []filament.Component:
-		if len(fixed) == 0 {
-			return nil
-		}
-		components := slices.Clone(fixed)
-
-		return func(action *actions.Action) { action.Schema(components) }
+		return optionComponents(fixed)
+	case []string:
+		return optionComponents(fixed)
+	case []filament.HTMLString:
+		return optionComponents(fixed)
 	case *filament.Schema:
 		if fixed == nil {
 			return nil
@@ -245,6 +239,15 @@ func optionSchema[V optionForm](schema V) optionActionForm {
 
 		return func(action *actions.Action) { action.Schema(&snapshot) }
 	}
+
+	return func(action *actions.Action) { action.Schema(schema) }
+}
+
+func optionComponents[V []filament.Component | []string | []filament.HTMLString](components V) optionActionForm {
+	if len(components) == 0 {
+		return nil
+	}
+	schema := filament.NewSchema().Components(components)
 
 	return func(action *actions.Action) { action.Schema(schema) }
 }

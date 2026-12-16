@@ -17,7 +17,7 @@ func TestASectionHoldsComponents(t *testing.T) {
 	client := newPage(t,
 		schemas.NewSection("Welcome").
 			Description("Start here.").
-			Schema([]filament.Component{schemas.NewText("Hello.")}),
+			Schema([]string{"Hello."}),
 		schemas.NewSection("Empty"),
 	)
 
@@ -30,6 +30,33 @@ func TestASectionHoldsComponents(t *testing.T) {
 		// Without a description or components, both are left out.
 		{"type": "section", "props": map[string]any{"heading": "Empty", "description": nil}},
 	})
+}
+
+func TestSchemasAndUnorderedListsKeepLiteralTextSeparateFromHTML(t *testing.T) {
+	const label = "<strong>A &amp; B</strong>"
+	items := []string{label, "0"}
+	formatted := []filament.HTMLString{label}
+	content := map[string]string{"html": label, "plain": "A & B"}
+	client := newPage(t,
+		newCard().Schema(func(*filament.Context) ([]string, error) { return []string{"0", label}, nil }),
+		schemas.NewUnorderedList(items),
+		schemas.NewUnorderedList(func(*filament.Context) ([]filament.HTMLString, error) {
+			return []filament.HTMLString{label}, nil
+		}),
+		schemas.NewSection("Details").Schema(filament.NewSchema().Components(formatted)).
+			Footer(filament.End(filament.HTMLString(label))),
+	)
+	items[0], formatted[0] = "Changed", "Changed"
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.props.content", "0").
+		AssertProp("page.schema.0.schema.1.props.content", label).
+		AssertProp("page.schema.1.schema.0.props.content", label).
+		AssertProp("page.schema.1.schema.1.props.content", "0").
+		AssertProp("page.schema.2.schema.0.props.content", content).
+		AssertProp("page.schema.3.schema.0.schemaLayout.alignment", "end").
+		AssertProp("page.schema.3.schema.0.schema.0.props.content", content).
+		AssertProp("page.schema.3.schema.1.props.content", content)
 }
 
 func TestDynamicSlotsDoNotRepeatAncestorVisibilityCallbacksPerItem(t *testing.T) {

@@ -196,37 +196,10 @@ func (s *Section) Contained[V bool | func(ctx *filament.Context) (bool, error) |
 	return s
 }
 
-type slotContent interface {
-	string | []filament.Component | *filament.Schema | func(ctx *filament.Context) (string, error) | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)
-}
-
-func (s *Section) contentSlot[V slotContent](name string, content V) *Section {
-	switch content := any(content).(type) {
-	case string:
-		return s.Slot(name, []filament.Component{NewText(content)})
-	case func(*filament.Context) (string, error):
-		return s.Slot(name, func(ctx *filament.Context) ([]filament.Component, error) {
-			text, err := content(ctx)
-
-			return []filament.Component{NewText(text)}, err
-		})
-	case []filament.Component:
-		return s.Slot(name, content)
-	case *filament.Schema:
-		return s.Slot(name, content)
-	case func(*filament.Context) ([]filament.Component, error):
-		return s.Slot(name, content)
-	case func(*filament.Context) (*filament.Schema, error):
-		return s.Slot(name, content)
-	}
-
-	panic("filament: invalid slot content")
-}
-
 // AfterHeader sets text, components, a schema or a callback returning one of
 // them after the heading and description, inside the header.
-func (s *Section) AfterHeader[V slotContent](content V) *Section {
-	return s.contentSlot("afterHeader", content)
+func (s *Section) AfterHeader[V filament.SlotContent](content V) *Section {
+	return s.Slot("afterHeader", content)
 }
 
 // WithoutAfterHeader removes the content after the heading and description.
@@ -237,8 +210,8 @@ func (s *Section) WithoutAfterHeader() *Section {
 }
 
 // Footer sets schema content below the section body.
-func (s *Section) Footer[V slotContent](content V) *Section {
-	return s.contentSlot("footer", content)
+func (s *Section) Footer[V filament.SlotContent](content V) *Section {
+	return s.Slot("footer", content)
 }
 
 // WithoutFooter removes the content below the section body.
@@ -249,8 +222,8 @@ func (s *Section) WithoutFooter() *Section {
 }
 
 // BeforeLabel sets schema content before the label, above the section.
-func (s *Section) BeforeLabel[V slotContent](content V) *Section {
-	s.contentSlot("beforeLabel", content)
+func (s *Section) BeforeLabel[V filament.SlotContent](content V) *Section {
+	s.Slot("beforeLabel", content)
 	slots.SmallTriggers(s, "beforeLabel")
 
 	return s
@@ -264,8 +237,8 @@ func (s *Section) WithoutBeforeLabel() *Section {
 }
 
 // AfterLabel sets schema content after the label, above the section.
-func (s *Section) AfterLabel[V slotContent](content V) *Section {
-	s.contentSlot("afterLabel", content)
+func (s *Section) AfterLabel[V filament.SlotContent](content V) *Section {
+	s.Slot("afterLabel", content)
 	slots.SmallTriggers(s, "afterLabel")
 
 	return s
@@ -279,8 +252,8 @@ func (s *Section) WithoutAfterLabel() *Section {
 }
 
 // AboveContent sets schema content above the section.
-func (s *Section) AboveContent[V slotContent](content V) *Section {
-	s.contentSlot("aboveContent", content)
+func (s *Section) AboveContent[V filament.SlotContent](content V) *Section {
+	s.Slot("aboveContent", content)
 	slots.SmallTriggers(s, "aboveContent")
 
 	return s
@@ -294,8 +267,8 @@ func (s *Section) WithoutAboveContent() *Section {
 }
 
 // BelowContent sets schema content below the section.
-func (s *Section) BelowContent[V slotContent](content V) *Section {
-	s.contentSlot("belowContent", content)
+func (s *Section) BelowContent[V filament.SlotContent](content V) *Section {
+	s.Slot("belowContent", content)
 	slots.SmallTriggers(s, "belowContent")
 
 	return s

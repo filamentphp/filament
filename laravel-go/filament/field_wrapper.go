@@ -45,12 +45,6 @@ func init() {
 	}
 }
 
-// slotContent is what a field's content slot takes: text, components, a
-// schema, or a callback returning one of them.
-type slotContent interface {
-	string | []Component | *Schema | func(ctx *Context) (string, error) | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)
-}
-
 // ID sets the HTML ID of the field's control independently of its name or key.
 func (f *FieldBase[Self]) ID[V string | func(ctx *Context) (string, error)](id V) Self {
 	f.id = NewProp[string](id)
@@ -138,54 +132,54 @@ func (f *FieldBase[Self]) MarkAsRequired[V bool | func(ctx *Context) (bool, erro
 // [Schema], or a callback that works one of them out from ctx, which reads
 // the field's siblings, each time the form renders. WithoutAboveLabel removes
 // it.
-func (f *FieldBase[Self]) AboveLabel[V slotContent](content V) Self {
+func (f *FieldBase[Self]) AboveLabel[V SlotContent](content V) Self {
 	return f.contentSlot("aboveLabel", content)
 }
 
 // BelowLabel sets the content below the field's label, as AboveLabel takes it.
-func (f *FieldBase[Self]) BelowLabel[V slotContent](content V) Self {
+func (f *FieldBase[Self]) BelowLabel[V SlotContent](content V) Self {
 	return f.contentSlot("belowLabel", content)
 }
 
 // BeforeLabel sets the content before the field's label, as AboveLabel takes it.
-func (f *FieldBase[Self]) BeforeLabel[V slotContent](content V) Self {
+func (f *FieldBase[Self]) BeforeLabel[V SlotContent](content V) Self {
 	return f.contentSlot("beforeLabel", content)
 }
 
 // AfterLabel sets the content after the field's label, as AboveLabel takes it.
-func (f *FieldBase[Self]) AfterLabel[V slotContent](content V) Self {
+func (f *FieldBase[Self]) AfterLabel[V SlotContent](content V) Self {
 	return f.contentSlot("afterLabel", content)
 }
 
 // AboveContent sets the content above the field's input, as AboveLabel takes it.
-func (f *FieldBase[Self]) AboveContent[V slotContent](content V) Self {
+func (f *FieldBase[Self]) AboveContent[V SlotContent](content V) Self {
 	return f.contentSlot("aboveContent", content)
 }
 
 // BelowContent sets the content below the field's input, as AboveLabel takes it.
-func (f *FieldBase[Self]) BelowContent[V slotContent](content V) Self {
+func (f *FieldBase[Self]) BelowContent[V SlotContent](content V) Self {
 	return f.contentSlot("belowContent", content)
 }
 
 // BeforeContent sets the content before the field's input, as AboveLabel takes it.
-func (f *FieldBase[Self]) BeforeContent[V slotContent](content V) Self {
+func (f *FieldBase[Self]) BeforeContent[V SlotContent](content V) Self {
 	return f.contentSlot("beforeContent", content)
 }
 
 // AfterContent sets the content after the field's input, as AboveLabel takes it.
-func (f *FieldBase[Self]) AfterContent[V slotContent](content V) Self {
+func (f *FieldBase[Self]) AfterContent[V SlotContent](content V) Self {
 	return f.contentSlot("afterContent", content)
 }
 
 // AboveErrorMessage sets the content above the field's validation error, shown
 // only while it has one, as AboveLabel takes it.
-func (f *FieldBase[Self]) AboveErrorMessage[V slotContent](content V) Self {
+func (f *FieldBase[Self]) AboveErrorMessage[V SlotContent](content V) Self {
 	return f.contentSlot("aboveErrorMessage", content)
 }
 
 // BelowErrorMessage sets the content below the field's validation error, shown
 // only while it has one, as AboveLabel takes it.
-func (f *FieldBase[Self]) BelowErrorMessage[V slotContent](content V) Self {
+func (f *FieldBase[Self]) BelowErrorMessage[V SlotContent](content V) Self {
 	return f.contentSlot("belowErrorMessage", content)
 }
 
@@ -239,8 +233,8 @@ func (f *FieldBase[Self]) WithoutBelowErrorMessage() Self {
 	return f.withoutContentSlot("belowErrorMessage")
 }
 
-func (f *FieldBase[Self]) contentSlot[V slotContent](name string, content V) Self {
-	f.setContentSlot(name, newOwnedSlot(name, "", contentSchema(content)))
+func (f *FieldBase[Self]) contentSlot[V SlotContent](name string, content V) Self {
+	f.setContentSlot(name, newOwnedSlot(name, "", schemaSetting(content)))
 
 	return f.self
 }
@@ -257,29 +251,6 @@ func (f *FieldBase[Self]) withoutContentSlot(name string) Self {
 	f.contentSlots = slices.DeleteFunc(f.contentSlots, func(existing *slot) bool { return existing.name == name })
 
 	return f.self
-}
-
-func contentSchema[V slotContent](content V) Prop[*Schema] {
-	switch content := any(content).(type) {
-	case string:
-		return fixed(NewSchema(contentText{content}))
-	case func(*Context) (string, error):
-		return Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
-			text, err := content(ctx)
-
-			return NewSchema(contentText{text}), err
-		}}
-	case []Component:
-		return schemaSetting(content)
-	case *Schema:
-		return schemaSetting(content)
-	case func(*Context) ([]Component, error):
-		return schemaSetting(content)
-	case func(*Context) (*Schema, error):
-		return schemaSetting(content)
-	}
-
-	panic("filament: invalid slot content")
 }
 
 // hasCallbacks reports whether a wrapper setting needs the server.
@@ -320,12 +291,4 @@ func (f *fieldWrapper) wrapperProps(ctx *Context) (map[string]any, error) {
 	}
 
 	return props, nil
-}
-
-// contentText is text given to a content slot, which renders as a
-// schemas.Text with that content does by default.
-type contentText struct{ content string }
-
-func (t contentText) Node() Node {
-	return Node{Type: "text", Props: map[string]any{"content": t.content, "color": ColorGray, "size": nil, "weight": nil, "badge": false}}
 }

@@ -184,13 +184,13 @@ func planDetails() *filament.Schema {
 
 				return state != nil, err
 			}).
-			BelowContent(func(ctx *filament.Context) ([]filament.Component, error) {
+			BelowContent(func(ctx *filament.Context) ([]string, error) {
 				state, err := plan.ResolveState(ctx)
 				if err != nil || state != "Enterprise" {
 					return nil, err
 				}
 
-				return []filament.Component{schemas.NewText("Contact your dedicated support team.")}, nil
+				return []string{"Contact your dedicated support team."}, nil
 			}),
 		schemas.NewText("Choose a plan to continue.").
 			Visible(func(ctx *filament.Context) (bool, error) {
@@ -382,21 +382,22 @@ forms.NewForm("edit").
 
 ## Adding extra content to an entry
 
-Entries contain many "slots" where you can insert content. Each one accepts a list of components, a schema or a callback returning either:
+Each entry slot accepts plain text, a [`filament.HTMLString`](../schemas/primes#rendering-html), a [list of text or components](../schemas/overview#adding-text-to-a-schema), a `*filament.Schema` or a callback returning any of these:
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/infolists"
-	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 infolists.NewTextEntry("contact").
 	Key("contact").
 	State("Ada").
-	BelowLabel([]filament.Component{schemas.NewText("Primary contact")}).
-	AfterContent([]filament.Component{schemas.NewText("Available on weekdays")})
+	BelowLabel("Primary contact").
+	BelowContent(filament.End("Available on weekdays"))
 ```
+
+You may [align content](../forms/overview#aligning-extra-content) across the slots above or below the label or value. To empty a slot, use its remover, such as `WithoutBelowLabel()`.
 
 The slots are `AboveLabel()`, `BeforeLabel()`, `AfterLabel()` and `BelowLabel()` around the label, and `AboveContent()`, `BeforeContent()`, `AfterContent()` and `BelowContent()` around the value. Components passed to `Schema()` follow `BelowContent()`. The usual [slot and key rules](../schemas/sections#adding-a-label-above-the-section) apply, and fields in a slot still belong to the surrounding form.
 

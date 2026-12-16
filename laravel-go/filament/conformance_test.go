@@ -2024,7 +2024,9 @@ func conformanceTextPresentation() *filament.Page {
 func conformanceUnorderedList() *filament.Page {
 	return filament.NewPage("unordered-list").Content([]filament.Component{
 		schemas.NewUnorderedList([]filament.Component{}),
-		schemas.NewUnorderedList([]string{"Terms"}).Size(filament.TextSizeMedium).Columns(2),
+		schemas.NewUnorderedList(func(*filament.Context) ([]string, error) {
+			return []string{"Terms"}, nil
+		}).Size(filament.TextSizeMedium).Columns(2),
 		recordingConformanceForm("plan",
 			schemas.NewUnorderedList([]filament.Component{forms.NewTextInput("tier").Default("basic").Required(true).Live(true)}).Size(func(ctx *filament.Context) (filament.TextSize, error) {
 				if ctx.String("tier") == "plus" {

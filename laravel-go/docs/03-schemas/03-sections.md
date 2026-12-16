@@ -330,7 +330,7 @@ schemas.NewSection("").
 
 When the label is missing or blank, Filament hides both label slots. Fields in these slots skip validation and submission unless you opt in with `SubmittedWhenHidden(true)`.
 
-Each of these six positions accepts plain text, a `[]filament.Component`, a `*filament.Schema` or a callback returning any of these with an error. Each position has a remover, such as `WithoutAfterLabel()`.
+Each of these six positions accepts plain text, a [`filament.HTMLString`](primes#rendering-html), a [list of text or components](overview#adding-text-to-a-schema), a `*filament.Schema` or a callback returning any of these with an error. Each position has a remover, such as `WithoutAfterLabel()`.
 
 The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `AfterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
 

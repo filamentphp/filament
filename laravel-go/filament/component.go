@@ -226,16 +226,16 @@ func (c *ComponentBase[Self]) Dense(dense bool) Self {
 // branches appear, submit the values of its fields and call their methods.
 // Decide what the user may change from the request, such as their
 // permissions, never from the form's state alone.
-func (c *ComponentBase[Self]) Schema[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](schema V) Self {
+func (c *ComponentBase[Self]) Schema[V SchemaContent](schema V) Self {
 	c.schema = schemaSetting(schema)
 
 	return c.self
 }
 
-// Slot replaces a named child schema, with the same inputs as Schema.
+// Slot replaces a named child schema with text, components or a schema.
 // The name namespaces child keys and state paths. Its callback reads the
 // owner's child state scope; child callbacks read the slot's nested scope.
-func (c *ComponentBase[Self]) Slot[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](name string, schema V) Self {
+func (c *ComponentBase[Self]) Slot[V SlotContent](name string, schema V) Self {
 	if name == "" || !slotLetter(name[0]) {
 		panic("filament: invalid slot name")
 	}
@@ -247,7 +247,8 @@ func (c *ComponentBase[Self]) Slot[V []Component | *Schema | func(ctx *Context) 
 	}
 	child := &slot{name: name}
 	child.ComponentBase = NewComponentBase(child)
-	child.Key(name).StatePath(name).Schema(schema)
+	child.Key(name).StatePath(name)
+	child.schema = schemaSetting(schema)
 	if index := slices.IndexFunc(c.slots, func(existing *slot) bool { return existing.name == name }); index >= 0 {
 		c.slots[index] = child
 	} else {

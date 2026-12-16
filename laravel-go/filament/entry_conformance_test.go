@@ -73,7 +73,7 @@ func textEntriesConformancePage() *filament.Page {
 
 func repeatableEntriesConformancePage() *filament.Page {
 	return filament.NewPage("repeatable-entries").Content(filament.NewSchema(
-		infolists.NewRepeatableEntry("account.teams").Grid(2).Columns(2).AboveLabel([]filament.Component{schemas.NewText("Our teams")}).Schema([]filament.Component{
+		infolists.NewRepeatableEntry("account.teams").Grid(2).Columns(2).AboveLabel("Our teams").Schema([]filament.Component{
 			infolists.NewTextEntry("name"),
 			infolists.NewRepeatableEntry("members").Contained(false).Placeholder("Nobody").Schema([]filament.Component{
 				infolists.NewTextEntry("name"),
@@ -129,7 +129,7 @@ func entriesConformancePage() *filament.Page {
 			InlineLabel(true).Alignment(filament.AlignmentEnd).
 			Tooltip(func(ctx *filament.Context) (string, error) { return fmt.Sprintf("Customer: %v", ctx.EntryState()), nil }).
 			URL("/customers/42").OpenURLInNewTab(true).
-			Slot("belowLabel", []filament.Component{schemas.NewText("Primary contact")}),
+			BelowLabel("Primary contact"),
 		infolists.NewTextEntry("count").State(0).Default(9).Placeholder("Unknown").HiddenLabel(true),
 		infolists.NewTextEntry("enabled").State(false).Default(true),
 		infolists.NewTextEntry("plan").State(nil).Default("Standard").
@@ -137,8 +137,8 @@ func entriesConformancePage() *filament.Page {
 		infolists.NewTextEntry("missing").Placeholder("Not provided"),
 		infolists.NewTextEntry("secret").Key("secret").Hidden(true).
 			State(func(*filament.Context) (any, error) { return nil, errors.New("hidden state evaluated") }).
-			Slot("afterContent", func(*filament.Context) ([]filament.Component, error) {
-				return nil, errors.New("hidden slot evaluated")
+			AfterContent(func(*filament.Context) (string, error) {
+				return "", errors.New("hidden slot evaluated")
 			}),
 		newScore("rating").State(4).Maximum(5),
 		infolists.NewTextEntry("boundary").State(9007199254740991),

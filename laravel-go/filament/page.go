@@ -100,7 +100,7 @@ func (p *Page) RegisterNavigation(condition bool) *Page {
 }
 
 // Content sets the components that make up the page's content.
-func (p *Page) Content[V []Component | *Schema](components V) *Page {
+func (p *Page) Content[V fixedSchemaContent](components V) *Page {
 	p.content = fixedSchema(components)
 
 	return p

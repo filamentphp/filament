@@ -236,7 +236,7 @@ import "github.com/filamentphp/filament-laravel-go/schemas"
 schemas.NewUnorderedList([]string{"Tables", "Schemas", "Actions", "Notifications"})
 ```
 
-You may pass `schemas.Text` components to format each item. Any other component, such as a section, is also one item:
+You may pass a `[]filament.HTMLString` for [formatted text](#rendering-html). To mix text with other components, use `schemas.NewText()` for each text item:
 
 ```go
 import (
@@ -256,7 +256,25 @@ The list's `Size()` sets the bullets' size, separately from each item's [text si
 
 <DynamicSetting language="go" methods="Size()" expressions="browser" />
 
-You may pass a [callback](overview#working-out-components-from-the-forms-state) to work out the items. Give each item a stable [key](overview#setting-component-keys), such as `Key("backups")`, so it keeps its identity when items move.
+You may return the same slices from a [callback](overview#working-out-components-from-the-forms-state):
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewUnorderedList(func(ctx *filament.Context) ([]string, error) {
+	items := []string{"Daily backups"}
+	if ctx.String("plan") == "pro" {
+		items = append(items, "Priority support")
+	}
+
+	return items, nil
+})
+```
+
+If items move, return components with stable [keys](overview#setting-component-keys), such as `schemas.NewText("Daily backups").Key("backups")`, so they keep their identity.
 
 Fields may be items too. The list doesn't display named slots, but fields inside them still validate and submit.
 

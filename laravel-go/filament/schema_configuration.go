@@ -93,8 +93,27 @@ func NewSchema(components ...Component) *Schema {
 	return (&Schema{}).Components(components)
 }
 
+type componentList interface {
+	[]Component | []string | []HTMLString
+}
+
+type fixedSchemaContent interface {
+	componentList | *Schema
+}
+
+// SchemaContent is a schema, a list of components or text, or a callback returning one of them.
+type SchemaContent interface {
+	fixedSchemaContent | func(ctx *Context) (*Schema, error) | func(ctx *Context) ([]Component, error) |
+		func(ctx *Context) ([]string, error) | func(ctx *Context) ([]HTMLString, error)
+}
+
 type fixedSlotContent interface {
-	string | []Component | *Schema
+	fixedSchemaContent | string | HTMLString
+}
+
+// SlotContent also accepts a single string or HTMLString, fixed or from a callback.
+type SlotContent interface {
+	SchemaContent | string | HTMLString | func(ctx *Context) (string, error) | func(ctx *Context) (HTMLString, error)
 }
 
 // Start aligns text, components or a schema to the start of a slot.
@@ -118,15 +137,22 @@ func Between[V fixedSlotContent](content V) *Schema {
 }
 
 func aligned[V fixedSlotContent](content V, alignment Alignment) *Schema {
-	schema := contentSchema(content).value
+	schema := fixedSchema(content)
 	schema.layout.alignment = alignment
 
 	return schema
 }
 
-// Components replaces the fixed component list.
-func (s *Schema) Components(components []Component) *Schema {
-	s.components = slices.Clone(components)
+// Components replaces the fixed component list. Each string or HTMLString becomes a text component.
+func (s *Schema) Components[V componentList](components V) *Schema {
+	switch components := any(components).(type) {
+	case []Component:
+		s.components = slices.Clone(components)
+	case []string:
+		s.components = textComponents(components)
+	case []HTMLString:
+		s.components = textComponents(components)
+	}
 
 	return s
 }
@@ -335,34 +361,64 @@ func checkBreakpoints[V any](values map[string]V) {
 	}
 }
 
-func fixedSchema[V []Component | *Schema](value V) *Schema {
+// contentText renders the defaults of schemas.Text without importing the schemas package.
+type contentText[T string | HTMLString] struct{ content T }
+
+func (t contentText[T]) Node() Node {
+	return Node{Type: "text", Props: map[string]any{"content": t.content, "color": ColorGray, "size": nil, "weight": nil, "badge": false}}
+}
+
+func textComponents[T string | HTMLString](items []T) []Component {
+	components := make([]Component, len(items))
+	for index, item := range items {
+		components[index] = contentText[T]{item}
+	}
+
+	return components
+}
+
+func fixedSchema[V fixedSlotContent](value V) *Schema {
+	return schemaSetting(value).value
+}
+
+func schemaSetting[V SlotContent](value V) Prop[*Schema] {
 	switch value := any(value).(type) {
+	case string:
+		return fixed(NewSchema(contentText[string]{value}))
+	case HTMLString:
+		return fixed(NewSchema(contentText[HTMLString]{value}))
+	case []string:
+		return fixed((&Schema{}).Components(value))
+	case []HTMLString:
+		return fixed((&Schema{}).Components(value))
 	case []Component:
-		return NewSchema(value...)
+		return fixed(NewSchema(value...))
 	case *Schema:
-		return value.snapshot()
+		return fixed(value.snapshot())
+	case func(*Context) (string, error):
+		return dynamicSchema(value)
+	case func(*Context) (HTMLString, error):
+		return dynamicSchema(value)
+	case func(*Context) ([]string, error):
+		return dynamicSchema(value)
+	case func(*Context) ([]HTMLString, error):
+		return dynamicSchema(value)
+	case func(*Context) ([]Component, error):
+		return dynamicSchema(value)
+	case func(*Context) (*Schema, error):
+		return dynamicSchema(value)
 	}
 
 	panic("filament: invalid schema configuration")
 }
 
-func schemaSetting[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](value V) Prop[*Schema] {
-	switch value := any(value).(type) {
-	case []Component:
-		return fixed(NewSchema(value...))
-	case *Schema:
-		return fixed(value.snapshot())
-	case func(*Context) ([]Component, error):
-		return Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
-			components, err := value(ctx)
-			return NewSchema(components...), err
-		}}
-	case func(*Context) (*Schema, error):
-		return Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
-			schema, err := value(ctx)
-			return schema.snapshot(), err
-		}}
-	}
+func dynamicSchema[V fixedSlotContent](resolve func(*Context) (V, error)) Prop[*Schema] {
+	return Prop[*Schema]{using: func(ctx *Context) (*Schema, error) {
+		value, err := resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
 
-	panic("filament: invalid schema configuration")
+		return fixedSchema(value), nil
+	}}
 }

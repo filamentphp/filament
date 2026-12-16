@@ -9,31 +9,13 @@ type UnorderedList struct {
 	size *filament.Prop[filament.TextSize]
 }
 
-// NewUnorderedList returns a list of these items: strings, which each become
-// a [Text], components, or a callback that works the components out from ctx,
-// as [filament.ComponentBase.Schema] takes.
-func NewUnorderedList[V []string | []filament.Component | *filament.Schema | func(ctx *filament.Context) ([]filament.Component, error) | func(ctx *filament.Context) (*filament.Schema, error)](items V) *UnorderedList {
+// NewUnorderedList takes the same items as [filament.ComponentBase.Schema].
+// Each string or [filament.HTMLString] becomes a text item.
+func NewUnorderedList[V filament.SchemaContent](items V) *UnorderedList {
 	list := &UnorderedList{}
 	list.ComponentBase = filament.NewComponentBase(list)
 
-	switch items := any(items).(type) {
-	case []string:
-		components := make([]filament.Component, len(items))
-		for index, item := range items {
-			components[index] = NewText(item)
-		}
-		list.Schema(components)
-	case []filament.Component:
-		list.Schema(items)
-	case *filament.Schema:
-		list.Schema(items)
-	case func(ctx *filament.Context) ([]filament.Component, error):
-		list.Schema(items)
-	case func(ctx *filament.Context) (*filament.Schema, error):
-		list.Schema(items)
-	}
-
-	return list
+	return list.Schema(items)
 }
 
 // Size sets the bullet size independently of the item content: a size, a callback or an expression.

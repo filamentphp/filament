@@ -75,14 +75,14 @@ func (m *ModalBase[Self, Button]) Key(key string) Self {
 }
 
 // Schema configures the body. A callback reads a copy of the owner's draft.
-func (m *ModalBase[Self, Button]) Schema[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](schema V) Self {
+func (m *ModalBase[Self, Button]) Schema[V SchemaContent](schema V) Self {
 	m.schema = schemaSetting(schema)
 
 	return m.self
 }
 
 // FooterActions replaces the default controls with a fixed local schema.
-func (m *ModalBase[Self, Button]) FooterActions[V []Component | *Schema](schema V) Self {
+func (m *ModalBase[Self, Button]) FooterActions[V fixedSchemaContent](schema V) Self {
 	m.footer = fixedSchema(schema)
 
 	return m.self

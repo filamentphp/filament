@@ -15,9 +15,7 @@ import (
 filament.NewPage("dashboard").
 	Content([]filament.Component{
 		schemas.NewSection("Welcome").
-			Schema([]filament.Component{
-				schemas.NewText("Choose a page from the navigation to get started."),
-			}),
+			Schema([]string{"Choose a page from the navigation to get started."}),
 	})
 ```
 
@@ -33,6 +31,25 @@ Filament provides these components:
 You may also build your own [custom components](custom-components), and arrange components in columns with [layouts](layouts).
 
 Schema components live in the `schemas` package; forms and fields live in the `forms` package. Every component implements `filament.Component`, so a `[]filament.Component` slice mixes them.
+
+## Adding text to a schema
+
+Pass a `[]string` to `Content()`, `Schema()` or `Components()` to show each string as escaped [text](primes). For [formatted text](primes#rendering-html), pass a `[]filament.HTMLString` instead.
+
+To mix text with other components or style individual paragraphs, use `schemas.NewText()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Subscription").
+	Schema([]filament.Component{
+		schemas.NewText("Included in your plan:"),
+		schemas.NewUnorderedList([]string{"Daily backups", "Priority support"}),
+	})
+```
 
 ## Setting component keys
 
@@ -169,7 +186,7 @@ Its fields keep their values, and their writing methods, such as a repeater's `a
 
 ## Working out components from the form's state
 
-To work out the components of a section, unordered list or custom component from the form's state, pass a callback to `Schema()`. It returns a slice or a `*filament.Schema`:
+To work out the components of a section, unordered list or custom component from the form's state, pass a callback to `Schema()`. It returns a `[]string`, `[]filament.HTMLString`, `[]filament.Component` or `*filament.Schema`:
 
 ```go
 import (

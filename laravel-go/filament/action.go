@@ -322,7 +322,7 @@ func (a *ActionBase[Self]) CancelParentActionsOnClose[V bool | string](target V)
 
 // Schema sets read-only modal content or a required form for a writing action.
 // A callback reads the opening owner's draft when the modal mounts.
-func (a *ActionBase[Self]) Schema[V []Component | *Schema | func(ctx *Context) ([]Component, error) | func(ctx *Context) (*Schema, error)](schema V) Self {
+func (a *ActionBase[Self]) Schema[V SchemaContent](schema V) Self {
 	setting := schemaSetting(schema)
 	a.actionSchema = &setting
 

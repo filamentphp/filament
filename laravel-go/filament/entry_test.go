@@ -19,6 +19,34 @@ import (
 	"go.laravel.com/web"
 )
 
+func TestEntryContentSlotsKeepTheirOrderWhenReplacedAndCanBeRemoved(t *testing.T) {
+	const label = "<strong>Office</strong>"
+	content := map[string]string{"html": label, "plain": "Office"}
+	unused := func(*filament.Context) (string, error) { return "", errors.New("removed callback ran") }
+	client := newPage(t, forms.NewForm("edit").Schema([]filament.Component{
+		forms.NewTextInput("city").Default("York").BelowContent(filament.HTMLString(label)),
+		infolists.NewTextEntry("address").Key("address").State("Main Street").
+			BelowLabel(unused).
+			AboveContent(unused).WithoutAboveContent().
+			AfterLabel(func(ctx *filament.Context) (string, error) { return ctx.String("city"), nil }).
+			BelowLabel(filament.HTMLString(label)).
+			BeforeContent(func(*filament.Context) (filament.HTMLString, error) { return label, nil }).
+			BelowContent(func(ctx *filament.Context) ([]string, error) { return []string{ctx.String("city"), "0"}, nil }).
+			AboveLabel(filament.End([]string{label})),
+	}))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.schema.0.schema.0.props.content", content).
+		AssertProp("page.schema.0.schema.1.schema.0.key", "edit.address.belowLabel").
+		AssertProp("page.schema.0.schema.1.schema.0.schema.0.props.content", content).
+		AssertProp("page.schema.0.schema.1.schema.1.schema.0.props.content", "York").
+		AssertProp("page.schema.0.schema.1.schema.2.schema.0.props.content", content).
+		AssertProp("page.schema.0.schema.1.schema.3.schema.0.props.content", "York").
+		AssertProp("page.schema.0.schema.1.schema.3.schema.1.props.content", "0").
+		AssertProp("page.schema.0.schema.1.schema.4.schemaLayout.alignment", "end").
+		AssertProp("page.schema.0.schema.1.schema.4.schema.0.props.content", label)
+}
+
 func TestOnlyCustomEntriesAcceptCustomSlotPositions(t *testing.T) {
 	fields := []filament.Component{forms.NewTextInput("note").Required(true)}
 	for name, configure := range map[string]func(){
