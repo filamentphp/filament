@@ -18,10 +18,6 @@
     font-size: 1.5rem;
     line-height: 1;
 
-    .dark & {
-        color: var(--gray-300);
-    }
-
     & input {
         position: absolute;
         opacity: 0;

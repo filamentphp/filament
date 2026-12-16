@@ -1,5 +1,5 @@
 .fi-sc-text {
-    @apply text-fi-body text-fi-text m-0;
+    @apply text-fi-body m-0;
 
     font-weight: var(--font-weight-normal, 400);
     color: var(--fi-sc-text-color);
