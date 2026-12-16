@@ -130,7 +130,9 @@ fn validate_state<'a>(
 
 Use `field.validation_message()` with a key named after the Laravel rule it mirrors, such as `between`, and a default message, so applications can replace it with `validation_messages()`. Replace placeholders other than `:attribute` yourself. `field.required_error()` uses the `required` key.
 
-The form runs the field's `rules()` after `validate_state()` passes.
+Custom fields inherit [`strip_characters()` and `trim()`](text-input#stripping-characters). They apply to strings before `validate_state()`, including defaults and values set in code. The form runs the field's `rules()` after `validate_state()` passes.
+
+Use `self.base().has_state_cleanup()` in `props()` to tell your control when to defer length checks or number conversion to the server. It returns `true` for a configured callback without running it.
 
 A hidden or disabled field that opts into submission skips validation of its protected server value. To validate it too, such as for [file uploads](file-upload) whose authorization can change, return `true` from `validates_protected_state()`.
 
@@ -142,7 +144,9 @@ The `Field` trait's other methods have defaults that suit a field holding one va
 
 - `default_state()` returns the value the field starts with when the form fills none, in its browser representation. `null` by default.
 - `browser_state()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds.
-- `submitted_state()` converts the valid value to the one the submit handler receives, such as an empty text to `null`. An app's `submit_using()` runs after it.
+- `submitted_state()` converts the cleaned value after `validate_state()` and before additional validation rules, such as empty text to `null`. The field's `submit_using()` runs after validation.
+
+When validating one repeater item, [`distinct()`](repeater#distinct-state-validation) also calls `submitted_state()` on the matching fields in other items without running their `validate_state()` or `submit_using()`.
 
 Make `browser_state()` idempotent, since Filament also runs it on values already in that type.
 

@@ -69,6 +69,12 @@ class Context
     /** @internal */
     public ?PendingUploadMoves $pendingUploadMoves = null;
 
+    /**
+     * @internal
+     * @var (Closure(string, mixed): mixed) | null
+     */
+    public ?Closure $resolveDistinctSibling = null;
+
     /** @var Closure(string): Upload | null */
     protected ?Closure $resolveUpload = null;
 
@@ -625,6 +631,7 @@ class Context
 
             if ($component instanceof Field) {
                 $named['state'] = $this->get($component->getName());
+                $named['rawState'] = $named['state'];
             }
         }
 

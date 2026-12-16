@@ -440,7 +440,7 @@ Every callback, whether it works out a [setting](../schemas/expressions) or is a
 - `$subjectType`, `$subject` and `$parentSubject`, or the [subject's](subjects) class type, are the nearest subject.
 - `Get $get` and `Set $set`, from `Filament\Forms`, read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.
 - `FormState $formState`, from `Filament\Forms`, is the whole form's state, read and written by absolute state path.
-- `$state` is the current field's value, and `$old`, in a [hook](live-updates#running-a-hook-when-a-field-changes), is its value before the change.
+- `$state` is the current field's value, `$rawState` is its value before [cleanup](text-input#stripping-characters), and `$old`, in a [hook](live-updates#running-a-hook-when-a-field-changes), is its value before the change.
 - `$component`, or the component's class type, is the current component.
 
 Other parameters resolve through Laravel's container, including contextual attributes such as `#[Config]`.
@@ -558,6 +558,8 @@ TextInput::make('password')
     ->required()
     ->submitUsing(static fn (string $state): string => Hash::make($state));
 ```
+
+For fields that [strip characters or trim whitespace](text-input#stripping-characters), `$state` holds the cleaned and converted value. Inject `$rawState` into the field's callback to read its value before cleanup, including any changes made by a hook. The form's submit handler receives the result of the field's callback.
 
 ### Leaving a field out of the submission
 

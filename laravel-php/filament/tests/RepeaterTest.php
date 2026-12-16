@@ -1081,13 +1081,18 @@ it('validates only the action\'s item for `getParentRepeaterItemState()` and ski
                     }),
                 ])
                 ->schema([
-                    TextInput::make('name')->submitUsing(static fn (string $state): string => strtoupper($state)),
+                    TextInput::make('name')->stripCharacters('-')->trim()->distinct()->submitUsing(static fn (string $state): string => strtoupper($state)),
                     TextInput::make('email')->required(),
                 ]),
         ]),
     ])])->register();
 
     $state = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    $this->postJson('/admin/settings', [
+        'component' => 'form.members.grace.@extraItemActions.validated', 'method' => 'action',
+        'state' => [...$state, 'members.ada.name' => ' G-race '],
+    ])->assertUnprocessable()->assertJsonValidationErrors(['members.grace.name'])->assertJsonMissingValidationErrors(['members.ada.name', 'members.ada.email']);
+
     $call = fn (string $item, string $action) => $this->postJson('/admin/settings', [
         'component' => "form.members.{$item}.@extraItemActions.{$action}", 'method' => 'action', 'state' => $state,
     ]);

@@ -35,6 +35,40 @@ go mod edit -replace github.com/filamentphp/filament-laravel-go=../filament/lara
 go get github.com/filamentphp/filament-laravel-go@v0.0.0
 ```
 
+## Preserving form input
+
+Laravel trims strings and converts empty strings to `nil` before Filament receives them. It skips trimming fields named `password`, `password_confirmation` or `current_password` at any depth. A field's raw value is the value Filament receives, before [field cleanup](../forms/text-input#stripping-characters).
+
+If your application only serves panels, remove these two defaults in the `Middleware` callback in `bootstrap/app.go`. Keep your other middleware:
+
+```go
+import (
+    laravel "go.laravel.com"
+    "go.laravel.com/middleware"
+)
+
+func preserveFormInput(stack *laravel.Middleware) {
+    stack.Remove(middleware.TrimStrings{}, middleware.ConvertEmptyStrings{})
+}
+```
+
+> [!WARNING]
+> Removing middleware affects every route. If your application also serves other routes, keep the defaults and add only the exact paths you need to each exception list. `state.members.first.name` matches only the item keyed `first`. Neither `state.*` nor `state.members.*.name` matches generated item keys. You can't preserve all such values with these exceptions.
+
+For example, to keep spaces in a known member's name and preserve empty strings for that name and a password, use these settings instead. Include your existing exceptions in each list, since `Replace()` replaces earlier settings. Laravel still exempts password fields from trimming.
+
+```go
+import (
+    laravel "go.laravel.com"
+    "go.laravel.com/middleware"
+)
+
+func preserveSelectedInput(stack *laravel.Middleware) {
+    stack.Replace(middleware.TrimStrings{Except: []string{"state.members.first.name"}})
+    stack.Replace(middleware.ConvertEmptyStrings{Except: []string{"state.password", "state.members.first.name"}})
+}
+```
+
 ## Installing the frontend
 
 Follow the [shared frontend setup](../../../ui/docs/01-overview.md#installing-the-frontend) to install the Vite plugin, Tailwind CSS, UI SDK, `dompurify` and `marked`, configure Vite and resolve Filament's Inertia pages.

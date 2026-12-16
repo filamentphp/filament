@@ -7,7 +7,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::actions::Action;
 use filament::expression::{state, when};
-use filament::forms::{Form, Repeater, Select, TextInput};
+use filament::forms::{
+    BoxFuture, Field, FieldBase, Form, Repeater, ResolvedField, Select, TextInput,
+};
+use filament::props::Props;
 use filament::schemas::{Component, CustomComponent, Section, TableColumn, Text, UnorderedList};
 use filament::{Alignment, Context, Page, Panel, Schema, Subject, VerticalAlignment};
 use laravel::testing::prelude::*;
@@ -1658,9 +1661,62 @@ async fn add_and_clone_stop_at_max_items_and_submitting_checks_the_item_count() 
     assert_eq!(response["errors"]["members"], "Keep 1 member.");
 }
 
+#[derive(Clone, Debug)]
+struct MemberName(FieldBase);
+
+filament::field_builders!(MemberName);
+
+impl MemberName {
+    fn new(cleanups: Arc<AtomicUsize>) -> Self {
+        Self(FieldBase::new("memberName", "name"))
+            .strip_characters(move |context: Context| {
+                cleanups.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    let separator = if context.parent_repeater_item_key() == Some("ada") {
+                        "#"
+                    } else {
+                        "-"
+                    };
+                    Ok(vec![separator.to_owned()])
+                }
+            })
+            .trim(true)
+            .distinct()
+            .submit_using(|_, value| async move {
+                Ok(Value::from(format!(
+                    "{}!",
+                    value.as_str().unwrap_or_default()
+                )))
+            })
+    }
+}
+
+impl Field for MemberName {
+    fn base(&self) -> &FieldBase {
+        &self.0
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.0
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async { Ok(Props::new()) })
+    }
+
+    fn submitted_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            Ok(Value::from(
+                value.as_str().unwrap_or_default().to_uppercase(),
+            ))
+        })
+    }
+}
+
 #[laravel::test]
 async fn parent_repeater_item_state_validates_only_the_actions_item_and_its_snapshot_skips_validation()
  {
+    let cleanups = Arc::new(AtomicUsize::new(0));
     let captured = Arc::new(std::sync::Mutex::new(Vec::<Map<String, Value>>::new()));
     let action = |name: &'static str, validate: bool| {
         let captured = Arc::clone(&captured);
@@ -1688,24 +1744,28 @@ async fn parent_repeater_item_state_validates_only_the_actions_item_and_its_snap
                 } }))
             })
             .schema([
-                Component::from(TextInput::new("team").required(true)),
+                Component::from(
+                    TextInput::new("team")
+                        .required(true)
+                        .trim(|_: Context| async {
+                            Err(laravel::Error::msg("unrelated field cleanup ran"))
+                        }),
+                ),
                 Repeater::new("members")
                     .extra_item_actions(vec![action("validated", true), action("snapshot", false)])
-                    .schema([
-                        TextInput::new("name").submit_using(|_, value: Value| async move {
-                            Ok(Value::String(
-                                value.as_str().unwrap_or_default().to_uppercase(),
-                            ))
-                        }),
+                    .schema((
+                        MemberName::new(Arc::clone(&cleanups)),
                         TextInput::new("email").required(true),
-                    ])
+                        TextInput::new("rank").integer().trim(true).distinct(),
+                    ))
                     .into(),
             ]),
     );
     let state = json!({
         "team": "", "members": ["ada", "grace"],
-        "members.ada.name": "Ada", "members.ada.email": "",
+        "members.ada.name": "# Ada #", "members.ada.email": "",
         "members.grace.name": "Grace", "members.grace.email": "grace@example.com",
+        "members.ada.rank": "1.5", "members.grace.rank": "1",
     });
     let call = |item: &str, action: &str| {
         common::call(
@@ -1724,18 +1784,28 @@ async fn parent_repeater_item_state_validates_only_the_actions_item_and_its_snap
     let errors = invalid.assert_status(422).json()["errors"].clone();
     assert!(errors.get("members.ada.email").is_some(), "{errors}");
     assert!(errors.get("team").is_none() && errors.get("members.grace.email").is_none());
+    let mut duplicate = call("grace", "validated");
+    duplicate["state"]["members.grace.name"] = json!(" a-da ");
+    let invalid = app.post(METHODS).json(duplicate).await;
+    let errors = invalid.assert_status(422).json()["errors"].clone();
+    assert_eq!(errors.as_object().unwrap().len(), 1);
+    assert!(errors.get("members.grace.name").is_some(), "{errors}");
+
+    let before = cleanups.load(Ordering::SeqCst);
     app.post(METHODS)
         .json(call("ada", "snapshot"))
         .await
         .assert_ok();
+    assert_eq!(cleanups.load(Ordering::SeqCst), before + 1);
 
     let captured = captured.lock().expect("captured").clone();
     assert_eq!(captured.len(), 2);
     assert_eq!(
         Value::Object(captured[0].clone()),
-        json!({ "name": "GRACE", "email": "grace@example.com" })
+        json!({ "name": "GRACE!", "email": "grace@example.com", "rank": 1 })
     );
-    assert_eq!(captured[1]["name"], "ADA");
+    assert_eq!(captured[1]["name"], "ADA!");
+    assert_eq!(captured[1]["rank"], "1.5");
 }
 
 #[laravel::test]

@@ -182,6 +182,99 @@ func TestATextInputValidatesItsValue(t *testing.T) {
 	}
 }
 
+func TestFieldCleanupRunsOnceOnDefaultsAndHookWritesBeforeValidation(t *testing.T) {
+	var submitted map[string]any
+	stripCalls, trimCalls := 0, 0
+	literals := []string{"-", "USD"}
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewTextInput("mode").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.Set("name", "# Ada #")
+
+			return nil
+		}),
+		forms.NewTextInput("name").StripCharacters(func(ctx *filament.Context) (string, error) {
+			stripCalls++
+			if ctx.String("mode") == "on" {
+				return "#", nil
+			}
+
+			return "-", nil
+		}).Trim(true).Length(3).SubmitUsing(func(ctx *filament.Context, value any) (any, error) {
+			return value.(string) + ":" + ctx.String("name"), nil
+		}),
+		forms.NewTextInput("copy").Default(" Ada ").Trim(func(ctx *filament.Context) (bool, error) {
+			trimCalls++
+
+			return ctx.String("name") == "# Ada #", nil
+		}).Same("name"),
+		forms.NewTextInput("code").Default("U-SD AB-CD ").StripCharacters(literals).Trim(true).Length(4),
+	}))
+	literals[0] = "A"
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.code", "U-SD AB-CD ").
+		AssertProp("page.schema.0.schema.1.props.hasStateCleanup", true).
+		AssertProp("page.schema.0.schema.2.props.hasStateCleanup", true)
+	response := client.PostJSON(methodsURL, map[string]any{
+		"component": "form", "method": "submit", "state": map[string]any{"mode": "on"},
+		"updated": []string{"mode"}, "old": map[string]any{"mode": "off"},
+	})
+	assertSubmitted(t, response)
+	response.AssertJSONPath("state.name", "# Ada #")
+	assertJSONEqual(t, submitted, map[string]any{"mode": "on", "name": "Ada:# Ada #", "copy": "Ada", "code": "ABCD"})
+	if stripCalls != 1 || trimCalls != 1 {
+		t.Fatalf("got %d strip and %d trim calls, want one each", stripCalls, trimCalls)
+	}
+}
+
+func TestTextInputSettingsCanBeReplacedAndRemovedWithoutRunningCallbacks(t *testing.T) {
+	var submitted map[string]any
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewTextInput("literal").
+			StripCharacters(func(*filament.Context) ([]string, error) { panic("replaced strip") }).WithoutStripCharacters().
+			Trim(func(*filament.Context) (bool, error) { panic("replaced trim") }).Trim(false).
+			Length(func(*filament.Context) (int, error) { panic("replaced length") }).Length(0),
+		forms.NewTextInput("phone").Tel().TelRegex(func(*filament.Context) (string, error) { panic("replaced regex") }).TelRegex("").
+			StripCharacters("1").StripCharacters("#"),
+	}))
+
+	client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.schema.0.props.hasStateCleanup").
+		AssertProp("page.schema.0.schema.0.props.maxLength", nil).AssertProp("page.schema.0.schema.0.props.minLength", nil).
+		AssertProp("page.schema.0.schema.1.props.hasStateCleanup", true)
+	assertSubmitted(t, submit(client, map[string]any{"literal": " # ", "phone": "#123"}))
+	assertJSONEqual(t, submitted, map[string]any{"literal": " # ", "phone": "123"})
+	assertErrors(t, submit(client, map[string]any{"phone": "letters"}), "phone")
+}
+
+func TestFormattedNumbersKeepTheirDigitsOrFailValidation(t *testing.T) {
+	var submitted map[string]any
+	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewTextInput("amount").Numeric().Default("00019.90").StripCharacters([]string{"$", ","}).Step(0.01),
+		forms.NewTextInput("quantity").Integer().StripCharacters(",").Trim(true),
+	}))
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.amount", "00019.90")
+	assertSubmitted(t, submit(client, map[string]any{"quantity": " 9,007,199,254,740,991 "}))
+	assertJSONEqual(t, submitted, map[string]any{"amount": "19.9", "quantity": 9007199254740991})
+	assertSubmitted(t, submit(client, map[string]any{"amount": "$-1,234.50", "quantity": " , "}))
+	assertJSONEqual(t, submitted, map[string]any{"amount": "-1234.5", "quantity": nil})
+
+	for _, amount := range []string{"$1,000.001", "$1e2", "$1,000.00000000000001", "$0." + strings.Repeat("0", 330) + "1", "$1,234,567,890,123,456"} {
+		assertErrors(t, submit(client, map[string]any{"amount": amount}), "amount")
+	}
+	for _, quantity := range []string{"9,007,199,254,740,992", "1,000.00000000000001", "1,000.2"} {
+		assertErrors(t, submit(client, map[string]any{"quantity": quantity}), "quantity")
+	}
+}
+
+func TestAnInvalidTelRegexCallbackFailsTheRequestEvenForAnEmptyPhone(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("phone").Tel().TelRegex(func(*filament.Context) (string, error) { return "(", nil }),
+	}))
+	client.Get(editPage).AssertOK()
+	submit(client, map[string]any{}).AssertInternalServerError()
+	submit(client, map[string]any{"phone": "123"}).AssertInternalServerError()
+}
+
 func TestATextInputSubmitsAnEmptyValueAsNull(t *testing.T) {
 	var submitted map[string]any
 

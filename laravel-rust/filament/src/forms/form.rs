@@ -16,6 +16,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use super::file_upload::RULES_CONTAINER_KEY;
+use super::rule_shortcut::SiblingValues;
 use super::{
     AfterStateUpdated, CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys,
     join, relative, set_path,
@@ -624,6 +625,8 @@ impl Form {
         // values the rules read as submitted.
         let mut ruled = Vec::new();
         let mut converted = Vec::new();
+        // Cache cleanup by component, not path: fields sharing a path can clean it differently.
+        let mut cleaned = HashMap::new();
 
         for (index, field, path) in tree.fields() {
             if let Some((item, _)) = only
@@ -662,7 +665,13 @@ impl Form {
 
             // Each callback reads the form's state, in its own copy.
             let at = tree.at(&context.with_state(state.snapshot()), index);
-            let value = state.get(path);
+            let mut value = state.get(path);
+            if field.base().has_state_cleanup()
+                && let Value::String(text) = &mut value
+            {
+                field.base().clean_state(&at, text).await?;
+                cleaned.insert(index, value.clone());
+            }
 
             // An excluded field can still validate its descendants.
             let outer_left_out = ancestors.iter().any(|outer| left_out.contains(outer));
@@ -743,8 +752,15 @@ impl Form {
             for (index, field, path) in &converted {
                 if field.item_schema().is_none() {
                     let at = tree.at(&context.with_state(state.snapshot()), *index);
-                    submitted_states
-                        .insert(*index, field.submitted_state(&at, state.get(path)).await?);
+                    let value = cleaned.remove(index).unwrap_or_else(|| state.get(path));
+                    submitted_states.insert(*index, field.submitted_state(&at, value).await?);
+                }
+            }
+
+            let mut checked = (*state.snapshot()).clone();
+            for (index, _, path) in tree.fields() {
+                if let Some(value) = submitted_states.get(&index).or_else(|| cleaned.get(&index)) {
+                    set_path(&mut checked, path, value.clone());
                 }
             }
 
@@ -752,8 +768,8 @@ impl Form {
                 &tree,
                 context,
                 state,
-                &converted,
-                &submitted_states,
+                Arc::new(checked),
+                only.and_then(|(item, _)| item.rsplit_once('.').map(|(repeater, _)| repeater)),
                 ruled,
                 &mut invalid.fields,
             )
@@ -795,13 +811,13 @@ impl Form {
         let saves = self.submit_using.is_some() || self.persistence.is_some();
         for (index, field, path) in scalars {
             let at = tree.at(&submission, index);
-            let mut value = match submitted_states.remove(&index) {
-                Some(value) => value,
-                None => {
-                    field
-                        .submitted_state(&at.with_state(state.snapshot()), state.get(path))
-                        .await?
-                }
+            let mut value = if let Some(value) = submitted_states.remove(&index) {
+                value
+            } else {
+                let value = cleaned.remove(&index).unwrap_or_else(|| state.get(path));
+                field
+                    .submitted_state(&at.with_state(state.snapshot()), value)
+                    .await?
             };
             if saves
                 && let Some(Submit {
@@ -967,27 +983,17 @@ impl Form {
     /// shows them all. Each field's rules run against its container,
     /// the object holding it, such as a repeater item or the form's root, keyed by its name
     /// within it, so a rule naming another field reads it as `Context::get` does. A shortcut may
-    /// name a field outside the container with `../` or a leading `/`. The fields in
-    /// `converted` without items hold their submitted values there, their `submitted_state()` in
-    /// `submitted_states`; others, and fields with items, which hold their items keyed, as the
-    /// browser sent them.
+    /// name a field outside the container with `../` or a leading `/`. Rules read submitted
+    /// values, or the cleaned value for a field that didn't pass its built-in validation.
     async fn validate_rules(
-        tree: &Tree,
+        tree: &Arc<Tree>,
         context: &Context,
         state: &FormState,
-        converted: &[(usize, &dyn Field, &str)],
-        submitted_states: &HashMap<usize, Value>,
+        checked: Arc<Map<String, Value>>,
+        single_item_repeater: Option<&str>,
         fields: Vec<(usize, &dyn Field, &str, ResolvedField)>,
         invalid: &mut Map<String, Value>,
     ) -> laravel::Result<()> {
-        let mut checked = (*state.snapshot()).clone();
-
-        for (index, _, path) in converted {
-            if let Some(value) = submitted_states.get(index) {
-                set_path(&mut checked, path, value.clone());
-            }
-        }
-
         // One validation for each container, whose fields' rules all run, with the values of
         // the fields that shortcuts name outside it.
         let mut containers: BTreeMap<String, (Rules, Map<String, Value>)> = BTreeMap::new();
@@ -1000,12 +1006,20 @@ impl Form {
             let container = levels.join(".");
             let (rules, outside) = containers.entry(container.clone()).or_default();
             let mut named = Vec::new();
+            // A repeater nested inside the selected item still validates all its own rows.
+            let siblings = if single_item_repeater.is_some()
+                && at.parent_repeater_state_path() == single_item_repeater
+            {
+                SiblingValues::Unchecked(Arc::clone(tree))
+            } else {
+                SiblingValues::Checked(Arc::clone(&checked))
+            };
 
             // A path that leaves the container can't be read from it, so the rule reads the value
             // under an internal key, which messages name by the path's last segment in snake case, with
             // spaces for underscores.
             let rules_of_field = field
-                .rules(&at, state, &resolved, |other| {
+                .rules(&at, &siblings, &resolved, |other| {
                     if !other.starts_with('/') && !other.starts_with("../") {
                         return other.to_owned();
                     }
@@ -1061,7 +1075,7 @@ impl Form {
 
         for (container, (rules, outside)) in containers {
             let mut input = if container.is_empty() {
-                checked.clone()
+                (*checked).clone()
             } else {
                 match get_path(&checked, &container) {
                     Some(Value::Object(object)) => object.clone(),

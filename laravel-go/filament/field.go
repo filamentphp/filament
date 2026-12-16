@@ -64,11 +64,12 @@ type Field interface {
 	// `json.Number` for numbers, or a hook's old value, to the type the
 	// field's React component sends back. Unchanged by default.
 	BrowserState(ctx *Context, value any) (any, error)
-	// SubmittedState converts the valid value to the one the submit handler
-	// receives, before SubmitUsing. Unchanged by default.
+	// SubmittedState converts the cleaned value to the one the submit handler
+	// receives, before SubmitUsing. Unchanged by default. Handle unvalidated
+	// values too: Distinct also converts siblings when validating one item.
 	SubmittedState(ctx *Context, value any) (any, error)
-	// ValidateState returns the validation message for value, which comes
-	// from the browser, or "" when it's valid. By default, a required field
+	// ValidateState returns the validation message for value, after
+	// StripCharacters and Trim, or "" when it's valid. By default, a required field
 	// needs a value that isn't blank, as [ResolvedField.RequiredError] says.
 	ValidateState(ctx *Context, value any, field ResolvedField) (string, error)
 	// IsNumeric reports whether the field holds a number, so rules that
@@ -247,6 +248,8 @@ type fieldSettings struct {
 	fieldDefault             Prop[any]
 	hasDefault               bool
 	fillUsing                func(ctx *Context, value any) (any, error)
+	stripCharacters          Prop[[]string]
+	trim                     Prop[bool]
 	submitUsing              func(ctx *Context, value any) (any, error)
 	afterUpdated             func(ctx *Context) error
 	live                     Prop[bool]
@@ -437,9 +440,53 @@ func (f *FieldBase[Self]) FillUsing[T any](fillUsing func(ctx *Context, value an
 // HasFillUsing reports whether the application transforms the default before browser conversion.
 func (f *FieldBase[Self]) HasFillUsing() bool { return f.fillUsing != nil }
 
+// StripCharacters removes each literal string in order before Trim and
+// validation, without changing the browser value. A callback may return a
+// single string or a list. Calling it again replaces the previous setting.
+func (f *FieldBase[Self]) StripCharacters[V string | []string | func(ctx *Context) (string, error) | func(ctx *Context) ([]string, error)](characters V) Self {
+	switch characters := any(characters).(type) {
+	case string:
+		f.stripCharacters = fixed([]string{characters})
+	case []string:
+		f.stripCharacters = fixed(append([]string{}, characters...))
+	case func(*Context) (string, error):
+		setting := NewProp[string](characters)
+		f.stripCharacters = NewProp[[]string](func(ctx *Context) ([]string, error) {
+			text, err := setting.Resolve(ctx)
+
+			return []string{text}, err
+		})
+	default:
+		f.stripCharacters = NewProp[[]string](characters)
+	}
+
+	return f.self
+}
+
+// WithoutStripCharacters removes a previous StripCharacters setting.
+func (f *FieldBase[Self]) WithoutStripCharacters() Self {
+	f.stripCharacters = Prop[[]string]{}
+
+	return f.self
+}
+
+// Trim removes whitespace around a string before validation and submission:
+// a bool or a callback that works it out from ctx when the form submits.
+func (f *FieldBase[Self]) Trim[V bool | func(ctx *Context) (bool, error)](trim V) Self {
+	f.trim = NewProp[bool](trim)
+
+	return f.self
+}
+
+// HasStateCleanup reports whether StripCharacters or Trim is configured,
+// without running callbacks while rendering the field.
+func (f *FieldBase[Self]) HasStateCleanup() bool {
+	return f.stripCharacters.value != nil || f.trim.value || HasCallbacks(f.stripCharacters, f.trim)
+}
+
 // SubmitUsing transforms the field's value before the submit
 // handler receives it, such as to hash a password. submitUsing receives
-// the valid value and returns the value to submit. It also runs when an
+// the valid value and can read the raw value with ctx.Get. It also runs when an
 // action validates the parent without saving, so avoid side effects.
 // Calling it again replaces the callback.
 func (f *FieldBase[Self]) SubmitUsing(submitUsing func(ctx *Context, value any) (any, error)) Self {
@@ -861,6 +908,31 @@ func (f *fieldSettings) maySubmitWhenHidden() bool {
 	submit, fixed := f.submittedHidden.Value()
 
 	return !fixed || submit
+}
+
+func (f *fieldSettings) normalizeState(ctx *Context, value any) (any, error) {
+	text, ok := value.(string)
+	if !ok {
+		return value, nil
+	}
+
+	characters, err := f.stripCharacters.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, literal := range characters {
+		text = strings.ReplaceAll(text, literal, "")
+	}
+
+	trim, err := f.trim.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if trim {
+		text = strings.TrimSpace(text)
+	}
+
+	return text, nil
 }
 
 func (f *fieldSettings) applySubmitUsing(ctx *Context, value any) (any, error) {

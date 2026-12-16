@@ -3,10 +3,12 @@
 namespace Filament\Forms\Concerns;
 
 use BackedEnum;
+use Brick\Math\BigDecimal;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\Builder;
@@ -472,7 +474,14 @@ trait CanBeValidated
             return;
         }
 
-        $siblings = array_values($this->getSiblingRepeaterItemStates($context));
+        $siblings = $this->getSiblingRepeaterItemStates($context);
+
+        if ($context->resolveDistinctSibling !== null) {
+            foreach ($siblings as $path => $sibling) {
+                $siblings[$path] = ($context->resolveDistinctSibling)($path, $sibling);
+            }
+        }
+
         $normalize = static fn (mixed $value): mixed => $value instanceof BackedEnum ? $value->value : $value;
 
         if (is_bool($value)) {
@@ -704,6 +713,13 @@ trait CanBeValidated
         }
 
         if (is_numeric($value) && is_numeric($other)) {
+            $left = is_float($value) ? TextInput::formatNumber($value) : trim((string) $value);
+            $right = is_float($other) ? TextInput::formatNumber($other) : trim((string) $other);
+
+            if (strpbrk($left . $right, 'eE') === false) {
+                return BigDecimal::of($left)->isEqualTo($right);
+            }
+
             return (float) $value === (float) $other;
         }
 

@@ -5,6 +5,7 @@ namespace App\Filament;
 use Filament\Actions\Action;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Set;
@@ -107,6 +108,22 @@ class Billing extends Page
                     TextEntry::make('services')->bulleted()->limitList(2)->expandableLimitedList(),
                     TextEntry::make('terms')->state('**Due** in 30 days')->markdown()->copyable(),
                 ])),
+            Form::make('invoices')
+                ->submitActionLabel('Save invoice settings')
+                ->fillUsing(static fn (Request $request) => $request->session()->get('invoices', []))
+                ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('invoices', $data))
+                ->schema([
+                    Section::make('Invoice settings')->columns(3)->schema([
+                        TextInput::make('symbol')->label('Currency symbol')->length(1),
+                        TextInput::make('limit')->label('Spending limit')->numeric()->stripCharacters(['$', ','])->trim()->minValue(0),
+                        TextInput::make('phone')->label('Billing phone')->tel()->stripCharacters([' ', '-'])
+                            ->telRegex('/^\+?[0-9]{8,15}$/D')->validationMessages(['regex' => 'Enter 8 to 15 digits.']),
+                        Repeater::make('references')->columnSpanFull()->addActionLabel('Add reference')->schema([
+                            TextInput::make('code')->stripCharacters('-')->trim()->distinct()
+                                ->validationMessages(['distinct' => 'Use a different reference.']),
+                        ]),
+                    ]),
+                ]),
         ]);
     }
 }

@@ -91,5 +91,21 @@ func Billing() *filament.Page {
 				"issued_at": "2026-03-04T00:30:00Z",
 				"services":  []string{"Hosting", "Support", "Storage"},
 			}))),
+		forms.NewForm("invoices").
+			SubmitActionLabel("Save invoice settings").
+			FillUsing(fillFromSession("invoices", map[string]any{})).
+			SubmitUsing(saveToSession("invoices")).
+			Schema([]filament.Component{
+				schemas.NewSection("Invoice settings").Columns(3).Schema([]filament.Component{
+					forms.NewTextInput("symbol").Label("Currency symbol").Length(1),
+					forms.NewTextInput("limit").Label("Spending limit").Numeric().StripCharacters([]string{"$", ","}).Trim(true).MinValue(0),
+					forms.NewTextInput("phone").Label("Billing phone").Tel().StripCharacters([]string{" ", "-"}).
+						TelRegex(`^\+?[0-9]{8,15}$`).ValidationMessages(map[string]string{"regex": "Enter 8 to 15 digits."}),
+					forms.NewRepeater("references").ColumnSpanFull().AddActionLabel("Add reference").Schema([]filament.Component{
+						forms.NewTextInput("code").StripCharacters("-").Trim(true).Distinct().
+							ValidationMessages(map[string]string{"distinct": "Use a different reference."}),
+					}),
+				}),
+			}),
 	})
 }

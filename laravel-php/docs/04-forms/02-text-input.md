@@ -30,7 +30,7 @@ TextInput::make('support_email')
     // ->url()
 ```
 
-[Numeric and integer inputs](#accepting-numbers) hold a number instead of text.
+[Numeric and integer inputs](#accepting-numbers) hold a number instead of text unless you configure [stripping or trimming](#stripping-characters).
 
 You may instead use the `type()` method, which accepts `text`, `email`, `password`, `tel`, `url`, `numeric` or `integer`:
 
@@ -82,7 +82,7 @@ TextInput::make('quantity')
 
 A numeric input submits decimal text, such as `'19.99'`, which you may store in a `decimal` column. An integer input submits an `int`.
 
-The browser holds the value as a JavaScript number, so a numeric value may have up to 15 significant digits and an integer may be up to ±9007199254740991. Trailing zeros are dropped, so `19.90` submits `'19.9'`.
+A numeric value may have up to 15 significant digits and an integer may be up to ±9007199254740991. Trailing zeros are dropped, so `19.90` submits `'19.9'`.
 
 [`validationMessages()`](validation#validation-messages) replaces these checks' messages by rule name, such as `numeric`, `multiple_of` or `significant_digits`.
 
@@ -99,7 +99,7 @@ TextInput::make('price')
     ->step(0.01);
 ```
 
-The input gets step buttons, and Filament validates that the value lands on a step, counted from `minValue()` or 0. A step that isn't positive, `'any'` or `null` removes it.
+Filament validates that the value lands on a step, counted from `minValue()` or 0. A step that isn't positive, `'any'` or `null` removes it.
 
 If stepping would require more than 15 digits, Filament hides the step buttons so you can edit the value without rounding it.
 
@@ -296,6 +296,23 @@ The button copies the text in the input, without its affixes. A password must be
 > [!WARNING]
 > Copying only works in a secure context, such as HTTPS.
 
+## Stripping characters
+
+You may use `stripCharacters()` to remove a string or an array of strings before validation. For example, `$1,200` submits as `'1200'`:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('amount')
+    ->numeric()
+    ->stripCharacters(['$', ','])
+    ->trim();
+```
+
+Filament removes each literal string in order. Pass `null` to stop stripping characters.
+
+<DynamicSetting language="php" methods="stripCharacters()" expressions="none" />
+
 ## Trimming whitespace
 
 You can automatically trim whitespace from the beginning and end of the input value using the `trim()` method:
@@ -307,7 +324,11 @@ TextInput::make('name')
     ->trim();
 ```
 
-Trimming applies to validation and the submitted value, without changing the browser value.
+Filament strips characters, then trims whitespace, then validates the result. Empty text becomes `null`. Neither setting changes what you type, and both are off by default, including on passwords. Pass `false` to turn trimming off.
+
+Filament reads form state from the JSON request body, so Laravel's `TrimStrings` and `ConvertEmptyStringsToNull` middleware don't change it. A field's [`$rawState`](overview#changing-a-fields-submitted-value) holds the value before field cleanup, including changes made by hooks.
+
+With either setting, numeric inputs use a text box instead of step buttons so you can enter formatted amounts. The server cleans the text before parsing the number and checking the step, range and precision.
 
 <DynamicSetting language="php" methods="trim()" expressions="none" />
 
@@ -332,7 +353,7 @@ As well as all rules listed in [validating fields](overview#validating-fields), 
 
 ### Length validation
 
-You may limit the length of the input by setting the `minLength()` and `maxLength()` methods. The maximum also stops the user typing past it:
+You may limit the length of the input by setting the `minLength()` and `maxLength()` methods:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -351,7 +372,11 @@ TextInput::make('code')
     ->length(8);
 ```
 
-On a numeric or integer input, these count digits instead of characters.
+Use a positive integer, or `null` to remove a limit. Text lengths count Unicode code points: `🙂` and `é` each count as one, while `e` followed by a combining accent counts as two. The browser limits typing and pasting unless you configure stripping or trimming, in which case the server checks the cleaned text.
+
+On a numeric or integer input, the converted number must contain only digits, without a minus sign or decimal point. Use a text input for codes where leading zeros matter.
+
+You can [customize the messages](validation#validation-messages) with `min`, `max` and `size` for text or `min_digits`, `max_digits` and `digits` for numbers.
 
 <DynamicSetting language="php" methods="minLength() maxLength() length()" expressions="browser" />
 
@@ -383,5 +408,7 @@ TextInput::make('phone')
     ->tel()
     ->telRegex('/^\+[0-9]{8,15}$/D');
 ```
+
+Pass a delimited PHP regular expression, or `null` to restore the default. An invalid pattern raises a configuration error at registration or when the callback runs. Use the `regex` key in `validationMessages()` to change the message for a number that doesn't match.
 
 <DynamicSetting language="php" methods="telRegex()" expressions="none" />

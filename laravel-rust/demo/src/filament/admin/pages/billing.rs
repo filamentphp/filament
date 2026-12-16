@@ -1,6 +1,6 @@
 use filament::actions::Action;
 use filament::expression::{state, when};
-use filament::forms::{Form, Select, TextInput};
+use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::schemas::{Method, Modal, Section, Text};
 use filament::{Color, Context, Heroicon, HtmlString, Page, Schema};
@@ -144,5 +144,41 @@ pub fn page() -> Page {
                     r#"<strong>Prices exclude tax.</strong> Check your <a href="/admin/contact">contact details</a> before ordering."#,
                 ))])]),
         Section::new("Recent invoices").columns(3).schema(invoices),
+        invoice_settings(),
     ))
+}
+
+fn invoice_settings() -> Form {
+    Form::new("invoices")
+        .submit_action_label("Save invoice settings")
+        .fill_using(
+            |context| async move { Ok(context.request().session()?.get::<Value>("invoices")) },
+        )
+        .submit_using(|context, data: Value| async move {
+            context.request().session()?.put("invoices", data);
+            Ok(())
+        })
+        .schema([Section::new("Invoice settings").columns(3).schema((
+            TextInput::new("symbol").label("Currency symbol").length(1),
+            TextInput::new("limit")
+                .label("Spending limit")
+                .numeric()
+                .strip_characters(["$", ","])
+                .trim(true)
+                .min_value(0),
+            TextInput::new("phone")
+                .label("Billing phone")
+                .tel()
+                .strip_characters([" ", "-"])
+                .tel_regex(r"^\+?[0-9]{8,15}$")
+                .validation_messages([("regex", "Enter 8 to 15 digits.")]),
+            Repeater::new("references")
+                .column_span_full()
+                .add_action_label("Add reference")
+                .schema([TextInput::new("code")
+                    .strip_characters("-")
+                    .trim(true)
+                    .distinct()
+                    .validation_messages([("distinct", "Use a different reference.")])]),
+        ))])
 }

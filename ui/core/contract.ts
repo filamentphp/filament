@@ -893,9 +893,11 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
      */
     type: 'email' | 'integer' | 'numeric' | 'password' | 'tel' | 'text' | 'url'
     placeholder: string | null
-    /** The most characters the input takes, or `null` for no limit. */
+    /** Let the server clean up the raw text before applying length limits. */
+    hasStateCleanup?: boolean
+    /** The most Unicode code points the input takes, or `null` for no limit. */
     maxLength: TextInputLength | null
-    /** The fewest characters the input needs, or `null` for no minimum. */
+    /** The fewest Unicode code points the input needs, or `null` for no minimum. */
     minLength: TextInputLength | null
     /** The `inputmode` attribute, such as `decimal`, or `null` for the type's own keyboard. */
     inputMode: string | null

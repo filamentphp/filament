@@ -1238,12 +1238,15 @@ class Form extends Component
         $unvalidated = [];
         $itemPaths = [];
         $itemIdentities = [];
+        $outsideItem = [];
 
         foreach ($tree->fields() as $entry) {
             /** @var Field $field */
             $field = $entry->component;
 
             if ($onlyPath !== null && ! str_starts_with($entry->path, $onlyPath . '.')) {
+                $outsideItem[$entry->path] = $entry;
+
                 continue;
             }
 
@@ -1288,15 +1291,27 @@ class Form extends Component
                 $unvalidated[$entry->location] = true;
             }
 
-            $value = $field->toSubmitted($here, $state->get($entry->path));
+            $value = $field->normalizeState($here, $state->get($entry->path));
             $validationValues->set($entry->path, $value);
             $fields[] = [$entry, $value];
         }
+
+        // An item action compares against siblings without validating them or running their `submitUsing()` callbacks.
+        $resolveDistinctSibling = static function (string $path, mixed $raw) use ($validationValues, $outsideItem, $context, $state): mixed {
+            if ($validationValues->has($path)) {
+                return $validationValues->get($path);
+            }
+
+            $entry = $outsideItem[$path] ?? null;
+
+            return $entry?->component instanceof Field ? $entry->component->normalizeState($entry->context($context, $state), $raw) : $raw;
+        };
 
         foreach ($fields as [$entry, $value]) {
             /** @var Field $field */
             $field = $entry->component;
             $here = $entry->context($context, $state);
+            $here->resolveDistinctSibling = $resolveDistinctSibling;
             $protected = isset($locked[$entry->path]);
             $wireValue = ! $protected && $value === ($input[$entry->path] ?? null) ? ($wireState[$entry->path] ?? null) : null;
             $submissionRules = ! $validate || isset($unvalidated[$entry->location]) || ($protected && isset($leftOut[$entry->location]))

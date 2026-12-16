@@ -107,9 +107,10 @@ func Settings() *filament.Page {
 			}).
 			Schema([]filament.Component{
 				schemas.NewSection("General").Schema([]filament.Component{
-					forms.NewTextInput("site_name").Label("Site name").Required(true).MaxLength(255),
+					forms.NewTextInput("site_name").Label("Site name").Trim(true).Required(true).MaxLength(255),
 					forms.NewTextInput("support_email").
 						Label("Support email").
+						Trim(true).
 						Email().
 						HelperText("Customers reply to this address."),
 					rating.New("satisfaction").

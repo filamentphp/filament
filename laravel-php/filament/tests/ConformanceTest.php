@@ -493,6 +493,23 @@ class ConformanceFixture
                     TextInput::make('plain')->email()->email(false),
                     TextInput::make('pin')->numeric()->maxLength(3),
                 ]),
+                static::recordingForm('cleanup', [
+                    TextInput::make('symbol')->length(1)->validationMessages(['size' => 'Use one character.']),
+                    TextInput::make('amount')->numeric()->stripCharacters(['$', ','])->trim()->length(4),
+                    TextInput::make('phone')->tel()->stripCharacters('-')
+                        ->telRegex(static fn (Get $get): string => $get('symbol') === '🙂' ? '/^[0-9]{4}$/D' : '/^[0-9]{3}$/D')
+                        ->validationMessages(['regex' => 'Check the phone number.']),
+                    TextInput::make('password')->password(),
+                    TextInput::make('note')->stripCharacters('USD')->trim(),
+                    Repeater::make('groups')->defaultItems(0)->schema([
+                        Repeater::make('members')->defaultItems(0)->schema([
+                            ConformanceBag::make('code')->stripCharacters(static fn (Get $get): array => $get('separator') === '#' ? ['#'] : ['-'])
+                                ->trim()->distinct()->validationMessages(['distinct' => 'Use a different code.']),
+                            TextInput::make('separator'),
+                            Select::make('roles')->multiple()->options(['a' => 'A', 'b' => 'B', 'c' => 'C'])->distinct(),
+                        ]),
+                    ]),
+                ]),
                 static::recordingForm('suggestions', [
                     TextInput::make('manufacturer')->datalist(['BMW', 'Ford', 'Toyota'])->live(),
                     $models(),

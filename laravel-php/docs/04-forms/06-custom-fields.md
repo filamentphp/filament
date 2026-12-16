@@ -106,7 +106,9 @@ To let a field receive files, pass an [upload policy](upload-policies) to `uploa
 
 Override `toBrowser()` to convert loaded, default and hook-written values to the type the React control holds. Make it idempotent, since Filament also runs it on values already in that type.
 
-Override `toSubmitted()` to convert the valid value to the one the submit handler receives, such as an empty text to `null`. An application's `submitUsing()` runs after it.
+Custom fields inherit [`stripCharacters()` and `trim()`](text-input#stripping-characters). They apply to strings, including defaults and values set in code. Override `toSubmitted()` to convert the cleaned value before validation, such as empty text to `null`. The field's `submitUsing()` runs after validation.
+
+Use `hasStateCleanup()` to check whether either setting is configured without running its callbacks. For example, you can keep a formatted amount as text in `toBrowser()` until the server strips its currency symbol.
 
 ### Supporting local repeater edits
 

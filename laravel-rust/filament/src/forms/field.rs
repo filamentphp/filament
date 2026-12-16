@@ -7,6 +7,7 @@ use laravel::validation::Rule;
 use serde_json::{Map, Value, json};
 
 use super::file_upload::Storage;
+use super::rule_shortcut::SiblingValues;
 use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, ContentSlot, FieldName, FormState, Limit,
     RuleShortcut, item_keys, skeleton,
@@ -175,14 +176,15 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Box::pin(async { Ok(value) })
     }
 
-    /// The valid value converted to the one the submit handler receives, such as an empty text
-    /// to `null`. Unchanged by default. An app's `submit_using()` runs after it.
+    /// The cleaned value converted to the one additional rules and the submit handler receive,
+    /// such as empty text to `null`. Unchanged by default. When validating one repeater item,
+    /// `distinct()` also converts sibling values without validating them or running `submit_using()`.
     fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         let _ = context;
         Box::pin(async { Ok(value) })
     }
 
-    /// The validation message for `value`, which comes from the browser, or `None` when it's
+    /// The validation message for `value`, after `strip_characters()` and `trim()`, or `None` when it's
     /// valid. By default, a required field needs a value that isn't blank, as
     /// [`ResolvedField::required_error`] says.
     fn validate_state<'a>(
@@ -304,7 +306,24 @@ impl<F: Field> From<F> for Component {
 /// with items shares.
 pub(crate) fn validate_field(field: &dyn Field) -> Result<(), Vec<String>> {
     let mut problems = field.validate().err().unwrap_or_default();
-    problems.extend(field.base().relationship_problems());
+    let base = field.base();
+    problems.extend(base.relationship_problems());
+    for (name, is_expression) in [
+        ("trim", base.trim.is_expression()),
+        (
+            "strip_characters",
+            base.strip_characters
+                .as_deref()
+                .is_some_and(Prop::is_expression),
+        ),
+    ] {
+        if is_expression {
+            problems.push(format!(
+                "{name}() takes a fixed value or a closure, not an expression"
+            ));
+        }
+    }
+
     if problems.is_empty() {
         Ok(())
     } else {
@@ -366,6 +385,10 @@ pub struct FieldBase {
     /// few fields set one.
     #[doc(hidden)]
     pub default: Option<Box<Prop<Value>>>,
+    #[doc(hidden)]
+    pub strip_characters: Option<Box<Prop<Vec<String>>>>,
+    #[doc(hidden)]
+    pub trim: Prop<bool>,
     #[doc(hidden)]
     pub fill_using: Option<FieldTransform>,
     #[doc(hidden)]
@@ -680,6 +703,8 @@ impl FieldBase {
             submitted_when_hidden: Prop::fixed(false),
             submitted_when_disabled: Prop::fixed(false),
             default: None,
+            strip_characters: None,
+            trim: Prop::fixed(false),
             fill_using: None,
             submit_using: None,
             store_uploads: None,
@@ -702,6 +727,34 @@ impl FieldBase {
             allow_html_validation_messages: Prop::fixed(false),
             validated: Prop::fixed(true),
         }
+    }
+
+    /// Whether `strip_characters()` or `trim()` is configured, including a callback that
+    /// may return an empty list or `false`. This doesn't evaluate either setting.
+    #[must_use]
+    pub fn has_state_cleanup(&self) -> bool {
+        self.strip_characters.is_some() || self.trim.value() != Some(&false)
+    }
+
+    pub(super) async fn clean_state(
+        &self,
+        context: &Context,
+        text: &mut String,
+    ) -> laravel::Result<()> {
+        if let Some(characters) = &self.strip_characters {
+            for literal in characters.resolve(context).await? {
+                if !literal.is_empty() {
+                    *text = text.replace(&literal, "");
+                }
+            }
+        }
+
+        if self.trim.resolve(context).await? {
+            text.truncate(text.trim_end().len());
+            text.drain(..text.len() - text.trim_start().len());
+        }
+
+        Ok(())
     }
 
     /// Overrides the native attribute of this field without changing its state path.
@@ -1047,13 +1100,13 @@ impl dyn Field {
 
     /// The field's rules from `rules()` and its shortcuts, `one_of()`'s and `regex()`'s first,
     /// then the others in the order it added them, for its
-    /// place in `context` and `state`. `name` gives the name the rules read another field by,
+    /// place in `context`. `name` gives the name the rules read another field by,
     /// for its path as a shortcut names it. A shortcut's rules use the message in the field's
     /// `validation_messages()` for its rule name, in `resolved`.
-    pub(crate) async fn rules(
+    pub(super) async fn rules(
         &self,
         context: &Context,
-        state: &FormState,
+        siblings: &SiblingValues,
         resolved: &ResolvedField,
         mut name: impl FnMut(&str) -> String,
     ) -> laravel::Result<Vec<Rule>> {
@@ -1062,12 +1115,18 @@ impl dyn Field {
 
         for added in &base.rules {
             match added {
-                FieldRules::Rules(added) => rules.extend(added.resolve_in(context, state).await?),
+                FieldRules::Rules(added) => rules.extend(added.resolve(context).await?),
                 FieldRules::Shortcut(shortcut) => {
                     let fields = shortcut.fields.iter().map(|path| name(path)).collect();
                     rules.extend(
                         shortcut
-                            .resolve(context.with_state(state.snapshot()), fields, base, resolved)
+                            .resolve(
+                                context.with_state(context.state().snapshot()),
+                                siblings,
+                                fields,
+                                base,
+                                resolved,
+                            )
                             .await?,
                     );
                 }

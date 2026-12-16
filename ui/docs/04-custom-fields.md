@@ -90,6 +90,14 @@ Groups announce the required mark by default. For a single control that can't ex
 
 JSON numbers arrive as JavaScript numbers. Send IDs outside the safe integer range (±9,007,199,254,740,991) as strings.
 
+### Preserving formatted text
+
+Keep the user's text in `field.value`. The server strips characters and trims whitespace before validation when the field requests it.
+
+If you replace `text-input`, check `hasStateCleanup` before converting numeric text or limiting the length of an edit. When it's set, leave both to the server. Always leave digit limits on numeric and integer inputs to the server.
+
+For other text, count Unicode code points with `[...value].length`. HTML `maxlength` and `minlength` count UTF-16 units, so an emoji such as `🙂` would count twice.
+
 ### Applying extra input attributes
 
 `FieldProps` carries the attributes the backend sets with `extraInputAttributes()`. Pass them with your input's own props to `withInputAttributes()`. Your props win, classes and `aria-describedby` IDs combine, and event handler attributes are dropped:

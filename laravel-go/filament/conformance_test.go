@@ -1326,6 +1326,33 @@ func textInputsConformancePage() *filament.Page {
 			forms.NewTextInput("plain").Email().Type(forms.InputTypeText),
 			forms.NewTextInput("pin").Numeric().MaxLength(3),
 		),
+		recordingConformanceForm("cleanup",
+			forms.NewTextInput("symbol").Length(1).ValidationMessages(map[string]string{"size": "Use one character."}),
+			forms.NewTextInput("amount").Numeric().StripCharacters([]string{"$", ","}).Trim(true).Length(4),
+			forms.NewTextInput("phone").Tel().StripCharacters("-").
+				TelRegex(func(ctx *filament.Context) (string, error) {
+					if ctx.String("symbol") == "🙂" {
+						return `^[0-9]{4}$`, nil
+					}
+
+					return `^[0-9]{3}$`, nil
+				}).ValidationMessages(map[string]string{"regex": "Check the phone number."}),
+			forms.NewTextInput("password").Password(),
+			forms.NewTextInput("note").StripCharacters("USD").Trim(true),
+			forms.NewRepeater("groups").DefaultItems(0).Schema([]filament.Component{
+				forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
+					newConformanceBag("code").StripCharacters(func(ctx *filament.Context) ([]string, error) {
+						if ctx.String("separator") == "#" {
+							return []string{"#"}, nil
+						}
+
+						return []string{"-"}, nil
+					}).Trim(true).Distinct().ValidationMessages(map[string]string{"distinct": "Use a different code."}),
+					forms.NewTextInput("separator"),
+					forms.NewSelect("roles").Multiple(true).Options([][2]string{{"a", "A"}, {"b", "B"}, {"c", "C"}}).Distinct(),
+				}),
+			}),
+		),
 		recordingConformanceForm("suggestions",
 			forms.NewTextInput("manufacturer").Datalist([]string{"BMW", "Ford", "Toyota"}).Live(true),
 			models(),

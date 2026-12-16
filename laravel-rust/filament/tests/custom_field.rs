@@ -414,6 +414,42 @@ impl Field for Echo {
 }
 
 #[laravel::test]
+async fn a_required_distinct_boolean_needs_a_selection_only_when_it_has_siblings() {
+    let primary = Echo {
+        field: FieldBase::new("echo", "primary"),
+        seen: Arc::default(),
+    }
+    .required(true)
+    .distinct()
+    .validation_messages([("distinct.must_be_selected", "Choose a primary contact.")]);
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .schema([Repeater::new("contacts").schema([primary])]),
+    );
+
+    app.post(METHODS)
+        .json(common::submit(
+            json!({"contacts": ["a"], "contacts.a.primary": false}),
+        ))
+        .await
+        .assert_submitted();
+    app.post(METHODS)
+        .json(common::submit(json!({
+            "contacts": ["a", "b"], "contacts.a.primary": false, "contacts.b.primary": false,
+        })))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "errors",
+            json!({
+                "contacts.a.primary": "Choose a primary contact.",
+                "contacts.b.primary": "Choose a primary contact.",
+            }),
+        );
+}
+
+#[laravel::test]
 async fn replacing_custom_props_and_merging_shared_props_drop_only_the_overridden_expressions() {
     let echo = Echo {
         field: FieldBase::new("echo", "echo"),

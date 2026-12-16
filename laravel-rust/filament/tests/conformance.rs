@@ -1395,6 +1395,64 @@ fn text_input_settings_form() -> Component {
     .into()
 }
 
+fn text_input_cleanup_form() -> Form {
+    recording(
+        "cleanup",
+        vec![
+            TextInput::new("symbol")
+                .length(1)
+                .validation_messages([("size", "Use one character.")])
+                .into(),
+            TextInput::new("amount")
+                .numeric()
+                .strip_characters(["$", ","])
+                .trim(true)
+                .length(4)
+                .into(),
+            TextInput::new("phone")
+                .tel()
+                .strip_characters("-")
+                .tel_regex(|context: Context| async move {
+                    let length = if context.get("symbol") == "🙂" {
+                        4
+                    } else {
+                        3
+                    };
+                    Ok(format!("^[0-9]{{{length}}}$"))
+                })
+                .validation_messages([("regex", "Check the phone number.")])
+                .into(),
+            TextInput::new("password").password().into(),
+            TextInput::new("note")
+                .strip_characters("USD")
+                .trim(true)
+                .into(),
+            Repeater::new("groups")
+                .default_items(0)
+                .schema([Repeater::new("members").default_items(0).schema((
+                    Bag::new("code")
+                        .strip_characters(|context: Context| async move {
+                            let separator = if context.get("separator") == "#" {
+                                "#"
+                            } else {
+                                "-"
+                            };
+                            Ok(vec![separator.to_owned()])
+                        })
+                        .trim(true)
+                        .distinct()
+                        .validation_messages([("distinct", "Use a different code.")]),
+                    TextInput::new("separator"),
+                    Select::new("roles")
+                        .multiple(true)
+                        .options([("a", "A"), ("b", "B"), ("c", "C")])
+                        .distinct(),
+                ))])
+                .into(),
+        ],
+    )
+}
+
 /// The page for the `text-input` cases, whose models' datalist follows the manufacturer beside
 /// them.
 fn text_inputs() -> Page {
@@ -1465,6 +1523,7 @@ fn text_inputs() -> Page {
         )),
         affixes_form(),
         text_input_settings_form(),
+        text_input_cleanup_form(),
         recording(
             "suggestions",
             vec![

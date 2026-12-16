@@ -528,8 +528,6 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			return nil, err
 		}
 
-		value := state.Get(entry.path)
-
 		if fieldResolved.disabled || fieldResolved.hidden {
 			anyway, err := resolved.submittedAnyway(ctx, index, state, fieldResolved)
 			if err != nil {
@@ -574,9 +572,16 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			optedOut = !validated
 		}
 
+		value, err := field.normalizeState(here, state.Get(entry.path))
+		if err != nil {
+			return nil, err
+		}
+
 		validate := !optedOut && (!fromServer || submitted && field.ValidatesProtectedState()) && (only == nil || only.validate)
 
 		if validate {
+			here.where.validationValues = validating
+			here.where.validatingItem = only != nil && only.path == join(here.repeater.path, here.repeater.itemKey)
 			if err := field.resolveValidation(here, state, &fieldResolved); err != nil {
 				return nil, err
 			}
@@ -588,6 +593,9 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 
 			if message != "" {
 				invalid[entry.path] = message
+				if _, text := value.(string); text {
+					validating.Set(entry.path, value)
+				}
 
 				continue
 			}
@@ -601,6 +609,8 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			}
 
 			validating.Set(entry.path, converted[index])
+		} else if _, text := value.(string); text {
+			validating.Set(entry.path, value)
 		}
 
 		if !submitted {

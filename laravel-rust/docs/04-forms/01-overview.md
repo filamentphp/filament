@@ -602,6 +602,8 @@ TextInput::new("password")
     })
 ```
 
+For fields that [strip characters or trim whitespace](text-input#stripping-characters), `value` holds the cleaned and converted value. Use `context.get("password")` in the field's callback to read its value after request middleware and hooks, before Filament cleans it. The form's submit handler receives the result of the field's callback.
+
 ### Leaving a field out of the submission
 
 You may leave a field out of the values the submit handler receives by passing `false` to the `submitted()` method. It still validates:

@@ -36,6 +36,25 @@ func TestSectionsAndBillingKeepTheirBillingFormsSeparate(t *testing.T) {
 		AssertProp("page.schema.3.schema.1.props.aside", true)
 }
 
+func TestBillingSavesCleanedInvoiceSettingsWithDistinctReferences(t *testing.T) {
+	client := tests.New(t)
+	state := map[string]any{
+		"symbol": "$", "limit": "$1,200", "phone": "+44 1234-567890",
+		"references": []string{"first", "second"}, "references.first.code": "A-1", "references.second.code": "A1",
+	}
+	submission := map[string]any{"component": "invoices", "method": "submit", "state": state}
+	client.PostJSON("/admin/billing", submission).AssertOK().AssertJSONPath("errors", map[string]string{
+		"references.first.code": "Use a different reference.", "references.second.code": "Use a different reference.",
+	})
+
+	state["references.second.code"] = "B-2"
+	client.PostJSON("/admin/billing", submission).AssertOK().AssertJSONMissingPath("errors")
+	client.Get("/admin/billing").AssertProp("page.schema.2.props.state", map[string]any{
+		"symbol": "$", "limit": "1200", "phone": "+441234567890",
+		"references": []string{"0", "1"}, "references.0.code": "A1", "references.1.code": "B2",
+	})
+}
+
 func TestPublishingChecksCountryOptionsAndResolvesTheSavedReviewer(t *testing.T) {
 	client := tests.New(t)
 	client.Get("/admin/publishing").AssertProp("page.schema.0.schema.0.props.state.topics", []string{"guides"})
@@ -64,12 +83,12 @@ func TestTeamsReloadTheirNestedMembers(t *testing.T) {
 		"component": "teams", "method": "submit",
 		"state": map[string]any{
 			"teams": []string{"design"}, "teams.design.name": "Design", "teams.design.members": []string{"new"},
-			"teams.design.members.new.name": "Grace Hopper", "teams.design.members.new.role": "member",
+			"teams.design.members.new.name": " Grace Hopper ", "teams.design.members.new.role": "member",
 		},
 	}).AssertOK().AssertJSONMissingPath("errors")
 	client.Get("/admin/teams").AssertProp("page.schema.0.schema.0.props.state", map[string]any{
 		"teams": []string{"0"}, "teams.0.name": "Design", "teams.0.members": []string{"0"},
-		"teams.0.members.0.name": "Grace Hopper", "teams.0.members.0.role": "member",
+		"teams.0.members.0.name": " Grace Hopper ", "teams.0.members.0.role": "member",
 	})
 }
 

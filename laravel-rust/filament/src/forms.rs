@@ -15,7 +15,7 @@
 /// `validation_attribute()`, `validation_messages()`, the hint, label and attribute settings, and
 /// the content slots, `above_label()` to `below_error_message()`. Value settings take a fixed value,
 /// a closure or an [`Expression`](crate::expression::Expression), except `max_items_for_processing()`, which takes a [`Limit`],
-/// and `rules()`, which takes rules or a closure, since rules run only on the server.
+/// and `rules()`, `strip_characters()` and `trim()`, which don't take expressions.
 /// Lifecycle callbacks take closures.
 /// They're inherent methods, so apps call them without importing a trait. Filament's own fields
 /// use it, and so do custom ones.
@@ -129,6 +129,30 @@ macro_rules! field_builders {
             #[must_use]
             pub fn helper_text(mut self, helper_text: impl Into<$crate::props::Prop<String>>) -> Self {
                 $crate::forms::Field::base_mut(&mut self).helper_text = helper_text.into();
+                self
+            }
+
+            /// Removes exact strings in order before trimming and validating a string value.
+            /// Takes a string, a list, or a closure returning `Vec<String>` from the
+            /// [`Context`]($crate::Context). Each call replaces the previous setting.
+            #[must_use]
+            pub fn strip_characters(mut self, characters: impl Into<$crate::props::Prop<Vec<String>>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).strip_characters = Some(Box::new(characters.into()));
+                self
+            }
+
+            /// Removes the setting made by `strip_characters()`.
+            #[must_use]
+            pub fn without_strip_characters(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).strip_characters = None;
+                self
+            }
+
+            /// Removes whitespace from both ends of a string before validation and submission:
+            /// a flag or a closure that works it out from the [`Context`]($crate::Context).
+            #[must_use]
+            pub fn trim(mut self, trim: impl Into<$crate::props::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).trim = trim.into();
                 self
             }
 

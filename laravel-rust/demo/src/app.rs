@@ -1,4 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
 use laravel::{Application, inertia, model};
 
 use crate::http::middleware::HandleInertiaRequests;
@@ -27,6 +28,9 @@ pub(crate) fn configure_with_document_storage(upload_documents_to_s3: bool) -> A
             routing.health("/up");
         })
         .with_middleware(|middleware, _| {
+            // Only panels accept input here. Let each field decide how to clean it.
+            middleware.remove::<TrimStrings>();
+            middleware.remove::<ConvertEmptyStringsToNull>();
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests));
             });

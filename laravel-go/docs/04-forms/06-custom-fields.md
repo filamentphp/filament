@@ -154,7 +154,13 @@ For a [custom file picker](upload-policies), implement `filament.UploadComponent
 
 - `DefaultState()` returns the value the field starts with when the form fills none. `nil` by default.
 - `BrowserState()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds.
-- `SubmittedState()` converts the valid value to the one the submit handler receives, such as an empty text to `nil`. An app's `SubmitUsing()` runs after it.
+- `SubmittedState()` converts the cleaned value after `ValidateState()` and before additional validation rules, such as empty text to `nil`. The field's `SubmitUsing()` runs after validation.
+
+Handle unvalidated values in `SubmittedState()`. When validating one repeater item, [`Distinct()`](repeater#distinct-state-validation) also calls it on the matching fields in other items without running their `ValidateState()` or `SubmitUsing()`.
+
+Custom fields inherit [`StripCharacters()` and `Trim()`](text-input#stripping-characters). They apply to strings before `ValidateState()`, including defaults and values set in code.
+
+Use `HasStateCleanup()` to check whether either setting is configured without running its callbacks. For example, a numeric field can keep formatted text in `BrowserState()` until the server removes the formatting.
 
 Make `BrowserState()` idempotent, since Filament also runs it on values already in that type.
 

@@ -30,6 +30,12 @@ abstract class Field extends Component
 
     protected ?string $attribute = null;
 
+    /** @var bool | Closure(mixed ...): bool */
+    protected bool | Closure $isTrimmed = false;
+
+    /** @var string | array<string> | Closure(mixed ...): (string | array<string> | null) | null */
+    protected string | array | Closure | null $stripCharacters = null;
+
     public function attribute(?string $attribute): static
     {
         $this->attribute = $attribute;
@@ -363,7 +369,7 @@ abstract class Field extends Component
 
     public function fillValue(Context $context, mixed $value): mixed
     {
-        $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['state' => $value]);
+        $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['state' => $value, 'rawState' => $value]);
 
         if (($name = $this->getSimpleItem()) !== null) {
             $value = $value instanceof stdClass ? (array) $value : $value;
@@ -439,6 +445,58 @@ abstract class Field extends Component
         $this->submitUsing = $callback;
 
         return $this;
+    }
+
+    public function trim(bool | Closure $condition = true): static
+    {
+        $this->isTrimmed = $condition;
+
+        return $this;
+    }
+
+    public function isTrimmed(Context $context): bool
+    {
+        return $this->evaluateBoolean($this->isTrimmed, $context);
+    }
+
+    /** @param string | array<string> | Closure | null $characters */
+    public function stripCharacters(string | array | Closure | null $characters): static
+    {
+        $this->stripCharacters = $characters;
+
+        return $this;
+    }
+
+    /** @return array<string> */
+    public function getStripCharacters(Context $context): array
+    {
+        return Arr::wrap($this->evaluate($this->stripCharacters, $context));
+    }
+
+    public function hasStripCharacters(Context $context): bool
+    {
+        return $this->getStripCharacters($context) !== [];
+    }
+
+    public function hasStateCleanup(): bool
+    {
+        return $this->stripCharacters !== null || $this->isTrimmed !== false;
+    }
+
+    /** @internal */
+    public function normalizeState(Context $context, mixed $value): mixed
+    {
+        if (is_string($value)) {
+            if ($this->stripCharacters !== null) {
+                $value = str_replace($this->getStripCharacters($context), '', $value);
+            }
+
+            if ($this->isTrimmed($context)) {
+                $value = Str::trim($value);
+            }
+        }
+
+        return $this->toSubmitted($context, $value);
     }
 
     public function toSubmitted(Context $context, mixed $value): mixed
