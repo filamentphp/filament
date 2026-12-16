@@ -315,6 +315,9 @@ class ClusteredResourceRecordPage extends ResourcePage
         return UserManagement::class;
     }
 
+    /**
+     * @return NavigationItem[]
+     */
     public function getSubNavigation(): array
     {
         return [

@@ -14,6 +14,9 @@ use Filament\Support\Icons\Heroicon;
 
 class CalloutSchema
 {
+    /**
+     * @return Group[]
+     */
     public static function schema(): array
     {
         return [

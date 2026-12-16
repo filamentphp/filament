@@ -237,6 +237,9 @@ it('returns fluent `$this` from `using()`', function (): void {
 
 class EditPostWithEditAction extends EditPost
 {
+    /**
+     * @return EditAction[]
+     */
     protected function getHeaderActions(): array
     {
         return [

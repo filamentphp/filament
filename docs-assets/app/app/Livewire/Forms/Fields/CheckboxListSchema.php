@@ -10,6 +10,9 @@ use Illuminate\Support\HtmlString;
 
 class CheckboxListSchema
 {
+    /**
+     * @return Group[]
+     */
     public static function schema(): array
     {
         return [

@@ -9,6 +9,9 @@ use Filament\Schemas\Components\Group;
 
 class TagsInputSchema
 {
+    /**
+     * @return Group[]
+     */
     public static function schema(): array
     {
         return [

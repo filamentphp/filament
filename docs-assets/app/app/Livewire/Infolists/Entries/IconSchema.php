@@ -11,6 +11,9 @@ use Filament\Support\Icons\Heroicon;
 
 class IconSchema
 {
+    /**
+     * @return Group[]
+     */
     public static function schema(): array
     {
         return [

@@ -112,6 +112,9 @@ class ManageGeneral extends Page
         $this->form->getState();
     }
 
+    /**
+     * @return Action[]
+     */
     protected function getFormActions(): array
     {
         return [

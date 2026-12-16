@@ -16,6 +16,9 @@ class DashboardStatsOverview extends BaseWidget
 
     protected static ?int $sort = 0;
 
+    /**
+     * @return Stat[]
+     */
     protected function getStats(): array
     {
         return [

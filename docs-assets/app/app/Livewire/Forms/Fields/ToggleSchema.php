@@ -10,6 +10,9 @@ use Filament\Support\Icons\Heroicon;
 
 class ToggleSchema
 {
+    /**
+     * @return Group[]
+     */
     public static function schema(): array
     {
         return [

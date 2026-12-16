@@ -51,6 +51,9 @@ class AnalyticsWithSubheading extends Page
             ]);
     }
 
+    /**
+     * @return Action[]
+     */
     protected function getHeaderActions(): array
     {
         return [

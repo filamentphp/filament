@@ -11,6 +11,8 @@ use Filament\Schemas\Components\Group;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Illuminate\Contracts\View\Factory;
+use Illuminate\Contracts\View\View;
 use Livewire\Component;
 
 class ModalTableSelectDemo extends Component implements HasActions, HasSchemas
@@ -49,7 +51,7 @@ class ModalTableSelectDemo extends Component implements HasActions, HasSchemas
             ]);
     }
 
-    public function render()
+    public function render(): Factory | View
     {
         return view('livewire.forms.overview');
     }

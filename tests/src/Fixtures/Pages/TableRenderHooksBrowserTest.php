@@ -81,6 +81,9 @@ class TableRenderHooksBrowserTest extends Page implements HasTable
             ]);
     }
 
+    /**
+     * @return Action[]
+     */
     protected function getHeaderActions(): array
     {
         return [

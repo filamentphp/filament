@@ -2214,6 +2214,9 @@ class PersistedStateUrlTableTestComponent extends PersistedTableTestComponent
             ->deferFilters($this->defersFilters);
     }
 
+    /**
+     * @return array<int, string>
+     */
     protected function queryString(): array
     {
         return ['tableColumnSearches', 'tableSort', 'tableGrouping', 'tableFilters'];

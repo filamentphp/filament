@@ -155,6 +155,9 @@ class DateTimePickerBrowserTest extends Page
             ->statePath('data');
     }
 
+    /**
+     * @return Action[]
+     */
     protected function getHeaderActions(): array
     {
         return [

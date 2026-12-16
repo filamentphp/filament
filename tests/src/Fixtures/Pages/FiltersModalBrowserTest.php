@@ -17,6 +17,9 @@ class FiltersModalBrowserTest extends Page
 
     protected static bool $shouldRegisterNavigation = false;
 
+    /**
+     * @return Action[]
+     */
     protected function getHeaderActions(): array
     {
         return [

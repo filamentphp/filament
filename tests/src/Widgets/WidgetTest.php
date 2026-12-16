@@ -581,6 +581,9 @@ class WidgetAuthorizationResourcePage extends ListPosts
         return [AuthorizableTestWidget::class];
     }
 
+    /**
+     * @return WidgetConfiguration[]
+     */
     protected function getFooterWidgets(): array
     {
         return [AuthorizableTestWidget::make()];

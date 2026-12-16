@@ -20,6 +20,9 @@ class DashboardWithFilterAction extends BaseDashboard
 
     protected static bool $shouldRegisterNavigation = false;
 
+    /**
+     * @return FilterAction[]
+     */
     protected function getHeaderActions(): array
     {
         return [

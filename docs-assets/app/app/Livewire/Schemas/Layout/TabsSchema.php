@@ -16,6 +16,9 @@ use Filament\Support\Icons\Heroicon;
 
 class TabsSchema
 {
+    /**
+     * @return Group[]
+     */
     public static function schema(): array
     {
         return [

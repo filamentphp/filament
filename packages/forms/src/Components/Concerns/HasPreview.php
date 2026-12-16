@@ -18,7 +18,7 @@ trait HasPreview
 
     public function hasPreview(): bool
     {
-        return (bool) filled($this->evaluate($this->preview));
+        return filled($this->evaluate($this->preview));
     }
 
     /**

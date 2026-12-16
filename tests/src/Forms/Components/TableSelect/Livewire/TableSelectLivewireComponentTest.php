@@ -418,6 +418,9 @@ class TableSelectCapabilityConfiguration
             ]);
     }
 
+    /**
+     * @return TextColumn[]
+     */
     protected static function columns(): array
     {
         return [
@@ -433,6 +436,9 @@ class TableSelectCapabilityConfiguration
 
 class TableSelectStackConfiguration extends TableSelectCapabilityConfiguration
 {
+    /**
+     * @return Stack[]
+     */
     protected static function columns(): array
     {
         return [Stack::make(static fn (): array => parent::columns())->collapsible()];
@@ -441,6 +447,9 @@ class TableSelectStackConfiguration extends TableSelectCapabilityConfiguration
 
 class TableSelectGroupConfiguration extends TableSelectCapabilityConfiguration
 {
+    /**
+     * @return ColumnGroup[]
+     */
     protected static function columns(): array
     {
         return [ColumnGroup::make('Post', static fn (): array => parent::columns())];

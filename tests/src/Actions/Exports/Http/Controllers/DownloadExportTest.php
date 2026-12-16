@@ -37,6 +37,9 @@ class DenyExportViewPolicy
 
 class TestDownloadExportExporter extends Exporter
 {
+    /**
+     * @return ExportColumn[]
+     */
     public static function getColumns(): array
     {
         return [
@@ -70,6 +73,9 @@ class TestCustomDownloader implements Downloader
 
 class TestCustomDownloaderExporter extends Exporter
 {
+    /**
+     * @return ExportColumn[]
+     */
     public static function getColumns(): array
     {
         return [

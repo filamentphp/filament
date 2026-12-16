@@ -56,6 +56,9 @@ trait HasNestedRecursiveValidationRules
         return $rules;
     }
 
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
     public function dehydrateValidationAttributes(array &$attributes): void
     {
         parent::dehydrateValidationAttributes($attributes);

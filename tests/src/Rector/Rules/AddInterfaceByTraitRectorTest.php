@@ -6,7 +6,7 @@ namespace Filament\Tests\Rector\Rules;
 
 use Rector\Testing\PHPUnit\AbstractRectorTestCase;
 
-class AddInterfaceByTraitRectorTest extends AbstractRectorTestCase
+final class AddInterfaceByTraitRectorTest extends AbstractRectorTestCase
 {
     public function test(): void
     {

@@ -476,6 +476,9 @@ class CreateActionPostPolicy
 
 class EditPostWithRolledBackCreateAction extends EditPost
 {
+    /**
+     * @return CreateAction[]
+     */
     protected function getHeaderActions(): array
     {
         return [

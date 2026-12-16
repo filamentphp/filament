@@ -9,6 +9,9 @@ use Filament\Schemas\Components\Group;
 
 class RadioSchema
 {
+    /**
+     * @return Group[]
+     */
     public static function schema(): array
     {
         return [

@@ -22,6 +22,8 @@ use Filament\Support\Enums\Size;
 use Filament\Support\Enums\SlideOverPosition;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\View\Factory;
+use Illuminate\Contracts\View\View;
 use Livewire\Component;
 
 class ActionsDemo extends Component implements HasActions, HasSchemas
@@ -439,7 +441,7 @@ class ActionsDemo extends Component implements HasActions, HasSchemas
             ->tooltip('You do not have permission to edit this record.');
     }
 
-    public function render()
+    public function render(): Factory | View
     {
         return view('livewire.actions');
     }

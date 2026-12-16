@@ -359,6 +359,9 @@ class UserRowTestImporter extends Importer
 {
     public ?Authenticatable $authenticatedUserBeforeSave = null;
 
+    /**
+     * @return ImportColumn[]
+     */
     public static function getColumns(): array
     {
         return [

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Filament\Tests\Fixtures\Resources\Tenancy\NonTenantScopedUsers;
 
+use Filament\Resources\Pages\PageRegistration;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Table;
@@ -29,6 +30,9 @@ class NonTenantScopedUserResource extends Resource
             ->columns([]);
     }
 
+    /**
+     * @return PageRegistration[]
+     */
     public static function getPages(): array
     {
         return [

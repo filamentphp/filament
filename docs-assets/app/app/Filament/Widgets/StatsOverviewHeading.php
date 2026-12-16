@@ -17,6 +17,9 @@ class StatsOverviewHeading extends BaseWidget
 
     protected ?string $description = 'An overview of some analytics.';
 
+    /**
+     * @return Stat[]
+     */
     protected function getStats(): array
     {
         return [

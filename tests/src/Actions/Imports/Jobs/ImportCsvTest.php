@@ -266,6 +266,9 @@ class AccountingPostImporter extends Importer
 {
     protected static ?string $model = Post::class;
 
+    /**
+     * @return ImportColumn[]
+     */
     public static function getColumns(): array
     {
         return [
@@ -300,6 +303,9 @@ class HookedUserImporter extends Importer
 {
     protected static ?string $model = User::class;
 
+    /**
+     * @return ImportColumn[]
+     */
     public static function getColumns(): array
     {
         return [

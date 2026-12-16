@@ -84,7 +84,6 @@ class TernaryFilter extends SelectFilter
                         $filter->getRelationshipName(),
                         $filter->getRelationshipTitleAttribute(),
                         '!=',
-                        null,
                     );
                 }
 
@@ -95,7 +94,6 @@ class TernaryFilter extends SelectFilter
                     return $query->whereRelation(
                         $filter->getRelationshipName(),
                         $filter->getRelationshipTitleAttribute(),
-                        null,
                     );
                 }
 

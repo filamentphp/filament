@@ -13,6 +13,9 @@ class StatsOverviewDescription extends BaseWidget
 
     protected ?string $pollingInterval = null;
 
+    /**
+     * @return Stat[]
+     */
     protected function getStats(): array
     {
         return [

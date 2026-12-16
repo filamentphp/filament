@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Filament\Tests\Fixtures\Resources\Users\Pages;
 
-use Filament\Actions;
+use Filament\Actions\EditAction;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Tests\Fixtures\Resources\Users\UserResource;
 
@@ -12,10 +12,13 @@ class ViewUser extends ViewRecord
 {
     protected static string $resource = UserResource::class;
 
+    /**
+     * @return EditAction[]
+     */
     protected function getHeaderActions(): array
     {
         return [
-            Actions\EditAction::make(),
+            EditAction::make(),
         ];
     }
 }

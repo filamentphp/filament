@@ -11,6 +11,9 @@ use Filament\Schemas\Components\Group;
 
 class FieldsetSchema
 {
+    /**
+     * @return Group[]
+     */
     public static function schema(): array
     {
         return [

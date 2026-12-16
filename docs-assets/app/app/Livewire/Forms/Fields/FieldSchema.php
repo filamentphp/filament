@@ -30,6 +30,9 @@ class FieldSchema
         );
     }
 
+    /**
+     * @return Group[]
+     */
     public static function schema(): array
     {
         return [

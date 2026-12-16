@@ -67,6 +67,9 @@ class EditPostSectionActions extends EditRecord
             ]);
     }
 
+    /**
+     * @return Action[]
+     */
     protected function getHeaderActions(): array
     {
         return [

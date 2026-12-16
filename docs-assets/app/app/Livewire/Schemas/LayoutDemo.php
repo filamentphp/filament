@@ -7,6 +7,8 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Illuminate\Contracts\View\Factory;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Str;
 use Livewire\Component;
 
@@ -40,7 +42,7 @@ class LayoutDemo extends Component implements HasActions, HasSchemas
             ->components($schemaClass::schema());
     }
 
-    public function render()
+    public function render(): Factory | View
     {
         return view('livewire.schema.layout');
     }

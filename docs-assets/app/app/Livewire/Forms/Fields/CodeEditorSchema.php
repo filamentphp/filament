@@ -10,6 +10,9 @@ use Filament\Schemas\Components\Group;
 
 class CodeEditorSchema
 {
+    /**
+     * @return Group[]
+     */
     public static function schema(): array
     {
         return [

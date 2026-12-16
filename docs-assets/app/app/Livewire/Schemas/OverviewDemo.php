@@ -14,6 +14,8 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Illuminate\Contracts\View\Factory;
+use Illuminate\Contracts\View\View;
 use Livewire\Component;
 
 class OverviewDemo extends Component implements HasActions, HasSchemas
@@ -68,7 +70,7 @@ class OverviewDemo extends Component implements HasActions, HasSchemas
             ]);
     }
 
-    public function render()
+    public function render(): Factory | View
     {
         return view('livewire.schema.layout');
     }

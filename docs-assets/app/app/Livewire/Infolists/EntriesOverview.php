@@ -20,6 +20,8 @@ use Filament\Support\Enums\IconPosition;
 use Filament\Support\Enums\IconSize;
 use Filament\Support\Enums\TextSize;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\View\Factory;
+use Illuminate\Contracts\View\View;
 use Livewire\Component;
 
 class EntriesOverview extends Component implements HasSchemas
@@ -186,7 +188,7 @@ class EntriesOverview extends Component implements HasSchemas
             ]);
     }
 
-    public function render()
+    public function render(): Factory | View
     {
         return view('livewire.infolists.overview');
     }

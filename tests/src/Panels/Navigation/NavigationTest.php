@@ -5,6 +5,7 @@ use Filament\Navigation\NavigationGroup;
 use Filament\Navigation\NavigationItem;
 use Filament\Pages\Page;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Support\Components\Component;
 use Filament\Support\Contracts\Collapsible;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tests\Fixtures\Clusters\UserManagement;
@@ -62,6 +63,9 @@ it('matches and orders `Htmlable` navigation group labels and parents', function
 it('supports `Htmlable` group and parent labels in sub-navigation', function (): void {
     $page = new class extends Page
     {
+        /**
+         * @return Component[]
+         */
         public function getSubNavigation(): array
         {
             return [
@@ -514,6 +518,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return NavigationItem[]
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -546,6 +553,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return NavigationItem[]
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -583,6 +593,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return NavigationItem[]
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -609,6 +622,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return Component[]
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -644,6 +660,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return NavigationItem[]
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -680,6 +699,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return NavigationItem[]
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -713,6 +735,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return NavigationItem[]
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -747,6 +772,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return NavigationItem[]
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -777,6 +805,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return NavigationItem[]
+             */
             public function getSubNavigation(): array
             {
                 return [
