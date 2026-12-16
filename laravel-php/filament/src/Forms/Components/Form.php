@@ -355,6 +355,7 @@ class Form extends Component
 
             // Supplied rows consume the same budget even when their field follows a default.
             $reserved = [];
+
             foreach ($missing as [$entry, $has, $value]) {
                 if ($has && $entry->isCollectionField() && (is_array($value) || $value instanceof stdClass)) {
                     $reserved[$entry->path] = count((array) $value);
@@ -415,6 +416,7 @@ class Form extends Component
                     $itemSources->set($entry->path, $items);
                     $value = Items::skeleton($items, $field->getItemIdentity());
                 }
+
                 if ($entry->isCollectionField() && is_array($value)) {
                     $itemCount += count($value) - ($reserved[$entry->path] ?? 0);
                 }

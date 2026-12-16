@@ -296,7 +296,18 @@
                                                         "cloneable": true
                                                     },
                                                     "expressions": {
-                                                        "cloneable": { "not": { "eq": [{ "state": "notes.0.body" }, { "value": "locked" }] } }
+                                                        "cloneable": {
+                                                            "not": {
+                                                                "eq": [
+                                                                    {
+                                                                        "state": "notes.0.body"
+                                                                    },
+                                                                    {
+                                                                        "value": "locked"
+                                                                    }
+                                                                ]
+                                                            }
+                                                        }
                                                     },
                                                     "schema": [
                                                         "$any",
@@ -457,22 +468,68 @@
                 "json": {
                     "$etc": true,
                     "state": { "notes": ["a", "$any"], "$etc": true },
-                    "schema": [{ "$etc": true, "schema": [
-                        { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "props": { "$etc": true, "state": "Existing" } }] },
-                        { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "props": { "$etc": true, "state": "New" } }] }
-                    ] }, "$any"]
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "state": "Existing"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "state": "New"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "$any"
+                    ]
                 }
             }
         },
         {
             "request": {
-                "method": "POST", "path": "/admin/record-items",
+                "method": "POST",
+                "path": "/admin/record-items",
                 "json": {
-                    "component": "form.notes", "method": "clone", "arguments": { "item": "a" },
-                    "state": { "notes": ["a"], "notes.a._record": 7, "notes.a.body": "locked", "notes.a.parts": [] }
+                    "component": "form.notes",
+                    "method": "clone",
+                    "arguments": { "item": "a" },
+                    "state": {
+                        "notes": ["a"],
+                        "notes.a._record": 7,
+                        "notes.a.body": "locked",
+                        "notes.a.parts": []
+                    }
                 }
             },
-            "response": { "status": 200, "json": { "result": null, "schema": [{ "$etc": true, "schema": ["$any"] }, "$any"] } }
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [{ "$etc": true, "schema": ["$any"] }, "$any"]
+                }
+            }
         },
         {
             "request": {
