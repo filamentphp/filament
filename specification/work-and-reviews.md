@@ -4,45 +4,37 @@
 
 ## Introduction
 
-**The work inbox shows what still needs attention.** For example, reading a [notification](notifications.md) about a refund request leaves the review outstanding. Once a reviewer decides, the request leaves the review queue even if the notification is still unread.
+Suppose a customer asks for a refund. A [notification](notifications.md) tells you someone has requested your review. The [collaboration center](collaboration.md#collaboration-center) takes you back to the conversation about the order. **The work inbox tells you whether you still need to make a decision.**
+
+Reading the notification leaves the review open. Once a reviewer decides, the request leaves the queue even if the notification is still unread. You can offer any of these three features on its own or combine them in the same panel.
 
 ## Work inbox
 
-Panels can offer a configurable personal inbox and reuse its views on dashboards and other pages. Applications can include their own work, such as leads awaiting follow-up, alongside review requests and [delegated agent work](agent-interfaces.md#delegated-agent-work) waiting for input.
+You can configure a personal inbox for each user and reuse its views on a dashboard or another page. Alongside a queue of requested reviews and [agent tasks waiting for input](agent-interfaces.md#delegated-agent-work), you can include work from your own application, such as leads due for a follow-up call.
 
-| Capability | Required behavior |
-| --- | --- |
-| Assignments | Authorized users can assign and reassign responsibility to a person or an application-defined group. Assignment alone grants no access or authority. |
-| Work views | Show outstanding work by person or group, including a queue of requested reviews. Link each item to the record, conversation, or operation that needs attention. |
-| Access | Apply current access restrictions to items, counts, and destinations. Seeing a group queue does not authorize every member to decide a review. |
-| Completion | Update the affected queues when work is reassigned, completed, or withdrawn. Resolving a shared item removes it from all outstanding work views. |
+Authorized users can assign and reassign work to a person or a group you define. Users can see what's outstanding by person or group and open the record, conversation, or operation that needs attention. Reassigning, completing, or withdrawing work updates the affected queues. When one person resolves a shared item, it leaves everyone's outstanding work views.
+
+Current access restrictions apply to the items, their counts, and the destinations they link to. Assignment gives no extra permissions. A team might see the same refund queue even though only its managers can decide a review.
 
 ## Stored proposals
 
-**A stored proposal lets someone return to suggested record changes later.** For example, a support representative can suggest a price adjustment for a manager to apply without having permission to change the price directly.
+A support representative who can't change a price can still suggest a correction for a manager to apply later. A stored proposal keeps the suggestion without changing the record. Both people and agents can make suggestions, and you decide separately who can suggest, view, dismiss, and apply them.
 
-| Capability | Required behavior |
-| --- | --- |
-| Suggest | People and agents can propose changes without modifying the record. Applications control who can suggest, view, dismiss, and apply proposals separately. |
-| Review | Show the proposed changes against the current record and identify conflicts with changes made since the suggestion. Respect current record and field access. |
-| Apply or dismiss | Apply only the changes reviewed, through the normal action safeguards, or dismiss without changing the record. A stale proposal must not silently overwrite newer work. |
+The reviewer sees the proposed changes alongside the current record, subject to current record and field access. If someone has changed the price in the meantime, the reviewer needs to see the conflict. Applying the proposal uses the usual [action safeguards](actions.md#write-access) and applies only the changes reviewed, without silently overwriting newer work. Dismissing it leaves the record alone.
 
-Submitting a proposal does not authorize execution. Applications can use proposals without requiring approval.
+Submitting a proposal doesn't authorize anyone to carry it out. You can use proposals with or without a formal approval process.
 
 ## Approval rounds
 
-**Approval is a decision about specific work. It does not establish that the work succeeded.** For example, a manager can approve a refund that the payment provider later declines.
+**Approval tells you whether the refund may go ahead, not whether it went through.** A manager can approve the refund and the payment provider can still decline it.
 
-A round covers one request and its decision. It can stand alone, cover a stored proposal, or be required before an action runs.
+A round covers one request and the decision on it. You can ask for a decision on its own, on a [stored proposal](#stored-proposals), or as a condition of running an action. You choose who can request a review and who can decide it.
 
-| Stage | Required behavior |
-| --- | --- |
-| Request | Identify what is being reviewed, including any targets and proposed inputs. The application determines who may request a review and who may decide it. |
-| Decision | An authorized reviewer can approve, reject, or request changes. Record what they reviewed, who decided, when, and any explanation. |
-| Revision | Material changes require fresh approval. A revised request starts a new round. Earlier decisions remain on record but no longer authorize execution. |
-| Execution | Each attempt to perform the action, including a [retry](actions.md#retries-and-unknown-outcomes), must satisfy the current approval requirement and the [action's safeguards](actions.md#write-access). Report the outcome separately. Failure does not change the recorded decision. |
+The request identifies exactly what's up for review, including any targets and proposed inputs. A reviewer can approve, reject, or ask for changes. Filament records what they reviewed, who decided, when, and any explanation they gave.
 
-Approval does not grant the reviewer's permissions to the caller or replace required [human confirmation](agent-interfaces.md#human-confirmation).
+If the amount changes from $50 to $500, the original approval no longer covers the refund. Material changes require fresh approval. A revised request starts a new round, and earlier decisions stay on record but no longer authorize execution.
+
+Every attempt to run the action, including a [retry](actions.md#retries-and-unknown-outcomes), must satisfy the current approval requirement and the [action's safeguards](actions.md#write-access). Approval neither gives the caller the reviewer's permissions nor replaces required [confirmation](actions.md#confirmation). Filament reports the outcome separately. A failed attempt leaves the decision on record unchanged.
 
 ---
 

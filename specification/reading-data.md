@@ -4,96 +4,74 @@
 
 ## Introduction
 
-A **read** retrieves one record or a list of records. A resource may offer a default read, additional named reads, both, or neither.
+A **read** retrieves one record or a list of records. A resource can offer a default read, named reads for particular purposes, both, or neither. Retrieving data does not require an [action](actions.md) or its execution and outcome rules.
 
-Named reads select and represent the resource's records for different uses. How an interface exposes or presents them is not specified.
+For example, an orders resource might offer a default list of recent orders and a named list of orders ready to ship. A list might show each order's number, customer name, and calculated total, while an individual read also includes line items and delivery details.
 
-Representations may include relationships, calculated values, and supporting information. This does not make unrelated kinds of records additional record sets within the resource.
-
-Named reads describe different uses of the resource's records, not independent record sources. How those records are assembled is up to the implementation. This does not limit per-action saving customization.
-
-A record returned within a collection may have a different representation from the same record retrieved individually.
-
-## Read identifiers
-
-A **read identifier** identifies returned data and the context it came from, so an action can check whether the caller is relying on outdated information. Its format and storage are not specified.
-
-Supplying a read identifier is optional by default. An action may require one as a condition of execution.
-
-| Identifier | Execution rule |
-| --- | --- |
-| Current and valid | Proceed through the action's normal safeguards. |
-| Stale or invalid | Reject before performing the action's effects. Never silently proceed without protection. |
-| Missing | Proceed only if the action does not require an identifier. |
-
-Each interface owns how it presents a rejection. An agent receiving a stale-context rejection must fetch updated context and reconsider its decision, rather than automatically retrying that decision with a substituted identifier.
-
-Applications define what makes a read stale. Freshness checks do not replace execution-time authorization or application rules.
-
-This is a limited stale-context safeguard, not a general system for tracking dependencies or collection freshness.
+Including a customer's name doesn't turn the orders resource into a second way to list customers. How you assemble and present those orders is independent of how an action [saves them](actions.md#saving-data).
 
 ## Record access
 
-**A resource defines baseline read access to its records.** All reads of those records must enforce it, regardless of interface. Named reads, interface restrictions, and caller-selected filters may narrow the returned records but must not bypass that access boundary.
+A resource sets the baseline for who can read its records. Every read in every interface must enforce it. Named reads, interface restrictions, and caller filters can narrow the results, never bypass that baseline.
 
-The purpose of a read and the caller's filters are distinct from authorization. Omitting a record from one list does not itself determine whether the caller may retrieve it individually.
+An order missing from the shipping list might simply be awaiting payment. Its absence does not tell you whether the caller can retrieve it individually.
 
-List access and individual-record access may use different implementations. Lists must support efficient access scoping at the data source, rather than requiring all records to be loaded and checked in memory. Individual-record reads may use per-record checks. Both must uphold the resource's baseline access rules.
+Lists must support restricting access at the data source so the application need not load every record to check it in memory. Individual reads can check access one record at a time.
 
 ## Field access and representation
 
-**Where a resource's data is subject to field-level access restrictions, every read and interface must respect them.** Access to a record does not imply access to every value on it.
+Access to a record does not imply access to every value on it. For example, a warehouse employee might need a shipping address but have no access to the customer's billing details. Every read and interface must enforce applicable field restrictions. A representation can omit additional values, but hiding a UI component does not protect data already sent to the caller.
 
-A representation may return less data, but must not grant access to restricted values. Hiding a UI component is a presentation choice, not field-access enforcement.
-
-Implementations may reuse existing application policies and access rules. This guarantee does not require a dedicated field-permission system or manually declaring every model field.
+Implementations can reuse existing policies and access rules. They need not introduce a separate field-permission system or require developers to declare every model field.
 
 ## List selection capabilities
 
-**Each list defines its supported filters, sorting, grouping, and pagination.** These capabilities may differ between lists, including lists within the same resource. Definitions may be reused where useful; a shared resource does not require identical selection capabilities.
+Each list defines the filters, sorting, grouping, and pagination it supports. Two lists on the same resource can reuse definitions without offering the same choices. All selection behavior must respect record and field access.
 
-Interfaces may infer or explicitly configure how those capabilities are exposed and remain independently customizable. All selection behavior must respect applicable record and field-access restrictions.
-
-Pagination modes and response details are implementation-owned and may follow the host framework and data source.
+You can choose what to offer in each interface independently, starting from [inferred defaults](README.md#definition-reuse-and-inference) or configuring it explicitly.
 
 ## Filtering boundaries
 
-**Search is a filtering capability, not a separate required shared mechanism.** An interface may provide general or targeted search by applying list filtering. General search may match against several configured values; targeted search may match a particular value. Filter definitions may be reused across interfaces where useful.
+Searching a list filters that list. A general search might match an order number or customer name, while a targeted search matches only the order number. Both can use ordinary filters. [Panel-wide search](panels-and-resources.md#panel-wide-search) looks across participating resources instead.
 
-Filters must be able to compound their restrictions on a list while preserving resource-level access rules. The base specification does not prescribe other interactions between filters, their execution order, or a default Boolean composition rule.
+Filters must work together to narrow results. For example, a caller can limit the shipping list to orders for one carrier placed this week. The specification leaves filter order, default Boolean logic, and other interactions open.
 
-An interface chooses how to present filters. A table may attach a filter to a column without making that column part of an API or agent contract. A condition-builder UI is another way to configure a filter, not a separate shared concept.
+Interfaces can share filter definitions without sharing controls. A table can attach a filter to a column without making the column part of an API or agent contract. A condition builder is another way to configure a filter.
 
 ## Sorting and pagination order
 
-**A list determines which orderings callers may request.** An ordering does not have to correspond directly to a displayed column or stored field.
+Each list decides which orderings callers can request. An ordering need not correspond to a displayed column or a stored field.
 
-A paginated list must have a default ordering and produce a consistent order for unchanged data and the same selection inputs, including when records share a requested sort value. An implementation may supply the default automatically.
-
-Consistent ordering prevents ambiguous page boundaries when sort values match. It does not freeze results while the underlying data changes.
+Every paginated list needs a default order, which the implementation can supply automatically. With unchanged data and the same selection inputs, the order must be consistent even when sort values tie. For example, if several orders share a date, sorting those orders by number can keep them from shifting between pages. This guarantee does not freeze results when the data changes.
 
 ## List grouping
 
-Lists may define supported groupings, such as orders grouped by status. Individual lists are not required to offer grouping.
-
-A grouping defines which records belong together, subject to applicable record and field-access restrictions. It is a shared read capability that configured UI, API, and agent interfaces may expose.
-
-Each interface owns how groups are presented. Collapsible sections, pagination mechanics, calculation mechanisms, and response formats remain implementation-owned.
+A list can group orders by status. The UI, API, and agent interfaces can all use the same definition of which orders belong together, even if only the table shows them in collapsible sections.
 
 ## List summaries
 
-**Lists may define optional shared summaries, independently of displayed table columns.** Examples include counts, totals, and averages over the resource's records.
+A list can define summaries for use across interfaces, independently of displayed columns. A count, total, or average can cover the entire matching list, the current page, or one group. For example, a list can show the average value of all matching orders and use the same calculation for each status.
 
-Summaries may also apply to individual groups, such as an order count and total value for each status. These use the same summary concept rather than a separate aggregation system.
+Each summary must respect access restrictions and the list's filters. However you present a total, make it clear which records it covers.
 
-Summaries must respect applicable access restrictions and the list's filtering. Their scope must be clear, such as the entire matching list, the current page, or an individual group.
+## Read identifiers
 
-Each interface owns how summaries are presented. Calculation mechanisms and response formats belong to the implementation; no particular set of aggregate functions is required.
+A **read identifier** identifies the returned data and its context so an action can check whether the caller is relying on outdated information. For example, an application might consider an order read stale if the amount due has changed since the caller saw it.
 
-Reads remain distinct from actions. Retrieving data does not need to use an action's execution and outcome model.
+Applications define what makes a read stale. Supplying an identifier is optional by default, but an action can require one.
+
+| Identifier | What the action must do |
+| --- | --- |
+| Current and valid | Proceed with normal authorization and application checks. |
+| Stale or invalid | Reject before performing any effects, even if the identifier was optional. |
+| Missing | Proceed with normal checks only if the action does not require an identifier. |
+
+Each interface decides how to present a rejection. After a stale-context rejection, an agent must fetch the updated context and reconsider its decision, not automatically retry with a new identifier.
+
+Implementations choose how to represent and store identifiers. This safeguard does not require tracking every dependency or keeping whole collections up to date.
 
 ---
 
-Related: [Resources](panels-and-resources.md#resources) · [Bulk-action selection](actions.md#bulk-action-selection) · [Tables and widgets](schemas-and-components.md)
+Related: [Resources](panels-and-resources.md#resources) · [Bulk-action selection](actions.md#bulk-action-selection) · [Tables](tables-and-infolists.md#tables) · [Widgets](widgets.md)
 
 [Back to the specification index](README.md)

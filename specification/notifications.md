@@ -4,46 +4,30 @@
 
 ## Introduction
 
-Transient notifications give immediate feedback; stored notifications let recipients return to messages later. Both are core Filament capabilities, independent of broader collaboration or work-management features.
+After a user saves an address, a brief message is usually enough. If an import finishes while they're away, they'll want to find the result when they come back.
+
+Filament supports both transient and stored notifications, including flash messages and database notifications. You can use either kind on its own, or show a message immediately and keep a copy for later. Neither requires a [work inbox](work-and-reviews.md#work-inbox) or a discussion.
 
 ## Shared content
 
-Transient and stored notifications share a reusable content definition with the following capabilities.
+Start with a title and a status: success, information, warning, or danger. You can add a body, an icon, and actions that take the recipient somewhere or let them do something directly.
 
-| Capability | Purpose |
-| --- | --- |
-| Title and optional body | Communicate what happened or needs attention. |
-| Status | Express success, information, warning, or danger. |
-| Optional icon | Reinforce the notification's meaning. |
-| Optional actions | Offer navigation or configured interactions, subject to the usual safeguards. |
-
-Displaying a notification immediately and storing it for later retrieval are separate choices. Developers may reuse content for either or both, while customizing it where the contexts differ. The specification does not prescribe how actions or their destinations are persisted.
+You can reuse the same content for both kinds of notification and adapt it to each. A popup might simply say how many rows failed to import, while the stored message also offers a link to download the rejected rows.
 
 ## Lifecycle and access
 
-| Area | Required behavior |
-| --- | --- |
-| Transient notifications | Support dismissal, configurable display duration, and remaining visible until dismissed. |
-| Stored notifications | Provide a recipient-facing list, unread count, and controls to mark individual notifications read or unread and mark all as read. |
-| Access | Enforce recipient access to stored notifications. Following a link or invoking an action still checks the destination's or action's current permissions. |
+Users can dismiss a transient notification. You can set how long it stays on screen or leave it visible until they dismiss it.
 
-Receiving a notification does not grant lasting authority over its subject. Permissions and record state may change after it is sent. Destination and action checks remain application safeguards; this does not require the notification system to discover or re-evaluate application policies itself.
+Recipients have a list of their stored notifications and an unread count. They can mark individual messages read or unread, or mark everything as read. Dismissing a popup doesn't have to change the status of a stored copy.
 
-## Delivery capabilities
+Only authorized recipients can read a stored notification. When someone follows a link or runs an action, the destination or action checks their current permissions. A user who could download the rejected rows yesterday may have lost access to the import since then.
 
-Implementations covered by this specification must support the following delivery capabilities.
+## Delivery
 
-| Capability | Required support |
-| --- | --- |
-| Flash feedback | Preserve notification feedback across navigation or a redirect so it can appear on the destination page. |
-| Background delivery | Allow background work to send notifications to intended recipients without an active initiating request. |
-| Configured live updates | Support receiving notifications and updating the stored list and unread count without a full page reload when live updating is configured. This does not require unconditional immediate delivery. |
-| Retrieval after absence | Keep stored notifications retrievable when the recipient was offline or disconnected at the time they were sent. This does not require replaying missed transient popups. |
+Flash messages survive a redirect or navigation so the feedback appears on the destination page. Background work can send notifications even after the request that started it has finished.
 
-Storage schemas, UI placement, timeout defaults, and delivery transports remain implementation-owned. A formal lifecycle linking transient and stored counterparts, exactly-once popup delivery, and stronger lifecycle or delivery guarantees are not included in the base specification.
+With live updates enabled, new notifications can arrive and the stored list and unread count can change without a page reload. A recipient who was offline can still retrieve stored messages. There's no guarantee a transient popup will appear immediately, appear exactly once, or replay when they reconnect.
 
 ---
-
-Related: [Action results](actions.md#results-and-response-mapping) · [Page discussions](collaboration.md#page-discussions) · [Work inbox](work-and-reviews.md#work-inbox)
 
 [Back to the specification index](README.md)

@@ -4,20 +4,16 @@
 
 ## Introduction
 
-The [topic documents](README.md#reading-guide) define the initial requirements. Each implementation chooses APIs suited to its language. Further additions to the shared scope need a specific proposal.
+These questions mark where the [initial scope](README.md#reading-guide) ends. Each needs a proposal before it becomes part of the specification.
 
 ## Ideas still under consideration
 
-These are possibilities, not approved requirements for a future version. Keeping them separate avoids turning every discussed idea into a commitment.
-
-| Idea | Possible scope |
-| --- | --- |
-| Editing locks | Reserve a record or field for one editor at a time. |
-| Advanced conflict resolution | Automatic merging and reconciliation of complex changes beyond [field choices](collaboration.md#live-editing-guarantees). |
-| Expanded conversations | Channels and direct messaging beyond the [collaboration center](collaboration.md#collaboration-center). |
-| Project management | Project planning and task dependencies beyond the [work inbox](work-and-reviews.md#work-inbox). |
-| Advanced approvals | Multiple approval stages, voting thresholds, deadlines, and escalation beyond [approval rounds](work-and-reviews.md#approval-rounds). |
-| Autonomous agent work | Work without a requesting user, distinct from [delegated work](agent-interfaces.md#delegated-agent-work). |
+- When should one editor be able to reserve a record or field while they work?
+- Which changes could Filament safely merge automatically? How should people reconcile changes that can't be resolved [field by field](collaboration.md#live-editing-guarantees)?
+- Should the [collaboration center](collaboration.md#collaboration-center) also support channels and direct messages?
+- How much project planning, such as dependencies between tasks, belongs alongside the [work inbox](work-and-reviews.md#work-inbox)?
+- Should [approvals](work-and-reviews.md#approval-rounds) support multiple stages, voting thresholds, deadlines, or escalation?
+- Who gives an agent authority to start work when no user has [delegated a task](agent-interfaces.md#delegated-agent-work)?
 
 ---
 

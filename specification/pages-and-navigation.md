@@ -4,52 +4,37 @@
 
 ## Introduction
 
-A **page** is an accessible UI destination with application context and a schema-based presentation. Resource pages and custom pages belong in every implementation; a dedicated page class is not required.
-
-## Panel-level custom pages
-
-Custom pages may belong directly to a panel without a resource or model. They can support dashboards, settings, or work spanning several resources.
-
-These pages use the same schema composition and page-access rules as resource pages. Reads and actions used by the page retain their own access checks and application safeguards.
+A page determines who can visit and establishes the context for what they see. On an order's edit page, for example, the page identifies the order. The form collects changes, and the [action](actions.md) decides whether the order can still be changed.
 
 ## Standard resource pages
 
-Implementations must supply usable defaults for these page roles without requiring developers to rebuild their normal behavior.
+Filament provides four pages you can use as they are or customize:
 
-| Page | Conventional purpose |
+| Page | Purpose |
 | --- | --- |
-| List | Browse the resource's records through a configured table. |
-| Create | Collect input and run the resource's creation behavior. |
-| View | Present an individual record's details. |
-| Edit | Collect changes and run the resource's update behavior. |
+| List | Browse the resource's records in a [table](tables-and-infolists.md). |
+| Create | Collect input and create a record. |
+| View | Show the details of one record. |
+| Edit | Collect and save changes to a record. |
 
-A resource may offer only a subset. Separate pages are not compulsory where an application instead uses actions or dialogs for creating, viewing, or editing records.
+Pick the pages that make sense for the resource. A list of tags might be the only page you need if you can create, inspect, and rename a tag in a dialog without leaving the list.
+
+## Panel-level custom pages
+
+A dashboard that draws on orders, shipments, and returns can belong directly to the panel, without a resource or model of its own. Such a custom page uses the same access rules and [schemas](schemas-and-components.md#schemas) as a resource page. Permission to visit either kind of page doesn't replace the checks on its reads and actions.
 
 ## Whole-page composition and behavior
 
-Schemas compose the page's header, title, action areas, and footer as well as its main content. Conventional pages provide useful defaults that applications can change or replace. This does not require the whole page to be one large schema.
+Schemas can compose the header, title, action areas, and footer as well as the main content. You can replace any of these areas without having to describe the whole page in one schema.
 
-| Responsibility | Owner |
-| --- | --- |
-| UI interaction | The responsible component or UI action, such as opening a dialog, submitting a form, or changing table filters. |
-| Page destination, access, and context | The page, including establishing the relevant record or application context. |
-| Shared application behavior | Reads and actions, including authorized data access, application rules, and shared execution. |
-
-Moving a control between areas of a page must not require reimplementing the behavior it invokes. For example, a save control in a form action area or page header may invoke the same submission behavior.
+Moving the Save button from the bottom of a form to the page header shouldn't change what happens when you press it. Both positions can use the same submission behavior. Likewise, components and UI actions handle interactions such as opening a dialog or changing table filters wherever you place them.
 
 ## Panel navigation
 
-Navigation is part of a panel's UI. Navigation destinations are pages and custom links, not resources themselves. A resource's navigation entry targets one of its pages.
+A resource's navigation entry points to one of its pages. You can customize the entries Filament generates, add custom pages and links, and choose labels, icons, badges, order, and grouping. Grouping two entries together doesn't establish a relationship between their resources.
 
-| Capability | Boundary |
-| --- | --- |
-| Destinations | Include resource pages, custom pages, and custom links. Applications can customize generated navigation. |
-| Organization | Support configurable labels, icons, ordering, grouping, and badges. Navigation grouping does not establish resource relationships. |
-| Visibility | Allow items to be conditionally shown or omitted. Hiding an item does not prevent direct access; page authorization remains separate. |
-| Presentation | No required sidebar, top bar, menu layout, or registration API. Navigation does not define the capabilities available through APIs or agents. |
+Hiding an entry conditionally only changes the menu. Someone with a bookmark can still try to visit the page, so the page must check access directly. Navigation has no bearing on what an API client or agent can do.
 
 ---
-
-Related: [Panels and resources](panels-and-resources.md) · [Schema composition](schemas-and-components.md#schemas) · [Saving data](actions.md#saving-data)
 
 [Back to the specification index](README.md)

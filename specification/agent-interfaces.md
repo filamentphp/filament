@@ -4,115 +4,82 @@
 
 ## Introduction
 
-Agents can respond with text, interact with the current page, and render [UI within conversations](#ui-within-conversations) through tool calls. Filament also supports exposing authorized context and explicitly configured actions through MCP. MCP clients need not render the UI.
+Your support team already has a refund action on the order page. You can explicitly expose that same action to an agent without defining the refund rules a second time. If a refund over $500 needs a manager's approval, asking the agent to issue it makes no difference to that rule.
+
+An agent can reply in text, interact with the current page, and use tools to [show tables and other UI in a conversation](#ui-within-conversations). You can also expose permitted context and actions you choose through MCP. An MCP client doesn't need to render Filament's UI.
 
 ## Built-in panel agent experience
 
-Filament provides a usable, configurable agent interface for panels that enable it, rather than only integration hooks for applications to build their own. Agentic work is part of the panel experience alongside its pages and actions.
+When you enable agents in a panel, Filament gives you an interface you can use as it stands, customize, or replace.
 
-| Capability | Expected behavior |
-| --- | --- |
-| Task continuity | Users can continue an agent-assisted task while navigating between panel pages. |
-| Context sharing | Users have clear control over which current page, record, selection, or unsaved input is shared, within the application's permitted context. Navigation alone does not grant access to new context. |
-| Customization | Applications can customize or replace the experience. Layout and interaction mechanics belong to each implementation. |
+A support representative can ask about a refund on one order and carry on the conversation while looking at another. Opening the second order doesn't make it the target of the refund or give the agent access to it. Within the limits you set, users control which page, record, selection, or unsaved input they share.
 
-Continuing a task does not change its targets or permissions merely because the user opens another page. Existing context, authorization, and confirmation safeguards still apply.
-
-Users can return to previous conversations through the [collaboration center](collaboration.md#collaboration-center). Resuming a conversation does not repeat earlier actions.
+Users can return to earlier conversations through the [collaboration center](collaboration.md#collaboration-center) without repeating earlier actions.
 
 ## Context and authority
 
-Agents receive explicitly permitted application and page context, which may include selected records, filters, and unsaved input. Page access does not grant unrestricted access to page state, arbitrary browser control, or broader application permissions.
+An agent can use only the context, reads, and actions you explicitly make available. You might let it see the current table filters and selected records without sharing the rest of the page. Access to a page gives it neither control of the browser nor wider application permissions.
 
-Agents use explicitly exposed reads and actions. Existing record and field-access restrictions, input validation, application rules, and required confirmations and approvals still apply, including through MCP.
+By default, the agent acts on behalf of the person who asked it to do the work. It can't borrow or combine other participants' permissions. Filament checks authorization when the action runs. Record and field access, input validation, application rules, confirmations, and approvals apply through MCP just as they do in the panel.
 
-For user-requested work, agents act on behalf of the requesting user by default. They cannot borrow or combine other discussion participants' permissions. Authorization is checked when the action executes.
+For a shared answer, limit what the agent receives to information the intended audience may see, then check access again before sharing the result. Moving a private answer into a team discussion doesn't make it safe to share.
 
-For a shared response, limit context to information permitted for the intended audience before giving it to the agent. Check access again when sharing the result. A private answer cannot be shared more widely merely by changing its destination.
-
-Make gaps in the supplied context clear without revealing restricted information. For example, a summary based on the latest 20 complaints must not imply that it covers every complaint.
+Users need to know the limits of an answer without learning anything restricted. If the agent saw only the latest 20 complaints, its summary should say so rather than imply it reviewed every complaint.
 
 ## Delegated agent work
 
-**A user can ask an agent to continue a specific task after they leave the application.** For example, an agent can review a catalogue and prepare corrections for the user to consider later.
+A buyer can ask an agent to check a supplier's catalogue for pricing errors and prepare corrections, then sign out for the day. Delegation starts with an explicit request. Keep the task, requester, and intended audience clear throughout. Leaving the page or resuming later doesn't expand the request. [Autonomous work](future-scope.md#ideas-still-under-consideration) remains outside the initial scope.
 
-An agent can also start an [ongoing application action](actions.md#ongoing-work), such as an import, and report its acceptance and later outcome. The agent itself need not keep running for the import to finish.
+The buyer can check progress, see what finished and what failed, and find outstanding questions. Results can include findings, [stored proposals](work-and-reviews.md#stored-proposals), and the outcomes of actions the agent ran.
 
-| Capability | Required behavior |
-| --- | --- |
-| Scope | Keep the requesting user, task, and intended audience clear. Leaving the page or resuming work does not expand the request. |
-| Progress | Users can inspect progress, completed work, failures, and outstanding questions. Results can include findings, [stored proposals](work-and-reviews.md#stored-proposals), and action outcomes. |
-| Human input | Work can pause for clarification, confirmation, or review. Authorized users can respond through their [work inbox](work-and-reviews.md#work-inbox). Reassigning a question does not change the requesting user or expand the audience. |
-| Resuming | Work can resume once an authorized person supplies the required input. Recheck [context and authority](#context-and-authority) before continuing. If a decision relied on [stale information](reading-data.md#read-identifiers), reconsider it before acting. |
-| Cancellation | Users can request cancellation. Distinguish a request from an actual stop and report what completed or continues independently. Cancellation does not undo completed work. |
+The agent can pause to ask whether the supplier quotes prices per item or per case. It can also wait for confirmation or review. Authorized users can respond through the [work inbox](work-and-reviews.md#work-inbox). Reassigning a question doesn't change who requested the work or widen its audience.
 
-Delegation requires an explicit user request. [Autonomous work](future-scope.md#ideas-still-under-consideration) remains outside the initial scope.
+Once an authorized person provides the required input, the agent can resume after rechecking [what it may see and do](#context-and-authority). Before acting, it must reconsider any decision based on [outdated information](reading-data.md#read-identifiers), such as a price the supplier has since revised.
+
+An [import](actions.md#ongoing-work) the agent starts can keep running independently. The agent can report that the application accepted the import and later report its outcome without having to run the whole time.
+
+Users can ask to cancel a task. Show whether cancellation was merely requested or the task actually stopped, what already finished, and what continues independently. Stopping the agent doesn't undo completed work.
 
 ## Human–agent handoff
 
-Users can request agent help with permitted current form data or selected records, then bring suggestions back into their work without copying them out of chat.
+Users can ask for help with permitted form data or selected records and bring suggestions straight back into the page. For example, an editor can review, adjust, and confirm a suggested product description without copying it out of chat.
 
-| Capability | Expected behavior |
-| --- | --- |
-| Review and adjustment | Users can review, adjust, and confirm suggested changes before applying them to a draft. |
-| Table suggestions | Users can review and apply supported searches, filters, and sorting to the current table. Changing the view must not silently broaden a selection for a [bulk action](actions.md#bulk-action-selection). |
-| Preserve edits | Applying a suggestion preserves unrelated input and does not silently overwrite changes made since the agent received its context. |
-| Saving | Applying a suggestion to a draft is distinct from saving. Saving uses the normal validation, authorization, and application rules. |
+Applying the suggestion [compares it with the current draft](collaboration.md#live-editing-guarantees). It preserves unrelated input and never silently overwrites edits made while the agent was working. It doesn't require a [stored proposal](work-and-reviews.md#stored-proposals) or save the record. Saving still goes through the usual validation, authorization, and application rules.
 
-Applying a suggestion to a draft does not require a [stored proposal](work-and-reviews.md#stored-proposals).
+On a table, users can review and apply suggested searches, filters, and sorting that the table supports. Changing the view must never silently expand the [selection for a bulk action](actions.md#bulk-action-selection).
 
 ## Human confirmation
 
-| Requirement | Boundary |
-| --- | --- |
-| Application policy | Where Filament does not already require confirmation, applications decide which agent-invoked actions require it. |
-| Scope | Confirmation identifies the intended action, targets, and proposed inputs; it is not blanket permission for future work. |
-| Changes | Material changes to the confirmed action, targets, or inputs require renewed confirmation. |
-| Existing safeguards | Confirmation does not override permissions, application rules, or stale-context checks. |
+You decide which actions need [human confirmation](actions.md#confirmation) when an agent invokes them, except where Filament already requires it. For example, [reversing a saved change](collaboration.md#record-history-and-recovery) always needs a person to confirm it.
 
-Confirmation records the user's intent. It does not replace a required [approval](work-and-reviews.md#approval-rounds).
+If the action, targets, or inputs change materially, the agent must ask again. Confirming a $20 refund on one order doesn't confirm a $200 refund or a refund on another order.
 
 ## Participation in discussions
 
-| Capability | Boundary |
-| --- | --- |
-| Shared conversation | Where agent participation is enabled, people can discuss a page together and mention the agent to involve it in the same conversation. |
-| Addressing people or the agent | Mentioning a collaborator selects discussion; mentioning the agent selects an agent request. Users can also choose through a visible control, without needing to type a mention. The intended mode is clear before sending. |
-| Permitted context | Involving the agent shares only permitted messages and application context, not unrestricted conversation history or page state. |
-| Action authority | Participating in a discussion does not itself grant permission to execute actions. Existing safeguards and required confirmations still apply. |
+If you enable agent participation in a [page discussion](collaboration.md#page-discussions), mentioning a colleague continues the discussion without asking the agent to do anything. Mentioning the agent asks it to help in the same conversation. A visible control lets users make the same choice without typing a mention. They can tell which they're about to do before sending.
 
-People should be able to talk to each other without every message triggering agent work. The mode controls whom a message addresses, not who can read the conversation. Switching modes does not itself cancel work already running.
-
-The control's layout and exact mention-handling behavior belong to each implementation.
+The choice changes whom the message addresses, not who can read it. Switching back to discussion doesn't cancel work already running. The agent receives only permitted messages and application context. Joining the discussion gives it no authority to run actions or skip confirmation.
 
 ## UI within conversations
 
-| Capability | Boundary |
-| --- | --- |
-| Render an application-defined view | A tool can render a configured table with supported filters and sorting. The application fetches the data, so the agent need not handle the dataset. This works even when the dataset is too large to pass through the model. |
-| Render agent-processed data | An agent may fetch permitted data through read tools, process it, and supply it to a rendering tool. This supports presentations of derived data without requiring a corresponding application-defined view. |
-| Render other data views | Both paths also apply to widgets where supported. For example, an agent can render an application-defined chart with supported filters applied. |
-| Application-controlled rendering | Applications control which views or component types agents may render and which inputs they accept. Agents can supply supported filters, sorting, or data without gaining arbitrary query or code execution. |
-| Custom components | Applications can expose custom components. Unrestricted agent-designed schemas or layouts are not required. |
-| Preserve shared safeguards | Rendered views and interactions must respect the same applicable access restrictions and application rules as other interfaces. |
-| Keep rendering interface-owned | Shared reads and action execution do not need to return UI instructions. The agentic interface owns the rendered presentation; no common rendering protocol or MCP rendering support is required. |
+Suppose a manager asks to see last month's refunds, largest first. The agent can ask a tool to show your refunds table with the date filter and sorting applied. Your application fetches the rows, so even a table with millions of refunds can appear in the conversation without passing the dataset through the model. The application still does the calculations, though the agent might choose the wrong view, filter, or sort order.
 
-Rendering an application-defined view avoids requiring the model to reconstruct its data or calculations. It does not guarantee that the agent selected the intended view, filters, or sorting. Agent-processed data must not be assumed to have the same correctness guarantees as results obtained directly through application-defined behavior.
+Now suppose the manager asks to group the reasons customers gave for those refunds. Even if you haven't built that report, the agent can read permitted data through tools, group the reasons itself, and pass the result to a rendering tool. Showing those groups in a Filament table doesn't make the agent's analysis as reliable as a calculation your application defines.
 
-These paths do not require the same tool contract. The specification does not prescribe a processing runtime, rendering protocol, or unrestricted access to queries or code execution.
+Both approaches work with supported [widgets](widgets.md#widgets-in-conversations), too. For instance, the agent can show your sales chart with a date filter applied. You choose the views and component types, including custom components, and the inputs each accepts. Supplying data, filters, or sorting gives the agent no freedom to run arbitrary queries or code. The usual access restrictions and application rules apply to the views and their interactions.
+
+The conversation interface handles presentation, so shared reads and actions don't need to return UI instructions. The two approaches can use different tools without a common rendering protocol. You don't have to let the agent design arbitrary schemas or layouts.
 
 ## Interaction after rendering
 
-Application-backed views retain their supported interactions, such as pagination, sorting, and filtering, without requiring another model turn for each interaction. Those interactions continue to enforce applicable access restrictions and application rules.
+The manager can page through the refunds table, change its filters, and sort it again without asking the model each time. A view backed by the application keeps the interactions it supports.
 
-A view of agent-processed data does not automatically have a live connection to the data's original source. Displaying that data does not itself provide a way to refresh it or repeat the agent's processing.
+The agent's grouping of refund reasons, on the other hand, has no automatic connection to the original records. Displaying it doesn't provide a way to refresh the data or repeat the analysis. Saving the conversation doesn't require a snapshot or a rerun either.
 
-View lifetime, reopening, and refresh policies are application- and implementation-owned. Fresh data reads and actions must still enforce current authorization.
-
-Saving a conversation does not require historical data snapshots or automatic re-execution of the agent's processing.
+The application and implementation decide how long views last and how users can reopen or refresh them. Every fresh read and action checks current permissions.
 
 ---
 
-Related: [Read identifiers](reading-data.md#read-identifiers) · [Ongoing application work](actions.md#ongoing-work) · [Widgets](schemas-and-components.md#widgets) · [Notifications](notifications.md) · [Future scope](future-scope.md)
+Related: [Read identifiers](reading-data.md#read-identifiers) · [Ongoing application work](actions.md#ongoing-work) · [Widgets](widgets.md) · [Notifications](notifications.md) · [Future scope](future-scope.md)
 
 [Back to the specification index](README.md)

@@ -4,219 +4,133 @@
 
 ## Introduction
 
-An **action** defines something a user or another caller can do. It may perform shared application behavior, UI-only behavior, or both. Filament uses the term action across its Livewire-based and Inertia-based implementations.
+An **action** describes something a caller can do. Opening a help dialog is an action. So is canceling an order. The first might never leave the page. The second needs to check whether the order has shipped, even when there's no page involved.
 
-## Panel-level shared actions
+## Where actions belong
 
-Shared application actions may be available directly within a panel without a resource or model. For example, an action could synchronize an external catalogue and be invoked from a custom page, API endpoint, or agent tool.
+An action can belong to a resource or directly to a panel. For example, an action to sync a supplier's catalogue needs no model. You can offer it on a custom page, through an API, or as an agent tool. You choose each interface explicitly. Neither the UI nor an agent needs an HTTP API endpoint to run the action.
 
-These use the same action contract: interface input mapping, authorization, application rules, execution, and outcomes. They are not a separate action type. Exposure through each interface is explicit.
-
-## Reuse between panels
-
-Action definitions or behavior can be reused between panels. Each panel independently configures exposure and interface presentation. Reuse and customization must preserve the action's application rules and the invoking panel's and resource's applicable access restrictions.
-
-For example, customer and fulfilment panels can reuse cancellation behavior while providing different forms or confirmation messages.
-
-## Actions in schemas
-
-Actions can be created wherever they are needed in a schema, without requiring a resource or shared application execution. Navigating to a help page or opening a dialog are valid UI-only actions; they do not need an API or agent equivalent.
-
-Actions and similar UI controls should share presentation configuration where they express the same things. Developers should not need a different way to configure the same visual treatment simply because a control is an action.
-
-An action can combine shared application behavior with UI-specific interaction. Placing an action in a schema does not automatically expose it to an API or agent.
+Panels can share an action definition or just its behavior. A customer and a member of the fulfillment team might see different forms and confirmation messages when canceling an order. Each panel controls how it offers cancellation, while preserving the shared rules and the access restrictions of the panel and resource in use.
 
 ## Action interaction
 
-Implementations must support these configurable UI capabilities around actions:
+You can place an action anywhere in a [schema](schemas-and-components.md#schemas) and use the same styling options as similar controls. A UI-only action needs neither a resource nor a shared action behind it.
 
-| Capability | Required support |
-| --- | --- |
-| Confirmation | Ask before execution, optionally depending on the current draft. Skipping confirmation never skips required input or validation. |
-| Dialog content | Render schemas containing input, read-only content, or both in a dialog. |
-| Multi-step input | Collect input across multiple steps where needed. |
-| Cancellation | Cancel the interaction before execution. |
-| Grouped controls | Group action controls into menus or button groups. |
+You can group actions in menus or button groups. An action can open a dialog containing a schema with inputs, read-only content, or both, and collect input over several steps.
 
-These are UI capabilities, not requirements for an action's API or agent interface. Cancelling a dialog does not imply cancelling or undoing work already running.
+Users can cancel before the action runs. Once work has started, closing the dialog doesn't necessarily stop or undo it.
 
-Dialog sizing, placement, and stacking remain implementation-owned.
+## Confirmation
+
+Confirmation establishes the user's intent to run a particular action on specific targets with the proposed inputs. It doesn't give blanket permission for future work.
+
+The UI can ask for confirmation before execution, optionally based on the current draft. Skipping the prompt never skips required input or validation. [Agent interfaces](agent-interfaces.md#human-confirmation) have their own rules for when to ask.
+
+Confirmation does not override permissions, application rules, or [freshness checks](reading-data.md#read-identifiers). An [approval](work-and-reviews.md#approval-rounds) records a review decision, not the user's intent to proceed. When both are required, neither substitutes for the other.
 
 ## Shared behavior and interface responsibilities
 
-For shared application work, the action can describe its expected inputs through a typed input object. Each interface validates and transforms its own input, then maps it into that object. The action enforces its input contract and application rules. UI-only actions do not need to invent a shared execution contract.
+The shared action decides what input it accepts, who may act on which records, and when the work can proceed. It can use a model, call an application service, or perform other work. Removing an interface must not remove a rule that applies to all callers.
 
-This separation lets interfaces collect data differently while preserving the same business rules.
+| Interface | How it offers the action and collects input | How it presents the result |
+| --- | --- | --- |
+| UI | Layout, buttons, fields, and confirmation dialogs | Feedback and navigation |
+| HTTP API | Route, method, and request fields | HTTP response |
+| Agent | Tool registration, discovery, and arguments | Tool result |
 
-| The shared behavior defines | Examples |
-| --- | --- |
-| What it accepts | An input object whose fields and types describe the expected data. Its contents may include generic field-value data. |
-| Who may run it | Permissions for the caller and the affected records. |
-| When it may run | An order must still be awaiting dispatch before it can be cancelled. A refund may require [approval](work-and-reviews.md#approval-rounds) regardless of interface. |
-| What happens | Save through the model, call an application service, or perform other application work. |
-| How execution proceeds | Decide whether to continue or stop after a rejection or failure, and which changes are covered by a transaction. |
-| What it returns | Application data and an outcome, independent of UI presentation or transport-specific responses. |
-| What may not complete | Invalid input, denied access, changed record state, or work that succeeds only in part. |
-
-| Interface | What it adds |
-| --- | --- |
-| UI | Fields and their validation/transformation, layout, buttons, confirmation dialogs, result presentation, and navigation. |
-| HTTP API | Route, HTTP method, request fields and their validation/transformation, and HTTP responses. |
-| Agent | Tool registration, discovery, argument validation/transformation, and tool results. |
-
-Each interface owns mapping its validated, transformed input into the action's input object. Field names, types, and validation rules do not have to match between interfaces. API and agent definitions can be shared when their representations actually match; neither is the mandatory source for the other. Output representations and descriptions may also reuse shared definitions.
+Interfaces can reuse matching definitions, including descriptions and output representations. Neither the API nor the agent interface has to derive its definition from the other.
 
 ## Input objects, validation, and mapping
 
-**Interfaces validate, transform, and map their input into the action's input object. The action works with that object and enforces its application rules.** Validation before a transformation may be different from validation afterward.
+A shared action can describe its input with a typed object containing specific fields, generic field-value data, or both. Standard actions must work without a custom input type for each resource.
 
-Typed input objects may contain specific fields, generic field-value data, or both. Standard actions must remain usable without developers defining a separate input type for every resource.
+Each interface validates and transforms its input, then maps it into the action's input object. Names, types, and validation rules can differ between interfaces. Even within one interface, validation before a transformation can differ from validation afterward. For example, a form can check the format of a currency amount before converting it to cents, while an API accepts an integer directly. The action enforces the same input contract and refund rules in both cases.
 
-UI validation stays attached to the components collecting input and can support frontend feedback. Frontend checks do not replace server-side enforcement. Different interfaces may use different field names, representations, and validation rules while supplying the same action input.
+In the UI, validation stays with the components that collect the input. They can give immediate feedback, but client-side checks never replace server-side enforcement.
 
 ## Errors and input mapping
 
-**Each interface owns associating action errors with its inputs.** Shared actions communicate application-rule failures independently of UI field names or transport-specific request structures. A failure may identify affected action inputs where meaningful, or concern the whole action.
+The action reports application-rule failures without assuming form field names or request structures. It can identify the affected action inputs or report a problem with the action as a whole.
 
-An interface may associate an error with one input, several inputs, or a group. Where no useful association exists, it must support a general error.
-
-For example, several address fields may become one action input. An error about that input may belong to the whole address group rather than one field. The mapping need not be reversible.
+Each interface can associate a failure with one input, several inputs, or a group. It must support a general error when no useful association exists. The mapping need not be reversible: if several fields form one address, an error about that address may belong to the whole group.
 
 ## Write access
 
-**Caller-supplied changes must obey server-side authorization and application rules, regardless of interface.** This applies to specific input fields and generic field-value data alike. Restrictions needed by all callers must not exist only in one interface.
+The server must enforce authorization and application rules for every caller-supplied change, including generic field-value data. Hiding a button does not prevent an unauthorized write.
 
-Values supplied by trusted application behavior are distinct from values the caller is permitted to submit. They remain subject to the action's application rules.
-
-Implementations may reuse framework authorization and existing application rules. This guarantee does not require a new permissions system or a separate resource-wide catalogue of writable fields.
-
-## Results and response mapping
-
-**Each interface maps the action's result into its own response.** Shared execution returns application data and an outcome, not presentation instructions.
-
-| Interface | Owns |
-| --- | --- |
-| UI | Presentation of results, user feedback, and navigation. |
-| HTTP API | HTTP response representation. |
-| Agent | Tool response representation. |
-
-Results may contain records or generic data. Using standard actions should not require bespoke result definitions for every resource.
-
-## Bulk-action selection
-
-Bulk actions must support inclusion and exclusion selection modes:
-
-| Mode | Target records |
-| --- | --- |
-| Inclusion | Only explicitly selected records. |
-| Exclusion | All records matching the selection scope, except explicitly deselected records. |
-
-Selection may extend beyond the current page. Exclusion mode must support selecting across large paginated lists without requiring the caller to enumerate every included record ID.
-
-Interfaces must make the selection mode and scope clear. Execution must not silently broaden the requested selection or include excluded records. Selection does not grant permission; applicable authorization and execution-time checks still apply.
-
-Selection storage, request formats, pagination, and snapshot mechanisms remain implementation-owned.
-
-## Partial success
-
-**An action must be able to communicate partial success, not just success or failure. This is especially important for bulk actions.** Valid input does not guarantee that every requested record or step can be processed.
-
-| Cause | Example |
-| --- | --- |
-| Checks during execution | A bulk cancellation cancels some orders but rejects others because of per-record authorization or changed order state. |
-| Execution outcome | An action completes some of its intended work, but a later step fails. |
-
-The result must distinguish completed work, work that did not complete, and work whose outcome is unknown, with reasons where appropriate for the caller. For bulk actions, callers must be able to distinguish five outcomes per record: completed, rejected by a check, failed during execution, never attempted, or unknown.
-
-Each interface maps that information into its response. It may present a summary, but must not misrepresent a mixed outcome as blanket success or failure.
-
-## Execution and transaction policies
-
-**The shared action owns continuation and transaction policies.** These are execution decisions, not UI, API, or agent response settings.
-
-| Decision | What it controls |
-| --- | --- |
-| Continue or stop | Whether to process more records or steps after a rejection or failure. |
-| Transaction scope | Which changes should succeed or roll back together, where the persistence layer supports it. |
-
-Stopping does not itself undo completed work. A database rollback does not automatically undo external side effects. Results must reflect what actually completed or was rolled back.
-
-Different actions may use different policies. Defaults and execution-policy customization belong to each implementation and may follow its framework and persistence capabilities. The specification does not require independently configurable continuation or transaction controls.
-
-## Retries and unknown outcomes
-
-**Losing a response does not mean the action failed.** For example, a payment provider may have issued a refund even though the application received no reply. While the outcome is unknown, callers, including agents, must not automatically repeat the action unless it supports safe retries.
-
-For actions that support safe retries, repeating the same request must not repeat its effects. Authorized callers can retrieve the result when known. Changing the targets or inputs requires a new request. An action cannot promise safe retries for external effects unless the application can prevent duplicates there too.
-
-## Ongoing work
-
-Actions can start work that continues beyond the initial call, including work handled by host-framework queues or durable workflows.
-
-| Concern | Requirement or boundary |
-| --- | --- |
-| Initial result | Distinguish work being accepted from work completing. Successfully starting an import does not mean the import succeeded. |
-| Later status and result | Authorized callers can inspect the ongoing work and its eventual outcome through the interfaces that expose it. |
-| Execution | The host framework owns queues, durable execution, retries, and storage. Filament does not introduce its own workflow engine. |
-
-This baseline does not require percentage progress, cancellation, or a particular status API. Each interface retains responsibility for presenting the status and outcome. [Delegated agent work](agent-interfaces.md#delegated-agent-work) has additional requirements for the agent's own task.
-
-## Record duplication
-
-Implementations must provide a configurable action for creating a record from an existing one.
-
-| Concern | Required support |
-| --- | --- |
-| Copied data | Applications control which values and relationships are copied. |
-| Safeguards | Apply source-access restrictions, creation authorization, input validation, and application rules. |
-| Saving | Retain the existing saving customization capabilities. |
-
-This does not require automatic deep copying or Eloquent-specific replication behavior.
-
-## Import and export
-
-Implementations must support configurable data import and export capabilities.
-
-| Capability | Requirement |
-| --- | --- |
-| Import | Map and validate incoming values, with customizable record creation or updating. |
-| Export | Configure which records and values are exported, respecting applicable access restrictions and selection scope. |
-| Ongoing work and outcomes | Reuse the existing ongoing-work and partial-success concepts where applicable. |
-
-File formats, storage, queueing, and chunking remain implementation-owned.
-
-## Boundaries to preserve
-
-- Removing an interface must not remove shared application rules. Its own field-validation rules may differ from those of another interface. Hiding a button is not authorization.
-- UI and agent calls must not require an HTTP API endpoint to exist.
-- Exposing an action through one interface must not automatically grant access through all interfaces. Exposure and caller permissions are separate concerns.
-- Business logic may live in application services. Filament does not need to contain all of that logic.
-- Actions may be UI-only. The shared input, execution, and output responsibilities above apply when an action performs shared application work.
+Trusted application code can supply values the caller cannot set, such as the identity of the employee issuing a refund. Those values still have to satisfy the action's application rules. Implementations can use existing policies and rules without introducing a new permission system or a resource-wide list of writable fields.
 
 ## Saving data
 
-Persistence must support three levels of customization:
-
-| Approach | Required behavior |
-| --- | --- |
-| Use the default | Conventional model persistence needs no custom persistence code. |
-| Modify the default | Customize part of persistence without replacing the entire process. |
-| Replace the default | Replace persistence for one action without changing unrelated actions. |
-
-The following parts must be independently customizable without rebuilding the whole action:
+Conventional model saves need no custom persistence code. Developers can replace persistence for one action without affecting others, or customize any of three parts independently:
 
 | Part | Example |
 | --- | --- |
-| Preparing data for persistence | Add an application-calculated value before saving. |
-| Performing the write | Replace a model write with an application service. |
-| Following a successful write | Perform additional application work using the saved result. |
+| Prepare the data | Calculate an order total before saving. |
+| Perform the write | Call an application service instead of saving through the model. |
+| Follow a successful write | Use the saved order to arrange delivery. |
 
-Custom persistence must retain authorization, input-contract enforcement, and application rules; it does not replace interface input validation. Behavior required by every caller belongs in the shared action rather than only in a UI page. Redirects, toasts, and other presentation remain interface-owned.
+Changing how an action saves data leaves interface validation, the action's input contract, authorization, and application rules in place. Implementations choose how to offer these customizations and how to time them relative to a transaction.
 
-These are customization boundaries, not prescribed hooks or transaction timing.
+## Results and response mapping
+
+A shared action returns an outcome and application data, not presentation instructions. The data can include records or generic values. Standard actions need no custom result type per resource. Each [interface](#shared-behavior-and-interface-responsibilities) turns the result into its own response.
+
+## Partial success
+
+An action can complete some work even when a later step fails. Its result must distinguish completed work, work that did not complete, and work whose outcome is unknown. Give reasons where appropriate for the caller. An interface can summarize a mixed outcome but must not report it as blanket success or failure.
+
+For bulk actions, callers must be able to tell which of five outcomes applies to each record:
+
+| Outcome | Example from a bulk cancellation |
+| --- | --- |
+| Completed | The action canceled the order. |
+| Rejected by a check | The caller lacked permission or the order had already shipped. |
+| Failed during execution | The action tried to save the cancellation and the write failed. |
+| Never attempted | The action stopped before reaching the order. |
+| Unknown | The fulfillment service did not report whether it canceled the order. |
+
+## Execution and transaction policies
+
+The shared action decides whether to continue with other records or steps after a rejection or failure. It also decides which changes succeed or roll back together where the persistence layer supports transactions. Implementations set defaults and need not offer separate controls for these decisions.
+
+Stopping does not undo earlier work. Rolling back a database write does not recall a message already sent to a fulfillment service. Results must reflect what actually completed and what rolled back.
+
+## Retries and unknown outcomes
+
+**Losing a response does not mean the action failed.** A payment provider may have issued a refund even if it never replied. While the outcome is unknown, no caller, including an agent, may automatically repeat the action unless it supports safe retries.
+
+For actions that support safe retries, repeating the same request must not repeat its effects. That guarantee extends to external effects, so the application must be able to prevent duplicates there too. Authorized callers can retrieve the result once known. Changing the targets or inputs requires a new request.
+
+## Ongoing work
+
+An action can start work that continues after the initial call. The first result must distinguish acceptance from completion: starting an import does not mean the import succeeded. Authorized callers can inspect the ongoing work and its eventual outcome through each interface that exposes it. Each interface chooses how to present that information.
+
+The host framework handles queues, durable execution, retries, and storage. Filament does not introduce a workflow engine or require percentage progress, cancellation, or a particular status API. [Delegated agent work](agent-interfaces.md#delegated-agent-work) has additional requirements for the agent's own task.
+
+## Bulk-action selection
+
+Bulk actions must support two ways to select records, including across pages of a [list](reading-data.md#list-selection-capabilities):
+
+| Mode | Target records |
+| --- | --- |
+| Inclusion | Only the records the caller explicitly selected. |
+| Exclusion | All records matching the selection scope except those the caller explicitly deselected. |
+
+For example, a caller can select every order matching a filter and then deselect two orders without listing every included ID. Each interface must make the mode and scope clear. Execution must not silently broaden the selection or include excluded records. The action still checks permissions and application rules at execution time.
+
+## Record duplication
+
+Developers can configure an action to create a record from an existing one, choosing which values and relationships to copy. The action must check access to the source and permission to create the new record, validate input, enforce application rules, and support the usual [saving customizations](#saving-data). It need not copy every related record recursively.
+
+## Import and export
+
+Developers can configure imports to map and validate incoming values and customize how records are created or updated. For exports, they can choose which records and values to include within the caller's access restrictions and selection scope.
+
+Both operations follow the same rules for [ongoing work](#ongoing-work) and [partial success](#partial-success) when applicable.
 
 ---
 
-Related: [Read identifiers](reading-data.md#read-identifiers) · [Forms and input](schemas-and-components.md#forms-tables-and-infolists) · [Agent confirmation](agent-interfaces.md#human-confirmation)
+Related: [Read identifiers](reading-data.md#read-identifiers) · [Forms and input](forms.md) · [Agent confirmation](agent-interfaces.md#human-confirmation)
 
 [Back to the specification index](README.md)

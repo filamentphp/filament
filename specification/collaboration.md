@@ -4,77 +4,66 @@
 
 ## Introduction
 
-**Real-time collaboration is part of the initial scope.** Applications can adopt collaboration capabilities and their UI components independently. For example, a page can show live data without tracking history or hosting a discussion.
+When a warehouse worker dispatches an order, the support team should see it leave their list of orders awaiting dispatch. They don't need a discussion on every order or a history of every change to get a live table. Real-time collaboration is part of the initial scope, and you can use each capability and its UI components independently.
 
 ## Live-editing guarantees
 
-Live tables, forms, stats, and badges update without losing the user's filters or unsaved input.
+Live tables, forms, stats, badges, and [record history](#record-history-and-recovery) reflect only committed changes to saved records. When an order moves from one list to another, both live lists update, along with their counts and summaries. Users keep their filters.
 
-| Situation | Required behavior |
-| --- | --- |
-| Live updates arrive | Preserve unsaved edits, including input typed while a refresh is pending. |
-| Untouched values change | Allow those values to update safely without replacing local edits. |
-| A save conflicts with newer changes | Preserve the draft and offer deliberate recovery rather than silently overwriting changes. |
-| Change notifications are missed | Save-time protection must still work. |
-| Live updates stop | Indicate when data may be stale. After reconnecting, refresh with current permissions before presenting it as up to date. |
-| A record is deleted or access is lost | Stop showing unavailable data and prevent further saves to that record. Draft preservation does not override access restrictions. |
-| A record moves between lists | Refresh both affected live lists, including their counts and summaries. |
+Refreshing a form can bring in a new phone number while someone edits the customer's address. **A refresh must preserve unsaved input, even what the user typed while waiting for the refresh.** Fields they haven't touched can update in place.
 
-For independent fields, users can compare conflicting values and choose which to keep for each field. Show only values the user may read and preserve unrelated edits.
+What if two people edit the address? Even if the form missed every live update, saving still detects the conflict and keeps the draft so the user can resolve it. For independent fields, they can compare the values they're allowed to read and choose which to keep for each field without losing unrelated edits.
 
-Compare [agent suggestions](agent-interfaces.md#humanagent-handoff) with the current draft, including edits made while the agent was working. When saving a draft, applying a [stored proposal](work-and-reviews.md#stored-proposals), or reversing a saved change, compare against the latest saved values. Saving the result still checks for newer conflicts and enforces validation, [write access](actions.md#write-access), and any required approval.
+What you compare depends on where the changes are going:
 
-Live views of saved records and [record history](#record-history-and-recovery) reflect committed changes only. Comparison algorithms, locking, transport, and recovery UI details remain implementation-owned.
+- Compare [agent suggestions](agent-interfaces.md#humanagent-handoff) with the current draft, including anything the user typed while the agent was working.
+- When saving a draft, applying a [stored proposal](work-and-reviews.md#stored-proposals), or reversing a saved change, compare with the latest saved values.
+
+Someone else might save again while the user is deciding. Saving the result checks again for conflicts and still enforces validation, [write access](actions.md#write-access), and any required approval.
+
+If live updates stop, users need to know the data may be stale. On reconnecting, refresh it with current permissions before showing it as up to date. If a record disappears or the user loses access, stop showing unavailable data and prevent further saves to that record, even if the user has a draft.
 
 ## Record history and recovery
 
-Applications choose which records and fields to track. **Reversing a saved change is a new edit.** For example, a user can restore a customer's previous address without undoing a later change to their phone number.
+You choose which records and fields to track. The activity timeline shows committed changes, when they happened, who made them, and where they came from. You can record a reason and group related changes, such as all the price updates from one import. If a buyer asked an agent to run the import, distinguish the buyer who requested it from the agent or background process that did the work. An unknown actor stays unknown rather than defaulting to the current user.
 
-| Capability | Required behavior |
-| --- | --- |
-| Activity timeline | Show when changes happened, who made them, and where they came from. Support recording a reason and grouping related changes, such as those from one import. |
-| Attribution | Distinguish the person who requested work from the agent or background process that performed it. Do not assume an unknown actor was the current user. |
-| Retained values | Show previous and new values where retained. Applications can record that a field changed without storing either value. Missing values cannot be restored and must not be mistaken for empty values. |
-| Access | Apply current record and field access to history and previews. Applications may restrict access to history further. |
-| Preview | Show how reversing a change would affect the current record. Preserve unrelated edits and make conflicts with later changes clear. |
-| Apply | Require [human confirmation](agent-interfaces.md#human-confirmation) of the proposed changes, including when an agent requests recovery. Enforce current [write access](actions.md#write-access), validation, application rules, and [concurrent-edit protection](#live-editing-guarantees). Record the resulting change in the timeline. |
+You can record that a field changed without keeping either value. The timeline shows previous and new values where retained. A value you didn't keep isn't an empty field, and it can't be restored. Current record and field permissions apply to both history and recovery previews. You can restrict access to history further.
 
-Recovery does not undo external effects such as a payment. Applications can offer recovery independently of [proposals and approvals](work-and-reviews.md#stored-proposals).
+**Reversing a saved change is a new edit.** Restoring a customer's old address should leave a later correction to their phone number intact. The preview shows what would change on the record as it stands today, including any conflicts with later edits.
+
+Recovery always requires [human confirmation](actions.md#confirmation) of the proposed changes, even when an agent requests it. Applying them preserves unrelated edits, enforces current [write access](actions.md#write-access), validation, application rules, and [concurrent-edit protection](#live-editing-guarantees), and adds the new change to the timeline.
+
+Recovery doesn't undo external effects. Restoring a payment record, for example, doesn't reverse the payment itself. You can offer recovery without introducing [proposals or approvals](work-and-reviews.md#stored-proposals).
 
 ## Presence and field focus
 
-| Capability | Boundary |
-| --- | --- |
-| Participant and field-focus indicators | Show participants and field focus within an application-authorized collaboration context, such as a page or record. |
-| Informational signals | Presence and focus do not lock fields or grant access. |
-| Unsaved values | Showing focus does not imply sharing the participant's unsaved field values. |
-| Context and implementation | Applications define the relevant collaboration context. Subscription and connection mechanisms remain implementation-owned. |
+You can show who's on a page or working on a record and which field each person has in focus. You define that context and who may participate. Seeing that a colleague is editing the address doesn't lock the field, grant access, or mean you can see what they're typing.
 
 ## Page discussions
 
-| Capability | Boundary |
-| --- | --- |
-| Context | Store discussions in an application-defined context, such as a page or record. |
-| Participation | Authorized participants can read, post, reply, mention others, link to individual messages, and resolve discussions. |
-| Following | Participants can follow or unfollow a discussion for [notifications](notifications.md#lifecycle-and-access) and see which messages they have read. |
-| Access | Following, mentions, links, and notifications do not grant access or disclose content the recipient cannot access. |
-| Combined activity | Applications can show messages, [record history](#record-history-and-recovery), and other application activity in chronological order. Each item retains its own access restrictions. |
+You decide where a discussion belongs. A question about a late delivery might stay with the order, while a conversation about the week's backlog belongs on the dispatch page.
+
+Authorized participants can read and post messages, reply, mention others, link to individual messages, and resolve discussions. They can see which messages they've read and follow or unfollow a discussion for [notifications](notifications.md#lifecycle-and-access). Following, mentions, links, and notifications never grant access or reveal content the recipient can't otherwise see.
+
+You can show messages, [record history](#record-history-and-recovery), and other application activity together in chronological order. Each item keeps its own access restrictions.
 
 ## Collaboration center
 
-Panels can give users one place to return to conversations across pages. Users can find discussions they joined or follow, unread messages, and mentions, then open the original discussion in context.
+The collaboration center gives people one place in the panel to find conversations across pages. They can find discussions they've joined or followed, unread messages, and mentions, then open the original discussion where it happened.
 
-Where agents are enabled, users can resume their conversations and find ongoing and completed [delegated work](agent-interfaces.md#delegated-agent-work). Each conversation and result retains its own audience and current access restrictions. The center and the [work inbox](work-and-reviews.md#work-inbox) can appear together or independently.
+If you enable agents, users can also resume their conversations and find ongoing and completed [delegated work](agent-interfaces.md#delegated-agent-work). Each conversation and result keeps its own audience and current access restrictions.
+
+You can offer the center on its own or alongside [notifications](notifications.md) and the [work inbox](work-and-reviews.md#work-inbox). For instance, a conversation about a refund can still be useful long after the review has left the inbox.
 
 ## Collaborative rich-text editing
 
-Collaborative rich-text editing is an optional capability. Authorized participants can edit shared content together, but synchronizing edits does not itself publish or apply that content to the business record.
+Collaborative rich-text editing is optional for implementations. Where supported, two editors can work on a product description together without changing what customers see. Authorized participants can tell their shared edits, saved drafts, and published content apart. Synchronizing edits doesn't apply them to the product record.
 
-Participants can distinguish shared edits, saved drafts, and published content. Where discussions are enabled, participants can attach a discussion to a passage. Edits must not silently move it to unrelated text.
+If you also enable discussions, editors can attach one to a passage. Editing the passage must never silently move the discussion to unrelated text.
 
-Publishing applies the selected version through the application's current authorization and application rules. Later edits remain in the draft. If the published content has changed independently, preserve the draft and surface the conflict. Saving unrelated fields must not publish or replace shared work.
+Publishing applies the selected version under the application's current permissions and rules. Later edits stay in the draft. If someone changed the published description independently, keep the draft and show the conflict. Saving an unrelated field, such as the price, must neither publish nor replace the editors' work.
 
-[Record history](#record-history-and-recovery) does not require a history of unsaved drafts. Editor technology, synchronization, and draft storage remain implementation-owned.
+[Record history](#record-history-and-recovery) doesn't require a history of unsaved drafts.
 
 ---
 
