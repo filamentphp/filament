@@ -870,7 +870,6 @@ fn repeater_counts() -> Page {
     )])
 }
 
-/// Selects whose options sit in groups, from fixed options, a search and a label callback.
 /// Checkboxes that fill from loose values, validate as accepted or declined, and fix a
 /// repeater's items, refilling with their last submission.
 fn checkboxes() -> Page {
@@ -912,6 +911,7 @@ fn checkboxes() -> Page {
     })])
 }
 
+/// Selects whose options sit in groups, from fixed options, a search and a label callback.
 fn select_siblings() -> Page {
     let options = || [("1", "One"), ("2", "Two"), ("3", "Three")];
 
