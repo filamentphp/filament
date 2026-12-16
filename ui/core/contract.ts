@@ -135,6 +135,7 @@ export interface SchemaComponentProps {
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
+    checkbox: CheckboxFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
     'collection-item': CollectionItemProps
@@ -927,6 +928,12 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
      * decimal and has no step buttons.
      */
     step: TextInputStep | null
+}
+
+/** The `props` of a `checkbox` component. Its state is `true` or `false`. */
+export interface CheckboxFieldProps extends FieldProps {
+    /** Shows the label beside the box instead of above it. `inlineLabel` takes precedence. */
+    inline: boolean
 }
 
 /** One option of a select. */

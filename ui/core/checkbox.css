@@ -1,0 +1,68 @@
+.fi-checkbox-input {
+    @apply inline-flex size-4 shrink-0 items-center justify-center rounded p-0 align-middle;
+
+    border: 0;
+    background-color: var(--fi-control-bg);
+    color: var(--fi-button-color);
+    /* The edge is all that shows an unchecked box, so it needs the muted text color's contrast, not a field ring's. */
+    outline: var(--fi-border-width) solid var(--fi-muted-color);
+    box-shadow: var(--fi-control-shadow);
+    transition:
+        background-color var(--fi-motion-duration) var(--fi-motion-easing),
+        outline-color var(--fi-motion-duration) var(--fi-motion-easing),
+        box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
+
+    &[data-checked] {
+        background-color: var(--fi-button-bg);
+        outline-color: var(--fi-button-bg);
+    }
+
+    &:hover:not([data-checked], [data-disabled]) {
+        outline-color: var(--fi-text-color);
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        box-shadow:
+            var(--fi-control-shadow),
+            0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+    }
+
+    &.fi-invalid {
+        outline-color: var(--fi-danger-ring-color);
+
+        &[data-checked] {
+            background-color: var(--fi-danger-ring-color);
+        }
+
+        &:focus-visible {
+            box-shadow:
+                var(--fi-control-shadow),
+                0 0 0 var(--fi-focus-halo-width) var(--fi-danger-halo-color);
+        }
+    }
+
+    &[data-disabled] {
+        @apply cursor-not-allowed;
+
+        background-color: var(--fi-control-disabled-bg);
+        outline-color: var(--fi-control-ring-color);
+
+        &[data-checked] {
+            background-color: var(--fi-muted-color);
+            outline-color: var(--fi-muted-color);
+        }
+    }
+
+    & .fi-checkbox-input-indicator {
+        @apply flex size-full;
+
+        & svg {
+            @apply size-full;
+        }
+    }
+}
+
+.fi-fo-checkbox-inline .fi-fo-field-label {
+    @apply inline-flex items-center gap-x-3;
+}

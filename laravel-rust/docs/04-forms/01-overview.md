@@ -44,6 +44,7 @@ To load and save a model instead, use [persistence](persistence). To give callba
 Filament provides these fields:
 
 - [Text input](text-input)
+- [Checkbox](checkbox)
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)

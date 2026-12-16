@@ -43,6 +43,7 @@ import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
+import { CheckboxField } from './checkbox'
 import { UnorderedList } from './unordered-list'
 import { canCloneFiles } from './upload-queue'
 import { type SurfaceAnchor, SurfaceOwner, SurfaceTrigger } from './use-surface'
@@ -140,6 +141,9 @@ registerBuiltIns({
         )) satisfies ComponentRenderer<SchemaComponentProps['text-input']>,
         { convertValue: convertTextInputValue },
     ),
+    checkbox: ((props, { slots }) => (
+        <CheckboxField {...props} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['checkbox']>,
     'file-upload': Object.assign(
         ((props, { key, slots }) => (
             <FileUpload {...props} componentKey={key} slots={slots} />

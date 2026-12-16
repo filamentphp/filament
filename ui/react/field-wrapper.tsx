@@ -82,6 +82,8 @@ export interface FieldWrapperProps
     group?: boolean
     /** Announces the required mark, for a control that can't expose its own required state. */
     announceRequired?: boolean
+    /** Content before the label's text, inside the label, such as an inline checkbox. */
+    labelPrefix?: ReactNode
     /** Content after the label's text, inside the label. */
     labelSuffix?: ReactNode
     className?: string
@@ -118,6 +120,7 @@ export function FieldWrapper({
     slots = {},
     group = false,
     announceRequired,
+    labelPrefix,
     labelSuffix,
     className,
     rootProps,
@@ -152,6 +155,7 @@ export function FieldWrapper({
         : 'fi-fo-field-label'
     const labelContent = (
         <>
+            {labelPrefix}
             <span className="fi-fo-field-label-content">
                 {label}
                 {(markedAsRequired ?? required) && !disabled && (

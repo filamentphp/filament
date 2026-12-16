@@ -55,6 +55,7 @@ To load and save a Laravel Go model instead, use [persistence](persistence). To 
 Filament provides these fields:
 
 - [Text input](text-input)
+- [Checkbox](checkbox)
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)
