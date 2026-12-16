@@ -6,6 +6,7 @@ use Filament\Tests\Rector\Rules\ScopePestTestHelpersRector;
 use Rector\Caching\ValueObject\Storage\MemoryCacheStorage;
 use Rector\CodingStyle\Rector\Assign\SplitDoubleAssignRector;
 use Rector\CodingStyle\Rector\FuncCall\StrictArraySearchRector;
+use Rector\CodingStyle\Rector\FuncCall\VersionCompareFuncCallToConstantRector;
 use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
 use Rector\CodingStyle\Rector\String_\UseClassKeywordForClassNameResolutionRector;
 use Rector\Config\RectorConfig;
@@ -120,6 +121,10 @@ return RectorConfig::configure()
             __DIR__ . '/packages/actions/src/Concerns/InteractsWithSelectedRecords.php',
             __DIR__ . '/packages/panels/src/Navigation/NavigationManager.php',
             __DIR__ . '/packages/schemas/src/Components/Concerns/CanBeRepeated.php',
+        ],
+        // Checks older PHP runtimes outside the version range assumed by static analysis.
+        VersionCompareFuncCallToConstantRector::class => [
+            __DIR__ . '/packages/upgrade/src/check-compatibility.php',
         ],
         // Kept uninitialized on purpose to test unset properties.
         RestoreDefaultNullToNullableTypePropertyRector::class => [

@@ -189,6 +189,7 @@ it('asserts no matching export was dispatched without rejecting other exports', 
         return false;
     }))->toBe($fake);
     expect($seenMinimums)->toBe([2.0, 5.0]);
+
     $fake->assertDispatched(ActionPostExporter::class, static fn (Export $export, Builder $query): bool => $query->count() === 1);
 
     expect(fn () => $fake->assertNotDispatched(ActionPostExporter::class))->toThrow(AssertionFailedError::class)

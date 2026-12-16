@@ -1658,11 +1658,13 @@ describe('item actions', function (): void {
 
         $livewire = livewire(BuilderWithItemActions::class)->set('data.group.items', $items);
         $livewire->call('mountAction', 'moveDown', ['item' => (string) $keys[0]], ['schemaComponent' => 'form.group.items']);
+
         expect($livewire->get('data.group.items'))->toBe([$keys[1] => $items[$keys[1]], $keys[0] => $items[$keys[0]], $keys[2] => $items[$keys[2]]]);
         $livewire->call('mountAction', 'moveUp', ['item' => (string) $keys[0]], ['schemaComponent' => 'form.group.items']);
         expect($livewire->get('data.group.items'))->toBe($items);
         $livewire->call('mountAction', 'moveUp', ['item' => $keys[0]], ['schemaComponent' => 'form.group.items']);
         $livewire->call('mountAction', 'moveDown', ['item' => $keys[2]], ['schemaComponent' => 'form.group.items']);
+
         expect($livewire->get('data.group.items'))->toBe($items);
         $livewire->call('mountAction', 'reorder', ['items' => [(string) $keys[2], (string) $keys[0]]], ['schemaComponent' => 'form.group.items']);
         expect($livewire->get('data'))->toBe([
@@ -1737,6 +1739,7 @@ describe('item actions', function (): void {
         $livewire = livewire(BuilderWithItemActions::class)->set('data.group.items', $items);
 
         $livewire->callAction(TestAction::make('moveDown')->schemaComponent('group.items')->arguments(['item' => 'first']));
+
         expect($livewire->get('data.group.items'))->toBe([
             'second' => $items['second'],
             'first' => $items['first'],

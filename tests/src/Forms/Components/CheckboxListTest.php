@@ -654,6 +654,7 @@ describe('eager loading', function (): void {
 
         $eagerUser = $user->fresh();
         $eagerUser->load('teams');
+
         expect($eagerUser->relationLoaded('teams'))->toBeTrue();
 
         DB::flushQueryLog();
@@ -696,6 +697,7 @@ describe('eager loading', function (): void {
 
         $eagerUser = $user->fresh();
         $eagerUser->load('teams');
+
         expect($eagerUser->relationLoaded('teams'))->toBeTrue();
 
         DB::flushQueryLog();

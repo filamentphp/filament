@@ -500,6 +500,7 @@ describe('serialization', function (): void {
         expect($array['color'])->toBe('gray');
         expect($array['tooltip'])->toBe('Click for options');
         expect($array['actions'])->toHaveCount(2);
+
         $restored = ActionGroup::fromArray($array);
         expect($restored->getLabel())->toBe('Actions');
         expect($restored->getColor())->toBe('gray');

@@ -650,12 +650,16 @@ class MakePageCommand extends Command
                         method_exists($resourceModelFqn, $relationship) &&
                         (($relationshipInstance = app($resourceModelFqn)->{$relationship}()) instanceof Relation) &&
                         class_exists($relationshipInstance->getRelated()::class) &&
-                        in_array($relationshipInstance::class, [
-                            HasMany::class,
-                            BelongsToMany::class,
-                            MorphMany::class,
-                            MorphToMany::class,
-                        ])
+                        in_array(
+                            $relationshipInstance::class,
+                            [
+                                HasMany::class,
+                                BelongsToMany::class,
+                                MorphMany::class,
+                                MorphToMany::class,
+                            ],
+                            true,
+                        )
                     ) {
                         $relationshipType = $relationshipInstance::class;
                     } else {

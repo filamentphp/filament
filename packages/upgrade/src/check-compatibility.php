@@ -20,7 +20,7 @@ ConfirmPrompt::fallbackUsing(function (ConfirmPrompt $prompt): bool {
         return $prompt->default;
     }
 
-    return in_array($input, ['y', 'yes', '1']);
+    return in_array($input, ['y', 'yes', '1'], true);
 });
 
 render('<p class="text-blue font-bold">Checking PHP version compatibility with v4...</p>');
@@ -56,7 +56,7 @@ try {
             }
         }
     }
-} catch (Throwable $exception) {
+} catch (Throwable) {
 }
 
 if ($laravelVersion !== null && version_compare($laravelVersion, '11.28.0', '<')) {

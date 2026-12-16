@@ -229,7 +229,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
             if (! $file->exists()) {
                 return null;
             }
-        } catch (UnableToCheckFileExistence $unableToCheckFileExistence) {
+        } catch (UnableToCheckFileExistence) {
             return null;
         }
 

@@ -186,6 +186,7 @@ it('preserves CSV cells when importing RFC CSV and re-importing generated CSV', 
     $reader->setEscape('');
     $reader->setDelimiter($source === 'failure' ? ',' : ($delimiter ?? ','));
     $reader->setHeaderOffset(0);
+
     expect(array_values(iterator_to_array($reader->getRecords())))->toBe(array_map(
         static fn (array $row): array => $source === 'failure' ? [...$row, 'error' => 'INERT_ERROR'] : $row,
         $csvRows,

@@ -862,6 +862,7 @@ it('can load state from a `HasOne` relationship using eager loaded data without 
 
     $eagerUser = $user->fresh();
     $eagerUser->load('profile');
+
     expect($eagerUser->relationLoaded('profile'))->toBeTrue();
 
     DB::flushQueryLog();

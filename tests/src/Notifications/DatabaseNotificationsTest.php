@@ -146,6 +146,7 @@ describe('user isolation', function (): void {
 
         config()->set('auth.guards.notifications', ['driver' => 'session', 'provider' => 'notification-users']);
         config()->set('auth.providers.notification-users', ['driver' => 'eloquent', 'model' => DatabaseNotificationsOtherUser::class]);
+
         auth('notifications')->setUser($this->otherUser);
 
         // The default guard remains authenticated as a different model with the same key.
@@ -285,7 +286,7 @@ describe('user isolation', function (): void {
     it('resolves matching private broadcast channels without confusing guards or model keys', function (string $component): void {
         Notifications::authGuard('notifications');
 
-        if (in_array($component, [PanelDatabaseNotifications::class, PanelNotifications::class])) {
+        if (in_array($component, [PanelDatabaseNotifications::class, PanelNotifications::class], true)) {
             DatabaseNotifications::authGuard('web');
             Notifications::authGuard('web');
         }

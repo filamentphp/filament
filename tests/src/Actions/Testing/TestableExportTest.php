@@ -117,6 +117,7 @@ it('uses supplied export context through `getExporter()` and container bindings 
     };
     $export->exporter = 'AnOldExporter';
     $export->setRelation('user', $exportOwner);
+
     app()->bind(Export::class, static fn (): Export => throw new LogicException('A context was supplied'));
     app()->bind(RowTestExporter::class, ContextRowTestExporter::class);
 

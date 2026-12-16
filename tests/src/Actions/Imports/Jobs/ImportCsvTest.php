@@ -96,6 +96,7 @@ it('accounts for mixed rows and preserves only permitted original values in the 
     app(CsvImportFailureContentGenerator::class)($this->import, $csv);
     $reader = Reader::fromString($csv->toString());
     $reader->setHeaderOffset(0);
+
     expect(array_map($sortRowKeys, array_values(iterator_to_array($reader->getRecords()))))->toBe(array_map($sortRowKeys, [
         [...$expectedData[0], 'error' => 'The title field is required.'],
         [...$expectedData[1], 'error' => 'Rejected by importer.'],

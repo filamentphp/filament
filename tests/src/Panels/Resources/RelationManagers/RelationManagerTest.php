@@ -144,6 +144,7 @@ describe('rendering and authorization', function (): void {
         $actionResponse = $actionAllowed ? Response::allow('Action grant.') : Response::denyAsNotFound('Action denial.', 'action-denied');
         app()->bind(DepartmentPolicy::class . '::create', static fn (): Response => $ownerResponse);
         app()->bind(TicketPolicy::class . '::create', static fn (): Response => $actionResponse);
+
         $ticket = Ticket::factory()->create();
 
         CreateAction::configureUsing(

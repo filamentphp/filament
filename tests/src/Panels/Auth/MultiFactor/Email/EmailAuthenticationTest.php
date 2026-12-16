@@ -443,6 +443,7 @@ describe('failure cases', function (): void {
 
         session()->put($legacyCodeSessionKey, Hash::make('123456'));
         session()->put($legacyCodeExpirySessionKey, now()->addMinutes(4));
+
         $staleSessionData = session()->all();
 
         expect($emailAuthentication->verifyCode('654321', $userToAuthenticate))->toBeFalse()
@@ -469,10 +470,12 @@ describe('failure cases', function (): void {
 
         session()->put($legacyCodeSessionKey, Hash::make('111111'));
         session()->put($legacyCodeExpirySessionKey, now()->addMinute());
+
         $olderSessionData = session()->all();
 
         session()->put($legacyCodeSessionKey, Hash::make('123456'));
         session()->put($legacyCodeExpirySessionKey, now()->addMinutes(4));
+
         $staleSessionData = session()->all();
 
         if ($cacheFormat === 'current') {

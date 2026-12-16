@@ -876,7 +876,7 @@ describe('custom database summaries', function (): void {
 
     it('preserves filters, scopes, page boundaries and summary callbacks without SQL subqueries', function (): void {
         foreach ([0, 2, 7, 11, 29, 53, 97] as $rating) {
-            Post::factory()->create(['rating' => $rating, 'is_published' => in_array($rating, [2, 11, 53])]);
+            Post::factory()->create(['rating' => $rating, 'is_published' => in_array($rating, [2, 11, 53], true)]);
         }
 
         Post::factory()->create(['rating' => 199])->delete();
@@ -908,7 +908,7 @@ describe('custom database summaries', function (): void {
 
     it('preserves a selected and limited source before applying summary callbacks', function (): void {
         foreach ([2, 7, 11, 29, 53, 97] as $rating) {
-            Post::factory()->create(['rating' => $rating, 'is_published' => in_array($rating, [2, 11, 53])]);
+            Post::factory()->create(['rating' => $rating, 'is_published' => in_array($rating, [2, 11, 53], true)]);
         }
 
         $column = livewire(TestTableWithNativeSummaries::class)->instance()->getTable()->getColumn('rating');

@@ -396,6 +396,7 @@ describe('reordering', function (): void {
         $component = livewire(PostsReorderableTable::class, ['direction' => $direction]);
 
         $component->call('moveTableRecord', (string) $orderedPosts[0]->getKey(), 'down');
+
         expect($posts->map(fn (Post $post): int => postSort($post->getKey()))->all())->toBe([1, 2, 3]);
 
         $component->call('toggleTableReordering')
@@ -620,8 +621,8 @@ describe('reordering', function (): void {
         $component->call('moveTableRecord', (string) $shownKeys[0], 'down');
 
         $expectedKeys = $posts->map->getKey()->all();
-        $firstIndex = array_search($shownKeys[0], $expectedKeys);
-        $secondIndex = array_search($shownKeys[1], $expectedKeys);
+        $firstIndex = array_search($shownKeys[0], $expectedKeys, true);
+        $secondIndex = array_search($shownKeys[1], $expectedKeys, true);
         [$expectedKeys[$firstIndex], $expectedKeys[$secondIndex]] = [$expectedKeys[$secondIndex], $expectedKeys[$firstIndex]];
 
         expect(Post::query()->orderBy('sort', $direction)->pluck('id')->all())->toBe($expectedKeys)
