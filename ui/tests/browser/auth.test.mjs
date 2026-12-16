@@ -4,6 +4,7 @@ import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
 import { addTheme, assertAccessible } from './fixtures/accessibility.mjs'
+import { confirmedButton } from './fixtures/repeater.mjs'
 
 const bundle = await build({
     stdin: {
@@ -673,6 +674,56 @@ test('account submit actions target their enclosing form or its key and respect 
         await expect(page.getByRole('status')).toHaveText(name)
         await expect(secret).toHaveValue('')
     }
+})
+
+test('confirming a login action submits the enclosing account form exactly once', async (context) => {
+    const options = {
+        schema: [
+            form(null, { email, password: null }, [
+                input('email', 'Email address', 'email'),
+                input('password', 'Password', 'password'),
+                confirmedButton(
+                    'form.login',
+                    { label: 'Sign in', submit: true },
+                    {
+                        props: {
+                            heading: 'Sign in?',
+                            submitActionLabel: 'Proceed',
+                        },
+                    },
+                ),
+            ]),
+        ],
+    }
+    const page = await start(context, account('login', options))
+    const requests = []
+    page.on('request', (request) => requests.push(request.url()))
+    const secret = page.getByLabel('Password')
+    const login = page.getByRole('button', { name: 'Sign in' })
+    await login.click()
+    await expect(secret).toBeFocused()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    expect(requests).toEqual([])
+
+    await secret.fill(password)
+    await login.click()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(login).toBeFocused()
+    await expect(secret).toHaveValue(password)
+    expect(requests).toEqual([])
+
+    await secret.press('Enter')
+    await visit(
+        page,
+        'button',
+        'Proceed',
+        loginUrl,
+        account('login', { ...options, status: 'Submitted' }),
+        { email, password },
+    )
+    await expect(page.getByRole('status')).toHaveText('Submitted')
+    await expect(secret).toHaveValue('')
+    expect(requests).toEqual([`https://filament.test${loginUrl}`])
 })
 
 test('account errors reveal collapsed fields without resetting other disclosures', async (context) => {

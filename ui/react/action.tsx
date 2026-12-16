@@ -495,6 +495,11 @@ export function Action({
         if (!surface || unavailable || validation.current) return false
         setError(null)
         try {
+            // The browser can't focus an invalid field once the dialog makes the form inert.
+            const target = formKey && targets?.forms.get(formKey)
+            if (target && !target.noValidate && !target.reportValidity())
+                return false
+
             const supplied = { ...defaults, ...mount }
             // A replacement can forward the row arguments it received. The row still owns them.
             if (replacing && mount && operation.arguments) {
