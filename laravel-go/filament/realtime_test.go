@@ -96,6 +96,41 @@ func TestRecordChangesOnlySignalAfterTheOuterCommit(t *testing.T) {
 	}
 }
 
+func TestRecordChangesCaptureAnEmbeddedIDBeforeCommit(t *testing.T) {
+	type ArticleKey struct{ ID int64 }
+	type article struct {
+		*ArticleKey
+		Title string
+	}
+	client := laraveltest.New(t, laravel.Options{
+		Packages: []laravel.Package{realtime.New().Observe[article]()},
+		Drivers:  []db.Driver{sqlite.Driver},
+	}, laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite::memory:"}))
+	broadcasts := broadcasttest.New(client)
+	ctx := client.Context()
+	if _, err := db.Exec(ctx, "create table articles (id integer primary key, title text)"); err != nil {
+		t.Fatal(err)
+	}
+	record := article{ArticleKey: &ArticleKey{ID: 7}, Title: "Original"}
+	if err := model.Create(ctx, &record); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Update(ctx, &record, db.Values{"title": "Changed"}); err != nil {
+			return err
+		}
+		record.ID = 8
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	messages := broadcasts.Broadcasts()
+	if len(messages) != 2 || messages[0].Channels[0] != messages[1].Channels[0] {
+		t.Fatal("expected the update to signal the original article")
+	}
+}
+
 func TestRealtimeRefreshesAnAPIResponseUntilItsSubjectKeyChanges(t *testing.T) {
 	type shipment struct{ ID, Status string }
 	current := shipment{ID: "7", Status: "In transit"}
@@ -235,13 +270,14 @@ func TestRecordChannelsMatchGeneratedUUIDsForReadsAndWrites(t *testing.T) {
 }
 
 func TestRecordChannelsSeparateModelsAndConnectionsWithTheSameKey(t *testing.T) {
+	main := config.Connection{URL: "sqlite:" + t.TempDir() + "/main.sqlite"}
 	client := laraveltest.New(t, laravel.Options{
 		Packages: []laravel.Package{realtime.New().Observe[persistedArticle]().Observe[persistedNote]()},
 		Drivers:  []db.Driver{sqlite.Driver},
 		Configure: func(configuration *config.Config, _ *config.Env) {
 			configuration.Database = config.Database{
-				Connection:  config.Connection{URL: "sqlite::memory:"},
-				Connections: map[string]config.Connection{"second": {URL: "sqlite::memory:"}},
+				Default:     "main",
+				Connections: map[string]config.Connection{"main": main, "second": {URL: "sqlite::memory:"}},
 			}
 		},
 	})
@@ -287,6 +323,13 @@ func TestRecordChannelsSeparateModelsAndConnectionsWithTheSameKey(t *testing.T) 
 	if err := realtime.BroadcastChange(ctx, article); err != nil {
 		t.Fatal(err)
 	}
+	if err := realtime.BroadcastChange(db.Connection(ctx, "main"), article); err != nil {
+		t.Fatal(err)
+	}
+	messages = broadcasts.Broadcasts()
+	if messages[2].Channels[0] != messages[3].Channels[0] {
+		t.Fatal("expected the default database and its named connection to share a channel")
+	}
 	if err := realtime.BroadcastChange(ctx, persistedNote{ID: 7}); err != nil {
 		t.Fatal(err)
 	}
@@ -307,6 +350,29 @@ func TestRecordChannelsSeparateModelsAndConnectionsWithTheSameKey(t *testing.T) 
 	}
 	if len(channels) != 4 {
 		t.Fatalf("got %d channels, want 3 model channels and one application-wide subject key", len(channels))
+	}
+}
+
+func TestRuntimeDatabasesNeedExplicitSubjectKeys(t *testing.T) {
+	client := newClient(t, realtime.New().Observe[persistedArticle]())
+	broadcasts := broadcasttest.New(client)
+	connection, err := db.Open(db.Config{URL: "sqlite::memory:"}, sqlite.Driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := connection.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	ctx := connection.Context(client.Context())
+	if err := realtime.BroadcastChange(ctx, persistedArticle{ID: 7}); err == nil {
+		t.Fatal("expected an error instead of signaling the default database")
+	}
+	broadcasts.AssertNothingBroadcasted()
+	if err := realtime.BroadcastChange(ctx, "customer.42.articles.7"); err != nil {
+		t.Fatal(err)
 	}
 }
 

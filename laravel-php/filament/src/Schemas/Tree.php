@@ -501,7 +501,7 @@ class Tree
             return null;
         }
 
-        if (! filled($entry->component->getKey()) || $this->root !== '' || count($here->getComponentDefinitionPath()) > 1
+        if (! filled($entry->component->getKey()) || $this->root !== '' || $here->getAncestorDrafts() !== []
             || ! array_all($entry->ancestors, static fn (ResolvedComponent $parent): bool => $parent->component->allowsRealtime())
             || ! $this->isReadOnly($entry)) {
             throw new LogicException('Real-time updates require a keyed, read-only page component.');

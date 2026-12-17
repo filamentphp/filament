@@ -746,7 +746,7 @@ function SubjectSubscription({
     setViews: Dispatch<SetStateAction<Map<string, SubjectView>>>
 }) {
     const url = useContext(MethodsUrlContext)
-    // A newer snapshot can supersede a refused join. Rejoin only if the component is still available.
+    // Only rejoin if a newer snapshot kept this component available despite a refusal.
     const [refusal, setRefusal] = useState(0)
 
     useEffect(

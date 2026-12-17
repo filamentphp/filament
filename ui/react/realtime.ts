@@ -38,6 +38,7 @@ interface Listener {
 }
 
 const listeners = new Map<string, Set<Listener>>()
+const rejectedSockets = new WeakMap<Subscription, string>()
 let connect: Realtime | undefined
 let client: Client | undefined
 // A parent read and a nested component read can complete in either order.
@@ -90,7 +91,7 @@ export function subscribeToSubject(
         node: Exclude<SchemaComponent, { hidden: true }> | null,
         sequence: number,
     ) => void,
-    joinRefused: (sequence: number) => void,
+    rejoinIfAvailable: (sequence: number) => void,
 ) {
     const controller = new AbortController()
     let pending = false
@@ -163,6 +164,7 @@ export function subscribeToSubject(
                     result.realtime.channel !== channel
                 ) {
                     replace(null, sequence)
+                    if (dirty) rejoinIfAvailable(sequence)
                     break
                 }
                 // Skip the first superseded read, but keep showing progress under continuous writes.
@@ -176,6 +178,7 @@ export function subscribeToSubject(
     }
 
     function ready() {
+        rejectedSockets.delete(subscription)
         generation++
         void refresh()
     }
@@ -186,14 +189,27 @@ export function subscribeToSubject(
         client = undefined
     }
     const socket = client
+    function rejected() {
+        // Pusher keeps a broker-rejected join pending until the socket reconnects.
+        if (socket && subscription.subscriptionPending)
+            rejectedSockets.set(subscription, socket.connection.socket_id)
+    }
     function visible() {
         if (document.visibilityState !== 'visible') return
         if (
             socket?.connection.state === 'connected' &&
-            !subscription.subscribed &&
-            !subscription.subscriptionPending
-        )
-            socket.subscribe(channel)
+            !subscription.subscribed
+        ) {
+            if (!subscription.subscriptionPending) socket.subscribe(channel)
+            else if (
+                rejectedSockets.get(subscription) ===
+                socket.connection.socket_id
+            ) {
+                rejectedSockets.delete(subscription)
+                socket.disconnect()
+                socket.connect()
+            }
+        }
         void refresh()
     }
 
@@ -212,12 +228,13 @@ export function subscribeToSubject(
             read<Grant>('filament:authorizeRealtime', socketId),
         unavailable: (sequence) => {
             replace(null, sequence)
-            joinRefused(sequence)
+            rejoinIfAvailable(sequence)
         },
     }
     members.add(member)
     const subscription = socket.subscribe(channel)
     subscription.bind('pusher:subscription_succeeded', ready)
+    subscription.bind('pusher:subscription_error', rejected)
     subscription.bind('filament.subject.changed', refresh)
     if (socket.connection.state === 'disconnected') socket.connect()
     if (subscription.subscribed) ready()
@@ -225,9 +242,11 @@ export function subscribeToSubject(
     return () => {
         controller.abort()
         subscription.unbind('pusher:subscription_succeeded', ready)
+        subscription.unbind('pusher:subscription_error', rejected)
         subscription.unbind('filament.subject.changed', refresh)
         members.delete(member)
         if (members.size) return
+        rejectedSockets.delete(subscription)
         listeners.delete(channel)
         // Pusher defers leaving a pending channel until the join succeeds, which may never happen.
         const reset = subscription.subscriptionPending

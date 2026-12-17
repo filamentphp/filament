@@ -57,7 +57,7 @@ Pass `false` to turn updates off. If a callback returns `false`, the component w
 
 You may refresh a whole repeatable entry, but not an individual item. Keep the component outside modals. The component, its children and its ancestors must be read-only, without forms, fields, actions, modal definitions, uploads or write methods.
 
-Refreshing a summary leaves a separate form's draft alone and doesn't check for conflicting saves. If the form must work after the record disappears, omit the summary from a dynamic schema instead of failing the entire page with a not-found error.
+Refreshing a summary leaves a separate form's draft alone and doesn't check for conflicting saves. Filament resolves the page schema for every request, so if other summaries or forms must keep working after a record disappears, omit its summary from a dynamic schema instead of failing the page with a not-found error.
 
 ## Observing model changes
 
@@ -82,6 +82,8 @@ laravel.Options{
 Filament listens for the registered type's `model.Created`, `model.Updated` and `model.Deleted` events. It signals the record's private channel after the outer transaction commits, without sending any record values.
 
 Use the same application key, database connection name, writer URL, table and stable, nonzero `ID` (string, integer or `uuid.UUID`) wherever you read and write the record. Models don't retain their connection, so select it on the request context before the page runs, not just inside the resolver.
+
+For a database opened at runtime with `db.Open()`, use an [explicit subject key](#refreshing-data-from-an-api) that includes the tenant ID and broadcast that key manually instead of observing the model.
 
 ## Scoping updates to a viewer
 
@@ -132,6 +134,8 @@ func renamePost(ctx context.Context, post *models.Post, title string) error {
 	return realtime.BroadcastChange(ctx, post)
 }
 ```
+
+An invalid subject returns an error even if the write already committed. Filament reports delivery failures separately, so a successful call doesn't confirm delivery.
 
 For writes outside Laravel, have your application dispatch the signal after the writer commits. Filament doesn't watch the database or infer which related records your callbacks read.
 

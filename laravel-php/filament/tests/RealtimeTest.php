@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Actions\Action;
 use Filament\Expression;
 use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\Form;
@@ -7,6 +8,7 @@ use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Illuminate\Auth\GenericUser;
@@ -85,6 +87,19 @@ it('signals only after the outer commit on the writing connection, including man
     $channel = $this->broadcaster->messages[0][0][0];
     expect($channel)->toStartWith('private-')
         ->and($this->broadcaster->messages)->toBe(array_fill(0, 4, [[$channel], 'filament.subject.changed', []]));
+});
+
+it('distinguishes records with the same ID in separately prefixed tables', function (): void {
+    $project = LiveProject::create(['name' => 'Original']);
+    DB::connection()->setTablePrefix('customer_');
+    Schema::create('live_projects', static function (Blueprint $table): void {
+        $table->id();
+        $table->string('name');
+    });
+    $other = LiveProject::create(['name' => 'Other']);
+
+    expect($other->getKey())->toBe($project->getKey())
+        ->and($this->broadcaster->messages[1][0])->not->toBe($this->broadcaster->messages[0][0]);
 });
 
 it('does not guess the writing connection for a subject key', function (): void {
@@ -291,6 +306,22 @@ it('rejects an unkeyed subscription without evaluating its condition at registra
         Text::make('Summary')->realtime(static fn (): never => throw new LogicException('Condition ran')),
     ])])->register();
 })->throws(LogicException::class, 'Real-time updates require a keyed, read-only page component.');
+
+it('rejects `realtime()` when preparing a dynamic modal', function (bool $isLazy): void {
+    Panel::make('admin')->pages([Page::make('projects')->content([
+        Action::make('open')->modal(Modal::make()->lazy($isLazy)->schema(static fn (): array => [
+            Text::make('Summary')->key('summary')->realtime(static fn (): never => throw new LogicException('Condition ran')),
+        ])),
+    ])])->register();
+
+    $this->withoutExceptionHandling();
+
+    if ($isLazy) {
+        $this->postJson('/admin/projects', ['component' => 'open', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']]);
+    } else {
+        $this->get('/admin/projects', ['X-Inertia' => 'true']);
+    }
+})->with([true, false])->throws(LogicException::class, 'Real-time updates require a keyed, read-only page component.');
 
 it('rejects a live target containing an editable form at registration', function (): void {
     Panel::make('admin')->pages([Page::make('projects')->content([

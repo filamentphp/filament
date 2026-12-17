@@ -41,7 +41,7 @@ Pass `false` to turn updates off. If a callback returns `false`, the component w
 
 You may refresh a whole repeatable entry, but not an individual item. Keep the component outside modals. The component, its children and its ancestors must be read-only, without forms, fields, actions, modal definitions, uploads or write methods.
 
-Refreshing a summary leaves a separate form's draft alone and doesn't check for conflicting saves. If the form must work after the record disappears, omit or hide the summary instead of failing the entire page with `findOrFail()`.
+Refreshing a summary leaves a separate form's draft alone and doesn't check for conflicting saves. Filament resolves the page schema for every request, so if other summaries or forms must keep working after a record disappears, omit or hide its summary instead of failing the page with `findOrFail()`.
 
 ## Observing model changes
 
@@ -56,7 +56,7 @@ FilamentRealtime::observe(Post::class);
 
 Filament listens for the registered class's `created`, `updated` and `deleted` events. It signals the record's private channel after the outer transaction commits, without sending any record values.
 
-Use the same application key, connection name, database, table and stable record key wherever you read and write the record. The model must have its key when the event fires.
+Use the same application key, connection name, database, table prefix, table and stable record key wherever you read and write the record. The model must have its key when the event fires.
 
 ## Scoping updates to a viewer
 
@@ -91,6 +91,8 @@ function renamePost(Post $post, string $title): void
     FilamentRealtime::broadcastChange($post);
 }
 ```
+
+An invalid subject throws an exception even if the write already committed. Filament reports delivery failures separately, so a successful call doesn't confirm delivery.
 
 For writes outside Laravel, have your application dispatch the signal after the writer commits. Filament doesn't watch the database or infer which related records your callbacks read.
 

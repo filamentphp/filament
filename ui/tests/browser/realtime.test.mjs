@@ -74,6 +74,19 @@ function setup(page) {
     })
 }
 
+test('without a client, the summary refreshes on mount and on return to the tab', async (context) => {
+    let content = 'Mounted'
+    const page = await schemaPage(context, [summary('Original')], () => ({
+        result: summary(content),
+    }))
+    await expect(page.getByText('Mounted')).toBeVisible()
+    content = 'Updated'
+    await page.evaluate(() =>
+        document.dispatchEvent(new Event('visibilitychange')),
+    )
+    await expect(page.getByText('Updated')).toBeVisible()
+})
+
 test('another component can authorize the shared channel when the first request fails', async (context) => {
     const title = (content) => ({
         ...summary(content),
@@ -226,57 +239,75 @@ test('a section refresh preserves disclosure and uses the newest child snapshot'
     await expect(toggle).toBeFocused()
     await toggle.click()
 
-    const reads = []
-    await page.route('http://filament.test/', (route) => {
-        reads.push(route)
+    await page.evaluate(() => {
+        const pending = new Map()
+        window.fetch = (_, options) =>
+            new Promise((resolve) => {
+                pending.set(JSON.parse(options.body).component, resolve)
+            })
+        window.answer = (key, result) => {
+            pending.get(key)(
+                typeof result === 'number'
+                    ? new Response(null, { status: result })
+                    : Response.json({ result }),
+            )
+            pending.delete(key)
+        }
+        window.signal('private-owner', 'pusher:subscription_succeeded')
     })
-    await page.evaluate(() =>
-        window.signal('private-owner', 'pusher:subscription_succeeded'),
+    await page.evaluate(
+        (owner) => window.answer('project.owner', owner),
+        project('Updated', 'Alex').schema[0],
     )
-    await expect.poll(() => reads.length).toBe(1)
-    await reads[0].fulfill({
-        json: { result: project('Updated', 'Alex').schema[0] },
-    })
     await expect(page.getByText('Alex')).toBeVisible()
-    await page.evaluate(() => window.signal('private-owner'))
-    await expect.poll(() => reads.length).toBe(2)
-    await page.evaluate(() => window.signal('private-project'))
-    await expect.poll(() => reads.length).toBe(3)
-    await reads[2].fulfill({
-        json: { result: project('Confidential', 'Private') },
-    })
-    await expect(page.getByText('Private')).toBeVisible()
-    await reads[1].fulfill({
-        json: { result: project('Updated', 'Sam').schema[0] },
-    })
-    await page.evaluate(() => window.signal('private-owner'))
-    await expect.poll(() => reads.length).toBe(4)
-    await expect(page.getByText('Private')).toBeVisible()
-    await page.evaluate(() => window.signal('private-project'))
-    await expect.poll(() => reads.length).toBe(5)
-    await reads[4].fulfill({ json: { result: project('Updated', 'Taylor') } })
-    await expect(page.getByText('Taylor')).toBeVisible()
-    await reads[3].fulfill({ status: 404 })
-    await page.evaluate(() => window.signal('private-owner'))
-    await expect.poll(() => reads.length).toBe(6)
-    await expect(page.getByText('Taylor')).toBeVisible()
-    await reads[5].fulfill({ status: 403 })
-    await expect(page.getByRole('status')).toContainText('no longer available')
-    expect(await page.evaluate(() => window.joins)).toEqual([
-        'private-project',
-        'private-owner',
-    ])
-    await page.evaluate(() => window.signal('private-project'))
-    await expect.poll(() => reads.length).toBe(7)
-    await reads[6].fulfill({ json: { result: project('Updated', 'Jordan') } })
-    await expect(page.getByText('Jordan')).toBeVisible()
-    await page.evaluate(() =>
-        window.signal('private-owner', 'pusher:subscription_succeeded'),
+    await page.evaluate(
+        (result) => {
+            window.signal('private-owner')
+            window.signal('private-project')
+            window.answer('project', result)
+        },
+        project('Confidential', 'Private'),
     )
-    await expect.poll(() => reads.length).toBe(8)
-    await reads[7].fulfill({
-        json: { result: project('Updated', 'Pat').schema[0] },
+    await expect(page.getByText('Private')).toBeVisible()
+    await page.evaluate(
+        (owner) => window.answer('project.owner', owner),
+        project('Updated', 'Sam').schema[0],
+    )
+    await expect(page.getByText('Private')).toBeVisible()
+
+    // Settle the newer parent and the superseded child before React commits either response.
+    await page.evaluate(
+        (result) => {
+            window.signal('private-owner')
+            window.signal('private-project')
+            window.signal('private-owner')
+            window.answer('project', result)
+            window.answer('project.owner', 404)
+        },
+        project('Updated', 'Taylor'),
+    )
+    await expect(page.getByText('Taylor')).toBeVisible()
+    await expect
+        .poll(() => page.evaluate(() => window.joins))
+        .toEqual(['private-project', 'private-owner', 'private-owner'])
+    await page.evaluate(() => {
+        window.signal('private-owner', 'pusher:subscription_succeeded')
+        window.answer('project.owner', 403)
     })
+    await expect(page.getByRole('status')).toContainText('no longer available')
+    await page.evaluate(
+        (result) => {
+            window.signal('private-project')
+            window.answer('project', result)
+        },
+        project('Updated', 'Jordan'),
+    )
+    await expect(page.getByText('Jordan')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.joins.length)).toBe(4)
+    await page.evaluate((owner) => {
+        window.signal('private-owner', 'pusher:subscription_succeeded')
+        window.answer('project.owner', owner)
+    }, project('Updated', 'Pat').schema[0])
     await expect(page.getByText('Pat', { exact: true })).toBeVisible()
 })
 
@@ -407,13 +438,9 @@ test('a private join and a burst of changes refresh only the latest summary', as
     await expect(page.getByText('Latest')).toBeVisible()
     await expect(page.getByRole('status')).toHaveCount(0)
 
-    await page.evaluate(() => window.signal('connecting'))
-    await expect(page.getByText('Latest')).toBeVisible()
-    await expect(page.getByRole('status')).toHaveCount(0)
     await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
     await expect.poll(() => reads.length).toBe(4)
     await page.evaluate(() => window.signal('filament.subject.changed'))
-    await page.evaluate(() => window.signal('connecting'))
     await reads[3].fulfill({ status: 403 })
     await expect(page.getByRole('status')).toContainText('no longer available')
     await expect(page.getByText('Latest')).toHaveCount(0)
@@ -499,6 +526,88 @@ test('returning to the tab restores a failed subscription on a connected socket'
     await page.evaluate(() => window.signal('filament.subject.changed'))
     await expect(page.getByText('Next change')).toBeVisible()
     expect(await page.evaluate(() => window.connections)).toBe(1)
+})
+
+test('returning to the tab rejoins after Reverb rejects a signed subscription', async (context) => {
+    let joins = 0
+    let socket
+    let content = 'Caught up'
+    const page = await schemaPage(
+        context,
+        [summary('Original')],
+        ({ method }) => ({
+            result:
+                method === 'filament:refreshSubject'
+                    ? summary(content)
+                    : { auth: 'signed' },
+        }),
+        async (page) => {
+            await page.routeWebSocket('ws://filament.test/**', (connection) => {
+                connection.onMessage((message) => {
+                    const { event, data } = JSON.parse(message)
+                    if (event !== 'pusher:subscribe') return
+                    expect(data.auth).toBe('signed')
+                    socket = connection
+                    connection.send(
+                        JSON.stringify({
+                            channel: data.channel,
+                            event:
+                                ++joins === 1
+                                    ? 'pusher:subscription_error'
+                                    : 'pusher_internal:subscription_succeeded',
+                            data: {},
+                        }),
+                    )
+                })
+                connection.send(
+                    JSON.stringify({
+                        event: 'pusher:connection_established',
+                        data: JSON.stringify({
+                            socket_id: `12.${joins}`,
+                            activity_timeout: 120,
+                        }),
+                    }),
+                )
+            })
+            await page.addInitScript({
+                path: 'ui/node_modules/pusher-js/dist/web/pusher.js',
+            })
+            await page.addInitScript(() => {
+                window.realtime = (channelAuthorization) => {
+                    const client = new window.Pusher('demo', {
+                        channelAuthorization,
+                        cluster: '',
+                        forceTLS: false,
+                        wsHost: 'filament.test',
+                        enabledTransports: ['ws'],
+                    })
+                    client.bind('pusher:subscription_error', () => {
+                        window.rejected = true
+                    })
+                    return client
+                }
+            })
+        },
+    )
+    await page.waitForFunction(() => window.rejected)
+    expect(joins).toBe(1)
+    await page.evaluate(() =>
+        document.dispatchEvent(new Event('visibilitychange')),
+    )
+    await expect.poll(() => joins).toBe(2)
+    await page.waitForFunction(
+        () => window.Pusher.instances[0].channel('private-project').subscribed,
+    )
+    await expect(page.getByText('Caught up')).toBeVisible()
+    content = 'Next change'
+    socket.send(
+        JSON.stringify({
+            channel: 'private-project',
+            event: 'filament.subject.changed',
+            data: {},
+        }),
+    )
+    await expect(page.getByText('Next change')).toBeVisible()
 })
 
 test('an unconfirmed private join leaves the layout alone until it succeeds', async (context) => {

@@ -85,7 +85,9 @@ void createInertiaApp({
 })
 ```
 
-By default, `reverb()` uses the current hostname and HTTPS on port 443. Set `VITE_REVERB_HOST`, `VITE_REVERB_PORT` and `VITE_REVERB_SCHEME` to override the browser endpoint. Use `https` for secure pages. Without an app key, `reverb()` leaves the connection disabled.
+By default, `reverb()` uses the current hostname and HTTPS on port 443. Set `VITE_REVERB_HOST`, `VITE_REVERB_PORT` and `VITE_REVERB_SCHEME` to override the browser endpoint. Use `https` for secure pages.
+
+Without a client or a Reverb app key, components with real-time updates enabled still refresh when they mount and when you return to the tab. They won't receive change signals.
 
 For a custom connection, pass a function that receives `channelAuthorization` and returns a new Pusher client. Filament shares the client across listening components and disconnects it when the last one unmounts.
 

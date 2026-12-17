@@ -47,9 +47,9 @@ func (r *Realtime) Observe[T any]() *Realtime {
 		return nil
 	}
 	r.listeners = append(r.listeners,
-		laravel.Listen(func(ctx context.Context, event model.Created[T]) error { return signal(ctx, event.Model) }),
-		laravel.Listen(func(ctx context.Context, event model.Updated[T]) error { return signal(ctx, event.Model) }),
-		laravel.Listen(func(ctx context.Context, event model.Deleted[T]) error { return signal(ctx, event.Model) }),
+		laravel.ListenAtDispatch(func(ctx context.Context, event model.Created[T]) error { return signal(ctx, event.Model) }),
+		laravel.ListenAtDispatch(func(ctx context.Context, event model.Updated[T]) error { return signal(ctx, event.Model) }),
+		laravel.ListenAtDispatch(func(ctx context.Context, event model.Deleted[T]) error { return signal(ctx, event.Model) }),
 	)
 
 	return r

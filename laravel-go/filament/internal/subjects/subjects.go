@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"strconv"
 	"strings"
 	"uuid"
 
@@ -18,6 +17,8 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/crypt"
 	"go.laravel.com/db"
+
+	"github.com/filamentphp/filament-laravel-go/internal/keys"
 )
 
 // Registry holds the key of each observed model and the application's viewer scope.
@@ -61,12 +62,8 @@ func (r *Registry[C]) modelDigest(ctx context.Context, record any) (string, erro
 	}
 	var id string
 	switch {
-	case key.Kind() == reflect.String:
-		id = key.String()
-	case key.CanInt():
-		id = strconv.FormatInt(key.Int(), 10)
-	case key.CanUint():
-		id = strconv.FormatUint(key.Uint(), 10)
+	case keys.IsScalar(key.Kind()):
+		id = keys.String(key)
 	case key.Type() == reflect.TypeFor[uuid.UUID]():
 		id = key.Interface().(uuid.UUID).String()
 	default:
@@ -75,7 +72,8 @@ func (r *Registry[C]) modelDigest(ctx context.Context, record any) (string, erro
 
 	// Models don't retain a connection. Transactions and their outer contexts share the writer pool.
 	database := config.From(ctx).Database
-	name, source := database.Default, database.Connection
+	var name string
+	source := database.Connection
 	pool := db.From(ctx).Pool()
 	for candidate, connection := range database.Connections {
 		if pool != nil && db.From(db.Connection(ctx, candidate)).Pool() == pool {
@@ -84,6 +82,14 @@ func (r *Registry[C]) modelDigest(ctx context.Context, record any) (string, erro
 			break
 		}
 	}
+	if name == "" {
+		// A nil binding clears the context override so From resolves the application's default pool.
+		if pool == nil || db.From((*db.DB)(nil).Context(ctx)).Pool() != pool {
+			return "", errors.New("filament: real-time updates on a runtime database require an explicit subject key")
+		}
+		name = database.Default
+	}
+
 	table := db.TableName(typeOf.Name())
 	if named, ok := reflect.New(typeOf).Interface().(interface{ TableName() string }); ok {
 		table = named.TableName()

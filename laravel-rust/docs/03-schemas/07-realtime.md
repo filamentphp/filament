@@ -52,7 +52,7 @@ Pass `false` to turn updates off. If a callback returns `false`, the component w
 
 You may refresh a whole repeatable entry, but not an individual item. Keep the component outside modals. The component, its children and its ancestors must be read-only, without forms, fields, actions, modal definitions, uploads or write methods.
 
-Refreshing a summary leaves a separate form's draft alone and doesn't check for conflicting saves. If the form must work after the record disappears, omit the summary from a dynamic schema instead of failing the entire page with `find_or_fail()`.
+Refreshing a summary leaves a separate form's draft alone and doesn't check for conflicting saves. Filament resolves the page schema for every request, so if other summaries or forms must keep working after a record disappears, omit its summary from a dynamic schema instead of failing the page with `find_or_fail()`.
 
 ## Observing model changes
 
@@ -118,7 +118,11 @@ async fn rename_post(mut post: Post, title: String) -> laravel::Result<()> {
 }
 ```
 
-If you open a transaction manually with `connection.begin()`, dispatch inside `tx.scope()` or after a successful commit. For writes outside Laravel, have your application dispatch the signal after the writer commits. Filament doesn't watch the database or infer which related records your callbacks read.
+An invalid subject returns an error even if the write already committed. Filament reports delivery failures separately, so a successful call doesn't confirm delivery.
+
+If you open a transaction manually with `connection.begin()`, dispatch inside `tx.scope()` or after a successful commit. Model signals inside a transaction require a savepoint on the writing connection. If your transaction guard disallows savepoints, broadcast manually after commit.
+
+For writes outside Laravel, have your application dispatch the signal after the writer commits. Filament doesn't watch the database or infer which related records your callbacks read.
 
 ## Refreshing data from an API
 

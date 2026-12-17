@@ -98,7 +98,7 @@ class Realtime
             }
 
             $connection = $subject->getConnection();
-            $identity = ['model', $subject::class, $connection->getName(), $connection->getDatabaseName(), $subject->getTable(), (string) $key];
+            $identity = ['model', $subject::class, $connection->getName(), $connection->getDatabaseName(), $connection->getTablePrefix(), $subject->getTable(), (string) $key];
         }
 
         return 'private-filament.subject.' . hash_hmac('sha256', serialize($identity), Crypt::getKey());
