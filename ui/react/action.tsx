@@ -290,8 +290,12 @@ export function Action({
     const execute = async (
         signal?: AbortSignal,
         confirmation?: OperationOptions['confirmation'],
-        supplied = defaults,
+        opening = defaults,
+        submitArguments?: Record<string, unknown>,
     ) => {
+        const supplied = submitArguments
+            ? { ...opening, ...submitArguments }
+            : opening
         // A refreshed schema can move the trigger while its dialog stays mounted.
         const current = (queued: boolean) =>
             signal && dialogs && componentKey
@@ -377,6 +381,10 @@ export function Action({
                                           canExecute(identity, false)
                                               ? element.current
                                               : null,
+                                      reopen: surface
+                                          ? (trigger) =>
+                                                opener.current(trigger, opening)
+                                          : undefined,
                                   },
                     })
                     try {
@@ -587,10 +595,12 @@ export function Action({
                 action:
                     action || safeUrl || submit || close
                         ? (signal, confirmation, submitArguments) =>
-                              execute(signal, confirmation, {
-                                  ...supplied,
-                                  ...submitArguments,
-                              })
+                              execute(
+                                  signal,
+                                  confirmation,
+                                  supplied,
+                                  submitArguments,
+                              )
                         : undefined,
             })
         } catch (failure) {

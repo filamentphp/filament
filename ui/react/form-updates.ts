@@ -250,9 +250,21 @@ export class FormUpdates {
         const review = this.review
         if (!review?.fields.length) return
         const current = this.options.values()
+        const replaced =
+            typeof previous === 'string'
+                ? []
+                : replacedItems(
+                      previous,
+                      current,
+                      this.options.schema?.() ?? [],
+                  )
         let invalidated = false
         const fields = review.fields.flatMap((field) => {
             const { path } = field
+            if (replaced.some((prefix) => path.startsWith(prefix))) {
+                invalidated = true
+                return []
+            }
             const draft = ownValue(current, path)
             const changed =
                 typeof previous === 'string'
@@ -753,15 +765,10 @@ export class FormUpdates {
                 )
                 const fields: EditReview['fields'] = []
                 if (protectedEdit) {
-                    for (const [path, draft] of Object.entries(current)) {
-                        const before = ownValue(sent, path)
-                        if (sameValue(before, draft)) continue
-
-                        // Matching text in a replacement row isn't a saved edit.
-                        if (
-                            !sameValue(ownValue(merged, path), draft) ||
-                            replaced.some((prefix) => path.startsWith(prefix))
-                        ) {
+                    for (const { path, draft, saved, moved } of unsavedEdits(
+                        current, sent, reloaded, replaced,
+                    )) {
+                        if (moved || !sameValue(ownValue(merged, path), draft)) {
                             this.destroy()
                             this.setReview({
                                 reason: 'structure',
@@ -770,11 +777,7 @@ export class FormUpdates {
                             })
                             return response
                         }
-                        const saved = ownValue(reloaded, path)
-                        if (
-                            !sameValue(saved, draft) &&
-                            !sameValue(before, saved)
-                        )
+                        if (!sameValue(ownValue(sent, path), saved))
                             fields.push({ path, draft, saved })
                     }
                     this.editBaseline = response.submitted?.editBaseline
@@ -1033,6 +1036,23 @@ export function mergeReloadedState(
                 : current[name],
         ]),
     )
+}
+
+/** Edits made during a save that the refill didn't confirm for the same record. */
+export function unsavedEdits(
+    current: Record<string, FormValue>,
+    sent: Record<string, FormValue>,
+    reloaded: Record<string, FormValue>,
+    replaced: string[],
+) {
+    if (current === sent) return []
+    return Object.entries(current).flatMap(([path, draft]) => {
+        if (sameValue(ownValue(sent, path), draft)) return []
+        const saved = ownValue(reloaded, path)
+        const moved = replaced.some((prefix) => path.startsWith(prefix))
+        if (!moved && sameValue(saved, draft)) return []
+        return [{ path, draft, saved, moved }]
+    })
 }
 
 /** The item subtree prefixes whose returned record identity differs from `sent`. */

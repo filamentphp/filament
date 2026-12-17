@@ -690,7 +690,7 @@ function MountedSurface({
 
     const transport = useMemo<FormTransport>(
         () =>
-            async (request, signal, mode = 'read', repeat) => {
+            async (request, signal, mode = 'read', repeat, unsavedDraft) => {
                 guard()
                 signal?.throwIfAborted()
                 const execution = new AbortController()
@@ -737,10 +737,21 @@ function MountedSurface({
                                             return
                                         }
                                         if (
-                                            applied?.completion &&
-                                            !applied.outcome &&
-                                            !hasValidationErrors(response)
-                                        ) {
+                                            !applied ||
+                                            applied.outcome ||
+                                            hasValidationErrors(response)
+                                        )
+                                            return
+
+                                        // Applying the owner's schema already unmounted the editor.
+                                        const draft = unsavedDraft?.(applied)
+                                        if (draft) {
+                                            latest.current.ownerForm?.recoverDraft(
+                                                draft,
+                                            )
+                                            return
+                                        }
+                                        if (applied.completion) {
                                             invocation.succeeded?.(
                                                 repeat || !!applied.replacement,
                                             )

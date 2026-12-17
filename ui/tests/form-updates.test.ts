@@ -1841,6 +1841,49 @@ test('a protected refill cannot silently attach later typing to a different save
     assert.equal(form.review(), undefined)
 })
 
+test('a partial render replacing a record discards its local saved choice even if the text matches', async () => {
+    const schema: SchemaComponent[] = [
+        {
+            type: 'record-list',
+            key: 'notes',
+            props: { name: 'notes', itemIdentity: '_record' },
+        },
+        { type: 'text', key: 'summary', props: { content: 'Summary' } },
+    ]
+    const initial = {
+        notes: ['a'],
+        'notes.a._record': 7,
+        'notes.a.body': 'Before',
+    }
+    for (const body of ['Later', 'Other']) {
+        const form = harness(initial, schema, undefined, 'first')
+        const submit = form.updates.submit()
+        await tick()
+        form.set('notes.a.body', 'Later')
+        form.requests[0].resolve({
+            result: null,
+            submitted: {
+                schema,
+                state: { ...initial, 'notes.a.body': 'Saved on 7' },
+                editBaseline: 'next',
+            },
+        })
+        await submit
+        assert.equal(form.review()?.fields[0]?.saved, 'Saved on 7')
+        const update = form.updates.update()
+        await tick()
+        form.requests[1].resolve({
+            result: null,
+            state: { 'notes.a._record': 8, 'notes.a.body': body },
+            nodes: { summary: schema[1] },
+        })
+        await update
+        form.updates.choose('notes.a.body', 'saved')
+        assert.equal(form.values()['notes.a.body'], body)
+        assert.deepEqual(form.review()?.fields, [])
+    }
+})
+
 test('a protected refill keeps edits to a removed item for manual comparison without sending them to a different row', async () => {
     const form = harness(
         { tasks: ['a'], 'tasks.a.name': 'Before' },

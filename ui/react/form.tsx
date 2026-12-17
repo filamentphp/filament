@@ -23,6 +23,7 @@ import { Button } from './button'
 import { sameValue } from '../core/expression'
 import { validationMessages } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
+import { DisabledFieldsetContext } from './disclosure'
 import { FormFooter } from './footer-action'
 import { FormReview } from './form-review'
 import {
@@ -33,9 +34,13 @@ import {
     hasValidationErrors,
     needsReview,
     outcomeMessage,
+    replacedItems,
+    unsavedEdits,
     type WriteOptions,
 } from './form-updates'
 import { withAttributes } from './input-attributes'
+import { Modal } from './modal'
+import { OperationScopeContext } from './operation-scope'
 import { Schema } from './schema'
 import {
     fieldNames,
@@ -43,18 +48,31 @@ import {
     reconcileValues,
     shownValues,
 } from './schema-values'
-import { FormTargetsContext, type Submitter, submitters } from './form-targets'
+import {
+    FormTargets,
+    FormTargetsContext,
+    type Submitter,
+    submitters,
+} from './form-targets'
 import { SurfaceOwner } from './use-surface'
 import {
     MethodTransportContext,
     SurfaceActivityContext,
 } from './surface-context'
 
+interface DetachedDraft {
+    componentKey: string
+    state: Record<string, FormValue>
+    schema: SchemaComponent[]
+    saved: boolean
+}
+
 export type FormTransport = (
     request: Parameters<typeof callMethod>[1],
     signal?: AbortSignal,
     mode?: 'read' | 'isolated' | 'write',
     repeat?: boolean,
+    unsavedDraft?: (response: MethodResponse) => DetachedDraft | undefined,
 ) => Promise<MethodResponse<unknown>>
 
 export interface FormWriteOptions extends WriteOptions {
@@ -75,6 +93,7 @@ interface FormContextValue {
     beginUpload: () => (() => void) | undefined
     /** Includes edits made before React has rendered them. */
     currentValues: () => Record<string, FormValue>
+    recoverDraft: (draft: DetachedDraft) => void
     values: Record<string, FormValue>
     /**
      * The values that expressions read: those of the fields the form
@@ -149,18 +168,23 @@ export function Form({
     schema: initialSchema,
     layout,
     surfaces: initialSurfaces,
+    detached,
 }: FormProps & {
     componentKey: string
     schema: SchemaComponent[]
     layout?: SchemaLayout
     surfaces?: Record<string, ModalSurfaceDefinition>
+    detached?: boolean
 }) {
     const methodsUrl = useContext(MethodsUrlContext)
     const inheritedTransport = useContext(MethodTransportContext)
     const activity = useContext(SurfaceActivityContext)
     const { forms, primarySubmitters, setReviewing, getBlock, block } =
         useContext(FormTargetsContext)!
-    const submissionBlock = getBlock(componentKey)
+    const [draft, recoverDraft] = useState<DetachedDraft>()
+    const submissionBlock = detached
+        ? { message: undefined }
+        : getBlock(componentKey)
     const send = useMemo<FormTransport>(
         () =>
             inheritedTransport ??
@@ -342,6 +366,42 @@ export function Form({
                         signal,
                         'write',
                         repeat,
+                        ({ submitted, conflict }) => {
+                            const state = latestValues.current
+                            if (submitted) {
+                                if (
+                                    request.editBaseline === undefined &&
+                                    submitted.editBaseline === undefined
+                                )
+                                    return
+                                const sent = request.state
+                                const replaced = replacedItems(
+                                    sent,
+                                    submitted.state,
+                                    submitted.schema,
+                                )
+                                if (
+                                    !unsavedEdits(
+                                        state,
+                                        sent,
+                                        submitted.state,
+                                        replaced,
+                                    ).length
+                                )
+                                    return
+                            } else if (
+                                !conflict ||
+                                conflict.reason === 'unavailable'
+                            )
+                                return
+
+                            return {
+                                componentKey,
+                                state,
+                                schema: latestSchema.current,
+                                saved: !!submitted,
+                            }
+                        },
                     ),
                 failed: (error) => setFailure(failureMessage(error)),
                 succeeded: () => setFailure(null),
@@ -447,6 +507,7 @@ export function Form({
                 resetVersion,
                 componentKey,
                 currentValues,
+                recoverDraft,
                 submitting: blocked,
                 uploading,
                 beginUpload: () => {
@@ -528,8 +589,15 @@ export function Form({
                     methodArguments: Record<string, unknown>,
                     signal: AbortSignal,
                     mode: 'read' | 'isolated' = 'read',
-                ) =>
-                    send(
+                ) => {
+                    if (detached)
+                        return Promise.reject(
+                            new DOMException(
+                                'The editor has closed.',
+                                'AbortError',
+                            ),
+                        )
+                    return send(
                         {
                             component: key,
                             method,
@@ -538,7 +606,8 @@ export function Form({
                         },
                         signal,
                         mode,
-                    ),
+                    )
+                },
             }}
         >
             <SurfaceOwner
@@ -691,15 +760,15 @@ export function Form({
                             retryLabel={retry?.label}
                             onRetry={() => {
                                 const target = retry?.target()
-                                if (!target) {
-                                    setRetry(undefined)
-                                    setFailure(
-                                        'The original action is no longer available. Choose an action on the form.',
-                                    )
-                                    return
+                                if (target) {
+                                    target.focus()
+                                    if (!retry?.reopen) return target.click()
+                                    if (retry.reopen(target)) return
                                 }
-                                target.focus()
-                                target.click()
+                                setRetry(undefined)
+                                setFailure(
+                                    'The original action is no longer available. Choose an action on the form.',
+                                )
                             }}
                             choose={(path, choice) =>
                                 updates.current?.choose(path, choice)
@@ -746,10 +815,49 @@ export function Form({
                         </div>
                     </div>
                 </form>
-                {footer && !footer.hidden && footer.schema && (
+                {!detached && footer && !footer.hidden && footer.schema && (
                     <FormFooter form={componentKey} actions={footer.schema} />
                 )}
             </SurfaceOwner>
+            {draft && (
+                <Modal
+                    open
+                    heading={
+                        draft.saved
+                            ? 'You made more changes while saving'
+                            : 'This record changed'
+                    }
+                    description={`${draft.saved ? 'Your earlier changes were saved.' : 'Nothing was saved.'} This editor is no longer available. Copy your latest edits before discarding the draft.`}
+                    closeByEscaping={false}
+                    closeByClickingAway={false}
+                    closeButton={false}
+                    width="4xl"
+                >
+                    <FormTargets active={false}>
+                        <OperationScopeContext.Provider
+                            value={{ disabled: true }}
+                        >
+                            <fieldset className="fi-surface-content" disabled>
+                                <DisabledFieldsetContext.Provider value={true}>
+                                    <Form
+                                        {...draft}
+                                        detached
+                                        submitActionLabel={null}
+                                    />
+                                </DisabledFieldsetContext.Provider>
+                            </fieldset>
+                        </OperationScopeContext.Provider>
+                    </FormTargets>
+                    <div className="fi-modal-footer">
+                        <Button
+                            color="danger"
+                            onClick={() => recoverDraft(undefined)}
+                        >
+                            Discard draft
+                        </Button>
+                    </div>
+                </Modal>
+            )}
         </FormContext.Provider>
     )
 }

@@ -208,6 +208,8 @@ A `MethodResponse` with `conflict` means nothing was saved, even though the requ
 - If `conflict.reason` is `structure` or `reload`, field choices can't resolve the conflict. Filament keeps the draft visible but prevents resubmission. The user can open the latest version in a new tab, compare the two and reapply their changes there.
 - If `conflict.reason` is `unavailable`, Filament removes the affected form and cancels its queued requests.
 
+If the parent form removes a modal editor during a conflict or while the user is still typing after submitting, Filament shows the unsaved draft for copying unless access was revoked. The draft only lasts until the user discards it or leaves the page.
+
 When submitting a form with `editBaseline`, Filament treats HTTP 401, 403 and 404 as an unavailable record. If the record remains readable but the server denies an operation, such as deleting a related record, return `X-Filament-Edit-Refusal: operation`. In that case, and for submissions without `editBaseline`, Filament shows the refusal and keeps the draft.
 
 ## Converting values when props change

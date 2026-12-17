@@ -5,6 +5,7 @@ import { expect } from 'playwright/test'
 import { addTheme, assertAccessible } from './fixtures/accessibility.mjs'
 import {
     confirmedButton,
+    defaultFooter,
     modalButton,
     renderRepeater,
     repeater,
@@ -198,6 +199,23 @@ test('saving a comparison goes through the original action confirmation and focu
                                 heading: 'Publish?',
                                 submitActionLabel: 'Proceed',
                             },
+                            content: {
+                                schema: [
+                                    defaultFooter({
+                                        extras: [
+                                            {
+                                                type: 'button',
+                                                key: 'footer.notify',
+                                                props: {
+                                                    label: 'Publish and notify',
+                                                    submit: true,
+                                                    arguments: { notify: true },
+                                                },
+                                            },
+                                        ],
+                                    }),
+                                ],
+                            },
                         },
                     ),
                 ],
@@ -206,9 +224,11 @@ test('saving a comparison goes through the original action confirmation and focu
     )
     const input = page.getByRole('textbox')
     await input.fill('Grace')
-    await page.getByRole('button', { name: 'Publish' }).click()
+    await page.evaluate(() =>
+        window.openAction('settings.publish', { edition: 'spring' }),
+    )
     const proceed = page.getByRole('button', { name: 'Proceed' })
-    await proceed.click()
+    await page.getByRole('button', { name: 'Publish and notify' }).click()
     const review = page.getByRole('dialog', { name: /record changed/ })
     await review.getByRole('radio', { name: /Grace/ }).click()
     await review.getByRole('button', { name: 'Publish' }).click()
@@ -217,7 +237,15 @@ test('saving a comparison goes through the original action confirmation and focu
     await proceed.click()
     await expect(input).toBeFocused()
     await expect(input).toHaveValue('Grace')
-    assert.deepEqual(requests[1].arguments, { publish: true })
+    assert.deepEqual(requests[0].arguments, {
+        publish: true,
+        edition: 'spring',
+        notify: true,
+    })
+    assert.deepEqual(requests[1].arguments, {
+        publish: true,
+        edition: 'spring',
+    })
     assert.deepEqual(requests[1].resolutions, {
         name: { token: 'changed', choice: 'draft' },
     })
@@ -456,6 +484,138 @@ for (const replace of [false, true]) {
         })
         assert.deepEqual(requests[1].updated, ['notes'])
         assert.equal('resolutions' in requests[1], false)
+    })
+}
+
+for (const [later, result, expected] of [
+    ['Later', 'saved', 'keeps a draft of unsaved typing'],
+    ['Saved', 'saved', 'opens the replacement when the typing was saved'],
+    ['Submitted', 'conflict', 'keeps the unsaved draft on conflict'],
+    ['Submitted', 'unavailable', 'drops an inaccessible draft'],
+]) {
+    test(`removing the protected editor's trigger ${expected}`, async (context) => {
+        const requests = []
+        const release = Promise.withResolvers()
+        context.after(() => release.resolve())
+        const editor = modalButton('settings.edit')
+        editor.props.successRedirectUrl = '#finished'
+        const schema = [
+            {
+                type: 'section',
+                key: 'editor.details',
+                props: {
+                    heading: 'Details',
+                    collapsible: true,
+                    collapsed: true,
+                },
+                schema: [
+                    {
+                        type: 'editable-field',
+                        key: 'editor.notes',
+                        props: { name: 'notes', label: 'Notes' },
+                    },
+                ],
+            },
+        ]
+        const content = surfaceContent({ notes: 'Before' }, schema)
+        content.schema[0].props.editBaseline = 'opening'
+        editor.surfaces.modal.content = content
+        const review = confirmedButton(
+            'settings.review',
+            { label: 'Review', hiddenTrigger: true },
+            { props: { heading: 'Publish now?', cancelActionLabel: 'Back' } },
+        )
+        const responses = {
+            saved: {
+                submitted: {
+                    state: { notes: 'Saved' },
+                    schema,
+                    editBaseline: 'next',
+                },
+                completion: { close: true },
+                replacement: { action: 'review' },
+            },
+            unavailable: { conflict: { fields: [], reason: 'unavailable' } },
+            conflict: {
+                conflict: {
+                    fields: [
+                        {
+                            path: 'notes',
+                            token: 'changed',
+                            saved: 'Remote',
+                            draft: 'Submitted',
+                        },
+                    ],
+                },
+            },
+        }
+        const page = await renderRepeater(
+            context,
+            async (route) => {
+                const request = route.request().postDataJSON()
+                requests.push(request)
+                await release.promise
+                if (request.method === 'submit')
+                    return route.fulfill({
+                        json: {
+                            result: null,
+                            submitted: { state: request.state, schema: [] },
+                        },
+                    })
+                return route.fulfill({
+                    json: {
+                        schema: [surfaceField('settings'), review],
+                        state: { name: 'Applied' },
+                        result: { result: null, ...responses[result] },
+                    },
+                })
+            },
+            { component: editor, state: { name: 'Team' } },
+        )
+        const trigger = page.locator('[data-fi-action="settings.edit"]')
+        await trigger.click()
+        const dialog = page.getByRole('dialog')
+        await dialog.getByRole('button', { name: /Details/ }).click()
+        const notes = dialog.getByRole('textbox', { name: 'Notes' })
+        await notes.fill('Submitted')
+        await dialog.getByRole('button', { name: 'Apply' }).click()
+        await expect.poll(() => requests.length).toBe(1)
+        assert.equal(requests[0].arguments.request.state.notes, 'Submitted')
+        if (later !== 'Submitted') await notes.fill(later)
+        release.resolve()
+        await expect(trigger).toHaveCount(0)
+        const replacement = page.getByRole('alertdialog')
+        if (result === 'unavailable') {
+            await expect(dialog).toHaveCount(0)
+        } else if (later !== 'Saved') {
+            await expect(notes).toBeVisible()
+            await expect(notes).toHaveText(later)
+            await expect(dialog).toContainText(
+                result === 'conflict'
+                    ? /Nothing was saved/
+                    : /earlier changes were saved/,
+            )
+            await expect(replacement).toHaveCount(0)
+            await dialog
+                .locator('form')
+                .evaluate((form) => form.requestSubmit())
+            await page.keyboard.press('Escape')
+            await expect(notes).toHaveText(later)
+            await dialog.getByRole('button', { name: 'Discard draft' }).click()
+        } else {
+            await expect(replacement).toBeVisible()
+            await replacement.getByRole('button', { name: 'Back' }).click()
+        }
+        assert.equal(new URL(page.url()).hash, '')
+        await expect(page.getByRole('textbox')).toHaveValue('Applied')
+        await page.getByRole('button', { name: 'Save' }).click()
+        await expect(page.getByRole('status')).toHaveText('Saved.')
+        assert.deepEqual(
+            requests.map(({ method }) => method),
+            ['applySurface', 'submit'],
+        )
+        assert.deepEqual(requests[1].state, { name: 'Applied' })
+        assert.deepEqual(requests[1].updated, [])
     })
 }
 

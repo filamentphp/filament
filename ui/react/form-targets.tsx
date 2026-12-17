@@ -15,7 +15,11 @@ export interface Submitter extends Pick<
     'arguments' | 'resetFormAfterSubmit'
 > {
     trigger?: HTMLElement
-    retry?: { label: string; target: () => HTMLElement | null }
+    retry?: {
+        label: string
+        target: () => HTMLElement | null
+        reopen?: (trigger: HTMLElement) => boolean
+    }
 }
 
 // `requestSubmit()` dispatches synchronously, even for a footer outside the form.
