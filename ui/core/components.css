@@ -26,6 +26,7 @@
 @import './schema.css' layer(filament.components);
 @import './radio.css' layer(filament.components);
 @import './simple-header.css' layer(filament.components);
+@import './fieldset.css' layer(filament.components);
 @import './section.css' layer(filament.components);
 @import './empty-state.css' layer(filament.components);
 @import './text.css' layer(filament.components);

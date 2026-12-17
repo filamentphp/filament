@@ -19,6 +19,7 @@ use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Filament\Schema as FilamentSchema;
+use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -1953,22 +1954,22 @@ it('rejects model operations as relationships before invoking them', function (s
     expect(DB::getQueryLog())->toBe([]);
 })->with(['push', 'touch', 'delete', 'getTable', 'where', 'missing']);
 
-it('keeps explicit singular relationship state paths independent of setter order', function (bool $pathFirst): void {
+it('keeps explicit singular relationship state paths independent of setter order', function (bool $pathFirst, string $layout): void {
     $post = PersistedPost::create(['title' => 'Post']);
     $post->metadata()->create(['summary' => 'Loaded']);
-    $section = Section::make('Metadata')->key('details')->schema([TextInput::make('summary')]);
+    $component = $layout::make('Metadata')->key('details')->schema([TextInput::make('summary')]);
 
     if ($pathFirst) {
-        $section->statePath('details')->relationship('metadata');
+        $component->statePath('details')->relationship('metadata');
     } else {
-        $section->relationship('metadata')->statePath('details');
+        $component->relationship('metadata')->statePath('details');
     }
-    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([$section]));
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([$component]));
     $form = loadPersistenceForm();
     expect($form['state'])->toMatchArray(['details.summary' => 'Loaded'])->not->toHaveKey('metadata.summary');
     $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => ['details.summary' => 'Changed']])->assertOk();
     expect($post->metadata()->sole()->summary)->toBe('Changed');
-})->with([true, false]);
+})->with([true, false])->with([Section::class, Fieldset::class]);
 
 it('rejects an explicitly empty relationship state path', function (): void {
     expect(fn () => registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([

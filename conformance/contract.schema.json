@@ -114,6 +114,62 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "fieldset"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/FieldsetProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "section"
                         },
                         "key": {
@@ -2014,6 +2070,65 @@
             "description": "Each value applies from its viewport breakpoint until the next supplied value.",
             "minProperties": 1
         },
+        "FieldsetProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "contained": {
+                    "type": "boolean",
+                    "description": "Draws a border around the group. Defaults to true."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Visually hides the legend while keeping its accessible name."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Marks the legend as required without changing child validation."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "label"
+            ],
+            "additionalProperties": false,
+            "description": "A semantic group of related schema components, named by its legend."
+        },
+        "TextContent": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "html": {
+                            "type": "string"
+                        },
+                        "plain": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "html",
+                        "plain"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "Ordinary text, or explicit HTML with its plain-text equivalent."
+        },
         "SectionProps": {
             "type": "object",
             "properties": {
@@ -2220,30 +2335,6 @@
             ],
             "additionalProperties": false,
             "description": "An `empty-state` can put actions and other components in its `footer` slot."
-        },
-        "TextContent": {
-            "anyOf": [
-                {
-                    "type": "string"
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "html": {
-                            "type": "string"
-                        },
-                        "plain": {
-                            "type": "string"
-                        }
-                    },
-                    "required": [
-                        "html",
-                        "plain"
-                    ],
-                    "additionalProperties": false
-                }
-            ],
-            "description": "Ordinary text, or explicit HTML with its plain-text equivalent."
         },
         "TextProps": {
             "type": "object",
@@ -5108,6 +5199,7 @@
                     "not": {
                         "enum": [
                             "center",
+                            "fieldset",
                             "section",
                             "simple-header",
                             "empty-state",
@@ -5401,6 +5493,9 @@
                 "center": {
                     "$ref": "#/definitions/CenterProps"
                 },
+                "fieldset": {
+                    "$ref": "#/definitions/FieldsetProps"
+                },
                 "section": {
                     "$ref": "#/definitions/SectionProps"
                 },
@@ -5498,6 +5593,7 @@
             },
             "required": [
                 "center",
+                "fieldset",
                 "section",
                 "simple-header",
                 "empty-state",

@@ -205,7 +205,7 @@ func (t *Text) Render(ctx *Context) (Node, error) {
 }
 
 // TextContentProp returns a plain text or HTML prop, preserving the callback's return type.
-func TextContentProp[V TextContent](content V) any {
+func TextContentProp[V TextContent](content V) interface{ hasCallback() bool } {
 	switch any(content).(type) {
 	case HTMLString, func(*Context) (HTMLString, error):
 		return NewProp[HTMLString](content)

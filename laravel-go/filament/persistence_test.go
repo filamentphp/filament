@@ -1653,42 +1653,71 @@ func TestAPersistenceValueCanBeAnExpressionTheServerEvaluatesWhenSaving(t *testi
 }
 
 func TestAHasOneRelationshipLayoutDefaultsItsStatePathToTheRelationshipsName(t *testing.T) {
-	var selected int64
-	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
-	form := func(key string, details *schemas.Section) *forms.Form {
-		return forms.NewForm(key).
-			Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
-				record, err := model.Find[persistedArticle](ctx, selected)
+	for _, layout := range []string{"section", "fieldset"} {
+		t.Run(layout, func(t *testing.T) {
+			var selected int64
+			allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
+			details := func(order string) filament.Component {
+				fields := []filament.Component{forms.NewTextInput("summary")}
+				if layout == "fieldset" {
+					fieldset := schemas.NewFieldset("Details").Schema(fields)
+					if order == "before" {
+						fieldset.StatePath("extra")
+					}
+					fieldset.Relationship[persistedArticle, persistedDetails]("Details")
+					if order == "after" {
+						fieldset.StatePath("extra")
+					}
 
-				return &record, err
-			})).
-			Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(allow)).
-			Schema([]filament.Component{forms.NewTextInput("title"), details.Schema([]filament.Component{forms.NewTextInput("summary")})})
-	}
-	client := newPage(t,
-		form("form", schemas.NewSection("Details").Relationship[persistedArticle, persistedDetails]("Details")),
-		// An explicit state path wins, whichever is called first.
-		form("before", schemas.NewSection("Details").StatePath("extra").Relationship[persistedArticle, persistedDetails]("Details")),
-		form("after", schemas.NewSection("Details").Relationship[persistedArticle, persistedDetails]("Details").StatePath("extra")),
-	)
-	record := persistedArticle{Title: "Launch", Owner: "server"}
-	if err := model.Create(client.Context(), &record); err != nil {
-		t.Fatal(err)
-	}
-	selected = record.ID
-	if err := model.CreateRelated(client.Context(), &record, "details", &persistedDetails{Summary: "Original"}); err != nil {
-		t.Fatal(err)
-	}
+					return fieldset
+				}
+				section := schemas.NewSection("Details").Schema(fields)
+				if order == "before" {
+					section.StatePath("extra")
+				}
+				section.Relationship[persistedArticle, persistedDetails]("Details")
+				if order == "after" {
+					section.StatePath("extra")
+				}
 
-	client.Get(editPage).AssertOK().
-		AssertProp("page.schema.0.props.state", map[string]any{"title": "Launch", "details.summary": "Original"}).
-		AssertProp("page.schema.0.schema.1.schema.0.key", "form.summary").
-		AssertProp("page.schema.0.schema.1.schema.0.props.name", "details.summary").
-		AssertProp("page.schema.1.props.state", map[string]any{"title": "Launch", "extra.summary": "Original"}).
-		AssertProp("page.schema.2.props.state", map[string]any{"title": "Launch", "extra.summary": "Original"})
+				return section
+			}
+			form := func(key string, details filament.Component) *forms.Form {
+				return forms.NewForm(key).
+					Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+						record, err := model.Find[persistedArticle](ctx, selected)
 
-	assertSubmitted(t, submitEdit(client, map[string]any{"title": "Launch", "details.summary": "Edited"}))
-	client.AssertDatabaseCount("persisted_details", 1).AssertDatabaseHas("persisted_details", db.Values{"article_id": record.ID, "summary": "Edited"})
+						return &record, err
+					})).
+					Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(allow)).
+					Schema([]filament.Component{forms.NewTextInput("title"), details})
+			}
+			client := newPage(t,
+				form("form", details("")),
+				// An explicit state path wins, whichever is called first.
+				form("before", details("before")),
+				form("after", details("after")),
+			)
+			record := persistedArticle{Title: "Launch", Owner: "server"}
+			if err := model.Create(client.Context(), &record); err != nil {
+				t.Fatal(err)
+			}
+			selected = record.ID
+			if err := model.CreateRelated(client.Context(), &record, "details", &persistedDetails{Summary: "Original"}); err != nil {
+				t.Fatal(err)
+			}
+
+			client.Get(editPage).AssertOK().
+				AssertProp("page.schema.0.props.state", map[string]any{"title": "Launch", "details.summary": "Original"}).
+				AssertProp("page.schema.0.schema.1.schema.0.key", "form.summary").
+				AssertProp("page.schema.0.schema.1.schema.0.props.name", "details.summary").
+				AssertProp("page.schema.1.props.state", map[string]any{"title": "Launch", "extra.summary": "Original"}).
+				AssertProp("page.schema.2.props.state", map[string]any{"title": "Launch", "extra.summary": "Original"})
+
+			assertSubmitted(t, submitEdit(client, map[string]any{"title": "Launch", "details.summary": "Edited"}))
+			client.AssertDatabaseCount("persisted_details", 1).AssertDatabaseHas("persisted_details", db.Values{"article_id": record.ID, "summary": "Edited"})
+		})
+	}
 }
 
 func TestFilteredSiblingRepeatersOnlyDeleteOriginallyMatchingRecords(t *testing.T) {

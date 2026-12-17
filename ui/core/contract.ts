@@ -124,6 +124,7 @@ export interface Page {
  */
 export interface SchemaComponentProps {
     center: CenterProps
+    fieldset: FieldsetProps
     section: SectionProps
     'simple-header': SimpleHeaderProps
     'empty-state': EmptyStateProps
@@ -336,6 +337,18 @@ export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
 /** A child schema centered in the available space. */
 export interface CenterProps {
     maxWidth?: Width | null
+    extraAttributes?: ExtraAttributes
+}
+
+/** A semantic group of related schema components, named by its legend. */
+export interface FieldsetProps {
+    label: TextContent | null
+    /** Draws a border around the group. Defaults to true. */
+    contained?: boolean
+    /** Visually hides the legend while keeping its accessible name. */
+    hiddenLabel?: boolean
+    /** Marks the legend as required without changing child validation. */
+    markedAsRequired?: boolean
     extraAttributes?: ExtraAttributes
 }
 

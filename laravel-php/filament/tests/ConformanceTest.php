@@ -39,6 +39,7 @@ use Filament\Schemas\Components\Center;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
 use Filament\Schemas\Components\EmptyState;
+use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -731,6 +732,7 @@ class ConformanceFixture
                 Form::make('locked')->disabled()->submitUsing(static fn (): null => null)->schema([TextInput::make('name')]),
             ]),
             static::fieldBasesPage(),
+            static::fieldsetsPage(),
             static::fieldWrapperPage(),
             static::entryWrapperPage(),
         ]);
@@ -799,6 +801,40 @@ class ConformanceFixture
                     UnorderedList::make()->id('removed')->id(null)->extraAttributes(['data-list' => 'terms'])->schema([Text::make('Terms')]),
                 ]),
         ]);
+    }
+
+    protected static function fieldsetsPage(): Page
+    {
+        return Page::make('fieldsets')->content([static::recordingForm('fieldsets', [
+            TextInput::make('mode')->default('edit')->live(),
+            Fieldset::make('Replaced')
+                ->label(static fn (Context $context): HtmlString => new HtmlString($context->getString('/mode') === 'edit' ? '<strong>Contact</strong>' : '<em>Updated contact</em>'))
+                ->contained(static fn (Context $context): bool => $context->getString('/mode') === 'edit')
+                ->hiddenLabel(static fn (Context $context): bool => $context->getString('/mode') === 'view')
+                ->markAsRequired(static fn (Context $context): bool => $context->getString('/mode') === 'edit')
+                ->key('contact')->statePath('contact')
+                ->columns(['default' => 1, 'md' => 3])
+                ->disabled(Expression::state('/mode')->is('locked'))
+                ->hidden(Expression::state('/mode')->is('hidden'))
+                ->schema([
+                    TextInput::make('name')->required()->default('Ada'),
+                    TextEntry::make('plan')->state('Team'),
+                    Fieldset::make(Expression::when(Expression::state('/mode')->is('edit'), then: 'Address', otherwise: 'Location'))
+                        ->key('address')->statePath('address')->contained(false)->columns(1)
+                        ->hiddenLabel(Expression::state('/mode')->is('view'))
+                        ->markAsRequired(Expression::state('/mode')->is('edit'))
+                        ->schema([TextInput::make('city')->required()->default('Paris')]),
+                ]),
+            Fieldset::make(new HtmlString('<strong>Defaults</strong>'))->key('defaults')
+                ->hiddenLabel(Expression::state('/mode')->is('view'))->hiddenLabel(false)
+                ->markAsRequired(Expression::state('/mode')->is('edit'))->markAsRequired(null)
+                ->schema([
+                    Text::make('Default columns'),
+                    Fieldset::make('')->key('empty'),
+                ]),
+            Fieldset::make('Server hidden')->key('secret')->statePath('secret')->hidden()
+                ->schema([TextInput::make('token')->default('server')]),
+        ])]);
     }
 
     protected static function fieldBasesPage(): Page

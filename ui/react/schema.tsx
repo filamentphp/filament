@@ -37,6 +37,7 @@ import {
 } from './components'
 import { EmptyState } from './empty-state'
 import { FileUpload } from './file-upload'
+import { Fieldset } from './fieldset'
 import { Form, LocalFieldContext, useFieldState } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
@@ -82,6 +83,13 @@ export const builtInRenderers: {
             props: SchemaComponentProps['center'],
             { children }: ComponentRendererContext,
         ) => <Center {...props}>{children}</Center>,
+        { layoutOnly: true },
+    ),
+    fieldset: Object.assign(
+        (
+            props: SchemaComponentProps['fieldset'],
+            { children }: ComponentRendererContext,
+        ) => <Fieldset {...props}>{children}</Fieldset>,
         { layoutOnly: true },
     ),
     section: Object.assign(
