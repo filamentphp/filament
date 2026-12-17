@@ -15,10 +15,10 @@ class Login extends AuthFormPage
 {
     public function getTitle(): string
     {
-        return 'Sign in';
+        return filled($this->title) ? $this->title : 'Sign in';
     }
 
-    public function getSubheadingSchema(): Schema
+    protected function getDefaultSubheadingSchema(): Schema
     {
         return $this->panel->getRegistrationUrl() === null
             ? Schema::make()
@@ -33,13 +33,13 @@ class Login extends AuthFormPage
             ->url($this->panel->getRegistrationUrl());
     }
 
-    public function getForm(): Schema
+    protected function getDefaultFormComponents(): array
     {
-        return Schema::make()->components([
+        return [
             $this->getEmailFormComponent(),
             $this->getPasswordFormComponent(),
             $this->getRememberFormComponent(),
-        ]);
+        ];
     }
 
     public function getFormContentComponent(): Form

@@ -5,7 +5,6 @@ namespace Filament\Auth\Pages;
 use Filament\Auth\Events\Registered;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
-use Filament\Schema;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Model;
@@ -18,17 +17,17 @@ class Register extends AuthFormPage
 {
     public function getTitle(): string
     {
-        return 'Sign up';
+        return filled($this->title) ? $this->title : 'Sign up';
     }
 
-    public function getForm(): Schema
+    protected function getDefaultFormComponents(): array
     {
-        return Schema::make()->components([
+        return [
             $this->getNameFormComponent(),
             $this->getEmailFormComponent(),
             $this->getPasswordFormComponent(),
             $this->getPasswordConfirmationFormComponent(),
-        ]);
+        ];
     }
 
     public function getFormContentComponent(): Form

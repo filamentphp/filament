@@ -6,7 +6,6 @@ use Filament\Auth\Notifications\ResetPassword;
 use Filament\Auth\Pages\AuthFormPage;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
-use Filament\Schema;
 use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\CanResetPassword;
@@ -18,7 +17,7 @@ class RequestPasswordReset extends AuthFormPage
 {
     public function getTitle(): string
     {
-        return 'Forgot password?';
+        return filled($this->title) ? $this->title : 'Forgot password?';
     }
 
     public function getSubmitActionLabel(): string
@@ -26,9 +25,9 @@ class RequestPasswordReset extends AuthFormPage
         return 'Send email';
     }
 
-    public function getForm(): Schema
+    protected function getDefaultFormComponents(): array
     {
-        return Schema::make()->components([$this->getEmailFormComponent()]);
+        return [$this->getEmailFormComponent()];
     }
 
     public function getFormContentComponent(): Form

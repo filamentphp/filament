@@ -5,13 +5,21 @@ namespace Filament\Auth\Pages;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Schema;
+use Filament\Schemas\Components\Component;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
 abstract class AuthFormPage extends AuthPage
 {
+    protected ?Schema $form = null;
+
     public function configureContent(Schema $schema): Schema
     {
+        if ($this->content !== []) {
+            return $schema;
+        }
+
         return $schema->components([$this->getCardComponent($this->getFormContentComponent())]);
     }
 
@@ -28,7 +36,28 @@ abstract class AuthFormPage extends AuthPage
         return $this->getTitle();
     }
 
-    abstract public function getForm(): Schema;
+    /** @param list<Component | string | Htmlable> | Schema | null $components */
+    public function form(array | Schema | null $components): static
+    {
+        $this->form = $components === null ? null : Schema::from($components);
+
+        return $this;
+    }
+
+    public function getForm(): Schema
+    {
+        return $this->configureForm($this->form === null
+            ? Schema::make()->components($this->getDefaultFormComponents())
+            : Schema::forConfiguration($this->form));
+    }
+
+    public function configureForm(Schema $schema): Schema
+    {
+        return $schema;
+    }
+
+    /** @return list<Component> */
+    abstract protected function getDefaultFormComponents(): array;
 
     /** @param array<array-key, mixed> $data */
     protected function submittedString(array $data, string $name): string

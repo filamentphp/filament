@@ -144,9 +144,9 @@ it('passes the shared HTTP contract', function (string $name): void {
 
 class ConformanceLogin extends Login
 {
-    public function getForm(): Schema
+    public function configureForm(Schema $schema): Schema
     {
-        return Schema::make()->components([
+        return $schema->components([
             $this->getEmailFormComponent()->label('Work email')->helperText('Use your company address.'),
             $this->getPasswordFormComponent(),
         ]);

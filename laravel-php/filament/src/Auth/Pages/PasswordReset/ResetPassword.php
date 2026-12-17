@@ -7,7 +7,6 @@ use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\TextInput;
-use Filament\Schema;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
@@ -20,7 +19,7 @@ class ResetPassword extends AuthFormPage
 {
     public function getTitle(): string
     {
-        return 'Reset your password';
+        return filled($this->title) ? $this->title : 'Reset your password';
     }
 
     public function getSubmitActionLabel(): string
@@ -28,16 +27,16 @@ class ResetPassword extends AuthFormPage
         return 'Reset password';
     }
 
-    public function getForm(): Schema
+    protected function getDefaultFormComponents(): array
     {
-        return Schema::make()->components([
+        return [
             $this->getEmailFormComponent(),
             $this->getPasswordFormComponent(),
             $this->getPasswordConfirmationFormComponent(),
             Hidden::make('token')
                 ->default(static fn (Context $context): ?string => $context->request->isMethod('GET') ? $context->request->string('token')->toString() : null)
                 ->required(),
-        ]);
+        ];
     }
 
     public function getFormContentComponent(): Form

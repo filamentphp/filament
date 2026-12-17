@@ -15,13 +15,31 @@ use Filament\Schemas\Components\Text;
 use Filament\SimplePage;
 use Filament\Width;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Notification;
 
 abstract class AuthPage extends SimplePage
 {
-    public function __construct(protected Panel $panel)
+    protected Panel $panel;
+
+    protected ?Schema $subheadingSchema = null;
+
+    public function __construct(?Panel $panel = null)
     {
         parent::__construct();
+
+        if ($panel !== null) {
+            $this->panel = $panel;
+        }
+    }
+
+    /** @internal */
+    public function forPanel(Panel $panel): static
+    {
+        $page = clone $this;
+        $page->panel = $panel;
+
+        return $page;
     }
 
     protected function getCardComponent(Component $body): Center
@@ -46,7 +64,39 @@ abstract class AuthPage extends SimplePage
             ->schema($this->getSubheadingSchema());
     }
 
+    public function subheading(?string $subheading): static
+    {
+        $this->subheadingSchema = null;
+
+        return parent::subheading($subheading);
+    }
+
+    /** @param list<Component | string | Htmlable> | Schema | null $components */
+    public function subheadingSchema(array | Schema | null $components): static
+    {
+        $this->subheading = null;
+        $this->subheadingSchema = $components === null ? null : Schema::from($components);
+
+        return $this;
+    }
+
     public function getSubheadingSchema(): Schema
+    {
+        $subheading = $this->getSubheading();
+
+        return $this->configureSubheadingSchema(match (true) {
+            $this->subheadingSchema !== null => Schema::forConfiguration($this->subheadingSchema),
+            $subheading !== null => Schema::center($subheading),
+            default => $this->getDefaultSubheadingSchema(),
+        });
+    }
+
+    public function configureSubheadingSchema(Schema $schema): Schema
+    {
+        return $schema;
+    }
+
+    protected function getDefaultSubheadingSchema(): Schema
     {
         return Schema::center($this->loginAction());
     }
