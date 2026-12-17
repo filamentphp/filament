@@ -83,13 +83,13 @@ pub(super) async fn paths<M: Model + Serialize, A: Sync>(
                 let selected = Attributes::selected::<M>(
                     resource.readable_attributes(),
                     access,
-                    api.only.as_deref(),
+                    api.record_fields::<M>()?.as_deref(),
                     |_| false,
                 )?;
                 ("show".to_owned(), None, selected.fields)
             }
             Endpoint::List(name) => {
-                let mut query = resource.paginate(access).for_api(api.only.as_deref());
+                let mut query = resource.paginate(access).for_api(api);
                 let operation = if let Some(name) = name {
                     query = query.list(name);
                     format!("lists.{name}")
@@ -214,26 +214,27 @@ fn parameters<M: Model, A>(
         if !is_json_api_member(name) {
             continue;
         }
+        let input = fields
+            .iter()
+            .find(|field| field.column.field == filter.attribute_name())
+            .and_then(|field| filter.input_binding(field.column));
         let schema = if let Some(options) = filter.options(access)? {
-            if options.is_empty() {
-                continue;
-            }
             let mut seen = BTreeSet::new();
             let keys: Vec<_> = options
                 .iter()
                 .map(|(key, _, _)| key.as_str())
                 .filter(|key| seen.insert(*key))
+                .filter(|key| input.is_none_or(|(check, _)| check(&json!(key)).is_ok()))
                 .collect();
+            if keys.is_empty() {
+                continue;
+            }
             json!({"type": "string", "enum": keys})
         } else {
-            fields
-                .iter()
-                .find(|field| field.column.field == filter.attribute_name())
-                .and_then(|field| filter.binding(field.column))
-                .map_or_else(
-                    || json!({"type": "string"}),
-                    |(_, value_type)| filter_schema(value_type),
-                )
+            input.map_or_else(
+                || json!({"type": "string"}),
+                |(_, kind)| filter_schema(kind),
+            )
         };
         parameters
             .push(json!({"name": format!("filter[{name}]"), "in": "query", "schema": schema}));

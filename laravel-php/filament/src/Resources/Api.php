@@ -3,6 +3,7 @@
 namespace Filament\Resources;
 
 use ArrayObject;
+use Closure;
 use Illuminate\JsonSchema\Types\Type;
 use stdClass;
 
@@ -13,6 +14,14 @@ class Api
     protected bool $hasRecord = true;
 
     protected bool $hasDefaultList = true;
+
+    protected ?Closure $modifyDefaultListUsing = null;
+
+    /** @var array<string, Closure> */
+    protected array $listModifiers = [];
+
+    /** @var list<string> | null */
+    protected ?array $recordOnly = null;
 
     /** @var list<string> */
     protected array $lists = [];
@@ -52,9 +61,28 @@ class Api
         return $this->hasRecord;
     }
 
-    public function defaultList(bool $condition = true): static
+    /** @param list<string> | null $attributes */
+    public function recordOnly(?array $attributes): static
     {
-        $this->hasDefaultList = $condition;
+        $this->recordOnly = $attributes;
+
+        return $this;
+    }
+
+    /** @return list<string> | null */
+    public function getRecordOnly(): ?array
+    {
+        $only = $this->getOnly();
+
+        return (($only === null) || ($this->recordOnly === null))
+            ? $this->recordOnly ?? $only
+            : array_values(array_intersect($only, $this->recordOnly));
+    }
+
+    public function defaultList(bool | Closure $condition = true): static
+    {
+        $this->hasDefaultList = $condition !== false;
+        $this->modifyDefaultListUsing = $condition instanceof Closure ? $condition : null;
 
         return $this;
     }
@@ -76,6 +104,25 @@ class Api
     public function getLists(): array
     {
         return $this->lists;
+    }
+
+    public function modifyListUsing(string $name, ?Closure $callback): static
+    {
+        if ($callback === null) {
+            unset($this->listModifiers[$name]);
+        } else {
+            $this->listModifiers[$name] = $callback;
+        }
+
+        return $this;
+    }
+
+    /** @internal */
+    public function applyToList(RecordList $list, ?string $name): RecordList
+    {
+        $modify = $name === null ? $this->modifyDefaultListUsing : ($this->listModifiers[$name] ?? null);
+
+        return $modify === null ? $list : $list->forApi($modify);
     }
 
     /**

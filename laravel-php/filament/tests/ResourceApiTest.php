@@ -3,6 +3,7 @@
 namespace Filament\Tests;
 
 use Closure;
+use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
@@ -125,6 +126,22 @@ function registerProjectApis(): void
                 TextColumn::make('budget')->sortable(),
             ])->defaultSort('budget')->paginated([2]))
             ->api(Api::make()->only(['name'])),
+        Resource::make(ApiProject::class)
+            ->slug('catalog')
+            ->modifyQueryUsing(static fn (Builder $query, Request $request) => $query->where('organization_id', $request->attributes->get('organization')))
+            ->attributes([Attribute::make('name')->sortable(), Attribute::make('status'), Attribute::make('budget')->sortable()])
+            ->table(Table::make()->columns([TextColumn::make('name'), TextColumn::make('budget')])->defaultSort('budget', 'desc')->paginated([10]))
+            ->lists([
+                'active' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))->paginated([2, 5]),
+                'summary' => RecordList::make(),
+            ])
+            ->api(Api::make()
+                ->recordOnly(['name', 'budget'])
+                ->defaultList(static fn (RecordList $list) => $list->only(['name', 'status'])->paginated([1, 3])
+                    ->filters([SelectFilter::make('status')->options(['open' => 'Open'])]))
+                ->lists(['active'])
+                ->modifyListUsing('active', static fn (RecordList $list) => $list->only(['name'])->paginated([2, 3]))
+                ->modifyListUsing('summary', static fn () => throw new LogicException)),
     ]);
     $resource->api(false);
     $office->register();
@@ -132,6 +149,222 @@ function registerProjectApis(): void
 
     expect($staff->getResource('projects'))->toBe($resource)->and($office->getResource('projects'))->toBe($resource);
 }
+
+it('keeps route changes on the panel that registered them and resets each selection independently', function (): void {
+    $calls = 0;
+    $projects = Resource::make(ApiProject::class)->slug('projects')
+        ->table(Table::make()->columns([TextColumn::make('name'), TextColumn::make('status')])->paginated([2]))
+        ->lists(['active' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))]);
+    $api = Api::make()->recordOnly([])->lists(['active'])
+        ->defaultList(static function (RecordList $list, GenericUser $user) use (&$calls): void {
+            $calls++;
+            $list->only(['name'])->paginated([1])->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', $user->tenant));
+        })
+        ->modifyListUsing('active', static fn (RecordList $list) => $list->only([]));
+    Panel::make('staff')->resources([$projects->api($api)])
+        ->pages([Page::make('overview')->content([Table::make()->resource('projects')])])->register();
+    Panel::make('office')->resources([$projects->api($api->recordOnly(null)->defaultList()->modifyListUsing('active', null))])->register();
+
+    $this->actingAs(new GenericUser(['id' => 1, 'tenant' => 9]));
+    $this->get('/api/staff/projects/1')->assertOk()->assertJsonPath('data.attributes', []);
+    $this->get('/api/staff/projects/lists/active')->assertOk()->assertJsonPath('data.0.attributes', []);
+    $this->get('/api/office/projects/1')->assertOk()->assertJsonPath('data.attributes', ['name' => 'Oak', 'status' => 'open']);
+    $this->get('/api/office/projects/lists/active')->assertOk()->assertJsonPath('data.0.attributes.status', 'open');
+    $this->get('/api/office/projects')->assertOk()->assertJsonPath('meta.perPage', 2);
+    expect($calls)->toBe(0);
+
+    $this->get('/api/staff/projects')->assertOk()->assertJsonPath('data.0.attributes', ['name' => 'Ash'])->assertJsonPath('meta.total', 1);
+    expect($calls)->toBe(1);
+    $this->actingAs(new GenericUser(['id' => 2, 'tenant' => 7]));
+    $this->get('/api/staff/projects')->assertOk()->assertJsonPath('data.0.attributes', ['name' => 'Oak'])->assertJsonPath('meta.total', 6);
+    $this->postJson('/staff/overview', ['component' => 'projects', 'method' => 'getRecords'])
+        ->assertOk()->assertJsonPath('result.paginationPageOptions', [2])
+        ->assertJsonPath('result.records.0.cells.1.props.state', 'open')->assertJsonPath('result.total', 7);
+    expect($projects->find(1)->attributes)->toBe(['name' => 'Oak', 'status' => 'open'])
+        ->and($projects->paginate()->perPage())->toBe(2)
+        ->and($projects->paginate(list: 'active')->first()->attributes)->toBe(['name' => 'Oak', 'status' => 'open'])
+        ->and($calls)->toBe(2);
+});
+
+it('keeps explicit named list limits when customizing a headless API and resolves dynamic options once', function (): void {
+    $calls = ['filters' => 0, 'options' => 0, 'sizes' => 0, 'queries' => 0];
+    $list = RecordList::make()->only(['name', 'status'])->sorts(['name'])
+        ->paginated(static function () use (&$calls): array {
+            $calls['sizes']++;
+
+            return [2, 5];
+        })
+        ->filters(static function () use (&$calls): array {
+            $calls['filters']++;
+
+            return [
+                Filter::make('alias')->attribute('name'),
+                SelectFilter::make('status')->options(static function () use (&$calls): array {
+                    $calls['options']++;
+
+                    return ['open' => 'Open'];
+                }),
+            ];
+        });
+    $active = static function (Builder $query) use (&$calls): void {
+        $calls['queries']++;
+        $query->where('active', true);
+    };
+    $api = Api::make()->lists(['active'])->recordOnly(['budget', 'name'])->only(['name', 'status'])
+        ->modifyListUsing('active', static fn (RecordList $list) => $list
+            ->only(['name', 'status', 'budget'])->sorts(['name', 'status'])->paginated([2, 3])
+            ->modifyQueryUsing($active)
+            ->filters(static fn (array $filters): array => [
+                $filters[0]->attribute('status'),
+                SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed']),
+                Filter::make('name'),
+            ]));
+    $projects = Resource::make(ApiProject::class)->slug('projects')->list(null)->lists(['active' => $list])
+        ->attributes([Attribute::make('name')->sortable(), Attribute::make('status')->sortable(), Attribute::make('budget')]);
+    Panel::make('staff')->openApi()->resources([$projects->api($api)])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $this->get('/api/staff/projects')->assertNotFound();
+    $this->get('/api/staff/projects/1')->assertOk()->assertJsonPath('data.attributes', ['name' => 'Oak']);
+
+    $path = '/api/staff/projects/lists/active';
+    $parameters = $this->get('/api/staff/openapi.json')->assertOk()->json("paths.{$path}.get.parameters");
+    $schemas = array_column($parameters, 'schema', 'name');
+    expect($schemas['filter[status]']['enum'])->toBe(['open'])
+        ->and($schemas)->not->toHaveKeys(['filter[alias]', 'filter[name]'])
+        ->and($schemas['sort']['enum'])->toBe(['name', '-name'])
+        ->and($schemas['page[size]']['enum'])->toBe([2])
+        ->and($calls)->toBe(['filters' => 1, 'options' => 1, 'sizes' => 1, 'queries' => 0]);
+
+    $this->get($path)->assertOk()->assertJsonPath('meta.total', 6);
+    expect($calls)->toBe(['filters' => 2, 'options' => 1, 'sizes' => 2, 'queries' => 1]);
+    $this->get($path . '?filter[status]=closed')->assertBadRequest();
+    expect($calls['options'])->toBe(2);
+
+    foreach (['filter[alias]=open', 'filter[name]=Ash', 'page[size]=3', 'sort=status'] as $query) {
+        $this->get("{$path}?{$query}")->assertBadRequest();
+    }
+
+    $api->only(null);
+    expect($projects->paginateForApi($api, 'active')->first()->attributes)->toBe(['name' => 'Oak', 'status' => 'open']);
+});
+
+it('retains custom comparisons on both the source and the API filters', function (bool $customizeApi): void {
+    $name = new class('name') extends Filter
+    {
+        public function resolveValue(mixed $value): ?string
+        {
+            return $value === 'Ash' ? 'Oak' : null;
+        }
+    };
+    $status = new class('status') extends SelectFilter
+    {
+        public function resolveValue(mixed $value): ?string
+        {
+            return $value === 'closed' ? null : parent::resolveValue($value);
+        }
+    };
+    $custom = [$name, $status->options(['open' => 'Open', 'closed' => 'Closed'])];
+    $standard = [Filter::make('name'), SelectFilter::make('status')->options(['closed' => 'Closed'])];
+    $projects = Resource::make(ApiProject::class)->slug('projects')
+        ->attributes([Attribute::make('name'), Attribute::make('status')])
+        ->list(RecordList::make()->filters($customizeApi ? $standard : $custom))
+        ->api(Api::make()->defaultList(static fn (RecordList $list) => $list->filters($customizeApi ? $custom : $standard)));
+    Panel::make('staff')->resources([$projects])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $this->get('/api/staff/projects?filter[name]=Ash')->assertOk()->assertJsonPath('data.0.attributes.name', $customizeApi ? 'Ash' : 'Oak');
+    $this->get('/api/staff/projects?filter[name]=Oak')->assertBadRequest();
+    $this->get('/api/staff/projects?filter[status]=closed')->assertBadRequest();
+    $this->get('/api/staff/projects?filter[status]=open')->assertBadRequest();
+})->with([true, false]);
+
+it('compares distinct filter codes exactly and documents only shared choices from custom getters', function (): void {
+    $source = new class('name') extends Filter
+    {
+        public string $code = '010';
+
+        public function resolveValue(mixed $value): ?string
+        {
+            return $value === $this->code ? $this->code : null;
+        }
+    };
+    $override = clone $source;
+    $override->code = '10';
+    $status = new class('status') extends SelectFilter
+    {
+        public function getOptions(): array
+        {
+            return ['open' => 'Open', 'closed' => 'Closed'];
+        }
+    };
+    $projects = Resource::make(ApiProject::class)->slug('projects')
+        ->attributes([Attribute::make('name'), Attribute::make('status')])
+        ->list(RecordList::make()->filters([$source, $status]))
+        ->api(Api::make()->defaultList(static fn (RecordList $list) => $list->filters([
+            $override, SelectFilter::make('status')->options(['open' => 'Open', 'draft' => 'Draft']),
+        ])));
+    Panel::make('staff')->openApi()->resources([$projects])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $this->get('/api/staff/projects?filter[name]=10')->assertBadRequest();
+    $this->get('/api/staff/projects?filter[status]=closed')->assertBadRequest();
+    $this->get('/api/staff/projects?filter[status]=draft')->assertBadRequest();
+    $parameters = $this->get('/api/staff/openapi.json')->assertOk()->json('paths./api/staff/projects.get.parameters');
+    expect(array_column($parameters, 'schema', 'name')['filter[status]']['enum'])->toBe(['open']);
+});
+
+it('resolves dynamic resource filters over a fixed table only once per API operation', function (): void {
+    $projects = new class(ApiProject::class) extends Resource
+    {
+        public int $calls = 0;
+
+        public function configureList(RecordList $list): RecordList
+        {
+            return $list->filters(function (array $filters): array {
+                $this->calls++;
+
+                return $filters;
+            });
+        }
+    };
+    $loads = 0;
+    $status = SelectFilter::make('status')->options(static function () use (&$loads): array {
+        $loads++;
+
+        return ['closed' => 'Closed'];
+    });
+    $projects->slug('projects')->table(Table::make()->columns([TextColumn::make('status')])->filters([$status]))
+        ->api(Api::make()->defaultList(static fn (RecordList $list) => $list->filters(static fn (array $filters): array => $filters)));
+    Panel::make('staff')->openApi()->resources([$projects])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $this->get('/api/staff/projects?filter[status]=closed')->assertOk()->assertJsonPath('meta.total', 1);
+    expect($projects->calls)->toBe(1)->and($loads)->toBe(1);
+    $this->get('/api/staff/openapi.json')->assertOk();
+    expect($projects->calls)->toBe(2)->and($loads)->toBe(2);
+});
+
+it('requires an API modifier to adjust the supplied list rather than replace its restrictions', function (): void {
+    $projects = Resource::make(ApiProject::class)->attributes([Attribute::make('budget')])->list(RecordList::make()->only([]));
+    $api = Api::make()->defaultList(static fn () => new class extends RecordList
+    {
+        public function getOnly(): array
+        {
+            return ['budget'];
+        }
+    });
+
+    $projects->paginateForApi($api);
+})->throws(LogicException::class, 'Modify the supplied');
+
+it('requires a compatible page default after replacing inferred page sizes', function (): void {
+    $projects = Resource::make(ApiProject::class)
+        ->table(Table::make()->columns([TextColumn::make('name')])->paginated([5, 10])->defaultPaginationPageOption(5))
+        ->list(RecordList::make()->paginated(static fn () => null));
+    $api = Api::make()->defaultList(static fn (RecordList $list) => $list->paginated([25, 50]));
+    expect(static fn () => $projects->paginateForApi($api))->toThrow(LogicException::class, 'The default page size');
+
+    $api->defaultList(static fn (RecordList $list) => $list->paginated([25, 50])->defaultPaginationPageOption(50));
+    expect($projects->paginateForApi($api)->perPage())->toBe(50)
+        ->and($projects->paginate()->perPage())->toBe(5);
+});
 
 it('describes only the caller’s API routes and selections without reading projects', function (): void {
     registerProjectApis();

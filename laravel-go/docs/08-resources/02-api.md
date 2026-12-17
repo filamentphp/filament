@@ -50,6 +50,33 @@ By default, new readable attributes appear automatically, subject to each list's
 
 Only named lists you pass to `Lists()` get routes. Use `Record(false)` to disable lookups and `DefaultList(false)` to disable the default list independently. Pass `filament.NewAPI()` with new settings to replace the current ones or `false` to disable all routes. The panel keeps the settings it received at registration.
 
+## Customizing individual routes
+
+Use `RecordOnly()` to select attributes for individual lookups and `DefaultList()` to customize the collection. For example, if the resource includes `budget`, return it on the detail route and omit it from both lists:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+func StaffProjects[T any](projects *filament.Resource[T]) *filament.Resource[T] {
+	return projects.API(filament.NewAPI().
+		RecordOnly("name", "status", "budget").
+		DefaultList(filament.NewRecordList().
+			Only("name", "status").
+			Paginated(25, 50).
+			DefaultPaginationPageOption(25)).
+		Lists("active").
+		ModifyListUsing("active", func(list *filament.RecordList) *filament.RecordList {
+			return list.Only("name")
+		}))
+}
+```
+
+`ModifyListUsing()` changes a named route without publishing it. Each route starts from the resource's own list, so changing the default API list leaves named lists, tables and direct calls to `Paginate()` unchanged.
+
+You may replace settings inferred from the table. The resource's access rules, explicit list restrictions and API-wide `Only()` still apply. If you remove a configured default page size, choose another with `DefaultPaginationPageOption()`.
+
+Use `WithoutRecordOnly()`, `DefaultList(true)` or `WithoutModifyListUsing("active")` to restore the corresponding defaults.
+
 ## Generating an OpenAPI document
 
 Add `OpenAPI(true)` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:

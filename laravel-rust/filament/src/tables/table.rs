@@ -24,8 +24,8 @@ use crate::resources::filters::Filters;
 #[cfg(feature = "database")]
 use crate::resources::{Attribute, Attributes, request_extension, request_user};
 use crate::resources::{
-    IntoDefaultSort, IntoItems, InvalidSelection, Record, RecordList, ResolvedList, Rule,
-    invalid_selection,
+    IntoDefaultSort, IntoItems, InvalidSelection, ListLayers, Record, RecordList, ResolvedList,
+    Rule, invalid_selection,
 };
 use crate::schemas::{Component, CustomComponent};
 use crate::{Context, Schema, tree};
@@ -291,8 +291,7 @@ impl Table {
             .as_ref()
             .ok_or_else(|| laravel::Error::msg("a standalone table needs records"))?;
         let display = Display::new(self, None::<&Self>);
-        let mut list = RecordList::resolve(
-            &[&self.defaults],
+        let mut list = ListLayers::table(&self.defaults).resolve(
             context,
             arguments.page,
             arguments.per_page,

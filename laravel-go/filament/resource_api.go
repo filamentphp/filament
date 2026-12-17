@@ -109,7 +109,7 @@ func (a resourceAPI) find(r *web.Request) *web.Response {
 
 	// Laravel's Find parses the route text as the model's key type, including
 	// custom text unmarshallers, and treats unparseable keys as not found.
-	record, err := a.resource.Find(r, r.PathValue("key"), a.only...)
+	record, err := a.resource.Find(r, r.PathValue("key"), intersectAllowed(a.only, a.recordOnly)...)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -131,7 +131,7 @@ func (a resourceAPI) list(name string) web.Handler {
 			return invalidAPISelection(invalid)
 		}
 		selection.List = name
-		page, err := a.resource.paginateForAPI(r, a.only, selection.ListOptions)
+		page, _, err := a.resource.paginate(r, a.listRead(name), selection.ListOptions)
 		if invalid, ok := errors.AsType[InvalidSelection](err); ok {
 			return invalidAPISelection(apiParameter(string(invalid)))
 		}

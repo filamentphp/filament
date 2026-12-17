@@ -5,6 +5,7 @@ namespace App\Models;
 use Filament\Contracts\HasLabel;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\AttributeGroup;
 use Filament\Resources\Filters\Filter;
@@ -276,14 +277,15 @@ it('narrows API reads by target before loading options and falls back only for a
         ->filters([SelectFilter::make('cost')->attribute('budget')->options(static fn () => throw new LogicException)])
         ->defaultSort('budget', 'desc'));
 
-    expect($projects->paginateForApi(['name'])->first()->attributes)->toBe(['name' => 'Oak'])
-        ->and($projects->paginateForApi([])->pluck('key')->all())->toBe([1, 2, 3, 4, 5, 6, 8])
+    $api = Api::make()->only(['name']);
+    expect($projects->paginateForApi($api)->first()->attributes)->toBe(['name' => 'Oak'])
+        ->and($projects->paginateForApi(Api::make()->only([]))->pluck('key')->all())->toBe([1, 2, 3, 4, 5, 6, 8])
         ->and($projects->paginate()->first()->key)->toBe(8)
-        ->and(static fn () => $projects->paginateForApi(['name'], sort: 'budget'))->toThrow(InvalidSelection::class)
-        ->and(static fn () => $projects->paginateForApi(['name'], filters: ['cost' => 60]))->toThrow(InvalidSelection::class);
+        ->and(static fn () => $projects->paginateForApi($api, sort: 'budget'))->toThrow(InvalidSelection::class)
+        ->and(static fn () => $projects->paginateForApi($api, filters: ['cost' => 60]))->toThrow(InvalidSelection::class);
 
     $projects->list(RecordList::make()->only(['name']));
-    expect(static fn () => $projects->paginateForApi(['name']))->toThrow(InvalidArgumentException::class, 'Invalid default sort.');
+    expect(static fn () => $projects->paginateForApi($api))->toThrow(InvalidArgumentException::class, 'Invalid default sort.');
 });
 
 it('mounts a named list, shares its controls and rechecks the selected key on every open', function (): void {
@@ -355,6 +357,11 @@ it('configures a fresh default list for each read without changing the supplied 
     $projects->table($table)->list(RecordList::make());
     expect($projects->paginate(list: 'summary', filters: ['match' => 'Oak'])->pluck('key')->all())->toBe([1, 5])
         ->and($table->getListDefaults()->getFilters()[0]->getAttribute())->toBe('status');
+
+    $resolved = $projects->getList();
+    $copy = clone $resolved;
+    $copy->getFilters()[0]->attribute('budget');
+    expect($resolved->getFilters()[0]->getAttribute())->toBe('name');
 
     $projects->list(null);
     expect(static fn () => $projects->paginate())->toThrow(InvalidArgumentException::class)

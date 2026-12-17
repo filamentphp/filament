@@ -293,7 +293,7 @@ class Resource
 
         $defaults = ($this->readingTable ?? $this->getTable())->getListDefaults();
 
-        return $this->configureList($this->list->withDefaults($defaults));
+        return $this->configureList($this->list->withDefaults($defaults, inferred: true));
     }
 
     public function configureList(RecordList $list): ?RecordList
@@ -490,14 +490,13 @@ class Resource
     }
 
     /**
-     * @param  list<string> | null  $only
      * @param  array<string, mixed>  $filters
      * @return LengthAwarePaginator<int, Record>
      *
      * @internal
      */
     public function paginateForApi(
-        ?array $only,
+        Api $api,
         ?string $list = null,
         array $filters = [],
         ?string $sort = null,
@@ -505,12 +504,11 @@ class Resource
         int $page = 1,
         ?int $perPage = null,
     ): LengthAwarePaginator {
-        return $this->readList($list, $filters, $sort, $direction, $page, $perPage, $only)[0];
+        return $this->readList($list, $filters, $sort, $direction, $page, $perPage, $api)[0];
     }
 
     /**
      * @param  array<string, mixed>  $filters
-     * @param  list<string> | null  $only
      * @return array{LengthAwarePaginator<int, Record>, ListSelection, Table}
      *
      * @internal
@@ -522,7 +520,7 @@ class Resource
         string $direction,
         int $page,
         ?int $perPage,
-        ?array $only = null,
+        ?Api $api = null,
         ?Table $mount = null,
     ): array {
         $this->authorizeViewAny();
@@ -532,14 +530,15 @@ class Resource
 
         try {
             $definition = $this->resolveList($list);
+            $definition = $api?->applyToList($definition, $list) ?? $definition;
             $query = $this->scopedQuery($definition);
-            $attributes = $this->getReadableAttributes($query->getModel(), $definition->getOnly());
+            $attributes = $this->getReadableAttributes($query->getModel(), $definition->getSourceOnly());
         } finally {
             $this->readingTable = $previous;
         }
 
         $columns = $mount === null ? null : ($mount->getColumns() ?? $table->getColumns() ?? []);
-        $selection = $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $only, $columns);
+        $selection = $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $api?->getOnly(), $columns);
 
         foreach ($selection->values as $name => $value) {
             $query->where($query->qualifyColumn($selection->filters[$name]->getAttribute()), '=', $value);

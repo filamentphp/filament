@@ -60,6 +60,35 @@ ProjectResource::make()
 
 `api()` and the callback form enable the current settings. Pass `Api::make()` with new settings to replace them or `false` to disable all routes. The panel keeps the settings it received at registration.
 
+## Customizing individual routes
+
+Use `recordOnly()` to select attributes for individual lookups and `defaultList()` to customize the collection. For example, if the resource includes `budget`, return it on the detail route and omit it from both lists:
+
+```php
+use Filament\Resources\Api;
+use Filament\Resources\RecordList;
+
+public function configureApi(Api $api): Api
+{
+    return $api
+        ->enabled()
+        ->recordOnly(['name', 'status', 'budget'])
+        ->defaultList(static fn (RecordList $list) => $list
+            ->only(['name', 'status'])
+            ->paginated([25, 50])
+            ->defaultPaginationPageOption(25))
+        ->lists(['active'])
+        ->modifyListUsing('active', static fn (RecordList $list) => $list
+            ->only(['name']));
+}
+```
+
+`modifyListUsing()` changes a named route without publishing it. Each route starts from the resource's own list, so changing the default API list leaves named lists, tables and direct calls to `paginate()` unchanged.
+
+You may replace settings inferred from the table. The resource's access rules, explicit list restrictions and API-wide `only()` still apply. If you remove a configured default page size, choose another with `defaultPaginationPageOption()`.
+
+Modify the supplied `RecordList` in each callback. You may request the current `$user` and container services. Use `recordOnly(null)`, `defaultList(true)` or `modifyListUsing('active', null)` to restore the corresponding defaults.
+
 ## Generating an OpenAPI document
 
 Add `openApi()` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:

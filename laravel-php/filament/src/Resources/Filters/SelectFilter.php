@@ -31,6 +31,31 @@ class SelectFilter extends Filter
         return $this->options instanceof Closure ? $this->normalizeOptions($this->evaluate($this->options)) : $this->options;
     }
 
+    /**
+     * @return array{SelectFilter, SelectFilter}
+     *
+     * @internal
+     */
+    public function shareOptionsWith(SelectFilter $filter): array
+    {
+        $loader = $this->options;
+
+        if ((! $loader instanceof Closure) || ($loader !== $filter->options)) {
+            return [$this, $filter];
+        }
+
+        // A route can inherit a loader but still have its own comparison.
+        $options = null;
+        $load = function () use ($loader, &$options): array {
+            return $options ??= $this->normalizeOptions($this->evaluate($loader));
+        };
+        $source = clone $this;
+        $filter = clone $filter;
+        $source->options = $filter->options = $load;
+
+        return [$source, $filter];
+    }
+
     /** @return array<int | string, string> */
     private function normalizeOptions(mixed $options): array
     {

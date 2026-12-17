@@ -66,7 +66,7 @@ trait HasApi
      */
     public function apiRecordAttributes(Model $model, Api $api): array
     {
-        return $this->getReadableAttributes($model, $api->getOnly());
+        return $this->getReadableAttributes($model, $api->getRecordOnly());
     }
 
     /** @internal */
@@ -76,12 +76,12 @@ trait HasApi
         $this->readingTable = $this->getTable();
 
         try {
-            $list = $this->resolveList($name);
-            $attributes = $this->getReadableAttributes($model, $list->getOnly());
+            $list = $api->applyToList($this->resolveList($name), $name);
+            $attributes = $this->getReadableAttributes($model, $list->getSourceOnly());
         } finally {
             $this->readingTable = $previous;
         }
 
-        return $list->select($attributes, [], null, 'asc', 1, null, $api->getOnly(), includeAllSorts: true);
+        return $list->select($attributes, [], null, 'asc', 1, null, $api->getOnly(), describe: true);
     }
 }

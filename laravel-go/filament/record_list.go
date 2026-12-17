@@ -27,16 +27,18 @@ type ListOptions struct {
 
 // RecordList defines a paginated list within the resource's scope.
 type RecordList struct {
-	conditions  []listCondition
-	modifiers   []any
-	only        []string
-	filters     func(context.Context) ([]ListFilter, error)
-	amend       func(context.Context, []ListFilter) ([]ListFilter, error)
-	sorts       []string
-	sort        func(context.Context) (string, error)
-	direction   func(context.Context) (db.Direction, error)
-	sizes       func(context.Context) ([]int, error)
-	defaultSize func(context.Context) (int, error)
+	conditions       []listCondition
+	modifiers        []any
+	only             []string
+	filters          []ListFilter
+	inheritedFilters *RecordList
+	restrictFilters  bool
+	amend            func(context.Context, []ListFilter) ([]ListFilter, error)
+	sorts            []string
+	sort             func(context.Context) (string, error)
+	direction        func(context.Context) (db.Direction, error)
+	sizes            func(context.Context) ([]int, error)
+	defaultSize      func(context.Context) (int, error)
 }
 
 type listCondition struct {
@@ -93,8 +95,7 @@ func (r *RecordList) ModifyQueryUsing[T any](modify func(ctx context.Context, qu
 func (r *RecordList) Filters[V []ListFilter | func(ctx context.Context, filters []ListFilter) ([]ListFilter, error)](filters V) *RecordList {
 	switch value := any(filters).(type) {
 	case []ListFilter:
-		fixed := slices.Clone(value)
-		r.filters = func(context.Context) ([]ListFilter, error) { return fixed, nil }
+		r.filters = append([]ListFilter{}, value...)
 		r.amend = nil
 	case func(context.Context, []ListFilter) ([]ListFilter, error):
 		if value == nil {
@@ -203,34 +204,108 @@ func (r RecordList) withDefaults(defaults *RecordList) *RecordList {
 	}
 	if r.filters == nil {
 		if r.amend == nil {
-			r.filters, r.amend = defaults.filters, defaults.amend
+			r.filters, r.amend, r.inheritedFilters = defaults.filters, defaults.amend, defaults.inheritedFilters
 		} else {
-			r.filters = defaults.resolvedFilters
+			r.inheritedFilters = defaults
 		}
 	}
 
 	return &r
 }
 
+// Only settings declared on the resource or named list are ceilings. Table
+// defaults can be replaced without evaluating the settings they supplied.
+func (r *RecordList) forAPI(override *RecordList, declarations ...*RecordList) *RecordList {
+	var explicitOnly, explicitSizes, explicitFilters bool
+	for _, list := range declarations {
+		if list != nil {
+			explicitOnly = explicitOnly || list.only != nil
+			explicitSizes = explicitSizes || list.sizes != nil
+			explicitFilters = explicitFilters || list.filters != nil || list.amend != nil
+		}
+	}
+
+	list := override.withDefaults(r)
+	// Keep the original columns until the default sort has been validated.
+	list.only = r.only
+	if !explicitOnly && r.only != nil && override.only != nil {
+		list.only = slices.Concat(r.only, override.only)
+	}
+	list.sorts = intersectAllowed(override.sorts, r.sorts)
+	if explicitSizes && override.sizes != nil {
+		list.sizes = func(ctx context.Context) ([]int, error) {
+			sizes, err := override.sizes(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if err := validatePageSizes(sizes); err != nil {
+				return nil, err
+			}
+			allowed, err := r.sizes(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if err := validatePageSizes(allowed); err != nil {
+				return nil, err
+			}
+
+			return intersectAllowed(sizes, allowed), nil
+		}
+	}
+	if explicitFilters && (override.filters != nil || override.amend != nil) {
+		list.inheritedFilters = r
+		list.restrictFilters = true
+	}
+
+	return list
+}
+
+// A nil selection is unrestricted; an empty selection permits nothing.
+func intersectAllowed[T comparable](selection, allowed []T) []T {
+	if selection == nil {
+		return allowed
+	}
+	if allowed == nil {
+		return selection
+	}
+
+	permitted := make(map[T]bool, len(allowed))
+	for _, value := range allowed {
+		permitted[value] = true
+	}
+
+	return slices.DeleteFunc(slices.Clone(selection), func(value T) bool { return !permitted[value] })
+}
+
+func cloneListFilters(filters []ListFilter) ([]ListFilter, error) {
+	copies := make([]ListFilter, len(filters))
+	for index, filter := range filters {
+		if nilResourceDefinition(filter) {
+			return nil, errors.New("filament: expected a list filter")
+		}
+		copies[index] = filter.Clone()
+		if nilResourceDefinition(copies[index]) || reflect.TypeOf(copies[index]) != reflect.TypeOf(filter) {
+			return nil, errors.New("filament: inherited filters must implement Clone to return a non-nil copy of the same concrete type")
+		}
+	}
+
+	return copies, nil
+}
+
 func (r *RecordList) resolvedFilters(ctx context.Context) ([]ListFilter, error) {
-	var filters []ListFilter
+	var inherited []ListFilter
 	var err error
-	if r.filters != nil {
-		filters, err = r.filters(ctx)
+	if r.inheritedFilters != nil {
+		inherited, err = r.inheritedFilters.resolvedFilters(ctx)
 		if err != nil {
 			return nil, err
 		}
 	}
+	filters := r.filters
 	if r.amend != nil {
-		copies := make([]ListFilter, len(filters))
-		for index, filter := range filters {
-			if nilResourceDefinition(filter) {
-				return nil, errors.New("filament: expected a list filter")
-			}
-			copies[index] = filter.Clone()
-			if nilResourceDefinition(copies[index]) || reflect.TypeOf(copies[index]) != reflect.TypeOf(filter) {
-				return nil, errors.New("filament: inherited filters must implement Clone to return a non-nil copy of the same concrete type")
-			}
+		copies, err := cloneListFilters(inherited)
+		if err != nil {
+			return nil, err
 		}
 		filters, err = r.amend(ctx, copies)
 		if err != nil {
@@ -244,8 +319,23 @@ func (r *RecordList) resolvedFilters(ctx context.Context) ([]ListFilter, error) 
 		}
 		seen[filter.Name()] = true
 	}
+	if !r.restrictFilters {
+		return filters, nil
+	}
 
-	return filters, nil
+	allowed := map[string]ListFilter{}
+	for _, filter := range inherited {
+		allowed[filter.Name()] = filter
+	}
+	var selected []ListFilter
+	for _, filter := range filters {
+		original := allowed[filter.Name()]
+		if original != nil && original.Column() == filter.Column() {
+			selected = append(selected, restrictedFilter{original, filter})
+		}
+	}
+
+	return selected, nil
 }
 
 func validatePageSizes(sizes []int) error {
@@ -260,6 +350,7 @@ func validatePageSizes(sizes []int) error {
 // controls for choices the caller didn't request.
 type listRead struct {
 	only     []string
+	override func() *RecordList
 	table    *Table
 	controls bool
 	describe bool
@@ -400,7 +491,7 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 	}
 	requestedSort := options.Sort
 	// A cap can remove a valid default, but must not hide an invalid one.
-	if requestedSort == "" || read.only != nil {
+	if requestedSort == "" || read.only != nil || read.override != nil {
 		column, order, err := r.defaultOrder(ctx)
 		if err != nil {
 			return err

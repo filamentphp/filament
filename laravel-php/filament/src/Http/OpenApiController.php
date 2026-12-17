@@ -147,10 +147,14 @@ class OpenApiController
             }
 
             $schema = ['type' => 'string'];
+            $source = $selection->sourceFilters[$filter->getName()] ?? null;
+            $options = $filter instanceof SelectFilter ? $filter->getOptions() : null;
 
-            if ($filter instanceof SelectFilter) {
-                $options = $filter->getOptions();
+            if ($source instanceof SelectFilter) {
+                $options = $options === null ? $source->getOptions() : array_intersect_key($options, $source->getOptions());
+            }
 
+            if ($options !== null) {
                 if ($options === []) {
                     continue;
                 }

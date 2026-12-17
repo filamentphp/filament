@@ -17,33 +17,39 @@ use serde_json::{Map, Value};
 use url::form_urlencoded;
 
 use super::{
-    AttributeName, IntoAttributeNames, InvalidSelection, Paginate, Record, Resource,
+    AttributeName, IntoAttributeNames, InvalidSelection, Paginate, Record, RecordList, Resource,
     request_extension, request_user,
 };
 use crate::forms::BoxFuture;
 
 pub(crate) const MEDIA_TYPE: &str = "application/vnd.api+json";
 
+type ListModifier<A> = Arc<dyn Fn(RecordList<A>) -> RecordList<A> + Send + Sync>;
+
 /// The record and list reads a resource exposes over HTTP.
-#[derive(Clone, Debug)]
-pub struct Api {
+#[derive(Clone)]
+pub struct Api<A> {
     enabled: bool,
     record: bool,
-    default_list: bool,
+    record_only: Option<Vec<AttributeName>>,
+    default_list: DefaultList<A>,
     lists: Vec<&'static str>,
-    only: Option<Vec<AttributeName>>,
+    list_modifiers: BTreeMap<&'static str, ListModifier<A>>,
+    pub(super) only: Option<Vec<AttributeName>>,
     attribute_schemas: BTreeMap<&'static str, (AttributeName, Value)>,
 }
 
-impl Api {
+impl<A> Api<A> {
     /// Enables record lookups and the default list, if present. Named lists are opt-in.
     #[must_use]
     pub fn new() -> Self {
         Self {
             enabled: true,
             record: true,
-            default_list: true,
+            record_only: None,
+            default_list: DefaultList::Enabled(true),
             lists: Vec::new(),
+            list_modifiers: BTreeMap::new(),
             only: None,
             attribute_schemas: BTreeMap::new(),
         }
@@ -63,10 +69,40 @@ impl Api {
         self
     }
 
-    /// Enables or disables the default list independently of named lists.
+    /// Further limits lookups by primary key without affecting lists.
     #[must_use]
-    pub fn default_list(mut self, condition: bool) -> Self {
-        self.default_list = condition;
+    pub fn record_only<Kind>(mut self, names: impl IntoAttributeNames<'static, Kind>) -> Self {
+        self.record_only = Some(names.into_attribute_names());
+        self
+    }
+
+    /// Restores the attributes allowed by the resource and API for lookups.
+    #[must_use]
+    pub fn without_record_only(mut self) -> Self {
+        self.record_only = None;
+        self
+    }
+
+    fn record_fields<M: Model>(&self) -> laravel::Result<Option<Vec<AttributeName>>> {
+        let (Some(only), Some(record)) = (&self.only, &self.record_only) else {
+            return Ok(self.record_only.as_ref().or(self.only.as_ref()).cloned());
+        };
+        for field in only.iter().chain(record) {
+            field.resolve::<M>()?;
+        }
+        Ok(Some(
+            only.iter()
+                .copied()
+                .filter(|field| record.iter().any(|requested| requested.name == field.name))
+                .collect(),
+        ))
+    }
+
+    /// Customizes the default list over HTTP. A boolean clears the override and
+    /// enables or disables the route independently of named lists.
+    #[must_use]
+    pub fn default_list(mut self, list: impl Into<DefaultList<A>>) -> Self {
+        self.default_list = list.into();
         self
     }
 
@@ -75,6 +111,35 @@ impl Api {
     pub fn lists(mut self, lists: impl IntoIterator<Item = &'static str>) -> Self {
         self.lists = lists.into_iter().collect();
         self
+    }
+
+    /// Configures a named list each time its route is read or described, without publishing it.
+    #[must_use]
+    pub fn modify_list_using(
+        mut self,
+        name: &'static str,
+        modify: impl Fn(RecordList<A>) -> RecordList<A> + Send + Sync + 'static,
+    ) -> Self {
+        self.list_modifiers.insert(name, Arc::new(modify));
+        self
+    }
+
+    /// Restores a named list's settings without changing its route.
+    #[must_use]
+    pub fn without_modify_list_using(mut self, name: &str) -> Self {
+        self.list_modifiers.remove(name);
+        self
+    }
+
+    pub(super) fn list_settings(&self, name: Option<&str>) -> Option<Arc<RecordList<A>>> {
+        if let Some(name) = name {
+            let modify = self.list_modifiers.get(name)?;
+            return Some(Arc::new(modify(RecordList::new())));
+        }
+        match &self.default_list {
+            DefaultList::Enabled(_) => None,
+            DefaultList::Custom(list) => Some(Arc::clone(list)),
+        }
     }
 
     /// Limits both lookups and lists to these readable fields or model columns.
@@ -115,7 +180,7 @@ impl Api {
 
     fn routes(&self, base: &str, has_list: bool) -> Vec<(String, Endpoint)> {
         let mut routes = Vec::new();
-        if self.default_list && has_list {
+        if has_list && !matches!(self.default_list, DefaultList::Enabled(false)) {
             routes.push((base.to_owned(), Endpoint::List(None)));
         }
         if self.record {
@@ -128,30 +193,59 @@ impl Api {
     }
 }
 
-impl Default for Api {
+impl<A> Default for Api<A> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-pub trait ApiConfiguration {
-    fn configure(self, current: Api) -> Api;
+impl<A> fmt::Debug for Api<A> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Api")
+            .field("enabled", &self.enabled)
+            .field("record", &self.record)
+            .field("lists", &self.lists)
+            .finish_non_exhaustive()
+    }
 }
 
-impl ApiConfiguration for Api {
-    fn configure(self, _: Api) -> Api {
+#[derive(Clone, Debug)]
+pub enum DefaultList<A> {
+    Enabled(bool),
+    Custom(Arc<RecordList<A>>),
+}
+
+impl<A> From<bool> for DefaultList<A> {
+    fn from(enabled: bool) -> Self {
+        Self::Enabled(enabled)
+    }
+}
+
+impl<A> From<RecordList<A>> for DefaultList<A> {
+    fn from(list: RecordList<A>) -> Self {
+        Self::Custom(Arc::new(list))
+    }
+}
+
+pub trait ApiConfiguration<A> {
+    fn configure(self, current: Api<A>) -> Api<A>;
+}
+
+impl<A> ApiConfiguration<A> for Api<A> {
+    fn configure(self, _: Api<A>) -> Api<A> {
         self
     }
 }
 
-impl ApiConfiguration for bool {
-    fn configure(self, current: Api) -> Api {
+impl<A> ApiConfiguration<A> for bool {
+    fn configure(self, current: Api<A>) -> Api<A> {
         current.enabled(self)
     }
 }
 
-impl<F: FnOnce(Api) -> Api> ApiConfiguration for F {
-    fn configure(self, current: Api) -> Api {
+impl<A, F: FnOnce(Api<A>) -> Api<A>> ApiConfiguration<A> for F {
+    fn configure(self, current: Api<A>) -> Api<A> {
         self(current.enabled(true))
     }
 }
@@ -173,7 +267,7 @@ type Describe<M, A> = for<'a> fn(
 // Capture the typed read before registration erases the model and caller. Direct reads
 // don't require an authenticated user type or a serializable model at registration.
 pub(super) struct Exposure<M: Model, A> {
-    settings: Api,
+    settings: Api<A>,
     read: Read<M, A>,
     describe: Describe<M, A>,
 }
@@ -182,7 +276,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     /// Enables, disables or configures HTTP reads as the authenticated request user.
     /// A closure adjusts the current settings; an [`Api`] replaces them.
     #[must_use]
-    pub fn api(self, api: impl ApiConfiguration) -> Self
+    pub fn api(self, api: impl ApiConfiguration<A>) -> Self
     where
         A: Authenticatable,
     {
@@ -206,7 +300,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     /// Configures HTTP reads using verified access added to the request by middleware.
     /// An authenticated user is still required.
     #[must_use]
-    pub fn api_from_extension(self, api: impl ApiConfiguration) -> Self {
+    pub fn api_from_extension(self, api: impl ApiConfiguration<A>) -> Self {
         self.with_api(
             api,
             |resource, request, endpoint| {
@@ -226,7 +320,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
 
     fn with_api(
         mut self,
-        api: impl ApiConfiguration,
+        api: impl ApiConfiguration<A>,
         read: Read<M, A>,
         describe: Describe<M, A>,
     ) -> Self {
@@ -245,7 +339,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         request: &Request,
         endpoint: Endpoint,
     ) -> laravel::Result<Response> {
-        let only = &self.api.as_ref().expect("registered API").settings.only;
+        let api = &self.api.as_ref().expect("registered API").settings;
         let query = request.uri().query().unwrap_or_default();
         let list = match endpoint {
             Endpoint::Record => None,
@@ -267,7 +361,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         };
         if let Some(list) = list {
             let page = list
-                .for_api(only.as_deref())
+                .for_api(api)
                 .await
                 .map_err(selection_error)?
                 .map(object);
@@ -283,8 +377,8 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         }
 
         let mut lookup = self.find(access, request.route_as("key")?);
-        if let Some(only) = only {
-            lookup = lookup.only(only.clone());
+        if let Some(only) = api.record_fields::<M>()? {
+            lookup = lookup.only(only);
         }
         Ok(Json(Payload {
             data: object(lookup.await?.or_abort(404)?),

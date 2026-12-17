@@ -42,8 +42,8 @@ pub use attribute::{Attribute, AttributeGroup, Attributes};
 pub use attribute_name::{AttributeName, IntoAttributeNames};
 #[cfg(feature = "database")]
 pub use record_list::Paginate;
-pub(crate) use record_list::ResolvedList;
 pub use record_list::{IntoDefaultSort, RecordList};
+pub(crate) use record_list::{ListLayers, ResolvedList};
 
 #[derive(Debug)]
 pub(crate) struct InvalidSelection(pub(crate) String);

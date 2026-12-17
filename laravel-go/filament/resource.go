@@ -31,7 +31,6 @@ type ResourceReader interface {
 	resourceAPI() API
 	hasList(name string) bool
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
-	paginateForAPI(ctx context.Context, only []string, options ListOptions) (*pagination.Paginator[Record], error)
 	paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
 	resourceTable() *Table
 	resourceSlug() string
@@ -237,12 +236,6 @@ func (r *Resource[T]) Paginate(ctx context.Context, options ...ListOptions) (*pa
 	return page, err
 }
 
-func (r *Resource[T]) paginateForAPI(ctx context.Context, only []string, options ListOptions) (*pagination.Paginator[Record], error) {
-	page, _, err := r.paginate(ctx, listRead{only: only}, options)
-
-	return page, err
-}
-
 func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error) {
 	if err := r.AuthorizeViewAny(ctx); err != nil {
 		return nil, nil, err
@@ -285,6 +278,11 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 	}
 	if len(options) > 1 || definition == nil {
 		return nil, errors.New("filament: unknown resource list")
+	}
+	if read.override != nil {
+		override := read.override()
+		definition = definition.forAPI(override, r.list, r.lists[request.List])
+		read.only = intersectAllowed(read.only, override.only)
 	}
 
 	fields, err := r.fields(ctx, definition.only)

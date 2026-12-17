@@ -338,7 +338,7 @@ func TestOpenAPIUsesTheRegisteredPrefixAndDescribesOnlyKnownTypesWithoutRunningQ
 	client := laraveltest.New(t, laravel.Options{
 		Packages: []laravel.Package{filament.NewPanel("staff").OpenAPI(true).Resources(items, keys)},
 		Routes:   laravel.Routes{APIPrefix: "/v1/{organization:slug}"},
-	}).ActingAs(&panelUser{ID: 1})
+	}, laraveltest.Env(map[string]string{"DATABASE_URL": ""})).ActingAs(&panelUser{ID: 1})
 	document := client.Get("/v1/acme/staff/openapi.json").AssertOK().JSON[map[string]any]()
 	paths := openAPIObject(document, "paths")
 	const prefix = "/v1/{organization}/staff/"

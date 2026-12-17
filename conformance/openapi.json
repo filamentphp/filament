@@ -35,7 +35,15 @@
                 "sort": ["name", "-name"], "defaultSort": "name", "sizes": [2, 5], "defaultSize": 2
             },
             "/api/staff/directory/{key}": { "fields": ["name"] },
-            "/api/staff/directory": { "fields": ["name"], "sizes": [2], "defaultSize": 2 }
+            "/api/staff/directory": { "fields": ["name"], "sizes": [2], "defaultSize": 2 },
+            "/api/staff/catalog/{key}": { "fields": ["name", "budget"] },
+            "/api/staff/catalog": {
+                "fields": ["name", "status"], "filters": { "status": ["open"] },
+                "sort": ["name", "-name"], "sizes": [1, 3], "defaultSize": 1
+            },
+            "/api/staff/catalog/lists/active": {
+                "fields": ["name"], "sort": ["name", "-name"], "sizes": [2], "defaultSize": 2
+            }
         }
     }
 ]

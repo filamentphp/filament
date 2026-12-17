@@ -8,6 +8,39 @@
     { "path": "/api/staff/projects/3abc", "status": 404 },
     { "path": "/api/staff/projects/4", "caller": "member", "status": 404 },
     {
+        "path": "/api/staff/catalog/3", "status": 200,
+        "json": { "data": { "type": "catalog", "id": "3", "attributes": { "name": "Elm", "budget": 50 } } }
+    },
+    {
+        "path": "/api/staff/catalog", "status": 200,
+        "json": {
+            "data": [{ "type": "catalog", "id": "1", "attributes": { "name": "Oak", "status": "open" } }],
+            "meta": { "page": 1, "perPage": 1, "total": 6 }
+        }
+    },
+    {
+        "path": "/api/staff/catalog?sort=-name&filter[status]=open&fields[catalog]=status", "status": 200,
+        "json": {
+            "data": [{ "type": "catalog", "id": "8", "attributes": { "status": "open" } }],
+            "meta": { "page": 1, "perPage": 1, "total": 5 }
+        }
+    },
+    { "path": "/api/staff/catalog?filter[status]=closed", "status": 400, "field": "filter[status]" },
+    { "path": "/api/staff/catalog?sort=budget", "status": 400, "field": "sort" },
+    { "path": "/api/staff/catalog?page[size]=10", "status": 400, "field": "page[size]" },
+    {
+        "path": "/api/staff/catalog/lists/active", "status": 200,
+        "json": {
+            "data": [
+                { "type": "catalog", "id": "1", "attributes": { "name": "Oak" } },
+                { "type": "catalog", "id": "4", "attributes": { "name": "Fir" } }
+            ],
+            "meta": { "page": 1, "perPage": 2, "total": 5 }
+        }
+    },
+    { "path": "/api/staff/catalog/lists/active?page[size]=3", "status": 400, "field": "page[size]" },
+    { "path": "/api/staff/catalog/lists/summary", "status": 404, "unmatched": true },
+    {
         "path": "/api/staff/directory/3",
         "status": 200,
         "json": {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"sync"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
@@ -17,7 +18,7 @@ type SelectFilter struct {
 	Filter
 	choices []forms.SelectOption
 	options map[string]optionKey
-	load    func(context.Context) ([]forms.SelectOption, error)
+	load    *func(context.Context) ([]forms.SelectOption, error)
 }
 
 type optionKey struct {
@@ -69,7 +70,7 @@ func (f *SelectFilter) Options[V [][2]string | []forms.SelectOption | func(conte
 		if value == nil {
 			panic("filament: Options takes a callback, not nil")
 		}
-		f.choices, f.options, f.load = nil, nil, value
+		f.choices, f.options, f.load = nil, nil, &value
 	}
 
 	return f
@@ -109,15 +110,31 @@ func (f *SelectFilter) ForTable(ctx context.Context) (context.Context, filament.
 // Clone returns a copy for a list to customize.
 func (f *SelectFilter) Clone() filament.ListFilter { return new(*f) }
 
+func (f *SelectFilter) selectFilter() *SelectFilter { return f }
+
 func init() {
+	type selectable interface{ selectFilter() *SelectFilter }
+	fields.ShareSelectFilterOptions = func(ctx context.Context, source, override any) context.Context {
+		original, hasSource := source.(selectable)
+		selected, hasOverride := override.(selectable)
+		if !hasSource || !hasOverride {
+			return ctx
+		}
+		// A cloned filter retains its loader unless Options replaced it.
+		base, filter := original.selectFilter(), selected.selectFilter()
+		if base.load == nil || base.load != filter.load {
+			return ctx
+		}
+		load := sync.OnceValues(func() (*SelectFilter, error) { return base.resolve(ctx) })
+
+		return context.WithValue(context.WithValue(ctx, selectOptionsKey{base}, load), selectOptionsKey{filter}, load)
+	}
 	fields.SelectFilterValues = func(ctx context.Context, filter any) ([]string, error) {
-		selectFilter, ok := filter.(interface {
-			resolve(context.Context) (*SelectFilter, error)
-		})
+		selectFilter, ok := filter.(selectable)
 		if !ok {
 			return nil, nil
 		}
-		resolved, err := selectFilter.resolve(ctx)
+		resolved, err := selectFilter.selectFilter().resolve(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -136,10 +153,13 @@ func (f *SelectFilter) resolve(ctx context.Context) (*SelectFilter, error) {
 	if f.load == nil {
 		return f, nil
 	}
-	if resolved, ok := ctx.Value(selectOptionsKey{f}).(*SelectFilter); ok {
+	switch resolved := ctx.Value(selectOptionsKey{f}).(type) {
+	case *SelectFilter:
 		return resolved, nil
+	case func() (*SelectFilter, error):
+		return resolved()
 	}
-	choices, err := f.load(ctx)
+	choices, err := (*f.load)(ctx)
 	if err != nil {
 		return nil, err
 	}

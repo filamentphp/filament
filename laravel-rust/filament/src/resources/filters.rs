@@ -2,7 +2,7 @@
 
 #[cfg(feature = "database")]
 use std::any::TypeId;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -19,6 +19,7 @@ use crate::forms::{Select, TextInput};
 use crate::schemas::Component;
 
 type Options = Arc<[(String, Value, String)]>;
+type OptionRule<A> = Arc<Rule<A, laravel::Result<Options>>>;
 #[cfg(feature = "database")]
 type Bind = fn(&Value) -> laravel::Result<Expr>;
 
@@ -82,7 +83,10 @@ impl<M: Model, T: DeserializeOwned + IntoExpr + 'static> From<Column<M, T>> for 
 pub struct Filter<A> {
     name: FilterAttribute,
     attribute: Option<FilterAttribute>,
-    options: Option<Arc<Rule<A, laravel::Result<Options>>>>,
+    #[cfg(feature = "database")]
+    api_attribute: Option<FilterAttribute>,
+    options: Option<OptionRule<A>>,
+    api_options: Option<OptionRule<A>>,
     resolved: Option<Options>,
 }
 
@@ -94,7 +98,10 @@ impl<A> Filter<A> {
         Self {
             name: name.into(),
             attribute: None,
+            #[cfg(feature = "database")]
+            api_attribute: None,
             options: None,
+            api_options: None,
             resolved: None,
         }
     }
@@ -126,7 +133,7 @@ impl<A> Filter<A> {
     #[cfg(feature = "database")]
     pub(super) fn validate<M: Model>(&self) -> laravel::Result<()> {
         self.name.field.resolve::<M>()?;
-        if let Some(attribute) = self.attribute {
+        for attribute in self.attribute.into_iter().chain(self.api_attribute) {
             attribute.field.resolve::<M>()?;
         }
         Ok(())
@@ -134,9 +141,27 @@ impl<A> Filter<A> {
 
     pub(super) fn options(&mut self, access: &A) -> laravel::Result<Option<&Options>> {
         if self.resolved.is_none()
-            && let Some(options) = &self.options
+            && let Some(options) = self.api_options.as_ref().or(self.options.as_ref())
         {
-            self.resolved = Some((options.0)(access)?);
+            let mut options = (options.0)(access)?;
+            if self.api_options.is_some()
+                && let Some(limit) = &self.options
+            {
+                let allowed = (limit.0)(access)?;
+                // Compare wire keys, but bind the source value (e.g. 7 rather than "7").
+                let mut values = BTreeMap::new();
+                for (key, value, _) in allowed.iter() {
+                    values.entry(key).or_insert(value);
+                }
+                options = options
+                    .iter()
+                    .filter_map(|(key, _, label)| {
+                        let &value = values.get(key)?;
+                        Some((key.clone(), value.clone(), label.clone()))
+                    })
+                    .collect();
+            }
+            self.resolved = Some(options);
         }
         Ok(self.resolved.as_ref())
     }
@@ -165,18 +190,29 @@ impl<A> Filter<A> {
     ) -> laravel::Result<&'a Value> {
         let name = self.name();
         let invalid = || invalid_selection(format!("filters.{name}"));
+        let bind_option = self.options.is_some();
         if let Some(options) = self.options(access)? {
             let key = option_key(value).ok_or_else(invalid)?;
             return options
                 .iter()
                 .find(|(candidate, _, _)| candidate == &key)
-                .map(|(_, value, _)| value)
+                .map(|(_, option, _)| if bind_option { option } else { value })
                 .ok_or_else(invalid);
         }
         match value {
             Value::Null | Value::Array(_) | Value::Object(_) => Err(invalid()),
             _ => Ok(value),
         }
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn input_binding<M: Model>(&self, field: &Field<M>) -> Option<(Bind, TypeId)> {
+        if let Some(binding) = self.binding(field) {
+            // A source select binds its native option, not the string key.
+            return self.options.is_none().then_some(binding);
+        }
+        let target = self.api_attribute?;
+        target.bind.zip(target.field.value_type)
     }
 
     #[cfg(feature = "database")]
@@ -198,6 +234,13 @@ impl<A> Filter<A> {
         let name = self.name();
         let select = self.options.is_some();
         let binding = self.binding(field);
+        // An additional typed API constraint checks the HTTP input, never the
+        // source's native option value. Only the source binds the query.
+        if binding.is_none()
+            && let Some((check, _)) = self.input_binding(field)
+        {
+            check(value).map_err(|_| invalid_selection(format!("filters.{name}")))?;
+        }
         let value = self.value(access, value)?;
         if let Some((bind, _)) = binding {
             return bind(value).map_err(|error| {
@@ -227,7 +270,10 @@ impl<A> Clone for Filter<A> {
         Self {
             name: self.name,
             attribute: self.attribute,
+            #[cfg(feature = "database")]
+            api_attribute: self.api_attribute,
             options: self.options.clone(),
+            api_options: self.api_options.clone(),
             resolved: None,
         }
     }
@@ -331,10 +377,18 @@ impl<A> Filters<A> {
         let Some(filters) = layers.next() else {
             return Ok(Vec::new());
         };
-        let filters = if let Some(amend) = &filters.using {
-            amend(access, Self::resolve(layers, access)?)
+        filters.apply(access, || Self::resolve(layers, access))
+    }
+
+    fn apply(
+        &self,
+        access: &A,
+        inherited: impl FnOnce() -> laravel::Result<Vec<Filter<A>>>,
+    ) -> laravel::Result<Vec<Filter<A>>> {
+        let filters = if let Some(amend) = &self.using {
+            amend(access, inherited()?)
         } else {
-            filters.fixed.clone()
+            self.fixed.clone()
         };
         let mut names = BTreeSet::new();
         for filter in &filters {
@@ -342,6 +396,42 @@ impl<A> Filters<A> {
                 return Err(laravel::Error::msg("invalid or duplicate resource filter"));
             }
         }
+        Ok(filters)
+    }
+
+    pub(super) fn restricted_to(
+        &self,
+        allowed: &[Filter<A>],
+        access: &A,
+    ) -> laravel::Result<Vec<Filter<A>>> {
+        let mut filters = self.apply(access, || Ok(allowed.to_vec()))?;
+        let sources: BTreeMap<_, _> = allowed
+            .iter()
+            .map(|filter| (filter.name(), filter))
+            .collect();
+        filters.retain_mut(|filter| {
+            let Some(&source) = sources.get(filter.name()) else {
+                return false;
+            };
+            if source.attribute_name() != filter.attribute_name() {
+                return false;
+            }
+            #[cfg(feature = "database")]
+            {
+                filter.api_attribute = Some(filter.attribute.unwrap_or(filter.name));
+                filter.attribute = Some(source.attribute.unwrap_or(source.name));
+            }
+            // An API select narrows the inputs, but only a source select supplies
+            // a native option value. Inherited options share the same loader.
+            filter.api_options = filter.options.take().filter(|options| {
+                source
+                    .options
+                    .as_ref()
+                    .is_none_or(|limit| !Arc::ptr_eq(options, limit))
+            });
+            filter.options.clone_from(&source.options);
+            true
+        });
         Ok(filters)
     }
 }

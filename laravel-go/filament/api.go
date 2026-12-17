@@ -13,7 +13,10 @@ import (
 type API struct {
 	enabled          bool
 	record           bool
+	recordOnly       []string
 	defaultList      bool
+	defaultOverride  func() *RecordList
+	listModifiers    map[string]func() *RecordList
 	lists            []string
 	only             []string
 	attributeSchemas map[string]map[string]any
@@ -38,9 +41,41 @@ func (a *API) Record(enabled bool) *API {
 	return a
 }
 
-// DefaultList controls the resource's unnamed list.
-func (a *API) DefaultList(enabled bool) *API {
-	a.defaultList = enabled
+// RecordOnly narrows lookups by key without changing any list.
+func (a *API) RecordOnly(columns ...string) *API {
+	a.recordOnly = append([]string{}, columns...)
+
+	return a
+}
+
+// WithoutRecordOnly removes the lookup restriction, retaining [API.Only].
+func (a *API) WithoutRecordOnly() *API {
+	a.recordOnly = nil
+
+	return a
+}
+
+// DefaultList enables the unnamed route with API-specific settings, or resets
+// its settings and turns the route on or off with a boolean.
+func (a *API) DefaultList[V bool | *RecordList](list V) *API {
+	switch value := any(list).(type) {
+	case bool:
+		a.defaultList, a.defaultOverride = value, nil
+	case *RecordList:
+		if value == nil {
+			panic("filament: use DefaultList(true) to reset the default API list")
+		}
+		snapshot := *value
+		if value.filters != nil {
+			filters, err := cloneListFilters(value.filters)
+			if err != nil {
+				panic(err)
+			}
+			snapshot.filters = filters
+		}
+		a.defaultList = true
+		a.defaultOverride = func() *RecordList { return &snapshot }
+	}
 
 	return a
 }
@@ -48,6 +83,39 @@ func (a *API) DefaultList(enabled bool) *API {
 // Lists replaces the named lists exposed by the API. None are exposed by default.
 func (a *API) Lists(names ...string) *API {
 	a.lists = slices.Clone(names)
+
+	return a
+}
+
+// ModifyListUsing configures a fresh set of overrides for each read of a
+// named list without exposing it. Returning nil keeps the supplied builder.
+func (a *API) ModifyListUsing[V func(*RecordList) *RecordList | func(*RecordList)](name string, modify V) *API {
+	if modify == nil {
+		panic("filament: use WithoutModifyListUsing to reset a named API list")
+	}
+	a.listModifiers = maps.Clone(a.listModifiers)
+	if a.listModifiers == nil {
+		a.listModifiers = map[string]func() *RecordList{}
+	}
+	a.listModifiers[name] = func() *RecordList {
+		list := NewRecordList()
+		switch configure := any(modify).(type) {
+		case func(*RecordList) *RecordList:
+			return cmp.Or(configure(list), list)
+		case func(*RecordList):
+			configure(list)
+		}
+
+		return list
+	}
+
+	return a
+}
+
+// WithoutModifyListUsing restores the resource's settings for this named route.
+func (a *API) WithoutModifyListUsing(name string) *API {
+	a.listModifiers = maps.Clone(a.listModifiers)
+	delete(a.listModifiers, name)
 
 	return a
 }
@@ -92,6 +160,15 @@ func (a *API) WithoutAttributeSchema(name string) *API {
 	delete(a.attributeSchemas, name)
 
 	return a
+}
+
+func (a API) listRead(name string) listRead {
+	override := a.defaultOverride
+	if name != "" {
+		override = a.listModifiers[name]
+	}
+
+	return listRead{only: a.only, override: override}
 }
 
 // API enables or disables HTTP reads, replaces their settings, or enables and

@@ -1,3 +1,5 @@
+#[cfg(feature = "database")]
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 #[cfg(feature = "database")]
 use std::future::IntoFuture;
@@ -17,9 +19,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::filters::{Filter, Filters};
-use super::{AttributeName, IntoAttributeNames, IntoItems, Rule, invalid_selection};
 #[cfg(feature = "database")]
-use super::{Attributes, Record, Resource, SelectedField, project};
+use super::{Api, Attributes, Record, Resource, SelectedField, project};
+use super::{AttributeName, IntoAttributeNames, IntoItems, Rule, invalid_selection};
 use crate::tables::Direction;
 
 /// A field name, model column or callback returning either or `None`. `Kind` is inferred.
@@ -216,30 +218,81 @@ impl<A> RecordList<A> {
             || self.default_page_size.is_some()
             || self.default_sort.is_some()
     }
+}
+
+impl<A> Default for RecordList<A> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub(crate) struct ListLayers<'a, A> {
+    api: Option<Arc<RecordList<A>>>,
+    named: Option<&'a RecordList<A>>,
+    default: Option<&'a RecordList<A>>,
+    table: Option<&'a RecordList<A>>,
+}
+
+impl<'a, A> ListLayers<'a, A> {
+    pub(crate) fn table(defaults: &'a RecordList<A>) -> Self {
+        Self {
+            api: None,
+            named: None,
+            default: None,
+            table: Some(defaults),
+        }
+    }
+
+    fn explicit(&self) -> impl DoubleEndedIterator<Item = &RecordList<A>> {
+        self.named.into_iter().chain(self.default)
+    }
+
+    fn all(&self) -> impl DoubleEndedIterator<Item = &RecordList<A>> {
+        self.api
+            .as_deref()
+            .into_iter()
+            .chain(self.explicit())
+            .chain(self.table)
+    }
 
     pub(crate) fn resolve(
-        layers: &[&Self],
+        &self,
         access: &A,
         page: u64,
         per_page: Option<u64>,
         fallback_sizes: &[u64],
         resolve_default_sort: bool,
     ) -> laravel::Result<ResolvedList<A>> {
-        let sizes = layers
-            .iter()
+        let mut sizes = self
+            .all()
             .find_map(|list| list.page_sizes.as_ref())
             .map(|sizes| (sizes.0)(access))
             .transpose()?
             .unwrap_or_else(|| fallback_sizes.into());
+        if self
+            .api
+            .as_ref()
+            .is_some_and(|list| list.page_sizes.is_some())
+            && let Some(limit) = self.explicit().find_map(|list| list.page_sizes.as_ref())
+        {
+            let allowed: BTreeSet<_> = (limit.0)(access)?.iter().copied().collect();
+            sizes = sizes
+                .iter()
+                .copied()
+                .filter(|size| allowed.contains(size))
+                .collect();
+            if sizes.is_empty() {
+                return Err(laravel::Error::msg(
+                    "a list needs at least one permitted page size",
+                ));
+            }
+        }
         let allowed = if sizes.is_empty() {
             &[10][..]
         } else {
             sizes.as_ref()
         };
-        let default = match layers
-            .iter()
-            .find_map(|list| list.default_page_size.as_ref())
-        {
+        let default = match self.all().find_map(|list| list.default_page_size.as_ref()) {
             Some(size) => (size.0)(access),
             None if allowed.contains(&10) => 10,
             None => allowed[0],
@@ -263,17 +316,24 @@ impl<A> RecordList<A> {
             return Err(invalid_selection("page"));
         }
         let (sort, direction) = if resolve_default_sort
-            && let Some((field, direction)) =
-                layers.iter().find_map(|list| list.default_sort.as_ref())
+            && let Some((field, direction)) = self.all().find_map(|list| list.default_sort.as_ref())
         {
             ((field.0)(access), (direction.0)(access))
         } else {
             (None, Direction::Asc)
         };
-        let filters = Filters::resolve(
-            layers.iter().filter_map(|list| list.filters.as_ref()),
-            access,
-        )?;
+        let inherited = self
+            .explicit()
+            .chain(self.table)
+            .filter_map(|list| list.filters.as_ref());
+        let filters = if let Some(filters) =
+            self.api.as_ref().and_then(|list| list.filters.as_ref())
+            && self.explicit().any(|list| list.filters.is_some())
+        {
+            filters.restricted_to(&Filters::resolve(inherited, access)?, access)?
+        } else {
+            Filters::resolve(self.all().filter_map(|list| list.filters.as_ref()), access)?
+        };
         Ok(ResolvedList {
             size,
             sizes,
@@ -283,12 +343,6 @@ impl<A> RecordList<A> {
             sortable: BTreeSet::new(),
             fields: None,
         })
-    }
-}
-
-impl<A> Default for RecordList<A> {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -315,7 +369,7 @@ pub struct Paginate<'a, M: Model, A> {
     direction: Direction,
     page: u64,
     per_page: Option<u64>,
-    only: Option<Vec<AttributeName>>,
+    api: Option<&'a Api<A>>,
 }
 
 #[cfg(feature = "database")]
@@ -330,12 +384,12 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
             direction: Direction::Asc,
             page: 1,
             per_page: None,
-            only: None,
+            api: None,
         }
     }
 
-    pub(crate) fn for_api(mut self, only: Option<&[AttributeName]>) -> Self {
-        self.only = only.map(<[_]>::to_vec);
+    pub(super) fn for_api(mut self, api: &'a Api<A>) -> Self {
+        self.api = Some(api);
         self
     }
 
@@ -437,62 +491,82 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
 
 #[cfg(feature = "database")]
 impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
-    pub(super) fn layers(&self) -> laravel::Result<Vec<&RecordList<A>>> {
-        let mut layers = Vec::new();
-        if let Some(name) = &self.list {
-            layers.push(
+    pub(super) fn layers(&self) -> laravel::Result<ListLayers<'_, A>> {
+        let default = self.resource.list.as_ref();
+        let named = self
+            .list
+            .as_deref()
+            .map(|name| {
                 self.resource
                     .lists
-                    .get(name.as_str())
-                    .ok_or_else(|| laravel::Error::msg("unknown resource list"))?,
-            );
-        }
-        if let Some(default) = &self.resource.list {
-            layers.push(default);
-            if let Some(table) = &self.resource.table {
-                layers.push(&table.defaults);
-            }
-        } else if layers.is_empty() {
+                    .get(name)
+                    .ok_or_else(|| laravel::Error::msg("unknown resource list"))
+            })
+            .transpose()?;
+        if default.is_none() && named.is_none() {
             return Err(laravel::Error::msg("resource has no default list"));
         }
-        Ok(layers)
+        Ok(ListLayers {
+            api: self
+                .api
+                .and_then(|api| api.list_settings(self.list.as_deref())),
+            named,
+            default,
+            table: default
+                .and(self.resource.table.as_ref())
+                .map(|table| &table.defaults),
+        })
     }
 
     pub(super) fn selection(
         &self,
-        layers: &[&RecordList<A>],
+        layers: &ListLayers<'_, A>,
         controls: Option<&(dyn Fn(&str) -> bool + Sync)>,
     ) -> laravel::Result<(ResolvedList<A>, Vec<SelectedField<M>>)> {
-        let mut list = RecordList::resolve(
-            layers,
+        let api_only = self.api.and_then(|api| api.only.as_deref());
+        let mut list = layers.resolve(
             self.access,
             self.page,
             self.per_page,
             &[5, 10, 25, 50],
-            self.sort.is_none() || self.only.is_some(),
+            self.sort.is_none() || api_only.is_some() || layers.api.is_some(),
         )?;
-        let only = layers.iter().find_map(|list| list.only.as_deref());
-        let sorts = layers.iter().find_map(|list| list.sorts.as_deref());
-        for field in sorts
+        let route_only = layers.api.as_ref().and_then(|list| list.only.as_deref());
+        let only = layers
+            .explicit()
+            .find_map(|list| list.only.as_deref())
+            .map(Cow::Borrowed)
+            .or_else(|| {
+                // A route may replace inferred columns, but the inherited default sort
+                // must be validated against the source before narrowing the response.
+                let inferred = layers.table?.only.as_deref()?;
+                Some(match route_only {
+                    Some(fields) => Cow::Owned([inferred, fields].concat()),
+                    None => Cow::Borrowed(inferred),
+                })
+            });
+        let sorts = layers.explicit().find_map(|list| list.sorts.as_deref());
+        let route_sorts = layers.api.as_ref().and_then(|list| list.sorts.as_deref());
+        for field in [sorts, route_sorts, api_only, route_only]
             .into_iter()
             .flatten()
-            .chain(self.only.iter().flatten())
+            .flatten()
         {
             field.resolve::<M>()?;
         }
-        let within_cap = |name: &str| {
-            self.only
-                .as_ref()
-                .is_none_or(|fields| fields.iter().any(|field| field.name == name))
+        let allows = |fields: Option<&[AttributeName]>, name: &str| {
+            fields.is_none_or(|fields| fields.iter().any(|field| field.name == name))
         };
+        let within_cap = |name: &str| allows(api_only, name) && allows(route_only, name);
         let selected = Attributes::selected::<M>(
             self.resource.readable_attributes(),
             self.access,
-            only,
+            only.as_deref(),
             |name| {
                 (controls.is_some() || self.sort.as_ref().is_some_and(|sort| sort.name == name))
                     && within_cap(name)
-                    && sorts.is_none_or(|sorts| sorts.iter().any(|field| field.name == name))
+                    && allows(sorts, name)
+                    && allows(route_sorts, name)
             },
         )?;
         let mut attributes = selected.fields;
@@ -532,7 +606,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         let (mut list, attributes) = self.selection(&layers, controls)?;
 
         let mut scope = self.resource.scoped(self.access, None).unordered();
-        for condition in layers.iter().rev().flat_map(|list| &list.conditions) {
+        for condition in layers.all().rev().flat_map(|list| &list.conditions) {
             scope = scope.filter((condition.0)(self.access));
         }
         // Paginate the model's keys once even if the source joins multiple matching rows.

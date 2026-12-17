@@ -41,7 +41,7 @@ use filament::resources::{Api, Resource};
 use crate::models::{Project, User};
 
 fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> {
-    projects.api(|api: Api| {
+    projects.api(|api: Api<User>| {
         api.lists(["active"])
             .only([Project::name, Project::status])
     })
@@ -51,6 +51,39 @@ fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> 
 By default, new readable attributes appear automatically, subject to each list's selection. `only()` narrows the result, sorts and filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `without_only()` to remove the API restriction.
 
 Only named lists you pass to `lists()` get routes. Use `record(false)` to disable lookups and `default_list(false)` to disable the default list independently. Pass `Api::new()` with new settings to replace the current ones or `false` to disable all routes.
+
+## Customizing individual routes
+
+Use `record_only()` to select attributes for individual lookups and `default_list()` to customize the collection. For example, if the resource includes `budget`, return it on the detail route and omit it from both lists:
+
+```rust
+use filament::resources::{Api, RecordList, Resource};
+
+use crate::models::{Project, User};
+
+fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> {
+    projects.api(
+        Api::new()
+            .record_only((Project::name, Project::status, Project::budget))
+            .default_list(
+                RecordList::new()
+                    .only([Project::name, Project::status])
+                    .paginated([25, 50])
+                    .default_pagination_page_option(25),
+            )
+            .lists(["active"])
+            .modify_list_using("active", |list| list.only([Project::name])),
+    )
+}
+```
+
+`modify_list_using()` changes a named route without publishing it. Each route starts from the resource's own list, so changing the default API list leaves named lists, tables and direct calls to `paginate()` unchanged.
+
+You may replace settings inferred from the table. The resource's access rules, explicit list restrictions and API-wide `only()` still apply. If you remove a configured default page size, choose another with `default_pagination_page_option()`.
+
+The `modify_list_using()` callback runs when Filament reads the named list over HTTP or describes it in OpenAPI. For caller-specific settings, pass callbacks to the [list settings](overview#filtering-and-sorting-a-list) as on the resource.
+
+Use `without_record_only()`, `default_list(true)` or `without_modify_list_using("active")` to restore the corresponding defaults.
 
 ## Generating an OpenAPI document
 
@@ -95,7 +128,7 @@ use serde_json::json;
 use crate::models::{Project, User};
 
 fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> {
-    projects.api(|api: Api| {
+    projects.api(|api: Api<User>| {
         api.lists(["active"])
             .only([Project::name, Project::status])
             .attribute_schema(Project::status, json!({

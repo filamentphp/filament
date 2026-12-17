@@ -85,12 +85,14 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 	var selection *resolvedList
 	var err error
 	if endpoint.operation == "show" {
-		attributes, err = r.fields(ctx, api.only)
+		attributes, err = r.fields(ctx, intersectAllowed(api.only, api.recordOnly))
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		selection, err = r.resolveList(ctx, listRead{only: api.only, describe: true}, ListOptions{List: endpoint.list})
+		read := api.listRead(endpoint.list)
+		read.describe = true
+		selection, err = r.resolveList(ctx, read, ListOptions{List: endpoint.list})
 		if err != nil {
 			return nil, err
 		}
@@ -191,10 +193,22 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 		if !isJSONAPIMember(filter.Name()) {
 			continue
 		}
-		values, err := fields.SelectFilterValues(ctx, filter)
+		filterContext := ctx
+		var selected []string
+		if restricted, ok := filter.(restrictedFilter); ok {
+			filter = restricted.ListFilter
+			filterContext = fields.ShareSelectFilterOptions(ctx, filter, restricted.override)
+			var err error
+			selected, err = fields.SelectFilterValues(filterContext, restricted.override)
+			if err != nil {
+				return nil, err
+			}
+		}
+		values, err := fields.SelectFilterValues(filterContext, filter)
 		if err != nil {
 			return nil, err
 		}
+		values = intersectAllowed(selected, values)
 		schema := map[string]any{"type": "string"}
 		if values != nil {
 			if len(values) == 0 {

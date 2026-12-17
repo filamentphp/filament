@@ -8,12 +8,20 @@ use Filament\Resources\Filters\SelectFilter;
 use Filament\Tables\Columns\Column;
 use InvalidArgumentException;
 use LogicException;
+use ReflectionMethod;
 
 class RecordList
 {
     use Concerns\EvaluatesResourceCallbacks;
 
     private ?RecordList $defaults = null;
+
+    private bool $inferredDefaults = false;
+
+    private bool $apiOverride = false;
+
+    /** @var list<Filter> | null */
+    private ?array $inheritedFilters = null;
 
     /** @var list<Closure> */
     protected array $queryModifiers = [];
@@ -44,6 +52,10 @@ class RecordList
     {
         if (is_array($this->filters)) {
             $this->filters = array_map(static fn (Filter $filter): Filter => clone $filter, $this->filters);
+        }
+
+        if ($this->inheritedFilters !== null) {
+            $this->inheritedFilters = array_map(static fn (Filter $filter): Filter => clone $filter, $this->inheritedFilters);
         }
     }
 
@@ -150,17 +162,37 @@ class RecordList
     /** @return non-empty-list<positive-int> */
     public function getPaginationPageOptions(): array
     {
-        $options = $this->paginationPageOptions;
+        $options = $this->configuredPageOptions();
 
-        if ($options instanceof Closure) {
-            $options = $this->evaluate($options);
-
-            if ($options !== null) {
-                return $this->validatePageOptions($options);
-            }
+        if ($options === null) {
+            return $this->defaults?->getPaginationPageOptions() ?? [5, 10, 25, 50];
         }
 
-        return $options ?? $this->defaults?->getPaginationPageOptions() ?? [5, 10, 25, 50];
+        $allowed = $this->apiOverride ? $this->defaults?->explicitPageOptions() : null;
+
+        return $allowed === null ? $options : $this->validatePageOptions(array_intersect($options, $allowed));
+    }
+
+    /** @return non-empty-list<positive-int> | null */
+    private function configuredPageOptions(): ?array
+    {
+        if (! $this->paginationPageOptions instanceof Closure) {
+            return $this->paginationPageOptions;
+        }
+
+        $options = $this->evaluate($this->paginationPageOptions);
+
+        return $options === null ? null : $this->validatePageOptions($options);
+    }
+
+    /** @return non-empty-list<positive-int> | null */
+    private function explicitPageOptions(): ?array
+    {
+        if ($this->overrides('getPaginationPageOptions')) {
+            return $this->getPaginationPageOptions();
+        }
+
+        return $this->configuredPageOptions() ?? ($this->inferredDefaults ? null : $this->defaults?->explicitPageOptions());
     }
 
     public function defaultPaginationPageOption(int | Closure | null $option): static
@@ -220,26 +252,103 @@ class RecordList
     }
 
     /** @internal */
-    public function withDefaults(RecordList $defaults): static
+    public function withDefaults(RecordList $defaults, bool $inferred = false): static
     {
         $list = clone $this;
         $list->defaults = $defaults;
+        $list->inferredDefaults = $inferred;
 
         // Keep edits to inherited filters on this builder without evaluating dynamic definitions.
-        if (($list->filters === null) && is_array($defaults->filters)) {
-            $list->filters = array_map(static fn (Filter $filter): Filter => clone $filter, $defaults->getFilters());
+        if (($list->filters === null) && is_array($defaults->filters ?? $defaults->inheritedFilters) && ! $defaults->overrides('getFilters')) {
+            $list->inheritedFilters = array_map(static fn (Filter $filter): Filter => clone $filter, $defaults->getFilters());
         }
 
         return $list;
     }
 
+    private function overrides(string $method): bool
+    {
+        return (static::class !== self::class) && (new ReflectionMethod($this, $method)->getDeclaringClass()->getName() !== self::class);
+    }
+
+    private function hasExplicitOnly(): bool
+    {
+        return ($this->only !== null) || $this->overrides('getOnly') || ((! $this->inferredDefaults) && $this->defaults?->hasExplicitOnly());
+    }
+
+    private function hasExplicitFilters(): bool
+    {
+        if (($this->filters !== null) || $this->overrides('getFilters') || ((! $this->inferredDefaults) && $this->defaults?->hasExplicitFilters())) {
+            return true;
+        }
+
+        if ($this->inheritedFilters === null) {
+            return false;
+        }
+
+        $defaults = $this->defaults?->getFilters();
+
+        foreach ($this->inheritedFilters as $index => $filter) {
+            if ((array) $filter !== (array) ($defaults[$index] ?? null)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @internal */
+    public function forApi(Closure $modify): RecordList
+    {
+        $list = self::make()->withDefaults($this);
+        $result = $this->evaluate($modify, ['list' => $list]);
+
+        if (($result !== null) && ($result !== $list)) {
+            throw new LogicException('Modify the supplied API list instead of replacing it.');
+        }
+
+        $list->apiOverride = true;
+
+        if (($list->sorts !== null) && (($allowed = $this->getSorts()) !== null)) {
+            $list->sorts = array_values(array_intersect($list->sorts, $allowed));
+        }
+
+        return $list;
+    }
+
+    /**
+     * @return list<string> | null
+     *
+     * @internal
+     */
+    public function getSourceOnly(): ?array
+    {
+        if ((! $this->apiOverride) || ($this->only === null) || ($this->defaults === null)) {
+            return $this->getOnly();
+        }
+
+        $source = $this->defaults->getOnly();
+
+        // Validate an inherited default sort before narrowing the HTTP response.
+        return (($source === null) || $this->defaults->hasExplicitOnly()) ? $source : [...$source, ...$this->only];
+    }
+
     /** @return list<Filter> */
     public function getFilters(): array
     {
-        $filters = $this->filters;
+        return $this->resolveFilters();
+    }
+
+    /**
+     * @param  list<Filter> | null  $source
+     * @return list<Filter>
+     */
+    private function resolveFilters(?array $source = null): array
+    {
+        $filters = $this->filters ?? $this->inheritedFilters;
 
         if (! is_array($filters)) {
-            $inherited = array_map(static fn (Filter $filter): Filter => clone $filter, $this->defaults?->getFilters() ?? []);
+            $inherited = array_map(static fn (Filter $filter): Filter => clone $filter, $source ?? $this->defaults?->getFilters() ?? []);
             $filters = $filters === null ? $inherited : $this->evaluate($filters, ['filters' => $inherited]);
         }
 
@@ -258,6 +367,43 @@ class RecordList
         }
 
         return array_values($filters);
+    }
+
+    /**
+     * @return array{list<Filter>, array<string, Filter>}
+     */
+    private function selectionFilters(): array
+    {
+        if ((! $this->apiOverride) || (($this->filters ?? $this->inheritedFilters) === null) || (! $this->defaults?->hasExplicitFilters())) {
+            return [$this->getFilters(), []];
+        }
+
+        $sources = $this->defaults->getFilters();
+        $allowed = [];
+
+        foreach ($sources as $filter) {
+            $allowed[$filter->getName()] = $filter;
+        }
+
+        $restricted = [];
+        $comparisons = [];
+
+        foreach ($this->resolveFilters($sources) as $filter) {
+            $source = $allowed[$filter->getName()] ?? null;
+
+            if (($source === null) || ($source->getAttribute() !== $filter->getAttribute())) {
+                continue;
+            }
+
+            if (($source instanceof SelectFilter) && ($filter instanceof SelectFilter)) {
+                [$source, $filter] = $source->shareOptionsWith($filter);
+            }
+
+            $comparisons[$source->getName()] = $source;
+            $restricted[] = $filter;
+        }
+
+        return [$restricted, $comparisons];
     }
 
     /** @param non-empty-list<positive-int> $options */
@@ -293,7 +439,7 @@ class RecordList
         ?int $perPage,
         ?array $only = null,
         ?array $columns = null,
-        bool $includeAllSorts = false,
+        bool $describe = false,
     ): ListSelection {
         $options = $this->validatePageOptions($this->getPaginationPageOptions());
         $perPage = $this->resolvePageSize($options, $perPage);
@@ -306,7 +452,7 @@ class RecordList
             throw new InvalidSelection('direction');
         }
 
-        if (($sort === null) || ($only !== null)) {
+        if (($sort === null) || ($only !== null) || $this->apiOverride) {
             [$defaultSort, $defaultDirection] = $this->getDefaultSort();
 
             if (($defaultSort !== null) && ! isset($attributes[$defaultSort])) {
@@ -318,15 +464,19 @@ class RecordList
             $attributes = array_intersect_key($attributes, array_flip($only));
         }
 
+        if ($this->apiOverride && ($this->only !== null)) {
+            $attributes = array_intersect_key($attributes, array_flip($this->only));
+        }
+
         $sorts = [];
 
-        if ($includeAllSorts || ($columns !== null) || ($sort !== null)) {
+        if ($describe || ($columns !== null) || ($sort !== null)) {
             $allowed = $this->getSorts();
 
             foreach ($attributes as $attribute) {
                 $name = $attribute->getName();
 
-                if ((! $includeAllSorts) && (($columns === null) ? ($sort !== $name) : ! isset($columns[$name]))) {
+                if ((! $describe) && (($columns === null) ? ($sort !== $name) : ! isset($columns[$name]))) {
                     continue;
                 }
 
@@ -343,8 +493,9 @@ class RecordList
         }
 
         $available = [];
+        [$definitions, $comparisons] = $this->selectionFilters();
 
-        foreach ($this->getFilters() as $filter) {
+        foreach ($definitions as $filter) {
             if (isset($attributes[$filter->getAttribute()])) {
                 if (($columns !== null) && isset($filters[$filter->getName()]) && ($filter instanceof SelectFilter)) {
                     $filter = (clone $filter)->options($filter->getOptions());
@@ -355,9 +506,13 @@ class RecordList
 
         $values = [];
 
-        foreach ($filters as $name => $value) {
+        foreach ($filters as $name => $input) {
             $filter = $available[$name] ?? null;
-            $value = $filter?->resolveValue($value);
+            $value = $filter?->resolveValue($input);
+
+            if (($value !== null) && isset($comparisons[$name])) {
+                $value = $comparisons[$name]->resolveValue($input);
+            }
 
             if ($value === null) {
                 throw new InvalidSelection('filters.' . $name);
@@ -366,6 +521,6 @@ class RecordList
             $values[$name] = $value;
         }
 
-        return new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage);
+        return new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons);
     }
 }

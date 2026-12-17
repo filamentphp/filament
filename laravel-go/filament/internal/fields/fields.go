@@ -7,6 +7,10 @@ import "context"
 // or nil for other filters. Package filters sets it when imported.
 var SelectFilterValues = func(context.Context, any) ([]string, error) { return nil, nil }
 
+// ShareSelectFilterOptions resolves a loader shared by a list and its API
+// override only once. Package filters sets it when imported.
+var ShareSelectFilterOptions = func(ctx context.Context, source, override any) context.Context { return ctx }
+
 // SiblingRepeaterItemStates returns field's value in each other item of the
 // repeater around it, keyed by the field's state path in that item, which
 // Context.Set takes with a leading "/". Package filament sets it.

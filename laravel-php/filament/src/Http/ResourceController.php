@@ -51,13 +51,13 @@ class ResourceController
                     $model->resolveRouteBindingQuery($model, $key, $model->getKeyName());
                 }
 
-                $record = $resource->find($key, $api->getOnly()) ?? abort(404);
+                $record = $resource->find($key, $api->getRecordOnly()) ?? abort(404);
 
                 return response()->json(['data' => $this->record($record, $slug, $fields)]);
             }
 
             abort_unless($list === null ? $api->hasDefaultList() : in_array($list, $api->getLists(), true), 404);
-            $page = $resource->paginateForApi($api->getOnly(), $list, ...$selection);
+            $page = $resource->paginateForApi($api, $list, ...$selection);
 
             return response()->json([
                 'data' => array_map(fn (Record $record): array => $this->record($record, $slug, $fields), $page->items()),

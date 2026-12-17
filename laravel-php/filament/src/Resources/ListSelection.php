@@ -14,6 +14,7 @@ class ListSelection
      * @param  list<string>  $sorts
      * @param  'asc' | 'desc'  $direction
      * @param  non-empty-list<positive-int>  $pageOptions
+     * @param  array<string, Filter>  $sourceFilters
      */
     public function __construct(
         public array $attributes,
@@ -24,5 +25,6 @@ class ListSelection
         public string $direction,
         public array $pageOptions,
         public int $perPage,
+        public array $sourceFilters,
     ) {}
 }
