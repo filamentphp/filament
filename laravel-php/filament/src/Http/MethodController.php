@@ -82,18 +82,30 @@ class MethodController
             }
         };
         $targets = [];
+        $target = $body;
 
-        for ($target = $body; $target instanceof stdClass; $target = $target->arguments->request ?? null) {
+        while ($target instanceof stdClass) {
             $targets[] = $target;
 
             if (is_string($target->editBaseline ?? null)) {
                 $bytes -= strlen($target->editBaseline);
+
+                foreach ((array) ($target->resolutions ?? []) as $resolution) {
+                    if ($resolution instanceof stdClass && is_string($resolution->token ?? null)) {
+                        $bytes -= strlen($resolution->token);
+                    }
+                }
             }
 
-            if (! in_array($target->method ?? null, ['surface', 'readSurface', 'applySurface'], true)) {
+            $arguments = $target->arguments ?? null;
+
+            if (! $arguments instanceof stdClass || ! in_array($target->method ?? null, ['surface', 'readSurface', 'applySurface'], true)) {
                 break;
             }
+
+            $target = $arguments->request ?? null;
         }
+
         abort_if($bytes > self::MAX_BODY_BYTES, 413, 'The POST data is too large.');
 
         foreach ($targets as $depth => $target) {

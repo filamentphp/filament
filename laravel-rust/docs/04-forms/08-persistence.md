@@ -62,7 +62,9 @@ Check ownership in `authorize_using()` too. If ownership changes after the looku
 
 ## Resolving concurrent edits
 
-When you save an existing record, Filament compares your draft with the values you opened and the values now in the database. If you edit the title and someone else edits the summary, Filament saves both changes. This works without a timestamp column or live updates.
+`ModelPersistence` automatically checks for conflicts when a form edits an existing record, including in a modal. You don't need a timestamp column or live updates.
+
+When you save, Filament compares your draft with the values you opened and the values now in the database. If you edit the title and someone else edits the summary, Filament saves both changes.
 
 If you both change the same field to different values, Filament saves nothing. Choose which values to keep, then save again. Filament checks the choices against the latest values and validates the combined changes before writing.
 

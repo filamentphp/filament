@@ -96,7 +96,7 @@ Each panel page has a `GET` route that renders it and a `POST` route at the same
 
 A client of your own sends JSON to the page's `methodsUrl`, with the CSRF token and without the `X-Inertia` header, and names the component by its absolute key, with its form's key as `form`. The URL keeps the page's query string, which is untrusted, so resolve and authorize records from it on every request. A request body may be up to 512 KiB, with 64 levels of nesting and 1,000 values.
 
-If the form supplies an `editBaseline`, send it with each form write and [handle conflicts](../../../ui/docs/04-custom-fields.md#reviewing-concurrent-edits) before treating a response as a successful save. Your choices count towards the 512 KiB limit. The baseline may bring the total request size up to 1 MiB.
+If the form supplies an `editBaseline`, send it with each form write and [handle conflicts](../../../ui/docs/04-custom-fields.md#reviewing-concurrent-edits) before treating a response as a successful save. The baseline and the server's comparison tokens may bring the total request size up to 1 MiB.
 
 For a direct submission, post the flat field values to `methodsUrl` with the CSRF token and the `X-Filament-Form` header set to `encodeURIComponent()` of the form's absolute key.
 

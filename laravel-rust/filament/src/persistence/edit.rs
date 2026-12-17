@@ -39,7 +39,7 @@ pub(crate) struct EditSnapshot {
     original: Option<Arc<Baseline>>,
     preserved: Mutex<HashSet<String>>,
     adopted: Mutex<HashSet<String>>,
-    conflicting_removals: OnceLock<HashSet<String>>,
+    blocked_collections: OnceLock<HashSet<String>>,
     changed: OnceLock<HashSet<String>>,
     checked: OnceLock<HashMap<String, (String, bool)>>,
 }
@@ -422,7 +422,7 @@ impl EditSnapshot {
                 return Err(laravel::abort(404).with_header("X-Filament-Edit-Refusal", "operation"));
             }
         }
-        let Some(conflicting_removals) = original.merge_rows(
+        let Some(blocked_collections) = original.merge_rows(
             &storage,
             &local,
             draft,
@@ -432,8 +432,7 @@ impl EditSnapshot {
         ) else {
             return Ok(Some(conflict("structure")));
         };
-        self.conflicting_removals
-            .get_or_init(|| conflicting_removals);
+        self.blocked_collections.get_or_init(|| blocked_collections);
 
         // A later field can control whether an earlier one is submitted. Adopt all
         // remote-only changes before evaluating any of those conditions.
@@ -632,14 +631,14 @@ impl EditSnapshot {
                 }
             }
         }
-        // Only a repeater that still submits after merging its drivers can remove rows.
-        if let Some(removals) = self.conflicting_removals.get()
-            && !removals.is_empty()
+        // Only a repeater that still submits after merging its drivers can change the list.
+        if let Some(blocked) = self.blocked_collections.get()
+            && !blocked.is_empty()
         {
             for (index, field, _) in tree.fields() {
                 if submitted.contains(&index)
                     && field.base().has_relationship()
-                    && removals.contains(&record_path(tree, state, index)?)
+                    && blocked.contains(&record_path(tree, state, index)?)
                 {
                     return Ok(true);
                 }
@@ -773,7 +772,7 @@ impl Baseline {
         fresh: &FormState,
         adopted: &mut HashSet<String>,
     ) -> Option<HashSet<String>> {
-        let mut conflicting_removals = HashSet::new();
+        let mut blocked = HashSet::new();
         let edited = |root: &str| {
             let prefix = format!("{root}.");
             local.iter().any(|(path, field)| {
@@ -808,7 +807,7 @@ impl Baseline {
                     .iter()
                     .any(|(id, _)| !mine.iter().any(|(selector, _)| selector == id))
             {
-                return None;
+                blocked.insert(path.clone());
             }
         }
         for (path, before) in &self.collections {
@@ -824,21 +823,20 @@ impl Baseline {
                     && storage.records.contains_key(id)
                     && self.changed(storage, id)
             }) {
-                conflicting_removals.insert(path.clone());
+                blocked.insert(path.clone());
                 continue;
             }
             let order = current.iter().map(|(id, _)| id);
             if order.clone().eq(before) || order.eq(mine.iter().map(|(id, _)| id)) {
                 continue;
             }
-            if before.iter().any(|id| !keys.contains_key(id)) {
-                conflicting_removals.insert(path.clone());
+            if mine.iter().map(|(id, _)| id).ne(before) {
+                blocked.insert(path.clone());
                 continue;
             }
-            if mine.iter().map(|(id, _)| id).ne(before)
-                || before
-                    .iter()
-                    .any(|id| !storage.records.contains_key(id) && edited(id))
+            if before
+                .iter()
+                .any(|id| !storage.records.contains_key(id) && edited(id))
             {
                 return None;
             }
@@ -859,7 +857,7 @@ impl Baseline {
             }
             draft.set(entry.path, Value::Object(merged));
         }
-        Some(conflicting_removals)
+        Some(blocked)
     }
 }
 

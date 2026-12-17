@@ -666,8 +666,11 @@ async fn dispatch(
 
     let input = request.parse()?;
     limit_body(&input)?;
-    if let Some(content) = request.content()
-        && content.len() > MAX_METHOD_BODY
+    if request.content().is_none() {
+        limit_multipart_text(&input)?;
+    } else if let Some(content) = request
+        .content()
+        .filter(|body| body.len() > MAX_METHOD_BODY)
     {
         let mut size = content.len();
         if form.is_none() && default_form.is_none() && is_json(request) {
@@ -675,6 +678,13 @@ async fn dispatch(
             loop {
                 if let Some(Value::String(baseline)) = target.get("editBaseline") {
                     size = size.saturating_sub(baseline.len());
+                    if let Some(Value::Object(choices)) = target.get("resolutions") {
+                        for choice in choices.values() {
+                            if let Some(token) = choice["token"].as_str() {
+                                size = size.saturating_sub(token.len());
+                            }
+                        }
+                    }
                 }
                 if !matches!(
                     target.get("method").and_then(Value::as_str),
@@ -745,6 +755,21 @@ fn method_middleware(page: &Arc<Page>, panel: &Arc<Settings>) -> MiddlewareGroup
         .with(LimitBody::bytes(2 * MAX_METHOD_BODY))
         .with(LimitUploads::bytes(upload_limit))
         .with(throttle)
+}
+
+// Multipart files stream to disk. Only text fields share the in-memory budget.
+pub(crate) fn limit_multipart_text(input: &Map<String, Value>) -> laravel::Result<()> {
+    let mut remaining = MAX_METHOD_BODY;
+    let mut pending: Vec<_> = input.values().collect();
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::String(text) => remaining = remaining.checked_sub(text.len()).or_abort(413)?,
+            Value::Array(items) => pending.extend(items),
+            Value::Object(fields) => pending.extend(fields.values()),
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn is_json(request: &Request) -> bool {

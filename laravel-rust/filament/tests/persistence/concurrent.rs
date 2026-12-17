@@ -62,13 +62,21 @@ async fn an_edit_baseline_has_room_without_increasing_the_form_data_limit() {
         TextInput::new(Article::owner).submitted(false),
     ]));
     app.scope(async || {
-        article().await;
+        let mut article = article().await;
         let submit = edit(&app).await;
         let draft = |size| submit(json!({"title":"Draft", "owner":"x".repeat(size)}));
-        app.post(METHODS)
-            .json(draft(512 * 1024 - 256))
+        article.update().title("Published").await.expect("update");
+        let mut request = draft(512 * 1024 - 192);
+        let conflict = app
+            .post(METHODS)
+            .json(request.clone())
             .await
-            .assert_submitted();
+            .assert_ok()
+            .json();
+        assert_eq!(conflict["conflict"]["fields"][0]["saved"], "Published");
+        request["resolutions"] =
+            json!({"title":{"choice":"draft", "token":conflict["conflict"]["fields"][0]["token"]}});
+        app.post(METHODS).json(request).await.assert_submitted();
         app.post(METHODS)
             .json(draft(512 * 1024))
             .await
@@ -572,6 +580,38 @@ async fn a_merged_driver_can_exclude_a_repeater_and_its_conflicting_children() {
         );
     })
     .await;
+}
+
+#[laravel::test]
+async fn concurrent_additions_only_conflict_when_the_repeater_submits() {
+    for submitted in [true, false] {
+        let app = application(
+            Form::new("settings").persistence(mapping()).schema((
+                Repeater::new("notes")
+                    .relationship(Article::notes)
+                    .submitted(submitted)
+                    .schema([TextInput::new(Note::body)]),
+                TextInput::new(Article::title),
+            )),
+        );
+        app.scope(async || {
+            let article = article().await;
+            let draft = edit(&app).await(
+                json!({"title":"Edited", "notes":["new"], "notes.new.body":"Draft"}),
+            );
+            article.notes().create().body("Remote").await.expect("note");
+            let response = app.post(METHODS).json(draft).await;
+            if submitted {
+                response
+                    .assert_ok()
+                    .assert_json_path("conflict.reason", "structure");
+            } else {
+                response.assert_submitted();
+            }
+            assert_eq!(article.notes().count().await.expect("notes"), 1);
+        })
+        .await;
+    }
 }
 
 #[laravel::test]

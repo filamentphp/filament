@@ -201,10 +201,13 @@ it('allows room for the edit baseline without increasing the form data limit', f
     $post = PersistedPost::create(['title' => 'Original']);
     registerPersistenceForm(persistenceForm(postMapping(), subject: $post));
     $request = persistenceEdit(loadPersistenceForm());
-    $state = ['headline' => 'Draft', 'owner' => str_repeat('x', 512 * 1024 - 256)];
+    $state = ['headline' => 'Draft', 'owner' => str_repeat('x', 512 * 1024 - 192)];
+    $post->update(['title' => 'Published']);
 
+    $response = $this->postJson('/admin/persistence', [...$request, 'state' => $state])->assertOk()->assertJsonPath('conflict.fields.0.saved', 'Published');
+    $request['resolutions']['headline'] = ['token' => $response->json('conflict.fields.0.token'), 'choice' => 'draft'];
     $this->postJson('/admin/persistence', [...$request, 'state' => $state])->assertOk()->assertJsonStructure(['submitted']);
-    $state['owner'] .= str_repeat('x', 256);
+    $state['owner'] .= str_repeat('x', 192);
     $this->postJson('/admin/persistence', [...$request, 'state' => $state])->assertStatus(413);
 });
 
@@ -545,6 +548,7 @@ it('preserves a changed storage value when the filled text is lossy', function (
     if ($custom) {
         $mapping->saveUsing(static function (PersistedPost $subject, array $data): PersistedPost {
             expect($data['title'])->toBe('EXAMPLE');
+
             if ($data['title'] === strtoupper($subject->title)) {
                 unset($data['title']);
             }
@@ -2771,6 +2775,7 @@ it('reconstructs omitted rows from transformed attributes and defaults before au
     $response = $this->postJson('/admin/persistence', [...persistenceEdit($loaded), 'state' => [
         'title' => 'Changed', 'comments' => ['kept'], 'comments.kept._record' => $kept->id, 'comments.kept.body' => 'Updated',
     ]])->assertStatus($allowed ? 200 : 403);
+
     if ($changed) {
         $response->assertJsonPath('conflict.reason', 'structure');
         expect($deletions)->toBe([])->and($removed->fresh())->not->toBeNull()->and($reply->fresh()->body)->toBe('Changed reply');

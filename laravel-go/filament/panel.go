@@ -201,12 +201,15 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	app.ViewFuncs(viteFuncs)
 	app.Middleware(func(stack *laravel.Middleware) {
 		stack.Global.Prepend(p.decodeUploadState(uploadLimits))
+		if p.middlewareGroup == nil {
+			stack.Web.Prepend(web.MiddlewareFunc(p.limitFormBody))
+		}
 	})
 
 	var accountRoutes *routing.Router
 	register := func(route *routing.Router, _ *config.Config) {
 		if p.middlewareGroup != nil {
-			route = route.Middleware((*p.middlewareGroup)...)
+			route = route.Middleware(web.MiddlewareFunc(p.limitFormBody)).Middleware((*p.middlewareGroup)...)
 		}
 		route = route.Middleware(p.middleware...)
 		if p.auth != nil {
@@ -502,6 +505,18 @@ func (r *methodRequest) innermost() (*methodRequest, int) {
 const maxMethodBody = 512 << 10
 const maxEditBody = 2 * maxMethodBody
 
+// Only JSON method calls can carry an edit baseline. Keep Laravel's original
+// text field limit for multipart forms, independently of the uploaded files.
+func (p *Panel) limitFormBody(request *web.Request, next web.Next) *web.Response {
+	if request.Method == http.MethodPost && !request.IsJSON() && request.RouteIs("filament."+p.id+".pages.*.methods") {
+		limits := request.Limits()
+		limits.Body = maxMethodBody
+		request.SetLimits(limits)
+	}
+
+	return next(request)
+}
+
 // maxNameBytes is the longest component key or method name, in bytes, a
 // request may send.
 const maxNameBytes = 1024
@@ -538,16 +553,15 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 	return func(r *web.Request) (result *web.Response) {
 		operations, upload := r.Header["X-Filament-Upload"]
 		keys, direct := r.Header["X-Filament-Form"]
-		multipart := strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/")
 		size := r.ContentLength
-		if size < 0 && !multipart {
+		if size < 0 && r.IsJSON() {
 			data, err := r.PeekBody(maxEditBody + 1)
 			if err != nil {
 				return web.Fail(err)
 			}
 			size = int64(len(data))
 		}
-		if !multipart && size > maxMethodBody && (upload || direct || !r.IsJSON()) {
+		if size > maxMethodBody && r.IsJSON() && (upload || direct) {
 			return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "The POST data is too large."))
 		}
 
@@ -600,8 +614,15 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 				return web.Fail(err)
 			}
 			for target != nil {
-				baseline, _ := target["editBaseline"].(string)
-				size -= int64(len(baseline))
+				if baseline, ok := target["editBaseline"].(string); ok {
+					size -= int64(len(baseline))
+					choices, _ := target["resolutions"].(map[string]any)
+					for _, value := range choices {
+						choice, _ := value.(map[string]any)
+						token, _ := choice["token"].(string)
+						size -= int64(len(token))
+					}
+				}
 				method, _ := target["method"].(string)
 				if method != "surface" && method != "applySurface" && method != "readSurface" {
 					break

@@ -45,8 +45,16 @@ func TestEditBaselineHasRoomWithoutIncreasingTheFormDataLimit(t *testing.T) {
 	if err := model.Create(client.Context(), &article); err != nil {
 		t.Fatal(err)
 	}
-	state := map[string]any{"title": "Draft", "owner": strings.Repeat("x", (512<<10)-256)}
-	assertSubmitted(t, submitEdit(client, state))
+	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	if err := model.Update(client.Context(), &article, db.Values{"title": "Published"}); err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]any{"title": "Draft", "owner": strings.Repeat("x", (512<<10)-176)}
+	request := map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": state}
+	response := client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.fields.0.saved", "Published")
+	fields := response.JSON[methodConflict]().Conflict.Fields
+	request["resolutions"] = map[string]any{"title": map[string]any{"token": fields[0]["token"], "choice": "draft"}}
+	assertSubmitted(t, client.PostJSON(methodsURL, request))
 	state["owner"] = strings.Repeat("x", 512<<10)
 	submitEdit(client, state).AssertStatus(413)
 }

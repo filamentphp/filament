@@ -7,6 +7,7 @@ use filament::navigation::NavigationGroup;
 use filament::schemas::{Section, Text};
 use filament::{Context, Heroicon, Page, Panel, Subject};
 use laravel::cookie::EncryptCookies;
+use laravel::http::client::Attachment;
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::http::{Middleware, MiddlewareGroup, Next, Request, Response, middleware};
 use laravel::inertia;
@@ -317,6 +318,13 @@ async fn direct_submissions_use_the_absolute_key_and_redirect_with_the_original_
     ])]);
     let url = "/admin/preferences?record=project%2F42&filters%5B%5D=open&filters%5B%5D=mine";
     let key = "projet%20%2B%20%C3%A9t%C3%A9.settings";
+    let large = "x".repeat(260 * 1024);
+    app.post(url)
+        .header("X-Filament-Form", key)
+        .form([("code", large.as_str()), ("other", large.as_str())])
+        .attach("file", Attachment::from_data("file", "test.txt"))
+        .await
+        .assert_status(413);
     app.get(url)
         .await
         .assert_inertia()

@@ -23,7 +23,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::forms::CallbackFuture;
-use crate::panel::{MAX_ADDRESS_BYTES, MAX_METHOD_BODY, Settings, limit_body};
+use crate::panel::{
+    MAX_ADDRESS_BYTES, MAX_METHOD_BODY, Settings, limit_body, limit_multipart_text,
+};
 use crate::props::Prop;
 use crate::schemas::{Component, Inner};
 use crate::{Context, Page};
@@ -504,13 +506,6 @@ impl Middleware for UploadThrottle {
                 error
             }
         })?;
-        if expected == "application/json"
-            && request
-                .content()
-                .is_some_and(|body| body.len() > MAX_METHOD_BODY)
-        {
-            return Err(laravel::abort(413));
-        }
         let (operation, mut body) = Operation::parse(&action, &mut request).await?;
         limit_body(&body)?;
         let state = match body.remove("state") {
@@ -581,6 +576,7 @@ impl Operation {
         request: &mut Request,
     ) -> laravel::Result<(Self, Map<String, Value>)> {
         if action == "upload" {
+            limit_multipart_text(&request.parse()?)?;
             let input = request
                 .validate::<Multipart>()
                 .await
@@ -604,11 +600,7 @@ impl Operation {
                     header::CONTENT_TYPE,
                     HeaderValue::from_static("application/json"),
                 );
-                let encoded = serde_json::to_vec(&body)?;
-                if encoded.len() > MAX_METHOD_BODY {
-                    return Err(laravel::abort(413));
-                }
-                *json.body_mut() = encoded.into();
+                *json.body_mut() = serde_json::to_vec(&body)?.into();
                 let mut json = Request::from_http(json);
                 json.load_input().await?;
                 body = json.parse()?;
@@ -630,8 +622,12 @@ impl Operation {
         };
         // Use method input semantics for the component and state, but never let
         // `TrimStrings` turn a reference or ticket into a different identifier.
-        let mut body: Map<String, Value> = serde_json::from_slice(request.content().or_abort(422)?)
-            .map_err(|_| laravel::abort(422))?;
+        let content = request.content().or_abort(422)?;
+        if content.len() > MAX_METHOD_BODY {
+            return Err(laravel::abort(413));
+        }
+        let mut body: Map<String, Value> =
+            serde_json::from_slice(content).map_err(|_| laravel::abort(422))?;
         let mut parsed: Map<String, Value> = request.parse()?;
         for key in ["component", "form", "state"] {
             body.remove(key);
