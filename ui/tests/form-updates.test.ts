@@ -258,7 +258,7 @@ function harness(
         reject: (error: unknown) => void
     }[] = []
     const renders: SchemaComponent[][] = []
-    // Each failure's error, and `'succeeded'` for each success.
+    // Each failure's error, and `'succeeded'` when the form clears it.
     const reports: unknown[] = []
     const updates = new FormUpdates(
         {
@@ -284,7 +284,7 @@ function harness(
                     requests.push({ request, signal, resolve, reject })
                 }),
             failed: (error) => reports.push(error),
-            succeeded: () => reports.push('succeeded'),
+            clearFailure: () => reports.push('succeeded'),
         },
         initial,
     )
@@ -1910,12 +1910,21 @@ test('a protected refill keeps edits to a removed item for manual comparison wit
 })
 
 test('a missing or inconclusive submit response blocks subsequent writes without reporting failure', async () => {
-    for (const status of [0, 200, 408, 500, 502]) {
+    for (const reply of [
+        0,
+        408,
+        500,
+        502,
+        { result: null },
+        { result: null, submitted: {} },
+        { result: null, outcome: 'partial_success' },
+    ]) {
         const form = harness({ title: 'Draft' })
         const submit = form.updates.submit()
         await tick()
-        if (status === 200) form.requests[0].resolve({ result: null })
-        else form.requests[0].reject(new MethodError('Private error', status))
+        if (typeof reply === 'number')
+            form.requests[0].reject(new MethodError('Private error', reply))
+        else form.requests[0].resolve(reply as MethodResponse)
         const response = await submit
         assert.equal(response.outcome, 'unknown')
         assert.doesNotMatch(response.message!, /try again|Private error/i)
@@ -1923,6 +1932,19 @@ test('a missing or inconclusive submit response blocks subsequent writes without
         assert.equal(form.requests.length, 1)
         assert.deepEqual(form.reports, [])
     }
+})
+
+test('an incomplete editor refresh cannot replace its owner before the editor reports the unknown outcome', async () => {
+    const form = harness({ title: 'Draft' })
+    const apply = form.updates.write('settings.place', 'applySurface', {})
+    await tick()
+    form.requests[0].resolve({
+        result: { result: null, submitted: { state: {} } },
+        state: { title: 'Changed' },
+    })
+    await assert.rejects(apply, { status: 0 })
+    assert.deepEqual(form.values(), { title: 'Draft' })
+    assert.deepEqual(form.renders, [])
 })
 
 test('only a dispatched submit has an unknown outcome when the form disappears', async () => {

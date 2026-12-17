@@ -120,6 +120,31 @@ abstract class Component
     /** @var array<string, Surface> */
     protected array $surfaces = [];
 
+    /** @internal */
+    public function copyForConfiguration(): static
+    {
+        $copy = clone $this;
+
+        if (($this->schema !== []) && (! $this->schema instanceof Closure)) {
+            $copy->schema = Schema::forConfiguration($this->schema);
+        }
+
+        if ($this->upload !== null) {
+            $copy->upload = clone $this->upload;
+        }
+
+        foreach ($this->slots as $name => $slot) {
+            $copy->slots[$name] = $slot->copyForConfiguration();
+            $copy->slots[$name]->owner = $copy;
+        }
+
+        foreach ($this->surfaces as $name => $surface) {
+            $copy->surfaces[$name] = clone $surface;
+        }
+
+        return $copy;
+    }
+
     public function surface(string $name, ?Surface $surface): static
     {
         if (! preg_match('/\A[a-zA-Z][a-zA-Z0-9_-]*\z/', $name)) {
@@ -371,7 +396,7 @@ abstract class Component
 
         return $this->hidden(match (true) {
             $condition instanceof Expression => $condition->not(),
-            $condition instanceof Closure => fn (Context $context): bool => ! $this->evaluate($condition, $context),
+            $condition instanceof Closure => static fn (Context $context, Component $component): bool => ! $component->evaluate($condition, $context),
             default => ! $condition,
         });
     }

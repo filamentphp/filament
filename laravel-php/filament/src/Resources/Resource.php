@@ -257,7 +257,12 @@ class Resource
 
     public function getList(): ?RecordList
     {
-        return $this->list;
+        return $this->list === null ? null : $this->configureList(clone $this->list);
+    }
+
+    public function configureList(RecordList $list): ?RecordList
+    {
+        return $list;
     }
 
     /** @param array<string, RecordList> $lists */

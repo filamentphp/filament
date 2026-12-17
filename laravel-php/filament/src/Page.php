@@ -10,6 +10,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Tree;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Str;
+use ReflectionMethod;
 use UnitEnum;
 
 class Page
@@ -165,7 +166,19 @@ class Page
 
     public function getContent(): Schema
     {
-        return Schema::from($this->content);
+        // Only copy existing components when a page hook can modify them.
+        $schema = match (true) {
+            $this->content === [] => Schema::make(),
+            new ReflectionMethod($this, 'configureContent')->getDeclaringClass()->name === self::class => Schema::from($this->content),
+            default => Schema::forConfiguration($this->content),
+        };
+
+        return $this->configureContent($schema);
+    }
+
+    public function configureContent(Schema $schema): Schema
+    {
+        return $schema;
     }
 
     public function validate(): void

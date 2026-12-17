@@ -134,6 +134,156 @@ test('a known failure permits correction but partial success stops the confirmed
     assert.equal(new URL(page.url()).hash, '')
 })
 
+for (const { editor, response, warning, formOwned } of [
+    { editor: false, response: { result: null }, warning: /couldn't confirm/ },
+    {
+        editor: true,
+        formOwned: true,
+        response: {
+            result: null,
+            outcome: 'partialSuccess',
+            message: 'Order saved. Receipt not sent.',
+        },
+        warning: /Receipt not sent/,
+    },
+    {
+        editor: false,
+        response: {
+            result: null,
+            outcome: 'partialSuccess',
+            message: 'Order saved. Receipt not sent.',
+        },
+        warning: /Receipt not sent/,
+    },
+    {
+        editor: true,
+        response: {
+            result: null,
+            outcome: 'unknown',
+            message: 'Check receipt delivery.',
+        },
+        warning: /Check receipt delivery/,
+    },
+    {
+        editor: true,
+        response: {
+            result: null,
+            conflict: { fields: [{ path: 'name', token: 'compare' }] },
+        },
+        warning: /This form needs to be reloaded/,
+    },
+    {
+        editor: true,
+        response: {
+            result: null,
+            conflict: { fields: [], reason: 'unavailable' },
+        },
+        warning: /Record unavailable/,
+    },
+    {
+        editor: true,
+        response: {
+            result: null,
+            submitted: { state: {}, schema: [] },
+            completion: { close: true },
+        },
+        warning: /saved.*reload/i,
+    },
+]) {
+    const result =
+        response.outcome ??
+        (response.conflict?.reason ||
+            (response.conflict ? 'a conflict' : 'a completed write'))
+    test(`a broken owner refresh preserves ${result} for ${editor ? 'an editor' : 'a direct action'}`, async (context) => {
+        const action = editor
+            ? modalButton('settings.place', { label: 'Place order' })
+            : {
+                  type: 'button',
+                  key: 'settings.place',
+                  props: {
+                      label: 'Place order',
+                      action: { method: 'action', writing: true },
+                  },
+              }
+        if (editor) {
+            action.surfaces.modal.content = surfaceContent()
+            if (response.conflict) {
+                const form = action.surfaces.modal.content.schema[0]
+                form.props.editBaseline = 'original'
+                form.props.state = { name: 'Local draft' }
+                form.schema = [surfaceField('editor')]
+            }
+        }
+        action.props.successRedirectUrl = '#success'
+        action.props.failureRedirectUrl = '#failure'
+        const field = surfaceField('settings')
+        const cyclic = {
+            ...field,
+            expressions: {
+                type: {
+                    if: [
+                        { eq: [{ state: 'name' }, { value: '12' }] },
+                        { value: 'numeric' },
+                        { value: 'text' },
+                    ],
+                },
+            },
+        }
+        const page = await renderRepeater(
+            context,
+            (route) =>
+                route.fulfill({
+                    json: {
+                        ...(editor ? { result: response } : response),
+                        schema: [cyclic, action],
+                    },
+                }),
+            {
+                inForm: false,
+                component: {
+                    type: 'form',
+                    key: 'settings',
+                    props: { state: { name: '12' }, submitActionLabel: 'Save' },
+                    surfaces: formOwned ? action.surfaces : undefined,
+                    schema: [
+                        field,
+                        formOwned
+                            ? {
+                                  type: 'surface-launcher',
+                                  key: 'settings.launcher',
+                                  props: { ownerKey: 'settings' },
+                              }
+                            : action,
+                    ],
+                },
+            },
+        )
+        const trigger = page.getByRole('button', {
+            name: formOwned ? 'Open custom surface' : 'Place order',
+        })
+        await trigger.click()
+        const submit = editor
+            ? page.getByRole('button', { name: 'Apply' })
+            : trigger
+        if (editor) await submit.click()
+        await expect(
+            (editor ? page.getByRole('dialog') : page).getByText(warning),
+        ).toBeVisible()
+        if (response.conflict?.reason === 'unavailable') {
+            await expect(
+                page.getByRole('dialog').getByRole('textbox'),
+            ).toHaveCount(0)
+        } else {
+            await expect(submit).toBeDisabled()
+            if (response.conflict)
+                await expect(
+                    page.getByRole('dialog').getByRole('textbox'),
+                ).toHaveValue('Local draft')
+        }
+        assert.equal(new URL(page.url()).hash, '')
+    })
+}
+
 test('a dropped editor response preserves the draft and blocks Enter and the footer without failing the owner', async (context) => {
     const action = modalButton('settings.place', { label: 'Place order' })
     action.surfaces.modal.content = surfaceContent({ name: 'Ada' }, [
@@ -144,10 +294,8 @@ test('a dropped editor response preserves the draft and blocks Enter and the foo
     let attempts = 0
     const page = await renderRepeater(
         context,
-        (route) => {
-            attempts++
-            return route.abort('failed')
-        },
+        (route) =>
+            ++attempts === 1 ? route.fulfill({ status: 422 }) : route.abort(),
         { state: {}, component: action },
     )
     const trigger = page.getByRole('button', { name: 'Place order' })
@@ -155,6 +303,10 @@ test('a dropped editor response preserves the draft and blocks Enter and the foo
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('textbox').fill('Grace')
     const submit = dialog.getByRole('button', { name: 'Apply' })
+    await submit.click()
+    await expect(dialog.getByRole('alert')).toContainText(/try again/i)
+    await expect(page).toHaveURL(/#failed$/)
+    await page.evaluate(() => history.replaceState(null, '', '/'))
     await submit.click()
     await expect(dialog.getByRole('alert')).toContainText("couldn't confirm")
     await expect(dialog.getByRole('textbox')).toHaveValue('Grace')
@@ -165,7 +317,7 @@ test('a dropped editor response preserves the draft and blocks Enter and the foo
     await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
     await expect(page.locator('body')).not.toContainText(/All done|try again/i)
     assert.equal(new URL(page.url()).hash, '')
-    assert.equal(attempts, 1)
+    assert.equal(attempts, 2)
 })
 
 test('an uncertain nested action stays blocked when its parent reopens, without blocking a sibling', async (context) => {

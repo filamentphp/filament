@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-Filament for Laravel PHP builds admin panels for [Laravel](https://laravel.com) applications. Define a page by extending `Page` and returning its components from `getContent()`. Filament renders the page with React through [Inertia](https://inertiajs.com):
+Filament for Laravel PHP builds admin panels for [Laravel](https://laravel.com) applications. Extend `Page` and add components to the schema in `configureContent()`. Filament renders the page with React through [Inertia](https://inertiajs.com):
 
 ```php
 namespace App\Filament\Pages;
@@ -16,9 +16,9 @@ use Filament\Schema;
 
 class Settings extends Page
 {
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()
+        return $schema
             ->components([
                 Form::make('settings')
                     ->schema([

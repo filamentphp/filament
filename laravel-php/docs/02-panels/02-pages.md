@@ -8,7 +8,7 @@ A page has its own URL and navigation item on a [panel](overview). Filament rend
 
 ## Defining a page class
 
-Create `app/Filament/Pages/Dashboard.php`. Extend `Page` and return the page's schema from `getContent()`:
+Create `app/Filament/Pages/Dashboard.php` and extend `Page`. In `configureContent()`, add components to the schema Filament supplies and return it:
 
 ```php
 namespace App\Filament\Pages;
@@ -20,9 +20,9 @@ use Filament\Schemas\Components\Text;
 
 class Dashboard extends Page
 {
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()
+        return $schema
             ->components([
                 Section::make('Welcome')
                     ->schema([
@@ -44,7 +44,7 @@ Panel::make('admin')
     ->register();
 ```
 
-Filament resolves page classes through Laravel's container. To customize a page for one panel, you may pass an instance such as `Dashboard::make()->navigationLabel('Home')`. Overridden getters take precedence over instance settings.
+Filament resolves page classes through Laravel's container. To customize a page for one panel, you may pass an instance such as `Dashboard::make()->navigationLabel('Home')`.
 
 Registration reads the slug and content to add routes and check component keys, so keep them independent of the current request. Use [component callbacks](../forms/overview#field-callbacks) for content and visibility that depend on the request.
 
@@ -68,6 +68,8 @@ Panel::make('admin')
     ])
     ->register();
 ```
+
+On a page class, `configureContent()` receives the schema you pass to `content()`. Calling `components()` replaces its components. To keep them, include `...$schema->getComponents()` in the array.
 
 ## Customizing the page title
 

@@ -328,6 +328,8 @@ export function Form({
                 // before a queued submit reads the values.
                 setValues: (next, schema, response, removedItem) =>
                     flushSync(() => {
+                        // Reconcile first. If it fails, the editor must stay mounted to show the outcome.
+                        setValues(next, schema)
                         if (response) {
                             latestSurfaces.current = response.surfaces
                             setSurfaces(response.surfaces)
@@ -343,7 +345,6 @@ export function Form({
                                 ...response.state,
                                 ...baseline.current,
                             }
-                        setValues(next, schema)
                         if (removedItem) {
                             setErrors((errors) =>
                                 Object.fromEntries(
@@ -404,7 +405,7 @@ export function Form({
                         },
                     ),
                 failed: (error) => setFailure(failureMessage(error)),
-                succeeded: () => setFailure(null),
+                clearFailure: () => setFailure(null),
                 beginWrite: activity?.beginWrite,
                 hasSurfaces: () => latestSurfaces.current !== undefined,
             },
@@ -559,11 +560,6 @@ export function Form({
                     return pending
                         .write(key, method, methodArguments, options)
                         .then((response) => {
-                            if (
-                                method === 'action' &&
-                                blocksResubmission(response)
-                            )
-                                setFailure(null)
                             if (
                                 response.errors ||
                                 response.formErrors?.length ||

@@ -10,7 +10,9 @@ use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Upload;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -335,6 +337,60 @@ it('rejects duplicate panel IDs without replacing the registered panel', functio
     $this->get('/other/dashboard', ['X-Inertia' => 'true'])->assertNotFound();
 });
 
+it('isolates fixed components when configuring a page for one panel', function (): void {
+    $section = Section::make('Reports')->schema([Text::make('Summary')]);
+    $page = new class('reports') extends Page
+    {
+        public function configureContent(Schema $schema): Schema
+        {
+            [$section, $form] = $schema->getComponents();
+            $children = $section->getSchema()->getComponents();
+            $children[0]->content('Staff summary');
+            $section->schema([...$children, Text::make('Total')->key('total')]);
+            $form->getSchema()->getComponents()[0]->default('Draft');
+
+            return $schema;
+        }
+    };
+    $form = Form::make('form')->schema([
+        TextInput::make('status')->default('Published')->belowContent(static fn (?string $state): ?string => $state),
+    ]);
+    Panel::make('staff')->pages([$page->content([$section, $form])])->register();
+    Panel::make('app')->pages([Page::make('reports')->content([$section, $form])])->register();
+
+    $this->get('/staff/reports', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonCount(2, 'props.page.schema.0.schema')
+        ->assertJsonPath('props.page.schema.0.schema.0.props.content', 'Staff summary')
+        ->assertJsonPath('props.page.schema.0.schema.1.props.content', 'Total')
+        ->assertJsonPath('props.page.schema.1.schema.0.schema.0.schema.0.props.content', 'Draft');
+    $this->get('/app/reports', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonCount(1, 'props.page.schema.0.schema')
+        ->assertJsonPath('props.page.schema.0.schema.0.props.content', 'Summary')
+        ->assertJsonPath('props.page.schema.1.schema.0.schema.0.schema.0.props.content', 'Published');
+});
+
+it('evaluates visibility and upload settings on the configured field', function (): void {
+    $receipt = TextInput::make('receipt')
+        ->upload(Upload::make('receipts')->maxSize(2048))
+        ->visible(static fn (Context $context, TextInput $component): bool => ! $component->isDisabled($context));
+    $page = new class extends Page
+    {
+        public function configureContent(Schema $schema): Schema
+        {
+            $schema->getComponents()[0]->disabled()->getUpload()->maxSize(4096);
+
+            return $schema;
+        }
+    };
+    $configured = $page->content([$receipt])->getContent()->getComponents()[0];
+    $context = new Context(Request::create('/'));
+
+    expect($configured->isHidden($context))->toBeTrue()
+        ->and($receipt->isHidden($context))->toBeFalse()
+        ->and($configured->getUpload()->getMaxSize())->toBe(4096)
+        ->and($receipt->getUpload()->getMaxSize())->toBe(2048);
+});
+
 it('serves panel pages and request callbacks through Laravel cached routes', function (): void {
     Panel::make('admin')->pages([Reports::class])->register();
 
@@ -352,7 +408,9 @@ it('serves panel pages and request callbacks through Laravel cached routes', fun
         $this->get('/admin/weekly-reports', ['X-Inertia' => 'true', 'X-Content' => $content])->assertOk()
             ->assertJsonPath('props.page.title', 'Weekly Reports')
             ->assertJsonPath('props.panel.navigation.0.items.0.active', true)
-            ->assertJsonPath('props.page.schema.0.props.content', $content);
+            ->assertJsonCount(2, 'props.page.schema')
+            ->assertJsonPath('props.page.schema.0.props.content', 'Summary')
+            ->assertJsonPath('props.page.schema.1.props.content', $content);
     }
 });
 
@@ -399,14 +457,19 @@ class Settings extends Page
 
 class Reports extends Page
 {
+    protected array | Schema $content = ['Summary'];
+
     public function getSlug(): string
     {
         return 'weekly-reports';
     }
 
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()->components([Text::make(static fn (Context $context): string => $context->request->header('X-Content', 'Ready'))]);
+        return $schema->components([
+            ...$schema->getComponents(),
+            Text::make(static fn (Context $context): string => $context->request->header('X-Content', 'Ready')),
+        ]);
     }
 }
 

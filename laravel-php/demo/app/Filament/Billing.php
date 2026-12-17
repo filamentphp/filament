@@ -26,9 +26,9 @@ class Billing extends Page
         return 'Billing';
     }
 
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()->components([
+        return $schema->components([
             Form::make('billing')
                 ->submitActionLabel('Save billing details')
                 ->fillUsing(static fn (Request $request) => $request->session()->get('billing', [

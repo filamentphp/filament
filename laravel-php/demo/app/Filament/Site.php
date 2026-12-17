@@ -22,9 +22,9 @@ class Site extends Page
         return 'Site settings';
     }
 
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()->components([
+        return $schema->components([
             Section::make('Site settings')
                 ->description('Configuration for your workspace.')
                 ->schema([
