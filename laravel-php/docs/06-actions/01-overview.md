@@ -329,14 +329,48 @@ Without an operation, `schema()` displays [read-only content](modals#showing-rea
 
 ## Sharing an action across interfaces
 
-To reuse a project rename in a modal and an import, register the action on the [resource](../resources/overview) and pass an invokable class to `action()`. For a button that only opens a dialog, keep the action in the page schema.
+To reuse a project rename in a modal and an import, return the action from `getActions()` on your [resource](../resources/overview) and pass an invokable class to `action()`. For a button that only opens a dialog, keep the action in the page schema.
 
 ```php
-use App\Filament\Resources\Projects\ProjectResource;
-use App\Models\Project;
-use App\Models\User;
+namespace App\Filament\Resources\Projects;
+
+use App\Actions\RenameProject;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
+use Filament\Resources\Resource;
+
+class ProjectResource extends Resource
+{
+    public function getActions(): array
+    {
+        return [
+            Action::make('rename')
+                ->schema([
+                    TextInput::make('name')
+                        ->required()
+                        ->maxLength(80),
+                ])
+                ->action(RenameProject::class),
+        ];
+    }
+}
+```
+
+Register `ProjectResource::class` on the panel and use `$panel->getResource('projects')` to retrieve it. You may also use `ProjectResource::make()` directly.
+
+On a resource instance, pass the same list to `actions()`. Each call replaces the instance definitions and invalidates earlier copies. To include those definitions in an override, spread `...parent::getActions()` into the list.
+
+Filament registers the definitions on the first `getAction()` lookup. Use unique, nonblank keys and keep request-dependent logic in callbacks.
+
+### Writing the handler
+
+Authorize the write and enforce application rules in `__invoke()`. List filters, `viewAny()`, `view()` and readable attributes apply to reads, and the button's `authorize()` only applies to that interface.
+
+```php
+namespace App\Actions;
+
+use App\Models\Project;
+use App\Models\User;
 use Illuminate\Contracts\Validation\Factory;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -366,17 +400,6 @@ class RenameProject
         return $project;
     }
 }
-
-$projects = ProjectResource::make()
-    ->actions([
-        Action::make('rename')
-            ->schema([
-                TextInput::make('name')
-                    ->required()
-                    ->maxLength(80),
-            ])
-            ->action(RenameProject::class),
-    ]);
 ```
 
 Request only the arguments you need in `__invoke()`, in any order. Filament injects the authenticated `$user`, the submitted `$data` and a fresh `$record` from the [resource query](../resources/overview#restricting-records). Laravel's container resolves the handler and its services.
@@ -384,10 +407,6 @@ Request only the arguments you need in `__invoke()`, in any order. Filament inje
 You may type-hint the resource model as `Project $project`. If the user and record share a type, name the parameters `$user` and `$record` to distinguish them.
 
 If middleware sets a custom user resolver on the request, use `$user` for the request's caller. Laravel's `#[CurrentUser]` attribute on another parameter reads from the guard.
-
-You may pass `$projects` to the panel's `resources()` method or use it directly. Each call to `actions()` replaces the previous registrations and invalidates their handler copies. Give each action a unique, nonblank key.
-
-Authorize the write and enforce application rules in `__invoke()`. List filters, `viewAny()`, `view()` and readable attributes apply to reads, and the button's `authorize()` only applies to that interface.
 
 ### Placing a shared action in a schema
 

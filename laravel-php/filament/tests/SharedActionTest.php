@@ -32,6 +32,19 @@ class Project extends Model
 
 class Organization extends Model {}
 
+class ProjectResource extends Resource
+{
+    protected ?string $model = Project::class;
+
+    public function getActions(): array
+    {
+        return [
+            ...parent::getActions(),
+            Action::make('rename')->action(RenameProject::class),
+        ];
+    }
+}
+
 class User extends GenericUser
 {
     public function __construct(public int $organization, public bool $editor)
@@ -148,6 +161,27 @@ it('runs against a fresh scoped record independently of reads and UI hooks', fun
     DB::table('projects')->update(['organization' => 8]);
     expect(fn () => $rename->run(42, ['name' => 'Moved']))->toThrow(ModelNotFoundException::class)
         ->and(DB::table('projects')->value('name'))->toBe($this->case['saved']);
+});
+
+it('resolves `getActions()` on resource classes and keeps the registration across lookups', function (): void {
+    $this->actingAs($this->editor);
+    $panel = Panel::make('studio')->resources([ProjectResource::class]);
+    $projects = $panel->getResource('projects');
+    $rename = $projects->getAction('rename');
+    $projects->getAction('rename')->action(null);
+    expect($rename->run(42, ['name' => 'First'])->name)->toBe('First');
+
+    $projects->actions([Action::make('sync')->action(SyncCatalogue::class)]);
+    $projects->getActions()[0]->action(null);
+    expect(fn () => $rename->run(42, ['name' => 'Stale']))->toThrow(LogicException::class, 'no longer registered')
+        ->and($projects->getAction('sync')->run())->toBe(7)
+        ->and($projects->getAction('rename')->run(42, ['name' => 'Second'])->name)->toBe('Second');
+});
+
+it('rejects duplicate names across class and instance action definitions', function (): void {
+    $projects = ProjectResource::make()->actions([Action::make('rename')]);
+
+    expect(fn () => $projects->getAction('rename'))->toThrow(LogicException::class, 'duplicate action name');
 });
 
 it('distinguishes the authenticated `$user` from the scoped `$record` of the same type', function (): void {

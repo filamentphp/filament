@@ -7,14 +7,36 @@ use Filament\Context;
 use Filament\Panel;
 use Filament\Resources\Resource;
 use LogicException;
+use ReflectionMethod;
 
 trait HasActions
 {
     /** @var array<string, Action> */
     protected array $actions = [];
 
+    /** @var array<string, Action> | null */
+    private ?array $registeredActions = null;
+
     /** @param list<Action> $actions */
     public function actions(array $actions): static
+    {
+        $this->actions = $this->indexActions($actions);
+        $this->registeredActions = null;
+
+        return $this;
+    }
+
+    /** @return list<Action> */
+    public function getActions(): array
+    {
+        return array_map(static fn (Action $action): Action => $action->copyForConfiguration(), array_values($this->actions));
+    }
+
+    /**
+     * @param  list<Action>  $actions
+     * @return array<string, Action>
+     */
+    private function indexActions(array $actions): array
     {
         $registered = [];
 
@@ -28,17 +50,19 @@ trait HasActions
             $registered[$name] = $action->copyForConfiguration();
         }
 
-        $this->actions = $registered;
-
-        return $this;
+        return $registered;
     }
 
     public function getAction(string $name): Action
     {
-        $action = $this->actions[$name] ?? throw new LogicException("Unknown action [{$name}].");
+        // An override may build fresh actions. Keep their identity stable until `actions()` replaces them.
+        $this->registeredActions ??= new ReflectionMethod($this, 'getActions')->getDeclaringClass()->name === self::class
+            ? $this->actions
+            : $this->indexActions($this->getActions());
+        $action = $this->registeredActions[$name] ?? throw new LogicException("Unknown action [{$name}].");
 
         return $action->copyForConfiguration()->bindRegistration(function (?Context $context) use ($name, $action): void {
-            $registered = ($this->actions[$name] ?? null) === $action;
+            $registered = ($this->registeredActions[$name] ?? null) === $action;
 
             if ($context !== null) {
                 abort_unless($registered && (! $this instanceof Panel || Panel::fromRequest($context->request) === $this), 404);
