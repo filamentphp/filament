@@ -935,8 +935,8 @@ pub struct ResolvedField {
     pub(crate) path: String,
     pub(crate) label: String,
     pub(crate) helper_text: String,
-    /// Whether the wrapper keeps the label inline while rendering, independent of browser state.
-    pub(crate) fixed_inline_label: bool,
+    /// The wrapper's inline label setting, absent until rendered or when the browser controls it.
+    pub(crate) fixed_inline_label: Option<bool>,
     pub(crate) required: bool,
     pub(crate) disabled: bool,
     pub(crate) hidden: bool,
@@ -1085,7 +1085,7 @@ impl dyn Field {
             path: path.to_owned(),
             label: base.label.resolve_in(context, state).await?,
             helper_text: base.helper_text.resolve_in(context, state).await?,
-            fixed_inline_label: false,
+            fixed_inline_label: None,
             required: base.required.resolve_in(context, state).await?,
             disabled: inherited.disabled || own.disabled,
             hidden: inherited.hidden || own.hidden,
@@ -1406,8 +1406,9 @@ impl dyn Field {
         }
 
         shared = base.wrapper_props(shared, context, state).await?;
-        resolved.fixed_inline_label = shared.values.get("inlineLabel") == Some(&Value::Bool(true))
-            && !shared.expressions.contains_key("inlineLabel");
+        if !shared.expressions.contains_key("inlineLabel") {
+            resolved.fixed_inline_label = shared.values.get("inlineLabel").and_then(Value::as_bool);
+        }
         let mut props = self
             .props(&context.with_state(state.snapshot()), &resolved)
             .await?;

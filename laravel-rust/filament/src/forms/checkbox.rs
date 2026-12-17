@@ -1,3 +1,5 @@
+use std::future::ready;
+
 use laravel::validation::{Field as RuleField, InputValue, Rule, RuleError, ValidationRule};
 use serde_json::Value;
 
@@ -132,7 +134,7 @@ impl Field for Checkbox {
 
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
-            if field.fixed_inline_label {
+            if field.fixed_inline_label == Some(true) {
                 return Ok(Props::new().insert("inline", false));
             }
             Props::new().prop("inline", &self.inline, context).await
@@ -155,12 +157,12 @@ impl Field for Checkbox {
 struct Boolean;
 
 impl ValidationRule for Boolean {
-    async fn validate(&self, field: &RuleField<'_>) -> Result<(), RuleError> {
-        if matches!(field.value, Some(InputValue::Bool(_))) {
-            return Ok(());
-        }
-
-        Err(field.reject("The :attribute field must be true or false."))
+    fn validate(&self, field: &RuleField<'_>) -> impl Future<Output = Result<(), RuleError>> {
+        ready(if matches!(field.value, Some(InputValue::Bool(_))) {
+            Ok(())
+        } else {
+            Err(field.reject("The :attribute field must be true or false."))
+        })
     }
 }
 
