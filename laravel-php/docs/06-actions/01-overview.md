@@ -329,7 +329,7 @@ Without an operation, `schema()` displays [read-only content](modals#showing-rea
 
 ## Sharing an action across interfaces
 
-To reuse a project rename in a modal and an import, register the action on the [resource](../resources/overview). Pass a handler class to `action()`. For a button that only opens a dialog, keep the action in the page schema.
+To reuse a project rename in a modal and an import, register the action on the [resource](../resources/overview) and pass an invokable class to `action()`. For a button that only opens a dialog, keep the action in the page schema.
 
 ```php
 use App\Filament\Resources\Projects\ProjectResource;
@@ -337,17 +337,17 @@ use App\Models\Project;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
+use Illuminate\Contracts\Validation\Factory;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 class RenameProject
 {
-    public function handle(User $user, Project $project, array $input): Project
+    public function __invoke(Project $project, array $data, User $user, Factory $validator): Project
     {
         Gate::forUser($user)->authorize('update', $project);
 
-        $data = Validator::make($input, [
+        $data = $validator->make($data, [
             'name' => ['required', 'string', 'max:80', 'not_regex:/^\s*admin\s*$/i'],
         ])->validate();
 
@@ -373,11 +373,15 @@ $projects = ProjectResource::make()
     ]);
 ```
 
-Filament resolves the handler through Laravel's container and passes the authenticated user first. Type-hint an Eloquent model as the second argument to load a fresh record through the [resource query](../resources/overview#restricting-records) on every call.
+Request only the arguments you need in `__invoke()`, in any order. Filament injects the authenticated `$user`, the submitted `$data` and a fresh `$record` from the [resource query](../resources/overview#restricting-records). Laravel's container resolves the handler and its services.
+
+You may type-hint the resource model as `Project $project`. If the user and record share a type, name the parameters `$user` and `$record` to distinguish them.
+
+If middleware sets a custom user resolver on the request, use `$user` for the request's caller. Laravel's `#[CurrentUser]` attribute on another parameter reads from the guard.
 
 Pass the configured `$projects` instance to the panel's `resources()` method. Each call to `actions()` replaces the previous registrations and invalidates their handler copies. Give each action a unique, nonblank key.
 
-Authorize the write and enforce application rules in `handle()`. List filters, `viewAny()`, `view()` and readable attributes apply to reads, and the button's `authorize()` only applies to that interface.
+Authorize the write and enforce application rules in `__invoke()`. List filters, `viewAny()`, `view()` and readable attributes apply to reads, and the button's `authorize()` only applies to that interface.
 
 ### Placing a shared action in a schema
 
@@ -430,7 +434,7 @@ For ordinary model edits, use [model persistence](../forms/persistence) instead.
 
 ### Registering an action without a record
 
-Omit the model argument from `handle()` to receive the user and optional input. You may register these actions on the resource or directly on the panel. For example, to run an existing Artisan command:
+Omit the record parameter from `__invoke()` to run an action without a record. You may register these actions on the resource or directly on the panel. For example, to run an existing Artisan command:
 
 ```php
 use App\Models\User;
@@ -441,7 +445,7 @@ use Illuminate\Support\Facades\Gate;
 
 class SyncCatalogue
 {
-    public function handle(User $user): int
+    public function __invoke(User $user): int
     {
         Gate::forUser($user)->authorize('syncCatalogue');
 
@@ -455,7 +459,7 @@ $panel = Panel::make('staff')
     ]);
 ```
 
-Call `$panel->getAction('sync')->run()` to get the exit code. For a handler that accepts input, use `run(input: $data)`.
+Call `$panel->getAction('sync')->run()` to get the exit code. For a handler that accepts input, use `run(data: $data)`.
 
 ## Reusing action input defaults
 

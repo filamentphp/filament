@@ -14,9 +14,11 @@ use Filament\Schemas\Components\Modal;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\GenericUser;
+use Illuminate\Contracts\Validation\Factory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Foundation\Auth\User as Member;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -27,6 +29,8 @@ class Project extends Model
 {
     public $timestamps = false;
 }
+
+class Organization extends Model {}
 
 class User extends GenericUser
 {
@@ -61,13 +65,13 @@ class ResolvePanelUser
 
 class RenameProject
 {
-    public function handle(User $user, Project $project, array $input): Project
+    public function __invoke(Project $project, array $data, Factory $validator, User $user): Project
     {
         if (! $user->editor) {
             throw new AuthorizationException;
         }
 
-        $name = trim($input['name']);
+        $name = trim($validator->make($data, ['name' => 'required|string'])->validate()['name']);
 
         if (strtolower($name) === 'admin') {
             throw ValidationException::withMessages(['name' => 'Choose another name.']);
@@ -85,9 +89,25 @@ class RenameProject
 
 class SyncCatalogue
 {
-    public function handle(User $user, array $input = []): int
+    public function __invoke(array $data, User $user): int
     {
-        return $user->organization + ($input['offset'] ?? 0);
+        return $user->organization + ($data['offset'] ?? 0);
+    }
+}
+
+class CompareMembers
+{
+    public function __invoke(Member $record, Organization $organization, Member $user): array
+    {
+        return [$record->getKey(), $organization->getKey(), $user->getKey()];
+    }
+}
+
+class AmbiguousMember
+{
+    public function __invoke(Member $member): Member
+    {
+        return $member;
     }
 }
 
@@ -128,6 +148,20 @@ it('runs against a fresh scoped record independently of reads and UI hooks', fun
     DB::table('projects')->update(['organization' => 8]);
     expect(fn () => $rename->run(42, ['name' => 'Moved']))->toThrow(ModelNotFoundException::class)
         ->and(DB::table('projects')->value('name'))->toBe($this->case['saved']);
+});
+
+it('distinguishes the authenticated `$user` from the scoped `$record` of the same type', function (): void {
+    DB::statement('create table users (id integer primary key)');
+    DB::table('users')->insert(['id' => 42]);
+    $members = Resource::make(Member::class)->actions([
+        Action::make('compare')->action(CompareMembers::class),
+        Action::make('ambiguous')->action(AmbiguousMember::class),
+    ]);
+    $this->actingAs((new Member)->forceFill(['id' => 9]));
+    app()->instance(Organization::class, (new Organization)->forceFill(['id' => 7]));
+
+    expect($members->getAction('compare')->run(42, ['user' => 42, 'record' => 9]))->toBe([42, 7, 9])
+        ->and(fn () => $members->getAction('ambiguous')->run(42))->toThrow(LogicException::class, 'Ambiguous');
 });
 
 it('uses the panel request user for both the handler and its query, including direct calls', function (): void {
@@ -272,7 +306,7 @@ it('lets the interface report an outcome without exposing the native result', fu
 
     $this->postJson('/studio/dashboard', ['component' => 'sync', 'method' => 'action', 'arguments' => ['offset' => 10]])
         ->assertOk()->assertExactJson(['result' => null, 'outcome' => 'partialSuccess', 'message' => 'Synced 7 items. Report unavailable.']);
-    expect($sync->run(input: ['offset' => 10]))->toBe(17);
+    expect($sync->run(data: ['offset' => 10]))->toBe(17);
 });
 
 it('keeps panel registration independent of resource actions and page methods', function (): void {
@@ -284,7 +318,7 @@ it('keeps panel registration independent of resource actions and page methods', 
     $this->actingAs($this->editor);
     expect($registered->run())->toBe(7)
         ->and(fn () => $panel->getAction('rename')->run(42, ['name' => 'Wrong scope']))->toThrow(LogicException::class)
-        ->and($this->projects->getAction('sync')->run(input: ['offset' => 2]))->toBe(9)
+        ->and($this->projects->getAction('sync')->run(data: ['offset' => 2]))->toBe(9)
         ->and(fn () => $registered->run(42))->toThrow(LogicException::class)
         ->and(fn () => $this->projects->getAction('rename')->run())->toThrow(LogicException::class)
         ->and(fn () => $registered->action(static fn () => true)->run())->toThrow(LogicException::class)

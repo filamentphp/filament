@@ -419,17 +419,10 @@ class Resource
         return $query->whereKey($key)->first([$query->qualifyColumn('*')]);
     }
 
-    protected function getActionRecordResolver(): Closure
+    /** @internal */
+    public function resolveActionRecord(int | string $key): Model
     {
-        return function (int | string $key, ?Model $subject): Model {
-            $model = $this->getModel();
-
-            if (($subject !== null) && (! $subject instanceof $model)) {
-                throw new LogicException("Expected a [{$model}] action subject.");
-            }
-
-            return $this->resolveRecord($key) ?? throw (new ModelNotFoundException)->setModel($model, [$key]);
-        };
+        return $this->resolveRecord($key) ?? throw (new ModelNotFoundException)->setModel($this->getModel(), [$key]);
     }
 
     /** @param list<string> | null $only */

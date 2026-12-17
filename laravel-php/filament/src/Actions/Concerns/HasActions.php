@@ -2,8 +2,8 @@
 
 namespace Filament\Actions\Concerns;
 
-use Closure;
 use Filament\Actions\Action;
+use Filament\Resources\Resource;
 use LogicException;
 
 trait HasActions
@@ -39,11 +39,6 @@ trait HasActions
             if (($this->actions[$name] ?? null) !== $action) {
                 throw new LogicException("Action [{$name}] is no longer registered here.");
             }
-        }, $this->getActionRecordResolver());
-    }
-
-    protected function getActionRecordResolver(): ?Closure
-    {
-        return null;
+        }, $this instanceof Resource ? $this : null);
     }
 }

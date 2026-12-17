@@ -7,6 +7,7 @@ use Filament\Actions\Concerns\RunsActions;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
+use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
@@ -15,10 +16,13 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Trigger;
 use Filament\Schemas\Method;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Container\ContextualAttribute;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Reflector;
 use LogicException;
+use ReflectionAttribute;
 use ReflectionMethod;
 
 class Action extends ActionTrigger
@@ -57,7 +61,7 @@ class Action extends ActionTrigger
 
     protected ?Closure $ensureRegistered = null;
 
-    protected ?Closure $recordResolver = null;
+    protected ?Resource $resource = null;
 
     protected ?string $repeaterOperation = null;
 
@@ -383,20 +387,20 @@ class Action extends ActionTrigger
     }
 
     /** @internal */
-    public function bindRegistration(Closure $ensureRegistered, ?Closure $recordResolver): static
+    public function bindRegistration(Closure $ensureRegistered, ?Resource $resource): static
     {
         $this->ensureRegistered = $ensureRegistered;
-        $this->recordResolver = $recordResolver;
+        $this->resource = $resource;
 
         return $this;
     }
 
-    public function run(int | string | null $key = null, mixed $input = []): mixed
+    public function run(int | string | null $key = null, mixed $data = []): mixed
     {
-        return $this->invokeHandler($key, $input, null);
+        return $this->invokeHandler($key, $data, null);
     }
 
-    private function invokeHandler(int | string | null $key, mixed $input, ?Context $context): mixed
+    private function invokeHandler(int | string | null $key, mixed $data, ?Context $context): mixed
     {
         if ($this->handler === null) {
             throw new LogicException("Action [{$this->key}] needs a handler class to run outside a page.");
@@ -405,40 +409,82 @@ class Action extends ActionTrigger
         $this->ensureRegistered?->__invoke();
         $user = Context::currentUser() ?? throw new AuthenticationException;
         $handler = app($this->handler);
-        $method = method_exists($handler, 'handle') ? new ReflectionMethod($handler, 'handle') : null;
 
-        if (! $method?->isPublic()) {
-            throw new LogicException("Action handler [{$this->handler}] needs a public handle() method.");
+        if (! is_callable($handler)) {
+            throw new LogicException("Action handler [{$this->handler}] must be invokable.");
         }
 
-        $parameters = $method->getParameters();
-        $type = isset($parameters[1]) ? Reflector::getParameterClassName($parameters[1]) : null;
+        $named = ['data' => $data, 'user' => $user];
+        $arguments = [];
+        $record = null;
 
-        if (($type !== null) && is_a($type, Model::class, true)) {
-            $subject = null;
+        foreach (new ReflectionMethod($handler, '__invoke')->getParameters() as $parameter) {
+            $name = $parameter->getName();
 
-            if ($context !== null) {
-                $subject = $context->getSubject();
+            if (array_key_exists($name, $named)) {
+                $arguments[$name] = $named[$name];
 
-                if (! ($subject instanceof $type) || ! $subject->exists) {
-                    throw new LogicException("Action [{$this->key}] needs a saved [{$type}] subject.");
+                continue;
+            }
+
+            if ($name === 'record') {
+                $arguments[$name] = $record ??= $this->resolveHandlerRecord($key, $context);
+
+                continue;
+            }
+
+            if ($parameter->getAttributes(ContextualAttribute::class, ReflectionAttribute::IS_INSTANCEOF) !== []) {
+                continue;
+            }
+
+            $type = Reflector::getParameterClassName($parameter);
+
+            if ($type === null) {
+                continue;
+            }
+
+            $isRecord = $this->resource !== null && is_a($this->resource->getModel(), $type, true);
+
+            if (is_a($type, Authenticatable::class, true) && $user instanceof $type) {
+                if ($isRecord) {
+                    throw new LogicException("Ambiguous action parameter [{$name}]. Use the parameter name [user] or [record].");
                 }
 
-                $key = $subject->getKey();
+                $arguments[$name] = $user;
+            } elseif ($isRecord) {
+                $arguments[$name] = $record ??= $this->resolveHandlerRecord($key, $context);
+            } elseif (is_a($type, Model::class, true) && ! app()->bound($type) && ! $parameter->isDefaultValueAvailable()) {
+                throw new LogicException("Action [{$this->key}] cannot resolve model [{$type}] without a matching resource or container binding.");
             }
-
-            if ((! is_string($key) && ! is_int($key)) || ($this->recordResolver === null)) {
-                throw new LogicException("Action [{$this->key}] needs a resource and a record key.");
-            }
-
-            return $handler->handle($user, ($this->recordResolver)($key, $subject), $input);
         }
 
-        if ($key !== null) {
+        if (($key !== null) && ($record === null)) {
             throw new LogicException("Action [{$this->key}] does not take a record.");
         }
 
-        return $handler->handle($user, $input);
+        return app()->call($handler, $arguments);
+    }
+
+    private function resolveHandlerRecord(int | string | null $key, ?Context $context): Model
+    {
+        $resource = $this->resource ?? throw new LogicException("Action [{$this->key}] needs a resource.");
+
+        if ($context !== null) {
+            $model = $resource->getModel();
+            $subject = $context->getSubject();
+
+            if (! ($subject instanceof $model) || ! $subject->exists) {
+                throw new LogicException("Action [{$this->key}] needs a saved [{$model}] subject.");
+            }
+
+            $key = $subject->getKey();
+        }
+
+        if (! is_string($key) && ! is_int($key)) {
+            throw new LogicException("Action [{$this->key}] needs a record key.");
+        }
+
+        return $resource->resolveActionRecord($key);
     }
 
     /** @internal */
