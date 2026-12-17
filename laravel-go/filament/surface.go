@@ -175,8 +175,10 @@ func (m *modalSettings) mount(ctx *Context, mount map[string]any) (*Context, *tr
 		return nil, nil, schemaLayout{}, err
 	}
 	local := newContext(withMemo(ctx.Context), nil)
-	memoOf(local).request = ctx.Request()
-	memoOf(local).owner = ctx
+	memo := memoOf(local)
+	memo.request = ctx.Request()
+	memo.panel = memoOf(ctx).panel
+	memo.owner = ctx
 	local.mount = mount
 	resolved, err := m.resolve(schema, &owner, resolveMode{live: true, ctx: local, state: local.State})
 	if err != nil {

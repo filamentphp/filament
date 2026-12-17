@@ -8,8 +8,10 @@ import (
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
 	"go.laravel.com/model"
@@ -83,6 +85,31 @@ func TestTableBindingsSupplyResourceDefaultsWithoutRenderingDirectReads(t *testi
 	if err != nil || len(record.Attributes) != 0 {
 		t.Fatalf("got %+v, %v, want only the key", record, err)
 	}
+}
+
+func TestAResourceTableInASharedActionModalUsesThePanelAndCurrentCaller(t *testing.T) {
+	sync := actions.NewAction("sync").
+		Modal(schemas.NewModal().Schema(filament.NewSchema(tables.NewTable().Resource("projects")))).
+		ContextHandler(func(context.Context) (bool, error) { return true, nil })
+	projects := scopedProjects().Table(tables.NewTable().Columns(tables.NewTextColumn("name")))
+	panel := filament.NewPanel("admin").Resources(projects).Actions(sync)
+	placement, err := actions.Lookup(panel, "sync")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := newClient(t, panel.Pages(filament.NewPage("edit").Content(filament.NewSchema(placement))))
+	if err := model.Create(client.Context(), &project{ID: 99, OrganizationID: 7, Name: "Oak"}); err != nil {
+		t.Fatal(err)
+	}
+	member := client.ActingAs(&projectUser{ID: 10, OrganizationID: 7})
+	member.PostJSON(methodsURL, call("sync", "prepareSurface", map[string]any{"surface": "modal"}, nil)).
+		AssertOK().AssertJSONPath("result.schema.0.props.records.0.cells.0.props.state", "Oak")
+	refresh := call("sync", "readSurface", map[string]any{
+		"surface": "modal", "key": "modal", "request": call("projects", "getRecords", map[string]any{}, map[string]any{}),
+	}, nil)
+	member.PostJSON(methodsURL, refresh).AssertOK().AssertJSONPath("result.result.total", 1)
+	client.ActingAs(&projectUser{ID: 11, OrganizationID: 8}).PostJSON(methodsURL, refresh).
+		AssertOK().AssertJSONPath("result.result.total", 0)
 }
 
 func TestTableControlsAndRowsShareAnAuthorizedListResolutionEvenOnEmptyPages(t *testing.T) {
