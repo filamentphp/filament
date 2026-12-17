@@ -88,9 +88,11 @@ filament.NewPage("project-preferences").
 
 You may place multiple direct and ordinary forms on the same page. If validation fails, Filament returns the errors without flashing the directly submitted values to the session.
 
+By default, Inertia sends only the first error per field after the redirect. To [show every validation message](../forms/validation#showing-every-validation-message) on a direct form, call `ShowAllValidationMessages(true)` on the field and set `AllErrors: true` on your `inertia.Middleware`.
+
 Only page forms can submit directly. Use ordinary forms in mounted surfaces such as modals.
 
-Direct forms don't support live updates, component methods, submit action arguments or model persistence. Use fixed options for selects and leave out file uploads and repeaters.
+Direct forms don't support live updates, component methods or submit action arguments. Use fixed options for selects. Use an ordinary form for model persistence, components with uploads and fields with item schemas, such as repeaters.
 
 ## Defining a page function
 

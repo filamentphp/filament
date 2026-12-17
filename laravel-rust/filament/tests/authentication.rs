@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use filament::actions::Action;
 use filament::auth::Registration;
-use filament::forms::{Form, TextInput};
+use filament::forms::{FileUpload, Form, Repeater, TextInput};
 use filament::persistence::ModelPersistence;
 use filament::schemas::{Method, Section, Text};
 use filament::{Context, Page, Panel, Subject};
@@ -495,6 +495,27 @@ async fn a_replacement_form_without_a_handler_validates_but_does_not_register_a_
 }
 
 #[laravel::test]
+async fn direct_forms_reject_uploads_and_collections_at_boot() {
+    for section in [
+        Section::new("Files").schema([FileUpload::new("documents")]),
+        Section::new("Files").schema([Repeater::new("documents").schema([TextInput::new("name")])]),
+    ] {
+        let form = Form::new("project").submit_directly(true).schema([section]);
+        let panel = Panel::new("staff").pages([Page::new("create").content([form])]);
+        let error = common::configure([panel])
+            .create()
+            .boot()
+            .await
+            .expect_err("unsupported direct form field")
+            .to_string();
+        assert!(
+            error.contains("documents") && error.contains("submit_directly()"),
+            "{error}"
+        );
+    }
+}
+
+#[laravel::test]
 async fn direct_forms_reject_persistence_before_resolving_the_model() {
     fn persistent(form: Form) -> Form {
         form.subject(
@@ -744,6 +765,26 @@ async fn login_requires_an_explicit_access_policy_and_its_own_routes() {
 }
 
 #[laravel::test]
+async fn access_only_panels_reject_login_page_and_logout_customizations() {
+    let panel = || Panel::new("staff").can_access_panel::<User>(true);
+    for configured in [
+        panel().login_page(|page| page.title("Sign in")),
+        panel().logout_action(|action| action.label("Leave")),
+    ] {
+        let error = common::configure([])
+            .with_providers(move |providers| {
+                providers.add(configured);
+            })
+            .create()
+            .boot()
+            .await
+            .expect_err("customizations require login")
+            .to_string();
+        assert!(error.contains("require login()"), "{error}");
+    }
+}
+
+#[laravel::test]
 async fn logout_requires_a_valid_url_action_at_boot() {
     type Configure = fn(Action) -> Action;
     let cases: [(Configure, &str); 5] = [
@@ -915,11 +956,20 @@ async fn registration_checks_the_provider_before_custom_handlers_and_handles_lat
     assert!(submissions.lock().expect("submissions").is_empty());
 
     let mut alias = registration();
+    alias["name"] = "Ben".into();
     alias["email"] = "alias@example.com".into();
     app.post("/alias/register")
         .json(alias)
         .await
         .assert_invalid(&["email"])
+        .assert_guest();
+
+    let mut duplicate_name = registration();
+    duplicate_name["email"] = "another@example.com".into();
+    app.post("/team/register")
+        .json(duplicate_name)
+        .await
+        .assert_server_error()
         .assert_guest();
     app.assert_database_count("users", 1).await;
 }

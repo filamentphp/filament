@@ -460,6 +460,9 @@ impl Form {
             .await?,
         );
 
+        if let Some(problem) = self.direct_component_problem(&tree) {
+            return Err(laravel::Error::msg(format!("form \"{key}\": {problem}")));
+        }
         context.memo().keep_tree(key, Arc::clone(&tree));
 
         Ok(tree)
@@ -1736,6 +1739,22 @@ impl Form {
         )
     }
 
+    fn direct_component_problem(&self, tree: &Tree) -> Option<String> {
+        if !self.submits_directly {
+            return None;
+        }
+        let entry = tree.entries.iter().find(|entry| {
+            entry.upload_policy().is_some()
+                || entry
+                    .field()
+                    .is_some_and(|field| field.item_schema().is_some())
+        })?;
+        Some(format!(
+            "component \"{}\" needs an ordinary form for uploads or collections; remove submit_directly()",
+            entry.key.as_deref().unwrap_or(&entry.location)
+        ))
+    }
+
     /// What's wrong with the setup of the form and its fields, each with its location, such as
     /// `field "owner": ...`. `key` is the form's absolute key. Components that only a
     /// `schema()` callback returns aren't checked, and a repeater's items show as `*`.
@@ -1751,6 +1770,9 @@ impl Form {
 
         if let Some(problem) = self.direct_submission_problem() {
             problems.push(problem.to_owned());
+        }
+        if let Some(problem) = self.direct_component_problem(&tree) {
+            problems.push(problem);
         }
 
         for (index, field, path) in &fields {

@@ -208,6 +208,7 @@ func (e *entry) kind() string {
 type resolveMode struct {
 	live       bool
 	page       bool // Only the page schema can contain forms that submit directly.
+	direct     bool
 	dynamic    bool
 	ctx        context.Context
 	state      *FormState
@@ -572,6 +573,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 			if !mode.live {
 				mode.page = false
+				mode.direct = form.submitDirectly
 				mode.entryScope = entryScope{}
 				if err := t.walk(form.schema, innerKeys, nil, index, mode); err != nil {
 					return err
@@ -597,6 +599,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			fieldState := with(statePath, component.base().name)
 			here.key = strings.Join(fieldKeys, ".")
 			here.path = strings.Join(fieldState, ".")
+			if mode.direct && (itemSchema != nil || here.upload != nil) {
+				return fmt.Errorf("filament: field %q needs an ordinary form for uploads or collections; remove SubmitDirectly", here.key)
+			}
 			index := t.push(here)
 			// Content slots read the field's siblings, as the field's own callbacks do.
 			if slots := slices.Concat(component.base().contentSlots, component.base().hints.hintSlots("")); len(slots) > 0 {
@@ -730,6 +735,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			if settings.key != "" {
 				innerKeys = with(keys, settings.key)
 				here.key = strings.Join(innerKeys, ".")
+			}
+			if mode.direct && here.upload != nil {
+				return fmt.Errorf("filament: component %q needs an ordinary form for uploads; remove SubmitDirectly", here.key)
 			}
 
 			innerState := statePath

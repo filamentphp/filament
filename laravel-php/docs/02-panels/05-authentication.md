@@ -154,6 +154,24 @@ Panel::make('projects')
     ->register();
 ```
 
+To change one field, override its method. This example hides the password reveal button on the login page and keeps the password reset link:
+
+```php
+namespace App\Filament\Pages;
+
+use Filament\Auth\Pages\Login as BaseLogin;
+use Filament\Forms\Components\TextInput;
+
+class Login extends BaseLogin
+{
+    protected function getPasswordFormComponent(): TextInput
+    {
+        return parent::getPasswordFormComponent()
+            ->revealable(false);
+    }
+}
+```
+
 Override `getForm()` to choose the fields. This example requires a work email address, disables the password reveal button and omits the "Remember me" checkbox:
 
 ```php

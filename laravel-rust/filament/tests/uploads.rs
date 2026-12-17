@@ -101,12 +101,14 @@ async fn receive(app: &Application) -> String {
 
 #[laravel::test]
 async fn uploads_only_resolve_for_the_ordinary_form_on_a_mixed_page() {
-    let form =
-        |key| Form::new(key).schema([FileUpload::new("attachment").upload(upload("documents"))]);
-    let app =
-        common::app([Panel::new("admin")
-            .pages([Page::new("settings")
-                .content([form("direct").submit_directly(true), form("settings")])])]);
+    let direct = Form::new("direct")
+        .submit_directly(true)
+        .schema([TextInput::new("attachment")]);
+    let settings =
+        Form::new("settings").schema([FileUpload::new("attachment").upload(upload("documents"))]);
+    let app = common::app([
+        Panel::new("admin").pages([Page::new("settings").content([direct, settings])])
+    ]);
     app.scope(async || {
         storage::fake("local").expect("local");
         app.post(METHODS)
@@ -119,6 +121,25 @@ async fn uploads_only_resolve_for_the_ordinary_form_on_a_mixed_page() {
         receive(&app).await;
     })
     .await;
+}
+
+#[laravel::test]
+async fn direct_forms_reject_uploads_on_dynamically_resolved_editors() {
+    let section = Section::new("Brief").schema(|_: Context| async {
+        Ok([CustomComponent::new("editor", ())
+            .key("body")
+            .upload(upload("documents"))])
+    });
+    let form = Form::new("settings")
+        .submit_directly(true)
+        .schema([section]);
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([form])])]);
+    app.get(PAGE).await.assert_server_error();
+    app.post(METHODS)
+        .header("X-Filament-Form", "settings")
+        .json(json!({}))
+        .await
+        .assert_server_error();
 }
 
 #[laravel::test]

@@ -95,7 +95,7 @@ func documents() *filament.Upload {
 
 func TestOnlyOrdinaryFormsAcceptUploadsOnAnAccountPage(t *testing.T) {
 	client := newClient(t, loginPanel("staff").CanAccessPanel(true).LoginPage(func(page *filament.LoginPage) {
-		page.Form.Schema(filament.NewSchema(receipt(documents())))
+		page.Form.Schema(filament.NewSchema(forms.NewTextInput("reference")))
 		page.Content(filament.NewSchema(page.Form, forms.NewForm("files").Schema(filament.NewSchema(receipt(documents())))))
 	}))
 	image := webtest.FakeImage("file", "receipt.png", 8, 8)

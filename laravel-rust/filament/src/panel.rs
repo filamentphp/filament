@@ -362,7 +362,7 @@ impl Settings {
                 "{panel}: login() requires an explicit can_access_panel() decision"
             ));
         }
-        if accounts.is_some_and(|accounts| !accounts.login && accounts.has_account_pages()) {
+        if accounts.is_some_and(|accounts| !accounts.login && accounts.requires_login) {
             problems.push(format!("{panel}: built-in account pages require login()"));
         }
         if accounts.is_some_and(|accounts| accounts.revealable_passwords.is_expression()) {

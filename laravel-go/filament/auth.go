@@ -364,3 +364,37 @@ func (a *PanelLogin[U]) show(screen authScreen) web.Handler {
 		return a.renderPage(r, screen.page, view)
 	}
 }
+
+func (a *PanelLogin[U]) afterSubmit(screen authScreen) web.Handler {
+	return func(r *web.Request) *web.Response {
+		if user := auth.User[U](r); user != nil && (screen.name == "login" || screen.name == "register") {
+			if !a.allows(user) {
+				return web.Abort(http.StatusForbidden)
+			}
+			if screen.name == "login" {
+				if verification, ok := r.Session().Pull[string](a.sessionKey("verification")); ok {
+					return web.Redirect(verification)
+				}
+			}
+
+			return a.afterLogin(r, user)
+		}
+		if screen.name == "resetPassword" {
+			return web.Redirect(a.authURL("login"))
+		}
+
+		return web.Redirect(a.authURL(screen.page.slug))
+	}
+}
+
+func (a *PanelLogin[U]) logout(r *web.Request) *web.Response {
+	if !auth.Check(r) {
+		return web.Abort(http.StatusUnauthorized)
+	}
+	if err := auth.Logout(r); err != nil {
+		return web.Fail(err)
+	}
+	inertia.ClearHistory(r)
+
+	return web.Redirect(a.authURL("login"))
+}

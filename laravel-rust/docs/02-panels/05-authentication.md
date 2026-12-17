@@ -54,6 +54,8 @@ Panel::new("projects")
     .can_access_panel::<User>(true)
 ```
 
+Only customize account pages and the logout action on panels that call `login()`. Filament checks this when the application boots.
+
 Guests receive `401` and users denied access receive `403`. To redirect guests to your login page, add your [application's middleware](overview#protecting-a-panel).
 
 ## Enabling registration

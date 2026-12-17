@@ -203,12 +203,28 @@ class Form extends Component
 
     protected function tree(Context $context, FormState $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false): Tree
     {
-        return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
+        $tree = new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
+
+        if ($this->shouldSubmitDirectly()) {
+            foreach ($tree->entries as $entry) {
+                static::validateDirectComponent($entry->component, $entry->key);
+            }
+        }
+
+        return $tree;
+    }
+
+    /** @internal */
+    public static function validateDirectComponent(Component $component, string $key): void
+    {
+        if ($component->getUpload() !== null || ($component instanceof Field && $component->getItemSchema() !== null)) {
+            throw new LogicException("Component [{$key}] needs an ordinary form for uploads or collections. Remove `submitDirectly()`.");
+        }
     }
 
     /**
      * @param  list<string>  $fillPaths  Internal surface opening targets, validated against this preparation.
-     * @return array{props: array{state: object, submitActionLabel: string | null, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
+     * @return array{props: array{state: object, submitActionLabel: string | null, submitDirectly?: true, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
      */
     public function render(Context $context, string $key, bool $isDisabled = false, array $fillPaths = [], bool $withLocalItems = true): array
     {

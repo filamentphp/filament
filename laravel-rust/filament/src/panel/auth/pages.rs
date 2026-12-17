@@ -1,29 +1,31 @@
+mod email_verification_prompt;
+mod login;
+mod registration;
+mod request_password_reset;
+mod reset_password;
+
 use std::fmt;
 use std::sync::Arc;
 
-use laravel::OrAbort;
-use laravel::auth::{Auth, Authenticatable, Passwords, ResetPasswordEmail};
-use laravel::axum::RequestPartsExt;
+use laravel::auth::Authenticatable;
 use laravel::axum::http::request::Parts;
 use laravel::hash::Password;
-use laravel::mail;
-use laravel::validation::{Field, InputValue, InvalidInput, Rule, RuleError, ValidationRule};
+use laravel::validation::{InvalidInput, Rule};
 use laravel_http::auth::{Provider, Registry, services};
 use laravel_http::validation::typed;
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
-use url::Url;
 
-use super::{
-    Accounts, FORGOT, LOGIN, PROMPT, Panel, REGISTER, RESET, Registration, ResetLink,
-    ResolvedPages, Settings,
-};
+use super::{Accounts, LOGIN, Panel, ResolvedPages, Settings};
 use crate::actions::Action;
-use crate::forms::{Checkbox, Form, Hidden, TextInput};
+use crate::forms::{Form, TextInput};
 use crate::props::Prop;
-use crate::schemas::{Center, Component, Method, Section, SimpleHeader, Text};
+use crate::schemas::{Center, Component, Section, SimpleHeader, Text};
 use crate::{Context, Page, Schema, Width};
+pub use login::LoginFields;
+pub use registration::RegistrationFields;
+pub use request_password_reset::RequestPasswordResetFields;
+pub use reset_password::ResetPasswordFields;
 
 /// The content of an account page. A form's `submit_using()` replaces the
 /// built-in operation after field validation and transformation.
@@ -195,25 +197,7 @@ macro_rules! fields {
         }
     };
 }
-
-fields!(LoginFields {
-    email: TextInput,
-    password: TextInput,
-    remember: Checkbox
-});
-fields!(RegistrationFields {
-    name: TextInput,
-    email: TextInput,
-    password: TextInput,
-    password_confirmation: TextInput
-});
-fields!(RequestPasswordResetFields { email: TextInput });
-fields!(ResetPasswordFields {
-    email: TextInput,
-    password: TextInput,
-    password_confirmation: TextInput,
-    token: Hidden
-});
+use fields;
 
 #[derive(Clone, Default)]
 pub(super) struct Pages {
@@ -224,36 +208,6 @@ pub(super) struct Pages {
     email_verification_prompt: AuthPage<Schema, Action>,
 }
 
-impl Default for AuthPage<LoginFields> {
-    fn default() -> Self {
-        Self::new("Sign in")
-    }
-}
-
-impl Default for AuthPage<RegistrationFields> {
-    fn default() -> Self {
-        Self::new("Sign up")
-    }
-}
-
-impl Default for AuthPage<RequestPasswordResetFields> {
-    fn default() -> Self {
-        Self::new("Forgot password?").submit_action_label("Send email")
-    }
-}
-
-impl Default for AuthPage<ResetPasswordFields> {
-    fn default() -> Self {
-        Self::new("Reset your password").submit_action_label("Reset password")
-    }
-}
-
-impl Default for AuthPage<Schema, Action> {
-    fn default() -> Self {
-        Self::new("Verify your email address")
-    }
-}
-
 impl<User: Authenticatable> Panel<User> {
     /// Customizes the page enabled by `login()`.
     #[must_use]
@@ -261,7 +215,7 @@ impl<User: Authenticatable> Panel<User> {
         mut self,
         configure: impl FnOnce(AuthPage<LoginFields>) -> AuthPage<LoginFields>,
     ) -> Self {
-        self.accounts_mut().pages.login = configure(AuthPage::default());
+        self.account_pages_mut().pages.login = configure(AuthPage::default());
         self
     }
 
@@ -271,7 +225,7 @@ impl<User: Authenticatable> Panel<User> {
         mut self,
         configure: impl FnOnce(AuthPage<RegistrationFields>) -> AuthPage<RegistrationFields>,
     ) -> Self {
-        self.accounts_mut().pages.registration = configure(AuthPage::default());
+        self.account_pages_mut().pages.registration = configure(AuthPage::default());
         self
     }
 
@@ -283,7 +237,7 @@ impl<User: Authenticatable> Panel<User> {
             AuthPage<RequestPasswordResetFields>,
         ) -> AuthPage<RequestPasswordResetFields>,
     ) -> Self {
-        self.accounts_mut().pages.request_password_reset = configure(AuthPage::default());
+        self.account_pages_mut().pages.request_password_reset = configure(AuthPage::default());
         self
     }
 
@@ -293,7 +247,7 @@ impl<User: Authenticatable> Panel<User> {
         mut self,
         configure: impl FnOnce(AuthPage<ResetPasswordFields>) -> AuthPage<ResetPasswordFields>,
     ) -> Self {
-        self.accounts_mut().pages.reset_password = configure(AuthPage::default());
+        self.account_pages_mut().pages.reset_password = configure(AuthPage::default());
         self
     }
 
@@ -303,7 +257,7 @@ impl<User: Authenticatable> Panel<User> {
         mut self,
         configure: impl FnOnce(AuthPage<Schema, Action>) -> AuthPage<Schema, Action>,
     ) -> Self {
-        self.accounts_mut().pages.email_verification_prompt = configure(AuthPage::default());
+        self.account_pages_mut().pages.email_verification_prompt = configure(AuthPage::default());
         self
     }
 }
@@ -317,139 +271,39 @@ impl<User: Authenticatable> Accounts<User> {
             .required(true)
     }
 
-    fn login_page(&self, panel: &Settings) -> Arc<Page> {
-        let mut login_password = self.password("password").autocomplete("current-password");
-        if self.recipient.is_some() {
-            login_password = login_password.hint_action(
-                Action::new("requestPasswordReset")
-                    .label("Forgot password?")
-                    .link()
-                    .url(panel.route(FORGOT)),
-            );
-        }
-        let subheading = if self.registration.is_some() {
-            Schema::center((
-                "Or",
-                Action::new("register")
-                    .label("sign up for an account")
-                    .link()
-                    .url(panel.route(REGISTER)),
-            ))
-        } else {
-            Schema::default()
-        };
-        self.pages.login.build(
-            LOGIN,
-            subheading,
-            LoginFields {
-                email: email().autofocus(true),
-                password: login_password,
-                remember: Checkbox::new("remember").label("Remember me"),
-            },
-            login::<User>,
-        )
+    fn new_password(&self) -> TextInput {
+        self.password("password").rule(Rule::password()).confirmed()
+    }
+
+    fn password_confirmation(&self) -> TextInput {
+        self.password("password_confirmation")
+            .label("Confirm password")
+            .submitted(false)
     }
 
     pub(super) fn build_pages(&self, panel: &Settings) -> ResolvedPages {
-        let mut pages = vec![self.login_page(panel)];
-        let new_password = || self.password("password").rule(Rule::password()).confirmed();
-        let password_confirmation = || {
-            self.password("password_confirmation")
-                .label("Confirm password")
-                .submitted(false)
-        };
-        let back = || {
-            Schema::center(
-                Action::new("login")
-                    .label("Back to login")
-                    .link()
-                    .url(panel.route(LOGIN)),
-            )
-        };
+        let mut pages = vec![login::page(self, panel)];
         if self.registration.is_some() {
-            let fields = RegistrationFields {
-                name: TextInput::new("name")
-                    .autocomplete("name")
-                    .required(true)
-                    .max_length(255)
-                    .autofocus(true),
-                email: email()
-                    .max_length(255)
-                    .rules(|context: Context| async move {
-                        let (_, parts) = account_request::<User>(&context);
-                        let provider = user_provider::<User>(&parts).await?;
-                        Ok(vec![Rule::custom(UniqueEmail(provider))])
-                    }),
-                password: new_password(),
-                password_confirmation: password_confirmation(),
-            };
-            pages.push(
-                self.pages
-                    .registration
-                    .build(REGISTER, back(), fields, register::<User>),
-            );
+            pages.push(registration::page(self, panel));
         }
-
         if self.recipient.is_some() {
-            let request = RequestPasswordResetFields {
-                email: email().autofocus(true),
-            };
-            pages.push(self.pages.request_password_reset.build(
-                FORGOT,
-                back(),
-                request,
-                request_password_reset::<User>,
-            ));
-            let has_email = |context: Context| async move { Ok(!reset_email(&context).is_empty()) };
-            let reset = ResetPasswordFields {
-                email: email()
-                    .default(|context: Context| async move { Ok(reset_email(&context).to_owned()) })
-                    .read_only(has_email)
-                    .autofocus(!Prop::from(has_email)),
-                password: new_password().autofocus(has_email),
-                password_confirmation: password_confirmation(),
-                token: Hidden::new("token")
-                    .default(|context: Context| async move {
-                        Ok(context
-                            .request()
-                            .extension::<ResetLink>()
-                            .map_or("", |link| &link.token)
-                            .into())
-                    })
-                    .required(true),
-            };
-            pages.push(self.pages.reset_password.build(
-                RESET,
-                back(),
-                reset,
-                reset_password::<User>,
-            ));
+            pages.push(request_password_reset::page(self, panel));
+            pages.push(reset_password::page(self, panel));
         }
-
         if self.verification.is_some() {
-            let subheading = Schema::center(
-                "Follow the link we sent to your email address to verify your account.",
-            );
-            let resend = Action::new("resend")
-                .label("Resend verification email")
-                .extra_attributes([("class", "fi-simple-page-action")])
-                .action(Method::write(resend_verification::<User>))
-                .success_notification_title("A new verification link has been sent.");
-            pages.push(
-                self.pages
-                    .email_verification_prompt
-                    .page(PROMPT, subheading, |_| resend),
-            );
+            pages.push(email_verification_prompt::page(self));
         }
         pages
     }
 }
 
-fn reset_email(context: &Context) -> &str {
-    context
-        .request()
-        .extension::<ResetLink>()
-        .map_or("", |link| &link.email)
+fn login_link(panel: &Settings) -> Schema {
+    Schema::center(
+        Action::new("login")
+            .label("Back to login")
+            .link()
+            .url(panel.route(LOGIN)),
+    )
 }
 
 fn email() -> TextInput {
@@ -481,134 +335,6 @@ async fn user_provider<User: Authenticatable>(
     let services = services(&parts.extensions)?;
     let definition = services.resolve::<Registry>().await?.definition::<User>()?;
     (definition.provider)(services).await
-}
-
-struct UniqueEmail<User: Authenticatable>(Arc<dyn Provider<User>>);
-
-impl<User: Authenticatable> ValidationRule for UniqueEmail<User> {
-    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
-        if let Some(email) = field.value.and_then(InputValue::as_str)
-            && self.0.find_for_login(email).await?.is_some()
-        {
-            return Err(field.reject("The :attribute has already been taken."));
-        }
-        Ok(())
-    }
-}
-
-async fn login<User: Authenticatable>(
-    context: Context,
-    values: Map<String, Value>,
-) -> laravel::Result<()> {
-    let input: Login = credentials(values)?;
-    require("password", input.password.as_str())?;
-    let (accounts, mut parts) = account_request::<User>(&context);
-    let auth = parts.extract::<Auth<User>>().await?;
-    let Some(user) = auth
-        .validate(&input.email, &input.password)
-        .await?
-        .filter(|user| accounts.allows(user))
-    else {
-        return Err(InvalidInput::new()
-            .with("email", "These credentials do not match our records.")
-            .into());
-    };
-    auth.login(&user).remember(input.remember).await
-}
-
-async fn register<User: Authenticatable>(
-    context: Context,
-    values: Map<String, Value>,
-) -> laravel::Result<()> {
-    let input: Registration = credentials(values)?;
-    require("name", &input.name)?;
-    check_new_password(&context, &input.password)?;
-    let (accounts, mut parts) = account_request::<User>(&context);
-    let auth = parts.extract::<Auth<User>>().await?;
-    let create = accounts.registration.as_ref().expect("registration route");
-    let user = create(input, Arc::clone(accounts)).await?;
-    if let Some(verification) = &accounts.verification
-        && !(verification.verified)(&user)
-    {
-        (verification.send)(&mut parts, &user, &context.panel.id).await?;
-    }
-    auth.login(&user).await
-}
-
-async fn request_password_reset<User: Authenticatable>(
-    context: Context,
-    values: Map<String, Value>,
-) -> laravel::Result<()> {
-    let input: ForgotPassword = credentials(values)?;
-    let (accounts, mut parts) = account_request::<User>(&context);
-
-    // The broker replaces the token before calling the mail callback. Don't invalidate
-    // another panel's link when this panel denies the request.
-    if user_provider::<User>(&parts)
-        .await?
-        .find_for_login(&input.email)
-        .await?
-        .is_some_and(|user| accounts.allows(&user))
-    {
-        let passwords = parts.extract::<Passwords<User>>().await?;
-        let recipient = accounts.recipient.expect("password reset route");
-        passwords
-            .send_reset_link_with(&input.email, async |user, token| {
-                if accounts.allows(&user) {
-                    let mut url = Url::parse(&laravel::url::to(&context.panel.route(RESET)))?;
-                    url.query_pairs_mut()
-                        .append_pair("token", &token)
-                        .append_pair("email", &input.email);
-                    mail::to(recipient(&user))
-                        .queue(ResetPasswordEmail {
-                            url: url.into(),
-                            token,
-                        })
-                        .await?;
-                }
-                Ok(())
-            })
-            .await?;
-    }
-    flash_status(
-        &context,
-        "If your account exists, we’ve emailed you a password reset link.",
-    )
-}
-
-async fn reset_password<User: Authenticatable>(
-    context: Context,
-    values: Map<String, Value>,
-) -> laravel::Result<()> {
-    let input: ResetPassword = credentials(values)?;
-    require("token", &input.token)?;
-    check_new_password(&context, &input.password)?;
-    let (accounts, mut parts) = account_request::<User>(&context);
-    let passwords = parts.extract::<Passwords<User>>().await?;
-    let user = passwords
-        .validate(&input.email, &input.token)
-        .await?
-        .ok_or_else(|| {
-            InvalidInput::new().with(
-                "email",
-                "This password reset link is invalid or has expired.",
-            )
-        })?;
-    accounts.authorize(&user)?;
-    passwords
-        .reset(&input.email, &input.token, &input.password)
-        .await?;
-    flash_status(&context, "Your password has been reset.")
-}
-
-async fn resend_verification<User: Authenticatable>(
-    context: Context,
-    _: Map<String, Value>,
-) -> laravel::Result<()> {
-    let (accounts, mut parts) = account_request::<User>(&context);
-    let user = context.request().user::<User>().await?.or_abort(401)?;
-    let verification = accounts.verification.as_ref().expect("verification route");
-    (verification.send)(&mut parts, &user, &context.panel.id).await
 }
 
 fn flash_status(context: &Context, message: &str) -> laravel::Result<()> {
@@ -647,27 +373,12 @@ fn check_new_password(context: &Context, password: &Password) -> laravel::Result
     Ok(())
 }
 
-#[derive(Deserialize)]
-struct Login {
-    email: String,
-    password: Password,
-    #[serde(default)]
-    remember: bool,
-}
-
 #[laravel::input]
-pub(super) struct ForgotPassword {
+pub(super) struct EmailInput {
     pub(super) email: String,
 }
 
 #[laravel::input]
 struct NewPassword {
-    password: Password,
-}
-
-#[derive(Deserialize)]
-struct ResetPassword {
-    token: String,
-    email: String,
     password: Password,
 }

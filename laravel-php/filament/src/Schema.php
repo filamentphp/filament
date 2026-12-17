@@ -3,6 +3,7 @@
 namespace Filament;
 
 use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Components\Component;
@@ -240,7 +241,7 @@ class Schema
      * @param  list<Component>  $components
      * @param  array<string, true>  $keys
      */
-    protected static function validateComponents(array $components, string $parentKey, array &$keys, bool $displayOnly = false): void
+    protected static function validateComponents(array $components, string $parentKey, array &$keys, bool $displayOnly = false, bool $direct = false): void
     {
         foreach ($components as $component) {
             DisplayItems::validateComponent($component, $displayOnly);
@@ -254,7 +255,12 @@ class Schema
 
             $key = static::absoluteKey($parentKey, $component->getKey());
             static::checkKey($component->getKey() !== null && $component->getKey() !== '' ? $key : '', $keys);
-            static::validateComponents($component->getSlots(), $key, $keys, $displayOnly);
+
+            if ($direct) {
+                Form::validateDirectComponent($component, $key);
+            }
+
+            static::validateComponents($component->getSlots(), $key, $keys, $displayOnly, $direct);
 
             if ($component instanceof HasDisplayItems) {
                 // Each item gets its own key namespace, even when its owner has no key.
@@ -263,7 +269,7 @@ class Schema
             } elseif ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
                 static::validateComponents($schema->getComponents(), $key . '.*', $keys);
             } else {
-                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $displayOnly);
+                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $displayOnly, $component instanceof Form ? $component->shouldSubmitDirectly() : $direct);
             }
         }
     }

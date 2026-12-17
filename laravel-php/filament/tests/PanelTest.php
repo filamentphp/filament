@@ -8,7 +8,9 @@ use Filament\Context;
 use Filament\Contracts\HasIcon;
 use Filament\Contracts\HasLabel;
 use Filament\Expression;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Heroicon;
@@ -19,6 +21,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Center;
 use Filament\Schemas\Components\Text;
 use Filament\SimplePage;
+use Filament\Upload;
 use Filament\Width;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
@@ -67,6 +70,19 @@ it('registers simple page classes and instances alongside ordinary pages', funct
     $this->get('/admin/onboarding', ['X-Inertia' => 'true'])
         ->assertJsonPath('props.page.simple', true)
         ->assertJsonPath('props.page.schema.0.schema.0.props.content', 'Welcome');
+});
+
+it('rejects uploads and collections on forms that `submitDirectly()`', function (): void {
+    foreach ([
+        FileUpload::make('documents'),
+        Repeater::make('documents')->schema([TextInput::make('name')]),
+        Text::make('Files')->key('documents')->upload(Upload::make('files')),
+    ] as $component) {
+        $form = Form::make('project')->submitDirectly()->schema([Center::make()->schema([$component])]);
+
+        expect(static fn () => Page::make('create')->content([$form])->validate())
+            ->toThrow(LogicException::class, 'Component [project.documents] needs an ordinary form');
+    }
 });
 
 it('can `submitDirectly()` without syncing or flashing the input', function (): void {

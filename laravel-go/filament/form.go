@@ -363,7 +363,7 @@ func (f *formSettings) tree(ctx context.Context, key string, state *FormState) (
 		return resolved, nil
 	}
 
-	mode := resolveMode{live: true, ctx: ctx, state: state}
+	mode := resolveMode{live: true, direct: f.submitDirectly, ctx: ctx, state: state}
 	if f.persistence != nil {
 		mode.owner = ctx.(*Context).subject
 	}

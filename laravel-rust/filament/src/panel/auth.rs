@@ -21,7 +21,7 @@ use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use self::pages::{AccountRequest, ForgotPassword, Pages};
+use self::pages::{AccountRequest, EmailInput, Pages};
 pub use self::pages::{
     AuthPage, LoginFields, RegistrationFields, RequestPasswordResetFields, ResetPasswordFields,
 };
@@ -73,7 +73,7 @@ impl<User: Authenticatable> Panel<User> {
         mut self,
         configure: impl Fn(Action) -> Action + Send + Sync + 'static,
     ) -> Self {
-        self.accounts_mut().logout_action = Arc::new(configure);
+        self.account_pages_mut().logout_action = Arc::new(configure);
         self
     }
 
@@ -87,19 +87,11 @@ impl<User: Authenticatable> Panel<User> {
         Fut: IntoFuture<Output = laravel::Result<User>, IntoFuture: Send> + Send + 'static,
     {
         let create = Arc::new(create);
-        self.accounts_mut().registration = Some(Arc::new(move |input, accounts| {
+        self.account_pages_mut().registration = Some(Arc::new(move |input, accounts| {
             let create = Arc::clone(&create);
             Box::pin(async move {
                 db::transaction(async |_| {
-                    let user = create(input).await.map_err(|error| {
-                        if db::is_unique_violation(&error) {
-                            InvalidInput::new()
-                                .with("email", "The email has already been taken.")
-                                .into()
-                        } else {
-                            error
-                        }
-                    })?;
+                    let user = create(input).await?;
                     accounts.authorize(&user)?;
                     Ok(user)
                 })
@@ -115,7 +107,7 @@ impl<User: Authenticatable> Panel<User> {
     where
         for<'a> &'a User: Into<Address>,
     {
-        self.accounts_mut().recipient = Some(|user| user.into());
+        self.account_pages_mut().recipient = Some(|user| user.into());
         self
     }
 
@@ -127,7 +119,7 @@ impl<User: Authenticatable> Panel<User> {
         User: MustVerifyEmail,
         for<'a> &'a User: Into<Address>,
     {
-        self.accounts_mut().verification = Some(Verification::new());
+        self.account_pages_mut().verification = Some(Verification::new());
         self.requires_email_verification(true)
     }
 
@@ -149,6 +141,12 @@ impl<User: Authenticatable> Panel<User> {
     fn accounts_mut(&mut self) -> &mut Accounts<User> {
         self.accounts.as_mut().expect("panel with a session guard")
     }
+
+    fn account_pages_mut(&mut self) -> &mut Accounts<User> {
+        let accounts = self.accounts_mut();
+        accounts.requires_login = true;
+        accounts
+    }
 }
 
 type Create<User> = dyn Fn(Registration, Arc<Accounts<User>>) -> CallbackFuture<User> + Send + Sync;
@@ -157,6 +155,7 @@ type ResolvedPages = Vec<Arc<Page>>;
 #[derive(Clone)]
 pub(super) struct Accounts<User> {
     pub(super) login: bool,
+    pub(super) requires_login: bool,
     pub(super) access: Option<Arc<dyn PanelAccess<User>>>,
     pub(super) routes: fn(&mut Router, &Arc<Settings>, &Arc<Self>, &mut MiddlewareGroup),
     pub(super) verification: Option<Verification<User>>,
@@ -177,6 +176,7 @@ impl<User> Accounts<User> {
     {
         Self {
             login,
+            requires_login: false,
             access: None,
             routes: routes::<User>,
             verification: None,
@@ -197,10 +197,6 @@ impl<User> Accounts<User> {
         }
         self.resolved
             .get_or_init(|| (self.build_pages)(self, panel))
-    }
-
-    pub(super) fn has_account_pages(&self) -> bool {
-        self.registration.is_some() || self.recipient.is_some() || self.verification.is_some()
     }
 
     pub(super) fn actions(&self, panel: &Settings) -> Schema {
@@ -438,7 +434,7 @@ impl<User: Authenticatable> Middleware for AccountPost<User> {
         let mut key = format!("filament:auth:{}:{}", self.slug, request.ip());
         if self.slug == LOGIN {
             request.load_input().await?;
-            if let Ok(input) = request.parse::<ForgotPassword>() {
+            if let Ok(input) = request.parse::<EmailInput>() {
                 key.push(':');
                 for byte in Sha256::digest(input.email.to_lowercase()) {
                     write!(key, "{byte:02x}").expect("writing to a string");

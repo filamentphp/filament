@@ -418,6 +418,24 @@ func TestAccountPagesAcceptMethodsForOrdinarySiblingForms(t *testing.T) {
 	client.WithHeader("X-Filament-Form", "second").PostJSON("/mixed/login", nil).AssertNotFound()
 }
 
+func TestDirectFormsRejectUploadsAndCollectionsAtRegistration(t *testing.T) {
+	editor := &uploadEditor{policy: documents()}
+	editor.ComponentBase = filament.NewComponentBase(editor)
+	for _, field := range []filament.Component{
+		forms.NewFileUpload("documents"),
+		forms.NewRepeater("documents").Schema(filament.NewSchema(forms.NewTextInput("name"))),
+		receipt(documents()).Key("documents"),
+		editor.Key("documents"),
+	} {
+		panel := loginPanel("staff").CanAccessPanel(true).LoginPage(func(page *filament.LoginPage) {
+			page.Form.Schema(filament.NewSchema(schemas.NewSection("Files").Schema(filament.NewSchema(field))))
+		})
+		if err := startupError(panel); err == nil || !strings.Contains(err.Error(), "form.documents") || !strings.Contains(err.Error(), "SubmitDirectly") {
+			t.Fatalf("got %v, want a direct form error for form.documents", err)
+		}
+	}
+}
+
 func TestDirectFormsRejectPersistenceAtRegistration(t *testing.T) {
 	panel := loginPanel("persistent").CanAccessPanel(true).LoginPage(func(page *filament.LoginPage) {
 		page.Form.Persistence(filament.NewModelPersistence[panelUser]())
