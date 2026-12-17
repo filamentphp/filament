@@ -35,6 +35,7 @@ import {
     components,
     registerBuiltIns,
 } from './components'
+import { EmptyState } from './empty-state'
 import { FileUpload } from './file-upload'
 import { Form, LocalFieldContext, useFieldState } from './form'
 import { FooterAction } from './footer-action'
@@ -95,6 +96,12 @@ export const builtInRenderers: {
             props: SchemaComponentProps['simple-header'],
             { children }: ComponentRendererContext,
         ) => <SimpleHeader {...props}>{children}</SimpleHeader>,
+        { layoutOnly: true },
+    ),
+    'empty-state': Object.assign(
+        ((props, { slots }) => (
+            <EmptyState {...props} slots={slots} />
+        )) satisfies ComponentRenderer<SchemaComponentProps['empty-state']>,
         { layoutOnly: true },
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,

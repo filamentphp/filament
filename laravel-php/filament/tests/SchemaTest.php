@@ -17,6 +17,7 @@ use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -472,7 +473,7 @@ it('overrides only the configured child layout settings regardless of `schema()`
 });
 
 it('rejects child layout settings on components without children', function (): void {
-    foreach ([Text::make('Title'), TextInput::make('name'), Select::make('country')] as $component) {
+    foreach ([Text::make('Title'), EmptyState::make('No results'), TextInput::make('name'), Select::make('country')] as $component) {
         expect(fn () => $component->columns(2))->toThrow(LogicException::class);
         expect(fn () => $component->dense())->toThrow(LogicException::class);
         expect(fn () => $component->schema(Schema::make()->columns(2)))->toThrow(LogicException::class);
@@ -536,6 +537,16 @@ it('rejects children and schema callbacks on text without evaluating them', func
     foreach ([[Text::make('Child')], Schema::make()->components([Text::make('Child')]), static fn (): never => throw new RuntimeException('Leaf schema evaluated')] as $schema) {
         expect(fn () => Text::make('Content')->schema($schema))->toThrow(LogicException::class);
     }
+});
+
+it('only accepts components in the footer of an empty state', function (): void {
+    $fields = [TextInput::make('note')->required()];
+    $state = EmptyState::make('No results');
+
+    expect(fn () => $state->schema($fields))->toThrow(LogicException::class)
+        ->and(fn () => $state->schema(static fn (): never => throw new RuntimeException('Leaf schema evaluated')))->toThrow(LogicException::class)
+        ->and(fn () => $state->slot('header', $fields))->toThrow(LogicException::class)
+        ->and($state->slot('footer', $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
 });
 
 it('renders action triggers and executes their own actions without a form', function (): void {

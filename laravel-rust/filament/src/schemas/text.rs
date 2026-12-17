@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{Component, CustomComponent};
-use crate::expression::Node;
+use crate::icon_size;
 use crate::props::{Prop, Props, non_empty};
 use crate::{Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, IconSize, TextSize};
 
@@ -146,15 +146,7 @@ impl From<Text> for Component {
             settings,
         } = text;
 
-        assert!(
-            component.slots.is_empty()
-                && component.columns.is_none()
-                && component.spacing == crate::schemas::Spacing::default()
-                && component.schema.value().is_some_and(
-                    |schema| schema.components.is_empty() && schema.layout.is_default()
-                ),
-            "text does not support child schemas"
-        );
+        component.assert_leaf(&[]);
 
         let component = if let Some(props) = settings.fixed() {
             component.props(props)
@@ -204,7 +196,7 @@ impl From<HtmlString> for Component {
 
 /// The plain or HTML setting that [`Text::content`] accepts. `Kind` is inferred.
 #[derive(Debug)]
-pub struct TextContent<Kind>(Content, PhantomData<fn() -> Kind>);
+pub struct TextContent<Kind>(pub(super) Content, PhantomData<fn() -> Kind>);
 
 impl<T: Into<Prop<String>>> From<T> for TextContent<String> {
     fn from(text: T) -> Self {
@@ -219,9 +211,30 @@ impl<T: Into<Prop<HtmlString>>> From<T> for TextContent<HtmlString> {
 }
 
 #[derive(Clone, Debug)]
-enum Content {
+pub(super) enum Content {
     Plain(Prop<String>),
     Html(Prop<HtmlString>),
+}
+
+impl Content {
+    pub(super) fn fixed(&self) -> Option<Value> {
+        Some(match self {
+            Self::Plain(text) => Value::String(text.value()?.clone()),
+            Self::Html(html) => json!(html.value()?),
+        })
+    }
+
+    pub(super) async fn render(
+        &self,
+        props: Props,
+        name: &str,
+        context: &Context,
+    ) -> laravel::Result<Props> {
+        match self {
+            Self::Plain(text) => props.prop(name, text, context).await,
+            Self::Html(html) => props.prop(name, html, context).await,
+        }
+    }
 }
 
 /// A text's settings, apart from those every component has.
@@ -269,7 +282,7 @@ impl Settings {
         }
 
         let icon_size = fixed(self.icon_size.as_ref())?;
-        supported_icon_size(&json!(icon_size)).ok()?;
+        icon_size::check_standard(&json!(icon_size), "text").ok()?;
 
         let copy = if self.sends_copy() {
             Some(CopyProps {
@@ -281,10 +294,7 @@ impl Settings {
         };
 
         Some(TextProps {
-            content: match &self.content {
-                Content::Plain(text) => Value::String(text.value()?.clone()),
-                Content::Html(html) => json!(html.value()?),
-            },
+            content: self.content.fixed()?,
             color: self.color.value()?.clone(),
             size: fixed(self.size.as_ref())?,
             weight: fixed(self.weight.as_ref())?,
@@ -302,14 +312,14 @@ impl Settings {
         let props = Props::new()
             .insert("size", None::<TextSize>)
             .insert("weight", None::<FontWeight>);
-        let mut props = match &self.content {
-            Content::Plain(text) => props.prop("content", text, context).await?,
-            Content::Html(html) => props.prop("content", html, context).await?,
-        }
-        .prop("color", &self.color, context)
-        .await?
-        .prop("badge", &self.badge, context)
-        .await?;
+        let mut props = self
+            .content
+            .render(props, "content", context)
+            .await?
+            .prop("color", &self.color, context)
+            .await?
+            .prop("badge", &self.badge, context)
+            .await?;
 
         if let Some(size) = &self.size {
             props = props.prop("size", size, context).await?;
@@ -327,11 +337,7 @@ impl Settings {
             props = props.prop("iconPosition", icon_position, context).await?;
         }
         if let Some(icon_size) = &self.icon_size {
-            if let Some(expression) = icon_size.expression_node_at(&[]) {
-                supported_icon_sizes(&expression)?;
-            }
-            let resolved = icon_size.resolve(context).await?;
-            supported_icon_size(&json!(resolved))?;
+            let resolved = icon_size::resolve_standard(icon_size, context, "text").await?;
             props = props.resolved("iconSize", resolved, icon_size, context);
         }
         if let Some(tooltip) = &self.tooltip {
@@ -377,37 +383,4 @@ struct TextProps {
 struct CopyProps {
     copyable: bool,
     copy_message: Option<String>,
-}
-
-/// Fails for an icon size other than none, small, medium or large, the sizes a text's badge
-/// icon is drawn at.
-fn supported_icon_size(size: &Value) -> laravel::Result<()> {
-    if size.is_null() || matches!(size.as_str(), Some("sm" | "md" | "lg")) {
-        Ok(())
-    } else {
-        Err(laravel::Error::msg(format!(
-            "unsupported text icon size {size}"
-        )))
-    }
-}
-
-/// Fails when any result of an icon size expression is unsupported, whichever the browser
-/// would reach.
-fn supported_icon_sizes(expression: &Node) -> laravel::Result<()> {
-    match expression {
-        Node::Value(size) => supported_icon_size(size),
-        Node::If(_, then, otherwise) => {
-            supported_icon_sizes(then)?;
-            supported_icon_sizes(otherwise)
-        }
-        Node::Switch {
-            cases, otherwise, ..
-        } => {
-            for (_, then) in cases {
-                supported_icon_sizes(then)?;
-            }
-            supported_icon_sizes(otherwise)
-        }
-        _ => Ok(()),
-    }
 }

@@ -38,8 +38,8 @@ use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Center, Component, CustomComponent, HeadingLevel, Method, Section, Span,
-    TableColumn, Text, UnorderedList,
+    Breakpoint, Center, Component, CustomComponent, EmptyState, HeadingLevel, Method, Section,
+    Span, TableColumn, Text, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, Heroicon, HtmlString, IconPosition,
@@ -363,6 +363,7 @@ fn fixture() -> Panel {
         section_collapse(),
         unordered_list(),
         text_presentation(),
+        empty_states(),
         Page::new("repeater-simple-invalid").content([Form::new("form").schema([Section::new(
             "Dynamic",
         )
@@ -2572,6 +2573,43 @@ fn sections() -> Page {
                 .aside(|context: Context| async move {
                     Ok(context.get_string("layout").as_deref() == Some("aside"))
                 }),
+        )),
+    ))
+}
+
+fn empty_states() -> Page {
+    Page::new("empty-states").content((
+        EmptyState::new("No results").footer("Old").without_footer(),
+        EmptyState::new("Members")
+            .key("members")
+            .heading(HtmlString::new("No <strong>members</strong> yet"))
+            .heading_level(HeadingLevel::H3)
+            .description(|_: Context| async { Ok(HtmlString::new("Invite a <em>teammate</em>.")) })
+            .icon(Heroicon::OutlinedUsers)
+            .icon_color(Color::Indigo)
+            .icon_size(IconSize::Medium)
+            .compact(true)
+            .contained(false)
+            .footer(|_| async {
+                Ok((
+                    CustomComponent::new("help", ()),
+                    Action::new("invite")
+                        .action(Method::write(|_, _: IgnoredAny| async { Ok("Invited") })),
+                    Action::new("import")
+                        .authorize(false)
+                        .action(Method::write(|_, _: IgnoredAny| async { Ok("Imported") })),
+                ))
+            }),
+        Form::new("search").schema((
+            TextInput::new("query").default("Ada"),
+            EmptyState::new(when(state("query").is_filled(), "No matches", "No users"))
+                .description(|context: Context| async move {
+                    Ok(format!(
+                        "Search: {}",
+                        context.get("query").as_str().unwrap_or_default()
+                    ))
+                })
+                .compact(state("query").is_filled()),
         )),
     ))
 }

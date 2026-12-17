@@ -317,14 +317,11 @@ func (s *Section) Render(ctx *Context) (Node, error) {
 		props["label"] = MapProp(s.label, wire.TextOrNull)
 	}
 	if level, isFixed := s.headingLevel.Value(); !isFixed || level != HeadingLevelH2 {
-		resolvedLevel, err := s.headingLevel.Resolve(ctx)
+		prop, err := HeadingLevelProp(ctx, s.headingLevel, "section")
 		if err != nil {
 			return Node{}, err
 		}
-		if err := resolvedLevel.validate(); err != nil {
-			return Node{}, err
-		}
-		props["headingLevel"] = ResolvedProp(resolvedLevel, s.headingLevel)
+		props["headingLevel"] = prop
 	}
 	if icon, isFixed := s.icon.Value(); !isFixed || icon != "" {
 		props["icon"] = MapProp(s.icon, wire.TextOrNull)
@@ -369,11 +366,17 @@ func (s *Section) Render(ctx *Context) (Node, error) {
 	return Node{Type: "section", Props: props}, nil
 }
 
-func (h HeadingLevel) validate() error {
-	switch h {
+// HeadingLevelProp resolves the heading level and checks that it is an HTML heading.
+func HeadingLevelProp(ctx *Context, setting Prop[HeadingLevel], component string) (any, error) {
+	level, err := setting.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	switch level {
 	case HeadingLevelH1, HeadingLevelH2, HeadingLevelH3, HeadingLevelH4, HeadingLevelH5, HeadingLevelH6:
-		return nil
+		return ResolvedProp(level, setting), nil
 	default:
-		return fmt.Errorf("filament: unsupported section heading level %q", h)
+		return nil, fmt.Errorf("filament: unsupported %s heading level %q", component, level)
 	}
 }

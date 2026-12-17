@@ -6,6 +6,7 @@ mod center;
 mod display_items;
 mod dropdown;
 mod dropdown_item;
+mod empty_state;
 mod hint;
 mod icon_button;
 mod layout;
@@ -44,6 +45,7 @@ pub use center::Center;
 pub use display_items::{DisplayItem, DisplayItems};
 pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};
 pub use dropdown_item::DropdownItem;
+pub use empty_state::EmptyState;
 #[doc(hidden)]
 pub use hint::Hint;
 pub use hint::IntoHintAction;
@@ -882,6 +884,22 @@ impl CustomComponent {
             Some(validate) => validate(count, props),
             None => Ok(()),
         }
+    }
+
+    fn assert_leaf(&self, allowed_slots: &[&str]) {
+        let valid_slots = self.slots.iter().all(|slot| {
+            matches!(&*slot.0, Inner::Node(node) if node.get_key().is_some_and(|name| allowed_slots.contains(&name)))
+        });
+        assert!(
+            valid_slots
+                && self.columns.is_none()
+                && self.spacing == Spacing::default()
+                && self.schema.value().is_some_and(
+                    |schema| schema.components.is_empty() && schema.layout.is_default()
+                ),
+            "{} does not support child schemas",
+            self.kind
+        );
     }
 
     /// Runs every check that `validate_using()` added.
