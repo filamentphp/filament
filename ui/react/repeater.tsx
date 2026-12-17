@@ -29,7 +29,7 @@ import { reorderList } from '../core/reorder-list'
 import { ButtonScope } from './action'
 import { useComponentMethod, useField } from './component-methods'
 import { components } from './components'
-import { DisabledFieldsetContext } from './disclosure'
+import { DisabledFieldsetContext, useDisclosureReveal } from './disclosure'
 import { FieldWrapper } from './field-wrapper'
 import { withInputAttributes } from './input-attributes'
 import { useFormContext } from './form'
@@ -728,38 +728,19 @@ export function RepeaterItem({
                 identity.identity ?? null,
             ))
     const collapsed = isCollapsed(item)
-    const reveals = useRef(new Set<() => void>()).current
-    const panel = useCallback(
-        (content: HTMLDivElement | null) => {
-            if (!content) return
-
-            const reveal = (event: Event) => {
-                if (!content.hidden) return
-
-                const pending = new Promise<void>((resolve) =>
-                    reveals.add(resolve),
-                )
-                const revealEvent = event as CustomEvent<
-                    Promise<void>[] | undefined
-                >
-                revealEvent.detail?.push(pending)
+    const { panel, completeReveal } = useDisclosureReveal(
+        useCallback(
+            (content) => {
+                if (!content.hidden) return false
                 setCollapsed(item, false)
-            }
-            content.addEventListener('filament:reveal', reveal)
-
-            return () => {
-                content.removeEventListener('filament:reveal', reveal)
-                for (const resolve of reveals) resolve()
-                reveals.clear()
-            }
-        },
-        [item, setCollapsed, reveals],
+                return true
+            },
+            [item, setCollapsed],
+        ),
     )
     useLayoutEffect(() => {
-        if (collapsed) return
-        for (const resolve of reveals) resolve()
-        reveals.clear()
-    }, [collapsed, reveals])
+        if (!collapsed) completeReveal()
+    }, [collapsed, completeReveal])
 
     const action = (
         method: 'clone' | 'delete' | 'add',

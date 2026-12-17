@@ -122,16 +122,18 @@ test('validation reveals the reordered item inside a collapsed section without c
     )
     await addTheme(page)
     await page.getByRole('textbox').nth(1).fill('Grace edited')
-    await page
-        .getByRole('button', { name: 'Collapse all', exact: true })
-        .click()
-    await page
-        .getByRole('button', { name: 'Expand item 3 of members', exact: true })
-        .click()
+    const collapseSecondItem = page.getByRole('button', {
+        name: 'Collapse item 2 of members',
+        exact: true,
+    })
+    await collapseSecondItem.click()
     await page
         .getByRole('button', { name: 'Move up item 2 of members', exact: true })
         .click()
     await expect(page.locator('input').first()).toHaveValue('Grace edited')
+    await expect(page.locator('input').first()).toBeHidden()
+    await expect(page.locator('input').nth(1)).toBeVisible()
+    await collapseSecondItem.click()
     await page.getByRole('button', { name: 'Team', exact: true }).click()
     await expect(
         page.getByRole('button', { name: 'Team', exact: true }),
