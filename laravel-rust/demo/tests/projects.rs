@@ -264,7 +264,26 @@ async fn a_session_continues_editing_its_project_and_orders_owned_tasks(app: App
         .equals(
             "page.schema.2.schema.0.props.records.0.cells.0.props.state",
             "Launch",
+        )
+        .equals(
+            "page.schema.3.schema.0.props.records.0.cells.1.props.state",
+            "Prepare",
+        )
+        .equals(
+            "page.schema.3.schema.0.props.records.1.cells.1.props.state",
+            "Approve",
         );
+    for session in [
+        json!({"project-owner": "other", "project-id": project.id}),
+        json!({"project-owner": project.owner}),
+    ] {
+        app.post("/admin/tables")
+            .with_session(session)
+            .json(json!({"component": "tasks", "method": "getRecords", "arguments": {}}))
+            .await
+            .assert_ok()
+            .assert_json_path("result.total", 0);
+    }
     app.post("/admin/projects")
         .with_cookies_from(&updated)
         .json(edit(

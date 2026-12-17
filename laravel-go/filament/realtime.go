@@ -140,6 +140,9 @@ func (e *entry) readOnly() bool {
 	if action || e.form() != nil || e.field != nil || e.upload != nil || len(e.surfaces) > 0 {
 		return false
 	}
+	if settings := settingsOf(e.component); settings != nil && settings.ownsDataState {
+		return false
+	}
 	for _, method := range e.methods() {
 		if method.writes || method.isolated {
 			return false

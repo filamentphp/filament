@@ -41,6 +41,8 @@ use attribute::SelectedField;
 pub use attribute::{Attribute, AttributeGroup, Attributes};
 pub use attribute_name::{AttributeName, IntoAttributeNames};
 #[cfg(feature = "database")]
+pub(crate) use record_list::ListSource;
+#[cfg(feature = "database")]
 pub use record_list::Paginate;
 pub use record_list::{IntoDefaultSort, RecordList};
 pub(crate) use record_list::{ListLayers, ResolvedList};
@@ -398,7 +400,7 @@ impl<M: Model, A> Resource<M, A> {
 
     /// Starts a length-aware list read, initially on page one.
     pub fn paginate<'a>(&'a self, access: &'a A) -> Paginate<'a, M, A> {
-        Paginate::new(self, access)
+        Paginate::new(ListSource::Resource(self), access)
     }
 
     pub(crate) async fn action_record(&self, access: &A, key: M::Key) -> laravel::Result<M> {

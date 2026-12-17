@@ -194,27 +194,39 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 			continue
 		}
 		filterContext := ctx
+		comparison := filter
 		var selected []string
 		if restricted, ok := filter.(restrictedFilter); ok {
 			filter = restricted.ListFilter
 			filterContext = fields.ShareSelectFilterOptions(ctx, filter, restricted.override)
 			var err error
-			selected, err = fields.SelectFilterValues(filterContext, restricted.override)
+			filterContext, selected, err = fields.SelectFilterValues(filterContext, restricted.override)
 			if err != nil {
 				return nil, err
 			}
 		}
-		values, err := fields.SelectFilterValues(filterContext, filter)
+		filterContext, values, err := fields.SelectFilterValues(filterContext, filter)
 		if err != nil {
 			return nil, err
 		}
 		values = intersectAllowed(selected, values)
 		schema := map[string]any{"type": "string"}
 		if values != nil {
-			if len(values) == 0 {
+			accepted := values[:0]
+			for _, value := range values {
+				if _, err := comparison.ResolveValue(filterContext, value); err != nil {
+					if _, invalid := errors.AsType[InvalidSelection](err); invalid {
+						continue
+					}
+
+					return nil, err
+				}
+				accepted = append(accepted, value)
+			}
+			if len(accepted) == 0 {
 				continue
 			}
-			schema["enum"] = values
+			schema["enum"] = accepted
 		}
 		query("filter["+filter.Name()+"]", schema)
 	}

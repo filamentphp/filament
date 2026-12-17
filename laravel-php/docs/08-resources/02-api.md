@@ -6,6 +6,8 @@ title: Read-only API
 
 Call `api()` on a [resource](overview) to expose individual records and the default list, if it has one. The API requires an authenticated user. You don't need a table or a page.
 
+The API is off by default. When enabled, the API and its OpenAPI document use the [resource table's defaults](../tables/overview#inferring-resource-attributes-and-lists) unless you override them. Publish each named list explicitly.
+
 For example, register an API-only panel using the `ProjectResource` from the overview and your application's `api` guard:
 
 ```php
@@ -183,7 +185,7 @@ Selecting fields doesn't change the available filters, sorts or pagination. With
 
 ## Reading a list
 
-Use the list's filters, sortable attributes and page sizes. For an `active` list with `paginated([2, 5])`, `GET /api/staff/projects/lists/active?filter[status]=open&sort=name&page[number]=2&page[size]=2` returns:
+This example assumes the `active` route exposes `name` and `status`, allows sorting by name and filtering by status, and uses `paginated([2, 5])`. With those settings, `GET /api/staff/projects/lists/active?filter[status]=open&sort=name&page[number]=2&page[size]=2` returns:
 
 ```json
 {

@@ -31,5 +31,7 @@ pub(super) fn page() -> Page {
                 .collect(),
             }])
         })
-        .record_url(|_, record| async move { Ok(format!("/projects/{}", record.key)) })])
+        .record_url(
+            |_, record: Record<String>| async move { Ok(format!("/projects/{}", record.key)) },
+        )])
 }

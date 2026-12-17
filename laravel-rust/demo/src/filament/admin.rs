@@ -7,6 +7,8 @@ use filament::schemas::EmptyState;
 use filament::tables::{Table, TextColumn};
 use filament::{Heroicon, Panel};
 use laravel::session::Session;
+use laravel::time::Timestamp;
+use serde_json::json;
 
 use crate::models::{Project, User};
 
@@ -52,7 +54,15 @@ fn projects() -> Resource<Project, Session> {
         })
         .table(
             Table::new()
-                .columns([TextColumn::new(Project::name).sortable(true)])
+                .columns([
+                    TextColumn::new(Project::name).sortable(true),
+                    TextColumn::new(Project::updated_at)
+                        .label("Last updated")
+                        .format_state_using(|_, state| async move {
+                            let updated: Timestamp = serde_json::from_value(state)?;
+                            Ok(json!(updated.strftime("%b %-d, %Y").to_string()))
+                        }),
+                ])
                 .default_sort(Project::name)
                 .empty_state(|_, empty_state: EmptyState| async move {
                     Ok(empty_state

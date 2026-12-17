@@ -732,6 +732,203 @@ async fn membership(mut request: Request, next: Next) -> laravel::Result<Respons
 }
 
 #[laravel::test]
+async fn standalone_tables_filter_sort_and_page_fixed_and_contextual_queries() {
+    let projects = |tenant| {
+        Project::query()
+            .filter(Project::organization_id.eq(tenant))
+            .order_by(Project::budget)
+    };
+    let configure = |table: Table| {
+        table
+            .columns([
+                TextColumn::new(Project::name).sortable(true),
+                TextColumn::new("status"),
+            ])
+            .filters([Filter::new(Project::status)])
+            .default_sort(Project::name)
+            .paginated([2, 5])
+            .record_url(|_, record: Record<String>| async move {
+                assert_eq!(record.attributes.len(), 2);
+                Ok(format!("/projects/{}", record.key))
+            })
+    };
+    let fixed = Table::new()
+        .key("fixed")
+        .query(|_| async { Ok(User::query()) })
+        .query(projects(7));
+    let contextual = Table::new().key("contextual").query(User::query()).query(
+        move |context: Context| async move {
+            let user = context.request().user::<User>().await?.or_abort(401)?;
+            Ok(projects(user.organization_id))
+        },
+    );
+    let page = Page::new("settings").content([configure(fixed), configure(contextual)]);
+    let app = table_app(Panel::new("admin").pages([page]));
+    app.scope(async || {
+        seed().await?;
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../../../conformance/query-table.json"))?;
+        let user = member(1, 7);
+        for key in ["fixed", "contextual"] {
+            for case in &cases {
+                let response = app
+                    .post(common::PAGE)
+                    .acting_as(&user)
+                    .json(common::call(
+                        key,
+                        "getRecords",
+                        case["arguments"].clone(),
+                        json!({}),
+                    ))
+                    .await;
+                if let Some(status) = case["status"].as_u64() {
+                    response.assert_status(u16::try_from(status)?);
+                    continue;
+                }
+                let result = &response.assert_ok().json()["result"];
+                assert_eq!(result["total"], case["total"]);
+                let keys = result["records"]
+                    .as_array()
+                    .expect("records")
+                    .iter()
+                    .map(|row| &row["key"])
+                    .collect::<Vec<_>>();
+                assert_eq!(json!(keys), case["keys"]);
+            }
+        }
+        let open = |table| common::call(table, "openRecord", json!({"key": "6"}), json!({}));
+        app.post(common::PAGE)
+            .acting_as(&user)
+            .json(open("contextual"))
+            .await
+            .assert_ok()
+            .assert_json_path("result", "/projects/6");
+        app.post(common::PAGE)
+            .acting_as(&member(2, 9))
+            .json(open("contextual"))
+            .await
+            .assert_not_found();
+        Project::find_or_fail(6)
+            .await?
+            .update()
+            .organization_id(9)
+            .await?;
+        app.post(common::PAGE)
+            .json(open("fixed"))
+            .await
+            .assert_not_found();
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("standalone query tables");
+}
+
+#[laravel::test]
+async fn a_query_table_paginates_by_default_and_can_switch_to_custom_records() {
+    let table = || {
+        Table::new()
+            .query(Project::query())
+            .columns([TextColumn::new(Project::name)])
+    };
+    let custom = table()
+        .key("custom")
+        .without_query()
+        .records(|_, _| async { Ok(Vec::new()) });
+    let restored = table()
+        .key("restored")
+        .records(|_, _| async { Ok(Vec::new()) })
+        .without_records();
+    let page = Page::new("settings").content([table(), custom, restored]);
+    let app = table_app(Panel::new("admin").pages([page]));
+    app.get(common::PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.paginationPageOptions",
+            json!([5, 10, 25, 50]),
+        )
+        .equals("page.schema.0.props.perPage", 10)
+        .equals("page.schema.1.props.paginationPageOptions", json!([]))
+        .equals(
+            "page.schema.2.props.paginationPageOptions",
+            json!([5, 10, 25, 50]),
+        );
+}
+
+#[test]
+#[should_panic(expected = "either a query or custom records")]
+fn a_query_table_rejects_custom_records() {
+    let table = Table::new()
+        .query(Project::query())
+        .columns([TextColumn::new(Project::name)])
+        .records(|_, _| async { Ok(Vec::new()) });
+    let _ = Page::new("settings").content([table]);
+}
+
+#[test]
+#[should_panic(expected = "configure records and list settings on the resource")]
+fn a_mounted_resource_table_rejects_a_query() {
+    let table = Table::new()
+        .resource::<Project, User>("projects")
+        .query(Project::query());
+    let _ = Page::new("settings").content([table]);
+}
+
+#[test]
+#[should_panic(expected = "a resource supplies its table's records and list")]
+fn a_resource_table_definition_rejects_a_query() {
+    let _ = Resource::new(Project::query).table(Table::new().query(Project::query()));
+}
+
+#[laravel::test]
+async fn a_mounted_table_can_disable_or_replace_the_resources_record_url() {
+    let projects = Resource::<_, User>::new(Project::query).table(
+        Table::new()
+            .columns([TextColumn::new(Project::name)])
+            .record_url("/projects"),
+    );
+    let table = || Table::new().resource::<Project, User>("projects");
+    let page = Page::new("settings").content([
+        table(),
+        table()
+            .key("disabled")
+            .record_url("/unused")
+            .without_record_url(),
+        table()
+            .key("replaced")
+            .without_record_url()
+            .record_url("/overview".to_owned()),
+    ]);
+    let app = table_app(Panel::new("admin").resources([projects]).pages([page]));
+    app.scope(seed).await.expect("seed projects");
+    let user = member(1, 7);
+    app.get(common::PAGE)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.hasRecordUrl", true)
+        .equals("page.schema.1.props.hasRecordUrl", false)
+        .equals("page.schema.2.props.hasRecordUrl", true);
+    let open = |table| {
+        app.post(common::PAGE).acting_as(&user).json(common::call(
+            table,
+            "openRecord",
+            json!({"key":"1"}),
+            json!({}),
+        ))
+    };
+    open("projects")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "/projects");
+    open("disabled").await.assert_not_found();
+    open("replaced")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "/overview");
+}
+
+#[laravel::test]
 async fn a_bound_table_resolves_its_named_list_once_and_rechecks_access_when_opening_a_row() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&calls);
@@ -757,7 +954,7 @@ async fn a_bound_table_resolves_its_named_list_once_and_rechecks_access_when_ope
                     .into()])
                 .default_sort(Project::name)
                 .paginated([5, 2])
-                .record_url(|_, record| async move {
+                .record_url(|_, record: Record<String>| async move {
                     assert_eq!(record.attributes.len(), 2);
                     Ok(format!("/projects/{}", record.key))
                 }),

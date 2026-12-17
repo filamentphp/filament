@@ -12,21 +12,24 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"go.laravel.com/pagination"
 	"go.laravel.com/web"
 )
 
 // Table is a resource's column and list definition or a schema component
-// that displays a resource list or records provided by the application.
+// that displays a resource list, a model query or custom records.
 type Table struct {
 	ComponentBase[*Table]
 	keySet           bool
 	resource, list   string
 	columns          []Column
 	defaults         RecordList
+	query            func(*Context, listRead, ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
 	records          func(*Context, ListOptions) (*pagination.Paginator[Record], error)
 	paginatedRecords bool
 	recordURL        func(*Context, Record) (string, error)
+	recordURLSet     bool
 	emptyState       func(*Context, *EmptyState) (Component, error)
 	emptyHeading     *Prop[string]
 }
@@ -36,6 +39,7 @@ func NewTable() *Table {
 	table := &Table{}
 	table.ComponentBase = NewLeafComponentBase(table, "a table", "emptyState")
 	table.ComponentBase.Key("table")
+	table.ownsDataState = true
 	table.fieldRestriction = errors.New("filament: a table's empty state cannot contain fields bound to the surrounding form")
 
 	return table.WithoutEmptyState()
@@ -68,6 +72,46 @@ func (t *Table) List(name string) *Table {
 	return t
 }
 
+// Query selects the models the caller may see. The table applies its own
+// filters, ordering and pagination on each read, including opening a row.
+func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builder[T], error)](query V) *Table {
+	if query == nil {
+		panic("filament: use WithoutQuery to remove the table query")
+	}
+	source := NewProp[*model.Builder[T]](query)
+	key, _ := modelKey[T]()
+	t.query = func(ctx *Context, read listRead, request ListOptions) (*pagination.Paginator[Record], *resolvedList, error) {
+		scope, err := source.Resolve(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		if scope == nil {
+			return nil, nil, errors.New("filament: expected a table query, not nil")
+		}
+
+		fields, err := modelFields[T](ctx, read.table.boundAttributes(), nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		selection, err := read.table.defaults.resolve(ctx, request, fields, read)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		// Count each joined model once without comparing columns such as PostgreSQL JSON.
+		return paginateModels(ctx, scope.Reorder().GroupBy(key.Column), key, selection)
+	}
+
+	return t
+}
+
+// WithoutQuery removes the model query so another source can supply records.
+func (t *Table) WithoutQuery() *Table {
+	t.query = nil
+
+	return t
+}
+
 // Records loads a standalone table. Apply the resolved filters and order,
 // returning a paginator for paginated tables and a slice otherwise.
 func (t *Table) Records[T []Record | *pagination.Paginator[Record]](load func(ctx *Context, options ListOptions) (T, error)) *Table {
@@ -85,6 +129,13 @@ func (t *Table) Records[T []Record | *pagination.Paginator[Record]](load func(ct
 			return pagination.New(rows, len(rows), pagination.Page{Number: 1, Size: options.PerPage}), err
 		}
 	}
+
+	return t
+}
+
+// WithoutRecords removes the custom provider so another source can supply records.
+func (t *Table) WithoutRecords() *Table {
+	t.records, t.paginatedRecords = nil, false
 
 	return t
 }
@@ -154,6 +205,14 @@ func (t *Table) RecordURL[V string | func(ctx *Context, record Record) (string, 
 		}
 		t.recordURL = value
 	}
+	t.recordURLSet = true
+
+	return t
+}
+
+// WithoutRecordURL disables navigation even when the resource supplies a URL.
+func (t *Table) WithoutRecordURL() *Table {
+	t.recordURL, t.recordURLSet = nil, true
 
 	return t
 }
@@ -203,12 +262,12 @@ func (t *Table) Validate() error {
 	}
 	if t.resource != "" {
 		settings := &t.defaults
-		if t.records != nil || settings.filters != nil || settings.amend != nil || settings.sort != nil || settings.direction != nil || settings.sizes != nil || settings.defaultSize != nil {
+		if t.query != nil || t.records != nil || settings.filters != nil || settings.amend != nil || settings.sort != nil || settings.direction != nil || settings.sizes != nil || settings.defaultSize != nil {
 			return errors.New("filament: configure records and list settings on the resource, not its mounted table")
 		}
-	} else if t.records == nil || t.list != "" || len(t.columns) == 0 {
-		return errors.New("filament: a standalone table needs columns and records instead of a resource list")
-	} else if t.paginatedRecords != (t.defaults.sizes != nil) {
+	} else if (t.query == nil) == (t.records == nil) || t.list != "" || len(t.columns) == 0 {
+		return errors.New("filament: a standalone table needs columns and either a query or custom records")
+	} else if t.records != nil && t.paginatedRecords != (t.defaults.sizes != nil) {
 		return errors.New("filament: return a paginator for a paginated table and a slice otherwise")
 	}
 
@@ -299,6 +358,15 @@ func (t *Table) bindings(yield func(*Attribute) bool) {
 	}
 }
 
+func (t *Table) boundAttributes() []ResourceAttribute {
+	var attributes []ResourceAttribute
+	for attribute := range t.bindings {
+		attributes = append(attributes, attribute)
+	}
+
+	return attributes
+}
+
 func (a tableArguments) options() (ListOptions, error) {
 	options := ListOptions{Filters: a.Filters}
 	maps.DeleteFunc(options.Filters, func(_ string, value any) bool { return value == nil || value == "" })
@@ -342,7 +410,7 @@ func (t Table) read(ctx *Context, arguments tableArguments, operation tableRead)
 			if t.columns == nil {
 				t.columns = defaults.columns
 			}
-			if t.recordURL == nil {
+			if !t.recordURLSet {
 				t.recordURL = defaults.recordURL
 			}
 		}
@@ -372,11 +440,10 @@ func (t Table) read(ctx *Context, arguments tableArguments, operation tableRead)
 	identities := make([]string, len(rows))
 	seen := map[string]bool{}
 	for index, row := range rows {
-		value := reflect.ValueOf(row.Key)
-		if !keys.IsScalar(value.Kind()) {
-			return nil, errors.New("filament: table records need string or integer keys")
+		key, err := t.recordKey(row.Key)
+		if err != nil {
+			return nil, err
 		}
-		key := keys.String(value)
 		if key == "" || seen[key] {
 			return nil, errors.New("filament: table records need unique non-empty keys")
 		}
@@ -393,7 +460,14 @@ func (t Table) read(ctx *Context, arguments tableArguments, operation tableRead)
 			if err != nil {
 				return nil, err
 			}
-			if found == nil || found.Key != row.Key {
+			if found == nil {
+				return nil, web.Errorf(http.StatusNotFound, "Not found")
+			}
+			key, err := keys.Model(found.Key)
+			if err != nil {
+				return nil, err
+			}
+			if key != arguments.Key {
 				return nil, web.Errorf(http.StatusNotFound, "Not found")
 			}
 		}
@@ -419,10 +493,25 @@ func (t Table) read(ctx *Context, arguments tableArguments, operation tableRead)
 	return props, err
 }
 
+func (t *Table) recordKey(key any) (string, error) {
+	if t.records == nil {
+		return keys.Model(key)
+	}
+	value := reflect.ValueOf(key)
+	if !keys.IsScalar(value.Kind()) {
+		return "", errors.New("filament: table records need string or integer keys")
+	}
+
+	return keys.String(value), nil
+}
+
 func (t *Table) load(ctx *Context, resource ResourceReader, request ListOptions, controls bool) (*pagination.Paginator[Record], *resolvedList, error) {
 	read := listRead{table: t, controls: controls}
 	if resource != nil {
 		return resource.paginate(ctx, read, request)
+	}
+	if t.query != nil {
+		return t.query(ctx, read, request)
 	}
 	fields := map[string]resourceField{}
 	for attribute := range t.bindings {

@@ -45,7 +45,7 @@ var resourceMigration = db.Migration{Name: "2026_12_16_000000_create_projects", 
 		columns.Boolean("active")
 		columns.String("name")
 		columns.String("status")
-		columns.Integer("budget")
+		columns.BigInteger("budget")
 	})
 }}
 

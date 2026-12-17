@@ -1,4 +1,4 @@
-//! Tables backed by resource lists or application-supplied records.
+//! Tables backed by resource lists, model queries or application-supplied records.
 
 mod column;
 mod table;

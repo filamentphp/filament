@@ -22,9 +22,9 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 - [Shared actions](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) for typed handlers on panels and resources, with or without a page
 - [Resources](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/08-resources/01-overview.md) for scoped record lookups and paginated lists with caller-dependent attributes, filters, sorting and named lists that inherit defaults
 - An opt-in [read-only API](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/08-resources/02-api.md) for individual records and lists, with an optional OpenAPI 3.1 document for the current caller
-- [Tables](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/09-tables/01-overview.md) for displaying resource lists or application-supplied records with text and custom columns
+- [Tables](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/09-tables/01-overview.md) for displaying resource lists, model queries or application-supplied records with text and custom columns
 
-Model-backed sessions need a Laravel database driver such as `database-sqlite`. Model persistence, registration, resources and model change observers also need Filament's `database` feature. Direct uploads to S3 need its `s3` feature.
+Model-backed sessions need a Laravel database driver such as `database-sqlite`. Model persistence, registration, resources, table queries and model change observers also need Filament's `database` feature. Direct uploads to S3 need its `s3` feature.
 
 Resource pages, notifications, widgets, and belongs-to and many-to-many persistence aren't available yet.
 

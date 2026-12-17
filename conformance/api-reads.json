@@ -335,6 +335,11 @@
         "field": "filter[cost]"
     },
     {
+        "path": "/api/office/projects?filter[cost]=abc",
+        "status": 400,
+        "field": "filter[cost]"
+    },
+    {
         "path": "/api/office/projects?filter[cost]=50&sort=-budget&fields[projects]=name",
         "status": 200,
         "json": {

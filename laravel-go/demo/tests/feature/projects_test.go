@@ -132,6 +132,7 @@ func TestProjectSessionContinuesEditingAndOrdersOwnedTasks(t *testing.T) {
 
 	// A concurrent refresh can save the session as it was before the first save.
 	client = tests.AnotherBrowser(client).WithSession(map[string]any{"project-owner": project.Owner})
+	client.Get("/admin/tables").AssertOK().AssertProp("page.schema.3.schema.0.props.total", 0)
 	update := projectSubmission(map[string]any{
 		"name": "Launch", "id": 999, "tasks": []string{"new", "retained"}, "tasks.new.name": "Prepare",
 		"tasks.retained._record": task.ID, "tasks.retained.name": "Approve",
@@ -142,7 +143,11 @@ func TestProjectSessionContinuesEditingAndOrdersOwnedTasks(t *testing.T) {
 	})
 	client.AssertDatabaseCount("projects", 1).AssertDatabaseHas("tasks", db.Values{"id": task.ID, "position": 2})
 	page := client.Get("/admin/projects").AssertOK().AssertProp("page.schema.0.schema.0.props.state.name", "Launch")
-	client.Get("/admin/tables").AssertOK().AssertProp("page.schema.2.schema.0.props.records.0.cells.0.props.state", "Launch")
+	client.Get("/admin/tables").AssertOK().AssertProp("page.schema.2.schema.0.props.records.0.cells.0.props.state", "Launch").
+		AssertProp("page.schema.3.schema.0.props.records.0.cells.1.props.state", "Prepare").
+		AssertProp("page.schema.3.schema.0.props.records.1.cells.1.props.state", "Approve")
+	tests.AnotherBrowser(client).WithSession(map[string]any{"project-owner": "other", "project-id": project.ID}).
+		Get("/admin/tables").AssertOK().AssertProp("page.schema.3.schema.0.props.total", 0)
 	clear := projectSubmission(map[string]any{"name": "Launch", "tasks": []string{}})
 	clear["editBaseline"] = page.Prop[string]("page.schema.0.schema.0.props.editBaseline")
 	client.PostJSON("/admin/projects", clear).AssertOK().AssertJSONMissingPath("errors")

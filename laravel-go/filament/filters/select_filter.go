@@ -129,21 +129,25 @@ func init() {
 
 		return context.WithValue(context.WithValue(ctx, selectOptionsKey{base}, load), selectOptionsKey{filter}, load)
 	}
-	fields.SelectFilterValues = func(ctx context.Context, filter any) ([]string, error) {
+	fields.SelectFilterValues = func(ctx context.Context, filter any) (context.Context, []string, error) {
 		selectFilter, ok := filter.(selectable)
 		if !ok {
-			return nil, nil
+			return ctx, nil, nil
 		}
-		resolved, err := selectFilter.selectFilter().resolve(ctx)
+		original := selectFilter.selectFilter()
+		resolved, err := original.resolve(ctx)
 		if err != nil {
-			return nil, err
+			return ctx, nil, err
+		}
+		if original.load != nil {
+			ctx = context.WithValue(ctx, selectOptionsKey{original}, resolved)
 		}
 		values := make([]string, len(resolved.options))
 		for value, key := range resolved.options {
 			values[key.order] = value
 		}
 
-		return values, nil
+		return ctx, values, nil
 	}
 }
 

@@ -22,7 +22,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Shared actions](docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page
 - [Resources](docs/08-resources/01-overview.md) with scoped lookups, readable attributes, named lists, filtering, sorting and pagination
 - An opt-in [read-only API](docs/08-resources/02-api.md) for individual records and lists, with an optional OpenAPI 3.1 document for the current caller
-- [Tables](docs/09-tables/01-overview.md) with resource lists or application records, text and custom columns, and record links
+- [Tables](docs/09-tables/01-overview.md) with resource lists, Eloquent queries or application records, text and custom columns, and record links
 
 Resource pages, notifications, widgets, and belongs-to and many-to-many persistence aren't available yet.
 

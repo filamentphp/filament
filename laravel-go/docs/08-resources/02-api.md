@@ -6,6 +6,8 @@ title: Read-only API
 
 Call `API(true)` on a [resource](overview) to expose individual records and the default list, if it has one. The API requires an authenticated user. You don't need a table or a page.
 
+The API is off by default. When enabled, the API and its OpenAPI document use the [resource table's defaults](../tables/overview#inferring-resource-attributes-and-lists) unless you override them. Publish each named list explicitly.
+
 For example, register `StaffPanel(Projects(), apiTokens)` as an application package, using the resource from the overview and your application's token lookup function:
 
 ```go
@@ -76,6 +78,36 @@ func StaffProjects[T any](projects *filament.Resource[T]) *filament.Resource[T] 
 You may replace settings inferred from the table. The resource's access rules, explicit list restrictions and API-wide `Only()` still apply. If you remove a configured default page size, choose another with `DefaultPaginationPageOption()`.
 
 Use `WithoutRecordOnly()`, `DefaultList(true)` or `WithoutModifyListUsing("active")` to restore the corresponding defaults.
+
+### Customizing lists for the current user
+
+Pass a callback to `DefaultList()` or `ModifyListUsing()` to vary the settings by caller. Filament passes the request context and a fresh `*filament.RecordList` when reading the list or generating its OpenAPI description:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+func projectList(ctx context.Context, list *filament.RecordList) (*filament.RecordList, error) {
+	if auth.User[models.User](ctx).IsAdmin {
+		return list.Only("name", "status", "budget"), nil
+	}
+
+	return list.Only("name", "status"), nil
+}
+
+filament.NewAPI().
+	DefaultList(projectList).
+	Lists("active").
+	ModifyListUsing("active", projectList)
+```
+
+Returning `nil, nil` keeps the supplied list. Returning an error stops the request.
 
 ## Generating an OpenAPI document
 
@@ -183,7 +215,7 @@ Selecting fields doesn't change the available filters, sorts or pagination. With
 
 ## Reading a list
 
-Use the list's filters, sortable attributes and page sizes. For an `active` list with `Paginated(2, 5)`, `GET /api/staff/projects/lists/active?filter[status]=open&sort=name&page[number]=2&page[size]=2` returns:
+This example assumes the `active` route exposes `name` and `status`, allows sorting by name and filtering by status, and uses `Paginated(2, 5)`. With those settings, `GET /api/staff/projects/lists/active?filter[status]=open&sort=name&page[number]=2&page[size]=2` returns:
 
 ```json
 {

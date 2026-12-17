@@ -1,13 +1,10 @@
 package filament
 
 import (
-	"encoding"
 	"errors"
-	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
-	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -161,34 +158,15 @@ type apiObject struct {
 	Attributes map[string]any `json:"attributes"`
 }
 
-type apiTextKey interface {
-	encoding.TextMarshaler
-	encoding.TextUnmarshaler
-}
-
 func (a resourceAPI) object(record Record, fields map[string]bool) (apiObject, error) {
 	// Narrow the projected record, not the attributes available to sorts and filters.
 	maps.DeleteFunc(record.Attributes, func(name string, _ any) bool {
 		return !isJSONAPIAttribute(name) || fields != nil && !fields[name]
 	})
 
-	var id string
-	key := reflect.Indirect(reflect.ValueOf(record.Key))
-	switch {
-	case reflect.PointerTo(key.Type()).Implements(reflect.TypeFor[apiTextKey]()):
-		// Match Laravel's preference for UnmarshalText over the underlying scalar.
-		pointer := reflect.New(key.Type())
-		pointer.Elem().Set(key)
-		text, err := pointer.Interface().(apiTextKey).MarshalText()
-		if err != nil {
-			return apiObject{}, err
-		}
-		id = string(text)
-	case keys.IsScalar(key.Kind()):
-		id = keys.String(key)
-	default:
-		// Use Laravel's route formatting for non-scalar keys such as UUIDs.
-		id = fmt.Sprint(record.Key)
+	id, err := keys.Model(record.Key)
+	if err != nil {
+		return apiObject{}, err
 	}
 
 	return apiObject{Type: a.resource.resourceSlug(), ID: id, Attributes: record.Attributes}, nil

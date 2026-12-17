@@ -1,7 +1,7 @@
 //! Equality filters for a resource's lists.
 
 #[cfg(feature = "database")]
-use std::any::TypeId;
+use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
@@ -24,7 +24,7 @@ type OptionRule<A> = Arc<Rule<A, laravel::Result<Options>>>;
 type Bind = fn(&Value) -> laravel::Result<Expr>;
 
 #[cfg(feature = "database")]
-fn bind_typed<T: DeserializeOwned + IntoExpr>(value: &Value) -> laravel::Result<Expr> {
+fn bind_typed<T: DeserializeOwned + IntoExpr + 'static>(value: &Value) -> laravel::Result<Expr> {
     // Try text first: codes such as "010" and "true" may themselves be strings.
     let parsed = T::deserialize(value).or_else(|error| {
         let Some(text) = value.as_str() else {
@@ -39,7 +39,33 @@ fn bind_typed<T: DeserializeOwned + IntoExpr>(value: &Value) -> laravel::Result<
             _ => Err(error),
         })
     })?;
+
+    // Serde can round a nonzero input to zero or infinity when narrowing to `f32`.
+    let number = scalar::<f32>(&parsed)
+        .map(f64::from)
+        .or_else(|| scalar::<f64>(&parsed));
+    if let Some(number) = number {
+        let underflows = number == 0.0
+            && match value {
+                Value::String(text) => text
+                    .bytes()
+                    .take_while(|byte| !matches!(byte, b'e' | b'E'))
+                    .any(|byte| matches!(byte, b'1'..=b'9')),
+                _ => value.as_f64().is_some_and(|input| input != 0.0),
+            };
+        if !number.is_finite() || underflows {
+            return Err(laravel::Error::msg("resource filter number out of range"));
+        }
+    }
     Ok(db::expr(parsed))
+}
+
+#[cfg(feature = "database")]
+fn scalar<T: Copy + 'static>(value: &dyn Any) -> Option<T> {
+    value
+        .downcast_ref::<T>()
+        .copied()
+        .or_else(|| *value.downcast_ref::<Option<T>>()?)
 }
 
 fn option_key(value: &Value) -> Option<String> {

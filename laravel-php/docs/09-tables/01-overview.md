@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-A table displays records from a [resource](../resources/overview) or a callback. Use `columns()` to choose which values to display and in which order:
+A table displays records from a [resource](../resources/overview), a [query](#displaying-records-from-a-query) or a [callback](#supplying-your-own-records). Use `columns()` to choose which values to display and in which order:
 
 ```php
 namespace App\Filament\Resources\Projects;
@@ -78,6 +78,8 @@ On a resource instance, `table()` supplies the table that `configureTable()` rec
 `filters()` displays a select for `SelectFilter` and a text input for `Filter`. The controls keep their state separate from a surrounding form. Configure [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) on the resource, not the page.
 
 Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+
+To preserve pagination and unfinished filter edits, enable real-time updates on a sibling component, not on the table or a parent containing it.
 
 `sortable()` makes an inferred attribute sortable. If you declare attributes explicitly, mark the attribute as sortable instead. Use `sortable(false)` on the column to hide sorting in the table.
 
@@ -165,9 +167,52 @@ Table::make()
     ->recordUrl(static fn (Record $record): string => route('projects.show', $record->key));
 ```
 
+Use `recordUrl(null)` on a page's table to disable a link inherited from the resource.
+
+## Displaying records from a query
+
+Pass an Eloquent builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, sorting and pagination to that selection:
+
+```php
+use App\Models\Task;
+use Filament\Resources\Filters\Filter;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Table::make()
+    ->query(Task::query()->where('is_public', true))
+    ->columns([
+        TextColumn::make('name')->sortable(),
+        TextColumn::make('status'),
+    ])
+    ->filters([Filter::make('status')])
+    ->defaultSort('name')
+    ->paginated([10, 25]);
+```
+
+<DynamicSetting language="php" methods="query()" expressions="none" />
+
+For request-specific restrictions, pass a callback. For example, if your middleware verifies project access and sets `project_id` on each request:
+
+```php
+use App\Models\Task;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Http\Request;
+
+Table::make()
+    ->query(static fn (Request $request) => Task::query()
+        ->where('project_id', $request->attributes->get('project_id')))
+    ->columns([TextColumn::make('name')]);
+```
+
+Use `defaultSort()` instead of ordering the query. Leave limits and offsets to the table and use `records()` for unions or custom pagination.
+
+Calling `query()` again replaces the previous query. Use `query(null)` or `records(null)` to clear an existing source before switching to another.
+
 ## Supplying your own records
 
-Use `records()` instead of `resource()` to supply records from your application. Return authorized attribute arrays indexed by stable record keys, never by their position on the current page. Filament calls the provider again when opening a record.
+Use `records()` instead of `resource()` or `query()` to supply records from your application. Return authorized attribute arrays indexed by stable record keys, never by their position on the current page. Filament calls the provider again when opening a record.
 
 ```php
 use Filament\Tables\Columns\TextColumn;

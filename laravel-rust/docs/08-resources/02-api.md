@@ -6,6 +6,8 @@ title: Read-only API
 
 Call `api(true)` on a [resource](overview) to expose individual records and the default list, if it has one. The API requires an authenticated user. You don't need a table or a page.
 
+The API is off by default. When enabled, the API and its OpenAPI document use the [resource table's defaults](../tables/overview#inferring-resource-attributes-and-lists) unless you override them. Publish each named list explicitly.
+
 For example, register `staff_panel::<ApiTokens>(projects())` as a service provider, using the resource from the overview and your application's `RequestGuard`. Register `ApiTokens` in Laravel's service container:
 
 ```rust
@@ -72,7 +74,7 @@ fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> 
                     .default_pagination_page_option(25),
             )
             .lists(["active"])
-            .modify_list_using("active", |list| list.only([Project::name])),
+            .modify_list_using("active", |_, list| list.only([Project::name])),
     )
 }
 ```
@@ -81,7 +83,22 @@ fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> 
 
 You may replace settings inferred from the table. The resource's access rules, explicit list restrictions and API-wide `only()` still apply. If you remove a configured default page size, choose another with `default_pagination_page_option()`.
 
-The `modify_list_using()` callback runs when Filament reads the named list over HTTP or describes it in OpenAPI. For caller-specific settings, pass callbacks to the [list settings](overview#filtering-and-sorting-a-list) as on the resource.
+For caller-specific settings, `default_list()` and `modify_list_using()` accept callbacks receiving the caller and a fresh `RecordList`. Filament runs the callback when it reads that list over HTTP or describes it in OpenAPI:
+
+```rust
+use filament::resources::{Api, RecordList};
+
+use crate::models::{Project, User};
+
+Api::new()
+    .default_list(|user: &User, list: RecordList<User>| {
+        if user.editor {
+            list.only([Project::name, Project::status])
+        } else {
+            list.only([Project::name])
+        }
+    })
+```
 
 Use `without_record_only()`, `default_list(true)` or `without_modify_list_using("active")` to restore the corresponding defaults.
 
@@ -194,7 +211,7 @@ Selecting fields doesn't change the available filters, sorts or pagination. With
 
 ## Reading a list
 
-Use the list's filters, sortable attributes and page sizes. For an `active` list with `paginated([2, 5])`, `GET /api/staff/projects/lists/active?filter[status]=open&sort=name&page[number]=2&page[size]=2` returns:
+This example assumes the `active` route exposes `name` and `status`, allows sorting by name and filtering by status, and uses `paginated([2, 5])`. With those settings, `GET /api/staff/projects/lists/active?filter[status]=open&sort=name&page[number]=2&page[size]=2` returns:
 
 ```json
 {

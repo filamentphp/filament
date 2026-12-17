@@ -10,6 +10,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Panel;
 use Filament\Resources\Attribute;
+use Filament\Resources\Concerns\ReadsModels;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\InvalidSelection;
@@ -22,16 +23,23 @@ use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
 use Filament\Tables\Columns\Column;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
 class Table extends Component
 {
+    use ReadsModels;
+
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
     protected ?string $resource = null;
 
     protected ?string $list = null;
+
+    /** @var Builder<covariant Model> | Closure | null */
+    protected Builder | Closure | null $query = null;
 
     protected ?Closure $records = null;
 
@@ -47,6 +55,8 @@ class Table extends Component
     protected string | Closure | null $emptyStateHeading = null;
 
     protected string | Closure | null $recordUrl = null;
+
+    protected bool $hasCustomRecordUrl = false;
 
     public static function make(): static
     {
@@ -78,6 +88,11 @@ class Table extends Component
         return parent::getKey() ?? $this->resource ?? 'table';
     }
 
+    public function allowsRealtime(): bool
+    {
+        return false;
+    }
+
     public function resource(string $slug): static
     {
         $this->resource = $slug;
@@ -92,7 +107,15 @@ class Table extends Component
         return $this;
     }
 
-    public function records(Closure $callback): static
+    /** @param Builder<covariant Model> | Closure | null $query */
+    public function query(Builder | Closure | null $query): static
+    {
+        $this->query = $query;
+
+        return $this;
+    }
+
+    public function records(?Closure $callback): static
     {
         $this->records = $callback;
 
@@ -214,6 +237,7 @@ class Table extends Component
     public function recordUrl(string | Closure | null $url): static
     {
         $this->recordUrl = $url;
+        $this->hasCustomRecordUrl = true;
 
         return $this;
     }
@@ -231,7 +255,7 @@ class Table extends Component
     /** @internal */
     public function getListDefaults(): RecordList
     {
-        if (($this->resource !== null) || ($this->records !== null) || ($this->list !== null)) {
+        if (($this->resource !== null) || ($this->query !== null) || ($this->records !== null) || ($this->list !== null)) {
             throw new LogicException('A resource owns its table data source.');
         }
 
@@ -243,11 +267,11 @@ class Table extends Component
     public function validate(): void
     {
         if ($this->resource !== null) {
-            if (($this->records !== null) || ($this->defaults !== null)) {
+            if (($this->query !== null) || ($this->records !== null) || ($this->defaults !== null)) {
                 throw new LogicException('Configure records and list settings on the resource.');
             }
-        } elseif (($this->records === null) || ($this->list !== null) || ! $this->getColumns()) {
-            throw new LogicException('A standalone table needs columns and records instead of a resource list.');
+        } elseif ((($this->query === null) === ($this->records === null)) || ($this->list !== null) || ! $this->getColumns()) {
+            throw new LogicException('A standalone table needs columns and either a query or custom records.');
         }
     }
 
@@ -325,7 +349,7 @@ class Table extends Component
             $records[$row->key] = $row;
         }
 
-        $url = $this->recordUrl ?? $defaults?->recordUrl;
+        $url = $this->hasCustomRecordUrl ? $this->recordUrl : $defaults?->recordUrl;
 
         if ($opening) {
             if (! is_string($key) || ! isset($records[$key]) || ($url === null)) {
@@ -365,7 +389,7 @@ class Table extends Component
             ], array_values($records)),
             'filters' => $this->renderFilters($context, $selection),
             'sort' => $sort, 'direction' => $direction, 'page' => $page, 'perPage' => $selection->perPage,
-            'paginationPageOptions' => (($resource === null) && ! $this->isPaginated) ? [] : $selection->pageOptions,
+            'paginationPageOptions' => (($this->records !== null) && ! $this->isPaginated) ? [] : $selection->pageOptions,
             'total' => $total,
             'hasRecordUrl' => $url !== null,
         ];
@@ -378,6 +402,21 @@ class Table extends Component
     private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage): array
     {
         $list = $this->defaults === null ? RecordList::make() : clone $this->defaults;
+
+        if ($this->query !== null) {
+            $source = $context->evaluate($this->query, $this);
+
+            if (! $source instanceof Builder) {
+                throw new LogicException('A table query must return an Eloquent builder.');
+            }
+
+            $query = $this->modelQuery(clone $source);
+            $attributes = $this->visibleAttributes($query->getModel(), $this->getBoundAttributes());
+            $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns());
+            $results = $this->paginateQuery($query, $selection, $page, validateInput: true);
+
+            return [array_values($results->items()), $results->total(), $selection];
+        }
 
         if (! $this->isPaginated) {
             if ($page !== 1) {

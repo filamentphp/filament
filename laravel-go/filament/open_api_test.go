@@ -25,6 +25,25 @@ import (
 	"go.laravel.com/model"
 )
 
+func TestOpenAPIOnlyDescribesChoicesAcceptedByBothFilters(t *testing.T) {
+	loads := 0
+	stage := filters.NewSelectFilter("stage").Attribute("status").Options(func(context.Context) ([]forms.SelectOption, error) {
+		loads++
+
+		return []forms.SelectOption{forms.NewSelectOption("open", "Open"), forms.NewSelectOption("closed", "Closed")}, nil
+	})
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("status")}).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{stage})).
+		API(filament.NewAPI().DefaultList(filament.NewRecordList().Filters([]filament.ListFilter{&projectStageFilter{stage}})))
+	client := newClient(t, filament.NewPanel("staff").OpenAPI(true).Resources(projects)).ActingAs(&panelUser{ID: 1})
+	document := client.Get("/api/staff/openapi.json").AssertOK().JSON[map[string]any]()
+	parameters := parameterSchemas(t, openAPIObject(document, "paths", "/api/staff/projects", "get"))
+	assertJSONEqual(t, openAPIObject(parameters, "filter[stage]")["enum"], []string{"open"})
+	if loads != 1 {
+		t.Fatalf("got %d option loads, want one", loads)
+	}
+}
+
 func TestOpenAPIDescribesOnlyTheCallersRoutesAndSelections(t *testing.T) {
 	var cases []struct {
 		Panel, Caller string

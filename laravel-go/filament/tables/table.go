@@ -1,4 +1,4 @@
-// Package tables displays resource lists and records supplied by an application.
+// Package tables displays resource lists, model queries and custom records.
 package tables
 
 import "github.com/filamentphp/filament-laravel-go"

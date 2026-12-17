@@ -100,8 +100,9 @@ it('creates a project with owned tasks and continues editing through a server se
     $state = $form['state'];
     expect($state['tasks.0.name'])->toBe('Publish release notes')
         ->and($state['tasks.1._record'])->toBe($task->id)->and($state['tasks.1.name'])->toBe('Approve the changelog');
-    $this->get('/admin/tables', ['X-Inertia' => 'true', 'X-Inertia-Version' => $page->viewData('page')['version']])
-        ->assertOk()->assertJsonPath('props.page.schema.2.schema.0.props.records.0.cells.0.props.state', 'Release preparation');
+    $tables = $this->get('/admin/tables')->assertOk()->viewData('page')['props']['page']['schema'];
+    expect(data_get($tables, '2.schema.0.props.records.0.cells.0.props.state'))->toBe('Release preparation')
+        ->and(data_get($tables, '3.schema.0.props.records.0.cells.1.props.state'))->toBe('Publish release notes');
 
     $this->postJson('/admin/projects', [...projectEdit($form), 'state' => ['name' => 'Release preparation', 'tasks' => []]])->assertOk();
     expect(Task::count())->toBe(0);

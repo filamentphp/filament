@@ -196,6 +196,10 @@ func ProjectList() *filament.RecordList {
 
 By default, a filter uses the attribute of the same name. In this example, `cost` filters `budget`. Use `WithoutAttribute()` to restore the original mapping. A record must match every supplied filter.
 
+Filament checks text and JSON numbers against the numeric model field after `ResolveValue()` runs. If `budget` is an integer, `abc` and `1.5` return `InvalidSelection("filters.cost")` unless your filter converts them to valid integers.
+
+Match the width of each numeric model field to its database column. For example, use `int64` for a `BigInteger` column.
+
 Like a [select field](../forms/select), `Options()` accepts value and label pairs or a `[]forms.SelectOption`. Use `forms.NewSelectOption(project.ID, project.Name)` to compare against the original string or integer ID, even when the caller supplies a string. Give each key a distinct string representation.
 
 To load options when a caller uses the filter, a table displays it or Filament generates an OpenAPI document, pass a callback to `Options()`. This example assumes your user model has an `IsAdmin` boolean:

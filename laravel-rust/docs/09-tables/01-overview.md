@@ -4,9 +4,11 @@ title: Overview
 
 ## Introduction
 
-A `Table` displays a [resource list](../resources/overview) or [records you supply](#supplying-your-own-records). Add it to a page's schema where you want it to appear.
+A `Table` displays a [resource list](../resources/overview), [records from a query](#displaying-records-from-a-query) or [records you supply](#supplying-your-own-records). Add it to a page's schema where you want it to appear.
 
-Use `table()` on the resource to define its columns and list defaults. This example uses the `Project` model and signed-in `User` from the [resources guide](../resources/overview#defining-a-resource):
+To preserve pagination and unfinished filter edits, enable real-time updates on a sibling component, not on the table or a parent containing it.
+
+Use `table()` on the resource to define its columns and list defaults. This example uses the `Project` model and signed-in `User` from the [resources guide](../resources/overview#defining-a-resource), with an additional `active: bool` field on `Project`:
 
 ```rust
 use filament::resources::filters::SelectFilter;
@@ -140,7 +142,7 @@ Use `format_state_using()` to change the displayed value without changing the un
 use filament::tables::TextColumn;
 use serde_json::json;
 
-fn status() -> TextColumn {
+fn status<A>() -> TextColumn<A> {
     TextColumn::new("status")
         .format_state_using(|_, state| async move {
             Ok(if state == "open" { json!("In progress") } else { state })
@@ -158,7 +160,7 @@ use filament::resources::Record;
 use filament::tables::TextColumn;
 use serde_json::json;
 
-fn reference() -> TextColumn {
+fn reference<A>() -> TextColumn<A> {
     TextColumn::new("reference")
         .state(|_: Context, record: Record<String>| async move {
             Ok(json!(format!("Project {}", record.key)))
@@ -172,19 +174,84 @@ Callbacks receive the original integers. Filament sends integers outside JavaScr
 
 ## Opening records
 
-Use `record_url()` to make the rows clickable. Filament reloads the selected page and checks resource record access before passing the projected row to the callback:
+Use `record_url("/projects")` to open the same URL for every row, or pass a callback to choose a URL for each record. Filament reloads the selected page and checks resource record access before passing the projected row to the callback:
 
 ```rust
+use filament::resources::Record;
 use filament::tables::Table;
 
 fn link_projects<A>(table: Table<A>) -> Table<A> {
-    table.record_url(|_, record| async move {
+    table.record_url(|_, record: Record<String>| async move {
         Ok(format!("/projects/{}", record.key))
     })
 }
 ```
 
+<DynamicSetting language="rust" methods="record_url()" expressions="none" />
+
 The key is a string, including for numeric model keys. Validate untrusted destinations and authorize the destination independently.
+
+Use `without_record_url()` on a mounted table to disable navigation, including a URL inherited from the resource.
+
+## Displaying records from a query
+
+With the `database` feature and a Laravel database driver, pass a model builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, sorting and pagination to that selection:
+
+```rust
+use filament::resources::filters::Filter;
+use filament::tables::{Table, TextColumn};
+use laravel::model::model;
+
+#[model]
+struct Task {
+    id: u64,
+    name: String,
+    status: String,
+    is_public: bool,
+}
+
+Table::new()
+    .query(Task::query()
+        .filter(Task::is_public.eq(true)))
+    .columns([
+        TextColumn::new(Task::name)
+            .sortable(true),
+        TextColumn::new(Task::status),
+    ])
+    .filters([Filter::new(Task::status)])
+    .default_sort(Task::name)
+    .paginated([10, 25])
+```
+
+<DynamicSetting language="rust" methods="query()" expressions="none" />
+
+For request-specific restrictions, pass a callback. For example, if your middleware verifies project access and stores the current project ID in the session:
+
+```rust
+use filament::Context;
+use filament::tables::{Table, TextColumn};
+use laravel::model::model;
+
+#[model]
+struct Task {
+    id: u64,
+    project_id: u64,
+    name: String,
+}
+
+Table::new()
+    .query(|context: Context| async move {
+        let project_id = context.request().session()?.get::<u64>("project-id");
+
+        Ok(Task::query()
+            .filter(Task::project_id.is_in(project_id)))
+    })
+    .columns([TextColumn::new(Task::name)])
+```
+
+Use `default_sort()` instead of ordering the query. Leave limits and offsets to the table and use `records()` for unions or custom pagination.
+
+Calling `query()` again replaces the previous query. Use `without_query()` before switching to `resource()` or `records()`.
 
 ## Supplying your own records
 
@@ -208,6 +275,8 @@ Table::new()
 The callback receives `Context` and `filament::tables::ListOptions`. Restrict the records to the current caller on every request and apply `filters`, `sort` and `direction` before paginating.
 
 With `paginated([10, 25])`, use `page` and `per_page` to load the requested page. Return `laravel::pagination::Paginator::new(rows, total, options.per_page, options.page)` with the count of all matching records.
+
+Use `without_records()` to remove a custom provider before switching to `query()` or `resource()`.
 
 ## Creating a custom column
 

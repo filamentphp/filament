@@ -269,12 +269,14 @@ it('retains custom comparisons on both the source and the API filters', function
         ->attributes([Attribute::make('name'), Attribute::make('status')])
         ->list(RecordList::make()->filters($customizeApi ? $standard : $custom))
         ->api(Api::make()->defaultList(static fn (RecordList $list) => $list->filters($customizeApi ? $custom : $standard)));
-    Panel::make('staff')->resources([$projects])->register();
+    Panel::make('staff')->openApi()->resources([$projects])->register();
     $this->actingAs(new GenericUser(['id' => 1]));
     $this->get('/api/staff/projects?filter[name]=Ash')->assertOk()->assertJsonPath('data.0.attributes.name', $customizeApi ? 'Ash' : 'Oak');
     $this->get('/api/staff/projects?filter[name]=Oak')->assertBadRequest();
     $this->get('/api/staff/projects?filter[status]=closed')->assertBadRequest();
     $this->get('/api/staff/projects?filter[status]=open')->assertBadRequest();
+    $parameters = $this->get('/api/staff/openapi.json')->assertOk()->json('paths./api/staff/projects.get.parameters');
+    expect(array_column($parameters, 'name'))->not->toContain('filter[status]');
 })->with([true, false]);
 
 it('compares distinct filter codes exactly and documents only shared choices from custom getters', function (): void {
@@ -309,6 +311,31 @@ it('compares distinct filter codes exactly and documents only shared choices fro
     $this->get('/api/staff/projects?filter[status]=draft')->assertBadRequest();
     $parameters = $this->get('/api/staff/openapi.json')->assertOk()->json('paths./api/staff/projects.get.parameters');
     expect(array_column($parameters, 'schema', 'name')['filter[status]']['enum'])->toBe(['open']);
+});
+
+it('validates free-form numeric comparisons and skips schema queries for a finite API selection', function (): void {
+    DB::statement('alter table projects add column rating float4');
+    $projects = Resource::make(ApiProject::class)->slug('projects')
+        ->table(Table::make()->columns([TextColumn::make('budget'), TextColumn::make('rating')]))
+        ->list(RecordList::make()->filters([Filter::make('cost')->attribute('budget'), Filter::make('rating')]))
+        ->api(Api::make()->defaultList(static fn (RecordList $list) => $list->filters([
+            SelectFilter::make('cost')->attribute('budget')->options([50 => 'Fifty']),
+        ])));
+    Panel::make('staff')->resources([$projects])->pages([Page::make('overview')->content([Table::make()->resource('projects')])])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+
+    $read = fn (array $filters) => $this->postJson('/staff/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['filters' => $filters],
+    ]);
+    $read(['cost' => 1.5])->assertUnprocessable();
+    $read(['cost' => true])->assertUnprocessable();
+    $read(['rating' => '1e50'])->assertUnprocessable();
+    $read(['rating' => '1e-50'])->assertUnprocessable();
+    $read(['rating' => '1.5'])->assertOk();
+
+    DB::enableQueryLog();
+    $this->get('/api/staff/projects?filter[cost]=50')->assertOk()->assertJsonPath('data.0.id', '3');
+    expect(DB::getQueryLog())->toHaveCount(2);
 });
 
 it('resolves dynamic resource filters over a fixed table only once per API operation', function (): void {

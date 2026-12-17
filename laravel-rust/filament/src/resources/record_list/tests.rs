@@ -10,6 +10,35 @@ struct Project {
     id: u64,
     name: String,
     status: String,
+    rating: f32,
+    estimate: Option<f32>,
+}
+
+#[test]
+fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> laravel::Result<()> {
+    let projects = Resource::new(Project::query)
+        .attributes([
+            Attribute::new(Project::rating),
+            Attribute::new(Project::estimate),
+        ])
+        .list(
+            RecordList::new()
+                .filters([Filter::new(Project::rating), Filter::new(Project::estimate)]),
+        );
+    for name in ["rating", "estimate"] {
+        for value in [json!("1e-100"), json!(1e-100), json!("1e50"), json!(1e50)] {
+            let query = projects.paginate(&()).filter(name, value);
+            let (mut list, fields) = query.selection(&query.layers()?, None)?;
+            let Err(error) = query.query(Project::query(), &mut list, &fields) else {
+                panic!("out-of-range filter for {name} was accepted")
+            };
+            assert!(error.downcast_ref::<InvalidSelection>().is_some());
+        }
+        let query = projects.paginate(&()).filter(name, "0.0e-100");
+        let (mut list, fields) = query.selection(&query.layers()?, None)?;
+        let _ = query.query(Project::query(), &mut list, &fields)?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -99,7 +128,7 @@ fn inherited_filters_keep_their_native_keys_and_bindings_on_named_routes() -> la
             ]),
         )
         .lists([("active", RecordList::new())]);
-    let api = Api::new().modify_list_using("active", |list| {
+    let api = Api::new().modify_list_using("active", |(), list| {
         list.filters([
             SelectFilter::new("key")
                 .attribute("id")

@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -56,16 +57,12 @@ type Resource[T any] struct {
 
 // NewResource starts with an unscoped query and a default list, returning keys only.
 func NewResource[T any]() *Resource[T] {
-	typeOf := reflect.TypeFor[T]()
-	key, err := model.KeyField(typeOf)
-	if err != nil {
-		panic(err)
-	}
+	key, keyType := modelKey[T]()
 
 	return &Resource[T]{
-		slug:    str.Plural(str.Kebab(typeOf.Name())),
-		key:     db.Field{Column: keyColumn[T](key), Index: key.Index},
-		keyType: key.Type,
+		slug:    str.Plural(str.Kebab(reflect.TypeFor[T]().Name())),
+		key:     key,
+		keyType: keyType,
 		list:    NewRecordList(),
 		api:     *NewAPI().Enabled(false),
 	}
@@ -164,7 +161,7 @@ func (r *Resource[T]) Attributes[V []ResourceAttribute | func(context.Context) (
 // Table supplies default attributes and list settings. Explicit resource
 // attributes and list settings take precedence regardless of call order.
 func (r *Resource[T]) Table(table *Table) *Resource[T] {
-	if table == nil || table.resource != "" || table.records != nil || table.list != "" {
+	if table == nil || table.resource != "" || table.query != nil || table.records != nil || table.list != "" {
 		panic("filament: a resource supplies its table's records and list")
 	}
 	r.table = table
@@ -224,7 +221,7 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 	if err != nil {
 		return nil, err
 	}
-	result := r.project(record, fields)
+	result := projectModel(record, r.key, fields)
 
 	return &result, nil
 }
@@ -245,12 +242,17 @@ func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...Li
 	if err != nil {
 		return nil, nil, err
 	}
-	results, err := selection.definition.apply(ctx, r.query(ctx, nil), selection, r.key.Column)
+
+	return paginateModels(ctx, r.query(ctx, nil), r.key, selection)
+}
+
+func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList) (*pagination.Paginator[Record], *resolvedList, error) {
+	results, err := selection.definition.apply(ctx, query, selection, key.Column)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	return results.Map(func(record T) Record { return r.project(record, selection.fields) }), selection, nil
+	return results.Map(func(record T) Record { return projectModel(record, key, selection.fields) }), selection, nil
 }
 
 func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ...ListOptions) (*resolvedList, error) {
@@ -280,7 +282,12 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 		return nil, errors.New("filament: unknown resource list")
 	}
 	if read.override != nil {
-		override := read.override()
+		list := NewRecordList()
+		override, err := read.override(ctx, list)
+		if err != nil {
+			return nil, err
+		}
+		override = cmp.Or(override, list)
 		definition = definition.forAPI(override, r.list, r.lists[request.List])
 		read.only = intersectAllowed(read.only, override.only)
 	}
@@ -362,10 +369,20 @@ func restrictQuery[T any](ctx context.Context, query *model.Builder[T], key stri
 	return query.WhereIn(key, scope.Reorder().Select(key))
 }
 
+func modelKey[T any]() (db.Field, reflect.Type) {
+	key, err := model.KeyField(reflect.TypeFor[T]())
+	if err != nil {
+		panic(err)
+	}
+
+	return db.Field{Column: keyColumn[T](key), Index: key.Index}, key.Type
+}
+
 type resourceField struct {
 	db.Field
-	attribute *Attribute
-	order     int
+	attribute  *Attribute
+	order      int
+	columnType reflect.Type
 }
 
 func nilResourceDefinition(definition any) bool {
@@ -383,11 +400,13 @@ func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]res
 			return nil, err
 		}
 	} else if r.table != nil {
-		for attribute := range r.table.bindings {
-			attributes = append(attributes, attribute)
-		}
+		attributes = r.table.boundAttributes()
 	}
 
+	return modelFields[T](ctx, attributes, only)
+}
+
+func modelFields[T any](ctx context.Context, attributes []ResourceAttribute, only []string) (map[string]resourceField, error) {
 	fields := map[string]resourceField{}
 	seen := map[string]bool{}
 	for _, definition := range attributes {
@@ -420,8 +439,8 @@ func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]res
 			if err != nil {
 				return nil, err
 			}
-			if !hiddenColumn(reflect.TypeFor[T](), field) {
-				fields[column] = resourceField{field, attribute, len(fields)}
+			if columnType := visibleColumnType(reflect.TypeFor[T](), field); columnType != nil {
+				fields[column] = resourceField{field, attribute, len(fields), columnType}
 			}
 		}
 	}
@@ -429,27 +448,27 @@ func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]res
 	return fields, nil
 }
 
-func hiddenColumn(modelType reflect.Type, field db.Field) bool {
+func visibleColumnType(modelType reflect.Type, field db.Field) reflect.Type {
 	for _, index := range field.Index {
 		if modelType.Kind() == reflect.Pointer {
 			modelType = modelType.Elem()
 		}
 		part := modelType.Field(index)
 		if part.Tag.Get("json") == "-" {
-			return true
+			return nil
 		}
 		modelType = part.Type
 	}
 
-	return false
+	return modelType
 }
 
-func (r *Resource[T]) project(record T, fields map[string]resourceField) Record {
+func projectModel[T any](record T, key db.Field, fields map[string]resourceField) Record {
 	value := reflect.ValueOf(&record).Elem()
 	attributes := make(map[string]any, len(fields))
 	for column, field := range fields {
 		attributes[column] = field.Value(value).Interface()
 	}
 
-	return Record{Key: r.key.Value(value).Interface(), Attributes: attributes}
+	return Record{Key: key.Value(value).Interface(), Attributes: attributes}
 }

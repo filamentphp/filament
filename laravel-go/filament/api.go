@@ -2,6 +2,7 @@ package filament
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -9,14 +10,16 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
+type apiListOverride func(context.Context, *RecordList) (*RecordList, error)
+
 // API selects the reads a resource exposes over HTTP.
 type API struct {
 	enabled          bool
 	record           bool
 	recordOnly       []string
 	defaultList      bool
-	defaultOverride  func() *RecordList
-	listModifiers    map[string]func() *RecordList
+	defaultOverride  apiListOverride
+	listModifiers    map[string]apiListOverride
 	lists            []string
 	only             []string
 	attributeSchemas map[string]map[string]any
@@ -56,8 +59,9 @@ func (a *API) WithoutRecordOnly() *API {
 }
 
 // DefaultList enables the unnamed route with API-specific settings, or resets
-// its settings and turns the route on or off with a boolean.
-func (a *API) DefaultList[V bool | *RecordList](list V) *API {
+// its settings and turns the route on or off with a boolean. A callback gets
+// a fresh list for each read, including OpenAPI. Returning nil keeps that list.
+func (a *API) DefaultList[V bool | *RecordList | func(context.Context, *RecordList) (*RecordList, error)](list V) *API {
 	switch value := any(list).(type) {
 	case bool:
 		a.defaultList, a.defaultOverride = value, nil
@@ -74,7 +78,12 @@ func (a *API) DefaultList[V bool | *RecordList](list V) *API {
 			snapshot.filters = filters
 		}
 		a.defaultList = true
-		a.defaultOverride = func() *RecordList { return &snapshot }
+		a.defaultOverride = func(context.Context, *RecordList) (*RecordList, error) { return &snapshot, nil }
+	case func(context.Context, *RecordList) (*RecordList, error):
+		if value == nil {
+			panic("filament: use DefaultList(true) to reset the default API list")
+		}
+		a.defaultList, a.defaultOverride = true, value
 	}
 
 	return a
@@ -89,24 +98,27 @@ func (a *API) Lists(names ...string) *API {
 
 // ModifyListUsing configures a fresh set of overrides for each read of a
 // named list without exposing it. Returning nil keeps the supplied builder.
-func (a *API) ModifyListUsing[V func(*RecordList) *RecordList | func(*RecordList)](name string, modify V) *API {
+func (a *API) ModifyListUsing[V func(*RecordList) *RecordList | func(*RecordList) | func(context.Context, *RecordList) (*RecordList, error)](name string, modify V) *API {
 	if modify == nil {
 		panic("filament: use WithoutModifyListUsing to reset a named API list")
 	}
 	a.listModifiers = maps.Clone(a.listModifiers)
 	if a.listModifiers == nil {
-		a.listModifiers = map[string]func() *RecordList{}
+		a.listModifiers = map[string]apiListOverride{}
 	}
-	a.listModifiers[name] = func() *RecordList {
-		list := NewRecordList()
-		switch configure := any(modify).(type) {
-		case func(*RecordList) *RecordList:
-			return cmp.Or(configure(list), list)
-		case func(*RecordList):
-			configure(list)
+	switch configure := any(modify).(type) {
+	case func(context.Context, *RecordList) (*RecordList, error):
+		a.listModifiers[name] = configure
+	case func(*RecordList) *RecordList:
+		a.listModifiers[name] = func(_ context.Context, list *RecordList) (*RecordList, error) {
+			return configure(list), nil
 		}
+	case func(*RecordList):
+		a.listModifiers[name] = func(_ context.Context, list *RecordList) (*RecordList, error) {
+			configure(list)
 
-		return list
+			return list, nil
+		}
 	}
 
 	return a

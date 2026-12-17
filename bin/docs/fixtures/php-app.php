@@ -27,6 +27,8 @@ namespace App\Models {
     /** @property string $name */
     class Project extends Model {}
 
+    class Task extends Model {}
+
     class Category extends Model {}
 
     class Comment extends Model {}

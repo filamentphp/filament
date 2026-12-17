@@ -3,6 +3,7 @@ package admin
 
 import (
 	"context"
+	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
@@ -63,7 +64,13 @@ func projects() *filament.Resource[models.Project] {
 			return query.WhereEq("owner", selection.owner)
 		}).
 		Table(tables.NewTable().
-			Columns(tables.NewTextColumn("name").Sortable(true)).
+			Columns(
+				tables.NewTextColumn("name").Sortable(true),
+				tables.NewTextColumn("updated_at").Label("Last updated").
+					FormatStateUsing(func(_ *filament.Context, state any) (any, error) {
+						return state.(time.Time).Format("Jan 2, 2006"), nil
+					}),
+			).
 			DefaultSort("name").
 			EmptyState(func(ctx *filament.Context, emptyState *schemas.EmptyState) (filament.Component, error) {
 				return emptyState.

@@ -2,8 +2,11 @@ package filament_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,8 +17,219 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/db/sqlite"
 	"go.laravel.com/model"
+	"go.laravel.com/schema"
 )
+
+func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t *testing.T) {
+	var cases []struct {
+		Arguments map[string]any
+		Keys      []string
+		Total     int
+		Status    int
+	}
+	var fixture struct{ Projects []db.Values }
+	for path, target := range map[string]any{"query-table.json": &cases, "reads.json": &fixture} {
+		data, err := os.ReadFile("../../conformance/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, target); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	query := model.Query[project]().WhereEq("organization_id", 7).OrderBy("budget")
+	for _, source := range []string{"fixed", "contextual"} {
+		t.Run(source, func(t *testing.T) {
+			table := tables.NewTable().
+				Columns(tables.NewTextColumn("name").Sortable(true), tables.NewTextColumn("status"), tables.NewTextColumn("organization_id")).
+				Filters([]filament.ListFilter{filters.NewFilter("status")}).
+				DefaultSort("name").Paginated(2, 5).
+				RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
+					return fmt.Sprintf("/projects/%d", record.Key), nil
+				})
+			if source == "fixed" {
+				table.Query[project](func(*filament.Context) (*model.Builder[project], error) {
+					return nil, errors.New("replaced query called")
+				}).Query[project](query)
+			} else {
+				table.Query[project](model.Query[project]()).Query[project](func(*filament.Context) (*model.Builder[project], error) {
+					return query, nil
+				})
+			}
+			client := newPage(t, table)
+			if err := db.Table("projects").Insert(client.Context(), fixture.Projects...); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, test := range cases {
+				response := client.PostJSON(methodsURL, call("table", "getRecords", test.Arguments, nil))
+				if test.Status != 0 {
+					response.AssertStatus(test.Status)
+
+					continue
+				}
+				response.AssertOK().AssertJSONPath("result.total", test.Total).AssertJSONCount("result.columns", 2).
+					AssertJSONCount("result.records", len(test.Keys))
+				for index, key := range test.Keys {
+					response.AssertJSONPath(fmt.Sprintf("result.records.%d.key", index), key)
+				}
+			}
+			keys, err := query.Pluck[int64](client.Context(), "id")
+			if err != nil || !slices.Equal(keys, []int64{6, 4, 5, 3, 1, 8}) {
+				t.Fatalf("got %v, %v, want the original query in budget order", keys, err)
+			}
+
+			open := call("table", "openRecord", map[string]any{"key": "6"}, nil)
+			client.PostJSON(methodsURL, open).AssertOK().AssertJSONPath("result", "/projects/6")
+			if _, err := db.Table("projects").WhereEq("id", 6).Update(client.Context(), db.Values{"organization_id": 9}); err != nil {
+				t.Fatal(err)
+			}
+			client.PostJSON(methodsURL, open).AssertNotFound()
+		})
+	}
+}
+
+func TestTableQueriesKeepTheSourceConnectionAndFilterEveryBranchBeforePagination(t *testing.T) {
+	archive, err := db.Open(db.Config{URL: "sqlite::memory:"}, sqlite.Driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = archive.Close() })
+	ctx := archive.Context(t.Context())
+	if err := resourceMigration.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []project{
+		{ID: 1, Name: "Closed", Status: "closed", OrganizationID: 7},
+		{ID: 2, Name: "Oak", Status: "open", OrganizationID: 7},
+		{ID: 3, Name: "Ash", Status: "open", OrganizationID: 9},
+		{ID: 4, Name: "Other", Status: "open", OrganizationID: 10},
+	} {
+		if err := model.Create(ctx, &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	query := model.Query[project]().On(archive).Join("projects as peers", "peers.status", "=", "status").
+		WhereEq("organization_id", 7).OrWhereEq("organization_id", 9).OrderBy("id")
+	client := newPage(t, tables.NewTable().Query[project](query).
+		Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status")).
+		Filters([]filament.ListFilter{filters.NewFilter("status")}).DefaultSort("name").Paginated(1))
+	if err := model.Create(client.Context(), &project{ID: 3, Name: "Current", Status: "open", OrganizationID: 7}); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"filters": map[string]string{"status": "open"}}, nil)).
+		AssertOK().AssertJSONPath("result.total", 2).AssertJSONCount("result.records", 1).
+		AssertJSONPath("result.records.0.cells.0.props.state", "Ash")
+}
+
+func TestTableQueriesCanPageModelsWithPostgreSQLJSONColumns(t *testing.T) {
+	type report struct {
+		ID       int64
+		Name     string
+		Metadata string
+	}
+	client := newPage(t, tables.NewTable().Query[report](model.Query[report]()).
+		Columns(tables.NewTextColumn("name")).DefaultSort("name").Paginated(1))
+	ctx := client.Context()
+	if err := schema.Create(ctx, "reports", func(columns *schema.Blueprint) {
+		columns.Temporary()
+		columns.ID()
+		columns.String("name")
+		// PostgreSQL has no equality operator for JSON, unlike JSONB.
+		columns.JSON("metadata")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("reports").Insert(ctx,
+		db.Values{"name": "Oak", "metadata": `{"active":true}`},
+		db.Values{"name": "Ash", "metadata": `{"active":false}`},
+	); err != nil {
+		t.Fatal(err)
+	}
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.total", 2).
+		AssertProp("page.schema.0.props.records.0.cells.0.props.state", "Ash")
+}
+
+func TestTableQueriesPaginateByDefaultAndResolveOnceForEachCaller(t *testing.T) {
+	calls := 0
+	client := newPage(t, tables.NewTable().Query[project](func(ctx *filament.Context) (*model.Builder[project], error) {
+		calls++
+
+		return model.Query[project]().WhereEq("organization_id", auth.User[projectAccess](ctx).Tenant), nil
+	}).Columns(tables.NewTextColumn("name")).RecordURL("/projects"))
+	if err := model.Create(client.Context(), &project{ID: 1, OrganizationID: 7}); err != nil {
+		t.Fatal(err)
+	}
+	client.ActingAs(&projectAccess{Tenant: 7}).Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.paginationPageOptions", []int{5, 10, 25, 50}).
+		AssertProp("page.schema.0.props.perPage", 10).AssertProp("page.schema.0.props.total", 1)
+	client.ActingAs(&projectAccess{Tenant: 9}).PostJSON(methodsURL, call("table", "openRecord", map[string]any{"key": "1"}, nil)).AssertNotFound()
+	if calls != 2 {
+		t.Fatalf("got %d query calls, want 2", calls)
+	}
+}
+
+func TestTableQueriesRequireColumnsAndExcludeOtherSourcesUntilRemoved(t *testing.T) {
+	query := func() *tables.Table {
+		return tables.NewTable().Query[project](model.Query[project]()).Columns(tables.NewTextColumn("name"))
+	}
+	rows := func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil }
+	for _, table := range []*tables.Table{
+		query().Resource("projects"), query().Records(rows), query().List("saved"), query().Columns(), query().WithoutQuery(),
+	} {
+		if err := table.Validate(); err == nil {
+			t.Error("accepted an invalid table source")
+		}
+	}
+	if err := query().WithoutQuery().Records(rows).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if err := query().Records(rows).WithoutRecords().Validate(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("accepted a query on a resource's table definition")
+		}
+	}()
+	filament.NewResource[project]().Table(query())
+}
+
+func TestTablesReopenPointerBackedModelKeysUnlessTheMountDisablesNavigation(t *testing.T) {
+	row := project{ID: 7, Name: "Elm"}
+	type project struct {
+		ID   *int64
+		Name string
+	}
+	projects := filament.NewResource[project]().Table(tables.NewTable().Columns(tables.NewTextColumn("name")).RecordURL("/projects"))
+	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content([]filament.Component{
+		tables.NewTable().Resource("projects"),
+		tables.NewTable().Resource("projects").Key("disabled").RecordURL("/other").WithoutRecordURL(),
+		tables.NewTable().Query[project](model.Query[project]()).Columns(tables.NewTextColumn("name")).WithoutRecordURL().RecordURL("/projects"),
+	})))
+	if err := model.Create(client.Context(), &row); err != nil {
+		t.Fatal(err)
+	}
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.records.0.key", "7").
+		AssertProp("page.schema.1.props.hasRecordUrl", false).AssertProp("page.schema.2.props.records.0.key", "7")
+	for _, component := range []string{"projects", "table"} {
+		client.PostJSON(methodsURL, call(component, "openRecord", map[string]any{"key": "7"}, nil)).AssertOK().AssertJSONPath("result", "/projects")
+		client.PostJSON(methodsURL, call(component, "openRecord", map[string]any{"key": "07"}, nil)).AssertNotFound()
+	}
+	client.PostJSON(methodsURL, call("disabled", "openRecord", map[string]any{"key": "7"}, nil)).AssertNotFound()
+}
+
+func TestTableCustomRecordsStillRequireScalarKeys(t *testing.T) {
+	client := newPage(t, tables.NewTable().Columns(tables.NewTextColumn("name")).
+		Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+			return []filament.Record{{Key: new("007")}}, nil
+		}))
+	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{}, nil)).AssertInternalServerError()
+}
 
 func TestTableBindingsSupplyResourceDefaultsWithoutRenderingDirectReads(t *testing.T) {
 	ctx := newClient(t).Context()
@@ -316,6 +530,67 @@ func TestTableEmptyStatesRejectFieldsAndInlineFormsInsideASurroundingForm(t *tes
 			newPage(t, forms.NewForm("edit").Schema(filament.NewSchema(dynamic))).Get(editPage).AssertInternalServerError()
 		})
 	}
+}
+
+type projectBudgetFilter struct{ *filters.Filter }
+
+func (f *projectBudgetFilter) ResolveValue(ctx context.Context, value any) (any, error) {
+	if value == "free" {
+		return int64(0), nil
+	}
+
+	return f.Filter.ResolveValue(ctx, value)
+}
+
+func TestTableQueriesValidateNumericFiltersAfterCustomConversions(t *testing.T) {
+	client := newPage(t, tables.NewTable().Query[project](model.Query[project]()).
+		Columns(tables.NewTextColumn("budget"), tables.NewTextColumn("active")).
+		Filters([]filament.ListFilter{
+			&projectBudgetFilter{filters.NewFilter("cost").Attribute("budget")},
+			filters.NewFilter("active"),
+		}))
+	if err := model.Create(client.Context(), &project{ID: 1, Budget: 0, Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(client.Context(), &project{ID: 2, Budget: 1 << 32}); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []any{"abc", "1.5", "9223372036854775808", 1.5, 1e20, true, false} {
+		client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"filters": map[string]any{"cost": value}}, nil)).
+			AssertUnprocessable().AssertInvalid("arguments.filters.cost")
+	}
+	for _, value := range []any{"free", "0", 0, int64(1 << 32)} {
+		client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"filters": map[string]any{"cost": value}}, nil)).
+			AssertOK().AssertJSONPath("result.total", 1)
+	}
+	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"filters": map[string]any{"active": true}}, nil)).
+		AssertOK().AssertJSONPath("result.total", 1)
+}
+
+func TestTableQueriesDistinguishZeroFromFloatingPointUnderflow(t *testing.T) {
+	type review struct {
+		ID     int64
+		Rating float32
+	}
+	client := newPage(t, tables.NewTable().Query[review](model.Query[review]()).
+		Columns(tables.NewTextColumn("rating")).Filters([]filament.ListFilter{filters.NewFilter("rating")}))
+	ctx := client.Context()
+	if err := schema.Create(ctx, "reviews", func(columns *schema.Blueprint) {
+		columns.Temporary()
+		columns.ID()
+		columns.Float("rating")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(ctx, &review{ID: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"1e-100", "1e50"} {
+		client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"filters": map[string]string{"rating": value}}, nil)).
+			AssertUnprocessable().AssertInvalid("arguments.filters.rating")
+	}
+	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"filters": map[string]string{"rating": "0.0e-100"}}, nil)).
+		AssertOK().AssertJSONPath("result.total", 1)
 }
 
 type projectNameFilter struct{ *filters.Filter }

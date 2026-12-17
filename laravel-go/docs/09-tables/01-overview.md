@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-A table displays records from a [resource](../resources/overview) or a callback. Use `Columns()` to choose which values to display and in which order:
+A table displays records from a [resource](../resources/overview), a [query](#displaying-records-from-a-query) or a [callback](#supplying-your-own-records). Use `Columns()` to choose which values to display and in which order:
 
 ```go
 import (
@@ -64,6 +64,8 @@ filament.NewPage("projects").
 ```
 
 The component key defaults to the resource slug, or `table` for a standalone table. Give each table a different `Key()` when displaying the same resource twice.
+
+To preserve pagination and unfinished filter edits, enable [real-time updates](../schemas/realtime) on a sibling component, not on the table or a parent containing it.
 
 ### Inferring resource attributes and lists
 
@@ -192,9 +194,72 @@ tables.NewTable().
 	})
 ```
 
+Authorize access independently at the destination URL. Use `WithoutRecordURL()` to disable navigation, even when the resource defines a URL.
+
+## Displaying records from a query
+
+Pass a Laravel model builder to `Query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, sorting and pagination to that selection:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/filters"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/model"
+)
+
+type Task struct {
+	ID       int64
+	Name     string
+	Status   string
+	IsPublic bool
+}
+
+tables.NewTable().
+	Query[Task](model.Query[Task]().
+		WhereEq("is_public", true)).
+	Columns(
+		tables.NewTextColumn("name").
+			Sortable(true),
+		tables.NewTextColumn("status"),
+	).
+	Filters([]filament.ListFilter{filters.NewFilter("status")}).
+	DefaultSort("name").
+	Paginated(10, 25)
+```
+
+<DynamicSetting language="go" methods="Query()" expressions="none" />
+
+For request-specific restrictions, pass a callback. For example, if your middleware verifies project access and stores the current project ID in the session:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/model"
+)
+
+type Task struct {
+	ID        int64
+	ProjectID int64
+	Name      string
+}
+
+tables.NewTable().
+	Query[Task](func(ctx *filament.Context) (*model.Builder[Task], error) {
+		return model.Query[Task]().
+			WhereEq("project_id", ctx.Request().Session().Get("project-id")), nil
+	}).
+	Columns(tables.NewTextColumn("name"))
+```
+
+Use `DefaultSort()` instead of ordering the query. Leave limits and offsets to the table and use `Records()` for unions or custom pagination.
+
+Calling `Query()` again replaces the previous query. Use `WithoutQuery()` before switching to `Resource()` or `Records()`.
+
 ## Supplying your own records
 
-Use `Records()` instead of `Resource()` for a standalone table. Return only records the caller may see, each with a unique, stable string or integer key:
+Use `Records()` instead of `Resource()` or `Query()` to supply records from your application. Return only records the caller may see, each with a unique, stable string or integer key:
 
 ```go
 import (
@@ -213,6 +278,8 @@ tables.NewTable().
 ```
 
 Apply the filters and ordering in `options` before returning records. If you set `Paginated()` or `PaginationPageOptions()`, apply `options.Page` and `options.PerPage` too and return `(*pagination.Paginator[filament.Record], error)` from `go.laravel.com/pagination` with the total before pagination.
+
+Use `WithoutRecords()` to remove the callback before switching to `Query()` or `Resource()`.
 
 ## Creating a custom column
 

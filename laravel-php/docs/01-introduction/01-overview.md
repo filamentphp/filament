@@ -59,7 +59,7 @@ An [action](../actions/overview) is a button or link in a schema. It can run a s
 
 A [resource](../resources/overview) describes which records and attributes a caller may read. You can define filters, sorting and named lists without building a page or table.
 
-A [table](../tables/overview) displays a resource list or records supplied by your application.
+A [table](../tables/overview) displays a resource list, an Eloquent query or records supplied by your application.
 
 ## Writing the frontend
 

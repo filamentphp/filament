@@ -11,6 +11,7 @@ use filament::actions::Action;
 use filament::forms::Form;
 use filament::realtime;
 use filament::schemas::{Component, CustomComponent, Section, Text};
+use filament::tables::{Table, TextColumn};
 use filament::{Context, Page, Panel, Realtime, Subject};
 use laravel::auth::Authenticatable;
 use laravel::config::broadcasting::Reverb;
@@ -612,11 +613,19 @@ async fn updates_need_a_key_and_a_read_only_branch() {
     let write = CustomComponent::new("editor", json!({}))
         .key("editor")
         .write_method("save", |_, _: Value| async { Ok(()) });
-    let invalid: [Component; 7] = [
+    let table = || {
+        Table::new()
+            .key("projects")
+            .columns([TextColumn::new("name")])
+            .records(|_, _| async { Ok(Vec::new()) })
+    };
+    let invalid: [Component; 9] = [
         Text::new("No key").realtime(true).into(),
         Text::new("No key")
             .realtime(|_: Context| async { panic!("evaluated at startup") })
             .into(),
+        table().empty_state(summary.clone()).into(),
+        summary.clone().schema([table()]).into(),
         Form::new("edit").schema([summary.clone()]).into(),
         summary.clone().schema([Form::new("edit")]).into(),
         summary.clone().schema([Action::new("save")]).into(),

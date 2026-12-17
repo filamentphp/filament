@@ -24,7 +24,7 @@ use crate::forms::BoxFuture;
 
 pub(crate) const MEDIA_TYPE: &str = "application/vnd.api+json";
 
-type ListModifier<A> = Arc<dyn Fn(RecordList<A>) -> RecordList<A> + Send + Sync>;
+type ListModifier<A> = Arc<dyn Fn(&A, RecordList<A>) -> RecordList<A> + Send + Sync>;
 
 /// The record and list reads a resource exposes over HTTP.
 #[derive(Clone)]
@@ -98,8 +98,8 @@ impl<A> Api<A> {
         ))
     }
 
-    /// Customizes the default list over HTTP. A boolean clears the override and
-    /// enables or disables the route independently of named lists.
+    /// Customizes the default list with fixed settings or a callback receiving the caller
+    /// and a fresh list. A boolean clears the override and enables or disables the route.
     #[must_use]
     pub fn default_list(mut self, list: impl Into<DefaultList<A>>) -> Self {
         self.default_list = list.into();
@@ -118,7 +118,7 @@ impl<A> Api<A> {
     pub fn modify_list_using(
         mut self,
         name: &'static str,
-        modify: impl Fn(RecordList<A>) -> RecordList<A> + Send + Sync + 'static,
+        modify: impl Fn(&A, RecordList<A>) -> RecordList<A> + Send + Sync + 'static,
     ) -> Self {
         self.list_modifiers.insert(name, Arc::new(modify));
         self
@@ -131,15 +131,20 @@ impl<A> Api<A> {
         self
     }
 
-    pub(super) fn list_settings(&self, name: Option<&str>) -> Option<Arc<RecordList<A>>> {
-        if let Some(name) = name {
-            let modify = self.list_modifiers.get(name)?;
-            return Some(Arc::new(modify(RecordList::new())));
-        }
-        match &self.default_list {
-            DefaultList::Enabled(_) => None,
-            DefaultList::Custom(list) => Some(Arc::clone(list)),
-        }
+    pub(super) fn list_settings(
+        &self,
+        access: &A,
+        name: Option<&str>,
+    ) -> Option<Arc<RecordList<A>>> {
+        let modify = match name {
+            Some(name) => self.list_modifiers.get(name)?,
+            None => match &self.default_list {
+                DefaultList::Enabled(_) => return None,
+                DefaultList::Custom(list) => return Some(Arc::clone(list)),
+                DefaultList::Using(modify) => modify,
+            },
+        };
+        Some(Arc::new(modify(access, RecordList::new())))
     }
 
     /// Limits both lookups and lists to these readable fields or model columns.
@@ -210,10 +215,21 @@ impl<A> fmt::Debug for Api<A> {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub enum DefaultList<A> {
     Enabled(bool),
     Custom(Arc<RecordList<A>>),
+    Using(ListModifier<A>),
+}
+
+impl<A: fmt::Debug> fmt::Debug for DefaultList<A> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Enabled(enabled) => formatter.debug_tuple("Enabled").field(enabled).finish(),
+            Self::Custom(list) => formatter.debug_tuple("Custom").field(list).finish(),
+            Self::Using(_) => formatter.write_str("Using(..)"),
+        }
+    }
 }
 
 impl<A> From<bool> for DefaultList<A> {
@@ -225,6 +241,14 @@ impl<A> From<bool> for DefaultList<A> {
 impl<A> From<RecordList<A>> for DefaultList<A> {
     fn from(list: RecordList<A>) -> Self {
         Self::Custom(Arc::new(list))
+    }
+}
+
+impl<A, F: Fn(&A, RecordList<A>) -> RecordList<A> + Send + Sync + 'static> From<F>
+    for DefaultList<A>
+{
+    fn from(modify: F) -> Self {
+        Self::Using(Arc::new(modify))
     }
 }
 

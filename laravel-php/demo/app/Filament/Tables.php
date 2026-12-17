@@ -2,6 +2,8 @@
 
 namespace App\Filament;
 
+use App\Models\Project;
+use App\Models\Task;
 use Filament\Page;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Record;
@@ -66,6 +68,16 @@ class Tables extends Page
                 ->recordUrl(static fn (Record $record): string => '/admin/tables?project=' . $record->key),
             Section::make('Your saved project')->contained(false)->schema([
                 Table::make()->resource('projects')->list('saved'),
+            ]),
+            Section::make('Project tasks')->contained(false)->schema([
+                Table::make()->key('tasks')
+                    ->query(static fn (Request $request) => Task::query()->whereIn('project_id', Project::query()
+                        ->where('owner', $request->session()->get('project-owner'))
+                        ->whereKey($request->session()->get('project-id'))
+                        ->select('id')))
+                    ->columns([TextColumn::make('position'), TextColumn::make('name')->sortable()])
+                    ->defaultSort('position')
+                    ->emptyStateHeading('No tasks yet'),
             ]),
         ]);
     }

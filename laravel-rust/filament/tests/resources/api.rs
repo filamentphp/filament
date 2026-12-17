@@ -169,10 +169,10 @@ fn catalog() -> Resource<Project, Caller> {
                             .into()]),
                 )
                 .lists(["active"])
-                .modify_list_using("active", |list| {
+                .modify_list_using("active", |_, list| {
                     list.only([Project::name]).paginated([2, 3])
                 })
-                .modify_list_using("summary", |_| panic!("unpublished list")),
+                .modify_list_using("summary", |_, _| panic!("unpublished list")),
         )
 }
 
@@ -305,7 +305,7 @@ async fn named_api_overrides_respect_explicit_limits_and_resolve_settings_once_w
         });
     let api = Api::new()
         .lists(["active"])
-        .modify_list_using("active", move |list| {
+        .modify_list_using("active", move |_, list| {
             modifiers.fetch_add(1, Ordering::Relaxed);
             let condition_calls = Arc::clone(&conditions);
             list.only(["name", "status", "budget"])
@@ -374,14 +374,63 @@ async fn named_api_overrides_respect_explicit_limits_and_resolve_settings_once_w
 }
 
 #[laravel::test]
+async fn api_lists_and_their_document_select_attributes_for_the_current_caller() {
+    let api = Api::new()
+        .default_list(|caller: &Caller, list: RecordList<Caller>| {
+            let field = if caller.role == "manager" {
+                Project::name
+            } else {
+                Project::status
+            };
+            list.only([field])
+        })
+        .lists(["active"])
+        .modify_list_using("active", |caller, list| {
+            let field = if caller.role == "manager" {
+                Project::status
+            } else {
+                Project::name
+            };
+            list.only([field])
+        });
+    let app = staff_api(projects().api(api));
+    app.scope(seed).await.expect("seed projects");
+    for (caller, default, active) in [("manager", "name", "status"), ("member", "status", "name")] {
+        let document = app
+            .get("/api/staff/openapi.json")
+            .token(caller)
+            .await
+            .assert_ok()
+            .json();
+        for (path, field) in [
+            ("/api/staff/projects", default),
+            ("/api/staff/projects/lists/active", active),
+        ] {
+            let body = app.get(path).token(caller).await.assert_ok().json();
+            let attributes = body["data"][0]["attributes"]
+                .as_object()
+                .expect("attributes");
+            assert_eq!(attributes.keys().collect::<Vec<_>>(), [field]);
+            let operation = &document["paths"][path]["get"];
+            assert_eq!(
+                parameters(operation)["fields[projects]"]["schema"]["items"]["enum"],
+                json!([field])
+            );
+            jsonschema::validate(response_schema(operation), &body)
+                .expect("matching response schema");
+        }
+    }
+}
+
+#[laravel::test]
 async fn each_route_can_reset_its_overrides_without_changing_the_resource_or_other_panels() {
     let api = Api::new()
         .record_only(["budget", "name"])
         .only([Project::name, Project::status])
         .default_list(false)
-        .default_list(RecordList::new().only([]).paginated([1]))
-        .modify_list_using("active", |list| list.only([]).paginated([5]))
-        .modify_list_using("active", |list| list.only(["status"]))
+        .default_list(|_: &Caller, list: RecordList<Caller>| list.only([]).paginated([1]))
+        .modify_list_using("active", |_, list| list.only([]).paginated([5]))
+        .modify_list_using("active", |_, list| list.only(["status"]))
         .lists(["active"]);
     let resource = Arc::new(projects().api(api.clone()));
     let registered = Arc::clone(&resource);
@@ -425,7 +474,8 @@ async fn each_route_can_reset_its_overrides_without_changing_the_resource_or_oth
         .token("manager")
         .await
         .assert_ok()
-        .assert_json_path("meta.perPage", 10);
+        .assert_json_path("meta.perPage", 10)
+        .assert_json_path("data.0.attributes", json!({"name":"Oak", "status":"open"}));
     app.get("/api/office/projects/lists/active")
         .token("manager")
         .await

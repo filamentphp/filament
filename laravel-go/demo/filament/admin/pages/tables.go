@@ -10,7 +10,10 @@ import (
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/model"
 	"go.laravel.com/pagination"
+
+	"app/models"
 )
 
 type statusColumn struct {
@@ -68,6 +71,19 @@ func Tables() *filament.Page {
 			}),
 		schemas.NewSection("Your saved project").Contained(false).Schema([]filament.Component{
 			tables.NewTable().Resource("projects").List("saved"),
+		}),
+		schemas.NewSection("Project tasks").Contained(false).Schema([]filament.Component{
+			tables.NewTable().Query[models.Task](func(ctx *filament.Context) (*model.Builder[models.Task], error) {
+				session := ctx.Request().Session()
+				project := model.Query[models.Project]().
+					WhereEq("owner", session.Get("project-owner")).
+					WhereEq("id", session.Get("project-id"))
+
+				return model.Query[models.Task]().WhereIn("project_id", project.Select("id")), nil
+			}).Key("tasks").
+				Columns(tables.NewTextColumn("position"), tables.NewTextColumn("name").Sortable(true)).
+				DefaultSort("position").
+				EmptyStateHeading("No tasks yet"),
 		}),
 	))
 }

@@ -322,6 +322,49 @@ it('inherits the resource empty state and lets each mounted table replace it', f
     expect($projects->calls)->toBe(4);
 });
 
+it('can disable an inherited `recordUrl()` on one table without disabling its siblings', function (): void {
+    $projects = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')])->recordUrl('/projects'));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([
+        Table::make()->resource('projects')->key('summary')->recordUrl(null),
+        Table::make()->resource('projects'),
+    ])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.hasRecordUrl', false)
+        ->assertJsonPath('props.page.schema.1.props.hasRecordUrl', true);
+    $open = ['method' => 'openRecord', 'arguments' => ['key' => '1']];
+    $this->postJson('/admin/overview', ['component' => 'summary', ...$open])->assertNotFound();
+    $this->postJson('/admin/overview', ['component' => 'projects', ...$open])->assertOk()->assertJsonPath('result', '/projects');
+});
+
+it('filters, sorts and pages a standalone `query()` without mutating the builder', function (bool $dynamic): void {
+    $query = Project::query()->where('organization_id', 7)->orderBy('budget');
+    $table = Table::make()
+        ->records(static fn (): array => [])->records(null)
+        ->query($dynamic ? static fn (Table $table): Builder => $query : $query)
+        ->columns([TextColumn::make('name')->sortable(), TextColumn::make('status'), TextColumn::make('organization_id')])
+        ->filters([Filter::make('status')])
+        ->defaultSort('name')->paginated([2, 5])
+        ->recordUrl(static fn (Record $record): string => '/projects/' . $record->key);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+
+    foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/query-table.json'), true, flags: JSON_THROW_ON_ERROR) as $case) {
+        $response = $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => (object) $case['arguments']]);
+        $response->assertStatus($case['status'] ?? 200);
+
+        if (isset($case['keys'])) {
+            $response->assertJsonPath('result.total', $case['total'])->assertJsonCount(2, 'result.columns');
+            expect($response->json('result.records.*.key'))->toBe($case['keys']);
+        }
+    }
+
+    expect($query->pluck('id')->all())->toBe([6, 4, 5, 3, 1, 8]);
+    $open = ['component' => 'table', 'method' => 'openRecord', 'arguments' => ['key' => '6']];
+    $this->postJson('/admin/overview', $open)->assertOk()->assertJsonPath('result', '/projects/6');
+    DB::table('projects')->where('id', 6)->update(['organization_id' => 9]);
+    $this->postJson('/admin/overview', $open)->assertNotFound();
+})->with([false, true]);
+
 it('mounts a named list, shares its controls and rechecks the selected key on every open', function (): void {
     $calls = 0;
     $projects = Resource::make(Project::class)

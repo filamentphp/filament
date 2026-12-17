@@ -30,6 +30,7 @@ type componentSettings struct {
 	hidden                Prop[bool]
 	disabled              Prop[bool]
 	realtime              Prop[bool]
+	ownsDataState         bool
 	subject               subjectSetting
 	subjectKey            *Prop[string]
 	relationship          *relationshipSetting

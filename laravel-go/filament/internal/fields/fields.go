@@ -3,9 +3,9 @@ package fields
 
 import "context"
 
-// SelectFilterValues returns the enabled option keys in declaration order,
-// or nil for other filters. Package filters sets it when imported.
-var SelectFilterValues = func(context.Context, any) ([]string, error) { return nil, nil }
+// SelectFilterValues returns enabled keys and a context that reuses those
+// choices during comparisons. Package filters sets it when imported.
+var SelectFilterValues = func(ctx context.Context, filter any) (context.Context, []string, error) { return ctx, nil, nil }
 
 // ShareSelectFilterOptions resolves a loader shared by a list and its API
 // override only once. Package filters sets it when imported.

@@ -15,6 +15,23 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Pagination\LengthAwarePaginator;
 
+it('rejects `realtime()` on the table or a parent that would replace its state', function (bool $onParent): void {
+    $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => []);
+    $target = $onParent ? Section::make('Projects')->key('projects')->schema([$table]) : $table;
+
+    Panel::make('admin')->pages([Page::make('overview')->content([$target->realtime()])])->register();
+})->with([true, false])->throws(LogicException::class, 'Real-time updates require a keyed, read-only page component.');
+
+it('requires one standalone data source and can clear `query()` before using `records()`', function (): void {
+    $table = Table::make()->columns([TextColumn::make('name')])
+        ->query(static fn (): never => throw new LogicException('Query ran during validation.'))
+        ->records(static fn (): array => []);
+
+    expect(fn () => $table->validate())->toThrow(LogicException::class, 'A standalone table needs columns and either a query or custom records.');
+    Panel::make('admin')->pages([Page::make('overview')->content([$table->query(null)])])->register();
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.records', []);
+});
+
 it('resolves a customized empty state and dispatches its footer methods without reloading records', function (): void {
     $loads = 0;
     $table = Table::make()

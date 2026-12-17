@@ -316,6 +316,53 @@ func TestResourceAPIRouteSettingsCanBeResetWithoutChangingEarlierPanelsOrDirectR
 	}
 }
 
+func TestResourceAPIListOverridesAndOpenAPIUseFreshSettingsForEachCaller(t *testing.T) {
+	failure := errors.New("membership unavailable")
+	configure := func(ctx context.Context, list *filament.RecordList) (*filament.RecordList, error) {
+		switch auth.User[panelUser](ctx).Membership {
+		case "unavailable":
+			return nil, failure
+		case "manager":
+			return list, nil
+		default:
+			return list.Only("name"), nil
+		}
+	}
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("name"), filament.NewAttribute("status"),
+	}).Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().Where("active", true)}).
+		API(filament.NewAPI().DefaultList(configure).Lists("active").ModifyListUsing("active", configure))
+	staff := filament.NewPanel("staff").OpenAPI(true).Resources(projects)
+	office := filament.NewPanel("office").OpenAPI(true).Resources(projects.API(func(api *filament.API) {
+		api.DefaultList(true).WithoutModifyListUsing("active")
+	}))
+	client := newClient(t, staff, office)
+	if err := model.Create(client.Context(), &project{ID: 1, Name: "Oak", Active: true, Status: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		panel, membership string
+		attributes        map[string]string
+		fields            []string
+	}{
+		{"staff", "member", map[string]string{"name": "Oak"}, []string{"name"}},
+		{"staff", "manager", map[string]string{"name": "Oak", "status": "open"}, []string{"name", "status"}},
+		{"office", "member", map[string]string{"name": "Oak", "status": "open"}, []string{"name", "status"}},
+	} {
+		reader := client.ActingAs(&panelUser{ID: 1, Membership: test.membership})
+		prefix := "/api/" + test.panel
+		document := reader.Get(prefix + "/openapi.json").AssertOK().JSON[map[string]any]()
+		for _, path := range []string{prefix + "/projects", prefix + "/projects/lists/active"} {
+			reader.Get(path).AssertOK().AssertJSONPath("data.0.attributes", test.attributes)
+			operation := openAPIObject(document, "paths", path, "get")
+			assertKeys(t, openAPIObject(responseSchema(operation, "200"), "properties", "data", "items", "properties", "attributes", "properties"), test.fields...)
+		}
+	}
+	for _, path := range []string{"/api/staff/projects", "/api/staff/projects/lists/active", "/api/staff/openapi.json"} {
+		client.ActingAs(&panelUser{ID: 1, Membership: "unavailable"}).Get(path).AssertInternalServerError().AssertError(failure)
+	}
+}
+
 func TestResourceAPIRejectsNilListSettings(t *testing.T) {
 	for name, configure := range map[string]func(){
 		"default": func() { filament.NewAPI().DefaultList((*filament.RecordList)(nil)) },

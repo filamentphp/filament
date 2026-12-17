@@ -148,18 +148,35 @@ class OpenApiController
 
             $schema = ['type' => 'string'];
             $source = $selection->sourceFilters[$filter->getName()] ?? null;
-            $options = $filter instanceof SelectFilter ? $filter->getOptions() : null;
+            $options = null;
+
+            if ($filter instanceof SelectFilter) {
+                $options = $filter->getOptions();
+                $filter = (clone $filter)->options($options);
+            }
 
             if ($source instanceof SelectFilter) {
-                $options = $options === null ? $source->getOptions() : array_intersect_key($options, $source->getOptions());
+                $allowed = $source->getOptions();
+                $source = (clone $source)->options($allowed);
+                $options = $options === null ? $allowed : array_intersect_key($options, $allowed);
             }
 
             if ($options !== null) {
-                if ($options === []) {
+                $values = [];
+
+                foreach (array_keys($options) as $key) {
+                    $value = (string) $key;
+
+                    if (($filter->resolveValue($value) !== null) && (($source === null) || ($source->resolveValue($value) !== null))) {
+                        $values[] = $value;
+                    }
+                }
+
+                if ($values === []) {
                     continue;
                 }
 
-                $schema['enum'] = array_map(strval(...), array_keys($options));
+                $schema['enum'] = $values;
             }
 
             $parameters[] = ['name' => "filter[{$filter->getName()}]", 'in' => 'query', 'schema' => $schema];

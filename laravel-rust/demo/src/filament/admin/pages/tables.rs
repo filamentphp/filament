@@ -6,7 +6,7 @@ use filament::{Context, Page};
 use laravel::pagination::Paginator;
 use laravel::session::Session;
 
-use crate::models::Project;
+use crate::models::{Project, Task};
 
 const PROJECTS: [(&str, &str, &str, &str); 11] = [
     ("p1", "Account migration", "open", "Platform"),
@@ -67,14 +67,32 @@ pub fn page() -> Page {
             .paginated([5, 10, 25])
             .default_pagination_page_option(5)
             .records(load_projects)
-            .record_url(
-                |_, record| async move { Ok(format!("/admin/tables?project={}", record.key)) },
-            ),
+            .record_url(|_, record: Record<String>| async move {
+                Ok(format!("/admin/tables?project={}", record.key))
+            }),
         Section::new("Your saved project")
             .contained(false)
             .schema([Table::new()
                 .resource_from_extension::<Project, Session>("projects")
                 .list("saved")]),
+        Section::new("Project tasks")
+            .contained(false)
+            .schema([Table::new()
+                .key("tasks")
+                .query(|context: Context| async move {
+                    let session = context.request().session()?;
+                    let project = Project::query()
+                        .filter(Project::owner.is_in(session.get::<String>("project-owner")))
+                        .filter(Project::id.is_in(session.get::<u64>("project-id")))
+                        .select_column(Project::id);
+                    Ok(Task::query().filter(Task::project_id.is_in(project)))
+                })
+                .columns([
+                    TextColumn::new(Task::position),
+                    TextColumn::new(Task::name).sortable(true),
+                ])
+                .default_sort(Task::position)
+                .empty_state_heading("No tasks yet")]),
     ))
 }
 

@@ -8,6 +8,8 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -350,7 +352,7 @@ func validatePageSizes(sizes []int) error {
 // controls for choices the caller didn't request.
 type listRead struct {
 	only     []string
-	override func() *RecordList
+	override apiListOverride
 	table    *Table
 	controls bool
 	describe bool
@@ -471,11 +473,63 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 		if err != nil {
 			return err
 		}
+		value, err = selection.fields[filter.Column()].filterValue(value)
+		if err != nil {
+			return InvalidSelection("filters." + name)
+		}
 		selection.options.Filters[name] = value
 		selection.conditions = append(selection.conditions, listCondition{filter.Column(), value})
 	}
 
 	return nil
+}
+
+// Parse numeric input after custom conversions, before a database can reject
+// it or silently compare an invalid number as zero.
+func (f resourceField) filterValue(value any) (any, error) {
+	column := f.columnType
+	if column == nil {
+		return value, nil
+	}
+	var text string
+	switch input := value.(type) {
+	case string:
+		text = input
+	case bool:
+		text = strconv.FormatBool(input)
+	case float64:
+		// Component methods decode JSON numbers as float64, including integers.
+		text = formatNumber(input)
+	default:
+		return value, nil
+	}
+	for column.Kind() == reflect.Pointer {
+		column = column.Elem()
+	}
+	switch column.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.ParseInt(text, 10, column.Bits())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return strconv.ParseUint(text, 10, column.Bits())
+	case reflect.Float32, reflect.Float64:
+		number, err := strconv.ParseFloat(text, column.Bits())
+		if math.IsNaN(number) || math.IsInf(number, 0) {
+			return nil, strconv.ErrRange
+		}
+		if number == 0 && err == nil {
+			// ParseFloat silently rounds a nonzero value below the model's range to zero.
+			if exponent := strings.IndexAny(text, "eE"); exponent >= 0 {
+				text = text[:exponent]
+			}
+			if strings.Trim(text, "+-0.") != "" {
+				return nil, strconv.ErrRange
+			}
+		}
+
+		return number, err
+	}
+
+	return value, nil
 }
 
 func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, read listRead) error {
@@ -591,8 +645,15 @@ func (r *RecordList) apply[T any](ctx context.Context, query *model.Builder[T], 
 		}
 		query = query.WhereEq(condition.column, value)
 	}
-	for _, condition := range selection.conditions {
-		query = query.WhereEq(condition.column, condition.value)
+	if len(selection.conditions) > 0 {
+		// Apply filters to every branch of a source query containing OR.
+		query = query.Scope(func(query *model.Builder[T]) *model.Builder[T] {
+			for _, condition := range selection.conditions {
+				query = query.WhereEq(condition.column, condition.value)
+			}
+
+			return query
+		})
 	}
 	options := selection.options
 	direction := db.Asc

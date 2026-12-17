@@ -3,9 +3,12 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+#[cfg(feature = "database")]
 use laravel::OrAbort;
 #[cfg(feature = "database")]
 use laravel::auth::Authenticatable;
+#[cfg(feature = "database")]
+use laravel::db::Builder;
 #[cfg(feature = "database")]
 use laravel::model::Model;
 use laravel::pagination::Paginator;
@@ -23,7 +26,9 @@ use crate::forms::CallbackFuture;
 use crate::props::Prop;
 use crate::resources::filters::Filters;
 #[cfg(feature = "database")]
-use crate::resources::{Attribute, Attributes, request_extension, request_user};
+use crate::resources::{
+    Attribute, Attributes, ListSource, Paginate, request_extension, request_user,
+};
 use crate::resources::{
     IntoDefaultSort, IntoItems, InvalidSelection, ListLayers, Record, RecordList, ResolvedList,
     Rule, invalid_selection,
@@ -69,15 +74,64 @@ impl From<Paginator<Record<String>>> for Records {
 }
 
 type Load = Box<dyn Fn(Context, ListOptions) -> CallbackFuture<Records> + Send + Sync>;
-type RecordUrl = Box<dyn Fn(Context, Record<String>) -> CallbackFuture<String> + Send + Sync>;
 #[cfg(feature = "database")]
 type LoadResource = for<'a> fn(&'a Table, &'a Context, &'a str, Arguments) -> BoxFuture<'a, Value>;
+#[cfg(feature = "database")]
+type LoadQuery =
+    Box<dyn for<'a> Fn(&'a Table, &'a Context, Arguments) -> BoxFuture<'a, Value> + Send + Sync>;
+
+#[cfg(feature = "database")]
+impl<M: Model> From<Builder<M>> for Prop<Builder<M>> {
+    fn from(query: Builder<M>) -> Self {
+        Self::fixed(query)
+    }
+}
 
 #[cfg(feature = "database")]
 struct Binding {
     slug: String,
     load: LoadResource,
     empty_state: for<'a> fn(&'a Context, &str) -> laravel::Result<Option<&'a EmptyStateSettings>>,
+}
+
+pub enum RecordUrl {
+    Disabled,
+    Fixed(String),
+    Using(Box<dyn Fn(Context, Record<String>) -> CallbackFuture<String> + Send + Sync>),
+}
+
+impl fmt::Debug for RecordUrl {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Disabled => formatter.write_str("Disabled"),
+            Self::Fixed(url) => formatter.debug_tuple("Fixed").field(url).finish(),
+            Self::Using(_) => formatter.write_str("Using(..)"),
+        }
+    }
+}
+
+impl From<&str> for RecordUrl {
+    fn from(url: &str) -> Self {
+        Self::Fixed(url.to_owned())
+    }
+}
+
+impl From<String> for RecordUrl {
+    fn from(url: String) -> Self {
+        Self::Fixed(url)
+    }
+}
+
+impl<F, Fut> From<F> for RecordUrl
+where
+    F: Fn(Context, Record<String>) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<String>> + Send + 'static,
+{
+    fn from(url: F) -> Self {
+        Self::Using(Box::new(move |context, record| {
+            Box::pin(url(context, record))
+        }))
+    }
 }
 
 #[derive(Default)]
@@ -134,6 +188,8 @@ pub struct Table<A = Context> {
     pub(crate) attributes: Attributes<A>,
     #[cfg(feature = "database")]
     resource: Option<Binding>,
+    #[cfg(feature = "database")]
+    query: Option<LoadQuery>,
     list: Option<String>,
     records: Option<Load>,
     url: Option<RecordUrl>,
@@ -152,6 +208,8 @@ impl<A> Table<A> {
             attributes: Vec::<Attribute<A>>::new().into(),
             #[cfg(feature = "database")]
             resource: None,
+            #[cfg(feature = "database")]
+            query: None,
             list: None,
             records: None,
             url: None,
@@ -243,18 +301,17 @@ impl<A> Table<A> {
         self
     }
 
-    /// Resolves a URL after the clicked record has been reloaded and authorized.
+    /// Uses a fixed URL or resolves one after the clicked record has been reloaded and authorized.
     #[must_use]
-    pub fn record_url<Fut>(
-        mut self,
-        url: impl Fn(Context, Record<String>) -> Fut + Send + Sync + 'static,
-    ) -> Self
-    where
-        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
-    {
-        self.url = Some(Box::new(move |context, record| {
-            Box::pin(url(context, record))
-        }));
+    pub fn record_url(mut self, url: impl Into<RecordUrl>) -> Self {
+        self.url = Some(url.into());
+        self
+    }
+
+    /// Disables navigation, including a URL inherited from the resource.
+    #[must_use]
+    pub fn without_record_url(mut self) -> Self {
+        self.url = Some(RecordUrl::Disabled);
         self
     }
 
@@ -283,7 +340,10 @@ impl<A> Table<A> {
     #[cfg(feature = "database")]
     pub(crate) fn validate_definition(&self) {
         assert!(
-            self.resource.is_none() && self.records.is_none() && self.list.is_none(),
+            self.resource.is_none()
+                && self.query.is_none()
+                && self.records.is_none()
+                && self.list.is_none(),
             "a resource supplies its table's records and list"
         );
     }
@@ -292,6 +352,30 @@ impl<A> Table<A> {
 crate::component_builders!(@leaf Table);
 
 impl Table {
+    /// Sets the eligible models for a standalone table. The table applies filters,
+    /// ordering and pagination to a fresh query on each read.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn query<M: Model + Serialize>(mut self, query: impl Into<Prop<Builder<M>>>) -> Self {
+        let query = Arc::new(query.into());
+        self.query = Some(Box::new(move |table, context, arguments| {
+            let query = Arc::clone(&query);
+            Box::pin(async move {
+                let source = ListSource::Query(table, &query, context);
+                table.load(context, source, arguments, context).await
+            })
+        }));
+        self
+    }
+
+    /// Removes the standalone query without changing the columns or list settings.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn without_query(mut self) -> Self {
+        self.query = None;
+        self
+    }
+
     /// Loads records from a callback instead of a resource. Return all rows as a `Vec`,
     /// or a `Paginator` containing only the requested page and the total count.
     #[must_use]
@@ -309,6 +393,13 @@ impl Table {
         self
     }
 
+    /// Removes the custom record provider without changing the columns or list settings.
+    #[must_use]
+    pub fn without_records(mut self) -> Self {
+        self.records = None;
+        self
+    }
+
     /// Uses a resource registered on the current panel and the current authenticated user.
     #[cfg(feature = "database")]
     #[must_use]
@@ -319,7 +410,10 @@ impl Table {
         self.bind::<M, U>(slug, |table, context, slug, arguments| {
             Box::pin(async move {
                 let user = request_user::<U>(context.request()).await?;
-                table.load::<M, U>(context, slug, arguments, &user).await
+                let resource = context.panel.resource::<M, U>(slug)?;
+                table
+                    .load(context, ListSource::Resource(resource), arguments, &user)
+                    .await
             })
         })
     }
@@ -334,7 +428,10 @@ impl Table {
         self.bind::<M, A>(slug, |table, context, slug, arguments| {
             Box::pin(async move {
                 let access = request_extension::<A>(context.request())?;
-                table.load::<M, A>(context, slug, arguments, access).await
+                let resource = context.panel.resource::<M, A>(slug)?;
+                table
+                    .load(context, ListSource::Resource(resource), arguments, access)
+                    .await
             })
         })
     }
@@ -411,6 +508,10 @@ impl Table {
         #[cfg(feature = "database")]
         if let Some(binding) = &self.resource {
             return (binding.load)(self, context, &binding.slug, arguments).await;
+        }
+        #[cfg(feature = "database")]
+        if let Some(query) = &self.query {
+            return query(self, context, arguments).await;
         }
         let load = self
             .records
@@ -491,18 +592,20 @@ impl Table {
     async fn load<M: Model + Serialize, A: Sync + 'static>(
         &self,
         context: &Context,
-        slug: &str,
+        source: ListSource<'_, M, A>,
         arguments: Arguments,
         access: &A,
     ) -> laravel::Result<Value> {
-        let resource = context.panel.resource::<M, A>(slug)?;
-        let definition = resource.table_definition();
+        let resource = match source {
+            ListSource::Resource(resource) => Some(resource),
+            ListSource::Query(..) => None,
+        };
+        let definition = resource.and_then(|resource| resource.table_definition());
         let display = Display::new(self, definition);
         for cell in &display.cells {
             cell.name.resolve::<M>()?;
         }
-        let mut query = resource
-            .paginate(access)
+        let mut query = Paginate::new(source, access)
             .page(arguments.page)
             .direction(arguments.direction()?);
         if let Some(name) = &self.list {
@@ -519,6 +622,9 @@ impl Table {
         }
 
         let can_sort = |name: &str| {
+            let Some(resource) = resource else {
+                return true;
+            };
             if self.columns.is_empty() {
                 definition.is_some_and(|table| {
                     table.columns.iter().any(|column| {
@@ -549,13 +655,15 @@ impl Table {
         };
         if let Some(index) = index {
             let record = rows.swap_remove(index);
-            let found = resource
-                .find(access, record.key.clone())
-                .only([])
-                .await?
-                .or_abort(404)?;
-            if found.key != record.key {
-                return Err(laravel::abort(404));
+            if let Some(resource) = resource {
+                let found = resource
+                    .find(access, record.key.clone())
+                    .only([])
+                    .await?
+                    .or_abort(404)?;
+                if found.key != record.key {
+                    return Err(laravel::abort(404));
+                }
             }
             return display.open(context, project(record)).await;
         }
@@ -588,24 +696,30 @@ impl<A> fmt::Debug for Table<A> {
 impl From<Table> for Component {
     fn from(table: Table) -> Self {
         #[cfg(feature = "database")]
-        let resource = table.resource.as_ref().map(|binding| binding.slug.as_str());
+        let (resource, has_query) = (
+            table.resource.as_ref().map(|binding| binding.slug.as_str()),
+            table.query.is_some(),
+        );
         #[cfg(not(feature = "database"))]
-        let resource: Option<&str> = None;
+        let (resource, has_query): (Option<&str>, _) = (None, false);
         if resource.is_some() {
             assert!(
-                table.records.is_none() && !table.defaults.has_list_settings(),
+                !has_query && table.records.is_none() && !table.defaults.has_list_settings(),
                 "configure records and list settings on the resource"
             );
         } else {
             assert!(
-                table.list.is_none() && table.records.is_some() && !table.columns.is_empty(),
-                "a standalone table needs columns and records"
+                table.list.is_none()
+                    && (has_query != table.records.is_some())
+                    && !table.columns.is_empty(),
+                "a standalone table needs columns and either a query or custom records"
             );
         }
         let mut component = table.component.clone();
         component
             .key
             .get_or_insert_with(|| resource.unwrap_or("table").to_owned());
+        component.owns_data_state = true;
         component.field_restriction = Some("a table empty state");
         component.method_schema = Some(|method, result| {
             (method == "getRecords" && result["records"].as_array().is_some_and(Vec::is_empty))
@@ -723,7 +837,7 @@ impl Default for Arguments {
 
 struct Display<'a> {
     cells: Vec<&'a Cell>,
-    url: Option<&'a RecordUrl>,
+    url: &'a RecordUrl,
 }
 
 impl<'a> Display<'a> {
@@ -739,12 +853,20 @@ impl<'a> Display<'a> {
         };
         Self {
             cells,
-            url: page.url.as_ref().or_else(|| definition?.url.as_ref()),
+            url: page
+                .url
+                .as_ref()
+                .or_else(|| definition?.url.as_ref())
+                .unwrap_or(&RecordUrl::Disabled),
         }
     }
 
     async fn open(&self, context: &Context, record: Record<String>) -> laravel::Result<Value> {
-        let url = self.url.or_abort(404)?(context.clone(), record).await?;
+        let url = match self.url {
+            RecordUrl::Disabled => return Err(laravel::abort(404)),
+            RecordUrl::Fixed(url) => url.clone(),
+            RecordUrl::Using(url) => url(context.clone(), record).await?,
+        };
         if url.is_empty() {
             return Err(laravel::abort(404));
         }
@@ -800,7 +922,7 @@ impl<'a> Display<'a> {
             "columns": columns, "records": rows, "filters": controls,
             "sort": arguments.sort, "direction": arguments.direction,
             "page": arguments.page, "perPage": list.size, "paginationPageOptions": list.sizes.as_ref(),
-            "total": total, "hasRecordUrl": self.url.is_some(),
+            "total": total, "hasRecordUrl": !matches!(self.url, RecordUrl::Disabled),
         }))
     }
 }

@@ -1162,6 +1162,7 @@ impl Tree {
         };
         node.action.is_none()
             && !node.is_action
+            && !node.owns_data_state
             && node.surfaces.is_empty()
             && node
                 .methods

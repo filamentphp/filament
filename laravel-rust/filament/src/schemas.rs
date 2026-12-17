@@ -694,6 +694,10 @@ pub(crate) enum Inner {
 /// on the request or the form's state. Give it methods that its React component calls on the
 /// server with [`CustomComponent::method`].
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "item rendering, item context, action handling and data ownership are independent capabilities"
+)]
 pub struct CustomComponent {
     #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
@@ -723,6 +727,8 @@ pub struct CustomComponent {
     pub(crate) methods: BTreeMap<String, Method>,
     /// The result key under which a read method needs the current child schema.
     pub(crate) method_schema: Option<MethodSchema>,
+    /// Whether refreshing the component would discard state managed by its renderer.
+    pub(crate) owns_data_state: bool,
     /// The placement that prevents descendants from binding fields to the surrounding form.
     pub(crate) field_restriction: Option<&'static str>,
     pub(crate) surfaces: Surfaces,
@@ -845,6 +851,7 @@ impl CustomComponent {
             extra_attributes: Arc::default(),
             methods: BTreeMap::new(),
             method_schema: None,
+            owns_data_state: false,
             field_restriction: None,
             surfaces: Surfaces::default(),
             uses_item_context: false,

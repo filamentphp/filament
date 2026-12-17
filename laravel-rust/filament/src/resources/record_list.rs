@@ -22,7 +22,13 @@ use super::filters::{Filter, Filters};
 #[cfg(feature = "database")]
 use super::{Api, Attributes, Record, Resource, SelectedField, project};
 use super::{AttributeName, IntoAttributeNames, IntoItems, Rule, invalid_selection};
+#[cfg(feature = "database")]
+use crate::Context;
+#[cfg(feature = "database")]
+use crate::props::Prop;
 use crate::tables::Direction;
+#[cfg(feature = "database")]
+use crate::tables::Table;
 
 /// A field name, model column or callback returning either or `None`. `Kind` is inferred.
 pub trait IntoDefaultSort<A, Kind> {
@@ -356,12 +362,19 @@ pub(crate) struct ResolvedList<A> {
     pub fields: Option<BTreeSet<&'static str>>,
 }
 
+#[cfg(feature = "database")]
+#[derive(Debug)]
+pub(crate) enum ListSource<'a, M: Model, A> {
+    Resource(&'a Resource<M, A>),
+    Query(&'a Table<A>, &'a Prop<Builder<M>>, &'a Context),
+}
+
 /// A pending list read from [`Resource::paginate`].
 #[cfg(feature = "database")]
 #[derive(Debug)]
 #[must_use = "the query only runs when awaited"]
 pub struct Paginate<'a, M: Model, A> {
-    resource: &'a Resource<M, A>,
+    source: ListSource<'a, M, A>,
     access: &'a A,
     list: Option<String>,
     filters: Vec<(AttributeName<String>, Value)>,
@@ -374,9 +387,9 @@ pub struct Paginate<'a, M: Model, A> {
 
 #[cfg(feature = "database")]
 impl<'a, M: Model, A> Paginate<'a, M, A> {
-    pub(super) fn new(resource: &'a Resource<M, A>, access: &'a A) -> Self {
+    pub(crate) fn new(source: ListSource<'a, M, A>, access: &'a A) -> Self {
         Self {
-            resource,
+            source,
             access,
             list: None,
             filters: Vec::new(),
@@ -492,12 +505,16 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
 #[cfg(feature = "database")]
 impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
     pub(super) fn layers(&self) -> laravel::Result<ListLayers<'_, A>> {
-        let default = self.resource.list.as_ref();
+        let resource = match self.source {
+            ListSource::Resource(resource) => resource,
+            ListSource::Query(table, ..) => return Ok(ListLayers::table(&table.defaults)),
+        };
+        let default = resource.list.as_ref();
         let named = self
             .list
             .as_deref()
             .map(|name| {
-                self.resource
+                resource
                     .lists
                     .get(name)
                     .ok_or_else(|| laravel::Error::msg("unknown resource list"))
@@ -509,11 +526,11 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         Ok(ListLayers {
             api: self
                 .api
-                .and_then(|api| api.list_settings(self.list.as_deref())),
+                .and_then(|api| api.list_settings(self.access, self.list.as_deref())),
             named,
             default,
             table: default
-                .and(self.resource.table.as_ref())
+                .and(resource.table.as_ref())
                 .map(|table| &table.defaults),
         })
     }
@@ -559,7 +576,10 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         };
         let within_cap = |name: &str| allows(api_only, name) && allows(route_only, name);
         let selected = Attributes::selected::<M>(
-            self.resource.readable_attributes(),
+            match self.source {
+                ListSource::Resource(resource) => resource.readable_attributes(),
+                ListSource::Query(table, ..) => Some(&table.attributes),
+            },
             self.access,
             only.as_deref(),
             |name| {
@@ -601,11 +621,17 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         self,
         controls: Option<&(dyn Fn(&str) -> bool + Sync)>,
     ) -> laravel::Result<(Paginator<Record<M::Key>>, ResolvedList<A>)> {
-        self.resource.authorize_view_any(self.access).await?;
+        if let ListSource::Resource(resource) = self.source {
+            resource.authorize_view_any(self.access).await?;
+        }
         let layers = self.layers()?;
         let (mut list, attributes) = self.selection(&layers, controls)?;
 
-        let mut scope = self.resource.scoped(self.access, None).unordered();
+        let mut scope = match self.source {
+            ListSource::Resource(resource) => resource.scoped(self.access, None),
+            ListSource::Query(_, query, context) => query.resolve(context).await?,
+        }
+        .unordered();
         for condition in layers.all().rev().flat_map(|list| &list.conditions) {
             scope = scope.filter((condition.0)(self.access));
         }

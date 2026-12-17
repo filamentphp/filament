@@ -57,7 +57,7 @@ A [resource](../resources/overview) defines which records and attributes a user 
 
 ## Tables
 
-A [table](../tables/overview) displays a resource list or records supplied by your application. You can filter, sort and paginate the records, open a row or build a custom column.
+A [table](../tables/overview) displays a resource list, a model query or records supplied by your application. You can filter, sort and paginate the records, open a row or build a custom column.
 
 ## Writing the frontend
 
