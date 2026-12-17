@@ -1,0 +1,214 @@
+---
+title: Real-time updates
+---
+
+## Introduction
+
+Use `Realtime(true)` to refresh a read-only component when another user changes its [subject](../forms/subjects).
+
+Configure [Laravel broadcasting](https://laravel.com/go/docs/broadcasting) with Reverb and [connect your frontend](../../../ui/docs/02-pages-and-schemas.md#receiving-real-time-updates). Filament authorizes private channels and sends the signals directly, so you don't need custom channel routes or a queue worker.
+
+Give the component a [key](overview#setting-component-keys) and resolve an existing record on every request:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+schemas.NewSection("Summary").
+	Key("summary").
+	Subject(filament.NewSubject[models.Post]().
+		ResolveUsing(func(ctx *filament.Context) (*models.Post, error) {
+			if err := auth.Authenticated(ctx); err != nil {
+				return nil, err
+			}
+			post, err := model.Query[models.Post]().
+				Where("user_id", "=", models.CurrentUser(ctx).ID).
+				Find(db.Writer(ctx), ctx.Request().URL.Query().Get("post"))
+
+			return &post, err
+		})).
+	Realtime(true).
+	Schema([]filament.Component{
+		schemas.NewText(func(ctx *filament.Context) (string, error) {
+			post, err := ctx.Subject[models.Post]()
+			if err != nil {
+				return "", err
+			}
+
+			return post.Title, nil
+		}),
+	})
+```
+
+[Panel access](../panels/authentication) doesn't grant access to the subject. Check tenant and record access in the subject resolver and render only fields the viewer may see. Filament runs the page's middleware and resolves the subject before joining the private channel and on every refresh.
+
+If you use read replicas, read from the writer with `db.Writer(ctx)` so a refresh sees the committed change.
+
+<DynamicSetting language="go" methods="Realtime()" expressions="none" />
+
+Pass `false` to turn updates off. If a callback returns `false`, the component won't listen for changes until another render enables updates.
+
+You may refresh a whole repeatable entry, but not an individual item. Keep the component outside modals. The component, its children and its ancestors must be read-only, without forms, fields, actions, modal definitions, uploads or write methods.
+
+Refreshing a summary leaves a separate form's draft alone and doesn't check for conflicting saves. Filament resolves the page schema for every request, so if other summaries or forms must keep working after a record disappears, omit its summary from a dynamic schema instead of failing the page with a not-found error.
+
+## Observing model changes
+
+Add one `realtime` package alongside your panels in `bootstrap.Options()`. Chain all `Observe()` calls and the optional `ScopeUsing()` on that package:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/realtime"
+	laravel "go.laravel.com"
+
+	"app/models"
+)
+
+laravel.Options{
+	Packages: []laravel.Package{
+		realtime.New().
+			Observe[models.Post](),
+	},
+}
+```
+
+Filament listens for the registered type's `model.Created`, `model.Updated` and `model.Deleted` events. It signals the record's private channel after the outer transaction commits, without sending any record values.
+
+Use the same application key, database connection name, writer URL, table and stable, nonzero `ID` (string, integer or `uuid.UUID`) wherever you read and write the record. Models don't retain their connection, so select it on the request context before the page runs, not just inside the resolver.
+
+For a database opened at runtime with `db.Open()`, use an [explicit subject key](#refreshing-data-from-an-api) that includes the tenant ID and broadcast that key manually instead of observing the model.
+
+## Scoping updates to a viewer
+
+By default, Filament binds the component to the signed-in user's ID. Use `ScopeUsing()` to include additional context, such as the tenant your middleware authorized for this page, or supply a stable viewer identifier for a guest:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/realtime"
+
+	"app/models"
+)
+
+realtime.New().
+	Observe[models.Post]().
+	ScopeUsing(func(ctx *filament.Context) (string, error) {
+		return ctx.Request().Session().ID(), nil
+	})
+```
+
+Return a nonempty string. If different user types can share an ID, include the user type in your scope. Use `WithoutScope()` to restore the signed-in user default.
+
+Return `403` or `404` when the viewer loses access. Filament removes the old content on the next check if the viewer, scope or subject changes, the condition becomes false, or the server redirects or returns `401`, `403`, `404`, `410` or `419`.
+
+Until then, a connected viewer may still see the old content and the timing of a change.
+
+## Signaling a change manually
+
+Bulk updates, muted writes and raw SQL can skip model events. Call `realtime.BroadcastChange()` with the writing context and the observed model, including when you change only a related record:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go/realtime"
+	"go.laravel.com/db"
+	"go.laravel.com/event"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+func renamePost(ctx context.Context, post *models.Post, title string) error {
+	if err := model.Update(event.Muted(ctx), post, db.Values{"title": title}); err != nil {
+		return err
+	}
+
+	return realtime.BroadcastChange(ctx, post)
+}
+```
+
+An invalid subject returns an error even if the write already committed. Filament reports delivery failures separately, so a successful call doesn't confirm delivery.
+
+For writes outside Laravel, have your application dispatch the signal after the writer commits. Filament doesn't watch the database or infer which related records your callbacks read.
+
+## Refreshing data from an API
+
+Use `SubjectKey("shipments.42.7")` to identify a subject without observing a model. If you only use explicit keys, register `realtime.New()` without calling `Observe()`.
+
+For example, pass a resolver that authorizes the viewer and fetches the latest shipment from your API:
+
+```go
+import (
+	"fmt"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+type Shipment struct {
+	Account int
+	ID      int
+	Status  string
+}
+
+func shipmentStatus(resolveShipment func(ctx *filament.Context) (*Shipment, error)) *schemas.Text {
+	return schemas.NewText(func(ctx *filament.Context) (string, error) {
+		shipment, err := ctx.Subject[Shipment]()
+		if err != nil {
+			return "", err
+		}
+
+		return shipment.Status, nil
+	}).
+		Key("status").
+		Subject(filament.NewSubject[Shipment]().
+			ResolveUsing(resolveShipment)).
+		SubjectKey(func(ctx *filament.Context) (string, error) {
+			shipment, err := ctx.Subject[Shipment]()
+			if err != nil {
+				return "", err
+			}
+
+			return fmt.Sprintf("shipments.%d.%d", shipment.Account, shipment.ID), nil
+		}).
+		Realtime(true)
+}
+```
+
+<DynamicSetting language="go" methods="SubjectKey()" expressions="none" />
+
+The component key identifies what to refresh. The subject key identifies whose changes to listen for. Use a stable, nonempty string unique across your application, including the account when IDs repeat.
+
+After verifying the provider's webhook, broadcast the same key once the new data is available:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go/realtime"
+)
+
+func shipmentChanged(ctx context.Context) error {
+	return realtime.BroadcastChange(ctx, "shipments.42.7")
+}
+```
+
+An explicit key replaces automatic model identification. Use `WithoutSubjectKey()` to restore it.
+
+## Refreshing a resource record
+
+In your subject resolver, [look up the record](../resources/overview#finding-a-record) on the current panel using the request context. Return a 404 if `Find()` returns `nil, nil`.
+
+The resource returns a `Record` containing only readable attributes. Give it an explicit `SubjectKey()` and broadcast the same key after writes, since model observers signal the model instead.
+
+## Recovering missed updates
+
+Filament refreshes the component when it joins or rejoins the channel and when the tab becomes visible. It retries temporary failures in the background up to three times. A missed signal can leave the component out of date until the next refresh.

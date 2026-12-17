@@ -8,7 +8,7 @@ import (
 	"app/models"
 )
 
-func Panel(documents *filament.Upload) *filament.Panel {
+func Panel(documents *filament.Upload, projects *filament.Page) *filament.Panel {
 	return filament.NewPanel("admin").
 		BrandName("Admin").
 		Login[models.User]().
@@ -27,7 +27,7 @@ func Panel(documents *filament.Upload) *filament.Panel {
 			pages.Contact(),
 			pages.Publishing(),
 			pages.Teams(),
-			pages.Projects(),
+			projects,
 			pages.FileUploads(documents),
 			pages.Site().NavigationGroup("Settings"),
 			pages.Billing().NavigationGroup("Settings"),

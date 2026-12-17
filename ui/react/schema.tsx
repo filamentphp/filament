@@ -2,11 +2,15 @@ import {
     createContext,
     createRef,
     type CSSProperties,
+    type Dispatch,
     Fragment,
     type ReactNode,
+    type SetStateAction,
     useContext,
+    useEffect,
     useId,
     useMemo,
+    useState,
 } from 'react'
 
 import type {
@@ -22,6 +26,7 @@ import { evaluate } from '../core/expression'
 import { ownValue, validationMessages } from '../core/object'
 import { Action } from './action'
 import { ActionGroup } from './action-group'
+import { MethodsUrlContext } from './call-method'
 import { Center } from './center'
 import { CheckboxField } from './checkbox'
 import {
@@ -39,6 +44,7 @@ import { withAttributes } from './input-attributes'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
+import { subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { componentProps, renderKeys } from './schema-values'
@@ -223,7 +229,15 @@ registerBuiltIns(builtInRenderers)
 const noValues: Record<string, FormValue> = {}
 const noSurfaces: Record<string, ModalSurfaceDefinition> = {}
 
-type Node = Exclude<SchemaComponent, { hidden: true }>
+const unavailableSubject = Symbol('unavailableSubject')
+type Node = Exclude<SchemaComponent, { hidden: true }> & {
+    [unavailableSubject]?: true
+}
+
+interface SubjectView {
+    node: Node | null
+    sequence: number
+}
 
 const IdScope = createContext(new Map<string, string>())
 const targets = [
@@ -410,6 +424,7 @@ export function useSchemaVisibility() {
             (node.hiddenWhen && evaluate(node.hiddenWhen, values) === true)
         )
             return false
+        if (unavailableSubject in node) return true
         if (!components.get(node.type)?.hideWhenEmpty) return true
         return (
             node.schema?.some(
@@ -419,19 +434,7 @@ export function useSchemaVisibility() {
     }
 }
 
-/**
- * Renders the components of a schema that a Filament page sends, applying
- * their expressions to the values of the form around them that the server
- * shows.
- */
-export function Schema({
-    schema,
-    layout,
-    list,
-    className,
-    attributes,
-    unwrapped,
-}: {
+interface SchemaProps {
     schema: SchemaComponent[]
     layout?: SchemaLayout
     list?: 'ul' | 'ol'
@@ -440,12 +443,106 @@ export function Schema({
     attributes?: ExtraAttributes
     /** Render directly into a parent that owns the layout, such as a table body. */
     unwrapped?: boolean
-}) {
+}
+
+/** Renders a schema, evaluating expressions against the surrounding form's shown values. */
+export function Schema(props: SchemaProps) {
+    if (useContext(FormTargetsContext)) return <SchemaContent {...props} />
+    return (
+        <FormTargets schema={props.schema}>
+            <PageSchema {...props} />
+        </FormTargets>
+    )
+}
+
+// An empty list may disappear from the layout, but still needs its first update.
+function PageSchema(props: SchemaProps) {
+    const url = useContext(MethodsUrlContext)
+    const [views, setViews] = useState(() => new Map<string, SubjectView>())
+    const [page, setPage] = useState(props.schema)
+    if (page !== props.schema) {
+        setPage(props.schema)
+        setViews(new Map())
+    }
+    if (!url) return <SchemaContent {...props} />
+
+    const subscriptions: ReactNode[] = []
+    function resolve(
+        nodes: SchemaComponent[],
+        parentSequence = 0,
+    ): SchemaComponent[] {
+        let resolved: SchemaComponent[] | undefined
+        for (const [index, node] of nodes.entries()) {
+            if (
+                node.hidden ||
+                (node.hiddenWhen &&
+                    evaluate(node.hiddenWhen, noValues) === true)
+            )
+                continue
+            let current: Node = node
+            let sequence = parentSequence
+            if (node.realtime && node.key) {
+                const { channel, scope } = node.realtime
+                const snapshot = views.get(scope)
+                const view =
+                    snapshot && snapshot.sequence > parentSequence
+                        ? snapshot
+                        : undefined
+                subscriptions.push(
+                    <SubjectSubscription
+                        key={scope}
+                        page={page}
+                        component={node.key}
+                        channel={channel}
+                        scope={scope}
+                        available={view?.node !== null}
+                        setViews={setViews}
+                    />,
+                )
+                if (view?.node === null) {
+                    current = {
+                        type: node.type,
+                        key: node.key,
+                        props: {},
+                        [unavailableSubject]: true,
+                    }
+                } else if (view) {
+                    current = view.node
+                    sequence = view.sequence
+                }
+            }
+            if (current.schema && !components.get(current.type)?.ownsSurfaces) {
+                const children = resolve(current.schema, sequence)
+                if (children !== current.schema)
+                    current = { ...current, schema: children }
+            }
+            if (current === node) continue
+            resolved ??= nodes.slice()
+            resolved[index] = current
+        }
+        return resolved ?? nodes
+    }
+    const schema = resolve(props.schema)
+    return (
+        <>
+            {subscriptions}
+            <SchemaContent {...props} schema={schema} />
+        </>
+    )
+}
+
+function SchemaContent({
+    schema,
+    layout,
+    list,
+    className,
+    attributes,
+    unwrapped,
+}: SchemaProps) {
     const form = useFieldState()
     const values = form?.shownValues ?? noValues
     const isVisible = useSchemaVisibility()
     const ids = useContext(IdScope)
-    const targets = useContext(FormTargetsContext)
     const scope = useContext(OperationScopeContext)
     const Root = list ?? 'div'
     const Item = list ? 'li' : 'div'
@@ -469,6 +566,51 @@ export function Schema({
             if (!isVisible(component) || (list && component.type === 'slot')) {
                 return null
             }
+
+            const wrap = (content: ReactNode) => {
+                if (unwrapped) {
+                    return <Fragment key={key}>{content}</Fragment>
+                }
+
+                const group =
+                    form &&
+                    render.layoutOnly &&
+                    component.key?.startsWith(`${form.componentKey}.`)
+                        ? component.key.slice(form.componentKey.length + 1)
+                        : undefined
+                const errors =
+                    form && group && !Object.hasOwn(values, group)
+                        ? validationMessages(ownValue(form.errors, group))
+                        : []
+
+                return (
+                    <Item
+                        key={key}
+                        className="fi-sc-item"
+                        data-span={component.columnSpan && ''}
+                        style={
+                            component.columnSpan &&
+                            gridStyle(layout?.columns, component.columnSpan)
+                        }
+                    >
+                        {content}
+                        {errors.map((message, index) => (
+                            <p
+                                key={index}
+                                className="fi-fo-field-wrp-error-message"
+                                data-fi-error-for={group}
+                            >
+                                {message}
+                            </p>
+                        ))}
+                    </Item>
+                )
+            }
+
+            if (unavailableSubject in component)
+                return wrap(
+                    <p role="status">This content is no longer available.</p>,
+                )
 
             const props = component.expressions
                 ? componentProps(component, values)
@@ -519,47 +661,11 @@ export function Schema({
             ) : (
                 owned
             )
-            if (unwrapped) {
-                return <Fragment key={key}>{scoped}</Fragment>
-            }
-
-            const group =
-                form &&
-                render.layoutOnly &&
-                component.key?.startsWith(`${form.componentKey}.`)
-                    ? component.key.slice(form.componentKey.length + 1)
-                    : undefined
-            const errors =
-                form && group && !Object.hasOwn(values, group)
-                    ? validationMessages(ownValue(form.errors, group))
-                    : []
-
-            return (
-                <Item
-                    key={key}
-                    className="fi-sc-item"
-                    data-span={component.columnSpan && ''}
-                    style={
-                        component.columnSpan &&
-                        gridStyle(layout?.columns, component.columnSpan)
-                    }
-                >
-                    {scoped}
-                    {errors.map((message, index) => (
-                        <p
-                            key={index}
-                            className="fi-fo-field-wrp-error-message"
-                            data-fi-error-for={group}
-                        >
-                            {message}
-                        </p>
-                    ))}
-                </Item>
-            )
+            return wrap(scoped)
         },
     )
 
-    const body = (
+    return (
         <>
             {registrations.map(({ node, parents, render, anchor }) => {
                 if (
@@ -622,5 +728,53 @@ export function Schema({
                   )}
         </>
     )
-    return targets ? body : <FormTargets schema={schema}>{body}</FormTargets>
+}
+
+function SubjectSubscription({
+    page,
+    component,
+    channel,
+    scope,
+    available,
+    setViews,
+}: {
+    page: SchemaComponent[]
+    component: string
+    channel: string
+    scope: string
+    available: boolean
+    setViews: Dispatch<SetStateAction<Map<string, SubjectView>>>
+}) {
+    const url = useContext(MethodsUrlContext)
+    // Only rejoin if a newer snapshot kept this component available despite a refusal.
+    const [refusal, setRefusal] = useState(0)
+
+    useEffect(
+        () => () => {
+            setViews((views) => {
+                if (!views.has(scope)) return views
+                const next = new Map(views)
+                next.delete(scope)
+                return next
+            })
+        },
+        [scope, setViews],
+    )
+
+    useEffect(() => {
+        if (!available) return
+        return subscribeToSubject(
+            url,
+            component,
+            { channel, scope },
+            (node, sequence) =>
+                setViews((views) => {
+                    if ((views.get(scope)?.sequence ?? 0) > sequence)
+                        return views
+                    return new Map(views).set(scope, { node, sequence })
+                }),
+            setRefusal,
+        )
+    }, [page, component, channel, scope, url, available, refusal, setViews])
+    return null
 }

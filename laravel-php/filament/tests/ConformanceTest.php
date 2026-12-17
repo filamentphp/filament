@@ -7,6 +7,7 @@ use Filament\Auth\Pages\Login;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Facades\FilamentRealtime;
 use Filament\FontFamily;
 use Filament\FontWeight;
 use Filament\Forms\Components\Checkbox;
@@ -84,9 +85,14 @@ it('passes the shared HTTP contract', function (string $name): void {
     }
 
     $uploaded = null;
+    $realtimeScope = null;
 
     foreach ($case->steps as $step) {
         $request = $step->request;
+
+        if (($request->json->arguments->scope ?? null) === '$realtimeScope') {
+            $request->json->arguments->scope = $realtimeScope ?? throw new LogicException('No real-time subscription.');
+        }
 
         foreach ([$request, $step->response] as $message) {
             if (($message->json->reference ?? null) === '$upload') {
@@ -116,6 +122,10 @@ it('passes the shared HTTP contract', function (string $name): void {
         $response = $this->call($request->method, $request->path, parameters: (array) ($request->fields ?? []), files: $files, server: $server, content: $body);
         $expected = $step->response;
         $response->assertStatus($expected->status);
+
+        if ($request->method === 'GET' && in_array($request->path, ['/admin/record-updates', '/admin/shipment'], true)) {
+            $realtimeScope = $response->json('props.page.schema.0.realtime.scope');
+        }
 
         if (isset($request->file) && $response->status() === 201) {
             $uploaded = $response->json('reference');
@@ -177,6 +187,7 @@ class ConformanceFixture
     public static function panel(): Panel
     {
         config(['database.default' => 'testing', 'database.connections.testing' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+        FilamentRealtime::observe(ConformanceEloquentPost::class)->scopeUsing(static fn (): string => 'reader');
         $models = static fn (): TextInput => TextInput::make('model')->datalist(static fn (Context $context): array => match ($context->getString('manufacturer')) {
             'Ford' => ['Fiesta', 'Focus'],
             'Toyota' => ['Corolla', 'Yaris'],
@@ -316,6 +327,21 @@ class ConformanceFixture
                         ->submitUsing(static fn (string $state): string => strtolower($state)),
                 ]),
             ])->fillUsing(static fn (): array => ['rows' => [['code' => '  row  ']]])]),
+            Page::make('record-updates')->content([
+                Section::make('Summary')->key('summary')
+                    ->subject(static fn (): ConformanceEloquentPost => (new ConformanceEloquentPost)->newFromBuilder(['id' => 7]))
+                    ->realtime(static fn (ConformanceEloquentPost $subject): bool => $subject->getKey() === 7)
+                    ->schema([Text::make('Published')]),
+                Text::make('Static')->key('static')->realtime()->realtime(false)
+                    ->methods(['refreshSubject' => Method::make(static fn (): string => 'custom')]),
+            ]),
+            Page::make('shipment')->content([
+                Text::make(static fn (array $subject): string => $subject['status'])
+                    ->key('status')
+                    ->subject(['id' => 7, 'status' => 'In transit'])
+                    ->subjectKey(static fn (array $subject): string => "shipments.{$subject['id']}")
+                    ->realtime(),
+            ]),
             Page::make('numbers')->title('Numbers')->content([static::recordingForm('numbers', [
                 TextInput::make('quantity')->integer()->minValue(1)->maxValue(100),
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),

@@ -15,6 +15,8 @@ return [
 
     'name' => env('APP_NAME', 'Laravel'),
 
+    'shared_project' => env('FILAMENT_DEMO_SHARED_PROJECT_ID'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment

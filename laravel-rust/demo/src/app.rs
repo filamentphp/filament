@@ -1,22 +1,35 @@
+use filament::Realtime;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{ConvertEmptyStringsToNull, Throttle, TrimStrings};
 use laravel::{Application, inertia, model};
 
 use crate::filament::account;
 use crate::http::middleware::HandleInertiaRequests;
-use crate::models::User;
+use crate::models::{Project, User};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
-    configure_with_document_storage(crate::config::upload_documents_to_s3())
+    configure_panels(
+        crate::config::upload_documents_to_s3(),
+        crate::config::shared_project_id(),
+    )
 }
 
-pub(crate) fn configure_with_document_storage(upload_documents_to_s3: bool) -> ApplicationBuilder {
+pub(crate) fn configure_panels(
+    upload_documents_to_s3: bool,
+    shared_project_id: Option<u64>,
+) -> ApplicationBuilder {
     Application::configure()
         .with_providers(|providers| {
+            if shared_project_id.is_some() {
+                providers.add(Realtime::new().observe::<Project>());
+            }
             providers
-                .add(crate::filament::admin::panel(upload_documents_to_s3))
+                .add(crate::filament::admin::panel(
+                    upload_documents_to_s3,
+                    shared_project_id,
+                ))
                 .add(crate::filament::app::panel())
                 .add(account::panel());
         })

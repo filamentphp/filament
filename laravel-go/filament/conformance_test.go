@@ -35,6 +35,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/realtime"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
@@ -947,10 +948,49 @@ func conformanceFixture() *filament.Panel {
 		conformanceRegressionsPage(),
 		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
 		filament.NewPage("validation-shortcuts").Content([]filament.Component{conformanceValidationShortcuts()}),
+		filament.NewPage("record-updates").Content([]filament.Component{
+			schemas.NewSection("Summary").Key("summary").
+				Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {
+					return &persistedArticle{ID: 7}, nil
+				})).
+				Realtime(func(ctx *filament.Context) (bool, error) {
+					article, err := ctx.Subject[persistedArticle]()
+
+					return article != nil && article.ID == 7, err
+				}).Schema([]filament.Component{schemas.NewText("Published")}),
+			&staticRecordText{schemas.NewText("Static").Key("static").Realtime(true).Realtime(false)},
+		}),
+		filament.NewPage("shipment").Content([]filament.Component{
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
+				shipment, err := ctx.Subject[map[string]any]()
+				if err != nil {
+					return "", err
+				}
+
+				return (*shipment)["status"].(string), nil
+			}).Key("status").
+				Subject(filament.NewMapSubject(map[string]any{"id": 7, "status": "In transit"})).
+				SubjectKey(func(ctx *filament.Context) (string, error) {
+					shipment, err := ctx.Subject[map[string]any]()
+					if err != nil {
+						return "", err
+					}
+
+					return fmt.Sprintf("shipments.%v", (*shipment)["id"]), nil
+				}).Realtime(true),
+		}),
 		filament.NewPage("numbers").Title("Numbers").Content([]filament.Component{conformanceNumbers()}),
 		filament.NewPage("text-colors").Content([]filament.Component{conformanceTextColors()}),
 		filament.NewPage("custom-colors").Content([]filament.Component{conformanceCustomColors()}),
 	)
+}
+
+type staticRecordText struct{ *schemas.Text }
+
+func (*staticRecordText) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"refreshSubject": filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "custom", nil }),
+	}
 }
 
 func conformanceCustomColors() *forms.Form {
@@ -2992,8 +3032,9 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					)),
 				).Columns(2))
 			})
-			client := newApp(t, true, conformanceFixture(), navigationConformancePanel(), staff, projects).WithoutRedirects()
-			var uploaded string
+			updates := realtime.New().Observe[persistedArticle]().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
+			client := newApp(t, true, conformanceFixture(), navigationConformancePanel(), staff, projects, updates).WithoutRedirects()
+			var uploaded, realtimeScope string
 
 			for index, step := range testCase.Steps {
 				expected := step.Response
@@ -3016,10 +3057,20 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				replaceUpload(requestBody, "reference")
 				replaceUpload(responseBody, "reference")
 				replaceUpload(state, "cover")
+				arguments, _ := requestBody["arguments"].(map[string]any)
+				if arguments["scope"] == "$realtimeScope" {
+					if realtimeScope == "" {
+						t.Fatal("no previous real-time subscription")
+					}
+					arguments["scope"] = realtimeScope
+				}
 				response := client.Do(conformanceRequest(t, step.Request))
 
 				if problems := checkConformance(step.Request, expected, response, contract); len(problems) > 0 {
 					t.Fatalf("step %d:\n  %s", index+1, strings.Join(problems, "\n  "))
+				}
+				if step.Request["method"] == "GET" && (step.Request["path"] == "/admin/record-updates" || step.Request["path"] == "/admin/shipment") {
+					realtimeScope = response.Prop[string]("page.schema.0.realtime.scope")
 				}
 				headers, _ := step.Request["headers"].(map[string]any)
 				if headers["X-Filament-Upload"] != nil && response.Status == http.StatusCreated {

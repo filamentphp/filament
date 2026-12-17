@@ -21,6 +21,7 @@ import (
 // inside it.
 type wireNode struct {
 	Surfaces     map[string]modalDefinition `json:"surfaces,omitempty"`
+	Realtime     *realtimeSubscription      `json:"realtime,omitempty"`
 	Type         string                     `json:"type"`
 	Key          string                     `json:"key,omitempty"`
 	Hidden       bool                       `json:"hidden,omitzero"`
@@ -81,7 +82,7 @@ func (t *tree) renderAll(ctx context.Context, indexes []int, state *FormState) (
 	nodes := make([]wireNode, 0, len(indexes))
 
 	for _, index := range indexes {
-		node, err := t.render(ctx, index, state)
+		node, err := t.render(ctx, index, state, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -116,7 +117,7 @@ func (t *tree) renderKeys(ctx context.Context, keys []string, state *FormState) 
 			continue
 		}
 
-		node, err := t.render(ctx, index, state)
+		node, err := t.render(ctx, index, state, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -129,7 +130,7 @@ func (t *tree) renderKeys(ctx context.Context, keys []string, state *FormState) 
 
 // render returns the entry index as the frontend receives it, with the
 // values state.
-func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNode, error) {
+func (t *tree) render(ctx context.Context, index int, state *FormState, updates *realtimeSubscription) (wireNode, error) {
 	entry := &t.entries[index]
 
 	here, err := t.contextAround(ctx, index, state)
@@ -188,6 +189,13 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 			node = hiddenNode(component.Node().Type)
 
 			break
+		}
+
+		if updates == nil && !here.where.hidden && !flags.hidden {
+			updates, err = t.subscription(here, index)
+			if err != nil {
+				return wireNode{}, err
+			}
 		}
 
 		hiddenWhen = flags.hiddenWhen
@@ -258,6 +266,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState) (wireNod
 		return node, nil
 	}
 
+	node.Realtime = updates
 	node.SchemaLayout = layout
 
 	if node.Surfaces, err = entry.surfaces.render(here); err != nil {

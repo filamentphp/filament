@@ -16,12 +16,16 @@ import {
     type RatingFieldProps,
 } from '../../../../laravel-php/demo/resources/js/filament/rating'
 import { MethodsUrlContext } from '../../../react/call-method'
+import { configureRealtime, type Realtime } from '../../../react/realtime'
 
 declare global {
     interface Window {
         exampleSchema: SchemaComponent[]
+        realtime?: Realtime
     }
 }
+
+configureRealtime(window.realtime)
 
 function Card({ header = 'Overview' }: { header?: ReactNode }) {
     return <article>{header}</article>

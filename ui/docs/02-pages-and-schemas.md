@@ -64,6 +64,58 @@ Each panel page loads its panel's [theme](themes) instead of your app's CSS. A v
 
 An Inertia visit with `preserveState: true` keeps a mounted form's edits while `methodsUrl` stays the same. Changing the URL, including its query string, resets the page's schema and edits. Changing the initial state of a direct form, such as its password reset token, resets that form.
 
+## Receiving real-time updates
+
+Install `pusher-js` with `npm install pusher-js` and pass `reverb()` to `createPageResolver()`. Set `VITE_REVERB_APP_KEY` to your public app key and keep the app secret on the server.
+
+```tsx
+import { createPageResolver } from '@filament-hq/ui/pages'
+import { reverb } from '@filament-hq/ui/reverb'
+import { createInertiaApp, type ResolvedComponent } from '@inertiajs/react'
+
+const pages = import.meta.glob<{ default: ResolvedComponent }>(
+    './pages/**/*.tsx',
+)
+
+void createInertiaApp({
+    resolve: createPageResolver(
+        async (name) => (await pages[`./pages/${name}.tsx`]()).default,
+        { realtime: reverb() },
+    ),
+})
+```
+
+By default, `reverb()` uses the current hostname and HTTPS on port 443. Set `VITE_REVERB_HOST`, `VITE_REVERB_PORT` and `VITE_REVERB_SCHEME` to override the browser endpoint. Use `https` for secure pages.
+
+Without a client or a Reverb app key, components with real-time updates enabled still refresh when they mount and when you return to the tab. They won't receive change signals.
+
+For a custom connection, pass a function that receives `channelAuthorization` and returns a new Pusher client. Filament shares the client across listening components and disconnects it when the last one unmounts.
+
+For example, with Laravel PHP you may use Pusher Channels instead of Reverb:
+
+```tsx
+import { createPageResolver } from '@filament-hq/ui/pages'
+import type { ResolvedComponent } from '@inertiajs/react'
+import Pusher from 'pusher-js'
+
+const pages = import.meta.glob<{ default: ResolvedComponent }>(
+    './pages/**/*.tsx',
+)
+
+const resolve = createPageResolver(
+    async (name) => (await pages[`./pages/${name}.tsx`]()).default,
+    {
+        realtime: (channelAuthorization) =>
+            new Pusher(import.meta.env.VITE_PUSHER_APP_KEY, {
+                channelAuthorization,
+                cluster: import.meta.env.VITE_PUSHER_APP_CLUSTER,
+            }),
+    },
+)
+```
+
+Enable real-time updates on the server for [Laravel PHP](../../laravel-php/docs/03-schemas/07-realtime.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/07-realtime.md) or [Laravel Go](../../laravel-go/docs/03-schemas/07-realtime.md).
+
 ## Rendering schemas
 
 A page's `schema` is a list of component nodes. Each node has:
@@ -71,6 +123,7 @@ A page's `schema` is a list of component nodes. Each node has:
 - `type`, such as `section`, `text-input` or a [custom component](custom-components)'s type.
 - `props`, the component's settings. `SchemaComponentProps` maps each built-in `type` to its props type, such as `SectionProps` or `SelectFieldProps`.
 - `key`, when the component has one.
+- `realtime`, when the component [receives real-time updates](#receiving-real-time-updates). Filament uses its private channel and viewer scope to refresh just this component.
 - `schema`, when the component has children.
 - `expressions`, when some props [follow other fields](custom-components#following-expressions).
 
@@ -80,7 +133,7 @@ A node hidden on the server keeps its place with `hidden: true`, empty `props` a
 
 ### Laying out a schema
 
-Outside a Filament page, use `<Schema>` for display only. Forms, uploads and actions that call server methods need the page's method URL. Pass the layout with the nodes:
+Outside a Filament page, use `<Schema>` for display only. Real-time updates, forms, uploads and actions that call server methods need the page's method URL. Pass the layout with the nodes:
 
 ```tsx
 import { Schema, type Page } from '@filament-hq/ui/react'
