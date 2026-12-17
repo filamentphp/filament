@@ -404,7 +404,7 @@ func (f *formSettings) captureEdit(ctx *Context, key string, state *FormState, r
 }
 
 func (f *formSettings) editBaseline(ctx *Context, key string, state *FormState, resolved *tree) (string, error) {
-	if f.persistence == nil || ctx.subjectInstance() == nil {
+	if !f.protectAgainstConflicts || ctx.subjectInstance() == nil {
 		return "", nil
 	}
 	snapshot, err := f.captureEdit(ctx, key, state, resolved, false)
@@ -570,7 +570,7 @@ func openEdit(ctx *Context, baseline string, submitting bool) (*editProof, *edit
 }
 
 func (f *formSettings) submitEdit(ctx *Context, key string, draft *FormState, original editProof, request *methodRequest, surface *surfaceCall, response *methodResponse) error {
-	// Neither the locked comparison nor the post-save refill may reuse earlier rows.
+	// The locked comparison must not reuse earlier rows.
 	loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
 	clear(loaded)
 	values := NewFormState(nil)
@@ -595,7 +595,6 @@ func (f *formSettings) submitEdit(ctx *Context, key string, draft *FormState, or
 		return err
 	}
 	request.saved = true
-	clear(loaded)
 	if surface != nil && surface.applying {
 		result, err := surface.modal.apply(surface.owner, values, nil)
 		if err != nil {

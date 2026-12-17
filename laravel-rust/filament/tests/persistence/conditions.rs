@@ -346,7 +346,7 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
             "loading never evaluates the condition"
         );
         app.post(METHODS)
-            .json(edit(&app).await(
+            .json(common::submit(
                 json!({"title": "Submitted", "mode": "drop", "details.summary": ""}),
             ))
             .await
@@ -372,7 +372,7 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
             disabled.store(disable, Ordering::SeqCst);
             transformed.store(false, Ordering::SeqCst);
             app.post(METHODS)
-                .json(edit(&app).await(
+                .json(common::submit(
                     json!({"title": "Submitted", "mode": mode, "details.summary": summary}),
                 ))
                 .await
@@ -397,7 +397,7 @@ async fn singular_conditions_use_validated_full_source_only_for_submitted_relati
         }
         transformed.store(false, Ordering::SeqCst);
         app.post(METHODS)
-            .json(edit(&app).await(
+            .json(common::submit(
                 json!({"title": "Submitted", "mode": "error", "details.summary": "Ignored"}),
             ))
             .await
@@ -434,6 +434,7 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
                 async move { Article::find_or_fail(selected).await }
             }))
             .persistence(mapping())
+            .protect_against_conflicts(true)
             .schema((
                 TextInput::new(Article::title),
                 Section::new("Featured note")
@@ -540,6 +541,7 @@ async fn deleting_a_nested_singular_record_resolves_its_schema_beside_its_own_si
                     .resolve_using(|_| async { Article::query().first_or_fail().await }),
             )
             .persistence(mapping())
+            .protect_against_conflicts(true)
             .schema([Section::new("Editor").state_path("editor").schema((
                 TextInput::new("mode").submitted(false),
                 Section::new("Featured note")
@@ -686,7 +688,7 @@ async fn singular_conditions_keep_item_scopes_and_identity_across_collection_tra
         let second = article.notes().create().body("Second").await.expect("second note");
         let kept = first.annotation().create().content("First annotation").await.expect("first annotation");
         second.annotation().create().content("Second annotation").await.expect("second annotation");
-        app.post(METHODS).json(edit(&app).await(json!({
+        app.post(METHODS).json(common::submit(json!({
             "mode": "allow", "notes": ["second-browser-key", "first-browser-key"],
             "notes.second-browser-key._record": second.id, "notes.second-browser-key.body": "Edited second",
             "notes.second-browser-key.keep": "no", "notes.second-browser-key.annotation.content": "Must delete",

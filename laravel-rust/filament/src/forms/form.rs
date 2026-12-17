@@ -83,6 +83,7 @@ pub struct Form {
     submit_using: Option<SubmitUsingFn>,
     subject: Option<Subject>,
     pub(crate) persistence: Option<PersistentForm>,
+    pub(crate) protects_against_conflicts: bool,
     pub(crate) hidden: Prop<bool>,
     pub(crate) disabled: Prop<bool>,
     pub(crate) id: Option<Box<Prop<String>>>,
@@ -110,6 +111,7 @@ impl Form {
             submit_using: None,
             subject: None,
             persistence: None,
+            protects_against_conflicts: false,
             hidden: Prop::fixed(false),
             disabled: Prop::fixed(false),
             id: None,
@@ -247,11 +249,23 @@ impl Form {
         self
     }
 
+    /// Checks for concurrent changes when editing an existing record with [`Self::persistence`].
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn protect_against_conflicts(mut self, condition: bool) -> Self {
+        self.protects_against_conflicts = condition;
+        self
+    }
+
     async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
         let mut context = context
             .with_subject(None)
             .with_entry_scope(&EntryScope::default());
         context.form_key = Some(Arc::from(key));
+        #[cfg(feature = "database")]
+        {
+            context.edit = None;
+        }
 
         if let Some(persistence) = &self.persistence {
             if self.fill_using.is_some() || self.submit_using.is_some() {
@@ -492,7 +506,8 @@ impl Form {
         #[cfg(feature = "database")]
         let context = &{
             let mut filling = context.clone();
-            filling.edit = (self.persistence.is_some() && context.has_subject()).then(Arc::default);
+            filling.edit =
+                (self.protects_against_conflicts && context.has_subject()).then(Arc::default);
             filling
         };
         let state = self.initial_state(context, key).await?;
@@ -1246,14 +1261,18 @@ impl Form {
             updated,
             old,
         } = request;
+        if !self.protects_against_conflicts && edit_baseline.is_some() {
+            return Ok(Some(
+                json!({"result":null,"conflict":{"fields":[],"reason":"reload"}}),
+            ));
+        }
         let input = input.unwrap_or_default();
         let arguments = arguments.unwrap_or_default();
         #[cfg(feature = "database")]
         let bound = {
             let mut bound = bound;
-            if self.persistence.is_some()
+            if let Some(proof) = &edit_baseline
                 && bound.has_subject()
-                && let Some(proof) = &edit_baseline
             {
                 let edit = EditSnapshot::open(proof, name == SUBMIT && component == key);
                 if edit.different_actor(&bound).await? {
@@ -1295,7 +1314,7 @@ impl Form {
                 submit = Some(SubmitRequest {
                     dispatch,
                     arguments,
-                    edit_baseline: edit_baseline.clone(),
+                    edit_baseline,
                     resolutions,
                 });
             }
@@ -1367,10 +1386,9 @@ impl Form {
         }
 
         #[cfg(feature = "database")]
-        if self.persistence.is_some()
-            && context.has_subject()
-            && edit_baseline.is_some()
-            && let Some(extended) = Box::pin(self.extend_edit(context, key, &after)).await?
+        if let Some(snapshot) = &context.edit
+            && let Some(extended) =
+                Box::pin(self.extend_edit(context, key, &after, snapshot)).await?
         {
             response["editBaseline"] = extended.into();
         }
@@ -1732,11 +1750,9 @@ impl Form {
         context: &Context,
         key: &str,
         after: &FormState,
+        snapshot: &EditSnapshot,
     ) -> laravel::Result<Option<String>> {
         let tree = self.tree(context, key, after).await?;
-        let Some(snapshot) = &context.edit else {
-            return Ok(None);
-        };
         let Some(shown) = snapshot.extending(context, &tree, after).await? else {
             return Ok(None);
         };
@@ -1759,8 +1775,9 @@ impl Form {
             moves,
         };
         #[cfg(feature = "database")]
-        if let Some(persistence) = &self.persistence
+        if self.protects_against_conflicts
             && context.has_subject()
+            && let Some(persistence) = &self.persistence
         {
             let connection = match persistence.connection {
                 Some(name) => db::connection(name)?,
@@ -2080,6 +2097,10 @@ impl fmt::Debug for Form {
             .field("submit_action_label", &self.submit_action_label)
             .field("submit_action", &self.submit_action)
             .field("submits_directly", &self.submits_directly)
+            .field(
+                "protects_against_conflicts",
+                &self.protects_against_conflicts,
+            )
             .finish_non_exhaustive()
     }
 }

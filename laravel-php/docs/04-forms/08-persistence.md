@@ -47,19 +47,26 @@ Use `subject()` to resolve an existing root through a scoped Eloquent query. For
 ```php
 use App\Models\Post;
 use Filament\Forms\Components\Form;
+use Filament\Persistence\ModelPersistence;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 Form::make('post')
-    ->subject(static fn (Request $request): Post => $request->user()->posts()->findOrFail($request->query('post')));
+    ->subject(static fn (Request $request): Post => $request->user()->posts()->findOrFail($request->query('post')))
+    ->persistence(ModelPersistence::make()
+        ->authorizeUsing(static fn (Post $subject) => Gate::authorize('update', $subject)))
+    ->protectAgainstConflicts();
 ```
 
 Open this page with a query such as `/admin/posts?post=123`. A missing or denied record keeps its status. Callbacks receive the record as `$subject`, or `null` when creating.
 
-Check ownership in `authorizeUsing()` too. If ownership changes after the lookup, Filament checks read and update access on the locked record without repeating your scoped query.
+Check ownership in `authorizeUsing()` too. With conflict protection enabled, Filament checks read and update access on the locked record without repeating your scoped query.
 
 ## Resolving concurrent edits
 
-`ModelPersistence` automatically checks for conflicts when a form edits an existing record, including in a modal. You don't need a timestamp column or live updates.
+Use `protectAgainstConflicts()` on a form with `ModelPersistence` to check for conflicting edits, including in a modal. This is off by default. Pass `false` to turn it off again.
+
+Protection applies when editing an existing record. You don't need a timestamp column or live updates.
 
 When you save, Filament compares your draft with the values you opened and the values now in the database. If you edit the title and someone else edits the summary, Filament saves both changes.
 
@@ -448,7 +455,7 @@ ModelPersistence::make()
 
 `$data` holds every submitted value, so write only the attributes you allow. `saveUsing()` also replaces the `value()` assignments, so apply server-controlled values yourself.
 
-`saveUsing()` receives the merged values after the usual submission transformations. Update the supplied record on the same connection and return it. If a transformation loses information, such as rounding a price for display, keep the original value from the record when the displayed value hasn't changed.
+With conflict protection enabled, `saveUsing()` receives the merged values after the usual submission transformations. Update the supplied record on the same connection and return it. If a transformation loses information, such as rounding a price for display, keep the original value from the record when the displayed value hasn't changed.
 
 If you use a form's `submitUsing()` instead, or make additional writes, check for conflicts atomically with each write yourself, even in the same transaction.
 

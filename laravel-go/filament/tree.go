@@ -560,6 +560,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			if form.submitDirectly && form.persistence != nil {
 				return errors.New("filament: use SubmitUsing instead of model persistence when submitting a form directly")
 			}
+			if form.protectAgainstConflicts && form.persistence == nil {
+				return errors.New("filament: ProtectAgainstConflicts requires model persistence")
+			}
 			if len(surfaces) > 0 && form.key == "" {
 				return errors.New("filament: a surface owner needs a key")
 			}

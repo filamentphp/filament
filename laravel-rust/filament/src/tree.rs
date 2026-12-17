@@ -1842,6 +1842,14 @@ fn check_component(
     if id.is_some_and(Prop::is_expression) {
         return Err(laravel::Error::msg("id() doesn't take an expression"));
     }
+    if let Inner::Form(form) = &*component.0
+        && form.protects_against_conflicts
+        && form.persistence.is_none()
+    {
+        return Err(laravel::Error::msg(
+            "protect_against_conflicts() requires model persistence",
+        ));
+    }
 
     // The startup checks report these for the components they reach. A component that a
     // `schema()` callback returns is checked here instead, as each request resolves it.

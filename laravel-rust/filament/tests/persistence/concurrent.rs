@@ -38,7 +38,7 @@ struct ArticleWithMetadata {
 }
 
 fn application(form: Form) -> Application {
-    let form = form.subject(
+    let form = form.protect_against_conflicts(true).subject(
         Subject::of::<Article>()
             .resolve_using(|_| async { Article::query().first_or_fail().await }),
     );
@@ -95,6 +95,7 @@ async fn a_competing_sqlite_write_requests_a_new_comparison_without_replaying_th
     let calls = Arc::new(AtomicBool::new(false));
     let called = Arc::clone(&calls);
     let form = Form::new("settings")
+        .protect_against_conflicts(true)
         .subject(
             Subject::of::<Article>()
                 .resolve_using(|_| async { Article::query().first_or_fail().await }),
@@ -163,6 +164,7 @@ async fn another_authorized_editor_cannot_retry_a_conflict_on_the_same_record() 
     let updated = Arc::new(AtomicBool::new(false));
     let hook = Arc::clone(&updated);
     let form = Form::new("settings")
+        .protect_against_conflicts(true)
         .subject(
             Subject::of::<Article>()
                 .resolve_using(|_| async { Article::query().first_or_fail().await }),
@@ -840,6 +842,7 @@ async fn a_shared_repeater_checks_changed_json_only_when_the_attribute_submits()
             })
         });
         let form = Form::new("settings")
+            .protect_against_conflicts(true)
             .subject(
                 Subject::of::<ArticleWithMetadata>().resolve_using(|_| async {
                     ArticleWithMetadata::query().first_or_fail().await

@@ -51,6 +51,8 @@ class Form extends Component
 
     protected ?ModelPersistence $persistence = null;
 
+    protected bool $shouldProtectAgainstConflicts = false;
+
     protected bool $shouldSubmitDirectly = false;
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
@@ -114,6 +116,18 @@ class Form extends Component
         return $subjectType === null ? $mapping : $mapping?->withModel($subjectType);
     }
 
+    public function protectAgainstConflicts(bool $condition = true): static
+    {
+        $this->shouldProtectAgainstConflicts = $condition;
+
+        return $this;
+    }
+
+    public function shouldProtectAgainstConflicts(): bool
+    {
+        return $this->shouldProtectAgainstConflicts;
+    }
+
     public function validate(): void
     {
         if (isset($this->methods['submit']) || isset($this->methods['afterStateUpdated'])) {
@@ -121,6 +135,10 @@ class Form extends Component
         }
 
         if ($this->persistence === null) {
+            if ($this->shouldProtectAgainstConflicts()) {
+                throw new LogicException('`protectAgainstConflicts()` requires model persistence.');
+            }
+
             return;
         }
 
@@ -271,7 +289,7 @@ class Form extends Component
     public function render(Context $context, string $key, bool $isDisabled = false, array $fillPaths = [], bool $withLocalItems = true): array
     {
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
-        $snapshot = $this->persistence !== null && $context->getSubject() !== null ? new EditSnapshot($context, $key) : null;
+        $snapshot = $this->shouldProtectAgainstConflicts() && $context->getSubject() !== null ? new EditSnapshot($context, $key) : null;
         $state = $this->initialState($context, $key, $snapshot);
         $tree = $this->tree($context, $state, $key, $isDisabled);
 
@@ -853,7 +871,11 @@ class Form extends Component
         $initial = null;
         $input = $request instanceof UploadRequest ? $request->state : $request['state'];
 
-        if (is_array($request) && isset($context->wireRequest->editBaseline) && $this->persistence !== null) {
+        if (is_array($request) && isset($context->wireRequest->editBaseline)) {
+            if (! $this->shouldProtectAgainstConflicts()) {
+                return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'reload']];
+            }
+
             $context->editSnapshot = new EditSnapshot($context, $key);
             $context->editSnapshot->open($context->wireRequest->editBaseline, $request['component'] === $key && $request['method'] === 'submit' ? $request['state'] : []);
 
@@ -1174,7 +1196,7 @@ class Form extends Component
             try {
                 $persistence = $this->getPersistence($context);
 
-                if ($persistence !== null && $context->getSubject() !== null) {
+                if ($this->shouldProtectAgainstConflicts() && $persistence !== null && $context->getSubject() !== null) {
                     $handoff = null;
                     $errors = $persistence->edit($context, function () use ($context, $state, $key, $request, &$result, $afterSubmit, $moves, &$initial, &$handoff): array {
                         $context = clone $context;

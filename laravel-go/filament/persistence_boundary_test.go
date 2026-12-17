@@ -65,15 +65,15 @@ func TestRootAuthorizationAllowsOrdinaryOwnedRelationshipsAndTheirDescendants(t 
 		"title": "Created", "details.summary": "Details", "notes": []string{"0"}, "notes.0._record": note.ID,
 		"notes.0.body": "Note", "notes.0.annotation.content": "Annotation",
 	})
-	assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{"component": "edit", "method": "submit", "editBaseline": client.Get(editPage).Prop[string]("page.schema.1.props.editBaseline"), "state": map[string]any{
+	assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{"component": "edit", "method": "submit", "state": map[string]any{
 		"title": "Updated", "details.summary": "Updated details", "notes": []string{"existing"},
 		"notes.existing._record": note.ID, "notes.existing.body": "Updated note", "notes.existing.annotation.content": "Updated annotation",
-	}}))
+	}}).AssertJSONFragment(map[string]any{"details.summary": "Updated details", "notes.0.annotation.content": "Updated annotation"}))
 	client.AssertDatabaseHas("persisted_details", db.Values{"summary": "Updated details"}).
 		AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Updated note"}).
 		AssertDatabaseHas("persisted_annotations", db.Values{"note_id": note.ID, "content": "Updated annotation"})
 	keepDetails = false
-	assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{"component": "edit", "method": "submit", "editBaseline": client.Get(editPage).Prop[string]("page.schema.1.props.editBaseline"), "state": map[string]any{
+	assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{"component": "edit", "method": "submit", "state": map[string]any{
 		"title": "Final", "details.summary": "Deleted", "notes": []string{},
 	}}))
 	client.AssertDatabaseHas("persisted_articles", db.Values{"id": selected, "title": "Final"}).
@@ -108,7 +108,7 @@ func TestPersistentModalBaselinesBelongToTheirFullSurfacePath(t *testing.T) {
 
 func TestAnOpenPersistentEditorReloadsRelatedSelectorsForItsNextSave(t *testing.T) {
 	article := persistedArticle{Title: "Draft", Owner: "server"}
-	editor := forms.NewForm("editor").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+	editor := forms.NewForm("editor").ProtectAgainstConflicts(true).Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 		record, err := model.Find[persistedArticle](ctx, article.ID)
 
 		return &record, err
@@ -253,7 +253,7 @@ func TestOptionalChildDenialsRollBackTheWholeOwnedTree(t *testing.T) {
 		t.Run(string(denied), func(t *testing.T) {
 			var selected int64
 			var revoked bool
-			client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+			client := newPage(t, forms.NewForm("form").ProtectAgainstConflicts(true).Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 				record, err := model.Find[persistedArticle](ctx, selected)
 				return &record, err
 			})).Persistence(filament.NewModelPersistence[persistedArticle]().

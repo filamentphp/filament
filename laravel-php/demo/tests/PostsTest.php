@@ -17,14 +17,14 @@ it('continues editing the signed-in author’s post and ordered notes', function
     $user = User::where('email', 'test@example.com')->sole();
     $this->actingAs($user);
     $submit = ['component' => 'post', 'method' => 'submit'];
-    $created = $this->postJson('/app/posts', [...$submit, 'state' => [
+    $this->postJson('/app/posts', [...$submit, 'state' => [
         'headline' => 'First post', 'user_id' => -1, 'notes' => ['new'], 'notes.new.body' => 'Review draft',
-    ]])->assertOk()->assertJsonMissingPath('errors');
+    ]])->assertOk()->assertJsonMissingPath('errors')->assertJsonMissingPath('submitted.editBaseline');
     $post = Post::where('title', 'First post')->sole();
     expect($post->user_id)->toBe($user->id);
     $note = $post->notes()->sole();
 
-    $this->postJson('/app/posts', [...$submit, 'editBaseline' => $created->json('submitted.editBaseline'), 'state' => [
+    $this->postJson('/app/posts', [...$submit, 'state' => [
         'headline' => 'Updated post', 'notes' => ['new', 'saved'], 'notes.new.body' => 'Check title',
         'notes.saved._record' => $note->id, 'notes.saved.body' => 'Reviewed',
     ]])->assertOk()->assertJsonMissingPath('errors');

@@ -38,11 +38,10 @@ func TestCreatingAPostReplacesItsSubjectAndReauthorizesItOnTheNextRequest(t *tes
 	created.AssertJSONFragment(map[string]any{"notes.0._record": note.ID})
 	client.AssertDatabaseHas("post_notes", db.Values{"id": note.ID, "post_id": post.ID, "body": "Review draft"})
 	created.AssertJSONPath("submitted.schema.2.props.content", fmt.Sprintf("Editing post %d", post.ID))
-	page := browser.Get("/app/posts").AssertOK().AssertProp("page.schema.0.schema.0.schema.2.props.content", fmt.Sprintf("Editing post %d", post.ID)).AssertProp("page.schema.0.schema.0.props.state.headline", "First post")
+	browser.Get("/app/posts").AssertOK().AssertProp("page.schema.0.schema.0.schema.2.props.content", fmt.Sprintf("Editing post %d", post.ID)).AssertProp("page.schema.0.schema.0.props.state.headline", "First post")
 
-	updated := browser.PostJSON("/app/posts", map[string]any{
-		"editBaseline": page.Prop[string]("page.schema.0.schema.0.props.editBaseline"),
-		"component":    "post", "method": "submit", "state": map[string]any{
+	browser.PostJSON("/app/posts", map[string]any{
+		"component": "post", "method": "submit", "state": map[string]any{
 			"headline": "Updated post", "body": "A note",
 			"notes": []string{"new", "retained"}, "notes.retained._record": note.ID,
 			"notes.retained.body": "Reviewed", "notes.new.body": "Publish tomorrow",
@@ -52,8 +51,7 @@ func TestCreatingAPostReplacesItsSubjectAndReauthorizesItOnTheNextRequest(t *tes
 	client.AssertDatabaseCount("posts", 1).AssertDatabaseHas("posts", db.Values{"title": "Updated post", "body": "A note"})
 	client.AssertDatabaseCount("post_notes", 2).AssertDatabaseHas("post_notes", db.Values{"id": note.ID, "body": "Reviewed"})
 	browser.PostJSON("/app/posts", map[string]any{
-		"editBaseline": updated.JSON[map[string]any]()["submitted"].(map[string]any)["editBaseline"],
-		"component":    "post", "method": "submit", "state": map[string]any{"headline": "Updated post", "body": "A note", "notes": []string{}},
+		"component": "post", "method": "submit", "state": map[string]any{"headline": "Updated post", "body": "A note", "notes": []string{}},
 	}).AssertOK().AssertJSONMissingPath("errors")
 	client.AssertDatabaseCount("post_notes", 0)
 
@@ -75,10 +73,9 @@ func TestOnlyTheServerSelectedOwnedPostCanBeEdited(t *testing.T) {
 	owned := client.Create(factories.Post.For("user", user))
 	foreign := client.Create(factories.Post)
 	browser := client.ActingAs(&user).WithSession(map[string]any{fmt.Sprintf("post_editor.%d", user.ID): owned.ID})
-	page := browser.Get("/app/posts").AssertOK().AssertProp("page.schema.0.schema.0.props.state.headline", owned.Title)
+	browser.Get("/app/posts").AssertOK().AssertProp("page.schema.0.schema.0.props.state.headline", owned.Title)
 	browser.PostJSON("/app/posts", map[string]any{
-		"editBaseline": page.Prop[string]("page.schema.0.schema.0.props.editBaseline"),
-		"component":    "post", "method": "submit", "state": map[string]any{"headline": "Owned update", "body": nil, "id": foreign.ID},
+		"component": "post", "method": "submit", "state": map[string]any{"headline": "Owned update", "body": nil, "id": foreign.ID},
 	}).AssertOK().AssertJSONMissingPath("errors")
 	client.AssertDatabaseHas("posts", db.Values{"id": owned.ID, "title": "Owned update"}).AssertDatabaseHas("posts", db.Values{"id": foreign.ID, "title": foreign.Title})
 

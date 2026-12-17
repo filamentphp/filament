@@ -61,8 +61,8 @@ func persistenceConformancePage() *filament.Page {
 
 	return filament.NewPage("persistence").Content([]filament.Component{
 		forms.NewForm("create").Persistence(mapping()).Schema(fields()),
-		forms.NewForm("edit").Subject(article).Persistence(mapping()).Schema(fields()),
-		forms.NewForm("details").Subject(article).Persistence(mapping()).Schema([]filament.Component{
+		forms.NewForm("edit").Subject(article).Persistence(mapping()).ProtectAgainstConflicts(true).Schema(fields()),
+		forms.NewForm("details").Subject(article).Persistence(mapping()).ProtectAgainstConflicts(true).Schema([]filament.Component{
 			forms.NewTextInput("mode").Submitted(false),
 			forms.NewTextInput("confirmation").Required(true).Live(true).Submitted(false),
 			schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {

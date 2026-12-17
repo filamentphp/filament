@@ -9,7 +9,7 @@ use laravel::model::UpdateBuilder;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use super::{Annotation, Article, Details, Note, common, edit, mapping, migrations};
+use super::{Annotation, Article, Details, Note, common, mapping, migrations};
 use common::{METHODS, PAGE, Submission};
 
 struct RecoveryTree {
@@ -214,15 +214,15 @@ async fn late_database_and_custom_save_failures_roll_back_the_whole_tree_and_all
                 "notes.keep._record": tree.notes[0].0.id, "notes.keep.body": "Updated", "notes.keep.annotation.content": "Updated",
                 "notes.new.body": "Created", "notes.new.annotation.content": "Created"
             });
-            let submit = edit(&app).await;
-            let response = app.post(METHODS).json(submit(state.clone())).await;
+            let request = common::submit_to("edit", state);
+            let response = app.post(METHODS).json(request.clone()).await;
             response.assert_status(500);
             assert!(response.json().get("submitted").is_none());
             assert_eq!(after_save.load(Ordering::SeqCst), 0);
             assert_tree(&tree).await;
             assert_counts(1, 2).await;
             failing.store(false, Ordering::SeqCst);
-            app.post(METHODS).json(submit(state)).await.assert_submitted();
+            app.post(METHODS).json(request).await.assert_submitted();
             assert_eq!(after_save.load(Ordering::SeqCst), 1);
             assert_counts(1, 2).await;
             let article = Article::find_or_fail(tree.article.id).await.expect("updated article");
@@ -271,7 +271,7 @@ async fn a_reused_persistent_form_rejects_stale_related_selectors_after_switchin
                 "notes.1._record": tree.notes[1].0.id, "notes.1.body": tree.notes[1].0.body, "notes.1.annotation.content": tree.notes[1].1.content
             }));
             if index == 0 {
-                app.post(METHODS).json(edit(&app).await(json!({
+                app.post(METHODS).json(common::submit_to("edit", json!({
                     "title": "A", "details.summary": "A", "notes": ["first", "second"],
                     "notes.first._record": tree.notes[0].0.id, "notes.first.body": "A", "notes.first.annotation.content": "A",
                     "notes.second._record": tree.notes[1].0.id, "notes.second.body": "A", "notes.second.annotation.content": "A"
@@ -283,8 +283,7 @@ async fn a_reused_persistent_form_rejects_stale_related_selectors_after_switchin
             "title": "Invalid", "details.summary": "Invalid", "notes": ["stale"],
             "notes.stale._record": first.notes[0].0.id, "notes.stale.body": "Stolen", "notes.stale.annotation.content": "Stolen"
         });
-        let submit = edit(&app).await;
-        let response = app.post(METHODS).json(submit(state.clone())).await;
+        let response = app.post(METHODS).json(common::submit_to("edit", state.clone())).await;
         response.assert_status(404);
         assert!(response.json().get("submitted").is_none());
         assert_eq!(after_save.load(Ordering::SeqCst), 1);
@@ -296,7 +295,7 @@ async fn a_reused_persistent_form_rejects_stale_related_selectors_after_switchin
         state["notes.stale._record"] = json!(second.notes[0].0.id);
         state["notes.stale.body"] = json!("B updated");
         state["notes.stale.annotation.content"] = json!("B updated");
-        app.post(METHODS).json(submit(state)).await.assert_submitted();
+        app.post(METHODS).json(common::submit_to("edit", state)).await.assert_submitted();
         assert_eq!(after_save.load(Ordering::SeqCst), 2);
         assert_tree(&first).await;
         assert_counts(2, 3).await;

@@ -100,6 +100,7 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
         Form::new("project")
             .subject(subject)
             .persistence(persistence)
+            .protect_against_conflicts(true)
             .submit_action_label("Save project")
             .schema((
                 TextInput::new(Project::name)

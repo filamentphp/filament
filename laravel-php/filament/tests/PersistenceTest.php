@@ -172,6 +172,10 @@ function persistenceForm(ModelPersistence $mapping, ?ModelPersistence $comments 
 
 function registerPersistenceForm(Form $form): void
 {
+    if ($form->getPersistence() !== null) {
+        $form->protectAgainstConflicts();
+    }
+
     Panel::make('admin')->pages([Page::make('persistence')->content([$form])])->register();
 }
 
@@ -196,6 +200,36 @@ function postMapping(): ModelPersistence
 {
     return ModelPersistence::make()->authorizeUsing(static fn (): bool => true);
 }
+
+it('requires persistence for `protectAgainstConflicts()`', function (): void {
+    $form = Form::make('form')->submitUsing(static fn () => null)->protectAgainstConflicts();
+
+    expect(fn () => $form->validate())->toThrow(LogicException::class, '`protectAgainstConflicts()` requires model persistence.');
+});
+
+it('protects only the forms that opt in, even when they share a mapping', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $mapping = postMapping();
+    $editor = static fn (string $key): Form => Form::make($key)->subject(static fn (): PersistedPost => $post->fresh())
+        ->persistence($mapping)->schema([TextInput::make('title')]);
+    Panel::make('admin')->pages([Page::make('persistence')->content([
+        $editor('plain'),
+        $editor('protected')->protectAgainstConflicts(),
+        $editor('disabled')->protectAgainstConflicts()->protectAgainstConflicts(false),
+    ])])->register();
+
+    $baseline = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonMissingPath('props.page.schema.0.props.editBaseline')
+        ->assertJsonMissingPath('props.page.schema.2.props.editBaseline')
+        ->json('props.page.schema.1.props.editBaseline');
+    expect($baseline)->toBeString();
+    $submit = ['method' => 'submit', 'state' => ['title' => 'Edited']];
+    $this->postJson('/admin/persistence', ['component' => 'protected', ...$submit])->assertOk()->assertJsonPath('conflict.reason', 'reload');
+    $this->postJson('/admin/persistence', ['component' => 'disabled', 'editBaseline' => $baseline, ...$submit])->assertOk()->assertJsonPath('conflict.reason', 'reload');
+    expect($post->fresh()->title)->toBe('Original');
+    $this->postJson('/admin/persistence', ['component' => 'plain', ...$submit])->assertOk()->assertJsonPath('submitted.state.title', 'Edited')->assertJsonMissingPath('submitted.editBaseline');
+    expect($post->fresh()->title)->toBe('Edited');
+});
 
 it('allows room for the edit baseline without increasing the form data limit', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
@@ -307,7 +341,7 @@ it('rechecks each comparison before calling a custom saver and validates the mer
 it('refuses another authorized user’s choice on the same record after an account switch', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $updates = 0;
-    $form = Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+    $form = Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->protectAgainstConflicts()->schema([
         TextInput::make('headline')->attribute('title')->afterStateUpdated(static function () use (&$updates): void {
             $updates++;
         }),
@@ -1147,11 +1181,11 @@ it('isolates models and schemas when forms share a `ModelPersistence` configurat
         Form::make('comment')->subject($comment)->persistence($mapping)->schema([TextInput::make('value')->attribute('body')]),
     ])])->register();
 
-    $page = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
+    $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.state.value', 'Post title')
         ->assertJsonPath('props.page.schema.1.props.state.value', 'Comment body');
     $this->postJson('/admin/persistence', [
-        'component' => 'comment', 'method' => 'submit', 'editBaseline' => $page->json('props.page.schema.1.props.editBaseline'),
+        'component' => 'comment', 'method' => 'submit',
         'state' => ['value' => 'Edited comment'],
     ])->assertOk()->assertJsonPath('submitted.state.value', 'Edited comment');
     expect($post->fresh()->title)->toBe('Post title')->and($comment->fresh()->body)->toBe('Edited comment');
@@ -1233,7 +1267,7 @@ it('keeps a newly saved related record on the next submission of a persistent mo
     $post = PersistedPost::create(['title' => 'Original']);
     registerPersistenceForm(Form::make('owner')->schema([
         Action::make('edit')->modal(Modal::make()->closeAfterSubmit(false)->schema([
-            Form::make('editor')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+            Form::make('editor')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->protectAgainstConflicts()->schema([
                 Repeater::make('comments')->relationship()->schema([TextInput::make('body')]),
             ]),
         ])->applyUsing('editor', static fn (): string => 'Updated')),
@@ -1279,7 +1313,7 @@ it('distinguishes an empty object from an empty relationship list inside a surfa
     $comment = $post->comments()->create(['body' => 'Keep']);
     registerPersistenceForm(Form::make('owner')->schema([
         Action::make('edit')->modal(Modal::make()->schema([
-            Form::make('editor')->subject($post)->persistence(postMapping())->schema([
+            Form::make('editor')->subject($post)->persistence(postMapping())->protectAgainstConflicts()->schema([
                 Repeater::make('comments')->relationship()->schema([TextInput::make('body')]),
             ]),
         ])),

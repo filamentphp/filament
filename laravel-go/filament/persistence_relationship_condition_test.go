@@ -71,7 +71,7 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 							})).Schema([]filament.Component{forms.NewTextInput("content")}),
 				}, nil
 			})
-			client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+			client := newPage(t, forms.NewForm("form").ProtectAgainstConflicts(true).Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 				record, err := model.Find[persistedArticle](ctx, selected)
 				return &record, err
 			})).Persistence(filament.NewModelPersistence[persistedArticle]().
@@ -1133,7 +1133,7 @@ func hiddenNotesHelper() *forms.Repeater {
 		Schema([]filament.Component{forms.NewTextInput("body")})
 }
 
-func newNotesPage(t *testing.T, maxItemsForProcessing int, mappedFirst bool, mapped *forms.Repeater, extra ...filament.Component) (*laraveltest.Client, *persistedArticle) {
+func newNotesPage(t *testing.T, form *forms.Form, mappedFirst bool, mapped *forms.Repeater, extra ...filament.Component) (*laraveltest.Client, *persistedArticle) {
 	t.Helper()
 
 	article := persistedArticle{Title: "Article", Owner: "Trusted"}
@@ -1150,7 +1150,7 @@ func newNotesPage(t *testing.T, maxItemsForProcessing int, mappedFirst bool, map
 	if !mappedFirst {
 		slices.Reverse(fields[1:])
 	}
-	client := newPage(t, forms.NewForm("form").MaxItemsForProcessing(maxItemsForProcessing).Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Persistence(filament.NewModelPersistence[persistedArticle]().
+	client := newPage(t, form.Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Persistence(filament.NewModelPersistence[persistedArticle]().
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema(fields))
 	if err := model.Create(client.Context(), &article); err != nil {
 		t.Fatal(err)
@@ -1174,7 +1174,7 @@ func TestRevealingACollectionSharingAPathWithAHiddenRepeaterKeepsExistingRows(t 
 		t.Run(test.name, func(t *testing.T) {
 			mapped := forms.NewRepeater("notes").DefaultItems(0).Disabled(test.lockList).SubmittedWhenDisabled(true).
 				Schema([]filament.Component{forms.NewTextInput("body").Disabled(test.lockBody).SubmittedWhenDisabled(true)})
-			client, article := newNotesPage(t, 1, test.mappedFirst, mapped, hiddenNotesHelper())
+			client, article := newNotesPage(t, forms.NewForm("form").MaxItemsForProcessing(1), test.mappedFirst, mapped, hiddenNotesHelper())
 			note := persistedNote{Body: "Saved"}
 			if err := model.CreateRelated(client.Context(), article, "notes", &note); err != nil {
 				t.Fatal(err)
@@ -1231,7 +1231,7 @@ func TestAnActionRevealingRelatedRowsDoesNotCopyValuesFromAHiddenRepeaterWithThe
 				return ctx.String("notes.1.body"), nil
 			}))
 			mapped := forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")})
-			client, article := newNotesPage(t, 2, false, mapped, helper, reveal)
+			client, article := newNotesPage(t, forms.NewForm("form").MaxItemsForProcessing(2), false, mapped, helper, reveal)
 			note := persistedNote{Body: "Saved"}
 			if err := model.CreateRelated(client.Context(), article, "notes", &note); err != nil {
 				t.Fatal(err)
@@ -1263,7 +1263,7 @@ func TestAHookRevealingACollectionKeepsSubmittedAndHookSuppliedRows(t *testing.T
 			if withHelper {
 				fields = append(fields, hiddenNotesHelper())
 			}
-			client, article := newNotesPage(t, 1, true, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), fields...)
+			client, article := newNotesPage(t, forms.NewForm("form").MaxItemsForProcessing(1), true, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), fields...)
 			if err := model.CreateRelated(client.Context(), article, "notes", &note); err != nil {
 				t.Fatal(err)
 			}
@@ -1318,7 +1318,7 @@ func TestAHookCanEditOrReplaceOneLoadedItemOnFirstReveal(t *testing.T) {
 
 		return nil
 	})
-	client, article := newNotesPage(t, 2, true, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), trigger)
+	client, article := newNotesPage(t, forms.NewForm("form").MaxItemsForProcessing(2), true, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), trigger)
 	first, second := persistedNote{Body: "First"}, persistedNote{Body: "Second"}
 	for _, note := range []*persistedNote{&first, &second} {
 		if err := model.CreateRelated(client.Context(), article, "notes", note); err != nil {
@@ -1384,7 +1384,7 @@ func TestOnlyWritingTheWholeReopenedCollectionCanRemoveItsOtherRows(t *testing.T
 
 				return nil
 			})
-			client, article := newNotesPage(t, 2, true, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), trigger)
+			client, article := newNotesPage(t, forms.NewForm("form").MaxItemsForProcessing(2), true, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), trigger)
 			for _, note := range []*persistedNote{&first, &second} {
 				if err := model.CreateRelated(client.Context(), article, "notes", note); err != nil {
 					t.Fatal(err)
@@ -1541,7 +1541,7 @@ func TestAHookEditingANestedFieldAfterChangingOwnersKeepsTheNewOwnersRows(t *tes
 }
 
 func TestAddingToACollectionCountsItsSharedPathOnceTowardsTheFormLimit(t *testing.T) {
-	client, _ := newNotesPage(t, 1, false, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), hiddenNotesHelper())
+	client, _ := newNotesPage(t, forms.NewForm("form").MaxItemsForProcessing(1), false, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), hiddenNotesHelper())
 	state := map[string]any{"show": "yes", "notes": []string{}}
 	response := client.PostJSON(methodsURL, call("form.mapped", "add", map[string]any{}, state)).AssertOK().JSON[map[string]any]()
 	changes, _ := response["state"].(map[string]any)

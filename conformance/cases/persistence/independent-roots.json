@@ -19,7 +19,6 @@
                 "status": 200,
                 "json": {
                     "submitted": {
-                        "editBaseline": "$any",
                         "state": { "headline": "Created" },
                         "schema": [
                             { "$etc": true },

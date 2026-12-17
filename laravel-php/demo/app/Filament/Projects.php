@@ -59,7 +59,10 @@ class Projects extends Page
 
                     return [Form::make('project')
                         ->subject($selected === null ? Project::class : static fn (): Project => Project::query()->where('owner', $owner)->whereKey($selected)->firstOrFail())
-                        ->submitActionLabel('Save project')->persistence($mapping)->schema([
+                        ->submitActionLabel('Save project')
+                        ->persistence($mapping)
+                        ->protectAgainstConflicts()
+                        ->schema([
                             TextInput::make('name')->label('Project name')->required()->maxLength(100),
                             Repeater::make('tasks')
                                 ->relationship()

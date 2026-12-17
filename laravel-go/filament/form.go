@@ -55,26 +55,27 @@ type formComponent interface {
 func (f *FormBase[Self]) formBase() *formSettings { return &f.formSettings }
 
 type formSettings struct {
-	surfaces              surfaceSet
-	key                   string
-	id                    Prop[string]
-	columnSpan            wireColumnSpan
-	schema                *Schema
-	childLayout           schemaLayoutOverrides
-	submitActionLabel     Prop[string]
-	submitAction          func(*Action) *Action
-	submitActionRemoved   bool
-	submitActionSlot      func() *slot
-	submitDirectly        bool
-	fillUsing             func(ctx *Context) (any, error)
-	submitUsing           func(ctx *Context) (any, error)
-	maxItemsForProcessing Prop[int]
-	subject               subjectSetting
-	persistence           *persistentForm
-	hidden                Prop[bool]
-	disabled              Prop[bool]
-	extraAttributes       []Prop[map[string]string]
-	afterUpdated          func(ctx *Context) error
+	surfaces                surfaceSet
+	key                     string
+	id                      Prop[string]
+	columnSpan              wireColumnSpan
+	schema                  *Schema
+	childLayout             schemaLayoutOverrides
+	submitActionLabel       Prop[string]
+	submitAction            func(*Action) *Action
+	submitActionRemoved     bool
+	submitActionSlot        func() *slot
+	submitDirectly          bool
+	fillUsing               func(ctx *Context) (any, error)
+	submitUsing             func(ctx *Context) (any, error)
+	maxItemsForProcessing   Prop[int]
+	subject                 subjectSetting
+	persistence             *persistentForm
+	protectAgainstConflicts bool
+	hidden                  Prop[bool]
+	disabled                Prop[bool]
+	extraAttributes         []Prop[map[string]string]
+	afterUpdated            func(ctx *Context) error
 }
 
 // Key replaces the key that addresses the form and, after it, the components
@@ -183,6 +184,14 @@ func (f *FormBase[Self]) Subject(subject *Subject) Self {
 // FillUsing and SubmitUsing remain available for manual and data-only forms.
 func (f *FormBase[Self]) Persistence[T any](persistence *ModelPersistence[T]) Self {
 	f.persistence = persistence.form()
+
+	return f.self
+}
+
+// ProtectAgainstConflicts checks for concurrent changes when editing an
+// existing record. It requires Persistence and is off by default.
+func (f *FormBase[Self]) ProtectAgainstConflicts(condition bool) Self {
+	f.protectAgainstConflicts = condition
 
 	return f.self
 }
@@ -1034,12 +1043,12 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	}
 
 	var original *editProof
-	if f.persistence != nil && (submitting || request.EditBaseline != "") {
+	if request.EditBaseline != "" || (f.protectAgainstConflicts && submitting) {
 		bound, err := f.bound(ctx, key)
 		if err != nil {
 			return response, true, err
 		}
-		if bound.subjectInstance() != nil {
+		if f.protectAgainstConflicts && bound.subjectInstance() != nil {
 			original, response.Conflict = openEdit(bound, request.EditBaseline, submitting)
 			if response.Conflict != nil {
 				return response, true, nil
@@ -1048,6 +1057,8 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 				bound.Context = context.WithValue(bound.Context, editProofKey{}, original)
 				ctx = bound
 			}
+		} else if request.EditBaseline != "" {
+			return methodResponse{Conflict: editFailure("reload")}, true, nil
 		}
 	}
 
@@ -1104,8 +1115,6 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	if submitting {
 		if original != nil {
 			err = f.submitEdit(bound, key, applied.state, *original, request, surface, &response)
-		} else if request.EditBaseline != "" {
-			return methodResponse{Conflict: editFailure("reload")}, true, nil
 		} else {
 			response.submissionErrors, err = f.handleSubmit(ctx, key, applied.state, NewFormState(nil), request, surface, &response, nil)
 		}
@@ -1687,6 +1696,10 @@ func (f *formSettings) reload(ctx context.Context, key string, reloaded *FormSta
 	// Persistent editors need fresh record selectors even when kept open.
 	if surface == nil || f.persistence != nil {
 		memoOf(ctx).forget()
+		if f.persistence != nil {
+			loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
+			clear(loaded)
+		}
 		var err error
 		reloaded, err = f.initialState(ctx, key)
 		if err != nil {

@@ -82,6 +82,7 @@ fn editor() -> Application {
                 .resolve_using(|_| async { Article::query().first_or_fail().await }),
         )
         .persistence(mapping())
+        .protect_against_conflicts(true)
         .schema((
             TextInput::new("mode")
                 .default("hide")

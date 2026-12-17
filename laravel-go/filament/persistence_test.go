@@ -302,12 +302,7 @@ func TestPersistenceIsolatesFormsAndAtomicallySavesTheirOwnedTrees(t *testing.T)
 	)
 	ctx := client.Context()
 	write := func(form string, state map[string]any) *webtest.Response {
-		request := map[string]any{"component": form, "method": "submit", "state": state}
-		if form == "edit" {
-			request["editBaseline"] = client.Get(editPage).AssertOK().Prop[string]("page.schema.1.props.editBaseline")
-		}
-
-		return client.PostJSON(methodsURL, request)
+		return client.PostJSON(methodsURL, map[string]any{"component": form, "method": "submit", "state": state})
 	}
 	assertSubmitted(t, write("create", map[string]any{
 		"headline": "First", "owner": "forged", "details.summary": "Original",
@@ -1425,9 +1420,9 @@ func TestPersistenceBoundsProtectedHelperFillsWhenSubmittingUnchangedState(t *te
 			state[fmt.Sprintf("notes.%s-%d.annotation.content", kind, index)] = fmt.Sprintf("%s %d", kind, index)
 		}
 	}
-	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	client.Get(editPage).AssertOK()
 	fills = 0
-	assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": state}))
+	assertSubmitted(t, submit(client, state))
 	client.AssertDatabaseCount("persisted_notes", 4).AssertDatabaseCount("persisted_annotations", 4)
 	for _, content := range []string{"existing 0", "existing 1", "new 0", "new 1"} {
 		client.AssertDatabaseHas("persisted_annotations", db.Values{"content": content})
@@ -1591,14 +1586,8 @@ func TestAPersistentFormTakesItsRootRecordFromItsSubjectAndAuthorizesReadingIt(t
 		t.Fatal(err)
 	}
 	selected = record.ID
-	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
 	write := func(form string, title string) *webtest.Response {
-		request := map[string]any{"component": form, "method": "submit", "state": map[string]any{"title": title}}
-		if form == "edit" {
-			request["editBaseline"] = baseline
-		}
-
-		return client.PostJSON(methodsURL, request)
+		return client.PostJSON(methodsURL, map[string]any{"component": form, "method": "submit", "state": map[string]any{"title": title}})
 	}
 
 	assertSubmitted(t, write("edit", "Edited"))

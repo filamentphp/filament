@@ -9,7 +9,7 @@ use laravel::model::UpdateBuilder;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use super::{Annotation, Article, Details, Note, common, edit, mapping, migrations};
+use super::{Annotation, Article, Details, Note, common, mapping, migrations};
 use common::{METHODS, PAGE, Submission};
 
 fn owned_fields() -> Vec<Component> {
@@ -68,11 +68,14 @@ async fn root_authorization_alone_allows_default_nested_creates_updates_and_recu
         let singular = note.annotation().first_or_fail().await.expect("annotation");
         app.get(PAGE).await.assert_ok();
         app.post(METHODS)
-            .json(edit(&app).await(json!({
-                "title": "Updated", "details.summary": "Updated summary", "notes": ["existing"],
-                "notes.existing._record": note.id, "notes.existing.body": "Updated note",
-                "notes.existing.annotation.content": "Updated singular"
-            })))
+            .json(common::submit_to(
+                "edit",
+                json!({
+                    "title": "Updated", "details.summary": "Updated summary", "notes": ["existing"],
+                    "notes.existing._record": note.id, "notes.existing.body": "Updated note",
+                    "notes.existing.annotation.content": "Updated singular"
+                }),
+            ))
             .await
             .assert_submitted();
         assert_eq!(
@@ -103,7 +106,8 @@ async fn root_authorization_alone_allows_default_nested_creates_updates_and_recu
             "Updated singular"
         );
         app.post(METHODS)
-            .json(edit(&app).await(
+            .json(common::submit_to(
+                "edit",
                 json!({"title": "Final", "details.summary": "Updated summary", "notes": []}),
             ))
             .await
@@ -259,7 +263,7 @@ async fn root_denials_protect_all_descendant_writes_despite_permissive_custom_ch
         ] {
             app.post(METHODS)
                 .header("x-deny", "update")
-                .json(edit(&app).await(values))
+                .json(common::submit_to("edit", values))
                 .await
                 .assert_status(403);
         }
@@ -276,7 +280,7 @@ async fn root_denials_protect_all_descendant_writes_despite_permissive_custom_ch
             "Original summary"
         );
         app.post(METHODS)
-            .json(edit(&app).await(
+            .json(common::submit_to("edit",
                 json!({
                     "title": "Allowed", "notes": ["existing"], "notes.existing._record": note.id,
                     "notes.existing.body": "Allowed", "details.summary": "Allowed"
@@ -359,7 +363,7 @@ async fn optional_child_checks_roll_back_root_and_sibling_writes_for_each_denied
             values["details.summary"] = json!("Must roll back");
             app.post(METHODS)
                 .header("x-deny", operation)
-                .json(edit(&app).await(values))
+                .json(common::submit(values))
                 .await
                 .assert_status(403);
             assert_eq!(

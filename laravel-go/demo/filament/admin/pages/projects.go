@@ -100,7 +100,7 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 	}
 
 	return []filament.Component{
-		forms.NewForm("project").Subject(subject).Persistence(persistence).SubmitActionLabel("Save project").Schema([]filament.Component{
+		forms.NewForm("project").Subject(subject).Persistence(persistence).ProtectAgainstConflicts(true).SubmitActionLabel("Save project").Schema([]filament.Component{
 			forms.NewTextInput("name").Label("Project name").Required(true).MaxLength(100),
 			forms.NewRepeater("tasks").
 				Relationship[models.Project, models.Task]("Tasks").OrderColumn("position").

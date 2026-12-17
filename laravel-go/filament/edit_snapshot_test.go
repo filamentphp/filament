@@ -19,23 +19,76 @@ type methodConflict struct {
 	} `json:"conflict"`
 }
 
-func submitEdit(client *laraveltest.Client, state map[string]any, updated ...string) *webtest.Response {
-	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+func postEdit(client *laraveltest.Client, request map[string]any) *webtest.Response {
+	props := client.Get(editPage).AssertOK().Prop[map[string]any]("page.schema.0.props")
+	if baseline, ok := props["editBaseline"]; ok {
+		request["editBaseline"] = baseline
+	}
 
-	return client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": state, "updated": updated})
+	return client.PostJSON(methodsURL, request)
+}
+
+func submitEdit(client *laraveltest.Client, state map[string]any, updated ...string) *webtest.Response {
+	return postEdit(client, map[string]any{"component": "form", "method": "submit", "state": state, "updated": updated})
 }
 
 func revealEdit(client *laraveltest.Client, driver string, state map[string]any) *webtest.Response {
-	request := update(driver, state)
-	request["editBaseline"] = client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
-
-	return client.PostJSON(methodsURL, request).AssertOK()
+	return postEdit(client, update(driver, state)).AssertOK()
 }
 
 func submitRevealed(client *laraveltest.Client, reveal *webtest.Response, state map[string]any, updated ...string) *webtest.Response {
-	baseline := reveal.JSON[map[string]any]()["editBaseline"]
+	request := map[string]any{"component": "form", "method": "submit", "state": state, "updated": updated}
+	if baseline, ok := reveal.JSON[map[string]any]()["editBaseline"]; ok {
+		request["editBaseline"] = baseline
+	}
 
-	return client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": state, "updated": updated})
+	return client.PostJSON(methodsURL, request)
+}
+
+func TestConflictProtectionRequiresPersistence(t *testing.T) {
+	form := forms.NewForm("form").ProtectAgainstConflicts(true)
+	panel := filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(form)))
+	const want = "ProtectAgainstConflicts requires model persistence"
+	if err := startupError(panel); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got %v, want error containing %q", err, want)
+	}
+}
+
+func TestPersistentFormsOnlyRequireAndIssueBaselinesWhenConflictProtectionIsEnabled(t *testing.T) {
+	article := persistedArticle{Title: "Original", Owner: "server"}
+	subject := filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+		record, err := model.Find[persistedArticle](ctx, article.ID)
+
+		return &record, err
+	})
+	policy := filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })
+	editor := func(key string) *forms.Form {
+		return forms.NewForm(key).Subject(subject).Persistence(policy).Schema([]filament.Component{forms.NewTextInput("title")})
+	}
+	client := newPage(t,
+		editor("ordinary"),
+		editor("disabled").ProtectAgainstConflicts(true).ProtectAgainstConflicts(false),
+		editor("protected").ProtectAgainstConflicts(false).ProtectAgainstConflicts(true),
+	)
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	baseline := client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.editBaseline").
+		AssertPropMissing("page.schema.1.props.editBaseline").Prop[string]("page.schema.2.props.editBaseline")
+	state := map[string]any{"title": "Rejected"}
+	client.PostJSON(methodsURL, map[string]any{"component": "protected", "method": "submit", "state": state}).
+		AssertOK().AssertJSONPath("conflict.reason", "reload").AssertJSONMissingPath("submitted")
+	for _, method := range []string{"afterStateUpdated", "submit"} {
+		client.PostJSON(methodsURL, map[string]any{"component": "disabled", "method": method, "editBaseline": baseline, "state": state}).
+			AssertOK().AssertJSONPath("conflict.reason", "reload").AssertJSONMissingPath("submitted")
+	}
+	client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Original"})
+
+	for _, key := range []string{"ordinary", "disabled"} {
+		response := client.PostJSON(methodsURL, map[string]any{"component": key, "method": "submit", "state": map[string]any{"title": key}})
+		assertSubmitted(t, response.AssertJSONMissingPath("submitted.editBaseline"))
+		client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": key})
+	}
 }
 
 func TestEditBaselineHasRoomWithoutIncreasingTheFormDataLimit(t *testing.T) {
@@ -89,7 +142,7 @@ func TestConcurrentEditsExtendOnlyNewFieldsWhenALiveDriverRevealsMappedAttribute
 }
 
 func TestConcurrentEditsRequireARevealedBaselineBeforeRemovingExistingChildren(t *testing.T) {
-	client, article := newNotesPage(t, 2, false, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}))
+	client, article := newNotesPage(t, forms.NewForm("form").ProtectAgainstConflicts(true).MaxItemsForProcessing(2), false, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}))
 	note := persistedNote{Body: "Saved"}
 	if err := model.CreateRelated(client.Context(), article, "notes", &note); err != nil {
 		t.Fatal(err)
@@ -134,7 +187,7 @@ func TestLiveRevealCannotCertifyANewChildUnderALocallyRemovedParent(t *testing.T
 
 				return []filament.Component{annotations}, nil
 			})
-			client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[conditionalCollectionArticle]().ResolveUsing(func(*filament.Context) (*conditionalCollectionArticle, error) {
+			client := newPage(t, forms.NewForm("form").ProtectAgainstConflicts(true).Subject(filament.NewSubject[conditionalCollectionArticle]().ResolveUsing(func(*filament.Context) (*conditionalCollectionArticle, error) {
 				return &article, nil
 			})).Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
 				forms.NewTextInput("mode").Live(true).Submitted(false),
@@ -199,7 +252,7 @@ func TestConcurrentEditsRecheckChoicesBeforeCallingTheCustomSaver(t *testing.T) 
 
 			return record, model.Update(ctx, record, db.Values{"title": input.Title, "subtitle": input.Subtitle})
 		})
-	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {
+	client := newPage(t, forms.NewForm("form").ProtectAgainstConflicts(true).Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {
 		return &article, nil
 	})).Persistence(policy).Schema([]filament.Component{forms.NewTextInput("title").Required(true), forms.NewTextInput("subtitle").Required(true)}))
 	if err := model.Create(client.Context(), &article); err != nil {
@@ -309,7 +362,7 @@ func TestConcurrentEditsLockAfterDraftHooksAndReleaseBeforeRenderingConflicts(t 
 }
 
 func articleEditor(selected *int64, policy *filament.ModelPersistence[persistedArticle], fields ...filament.Component) *forms.Form {
-	return forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+	return forms.NewForm("form").ProtectAgainstConflicts(true).Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 		record, err := model.Find[persistedArticle](ctx, *selected)
 
 		return &record, err
@@ -325,7 +378,7 @@ func (editableProject) TableName() string { return "projects" }
 
 func TestConcurrentEditsDistinguishModelKeysWithTheSameDisplayLabel(t *testing.T) {
 	selected := projectID(1)
-	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[editableProject]().ResolveUsing(func(ctx *filament.Context) (*editableProject, error) {
+	client := newPage(t, forms.NewForm("form").ProtectAgainstConflicts(true).Subject(filament.NewSubject[editableProject]().ResolveUsing(func(ctx *filament.Context) (*editableProject, error) {
 		record, err := model.Find[editableProject](ctx, selected)
 
 		return &record, err
@@ -813,7 +866,7 @@ func TestConcurrentEditsCheckTheJSONAttributeSharingARepeaterPathOnlyWhenItSubmi
 				return &record, err
 			})
 			policy := filament.NewModelPersistence[listArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })
-			client := newPage(t, forms.NewForm("form").Subject(subject).Persistence(policy).Schema([]filament.Component{
+			client := newPage(t, forms.NewForm("form").Subject(subject).Persistence(policy).ProtectAgainstConflicts(true).Schema([]filament.Component{
 				forms.NewTextInput("show").Submitted(false).Live(true),
 				schemas.NewSection("Notes").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 					if test.reveal && ctx.String("show") != "yes" {
@@ -1132,7 +1185,7 @@ func TestLiveRevealCertifiesOnlyTheRowsThatItDisplayed(t *testing.T) {
 
 		return records, nil
 	})
-	client, article := newNotesPage(t, 2, false, forms.NewRepeater("notes").DefaultItems(0).RelationshipPersistence(policy).Schema([]filament.Component{forms.NewTextInput("body")}))
+	client, article := newNotesPage(t, forms.NewForm("form").ProtectAgainstConflicts(true).MaxItemsForProcessing(2), false, forms.NewRepeater("notes").DefaultItems(0).RelationshipPersistence(policy).Schema([]filament.Component{forms.NewTextInput("body")}))
 	reveal := revealEdit(client, "show", map[string]any{"show": "yes"}).AssertJSONPath("state.notes", []string{})
 	assertSubmitted(t, submitRevealed(client, reveal, map[string]any{"show": "yes", "notes": []string{}}))
 	client.AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Inserted while revealing"})
@@ -1181,7 +1234,7 @@ func TestConcurrentEditsCheckFilteredDescendantsBeforeDeletingTheirParent(t *tes
 	policy := filament.NewModelPersistence[persistedAnnotation]().ModifyQueryUsing(func(_ *filament.Context, query *model.Builder[persistedAnnotation]) *model.Builder[persistedAnnotation] {
 		return query.Where("content", "!=", "Hidden")
 	})
-	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[conditionalCollectionArticle]().ResolveUsing(func(*filament.Context) (*conditionalCollectionArticle, error) {
+	client := newPage(t, forms.NewForm("form").ProtectAgainstConflicts(true).Subject(filament.NewSubject[conditionalCollectionArticle]().ResolveUsing(func(*filament.Context) (*conditionalCollectionArticle, error) {
 		return &article, nil
 	})).Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
 		forms.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{
@@ -1248,7 +1301,7 @@ func assertUnverifiedRemovalRefused(t *testing.T, annotations filament.Component
 
 		return ctx.Subject[conditionalCollectionArticle]()
 	})
-	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[conditionalCollectionArticle]().ResolveUsing(func(*filament.Context) (*conditionalCollectionArticle, error) {
+	client := newPage(t, forms.NewForm("form").ProtectAgainstConflicts(true).Subject(filament.NewSubject[conditionalCollectionArticle]().ResolveUsing(func(*filament.Context) (*conditionalCollectionArticle, error) {
 		return &article, nil
 	})).Persistence(root).Schema([]filament.Component{
 		forms.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{

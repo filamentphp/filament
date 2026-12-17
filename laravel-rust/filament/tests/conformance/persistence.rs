@@ -71,10 +71,12 @@ pub(super) fn page() -> Page {
         Form::new("edit")
             .subject(article.clone())
             .persistence(mapping())
+            .protect_against_conflicts(true)
             .schema(fields()),
         Form::new("details")
             .subject(article)
             .persistence(mapping())
+            .protect_against_conflicts(true)
             .schema((
                 TextInput::new("mode").submitted(false),
                 TextInput::new("confirmation")

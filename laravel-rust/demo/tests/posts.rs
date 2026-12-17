@@ -24,6 +24,7 @@ async fn creating_a_post_replaces_its_subject_and_reauthorizes_it_on_the_next_re
     created
         .assert_ok()
         .assert_json_missing_path("errors")
+        .assert_json_missing_path("submitted.editBaseline")
         .assert_json_path("submitted.state.headline", "First post");
     let mut post = Post::query().first().await.expect("query").expect("post");
     assert_eq!(post.title, "First post");
@@ -57,7 +58,7 @@ async fn creating_a_post_replaces_its_subject_and_reauthorizes_it_on_the_next_re
         .post("/app/posts")
         .acting_as(&user)
         .with_cookies_from(&created)
-        .json(json!({ "component": "post", "method": "submit", "editBaseline": created.json()["submitted"]["editBaseline"], "state": {
+        .json(json!({ "component": "post", "method": "submit", "state": {
             "headline": "Updated post", "body": "A note", "notes": ["new", "retained"],
             "notes.retained._record": note.id, "notes.retained.body": "Reviewed", "notes.new.body": "Publish tomorrow"
         } }))
@@ -77,7 +78,7 @@ async fn creating_a_post_replaces_its_subject_and_reauthorizes_it_on_the_next_re
         "Reviewed"
     );
     app.post("/app/posts").acting_as(&user).with_cookies_from(&updated)
-        .json(json!({"component": "post", "method": "submit", "editBaseline": updated.json()["submitted"]["editBaseline"], "state": {"headline": "Updated post", "body": "A note", "notes": []}}))
+        .json(json!({"component": "post", "method": "submit", "state": {"headline": "Updated post", "body": "A note", "notes": []}}))
         .await.assert_ok().assert_json_missing_path("errors");
     assert_eq!(PostNote::query().count().await.expect("count"), 0);
 
@@ -115,13 +116,8 @@ async fn only_the_server_selected_owned_post_can_be_edited(app: Application) {
         "page.schema.0.schema.0.props.state.headline",
         owned.title.clone(),
     );
-    let baseline = opened
-        .assert_inertia()
-        .prop("page.schema.0.schema.0.props.editBaseline")
-        .cloned()
-        .expect("edit baseline");
     app.post("/app/posts").acting_as(&user).with_session(selection)
-        .json(json!({ "component": "post", "method": "submit", "editBaseline": baseline, "state": { "headline": "Owned update", "body": null, "id": foreign.id } }))
+        .json(json!({ "component": "post", "method": "submit", "state": { "headline": "Owned update", "body": null, "id": foreign.id } }))
         .await.assert_ok().assert_json_missing_path("errors");
     assert_eq!(
         Post::find_or_fail(owned.id).await.expect("owned").title,

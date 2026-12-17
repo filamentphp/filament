@@ -65,16 +65,19 @@ forms.NewForm("post").
 			return &post, nil
 		})).
 	Persistence(filament.NewModelPersistence[models.Post]().
-		AuthorizeUsing(models.AuthorizePost))
+		AuthorizeUsing(models.AuthorizePost)).
+	ProtectAgainstConflicts(true)
 ```
 
 Open this page with a query such as `/admin/posts?post=123`. A missing or denied record keeps its status. Callbacks read the record with `ctx.Subject[models.Post]()`, which is `nil` when creating.
 
-Check ownership in `AuthorizeUsing()` too. If ownership changes after the lookup, Filament checks read and update access on the locked record without repeating your scoped query.
+Check ownership in `AuthorizeUsing()` too. With conflict protection enabled, Filament checks read and update access on the locked record without repeating your scoped query.
 
 ## Resolving concurrent edits
 
-`ModelPersistence` automatically checks for conflicts when a form edits an existing record, including in a modal. You don't need a timestamp column or live updates.
+Use `ProtectAgainstConflicts(true)` on a form with `ModelPersistence` to check for conflicting edits, including in a modal. This is off by default. Pass `false` to turn it off again.
+
+Protection applies when editing an existing record. You don't need a timestamp column or live updates.
 
 When you save, Filament compares your draft with the values you opened and the values now in the database. If you edit the title and someone else edits the summary, Filament saves both changes.
 
@@ -558,7 +561,7 @@ filament.NewModelPersistence[models.Post]().
 
 The input holds every submitted value, so write only the attributes you allow. `SaveUsing()` also replaces the `Value()` assignments, so apply server-controlled values yourself.
 
-`SaveUsing()` receives the merged values after the usual submission transformations. Update the supplied record using the same context and return it. If a transformation loses information, such as rounding a price for display, keep the original value from the record when the displayed value hasn't changed.
+With conflict protection enabled, `SaveUsing()` receives the merged values after the usual submission transformations. Update the supplied record using the same context and return it. If a transformation loses information, such as rounding a price for display, keep the original value from the record when the displayed value hasn't changed.
 
 If you use a form's `SubmitUsing()` instead, or make additional writes, check for conflicts atomically with each write yourself, even in the same transaction.
 
