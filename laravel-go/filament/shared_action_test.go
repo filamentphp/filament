@@ -242,7 +242,7 @@ func TestSharedActionUsesTheSignedInUserToAuthorizeChangesToAnotherUser(t *testi
 
 func TestSharedActionsWithoutRecordsUseTheCallerAndRequireTheExactRegistration(t *testing.T) {
 	ctx := auth.WithUser(t.Context(), &projectUser{ID: 10, OrganizationID: 7})
-	sync := actions.NewAction("sync").PanelHandler(func(ctx context.Context) (int64, error) {
+	sync := actions.NewAction("sync").ContextHandler(func(ctx context.Context) (int64, error) {
 		return auth.User[projectUser](ctx).OrganizationID, nil
 	})
 	other := actions.NewAction("sync").InputHandler(func(ctx context.Context, offset int64) (int64, error) {
@@ -281,6 +281,10 @@ func TestSharedActionsWithoutRecordsUseTheCallerAndRequireTheExactRegistration(t
 	panel.Actions(other)
 	if _, err := sync.Run(ctx, panel); err == nil {
 		t.Fatal("ran a stale handle")
+	}
+	projects.Actions(sync)
+	if tenant, err := sync.Run(ctx, projects); err != nil || tenant != 7 {
+		t.Fatalf("got %d, %v, want tenant 7 on the resource", tenant, err)
 	}
 	if _, err := actions.Lookup(panel.Actions(), "sync"); err == nil {
 		t.Fatal("found a cleared action")

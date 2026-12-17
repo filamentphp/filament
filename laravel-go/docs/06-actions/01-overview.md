@@ -479,7 +479,7 @@ From a form's `SubmitUsing()` callback, map the submitted data in the same way a
 
 ### Registering an action without a record
 
-Use `PanelHandler()` to register an operation that takes only the caller context on a panel or resource. For example, pass your application's `syncCatalogue` function, which authorizes the caller and returns the number of items it synced:
+Use `ContextHandler()` when the operation takes only the caller's context. You may register it on a panel or resource. For example, pass your application's `syncCatalogue` function, which authorizes the caller and returns the number of items it synced:
 
 ```go
 import (
@@ -491,7 +491,7 @@ import (
 
 func syncProducts(ctx context.Context, syncCatalogue func(context.Context) (int, error)) (int, error) {
 	sync := actions.NewAction("sync").
-		PanelHandler(syncCatalogue)
+		ContextHandler(syncCatalogue)
 	panel := filament.NewPanel("staff").
 		Actions(sync)
 

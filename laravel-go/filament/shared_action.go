@@ -235,21 +235,21 @@ func (h *inputHandler[Input, Result]) registration(source ActionSource) register
 	return registeredAction{h.template, method, source}
 }
 
-type panelHandler[Result any] struct {
+type contextHandler[Result any] struct {
 	*inputHandler[struct{}, Result]
 }
 
-// PanelHandler attaches an operation that takes no record or input.
-func (a *Action) PanelHandler[Result any](call func(context.Context) (Result, error)) *panelHandler[Result] {
+// ContextHandler attaches an operation that takes only the caller's context.
+func (a *Action) ContextHandler[Result any](call func(context.Context) (Result, error)) *contextHandler[Result] {
 	if call == nil {
-		panic("filament: PanelHandler takes a callback, not nil")
+		panic("filament: ContextHandler takes a callback, not nil")
 	}
 
-	return &panelHandler[Result]{a.InputHandler(func(ctx context.Context, _ struct{}) (Result, error) {
+	return &contextHandler[Result]{a.InputHandler(func(ctx context.Context, _ struct{}) (Result, error) {
 		return call(ctx)
 	})}
 }
 
-func (h *panelHandler[Result]) Run(ctx context.Context, source ActionSource) (Result, error) {
+func (h *contextHandler[Result]) Run(ctx context.Context, source ActionSource) (Result, error) {
 	return h.inputHandler.Run(ctx, source, struct{}{})
 }
