@@ -37,7 +37,7 @@ var projects = []tableProject{
 	{"p6", "Help centre", "open", "Support"},
 	{"p7", "Mobile checkout", "open", "Product"},
 	{"p8", "Partner directory", "closed", "Marketing"},
-	{"p9", "Release notes", "open", "Product"},
+	{"p9", "Mobile checkout", "open", "Platform"},
 	{"p10", "Usage reports", "closed", "Platform"},
 	{"p11", "Website refresh", "open", "Design"},
 }

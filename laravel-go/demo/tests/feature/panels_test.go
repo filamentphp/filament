@@ -35,14 +35,14 @@ func TestTheAdminPanelListsItsPages(t *testing.T) {
 
 func TestProjectTablesOpenTheSelectedKeyAmongMatchingNames(t *testing.T) {
 	client := tests.AsAdmin(t)
-	client.Get("/admin/tables").AssertOK().AssertProp("page.schema.1.props.records.0.key", "p2")
-	arguments := map[string]any{"filters": map[string]string{"status": "open"}, "page": 2, "perPage": 2}
+	client.Get("/admin/tables").AssertOK().AssertProp("page.schema.1.props.records.0.key", "p1")
+	arguments := map[string]any{"filters": map[string]string{"status": "open"}, "page": 2, "perPage": 5}
 	request := map[string]any{"component": "recent", "method": "getRecords", "arguments": arguments}
-	client.PostJSON("/admin/tables", request).AssertOK().AssertJSONPath("result.total", 3).
-		AssertJSONPath("result.records.0.key", "p7").AssertJSONPath("result.records.0.cells.1.type", "status-column")
-	request["method"], arguments["key"] = "openRecord", "p7"
-	client.PostJSON("/admin/tables", request).AssertOK().AssertJSONPath("result", "/admin/tables?project=p7")
-	client.Get("/admin/tables?project=p7").AssertOK().AssertProp("page.schema.0.props.content", "Selected project: Oak")
+	client.PostJSON("/admin/tables", request).AssertOK().AssertJSONPath("result.total", 7).
+		AssertJSONPath("result.records.0.key", "p9").AssertJSONPath("result.records.0.cells.1.type", "status-column")
+	request["method"], arguments["key"] = "openRecord", "p9"
+	client.PostJSON("/admin/tables", request).AssertOK().AssertJSONPath("result", "/admin/tables?project=p9")
+	client.Get("/admin/tables?project=p9").AssertOK().AssertProp("page.schema.0.props.content", "Selected project: Mobile checkout")
 }
 
 func TestTheAppPanelRequiresLogin(t *testing.T) {

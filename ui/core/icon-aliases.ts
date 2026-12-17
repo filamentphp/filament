@@ -66,7 +66,7 @@ export const iconAliases = {
     'tables::actions.filter': 'heroicon-m-funnel',
     'tables::empty-state': 'heroicon-o-inbox',
     'tables::header-cell.sort-asc-button': 'heroicon-m-chevron-up',
-    'tables::header-cell.sort-button': 'heroicon-m-chevron-up-down',
+    'tables::header-cell.sort-button': 'heroicon-m-chevron-down',
     'tables::header-cell.sort-desc-button': 'heroicon-m-chevron-down',
 } as const satisfies Record<string, string>
 

@@ -24,7 +24,7 @@ class Tables extends Page
         'p6' => ['name' => 'Help centre', 'status' => 'open', 'team' => 'Support'],
         'p7' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Product'],
         'p8' => ['name' => 'Partner directory', 'status' => 'closed', 'team' => 'Marketing'],
-        'p9' => ['name' => 'Release notes', 'status' => 'open', 'team' => 'Product'],
+        'p9' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Platform'],
         'p10' => ['name' => 'Usage reports', 'status' => 'closed', 'team' => 'Platform'],
         'p11' => ['name' => 'Website refresh', 'status' => 'open', 'team' => 'Design'],
     ];

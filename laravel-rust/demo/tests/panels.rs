@@ -44,18 +44,21 @@ async fn the_project_table_opens_the_selected_project(app: Application) {
     app.get("/admin/tables")
         .await
         .assert_inertia()
-        .equals("page.schema.1.props.total", 5)
-        .equals("page.schema.1.props.records.0.key", "p2");
+        .equals("page.schema.1.props.total", 11)
+        .equals("page.schema.1.props.records.0.key", "p1");
 
     app.post("/admin/tables")
-        .json(json!({"component":"recent", "method":"openRecord", "arguments":{"filters":{"status":"open"},"page":2,"key":"p7"}}))
+        .json(json!({"component":"recent", "method":"openRecord", "arguments":{"filters":{"status":"open"},"page":2,"key":"p9"}}))
         .await
         .assert_ok()
-        .assert_json_path("result", "/admin/tables?project=p7");
-    app.get("/admin/tables?project=p7")
+        .assert_json_path("result", "/admin/tables?project=p9");
+    app.get("/admin/tables?project=p9")
         .await
         .assert_inertia()
-        .equals("page.schema.0.props.content", "Selected project: Oak");
+        .equals(
+            "page.schema.0.props.content",
+            "Selected project: Mobile checkout",
+        );
 }
 
 #[laravel::test]

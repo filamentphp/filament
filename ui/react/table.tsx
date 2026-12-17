@@ -156,6 +156,7 @@ function TableFilters({
                 </PopoverTrigger>
                 <PopoverContent
                     className="fi-ta-filters-dropdown"
+                    keepMounted
                     align="end"
                     sideOffset={8}
                     collisionPadding={12}
@@ -489,7 +490,7 @@ export function Table({
                     />
                 )}
                 <div className="fi-ta-table-loading-ctn" role="status">
-                    {status}
+                    {status && <span className="fi-sr-only">{status}</span>}
                 </div>
                 {error && (
                     <div className="fi-ta-error" role="alert">

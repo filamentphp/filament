@@ -217,7 +217,9 @@ test('a repeated table keeps its scoped attributes, selection and pending read a
         page: 2,
     })
     await member.fill('Ada Lovelace')
-    await expect(page.getByText('Loading records…')).toBeVisible()
+    await expect(
+        root.getByRole('status').filter({ hasText: 'Loading records…' }),
+    ).toHaveCount(1)
     await route.fulfill({
         json: {
             result: {
@@ -368,6 +370,36 @@ test('sorting, pagination and opening a record use the displayed selection, not 
     })
 })
 
+test('a closed filter drops a draft choice that the next page no longer offers', async (context) => {
+    const [status, name] = table.props.filters
+    const page = await schemaPage(context, [table], () => ({
+        result: {
+            ...table.props,
+            page: 2,
+            filters: [
+                {
+                    ...status,
+                    props: {
+                        ...status.props,
+                        options: [status.props.options[0]],
+                    },
+                },
+                name,
+            ],
+        },
+    }))
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const choice = page.getByRole('combobox', { name: 'Status' })
+    await filters.click()
+    await choice.selectOption('closed')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.fi-ta-filters')).toBeHidden()
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect(page.getByText('Showing 2 to 2 of 3 results')).toBeVisible()
+    await filters.click()
+    await expect(choice).toHaveValue('')
+})
+
 test('removing a filter keeps other applied filters separate from draft edits', async (context) => {
     const calls = []
     const page = await schemaPage(
@@ -422,7 +454,7 @@ test('a failed read keeps the last page usable and unsafe record URLs never navi
     )
     const next = page.getByRole('button', { name: 'Next' })
     await next.click()
-    await expect(page.getByText('Loading records…')).toBeVisible()
+    await expect(page.locator('[aria-busy=true]')).toContainText('Oak')
     await expect(next).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Filters' })).toBeDisabled()
     await (await pending.promise).fulfill({ status: 422 })
