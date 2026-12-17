@@ -1,4 +1,4 @@
-//! Reads on registered resources from panel requests and trusted application code.
+//! Reads and actions on registered resources from panel requests and trusted application code.
 
 mod common;
 
@@ -6,20 +6,23 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use filament::actions::Action;
+use filament::forms::TextInput;
 use filament::resources::filters::{Filter, SelectFilter};
 use filament::resources::{
     Attribute, AttributeGroup, AttributeName, Record, RecordList, RegisteredResource, Resource,
 };
-use filament::schemas::Text;
-use filament::{Context, Page, Panel};
+use filament::schemas::{Method, Modal, Text};
+use filament::{Context, Page, Panel, Subject};
 use laravel::OrAbort;
 use laravel::auth;
 use laravel::db::{self, AnyRow, Decode, Direction, values};
 use laravel::hash::PasswordHash;
-use laravel::model::model;
+use laravel::model::{Users, model};
 use laravel::pagination::Paginator;
 use laravel::str::{Uuid, uuid};
 use laravel::testing::prelude::*;
+use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -187,19 +190,452 @@ async fn seed() -> laravel::Result<Value> {
     Ok(cases)
 }
 
-#[derive(Clone, auth::Authenticatable)]
+#[model]
+#[derive(Default, auth::Authenticatable)]
 struct User {
     id: i64,
+    email: String,
     organization_id: i64,
+    editor: bool,
+    #[serde(skip)]
     password: Option<PasswordHash>,
+    #[serde(skip)]
     remember_token: Option<auth::RememberToken>,
+}
+
+fn editor() -> User {
+    User {
+        id: 1,
+        email: "editor@example.com".to_owned(),
+        organization_id: 7,
+        editor: true,
+        ..User::default()
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SharedAction {
+    name: String,
+    default_limit: usize,
+    quick_limit: usize,
+    input: String,
+    saved: String,
+    reserved: String,
+    error: String,
+}
+
+fn shared_action() -> SharedAction {
+    serde_json::from_str(include_str!("../../../conformance/shared-actions.json")).unwrap()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rename {
+    name: String,
+}
+
+async fn rename_project(
+    user: &User,
+    mut project: Project,
+    input: Rename,
+) -> laravel::Result<Project> {
+    if !user.editor {
+        return Err(laravel::abort(403));
+    }
+    let name = input.name.trim();
+    if name.eq_ignore_ascii_case("admin") {
+        return Err(InvalidInput::new()
+            .with("name", "Choose another name.")
+            .into());
+    }
+    project.update().name(name).await?;
+    Ok(project)
+}
+
+fn scoped_projects() -> Resource<Project, User> {
+    Resource::new(Project::query).modify_query_using(|user: &User, query| {
+        query.filter(Project::organization_id.eq(user.organization_id))
+    })
+}
+
+#[laravel::test]
+async fn a_registered_handler_uses_fresh_scoped_records_without_read_policies_or_ui_hooks() {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let case = shared_action();
+        let rename = Action::new(&case.name)
+            .schema([TextInput::new("name").max_length(1)])
+            .authorize(false)
+            .before(|_| async { panic!("unexpected UI hook") })
+            .database_transaction(true)
+            .handler(rename_project);
+        let projects = scoped_projects()
+            .authorize_resource_using(|_: &User| false)
+            .authorize_record_using(|_: &User, _: &Project| false)
+            .list(RecordList::new().filter(Project::id.eq(99)))
+            .actions([&rename]);
+        let user = editor();
+        assert!(projects.find(&user, 1).await?.is_none());
+        let input = Rename { name: case.input };
+        let mut saved: Project = rename.run(&projects, &user, 1, input).await?;
+        assert_eq!(saved.name, case.saved);
+        assert_eq!(Project::find_or_fail(1).await?.name, case.saved);
+
+        let rejected = || Rename {
+            name: "Rejected".to_owned(),
+        };
+        let substitute = projects.action(&case.name)?.handler(rename_project);
+        assert!(
+            substitute
+                .run(&projects, &user, 1, rejected())
+                .await
+                .is_err()
+        );
+        let viewer = User {
+            editor: false,
+            ..editor()
+        };
+        assert_eq!(
+            rename
+                .run(&projects, &viewer, 1, rejected())
+                .await
+                .unwrap_err()
+                .status(),
+            403
+        );
+        let reserved = Rename {
+            name: case.reserved,
+        };
+        assert_eq!(
+            rename
+                .run(&projects, &user, 1, reserved)
+                .await
+                .unwrap_err()
+                .status(),
+            422
+        );
+        saved.update().organization_id(9).await?;
+        assert_eq!(
+            rename
+                .run(&projects, &user, 1, rejected())
+                .await
+                .unwrap_err()
+                .status(),
+            404
+        );
+        assert_eq!(Project::find_or_fail(1).await?.name, case.saved);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("scoped action");
+}
+
+#[laravel::test]
+async fn shared_modal_placements_bind_the_current_user_and_subject_but_validate_separately() {
+    let case = shared_action();
+    let rename = Action::new(&case.name)
+        .schema([TextInput::new("name").required(true).max_length(80)])
+        .handler(rename_project);
+    let projects = Arc::new(scoped_projects().actions([&rename]));
+    let normal = rename
+        .for_subject(&projects)
+        .unwrap()
+        .subject(
+            Subject::of::<Project>().resolve_using(|_| async { Project::find_or_fail(1).await }),
+        )
+        .modal(Modal::new().heading("Rename project"));
+    let quick = normal
+        .clone()
+        .key("quick")
+        .link()
+        .modal(Modal::new().heading("Quick rename"))
+        .schema([TextInput::new("name").required(true).max_length(40)]);
+    let defaults = projects
+        .action(&case.name)
+        .unwrap()
+        .input_defaults()
+        .unwrap();
+    assert_eq!(defaults["name"].max_length, Some(case.default_limit));
+    assert!(projects.action("quick").is_err());
+    let panel = Panel::new("studio")
+        .resources([projects])
+        .pages([Page::new("projects").content([normal, quick])]);
+    let app = common::configure([panel])
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        seed().await?;
+        app.get("/studio/projects/rename").await.assert_status(404);
+        let submit = |key: &str, name: &str| {
+            common::call(
+                key,
+                "applySurface",
+                json!({
+                    "surface":"modal", "key":"modal", "mount":{"key":2,"name":"Untrusted"},
+                    "request":common::call("form", "submit", json!({"name":"Argument"}), json!({"name":name,"organization_id":9}))
+                }),
+                json!({}),
+            )
+        };
+        app.post("/studio/projects")
+            .json(submit(&case.name, "Guest"))
+            .await
+            .assert_status(401);
+        let user = editor();
+        for (key, limit) in [
+            (case.name.as_str(), case.default_limit),
+            ("quick", case.quick_limit),
+        ] {
+            let send = async |name: &str| app.post("/studio/projects").acting_as(&user).json(submit(key, name)).await;
+            let invalid = send(&"x".repeat(limit + 1)).await;
+            assert!(invalid.assert_ok().json()["result"]["errors"]["name"].is_string());
+            let valid = send(&"x".repeat(limit)).await;
+            assert!(valid.assert_ok().json()["result"]["result"].is_null());
+            let reserved = send(&case.reserved).await;
+            assert_eq!(
+                reserved.assert_ok().json()["result"]["errors"]["name"],
+                case.error
+            );
+            assert_eq!(Project::find_or_fail(1).await?.name, "x".repeat(limit));
+        }
+        let viewer = User {
+            editor: false,
+            ..editor()
+        };
+        app.post("/studio/projects")
+            .acting_as(&viewer)
+            .json(submit(&case.name, "Viewer"))
+            .await
+            .assert_status(403);
+        let outsider = User {
+            organization_id: 9,
+            ..editor()
+        };
+        app.post("/studio/projects")
+            .acting_as(&outsider)
+            .json(submit(&case.name, "Outside"))
+            .await
+            .assert_status(404);
+        assert_eq!(
+            Project::find_or_fail(1).await?.name,
+            "x".repeat(case.quick_limit)
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("shared UI placements");
+}
+
+#[test]
+fn a_subject_binding_needs_the_registered_handle() {
+    let rename = Action::new("rename").handler(rename_project);
+    let projects = Arc::new(scoped_projects().actions([&rename]));
+    assert!(rename.for_subject(&projects).is_ok());
+    let substitute = projects
+        .action("rename")
+        .unwrap()
+        .schema([TextInput::new("name")])
+        .handler(rename_project);
+    assert!(substitute.for_subject(&projects).is_err());
+}
+
+async fn archive_project(user: &User, mut project: Project) -> laravel::Result<Project> {
+    if !user.editor {
+        return Err(laravel::abort(403));
+    }
+    project.update().active(false).await?;
+    Ok(project)
+}
+
+async fn sync_catalogue(user: &User) -> laravel::Result<i64> {
+    Ok(user.organization_id)
+}
+
+#[laravel::test]
+async fn a_record_handler_without_input_loads_the_scoped_key_for_both_interfaces() {
+    let archive = Action::new("archive").record_handler(archive_project);
+    let sync = Action::new("sync").handler(sync_catalogue);
+    let projects = Arc::new(scoped_projects().actions([&archive, &sync]));
+    let button = archive.for_subject(&projects).unwrap().subject(
+        Subject::of::<Project>().resolve_using(|_| async { Project::find_or_fail(1).await }),
+    );
+    let panel = Panel::new("studio").pages([Page::new("projects").content([button])]);
+    let app = common::configure([panel])
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        seed().await?;
+        let user = editor();
+        assert!(!archive.run(&projects, &user, 5).await?.active);
+        let missing = archive.run(&projects, &user, 2).await.unwrap_err();
+        assert_eq!(missing.status(), 404);
+        let request = common::call("archive", "action", json!({"id":2}), json!({}));
+        let response = app
+            .post("/studio/projects")
+            .acting_as(&user)
+            .json(request)
+            .await;
+        assert!(response.assert_ok().json()["result"].is_null());
+        assert!(!Project::find_or_fail(1).await?.active);
+        assert!(Project::find_or_fail(2).await?.active);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("record handler");
+}
+
+#[derive(Deserialize)]
+struct SyncOptions {
+    category: Option<String>,
+}
+
+async fn sync_category(user: &User, input: SyncOptions) -> laravel::Result<i64> {
+    if let Some(category) = input.category {
+        return Err(InvalidInput::new().with("category", category).into());
+    }
+    sync_catalogue(user).await
+}
+
+#[laravel::test]
+async fn authenticated_recordless_placements_receive_only_validated_input_or_an_empty_object() {
+    let sync = Action::new("sync").handler(sync_catalogue);
+    let category = Action::new("category")
+        .schema([TextInput::new("category")])
+        .fill_form([("category", "Books")])
+        .handler(sync_category);
+    let projects = Arc::new(scoped_projects().actions([&sync, &category]));
+    let panel = Panel::new("studio").actions([&sync, &category]);
+    let actions = [
+        sync.for_user(&panel).unwrap(),
+        sync.for_user(&projects).unwrap().key("resourceSync"),
+        category.for_user(&panel).unwrap().without_fill_form(),
+        category
+            .for_user(&projects)
+            .unwrap()
+            .key("all")
+            .without_schema()
+            .without_fill_form(),
+    ];
+    // Placements keep their resource alive, so its registration cannot be replaced in place.
+    assert!(Arc::try_unwrap(projects).is_err());
+    let app = common::app([panel.pages([Page::new("settings").content(actions)])]);
+    let user = editor();
+    for key in ["sync", "resourceSync", "all"] {
+        let response = app
+            .post("/studio/settings")
+            .acting_as(&user)
+            .json(common::call(
+                key,
+                "action",
+                json!({"category":"Untrusted"}),
+                json!({}),
+            ))
+            .await;
+        assert!(response.assert_ok().json()["result"].is_null());
+    }
+    let response = app
+        .post("/studio/settings")
+        .acting_as(&user)
+        .json(common::call(
+            "category",
+            "applySurface",
+            json!({
+                "surface":"modal", "key":"modal",
+                "request":common::call("form", "submit", json!({}), json!({"category":"Submitted"}))
+            }),
+            json!({}),
+        ))
+        .await;
+    assert_eq!(
+        response.assert_ok().json()["result"]["errors"]["category"],
+        "Submitted"
+    );
+}
+
+#[laravel::test]
+async fn a_panel_cannot_run_a_removed_or_replaced_handler_through_an_existing_button() {
+    let sync = Action::new("sync").handler(sync_catalogue);
+    let other = Action::new("sync").handler(sync_catalogue);
+    let panel = Panel::new("studio").actions([&sync]);
+    let button = sync.for_user(&panel).unwrap().key("quick");
+    let page = Page::new("settings").content([button]);
+    let app = common::app([
+        panel.actions([]).pages([page.clone()]),
+        Panel::new("other").actions([&other]).pages([page]),
+    ]);
+    for url in ["/studio/settings", "/other/settings"] {
+        app.post(url)
+            .acting_as(&editor())
+            .json(common::call("quick", "action", json!({}), json!({})))
+            .await
+            .assert_status(404);
+    }
+}
+
+#[test]
+#[should_panic(expected = "duplicate action [rename]")]
+fn shared_action_names_must_be_unique() {
+    let rename = Action::new("rename").handler(rename_project);
+    let _ = scoped_projects().actions([&rename, &rename]);
+}
+
+#[test]
+#[should_panic(expected = "an action needs a name")]
+fn a_shared_action_needs_a_nonblank_name() {
+    let rename = Action::new("  ").handler(rename_project);
+    let _ = scoped_projects().actions([&rename]);
+}
+
+#[laravel::test]
+async fn panel_and_resource_actions_accept_recordless_handlers_with_or_without_input() {
+    let sync = Action::new("sync")
+        .action(Method::write(|_, _: Value| async { Ok("old handler") }))
+        .handler(async |access: &Access| -> laravel::Result<i64> { Ok(access.tenant) });
+    let offset = Action::new("offset").handler(
+        async |access: &Access, input: i64| -> laravel::Result<i64> { Ok(access.tenant + input) },
+    );
+    let preview = Action::new("preview").action(Method::write(|_, _: Value| async { Ok("ready") }));
+    let projects = Resource::<Project, Access>::new(Project::query).actions([&sync, &offset]);
+    let panel = Panel::new("studio").actions([&sync, &offset, &preview]);
+    let access = Access {
+        tenant: 7,
+        manager: true,
+        blocked: false,
+    };
+    assert_eq!(sync.run(&panel, &access).await.unwrap(), 7);
+    assert_eq!(sync.run(&projects, &access).await.unwrap(), 7);
+    assert_eq!(offset.run(&panel, &access, 3).await.unwrap(), 10);
+    assert_eq!(offset.run(&projects, &access, 2).await.unwrap(), 9);
+
+    let other = Action::new("sync")
+        .handler(async |_: &Access| -> laravel::Result<i64> { panic!("unregistered handler ran") });
+    assert!(other.run(&panel, &access).await.is_err());
+    let replaced = panel.clone().actions([&other]);
+    assert!(sync.run(&replaced, &access).await.is_err());
+    assert!(replaced.actions([]).action("sync").is_err());
+
+    let placement = panel.action("sync").unwrap();
+    let preview = panel.action("preview").unwrap().key("quickPreview");
+    let app = common::app([panel.pages([Page::new("settings").content([placement, preview])])]);
+    app.post("/studio/settings")
+        .json(common::call("quickPreview", "action", json!({}), json!({})))
+        .await
+        .assert_ok()
+        .assert_json_path("result", "ready");
+    app.post("/studio/settings")
+        .json(common::call("sync", "action", json!({}), json!({})))
+        .await
+        .assert_status(404);
 }
 
 #[laravel::test]
 async fn a_panel_scopes_lookups_and_lists_to_the_user_authenticated_on_each_request() {
-    let projects = Resource::new(Project::query).modify_query_using(|user: &User, query| {
-        query.filter(Project::organization_id.eq(user.organization_id))
-    });
+    let projects = scoped_projects();
     let panel = Panel::new("staff").resources([projects]);
     let staff = panel.clone();
     let summary = Text::new(move |context: Context| {
@@ -228,8 +664,7 @@ async fn a_panel_scopes_lookups_and_lists_to_the_user_authenticated_on_each_requ
             let user = User {
                 id,
                 organization_id,
-                password: None,
-                remember_token: None,
+                ..editor()
             };
             app.get("/staff/summary")
                 .acting_as(&user)

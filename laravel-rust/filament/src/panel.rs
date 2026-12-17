@@ -16,6 +16,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::Context;
+use crate::actions::{Action, Actions, RegisteredAction};
 use crate::navigation::NavigationGroup;
 use crate::page::{Page, filled};
 #[cfg(feature = "database")]
@@ -72,6 +73,7 @@ pub struct Panel {
     middleware_group: Option<MiddlewareGroup>,
     middleware: MiddlewareGroup,
     pages: Vec<Arc<Page>>,
+    pub(crate) actions: Actions,
     #[cfg(feature = "database")]
     resources: Vec<RegisteredResource>,
     navigation_groups: Vec<NavigationGroup>,
@@ -92,6 +94,7 @@ impl Panel {
             middleware_group: None,
             middleware: MiddlewareGroup::new(),
             pages: vec![Arc::new(Page::new("dashboard"))],
+            actions: Actions::default(),
             #[cfg(feature = "database")]
             resources: Vec::new(),
             navigation_groups: Vec::new(),
@@ -146,6 +149,24 @@ impl Panel {
     pub fn pages(mut self, pages: impl IntoIterator<Item = Page>) -> Self {
         self.pages = pages.into_iter().map(Arc::new).collect();
         self
+    }
+
+    /// Replaces the panel's shared actions without adding routes.
+    ///
+    /// # Panics
+    /// Panics for blank or duplicate names.
+    #[must_use]
+    pub fn actions<const N: usize>(mut self, actions: [&dyn RegisteredAction<Self>; N]) -> Self {
+        self.actions = Actions::new(actions);
+        self
+    }
+
+    /// Copies the action's UI settings for a placement.
+    ///
+    /// # Errors
+    /// Returns an error if the name is not registered.
+    pub fn action(&self, name: &str) -> laravel::Result<Action> {
+        self.actions.get(name)
     }
 
     /// Adds resources to this panel without adding pages or routes.

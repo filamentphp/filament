@@ -2,9 +2,12 @@
 
 mod action;
 mod action_group;
+mod handle;
 
 pub use action::{Action, ActionInput, FormFill, ParentActions, ParentForm};
 pub use action_group::{ActionGroup, ActionGroupItem};
+pub(crate) use handle::Actions;
+pub use handle::{ActionHandle, Handler, RegisteredAction};
 
 /// Adds the methods that choose how an action or an action group is drawn.
 macro_rules! trigger_methods {
