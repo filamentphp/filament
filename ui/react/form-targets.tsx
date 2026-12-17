@@ -15,8 +15,10 @@ import type {
 } from '../core/contract'
 import { ActionNotifications } from './action-effects'
 
-export interface Submitter
-    extends Pick<ActionProps, 'arguments' | 'resetFormAfterSubmit'> {
+export interface Submitter extends Pick<
+    ActionProps,
+    'arguments' | 'resetFormAfterSubmit'
+> {
     trigger?: HTMLElement | null
 }
 

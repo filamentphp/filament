@@ -132,7 +132,10 @@ test('custom types reuse built-in conversion, empty slots and schema visibility'
                             {
                                 type: 'button',
                                 key: 'settings.preview',
-                                props: { label: 'Preview', hiddenTrigger: true },
+                                props: {
+                                    label: 'Preview',
+                                    hiddenTrigger: true,
+                                },
                             },
                             {
                                 type: 'group',

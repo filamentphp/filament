@@ -2,13 +2,22 @@
     "description": "A login-only panel advertises no other account pages or private navigation, and rejects guest method and upload requests.",
     "steps": [
         {
-            "request": { "method": "GET", "path": "/staff/login", "headers": { "X-Inertia": "true" } },
+            "request": {
+                "method": "GET",
+                "path": "/staff/login",
+                "headers": { "X-Inertia": "true" }
+            },
             "response": {
                 "status": 200,
                 "json": {
                     "component": "filament/Page",
                     "props": {
-                        "panel": { "id": "staff", "path": "/staff", "brandName": "Staff", "navigation": [] },
+                        "panel": {
+                            "id": "staff",
+                            "path": "/staff",
+                            "brandName": "Staff",
+                            "navigation": []
+                        },
                         "page": {
                             "simple": true,
                             "heading": "Sign in",
@@ -21,20 +30,74 @@
                                     "schema": [
                                         {
                                             "type": "section",
-                                            "props": { "extraAttributes": { "class": "fi-simple-page-card" }, "$etc": true },
+                                            "props": {
+                                                "extraAttributes": {
+                                                    "class": "fi-simple-page-card"
+                                                },
+                                                "$etc": true
+                                            },
                                             "schema": [
-                                                { "type": "simple-header", "props": { "heading": "Sign in", "logo": "Staff" } },
+                                                {
+                                                    "type": "simple-header",
+                                                    "props": {
+                                                        "heading": "Sign in",
+                                                        "logo": "Staff"
+                                                    }
+                                                },
                                                 {
                                                     "type": "form",
                                                     "key": "form",
-                                                    "props": { "state": { "email": "", "password": "", "remember": false }, "submitDirectly": true, "submitActionLabel": "Sign in" },
+                                                    "props": {
+                                                        "state": {
+                                                            "email": "",
+                                                            "password": "",
+                                                            "remember": false
+                                                        },
+                                                        "submitDirectly": true,
+                                                        "submitActionLabel": "Sign in"
+                                                    },
                                                     "schema": [
-                                                        { "type": "text-input", "key": "form.email", "props": { "name": "email", "type": "email", "required": true, "autocomplete": "email", "autofocus": true, "$etc": true } },
-                                                        { "type": "text-input", "key": "form.password", "props": { "name": "password", "type": "password", "required": true, "autocomplete": "current-password", "revealable": true, "$etc": true } },
-                                                        { "type": "checkbox", "key": "form.remember", "props": { "name": "remember", "label": "Remember me", "inline": true, "$etc": true } }
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "form.email",
+                                                            "props": {
+                                                                "name": "email",
+                                                                "type": "email",
+                                                                "required": true,
+                                                                "autocomplete": "email",
+                                                                "autofocus": true,
+                                                                "$etc": true
+                                                            }
+                                                        },
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "form.password",
+                                                            "props": {
+                                                                "name": "password",
+                                                                "type": "password",
+                                                                "required": true,
+                                                                "autocomplete": "current-password",
+                                                                "revealable": true,
+                                                                "$etc": true
+                                                            }
+                                                        },
+                                                        {
+                                                            "type": "checkbox",
+                                                            "key": "form.remember",
+                                                            "props": {
+                                                                "name": "remember",
+                                                                "label": "Remember me",
+                                                                "inline": true,
+                                                                "$etc": true
+                                                            }
+                                                        }
                                                     ]
                                                 },
-                                                { "type": "text", "hidden": true, "props": {} }
+                                                {
+                                                    "type": "text",
+                                                    "hidden": true,
+                                                    "props": {}
+                                                }
                                             ]
                                         }
                                     ]
@@ -47,9 +110,34 @@
                 }
             }
         },
-        { "request": { "method": "GET", "path": "/staff/register" }, "response": { "status": 404 } },
-        { "request": { "method": "POST", "path": "/staff/password-reset/request", "json": {} }, "response": { "status": 404 } },
-        { "request": { "method": "POST", "path": "/staff/dashboard", "json": {} }, "response": { "status": 401 } },
-        { "request": { "method": "POST", "path": "/staff/dashboard", "headers": { "X-Filament-Upload": "metadata" }, "json": {} }, "response": { "status": 401 } }
+        {
+            "request": { "method": "GET", "path": "/staff/register" },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/staff/password-reset/request",
+                "json": {}
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/staff/dashboard",
+                "json": {}
+            },
+            "response": { "status": 401 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/staff/dashboard",
+                "headers": { "X-Filament-Upload": "metadata" },
+                "json": {}
+            },
+            "response": { "status": 401 }
+        }
     ]
 }
