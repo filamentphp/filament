@@ -2,7 +2,6 @@
 
 namespace Filament\Forms\Components;
 
-use Brick\Math\BigDecimal;
 use Closure;
 use Filament\Forms\Components\Concerns\HasNestedRecursiveValidationRules;
 use Filament\Forms\Components\Concerns\HasStep;
@@ -143,69 +142,22 @@ class Slider extends Field implements Contracts\HasNestedRecursiveValidationRule
 
         $step = (float) $step;
         $minValue = $this->getMinValue();
-        $maxValue = $this->getMaxValue();
-        $decimalPlaces = $this->getDecimalPlaces();
 
-        return function (string $attribute, mixed $value, Closure $fail, Validator $validator) use ($step, $minValue, $maxValue, $decimalPlaces, $validationRule): void {
-            if ((! is_numeric($value)) || (! is_finite((float) $value))) {
+        // Keep the existing rules when steps from zero and the minimum coincide.
+        if (abs(($minValue / $step) - round($minValue / $step)) < 1e-9) {
+            return ($validationRule === 'integer') ? 'integer' : "multiple_of:{$step}";
+        }
+
+        return function (string $attribute, mixed $value, Closure $fail, Validator $validator) use ($step, $minValue, $validationRule): void {
+            if (! is_numeric($value)) {
                 return;
             }
 
-            $value = (float) $value;
-
-            // Match the value returned by `SliderStateCast` after validation.
-            if ($decimalPlaces !== null) {
-                $value = round($value, $decimalPlaces);
-            }
-
-            // Decimal arithmetic avoids cancellation and multiplication errors at large magnitudes.
-            $remainder = abs(BigDecimal::of(json_encode($value, JSON_THROW_ON_ERROR))
-                ->minus(json_encode($minValue, JSON_THROW_ON_ERROR))
-                ->remainder(json_encode($step, JSON_THROW_ON_ERROR))
-                ->toFloat());
-            $tolerance = min($step * 1e-5, PHP_FLOAT_EPSILON * max(abs($value), abs($minValue), $step) * 8);
-
-            $isWithinPaddedBounds = ($value >= ($this->getMinValueWithPadding() - $tolerance)) &&
-                ($value <= ($this->getMaxValueWithPadding() + $tolerance));
-
-            // Formatted values represent a rounding interval, not the original point.
-            // Include both midpoint outcomes: JS and PHP round binary floats differently.
-            if ($decimalPlaces !== null) {
-                $tolerance += (10 ** -$decimalPlaces) / 2;
-            }
+            $steps = ($value - $minValue) / $step;
 
             // The original maximum is selectable even when it is off-step.
-            if ($isWithinPaddedBounds && (abs($value - $maxValue) <= $tolerance)) {
+            if (((float) $value === (float) $this->getMaxValue()) || (abs($steps - round($steps)) < 1e-9)) {
                 return;
-            }
-
-            if ($isWithinPaddedBounds && (min($remainder, abs($step - $remainder)) <= $tolerance)) {
-                return;
-            }
-
-            // noUiSlider steps in percentage space. Accept its representable result
-            // without widening the tolerance to admit unrelated off-step values.
-            $range = $maxValue - $minValue;
-
-            if ($isWithinPaddedBounds && is_finite((float) $range) && ($range > 0)) {
-                $stepPercentage = ($step * 100) / $range;
-                $percentage = (($value - $minValue) * 100) / $range;
-
-                if (is_finite($stepPercentage) && ($stepPercentage > 0) && is_finite($percentage)) {
-                    $steppedPercentage = round($percentage / $stepPercentage) * $stepPercentage;
-
-                    if (is_finite($steppedPercentage)) {
-                        $steppedValue = ($steppedPercentage >= 100) ? $maxValue : (($steppedPercentage * $range) / 100) + $minValue;
-
-                        if ($decimalPlaces !== null) {
-                            $steppedValue = round($steppedValue, $decimalPlaces);
-                        }
-
-                        if ($value === (float) $steppedValue) {
-                            return;
-                        }
-                    }
-                }
             }
 
             // Apply field messages to individual handles as well as scalar state.

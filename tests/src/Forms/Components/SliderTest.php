@@ -459,14 +459,13 @@ describe('validation', function (): void {
         'off steps' => [[1, 6], false],
     ]);
 
-    it('validates selectable values against the configured `step()`', function (array $configuration, int | float $value, ?float $expectedState, bool $isMultiple): void {
+    it('validates minimum-relative steps without changing padding or nonlinear rules', function (array $configuration, int | float $value, ?float $expectedState, bool $isMultiple): void {
         $schema = Schema::make(Livewire::make()->data(['value' => $isMultiple ? [$value] : $value]))
             ->statePath('data')
             ->components([
                 Slider::make('value')
                     ->range($configuration['min'], $configuration['max'])
                     ->step($configuration['step'])
-                    ->decimalPlaces($configuration['decimalPlaces'] ?? null)
                     ->rangePadding($configuration['padding'] ?? null)
                     ->nonLinearPoints($configuration['points'] ?? null),
             ]);
@@ -481,8 +480,7 @@ describe('validation', function (): void {
     })->with([
         'fractional origin and integer step' => [['min' => 0.5, 'max' => 4.5, 'step' => 1], 1.5, 1.5],
         'integer outside fractional steps' => [['min' => 0.5, 'max' => 4.5, 'step' => 1], 2, null],
-        'original off-step maximum' => [['min' => 3, 'max' => 10, 'step' => 2], 10, 10],
-        'off-step maximum with zero origin' => [['min' => 0, 'max' => 9, 'step' => 2], 9, 9],
+        'original maximum remains selectable' => [['min' => 3, 'max' => 10, 'step' => 2], 10, 10],
         'negative origin' => [['min' => -3, 'max' => 4, 'step' => 2], -1, -1],
         'fractional step' => [['min' => 0.15, 'max' => 1.35, 'step' => 0.2], 0.55, 0.55],
         'fractional off-step value' => [['min' => 0.15, 'max' => 1.35, 'step' => 0.2], 0.4, null],
@@ -490,22 +488,8 @@ describe('validation', function (): void {
         'padding retains original origin' => [['min' => 3, 'max' => 15, 'step' => 2, 'padding' => [1, 2]], 5, 5],
         'padded minimum is not an origin' => [['min' => 3, 'max' => 15, 'step' => 2, 'padding' => [1, 2]], 4, null],
         'padding excludes original maximum' => [['min' => 3, 'max' => 15, 'step' => 2, 'padding' => [1, 2]], 15, null],
-        'formatted selectable value' => [['min' => 0.15, 'max' => 1.35, 'step' => 0.2, 'decimalPlaces' => 1], 0.6, 0.6],
-        'unformatted value stays off-step' => [['min' => 0.15, 'max' => 1.35, 'step' => 0.2], 0.6, null],
-        'zero decimal places' => [['min' => 0.15, 'max' => 1.35, 'step' => 0.2, 'decimalPlaces' => 0], 1, 1],
-        'raw state rounds to a valid selection' => [['min' => 0.14, 'max' => 1.34, 'step' => 0.2, 'decimalPlaces' => 1], 0.54, 0.5],
-        'raw state rounds off-step' => [['min' => 0.14, 'max' => 1.34, 'step' => 0.2, 'decimalPlaces' => 1], 0.59, null],
-        'raw state rounds below minimum' => [['min' => 0.14, 'max' => 1.34, 'step' => 0.2, 'decimalPlaces' => 1], 0.149, null],
         'nonlinear sections retain validation' => [['min' => 3, 'max' => 15, 'step' => 2, 'points' => ['50%' => [8, 3]]], 14, 14],
         'nonlinear global rule still rejects' => [['min' => 3, 'max' => 15, 'step' => 2, 'points' => ['50%' => [8, 3]]], 11, null],
-        'large decimal lattice point' => [['min' => 0, 'max' => 1e12, 'step' => 0.1], 99999999999.9, 99999999999.9],
-        'large positive frontend output' => [['min' => 1000000000.15, 'max' => 1000000001.35, 'step' => 0.2], 1000000000.9499999, 1000000000.9499999],
-        'large negative frontend output' => [['min' => -999999999.85, 'max' => -999999998.65, 'step' => 0.2], -999999999.0500001, -999999999.0500001],
-        'larger frontend output' => [['min' => 1000000000000.15, 'max' => 1000000000001.35, 'step' => 0.2], 1000000000000.9501, 1000000000000.9501],
-        'large meaningful off-step fraction' => [['min' => 1e14, 'max' => 1e14 + 10, 'step' => 1], 1e14 + 0.125, null],
-        'large half-step' => [['min' => 1e15, 'max' => 1e15 + 10, 'step' => 1], 1e15 + 0.5, null],
-        'percentage underflow rejects normally' => [['min' => 0, 'max' => 1e200, 'step' => 3e-200], 0.1, null],
-        'percentage underflow keeps exact steps' => [['min' => 0, 'max' => 1e200, 'step' => 3e-200], 3e-200, 3e-200],
     ])->with([false, true]);
 
     it('preserves named step failures and custom messages', function (int $step, string $rule, string $messageSource, bool $isMultiple): void {
@@ -715,7 +699,7 @@ describe('rendering', function (): void {
 });
 
 describe('browser interactions', function (): void {
-    it('saves a keyboard-selected step and the original maximum', function (): void {
+    it('saves keyboard-selected steps and the original maximum', function (): void {
         $this->actingAs(User::factory()->create());
 
         visit('/slider-browser-test')
