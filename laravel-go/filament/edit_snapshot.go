@@ -62,8 +62,10 @@ type editSnapshot struct {
 	unverified []string
 }
 
-type editProofKey struct{}
-type editLockKey struct{}
+type (
+	editProofKey struct{}
+	editLockKey  struct{}
+)
 
 type editTransaction struct {
 	original        editProof

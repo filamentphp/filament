@@ -2,49 +2,138 @@
     "description": "A manual editor merges disjoint drafts, compares overlapping changes and applies only a current choice without model persistence.",
     "steps": [
         {
-            "request": { "method": "GET", "path": "/admin/manual-edit", "headers": { "X-Inertia": "true" } },
+            "request": {
+                "method": "GET",
+                "path": "/admin/manual-edit",
+                "headers": { "X-Inertia": "true" }
+            },
             "response": { "status": 200 }
         },
         {
             "request": {
-                "method": "POST", "path": "/admin/manual-edit",
-                "json": { "component": "project", "method": "submit", "state": { "headline": "Unchecked", "summary": "Initial" } }
-            },
-            "response": { "status": 200, "json": { "result": null, "conflict": { "fields": [], "reason": "reload" } } }
-        },
-        {
-            "request": {
-                "method": "POST", "path": "/admin/manual-edit",
-                "json": { "component": "project", "method": "submit", "editBaseline": "$editBaseline", "state": { "headline": "Original", "summary": "Revised" } }
-            },
-            "response": { "status": 200, "json": { "submitted": { "state": { "headline": "Original", "summary": "Revised" }, "editBaseline": "$any", "$etc": true }, "$etc": true } }
-        },
-        {
-            "request": {
-                "method": "POST", "path": "/admin/manual-edit",
-                "json": { "component": "project", "method": "submit", "editBaseline": "$editBaseline", "state": { "headline": "Published", "summary": "Initial" } }
-            },
-            "response": { "status": 200, "json": { "submitted": { "state": { "headline": "Published", "summary": "Revised" }, "$etc": true }, "$etc": true } }
-        },
-        {
-            "request": {
-                "method": "POST", "path": "/admin/manual-edit",
-                "json": { "component": "project", "method": "submit", "editBaseline": "$editBaseline", "state": { "headline": "Draft", "summary": "Initial" } }
+                "method": "POST",
+                "path": "/admin/manual-edit",
+                "json": {
+                    "component": "project",
+                    "method": "submit",
+                    "state": { "headline": "Unchecked", "summary": "Initial" }
+                }
             },
             "response": {
                 "status": 200,
-                "json": { "result": null, "conflict": { "fields": [{ "path": "headline", "draft": "Draft", "saved": "Published", "token": "$any" }] }, "$etc": true }
+                "json": {
+                    "result": null,
+                    "conflict": { "fields": [], "reason": "reload" }
+                }
             }
         },
         {
             "request": {
-                "method": "POST", "path": "/admin/manual-edit",
+                "method": "POST",
+                "path": "/admin/manual-edit",
                 "json": {
-                    "component": "project", "method": "submit", "editBaseline": "$editBaseline", "state": { "headline": "Draft", "summary": "Initial" },
-                    "resolutions": { "headline": { "token": "$comparison", "choice": "draft" } }
+                    "component": "project",
+                    "method": "submit",
+                    "editBaseline": "$editBaseline",
+                    "state": { "headline": "Original", "summary": "Revised" }
                 }
             },
-            "response": { "status": 200, "json": { "submitted": { "state": { "headline": "Draft", "summary": "Revised" }, "$etc": true }, "$etc": true } }
+            "response": {
+                "status": 200,
+                "json": {
+                    "submitted": {
+                        "state": {
+                            "headline": "Original",
+                            "summary": "Revised"
+                        },
+                        "editBaseline": "$any",
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/manual-edit",
+                "json": {
+                    "component": "project",
+                    "method": "submit",
+                    "editBaseline": "$editBaseline",
+                    "state": { "headline": "Published", "summary": "Initial" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "submitted": {
+                        "state": {
+                            "headline": "Published",
+                            "summary": "Revised"
+                        },
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/manual-edit",
+                "json": {
+                    "component": "project",
+                    "method": "submit",
+                    "editBaseline": "$editBaseline",
+                    "state": { "headline": "Draft", "summary": "Initial" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "conflict": {
+                        "fields": [
+                            {
+                                "path": "headline",
+                                "draft": "Draft",
+                                "saved": "Published",
+                                "token": "$any"
+                            }
+                        ]
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/manual-edit",
+                "json": {
+                    "component": "project",
+                    "method": "submit",
+                    "editBaseline": "$editBaseline",
+                    "state": { "headline": "Draft", "summary": "Initial" },
+                    "resolutions": {
+                        "headline": {
+                            "token": "$comparison",
+                            "choice": "draft"
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "submitted": {
+                        "state": { "headline": "Draft", "summary": "Revised" },
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
         }
     ]
 }

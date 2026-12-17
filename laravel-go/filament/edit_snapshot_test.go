@@ -1344,7 +1344,8 @@ func TestRemotelyAddedItemsAndTheirDescendantsKeepNativeValuesThroughLossyFills(
 			Body       string
 			Annotation struct{ Content string }
 		}
-	}) (*persistedArticle, error) {
+	},
+	) (*persistedArticle, error) {
 		body, nested = input.Notes[0].Body, input.Notes[0].Annotation.Content
 		record, err := ctx.Subject[persistedArticle]()
 		if err != nil {

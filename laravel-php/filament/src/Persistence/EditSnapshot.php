@@ -864,13 +864,7 @@ class EditSnapshot
 
     private static function participates(ResolvedComponent $entry, Context $context, FormState $state): bool
     {
-        foreach ([...$entry->ancestors, $entry] as $ancestor) {
-            if ($ancestor->component instanceof Field && ! $ancestor->component->isSubmitted($ancestor->context($context, $state))) {
-                return false;
-            }
-        }
-
-        return true;
+        return array_all([...$entry->ancestors, $entry], fn ($ancestor) => ! ($ancestor->component instanceof Field && ! $ancestor->component->isSubmitted($ancestor->context($context, $state))));
     }
 
     /**

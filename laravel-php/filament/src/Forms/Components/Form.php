@@ -1241,7 +1241,7 @@ class Form extends Component
                             return ['conflict' => $this->compareEdit($fresh, $key, clone $state, $initial) ?: ['fields' => []]];
                         }
                     };
-                    $errors = $persistence !== null ? $persistence->edit($context, $submit) : $submit();
+                    $errors = $persistence?->edit($context, $submit) ?? $submit();
 
                     if ($handoff !== null) {
                         try {

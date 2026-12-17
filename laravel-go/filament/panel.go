@@ -502,8 +502,10 @@ func (r *methodRequest) innermost() (*methodRequest, int) {
 }
 
 // A baseline should not reduce the space available for the form's values.
-const maxMethodBody = 512 << 10
-const maxEditBody = 2 * maxMethodBody
+const (
+	maxMethodBody = 512 << 10
+	maxEditBody   = 2 * maxMethodBody
+)
 
 // Only JSON method calls can carry an edit baseline. Keep Laravel's original
 // text field limit for multipart forms, independently of the uploaded files.
