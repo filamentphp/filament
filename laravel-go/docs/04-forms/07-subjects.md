@@ -235,7 +235,11 @@ Return `filament.ErrEditConflict` only when the service rejects a stale version 
 
 After saving, Filament resolves the subject again unless you call `ReplaceSubject()` with the saved object. If its key changes, Filament reports the save but won't switch the editor to a different subject.
 
-Return the full editable values from `FillUsing()`. If a draft field is missing from the original or latest form, Filament stops the save. Filament compares a manual repeater as one ordered list. If both users change it differently, they must reconcile it manually.
+Return the full editable values from `FillUsing()`. If a draft field is missing from the original or latest form, Filament stops the save.
+
+A [refresh action](../actions/overview#refreshing-a-form) or [real-time update](../schemas/realtime#refreshing-an-edit-form) resolves the subject again and calls `FillUsing()` without calling `SubmitUsing()`.
+
+Filament refreshes and compares a manual repeater as one ordered list. If both users change it differently, or a hidden field appears in an existing row while the user edits the list, Filament stops the save so the user can reconcile the changes.
 
 Manual conflict protection doesn't require model persistence or real-time updates. You can't combine it with `SubmitDirectly(true)`. Use `WithoutSubjectKey()` to remove a key after turning protection off.
 

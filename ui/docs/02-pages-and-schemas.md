@@ -89,6 +89,8 @@ By default, `reverb()` uses the current hostname and HTTPS on port 443. Set `VIT
 
 Without a client or a Reverb app key, components with real-time updates enabled still refresh when they mount and when you return to the tab. They won't receive change signals.
 
+For an editable form, put the subscription in `FormProps.realtime` instead of the outer component's `realtime`. This keeps the mounted draft and [refreshes untouched fields](04-custom-fields.md#refreshing-untouched-fields) instead of replacing the form.
+
 For a custom connection, pass a function that receives `channelAuthorization` and returns a new Pusher client. Filament shares the client across listening components and disconnects it when the last one unmounts.
 
 For example, with Laravel PHP you may use Pusher Channels instead of Reverb:

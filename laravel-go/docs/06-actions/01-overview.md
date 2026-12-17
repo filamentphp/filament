@@ -76,6 +76,63 @@ Use trusted URLs and authorize the destination route. Include a `csrf-token` met
 
 <DynamicSetting language="go" methods="Label() Icon() Color() URL() Hidden() Disabled() Size() Outlined() HiddenLabel() IconSize() IconPosition() LabeledFrom() Tooltip() Badge() BadgeColor() OpenURLInNewTab() PostToURL()" expressions="browser" />
 
+## Refreshing a form
+
+Use `Refresh()` inside an edit form with [conflict protection](../forms/persistence#resolving-concurrent-edits) to load the latest values without submitting the form. Filament keeps the user's unsaved edits.
+
+```go
+import "github.com/filamentphp/filament-laravel-go/actions"
+
+actions.NewAction("refresh").
+	Refresh()
+```
+
+`Refresh()` uses the enclosing form or the [primary modal form](modals#editing-an-isolated-draft-in-a-modal) selected with `ApplyUsing()`. Otherwise, pass the form's full key on the current page or modal to `RefreshForm()`, including any layout prefix:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/actions"
+
+actions.NewAction("refreshContact").
+	RefreshForm("details.editor", "email", "phone")
+```
+
+Pass state paths to `Refresh()` or after the key in `RefreshForm()` to select fields and their descendants relative to the form. Omitting paths or expanding a `nil` slice selects all untouched fields. A non-nil empty slice selects none.
+
+The selection applies to editable fields. Filament still restores disabled and server-hidden fields from trusted values.
+
+### Refreshing after a server action
+
+Combine a refresh with a [server action](#running-a-server-action) to refresh only after the handler succeeds. This action normalizes the saved post title without replacing a title you've edited in the draft:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+	"go.laravel.com/str"
+
+	"app/models"
+)
+
+actions.NewAction("normalizeTitle").
+	Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+		post, err := ctx.Subject[models.Post]()
+		if err != nil {
+			return nil, err
+		}
+		if err := auth.Authorize(ctx, models.UpdatePost(post)); err != nil {
+			return nil, err
+		}
+
+		return nil, model.Update(ctx, post, db.Values{"title": str.Squish(post.Title)})
+	})).
+	Refresh("title")
+```
+
+If the refresh fails, **Try again** retries only the refresh, not the action. You can't combine a refresh with `Submit()`, `SubmitForm()`, `Close()` or `URL()`.
+
 ## Running a server action
 
 Use `Action()` with `filament.NewWriteMethod()` to update a draft without submitting the surrounding form. For example, place this action inside a form with a `title` field:
@@ -96,7 +153,7 @@ actions.NewAction("reset-title").
 
 Filament runs pending field hooks before a writing action. Use `filament.NewMethod()` for a read-only operation instead.
 
-`Action()`, `URL()`, `Submit()` and `Close()` replace one another. Use `WithoutAction()` to clear the operation.
+`Action()`, `URL()`, `Submit()` and `Close()` replace one another. Use `WithoutAction()` to clear the operation and any form refresh.
 
 Use `RequiresEnabledOwner(true)` to make all server methods, including opening a modal, return `404` when the action or a component around it is disabled. This also applies to read-only methods.
 

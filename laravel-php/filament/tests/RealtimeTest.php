@@ -4,10 +4,12 @@ use Filament\Actions\Action;
 use Filament\Expression;
 use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Persistence\ModelPersistence;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -87,6 +89,29 @@ it('signals only after the outer commit on the writing connection, including man
     $channel = $this->broadcaster->messages[0][0][0];
     expect($channel)->toStartWith('private-')
         ->and($this->broadcaster->messages)->toBe(array_fill(0, 4, [[$channel], 'filament.subject.changed', []]));
+});
+
+it('rechecks a protected form on subscription, refresh and reconnect', function (): void {
+    $project = LiveProject::create(['name' => 'Original']);
+    $access = (object) ['allowed' => true];
+    Panel::make('admin')->pages([Page::make('projects')->content([
+        Form::make('project')->subject(static fn (): LiveProject => $project->fresh())
+            ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => $access->allowed))
+            ->protectAgainstConflicts()->realtime()->schema([TextInput::make('name')]),
+    ])])->register();
+
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $props = $this->get('/admin/projects', ['X-Inertia' => 'true'])->assertOk()->assertJsonMissingPath('props.page.schema.0.realtime')->json('props.page.schema.0.props');
+    $join = ['component' => 'project', 'method' => 'filament:authorizeForm', 'arguments' => ['scope' => $props['realtime']['scope'], 'socketId' => '12.34']];
+    $this->postJson('/admin/projects', $join)->assertOk()->assertJsonPath('result.auth', '12.34:' . $props['realtime']['channel']);
+    $project->update(['name' => 'Current']);
+    $read = [...$join, 'method' => 'filament:refreshForm', 'state' => $props['state'], 'editBaseline' => $props['editBaseline']];
+    $this->postJson('/admin/projects', $read)->assertOk()->assertJsonPath('state.name', 'Current');
+    $this->actingAs(new GenericUser(['id' => 2]))->postJson('/admin/projects', $read)->assertNotFound();
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $access->allowed = false;
+    $this->postJson('/admin/projects', $join)->assertForbidden();
+    $this->postJson('/admin/projects', $read)->assertForbidden();
 });
 
 it('distinguishes records with the same ID in separately prefixed tables', function (): void {

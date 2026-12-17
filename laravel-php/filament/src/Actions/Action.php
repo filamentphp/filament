@@ -44,6 +44,9 @@ class Action extends ActionTrigger
 
     protected string | true | null $submitsForm = null;
 
+    /** @var array{form: string | true, only?: array<array-key, mixed>} | null */
+    protected ?array $refreshForm = null;
+
     protected bool $closesSurface = false;
 
     protected bool $hasHiddenTrigger = false;
@@ -243,7 +246,7 @@ class Action extends ActionTrigger
 
     protected function hasOperation(): bool
     {
-        return $this->action !== null || $this->url !== null || $this->submitsForm !== null || $this->closesSurface;
+        return $this->action !== null || $this->url !== null || $this->submitsForm !== null || $this->refreshForm !== null || $this->closesSurface;
     }
 
     protected function hasModal(): bool
@@ -291,10 +294,24 @@ class Action extends ActionTrigger
 
     public function submit(?string $form = null): static
     {
-        $this->action(null);
+        $this->clearOperation();
         $this->submitsForm = $form ?? true;
 
         return $this;
+    }
+
+    /** @param list<string> | null $only */
+    public function refreshForm(?string $form = null, ?array $only = null): static
+    {
+        $this->refreshForm = ['form' => $form ?? true, ...($only === null ? [] : ['only' => $only])];
+
+        return $this;
+    }
+
+    /** @internal */
+    public function getFormToRefresh(): string | true | null
+    {
+        return $this->refreshForm['form'] ?? null;
     }
 
     /**
@@ -324,7 +341,7 @@ class Action extends ActionTrigger
 
     public function close(bool $condition = true): static
     {
-        $this->action(null);
+        $this->clearOperation();
         $this->closesSurface = $condition;
 
         return $this;
@@ -352,19 +369,32 @@ class Action extends ActionTrigger
             throw new LogicException('Action handlers must be reading or writing methods. Isolated methods are internal surface transport.');
         }
 
+        $this->clearOperation();
+
+        if ($action === null) {
+            $this->refreshForm = null;
+
+            return $this;
+        }
+
         $this->handler = is_string($action) ? $action : null;
         $this->action = match (true) {
             is_string($action) => Method::write(static fn (Action $action, Context $context, array $data): mixed => $action->invokeHandler(null, $data, $context)),
             $action instanceof Closure => Method::write($action),
-            $action instanceof Method => $action,
-            default => null,
+            default => $action,
         };
+
+        return $this;
+    }
+
+    private function clearOperation(): void
+    {
+        $this->handler = null;
+        $this->action = null;
         $this->repeaterOperation = null;
         $this->url = null;
         $this->submitsForm = null;
         $this->closesSurface = false;
-
-        return $this;
     }
 
     /** @internal */
@@ -484,7 +514,7 @@ class Action extends ActionTrigger
      */
     public function url(string | Expression | Closure | null $url, bool | Expression | Closure | null $shouldOpenInNewTab = null): static
     {
-        $this->action(null);
+        $this->clearOperation();
         $this->url = $url;
 
         if ($shouldOpenInNewTab !== null) {
@@ -503,6 +533,18 @@ class Action extends ActionTrigger
     public function validate(): void
     {
         parent::validate();
+
+        if ($this->refreshForm !== null) {
+            if ($this->submitsForm !== null || $this->closesSurface || $this->url !== null) {
+                throw new LogicException('refreshForm() cannot be combined with submit(), close() or url().');
+            }
+
+            $only = $this->refreshForm['only'] ?? [];
+
+            if (! array_is_list($only) || ! array_all($only, static fn (mixed $path): bool => is_string($path) && filled($path))) {
+                throw new LogicException('refreshForm() requires a list of non-empty state paths.');
+            }
+        }
 
         if (isset($this->options['resetFormAfterSubmit']) && $this->submitsForm === null) {
             throw new LogicException('resetFormAfterSubmit() requires a submit action.');
@@ -572,6 +614,7 @@ class Action extends ActionTrigger
             ...($this->cancelParentActions !== false ? ['cancelParentActions' => $this->cancelParentActions] : []),
             ...($this->cancelParentActionsOnClose !== false ? ['cancelParentActionsOnClose' => $this->cancelParentActionsOnClose] : []),
             ...($this->submitsForm !== null ? ['submit' => $this->submitsForm] : []),
+            ...($this->refreshForm !== null ? ['refreshForm' => $this->refreshForm] : []),
             ...($this->closesSurface ? ['close' => true] : []),
         ];
     }

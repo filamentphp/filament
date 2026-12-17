@@ -3,7 +3,7 @@
 namespace Filament;
 
 use Closure;
-use Filament\Schemas\ResolvedComponent;
+use Filament\Schemas\Components\Component;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Broadcasting\Broadcaster;
@@ -109,7 +109,7 @@ class Realtime
      *
      * @return array{channel: string, scope: string}
      */
-    public function subscription(Context $context, ResolvedComponent $entry): array
+    public function subscription(Context $context, Component $component, string $componentKey): array
     {
         $subject = $context->getSubject();
 
@@ -117,7 +117,7 @@ class Realtime
             throw new LogicException('Real-time updates require a subject.');
         }
 
-        $key = $entry->component->getSubjectKey($context);
+        $key = $component->getSubjectKey($context);
 
         if ($key === null && (! $subject instanceof Model || ! $subject->exists)) {
             throw new LogicException('Real-time updates require an existing model or an explicit subject key.');
@@ -126,12 +126,12 @@ class Realtime
         $request = $context->request;
         $user = $request->user();
         $identifier = $user instanceof Authenticatable ? $user->getAuthIdentifier() : null;
-        $scope = $this->scopeUsing === null ? null : $context->inside('')->evaluate($this->scopeUsing, $entry->component);
+        $scope = $this->scopeUsing === null ? null : $context->inside('')->evaluate($this->scopeUsing, $component);
         abort_if(($this->scopeUsing !== null || $identifier === null) && (! is_string($scope) || trim($scope) === ''), 403);
 
         $channel = $this->channel($key ?? $subject);
         $binding = [Auth::getDefaultDriver(), $user instanceof Authenticatable ? $user::class : null, $identifier, $scope,
-            $request->route('filamentPanel'), $request->fullUrl(), $entry->key, $entry->component->getType(), $channel];
+            $request->route('filamentPanel'), $request->fullUrl(), $context->getComponentDefinitionPath(), $componentKey, $component->getType(), $channel];
 
         return ['channel' => $channel, 'scope' => hash_hmac('sha256', serialize($binding), Crypt::getKey())];
     }

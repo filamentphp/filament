@@ -25,11 +25,15 @@ Sign out and open `/account/register` to try [registration](../docs/02-panels/05
 
 ## Trying real-time updates
 
-Sign in as the demo administrator and save a test project at `/admin/projects`. Set `FILAMENT_DEMO_SHARED_PROJECT_ID` in `.env` to the ID next to “Editing project”. Only signed-in administrators can see the shared name. The tasks, brief and editing controls stay private to the owner's session.
+Sign in as the demo administrator and save a test project at `/admin/projects`. Open it in two tabs of the same session. Edit the brief in one tab, rename the project and save in the other, then click **Refresh** in the first tab. The name changes without replacing your draft.
+
+Set `FILAMENT_DEMO_SHARED_PROJECT_ID` in `.env` to the ID next to “Editing project”. Only signed-in administrators can see the shared name. The tasks, brief and editing controls stay private to the owner's session.
 
 Configure `BROADCAST_CONNECTION=reverb`, `REVERB_APP_ID`, `REVERB_APP_KEY`, `REVERB_APP_SECRET`, `REVERB_HOST`, `REVERB_PORT` and `REVERB_SCHEME` in `.env` to publish to an existing Reverb server. Point the [browser connection options](../../ui/docs/02-pages-and-schemas.md#receiving-real-time-updates) at a reachable WebSocket endpoint (`VITE_REVERB_SCHEME=https` on HTTPS pages).
 
-Rebuild the frontend and restart the demo. In a separate browser session, register a second account at `/account/register` and set `is_admin` to `true` for that user in the demo database.
+Rebuild the frontend and restart the demo. Reopen `/admin/projects` in two side-by-side windows of the same session. Repeat the edit with both windows visible. The name should update without clicking **Refresh** or switching tabs.
+
+In a separate browser session, register a second account at `/account/register` and set `is_admin` to `true` for that user in the demo database.
 
 Open `/admin/projects` as each administrator, keeping both windows visible. Rename the project and click **Save project** in the owner's original session. **Shared project** should update in the other window without reloading. Remove `FILAMENT_DEMO_SHARED_PROJECT_ID` and restart to stop sharing.
 

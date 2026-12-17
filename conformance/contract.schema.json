@@ -2735,6 +2735,33 @@
                     ],
                     "description": "A local form key, or true for the enclosing form, primary form or opening operation, in that order."
                 },
+                "refreshForm": {
+                    "type": "object",
+                    "properties": {
+                        "form": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "boolean",
+                                    "const": true
+                                }
+                            ]
+                        },
+                        "only": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": [
+                        "form"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Refresh the local form on its own or after the action succeeds. True selects the enclosing or primary form."
+                },
                 "close": {
                     "type": "boolean"
                 }
@@ -3357,7 +3384,11 @@
                 },
                 "editBaseline": {
                     "type": "string",
-                    "description": "Opaque proof of the state loaded for editing. Sent on every queued form write, not reads."
+                    "description": "Opaque proof of the state loaded for editing. Sent on queued writes and draft refreshes."
+                },
+                "realtime": {
+                    "$ref": "#/definitions/RealtimeSubscription",
+                    "description": "The form owns its subscription so a refresh cannot replace the editor."
                 },
                 "submitActionLabel": {
                     "type": [
@@ -5686,7 +5717,7 @@
                 },
                 "editBaseline": {
                     "type": "string",
-                    "description": "Without `submitted`, extends the edit baseline to cover previously unknown field paths."
+                    "description": "Extends the comparison for newly revealed paths or replaces it after a form refresh."
                 },
                 "errors": {
                     "type": "object",
@@ -5777,6 +5808,9 @@
                         },
                         "editBaseline": {
                             "type": "string"
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
                         }
                     },
                     "required": [
@@ -6217,7 +6251,7 @@
                 },
                 "editBaseline": {
                     "type": "string",
-                    "description": "Without `submitted`, extends the edit baseline to cover previously unknown field paths."
+                    "description": "Extends the comparison for newly revealed paths or replaces it after a form refresh."
                 },
                 "errors": {
                     "type": "object",
@@ -6308,6 +6342,9 @@
                         },
                         "editBaseline": {
                             "type": "string"
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
                         }
                     },
                     "required": [

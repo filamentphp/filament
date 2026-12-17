@@ -1,8 +1,9 @@
+use filament::actions::{Action, ActionGroup};
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::schemas::{Component, Section, TableColumn, Text};
-use filament::{Context, Page, Subject};
+use filament::{Color, Context, Heroicon, Page, Subject};
 
 use crate::models::{Project, ProjectBrief, Task};
 
@@ -34,12 +35,15 @@ pub fn page(shared_project_id: Option<u64>) -> Page {
     sections.push(
         Section::new("Your project")
             .description("Create a project and its tasks. Changes are saved to the database for this browser session.")
-            .schema(project_form),
+            .schema(move |context| project_form(context, shared_project_id)),
     );
     Page::new("projects").title("Projects").content(sections)
 }
 
-async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
+async fn project_form(
+    context: Context,
+    shared_project_id: Option<u64>,
+) -> laravel::Result<Vec<Component>> {
     let session = context.request().session()?;
     let owner = session.get::<String>("project-owner").unwrap_or_else(|| {
         let owner = laravel::str::random(40);
@@ -88,6 +92,7 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
             let owner = owner.clone();
             async move {
                 let project = Project::query()
+                    .use_write_connection()
                     .filter(Project::owner.eq(owner))
                     .find_or_fail(selected)
                     .await?;
@@ -101,7 +106,12 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
             .subject(subject)
             .persistence(persistence)
             .protect_against_conflicts(true)
-            .submit_action_label("Save project")
+            .realtime(move |context: Context| async move {
+                Ok(context
+                    .subject::<Project>()?
+                    .is_some_and(|project| Some(project.id) == shared_project_id))
+            })
+            .submit_action(false)
             .schema((
                 TextInput::new(Project::name)
                     .label("Project name")
@@ -127,6 +137,17 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
                         |project| format!("Editing project {}", project.id),
                     ))
                 }),
+                ActionGroup::new("actions").without_dropdown().actions([
+                    Action::new("save").label("Save project").submit(),
+                    Action::new("refresh")
+                        .label("Refresh")
+                        .icon(Heroicon::ArrowPath)
+                        .color(Color::Gray)
+                        .hidden(|context: Context| async move {
+                            Ok(context.subject::<Project>()?.is_none())
+                        })
+                        .refresh(),
+                ]),
             ))
             .into(),
     ])

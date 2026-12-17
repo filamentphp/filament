@@ -14,6 +14,7 @@ use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Set;
 use Filament\Persistence\EditSnapshot;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\FormTargets;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
@@ -43,6 +44,9 @@ class Context
 
     /** @internal */
     public ?stdClass $wireRequest = null;
+
+    /** @internal */
+    public ?FormTargets $formTargets = null;
 
     /**
      * @var array<string, true>

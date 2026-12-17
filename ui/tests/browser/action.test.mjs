@@ -358,6 +358,210 @@ test('an uncertain nested action stays blocked when its parent reopens, without 
     await expect(send).toBeEnabled()
 })
 
+test('`refreshForm()` runs only on success and can retry the read without repeating the write', async (context) => {
+    const requests = []
+    const schema = [
+        surfaceField('settings'),
+        {
+            type: 'button',
+            key: 'settings.publish',
+            props: {
+                label: 'Publish',
+                action: { method: 'action', writing: true },
+                refreshForm: { form: true, only: ['name'] },
+                successRedirectUrl: '#published',
+                failureRedirectUrl: '#failed',
+            },
+        },
+        {
+            type: 'button',
+            key: 'settings.refresh',
+            props: {
+                label: 'Refresh status',
+                refreshForm: { form: true, only: ['status'] },
+            },
+        },
+    ]
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            requests.push(route.request().postDataJSON())
+            if (requests.length === 1)
+                return route.fulfill({
+                    json: { result: null, outcome: 'halt' },
+                })
+            if (requests.length === 2)
+                return route.fulfill({ json: { result: null } })
+            if (requests.length === 3) return route.fulfill({ status: 503 })
+            return route.fulfill({
+                json: {
+                    result: null,
+                    schema,
+                    state: {
+                        name: requests.length === 4 ? 'Original' : 'Published',
+                    },
+                    editBaseline: 'latest',
+                },
+            })
+        },
+        {
+            inForm: false,
+            component: {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: { name: 'Original' },
+                    editBaseline: 'original',
+                    submitActionLabel: null,
+                },
+                schema,
+            },
+        },
+    )
+    const publish = page.getByRole('button', { name: 'Publish' })
+    await publish.click()
+    await expect(publish).toBeEnabled()
+    assert.equal(requests.length, 1)
+    await publish.click()
+    await expect(page.getByText('This form may be out of date.')).toBeVisible()
+    await expect(page).toHaveURL(/#published$/)
+    const status = page.getByRole('button', { name: 'Refresh status' })
+    await status.click()
+    await expect(status).toBeEnabled()
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('textbox')).toHaveValue('Published')
+    assert.deepEqual(
+        requests.map(({ method }) => method),
+        [
+            'action',
+            'action',
+            'filament:refreshForm',
+            'filament:refreshForm',
+            'filament:refreshForm',
+        ],
+    )
+    assert.deepEqual(requests[2].arguments, { only: ['name'] })
+    assert.deepEqual(requests[3].arguments, { only: ['status'] })
+    assert.deepEqual(requests[4].arguments, { only: ['name'] })
+})
+
+test('a grouped footer refresh reads the primary modal form without submitting it', async (context) => {
+    const editor = modalButton('edit')
+    const content = surfaceContent({ name: 'Original' }, [surfaceField()])
+    content.schema[0].props.editBaseline = 'opening'
+    content.schema[1].schema.push({
+        type: 'action-group',
+        key: 'footer.tools',
+        props: { label: 'Tools' },
+        schema: [
+            {
+                type: 'button',
+                key: 'footer.tools.refresh',
+                props: { label: 'Refresh', refreshForm: { form: true } },
+            },
+        ],
+    })
+    editor.surfaces.modal.content = content
+    const requests = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            requests.push(route.request().postDataJSON())
+            return route.fulfill({
+                json: {
+                    result: {
+                        result: null,
+                        state: { name: 'Updated' },
+                        editBaseline: 'latest',
+                        schema: [surfaceField()],
+                    },
+                },
+            })
+        },
+        { inForm: false, component: editor },
+    )
+    await page.getByRole('button', { name: 'Edit' }).click()
+    await page.getByRole('button', { name: 'Tools' }).click()
+    await page.getByRole('menuitem', { name: 'Refresh' }).click()
+    await expect(page.getByRole('dialog').getByRole('textbox')).toHaveValue(
+        'Updated',
+    )
+    expect(requests).toMatchObject([
+        {
+            component: 'edit',
+            method: 'readSurface',
+            arguments: {
+                request: {
+                    component: 'editor',
+                    method: 'filament:refreshForm',
+                    editBaseline: 'opening',
+                },
+            },
+        },
+    ])
+})
+
+test('a completed action never refreshes a new form mounted under the old key', async (context) => {
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const requests = []
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            requests.push(route.request().postDataJSON().method)
+            await release.promise
+            return route.fulfill({ json: { result: null } })
+        },
+        {
+            inForm: false,
+            component: {
+                type: 'section',
+                props: { heading: 'Details' },
+                schema: [
+                    {
+                        type: 'button',
+                        key: 'publish',
+                        props: {
+                            label: 'Publish',
+                            action: { method: 'action', writing: true },
+                            refreshForm: { form: 'details.editor' },
+                            successRedirectUrl: '#published',
+                            failureRedirectUrl: '#failed',
+                        },
+                    },
+                    {
+                        type: 'conditional',
+                        props: {},
+                        schema: [
+                            {
+                                type: 'form',
+                                key: 'details.editor',
+                                props: {
+                                    state: { name: 'Original' },
+                                    editBaseline: 'opening',
+                                    submitActionLabel: null,
+                                },
+                                schema: [surfaceField('details.editor')],
+                            },
+                        ],
+                    },
+                ],
+            },
+        },
+    )
+    await page.getByRole('button', { name: 'Publish' }).click()
+    await expect.poll(() => requests).toEqual(['action'])
+    const toggle = page.getByRole('button', { name: 'Toggle content' })
+    await toggle.click()
+    await expect(page.getByRole('textbox')).toHaveCount(0)
+    await toggle.click()
+    await page.getByRole('textbox').fill('New draft')
+    release.resolve()
+    await expect(page).toHaveURL(/#published$/)
+    await expect(page.getByRole('textbox')).toHaveValue('New draft')
+    assert.deepEqual(requests, ['action'])
+})
+
 test('an action can retry a direct failure with confirmation after the draft changes', async (context) => {
     const requests = []
     const page = await renderRepeater(

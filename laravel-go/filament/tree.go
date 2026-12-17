@@ -208,6 +208,7 @@ func (e *entry) kind() string {
 type resolveMode struct {
 	live       bool
 	page       bool // Only the page schema can contain forms that submit directly.
+	modal      *modalSettings
 	direct     bool
 	dynamic    bool
 	ctx        context.Context
@@ -245,6 +246,21 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 	if err := resolved.appendSuffixActions(mode); err != nil {
 		return nil, err
 	}
+	targets := resolved
+	if mode.live {
+		if memo := memoOf(mode.ctx); memo != nil {
+			if len(keys) == 0 {
+				memo.formTargets = resolved
+			} else {
+				targets = memo.formTargets
+			}
+		}
+	}
+	if len(keys) == 0 || mode.live && targets != nil {
+		if err := resolved.checkRefreshTargets(targets, mode); err != nil {
+			return nil, err
+		}
+	}
 	if mode.live {
 		if repeated := resolved.duplicateKeys(); len(repeated) > 0 {
 			return nil, fmt.Errorf("filament: more than one component has the key %q", repeated[0])
@@ -264,6 +280,49 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 	}
 
 	return resolved, nil
+}
+
+// Startup enters forms in place. Live form trees resolve separately but
+// their actions still address only forms on the same page or surface.
+func (t *tree) checkRefreshTargets(targets *tree, mode resolveMode) error {
+	for index := range t.entries {
+		entry := &t.entries[index]
+		action, ok := entry.component.(actionComponent)
+		if !ok || action.formToRefresh() == nil {
+			continue
+		}
+		key, explicit := action.formToRefresh().(string)
+		if !explicit {
+			key = strings.Join(t.rootKeys, ".")
+			for parent := entry.parent; parent >= 0; parent = t.entries[parent].parent {
+				if t.entries[parent].form() != nil {
+					key = t.entries[parent].key
+					break
+				}
+			}
+			if key == "" && mode.modal != nil {
+				key = mode.modal.applyForm
+			}
+		}
+		if strings.TrimSpace(key) == "" {
+			return errors.New("filament: RefreshForm requires a local form key, an enclosing form or a primary modal form")
+		}
+		target := targets.indexOf(key)
+		if !mode.live && target < 0 && (mode.modal != nil && mode.modal.schema.dynamic() || targets.mayBeDynamic(key)) {
+			continue
+		}
+		if target < 0 || targets.entries[target].form() == nil {
+			return fmt.Errorf("filament: RefreshForm must address a local form: %q", key)
+		}
+		if !mode.live && targets.entries[target].fromDynamicSchema {
+			continue
+		}
+		if !targets.entries[target].form().protectAgainstConflicts {
+			return fmt.Errorf("filament: RefreshForm requires ProtectAgainstConflicts on form %q", key)
+		}
+	}
+
+	return nil
 }
 
 // Resolve built-in suffix actions after indexing: their availability can
@@ -559,6 +618,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			}
 			if form.submitDirectly && form.persistence != nil {
 				return errors.New("filament: use SubmitUsing instead of model persistence when submitting a form directly")
+			}
+			if !form.protectAgainstConflicts && (form.realtime.dynamic() || form.realtime.value) {
+				return errors.New("filament: real-time forms require ProtectAgainstConflicts")
 			}
 			if form.protectAgainstConflicts && form.persistence == nil {
 				if form.submitDirectly {

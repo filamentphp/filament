@@ -55,6 +55,20 @@ async fn only_the_owner_can_edit_a_project_shared_with_other_admins(
         .get("/admin/projects")
         .with_session(json!({"project-owner": shared.owner, "project-id": shared.id}))
         .await;
+    let page = opened.assert_ok().assert_inertia();
+    let editor = page.prop("page.schema.1.schema.0").unwrap();
+    let updates = &editor["props"]["realtime"];
+    assert!(updates["scope"].is_string());
+    assert_eq!(
+        updates["channel"],
+        page.prop("page.schema.0.schema.0.realtime.channel")
+            .unwrap()
+            .clone()
+    );
+    assert_eq!(
+        editor["schema"][4]["schema"][1]["props"]["refreshForm"]["form"],
+        true
+    );
     let saved = owner
         .post("/admin/projects")
         .with_cookies_from(&opened)
@@ -63,16 +77,13 @@ async fn only_the_owner_can_edit_a_project_shared_with_other_admins(
                 "name": "Renamed", "tasks": ["new"], "tasks.new.name": "Private task",
                 "brief.summary": "Private brief"
             }),
-            opened
-                .assert_ok()
-                .assert_inertia()
-                .prop("page.schema.1.schema.0.props.editBaseline")
-                .unwrap(),
+            &editor["props"]["editBaseline"],
         ))
         .await;
     saved
         .assert_ok()
         .assert_json_missing_path("errors")
+        .assert_json_path("submitted.realtime", updates)
         .assert_see("Private task")
         .assert_see("Private brief");
 
@@ -85,6 +96,7 @@ async fn only_the_owner_can_edit_a_project_shared_with_other_admins(
         .assert_dont_see("Private task")
         .assert_dont_see("Private brief")
         .assert_inertia()
+        .missing("page.schema.1.schema.0.props.realtime")
         .equals("page.schema.0.schema.0.schema.0.props.content", "Renamed")
         .equals(
             "page.schema.1.schema.0.schema.3.props.content",

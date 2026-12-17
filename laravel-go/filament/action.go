@@ -50,6 +50,7 @@ type actionComponent interface {
 	ActionGroupItem
 	authorizer() func(*Context) error
 	validatesParent() bool
+	formToRefresh() any
 	requiresEnabledOwner() bool
 	configuredSurfaces() (surfaceSet, error)
 }
@@ -77,6 +78,8 @@ type ActionBase[Self any] struct {
 	handler                                         Method
 	isRegistered                                    func(*Context) bool
 	submit                                          any
+	refreshForm                                     any
+	refreshOnly                                     []string
 	close                                           bool
 	parentForm                                      *string
 	hiddenTrigger                                   bool
@@ -295,14 +298,16 @@ func (a *ActionBase[Self]) Action(handler Method) Self {
 	return a.self
 }
 
-// WithoutAction clears the operation, including navigation, submission or dismissal.
+// WithoutAction clears the operation, including navigation, submission, refresh or dismissal.
 func (a *ActionBase[Self]) WithoutAction() Self {
+	a.refreshForm, a.refreshOnly = nil, nil
+
 	return a.Action(Method{})
 }
 
 // URL replaces the operation with navigation to a trusted destination.
 func (a *ActionBase[Self]) URL[V string | func(ctx *Context) (string, error) | Expression[string]](url V) Self {
-	a.WithoutAction()
+	a.Action(Method{})
 	a.url = NewProp[string](url)
 
 	return a.self
@@ -311,7 +316,7 @@ func (a *ActionBase[Self]) URL[V string | func(ctx *Context) (string, error) | E
 // Submit submits the enclosing form, or the primary form or opening
 // operation in a modal footer.
 func (a *ActionBase[Self]) Submit() Self {
-	a.WithoutAction()
+	a.Action(Method{})
 	a.submit = true
 
 	return a.self
@@ -319,15 +324,31 @@ func (a *ActionBase[Self]) Submit() Self {
 
 // SubmitForm submits the local form with this exact key.
 func (a *ActionBase[Self]) SubmitForm(form string) Self {
-	a.WithoutAction()
+	a.Action(Method{})
 	a.submit = form
+
+	return a.self
+}
+
+// Refresh refreshes the enclosing form or the modal's primary form, on its own
+// or after a successful action. Pass state paths to limit the refresh.
+func (a *ActionBase[Self]) Refresh(only ...string) Self {
+	a.refreshForm, a.refreshOnly = true, slices.Clone(only)
+
+	return a.self
+}
+
+// RefreshForm refreshes the protected local form with this exact key.
+// Pass state paths to refresh only those fields and their descendants.
+func (a *ActionBase[Self]) RefreshForm(form string, only ...string) Self {
+	a.refreshForm, a.refreshOnly = form, slices.Clone(only)
 
 	return a.self
 }
 
 // Close dismisses the enclosing surface, subject to its discard guard.
 func (a *ActionBase[Self]) Close() Self {
-	a.WithoutAction()
+	a.Action(Method{})
 	a.close = true
 
 	return a.self
@@ -501,6 +522,13 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 	if a.submit != nil {
 		props["submit"] = a.submit
 	}
+	if a.refreshForm != nil {
+		refresh := map[string]any{"form": a.refreshForm}
+		if a.refreshOnly != nil {
+			refresh["only"] = a.refreshOnly
+		}
+		props["refreshForm"] = refresh
+	}
 	if a.close {
 		props["close"] = true
 	}
@@ -531,8 +559,10 @@ func parentActionTarget[V bool | string](target V) any {
 }
 
 func (a *ActionBase[Self]) hasOperation() bool {
-	return a.handler.call != nil || a.url.dynamic() || a.url.value != "" || a.submit != nil || a.close
+	return a.handler.call != nil || a.url.dynamic() || a.url.value != "" || a.submit != nil || a.refreshForm != nil || a.close
 }
+
+func (a *ActionBase[Self]) formToRefresh() any { return a.refreshForm }
 
 func (a *ActionBase[Self]) opensModal() bool {
 	return a.actionSchema != nil || a.surfaces["modal"] != nil || (a.requiresConfirmation != nil && (a.requiresConfirmation.dynamic() || a.requiresConfirmation.value))
@@ -558,6 +588,14 @@ func (a *ActionBase[Self]) configuredModal() modalSettings {
 func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	if a.key == "" {
 		return nil, errors.New("filament: an action needs a key")
+	}
+	if a.refreshForm != nil {
+		if a.submit != nil || a.close || a.url.dynamic() || a.url.value != "" {
+			return nil, errors.New("filament: RefreshForm cannot be combined with Submit, Close or URL")
+		}
+		if slices.ContainsFunc(a.refreshOnly, func(path string) bool { return strings.TrimSpace(path) == "" }) {
+			return nil, errors.New("filament: RefreshForm requires nonempty state paths")
+		}
 	}
 	if a.options["resetFormAfterSubmit"] != nil && a.submit == nil {
 		return nil, errors.New("filament: ResetFormAfterSubmit requires a submit action")

@@ -1451,7 +1451,7 @@ fn items(context: &Context, path: &str) -> Map<String, Value> {
 }
 
 /// A fresh item key: eight random lowercase letters and digits.
-fn new_key(taken: impl Fn(&str) -> bool) -> String {
+pub(crate) fn new_key(taken: impl Fn(&str) -> bool) -> String {
     loop {
         let key = str::random(8).to_lowercase();
 

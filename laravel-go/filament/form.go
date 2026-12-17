@@ -73,6 +73,7 @@ type formSettings struct {
 	subjectKey              *Prop[string]
 	persistence             *persistentForm
 	protectAgainstConflicts bool
+	realtime                Prop[bool]
 	hidden                  Prop[bool]
 	disabled                Prop[bool]
 	extraAttributes         []Prop[map[string]string]
@@ -209,6 +210,13 @@ func (f *FormBase[Self]) Persistence[T any](persistence *ModelPersistence[T]) Se
 // and check the subject's version atomically when saving. See [ErrEditConflict].
 func (f *FormBase[Self]) ProtectAgainstConflicts(condition bool) Self {
 	f.protectAgainstConflicts = condition
+
+	return f.self
+}
+
+// Realtime refreshes untouched values when the protected form's subject changes.
+func (f *FormBase[Self]) Realtime[V bool | func(ctx *Context) (bool, error)](condition V) Self {
+	f.realtime = NewProp[bool](condition)
 
 	return f.self
 }
@@ -386,12 +394,13 @@ func (f *FormBase[Self]) Node() Node {
 // formProps are the props of a form, as `FormProps` in `ui/core/contract.ts`
 // types them.
 type formProps struct {
-	ExtraAttributes   map[string]any `json:"extraAttributes,omitempty"`
-	State             map[string]any `json:"state"`
-	EditBaseline      string         `json:"editBaseline,omitempty"`
-	SubmitActionLabel any            `json:"submitActionLabel"`
-	SubmitDirectly    bool           `json:"submitDirectly,omitzero"`
-	LocalItems        *localItems    `json:"localItems,omitempty"`
+	ExtraAttributes   map[string]any        `json:"extraAttributes,omitempty"`
+	State             map[string]any        `json:"state"`
+	EditBaseline      string                `json:"editBaseline,omitempty"`
+	Realtime          *realtimeSubscription `json:"realtime,omitempty"`
+	SubmitActionLabel any                   `json:"submitActionLabel"`
+	SubmitDirectly    bool                  `json:"submitDirectly,omitzero"`
+	LocalItems        *localItems           `json:"localItems,omitempty"`
 }
 
 func (f *formSettings) prepareSubmitAction() {
@@ -493,7 +502,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		return wireNode{}, err
 	}
 
-	baseline, err := f.editBaseline(bound, key, state, resolved, nil)
+	baseline, updates, err := f.editBaseline(bound, key, state, resolved, held, nil)
 	if err != nil {
 		return wireNode{}, err
 	}
@@ -504,7 +513,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		Key:        key,
 		ColumnSpan: f.columnSpan,
 		Props: formProps{
-			ExtraAttributes: attributes, State: held, EditBaseline: baseline,
+			ExtraAttributes: attributes, State: held, EditBaseline: baseline, Realtime: updates,
 			SubmitActionLabel: wire.TextOrNull(submitActionLabel), SubmitDirectly: f.submitDirectly,
 			LocalItems: f.localItems(ctx, resolved, children),
 		},
@@ -1051,7 +1060,8 @@ func (f *formSettings) requestTree(ctx context.Context, key string, input fieldS
 // or after the hooks, fails with a 403.
 func (f *formSettings) call(ctx context.Context, key string, request *methodRequest, surface *surfaceCall) (response methodResponse, ok bool, err error) {
 	submitting := request.Component == key && request.Method == submit
-	if submitting {
+	refreshing := request.Component == key && request.Method == "filament:refreshForm"
+	if submitting || refreshing || request.EditBaseline != "" {
 		defer func() {
 			for _, finish := range request.moves {
 				finish(request.saved)
@@ -1063,17 +1073,38 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	}
 
 	var original *editProof
-	if request.EditBaseline != "" || (f.protectAgainstConflicts && submitting) {
+	joining := request.Component == key && request.Method == "filament:authorizeForm"
+	if refreshing || joining || request.EditBaseline != "" || (f.protectAgainstConflicts && submitting) {
 		bound, err := f.bound(ctx, key)
 		if err != nil {
 			return response, true, err
 		}
-		if f.protectAgainstConflicts && bound.subjectInstance() != nil {
-			original, response.Conflict = openEdit(bound, request.EditBaseline, submitting)
+		protected := f.protectAgainstConflicts && bound.subjectInstance() != nil
+		if joining || refreshing {
+			if !protected {
+				return response, false, nil
+			}
+			if _, scoped := request.Arguments["scope"]; joining || scoped {
+				updates, err := subscription(bound, key, "form", f.realtime, f.subjectKey)
+				if err != nil || !updates.matches(request) {
+					return response, false, err
+				}
+				if joining {
+					response.Result, err = updates.authorize(bound, request)
+
+					return response, true, err
+				}
+			}
+			if request.EditBaseline == "" {
+				return response, true, wire.InvalidArguments("editBaseline", "The edit baseline is required.")
+			}
+		}
+		if protected {
+			original, response.Conflict = openEdit(bound, request.EditBaseline, submitting || refreshing)
 			if response.Conflict != nil {
 				return response, true, nil
 			}
-			if submitting {
+			if submitting || refreshing {
 				bound.Context = context.WithValue(bound.Context, editProofKey{}, original)
 				ctx = bound
 			}
@@ -1086,6 +1117,9 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	bound, state, resolved, err := f.requestTree(ctx, key, input)
 	if err != nil {
 		return response, true, err
+	}
+	if refreshing {
+		return f.refreshEdit(bound, key, state, resolved, original, request)
 	}
 	ctx = bound
 
@@ -1113,7 +1147,14 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 		return response, true, errForbiddenSurface()
 	}
 
-	applied, ok, err := f.applyChanges(ctx, key, request, resolved, state, input, write)
+	if original != nil && f.persistence == nil {
+		state, resolved, err = f.restoreManualDraft(bound, key, state, resolved, original, request, false)
+		if err != nil {
+			return response, true, err
+		}
+	}
+
+	applied, ok, err := f.applyChanges(bound, key, request, resolved, state, input, write, original)
 	if !ok || err != nil {
 		return response, ok, err
 	}
@@ -1202,10 +1243,51 @@ type applied struct {
 // writing method, if any. Ancestor hooks run once, before parent validation
 // or otherwise after the write. Fields without a value, such as a new item's,
 // get their defaults. ok is false when hooks removed or hid the writing method.
-func (f *formSettings) applyChanges(ctx context.Context, key string, request *methodRequest, resolved *tree, state *FormState, input fieldSource, write *formWrite) (applied, bool, error) {
+func (f *formSettings) applyChanges(ctx *Context, key string, request *methodRequest, resolved *tree, state *FormState, input fieldSource, write *formWrite, original *editProof) (applied, bool, error) {
 	called := newContext(ctx, state)
-	if f.persistence != nil {
+	manual := original != nil && f.persistence == nil
+	if f.persistence != nil || manual {
 		called.State.written = map[string]bool{}
+	}
+	// Settling a handler's changes can reveal fields the browser never sent.
+	// Keep the pre-handler input and explicit writes separate from defaults.
+	var draft methodRequest
+	if manual {
+		visible, err := flat(ctx, resolved, state)
+		if err != nil {
+			return applied{}, true, err
+		}
+		extendProof(visible, request.State)
+		draft.State, draft.Updated = visible, request.Updated
+		input = f.submittedSource(draft.State, true)
+	}
+	settle := func(convertUnchanged bool) (*FormState, error) {
+		written := called.State.written
+		settled, err := f.stateAfterChanges(ctx, key, input, resolved, called.State, convertUnchanged)
+		if err != nil || !manual {
+			return settled, err
+		}
+		current, err := f.tree(ctx, key, settled)
+		if err != nil {
+			return nil, err
+		}
+		visible, err := flat(ctx, current, settled)
+		if err != nil {
+			return nil, err
+		}
+		for path, explicit := range written {
+			if _, shown := visible[path]; explicit && !shown && original.Fields[path].Definition != "" {
+				draft.State[path] = called.State.Get(path)
+			}
+		}
+		for path, value := range visible {
+			if _, supplied := getPath(called.State, path); supplied && insidePaths(path, written) {
+				draft.State[path] = value
+			}
+		}
+		settled, _, err = f.restoreManualDraft(ctx, key, settled, current, original, &draft, true)
+
+		return settled, err
 	}
 
 	// A field changed more than once counts in the place of its last change.
@@ -1285,7 +1367,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 
 			// A hook can reveal new fields or lock existing ones. Resolve the
 			// action against the same settled draft a submission would validate.
-			called.State, err = f.stateAfterChanges(ctx, key, input, resolved, called.State, false)
+			called.State, err = settle(false)
 			if err != nil {
 				return applied{}, true, err
 			}
@@ -1293,7 +1375,14 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 			if err != nil {
 				return applied{}, true, err
 			}
-			if f.persistence != nil {
+			if manual {
+				visible, err := flat(ctx, resolved, called.State)
+				if err != nil {
+					return applied{}, true, err
+				}
+				maps.Copy(draft.State, visible)
+			}
+			if f.persistence != nil || manual {
 				called.State.written = map[string]bool{}
 			}
 		}
@@ -1319,7 +1408,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 	}
 
 	if write != nil || hooked > 0 || !state.sameValues(called.State) {
-		settled, err := f.stateAfterChanges(ctx, key, input, resolved, called.State, write != nil && write.convertUnchanged)
+		settled, err := settle(write != nil && write.convertUnchanged)
 		if err != nil {
 			return applied{}, true, err
 		}
@@ -1332,6 +1421,7 @@ func (f *formSettings) applyChanges(ctx context.Context, key string, request *me
 func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input fieldSource, before *tree, after *FormState, convertUnchanged bool) (*FormState, error) {
 	written := after.written
 	after.written = nil
+	manual := f.persistence == nil && written != nil
 	var helpers map[string]bool
 	if f.persistence != nil {
 		helpers = before.plainLists()
@@ -1343,8 +1433,36 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 	replaced := map[string]bool{}
 	source := func(field *formField, path string) (any, bool, error) {
 		value, ok := getPath(after, path)
+		explicit, touched := written[path]
+		implicit := touched && !explicit
 		// A hook can reveal fields the browser still holds edits for.
 		// Keep those edits unless the hook supplied a value or changed records.
+		if manual && !insidePaths(path, written) {
+			if !ok {
+				return input(field, path)
+			}
+			// A leaf write creates a partial container, not a replacement list.
+			// Retain the browser's order and resolve each child by its key.
+			if implicit && field.ItemSchema() != nil {
+				retained, sent, err := input(field, path)
+				if err != nil {
+					return nil, false, err
+				}
+				if !sent {
+					return nil, false, errEditStructure
+				}
+				keys := itemKeys(retained)
+				for name, explicit := range written {
+					relative, child := strings.CutPrefix(name, path+".")
+					item, _, _ := strings.Cut(relative, ".")
+					if explicit && child && !slices.Contains(keys, item) {
+						return nil, false, errEditStructure
+					}
+				}
+
+				return retained, true, nil
+			}
+		}
 		canReplay := f.persistence != nil && !insidePaths(path, replaced)
 		if canReplay {
 			if field.relationship != nil && helpers[path] && !insidePaths(path, written) {
@@ -1388,8 +1506,6 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 
 		// The old owner's browser rows cannot be replayed. A leaf write
 		// still needs the new owner's list unless the hook supplied it.
-		explicit, touched := written[path]
-		implicit := touched && !explicit
 		if !canReplay && field.relationship != nil && implicit {
 			return partialItems(after.itemEdits(path, identity, written)), false, nil
 		}
@@ -1433,7 +1549,7 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 	originals := map[string]any{}
 
 	for range resolveLimit {
-		restored, err := f.restoreState(ctx, key, false, source)
+		restored, err := f.restoreState(ctx, key, manual, source)
 		if err != nil {
 			return nil, err
 		}
@@ -1751,13 +1867,13 @@ func (f *formSettings) reload(ctx *Context, key string, reloaded *FormState, ori
 		return nil, err
 	}
 
-	baseline, err := f.editBaseline(newContext(ctx, nil), key, reloaded, reloadedTree, original)
+	baseline, updates, err := f.editBaseline(newContext(ctx, nil), key, reloaded, reloadedTree, reloadedHeld, original)
 	if err != nil {
 		return nil, err
 	}
 	response.Surfaces, err = f.surfaces.render(at(ctx, where{tree: reloadedTree}, reloaded))
 
-	return &submittedForm{State: reloadedHeld, Schema: schema, EditBaseline: baseline}, err
+	return &submittedForm{State: reloadedHeld, Schema: schema, EditBaseline: baseline, Realtime: updates}, err
 }
 
 // Render from the complete post-hook projection. A newly visible collection

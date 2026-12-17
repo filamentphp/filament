@@ -20,6 +20,7 @@ use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\EditConflict;
 use Filament\Persistence\EditSnapshot;
 use Filament\Persistence\ModelPersistence;
+use Filament\Realtime;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
@@ -130,6 +131,10 @@ class Form extends Component
 
     public function validate(): void
     {
+        if ($this->hasRealtimeConfiguration() && ! $this->shouldProtectAgainstConflicts()) {
+            throw new LogicException('Real-time forms require `protectAgainstConflicts()`.');
+        }
+
         if (isset($this->methods['submit']) || isset($this->methods['afterStateUpdated'])) {
             throw new LogicException('A form cannot override its submit or afterStateUpdated methods.');
         }
@@ -289,7 +294,7 @@ class Form extends Component
 
     /**
      * @param  list<string>  $fillPaths  Internal surface opening targets, validated against this preparation.
-     * @return array{props: array{state: object, editBaseline?: string, submitActionLabel: string | null, submitDirectly?: true, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
+     * @return array{props: array{state: object, editBaseline?: string, realtime?: array{channel: string, scope: string}, submitActionLabel: string | null, submitDirectly?: true, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
      */
     public function render(Context $context, string $key, bool $isDisabled = false, array $fillPaths = [], bool $withLocalItems = true): array
     {
@@ -324,11 +329,16 @@ class Form extends Component
         $label = $this->submitAction !== null ? null : $this->evaluate($this->submitActionLabel, $context->at(clone $state)
             ->withExpressionValues(static fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
         $surfaces = $this->renderOwnSurfaces($context, $state, $tree);
-        $props = ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label];
+        $visible = $tree->flat($context, $state);
+        $props = ['state' => (object) $visible, 'submitActionLabel' => $label];
 
         if ($snapshot !== null) {
             $snapshot->capture($context, $state, $tree);
-            $props['editBaseline'] = $snapshot->seal();
+            $props['editBaseline'] = $snapshot->seal($tree, $visible);
+
+            if ($this->isRealtime($context)) {
+                $props['realtime'] = app(Realtime::class)->subscription($context, $this, $key);
+            }
         }
 
         if ($this->shouldSubmitDirectly()) {
@@ -652,11 +662,21 @@ class Form extends Component
 
                 $items = $values instanceof FormState && $field?->getItemSchema() !== null ? Items::normalize($values, $path) : null;
 
-                if ($values instanceof HookState && $items !== null && $field->getRelationship() !== null && $values->isRevealedRelationship($path, $wasWritten)) {
+                if (
+                    $values instanceof HookState && $items !== null &&
+                    ($this->persistence === null || $field->getRelationship() !== null) &&
+                    $values->isRevealedCollection($path, $wasWritten, $this->persistence !== null)
+                ) {
                     [$has, $value] = $onlyWrites ? [false, null] : $values->retainedValue($path, $state, $revealed);
                     $revealed[$path] = Items::browser($value);
+                    $writtenItems = $values->writtenItems($path, $items);
 
-                    return [$has, $value, 'writtenItems' => $values->writtenItems($path, $items)];
+                    // A partial write cannot restore a removed row in a manual list.
+                    if ($this->persistence === null && array_diff_key($writtenItems, $revealed[$path]) !== []) {
+                        throw new EditConflict;
+                    }
+
+                    return [$has, $value, 'writtenItems' => $writtenItems];
                 }
 
                 // A whole item written without a selector represents a new record.
@@ -889,6 +909,24 @@ class Form extends Component
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $initial = null;
         $input = $request instanceof UploadRequest ? $request->state : $request['state'];
+        $refreshing = is_array($request) && $request['component'] === $key && $request['method'] === 'filament:refreshForm';
+
+        if (is_array($request) && $request['component'] === $key && ($refreshing || $request['method'] === 'filament:authorizeForm')) {
+            abort_unless($this->shouldProtectAgainstConflicts() && $context->getSubject() !== null, 404);
+            $arguments = $request['arguments'];
+
+            if (! $refreshing || isset($arguments['scope'])) {
+                abort_unless($this->isRealtime($context), 404);
+                $subscription = app(Realtime::class)->subscription($context, $this, $key);
+                abort_unless(($arguments['scope'] ?? null) === $subscription['scope'], 404);
+
+                if (! $refreshing) {
+                    return ['result' => app(Realtime::class)->authorize($subscription['channel'], $arguments['socketId'] ?? null)];
+                }
+            }
+
+            abort_unless(isset($context->wireRequest->editBaseline), 422);
+        }
 
         if (is_array($request) && isset($context->wireRequest->editBaseline)) {
             if (! $this->shouldProtectAgainstConflicts()) {
@@ -896,7 +934,7 @@ class Form extends Component
             }
 
             $context->editSnapshot = new EditSnapshot($context, $key);
-            $context->editSnapshot->open($context->wireRequest->editBaseline, $request['component'] === $key && $request['method'] === 'submit' ? $request['state'] : []);
+            $context->editSnapshot->open($context->wireRequest->editBaseline, $request['state']);
 
             if ($context->editSnapshot->hasDifferentActor()) {
                 return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'unavailable']];
@@ -905,7 +943,60 @@ class Form extends Component
 
         // Every field of a form that a disabled component encloses holds its initial value, whatever the browser sends.
         try {
+            if ($refreshing && $context->editSnapshot !== null) {
+                $snapshot = $context->editSnapshot;
+                $only = null;
+
+                if (isset($request['arguments']['only'])) {
+                    $paths = $request['arguments']['only'];
+
+                    if (! is_array($paths) || ! array_is_list($paths)) {
+                        abort(422);
+                    }
+
+                    $only = [];
+
+                    foreach ($paths as $path) {
+                        if (! is_string($path) || blank($path)) {
+                            abort(422);
+                        }
+
+                        $only[$path] = true;
+                    }
+                }
+
+                $initial = $fresh = $this->initialState($context, $key, $snapshot);
+                $freshTree = $this->tree($context, $fresh, $key);
+                $snapshot->capture($context, $fresh, $freshTree);
+                $draft = $isDisabled ? clone $fresh : $this->browserState($context, $key, $input, $initial);
+                [$baseline, $draft] = $snapshot->refresh(
+                    $context,
+                    $fresh,
+                    $draft,
+                    fn (FormState $state): Tree => $this->tree($context, $state, $key),
+                    fn (array $paths): FormState => $isDisabled ? $fresh : $this->browserState($context, $key, $snapshot->manualInput($freshTree->flat($context, $fresh, includeHidden: true), $paths), $initial),
+                    $only,
+                    $request['updated'],
+                );
+                $state = $this->persistence === null ? $draft : $this->browserState($context, $key, $draft, $initial);
+                $tree = $this->tree($context, $state, $key, $isDisabled);
+
+                return [
+                    'result' => null,
+                    'editBaseline' => $baseline,
+                    'state' => (object) $tree->flat($context, $state),
+                    'schema' => $tree->render($context, $state),
+                    'surfaces' => (object) $this->renderOwnSurfaces($context, $state, $tree),
+                ];
+            }
+
             $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $input, $initial);
+            $restoreManual = null;
+
+            if (is_array($request) && $context->editSnapshot !== null && $this->persistence === null && ! $isDisabled) {
+                $restoreManual = $this->manualRestorer($context, $key, $context->editSnapshot, $request['updated'], $initial);
+                $state = $restoreManual($state);
+            }
         } catch (EditConflict) {
             return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'structure']];
         }
@@ -982,7 +1073,7 @@ class Form extends Component
             throw ValidationException::withMessages(['updated' => 'Too many fields changed at once.']);
         }
 
-        if ($this->persistence !== null && ($hooked > 0 || $method !== null)) {
+        if (($this->persistence !== null || $restoreManual !== null) && ($hooked > 0 || $method !== null)) {
             $state = new HookState($state->all(), $fields, $request['state']);
         }
 
@@ -1024,10 +1115,15 @@ class Form extends Component
                 // A container hook can change both the values to validate and the action's availability.
                 $this->bubble($context, $state, $key, $updated, null, $memo, $bubbled, $request['component']);
                 $pendingUpdates = [];
-                $settled = $this->settleWrites($context, $key, $state, $before, $initial);
+
+                try {
+                    $settled = $this->settleWrites($context, $key, $state, $before, $initial, $restoreManual);
+                } catch (EditConflict) {
+                    return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'structure']];
+                }
                 [$draft, $tree] = $settled;
                 [, , $fields] = $this->resolved($context, $draft, $key, $memo, $tree);
-                $state = $this->persistence === null ? clone $draft : new HookState($draft->all(), $fields, $request['state']);
+                $state = $state instanceof HookState ? new HookState($draft->all(), $fields, $request['state']) : clone $draft;
             }
 
             [, $methodTree] = $this->resolved($context, $state, $key, $memo);
@@ -1136,7 +1232,12 @@ class Form extends Component
         if ($settled === null || $draftChanged) {
             // An action can change the input mode of an unchanged value, revealing more defaults.
             $convertUnchanged = $draftChanged && ($result instanceof Submission || ($entry?->component instanceof Action && $request['method'] === 'action'));
-            $settled = $this->settleWrites($context, $key, $state, $convertUnchanged ? null : $before, $initial);
+
+            try {
+                $settled = $this->settleWrites($context, $key, $state, $convertUnchanged ? null : $before, $initial, $restoreManual);
+            } catch (EditConflict) {
+                return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'structure']];
+            }
         }
         [$state, $afterTree, $locked, $seen] = $settled;
 
@@ -1288,6 +1389,10 @@ class Form extends Component
                 if (isset($rendered['props']['editBaseline'])) {
                     $response['submitted']['editBaseline'] = $rendered['props']['editBaseline'];
                 }
+
+                if (isset($rendered['props']['realtime'])) {
+                    $response['submitted']['realtime'] = $rendered['props']['realtime'];
+                }
                 $surfaces = $reloadAfterSubmit ? ($rendered['surfaces'] ?? (object) []) : (object) $this->renderOwnSurfaces($context, $browserState, $afterTree);
 
                 if (get_object_vars($surfaces) !== []) {
@@ -1324,8 +1429,46 @@ class Form extends Component
         return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $forceFullRender)];
     }
 
-    /** @return array{FormState, Tree, array<string, true>, array<string, true>} */
-    private function settleWrites(Context $context, string $key, FormState $written, ?FormState $before, ?FormState &$initial): array
+    /**
+     * @param  list<string>  $pending
+     * @return Closure(FormState, ?HookState=): FormState
+     */
+    private function manualRestorer(Context $context, string $key, EditSnapshot $snapshot, array $pending, ?FormState &$initial): Closure
+    {
+        $restored = [];
+        $filled = null;
+
+        // Restoring a value may reveal another field. Fill once and restore each path at most once, including after hooks.
+        return function (FormState $draft, ?HookState $written = null) use ($context, $key, $snapshot, $pending, &$initial, &$filled, &$restored): FormState {
+            while ($missing = $snapshot->missingManualValues($context, $this->tree($context, $draft, $key), $draft, $pending, $restored, $written)) {
+                if ($filled === null || $initial === null) {
+                    $initial = $this->initialState($context, $key, $snapshot);
+                    $tree = $this->tree($context, $initial, $key);
+                    $snapshot->capture($context, $initial, $tree);
+                    $filled = $tree->flat($context, $initial, includeHidden: true);
+                }
+
+                $restored += $missing;
+                $input = $snapshot->restoreManualValues($filled, $restored);
+
+                if ($written !== null) {
+                    foreach ($missing as $path => $_) {
+                        $written->set($path, $initial->get($path));
+                    }
+                }
+
+                $draft = $this->browserState($context, $key, $written ?? $input, $initial);
+            }
+
+            return $draft;
+        };
+    }
+
+    /**
+     * @param  (Closure(FormState, HookState): FormState)|null  $restoreManual
+     * @return array{FormState, Tree, array<string, true>, array<string, true>}
+     */
+    private function settleWrites(Context $context, string $key, FormState $written, ?FormState $before, ?FormState &$initial, ?Closure $restoreManual): array
     {
         // Keep writes separate from defaults: conversion can reveal fields or protect values that defaults read.
         $originals = [];
@@ -1333,6 +1476,11 @@ class Form extends Component
         for ($pass = 0; $pass < 32; $pass++) {
             // Hooks and methods cannot overwrite protected values or introduce unknown paths.
             $state = $this->browserState($context, $key, $written, $initial);
+
+            if ($restoreManual !== null && $written instanceof HookState) {
+                $state = $restoreManual($state, $written);
+            }
+
             $tree = $this->tree($context, $state, $key);
             $locked = array_fill_keys($this->lockedPaths($tree, $context, $state), true);
             $converted = false;

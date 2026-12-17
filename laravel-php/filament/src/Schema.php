@@ -2,6 +2,8 @@
 
 namespace Filament;
 
+use Filament\Actions\Action;
+use Filament\Actions\ActionTrigger;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
@@ -11,6 +13,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Concerns\HasSubject;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\DisplayItems;
+use Filament\Schemas\FormTargets;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Illuminate\Contracts\Support\Htmlable;
@@ -244,17 +247,19 @@ class Schema
      *
      * @param  list<Component | string | Htmlable> | self  $components
      */
-    public static function validate(array | self $components, bool $isPage = true): void
+    public static function validate(array | self $components, bool $isPage = true, ?FormTargets $targets = null): void
     {
         $keys = [];
-        static::validateComponents(static::from($components)->getComponents(), '', $keys, allowsUpdates: $isPage);
+        $targets ??= new FormTargets;
+        static::validateComponents(static::from($components)->getComponents(), '', $keys, $targets, allowsUpdates: $isPage);
+        $targets->validate();
     }
 
     /**
      * @param  list<Component>  $components
      * @param  array<string, true>  $keys
      */
-    protected static function validateComponents(array $components, string $parentKey, array &$keys, bool $displayOnly = false, bool $direct = false, bool $allowsUpdates = true, bool $requiresReadOnly = false): void
+    protected static function validateComponents(array $components, string $parentKey, array &$keys, FormTargets $targets, ?string $enclosingForm = null, bool $displayOnly = false, bool $direct = false, bool $allowsUpdates = true, bool $requiresReadOnly = false): void
     {
         foreach ($components as $component) {
             DisplayItems::validateComponent($component, $displayOnly);
@@ -262,7 +267,7 @@ class Schema
             $component->getUpload()?->validate();
             $component->validateFixedSchema();
 
-            $receivesUpdates = $component->hasRealtimeConfiguration();
+            $receivesUpdates = ! $component instanceof Form && $component->hasRealtimeConfiguration();
             $allowed = $allowsUpdates && $component->allowsRealtime();
             $readOnly = $requiresReadOnly || $receivesUpdates;
 
@@ -281,18 +286,31 @@ class Schema
                 Form::validateDirectComponent($component, $key);
             }
 
-            static::validateComponents($component->getSlots(), $key, $keys, $displayOnly, $direct, $allowed, $readOnly);
+            $form = $enclosingForm;
+
+            if ($parentKey === $targets->footerKey && $component instanceof ActionTrigger) {
+                $form = $component->getParentForm($targets->primary);
+            }
+
+            if ($component instanceof Action) {
+                $targets->collect($component, $form);
+            } elseif ($form === null && $component->hasDynamicSchema()) {
+                $targets->deferChildren($key);
+            }
+
+            static::validateComponents($component->getSlots(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly);
 
             if ($component instanceof HasDisplayItems) {
                 // Each item gets its own key namespace, even when its owner has no key.
                 $itemKeys = [];
-                static::validateComponents($component->getSchema()->getComponents(), '', $itemKeys, displayOnly: true, allowsUpdates: false);
+                static::validateComponents($component->getSchema()->getComponents(), '', $itemKeys, $targets, displayOnly: true, allowsUpdates: false);
             } elseif ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
-                static::validateComponents($schema->getComponents(), $key . '.*', $keys, allowsUpdates: false);
+                static::validateComponents($schema->getComponents(), $key . '.*', $keys, $targets, $form, allowsUpdates: false);
             } elseif ($component instanceof Form) {
-                static::validateComponents($component->getSchemaWithActions()->getComponents(), $key, $keys, $displayOnly, $component->shouldSubmitDirectly(), allowsUpdates: false);
+                $targets->register($key, $component);
+                static::validateComponents($component->getSchemaWithActions()->getComponents(), $key, $keys, $targets, $key, $displayOnly, $component->shouldSubmitDirectly(), allowsUpdates: false);
             } else {
-                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $displayOnly, $direct, $allowed, $readOnly);
+                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly);
             }
         }
     }

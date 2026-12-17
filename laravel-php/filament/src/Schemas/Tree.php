@@ -95,7 +95,7 @@ class Tree
      * @param  list<Component | string | Htmlable> | Schema  $components
      * @param  array<string, bool> | null  $templateFields  Scalar paths a preview may reference, including fields omitted from the example.
      */
-    public function __construct(array | Schema $components, Context $context, FormState $state, protected string $root = '', protected bool $isDisabled = false, protected int $maxItemsForProcessing = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null, protected ?array $templateFields = null)
+    public function __construct(array | Schema $components, Context $context, FormState $state, protected string $root = '', protected bool $isDisabled = false, protected int $maxItemsForProcessing = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null, protected ?array $templateFields = null, ?string $primaryForm = null)
     {
         $schema = Schema::from($components);
         $container = $entryFields === null ? '' : $context->getContainer();
@@ -108,10 +108,17 @@ class Tree
         $this->deferredSlots = [];
 
         $keys = [];
+        $targets = $root === '' ? new FormTargets($primaryForm) : $context->formTargets;
 
         foreach ($this->entries as $entry) {
             if ($root === '' && $entry->component instanceof Action && $entry->component->shouldValidateParentForm()) {
                 throw new LogicException('validateParentForm() requires a writing action inside a form.');
+            }
+
+            if ($entry->component instanceof Action) {
+                $targets?->collect($entry->component, $root === '' ? null : $root);
+            } elseif ($root === '' && $entry->component instanceof Form) {
+                $targets->register($entry->key, $entry->component);
             }
 
             if ($entry->component->getKey() === null || $entry->component->getKey() === '') {
@@ -124,6 +131,9 @@ class Tree
 
             $keys[$entry->key] = true;
         }
+
+        $targets?->validate();
+        $context->formTargets = $targets;
 
         foreach (array_keys($this->byPath) as $path) {
             $parent = $path;
@@ -536,7 +546,7 @@ class Tree
             throw new LogicException('Real-time updates require a keyed, read-only page component.');
         }
 
-        return $entry->component->isRealtime($here) ? app(Realtime::class)->subscription($here, $entry) : null;
+        return $entry->component->isRealtime($here) ? app(Realtime::class)->subscription($here, $entry->component, $entry->key) : null;
     }
 
     protected function isReadOnly(ResolvedComponent $entry): bool
@@ -565,7 +575,7 @@ class Tree
 
         $here = $entry->context($context, $state);
 
-        if ($component->hasRealtimeConfiguration() && ! $entry->isHidden($context, $state) && ($updates ??= $this->realtimeSubscription($entry, $here))) {
+        if (! $component instanceof Form && $component->hasRealtimeConfiguration() && ! $entry->isHidden($context, $state) && ($updates ??= $this->realtimeSubscription($entry, $here))) {
             $node['realtime'] = $updates;
         }
 

@@ -203,7 +203,7 @@ type methodResponse struct {
 	Surfaces     map[string]modalDefinition `json:"surfaces,omitempty"`
 	Completion   *completion                `json:"completion,omitempty"`
 	Result       any                        `json:"result"`
-	State        map[string]any             `json:"state,omitempty"`
+	State        map[string]any             `json:"state,omitzero"`
 	EditBaseline string                     `json:"editBaseline,omitempty"`
 	*submissionErrors
 	Conflict  *editConflict       `json:"conflict,omitempty"`
@@ -239,9 +239,10 @@ func (r *methodResponse) setResult(result any, method string) {
 // submittedForm is a form after a submit succeeded: its values and
 // components as they load again.
 type submittedForm struct {
-	State        map[string]any `json:"state"`
-	Schema       []wireNode     `json:"schema"`
-	EditBaseline string         `json:"editBaseline,omitempty"`
+	State        map[string]any        `json:"state"`
+	Schema       []wireNode            `json:"schema"`
+	EditBaseline string                `json:"editBaseline,omitempty"`
+	Realtime     *realtimeSubscription `json:"realtime,omitempty"`
 }
 
 // requestTarget selects the page component or the one form whose state may

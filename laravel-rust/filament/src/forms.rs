@@ -857,13 +857,14 @@ pub(crate) use form::disabled_component;
 #[cfg(feature = "database")]
 pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, Form, MAX_HOOKED_CHANGES};
-pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
+pub(crate) use form::{RESOLVE_LIMIT, keyed_items, within};
 pub use hidden::Hidden;
 pub use limit::Limit;
 pub use option_disabling::DisableOptionWhen;
 pub use radio::Radio;
 #[cfg(feature = "database")]
 pub(crate) use repeater::ItemPermissions;
+pub(crate) use repeater::new_key as new_item_key;
 pub use repeater::{IntoRepeaterLabel, Repeater, RepeaterActionCustomizer};
 pub use rule_shortcut::DateComparison;
 #[doc(hidden)]

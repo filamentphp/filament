@@ -137,6 +137,14 @@ export interface FormUpdatesOptions {
     localItems?: LocalItems
     editBaseline?: string
     onReview?: (review?: EditReview) => void
+    baseline?: () => Record<string, FormValue>
+    hasChildDraft?: () => boolean
+    onStale?: (request: { only?: string[]; scope?: string }) => void
+    onRefreshed?: (
+        sent: Record<string, FormValue>,
+        returned: Record<string, FormValue>,
+        only?: string[],
+    ) => void
     /** Sets values against the returned schema at once, before queued requests read them. */
     setValues: (
         values: Record<string, FormValue>,
@@ -163,6 +171,23 @@ export interface FormUpdatesOptions {
 const updateTimeout = 30_000
 
 export class FormResponseError extends Error {}
+
+/** A refresh echoes the draft too. Only changed values came from storage. */
+export function advanceBaseline(
+    baseline: Record<string, FormValue>,
+    sent: Record<string, FormValue>,
+    returned: Record<string, FormValue>,
+) {
+    return Object.fromEntries([
+        ...Object.entries(baseline).filter(
+            ([name]) =>
+                !Object.hasOwn(sent, name) || Object.hasOwn(returned, name),
+        ),
+        ...Object.entries(returned).filter(
+            ([name, value]) => !sameValue(ownValue(sent, name), value),
+        ),
+    ])
+}
 
 export type MethodGuard = (values: Record<string, FormValue>) => boolean
 
@@ -221,6 +246,7 @@ export class FormUpdates {
         sent: Record<string, FormValue>
         current: Record<string, FormValue>
         component?: string
+        refreshing?: boolean
         result: unknown
     }
     // Whether the last request failed with a refusal, which dropped its
@@ -375,6 +401,18 @@ export class FormUpdates {
         this.changes = [...this.changes.filter((other) => other !== name), name]
     }
 
+    private pendingChanges(values: Record<string, FormValue>) {
+        return this.changes.filter(
+            (name) =>
+                !sameValue(
+                    ownValue(values, name),
+                    this.initialValues.has(name)
+                        ? this.initialValues.get(name)
+                        : ownValue(this.serverValues, name),
+                ),
+        )
+    }
+
     /** The field just before the response being applied, for layout effects. */
     applyingChange(name: string) {
         if (!this.applying) return
@@ -386,7 +424,10 @@ export class FormUpdates {
             component,
             result,
             previous,
-            edited: !sameValue(previous, ownValue(sent, name)),
+            // A read must never commit an option correction or flush pending hooks.
+            edited:
+                this.applying.refreshing ||
+                !sameValue(previous, ownValue(sent, name)),
         }
     }
 
@@ -397,6 +438,166 @@ export class FormUpdates {
      */
     update(batch = this.batch): Promise<MethodResponse<unknown> | null> {
         return this.enqueue({ method: 'afterStateUpdated' }, { batch })
+    }
+
+    /** Read in order with writes, without draining the pending hook batch. */
+    refresh(
+        only?: string[],
+        scope?: string,
+        signal?: AbortSignal,
+    ): Promise<boolean> {
+        const lifetime = this.destroyed.signal
+        const task = this.queue
+            .then(async () => {
+                if (lifetime.aborted || signal?.aborted || !this.editBaseline)
+                    return false
+                // A proof and its values are indivisible. If typing crossed a changed
+                // field, ask again rather than acknowledging a value nobody saw.
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    const sent = this.options.values()
+                    const response = await this.options.send(
+                        {
+                            method: 'filament:refreshForm',
+                            arguments: { only, scope },
+                            editBaseline: this.editBaseline,
+                            state: sent,
+                            updated: this.pendingChanges(sent),
+                            old: {},
+                        },
+                        AbortSignal.any([
+                            lifetime,
+                            AbortSignal.timeout(15000),
+                            ...(signal ? [signal] : []),
+                        ]),
+                    )
+                    if (lifetime.aborted || signal?.aborted) return false
+                    if (response.conflict?.reason === 'unavailable') {
+                        this.unavailable()
+                        return false
+                    }
+                    const { state, schema, editBaseline } = response
+                    if (!state || !Array.isArray(schema) || !editBaseline) break
+                    if (this.options.hasChildDraft?.()) break
+                    const current = this.options.values()
+                    const replaced = replacedItems(sent, state, schema)
+                    if (
+                        current !== sent &&
+                        (changedUnidentifiedList(
+                            schema,
+                            current,
+                            sent,
+                            state,
+                        ) ||
+                            Object.entries(current).some(([path, value]) => {
+                                const before = ownValue(sent, path)
+                                return (
+                                    !sameValue(value, before) &&
+                                    (!sameValue(
+                                        before,
+                                        ownValue(state, path),
+                                    ) ||
+                                        replaced.some((prefix) =>
+                                            path.startsWith(prefix),
+                                        ))
+                                )
+                            }))
+                    )
+                        continue
+
+                    const next = advanceBaseline(state, sent, current)
+                    // A changed schema can drop an edit even if the server echoed its raw value.
+                    const preview = reconcileValues(
+                        this.options.schema?.() ?? [],
+                        current,
+                        schema,
+                        next,
+                    )
+                    const baseline =
+                        this.options.baseline?.() ?? this.serverValues
+                    const losses = unsavedEdits(
+                        current,
+                        baseline,
+                        preview.values,
+                        replaced,
+                    )
+                    // Validation can reveal a saved field without extending the opening
+                    // state. Accept its replacement or a removed row, never a lossy conversion.
+                    let removed: string[] | undefined
+                    if (
+                        losses.some(({ path, draft, saved, moved }) => {
+                            if (
+                                moved ||
+                                Object.hasOwn(baseline, path) ||
+                                !sameValue(
+                                    draft,
+                                    ownValue(this.serverValues, path),
+                                )
+                            )
+                                return true
+                            if (Object.hasOwn(state, path))
+                                return !sameValue(saved, state[path])
+                            removed ??= removedItemPrefixes(
+                                state,
+                                baseline,
+                                Object.keys(state),
+                            )
+                            return !removed.some((prefix) =>
+                                path.startsWith(prefix),
+                            )
+                        })
+                    )
+                        break
+                    const server = advanceBaseline(
+                        this.serverValues,
+                        sent,
+                        state,
+                    )
+                    this.applying = {
+                        sent,
+                        current,
+                        refreshing: true,
+                        result: response.result,
+                    }
+                    try {
+                        // The full state echoes unsaved rows. Only onRefreshed may
+                        // advance the baseline, not the write-response extension.
+                        this.options.setValues(next, schema, {
+                            result: response.result,
+                            surfaces: response.surfaces,
+                        })
+                    } finally {
+                        this.applying = undefined
+                    }
+                    this.serverValues = server
+                    this.editBaseline = editBaseline
+                    this.options.onRefreshed?.(sent, state, only)
+                    this.invalidateChoices(current)
+                    return true
+                }
+                this.options.onStale?.({ only, scope })
+                return false
+            })
+            .catch((error) => {
+                if (lifetime.aborted || signal?.aborted) return false
+                if (
+                    error instanceof MethodError &&
+                    (error.redirected ||
+                        [401, 403, 404, 410, 419].includes(error.status))
+                ) {
+                    this.unavailable()
+                } else {
+                    this.options.onStale?.({ only, scope })
+                }
+                return false
+            })
+        this.queue = task
+        return task
+    }
+
+    unavailable() {
+        if (this.destroyed.signal.aborted) return
+        this.destroy()
+        this.setReview({ reason: 'unavailable', fields: [] })
     }
 
     /**
@@ -595,16 +796,7 @@ export class FormUpdates {
             }
         }
 
-        this.changes = this.changes.filter(
-            (name) =>
-                !sameValue(
-                    ownValue(sent, name),
-                    this.initialValues.has(name)
-                        ? this.initialValues.get(name)
-                        : ownValue(this.serverValues, name),
-                ),
-        )
-
+        this.changes = this.pendingChanges(sent)
         const updated = this.changes
         const isUpdate = !component && method === 'afterStateUpdated'
 
@@ -1319,17 +1511,12 @@ export function replacedItems(
     })
 }
 
-/**
- * `values` without the values inside the items that the fields `names` lost
- * since `previous`: for each text item of a list, such as a repeater's item
- * key, that's gone, those at state paths under `<name>.<item>.`.
- */
-export function withoutRemovedItems(
+function removedItemPrefixes(
     values: Record<string, FormValue>,
     previous: Record<string, FormValue>,
     names: string[],
-): Record<string, FormValue> {
-    const removed = names.flatMap((name) => {
+) {
+    return names.flatMap((name) => {
         const before = ownValue(previous, name)
         const after = ownValue(values, name)
 
@@ -1345,7 +1532,19 @@ export function withoutRemovedItems(
             )
             .map((item) => `${name}.${item}.`)
     })
+}
 
+/**
+ * `values` without the values inside the items that the fields `names` lost
+ * since `previous`: for each text item of a list, such as a repeater's item
+ * key, that's gone, those at state paths under `<name>.<item>.`.
+ */
+export function withoutRemovedItems(
+    values: Record<string, FormValue>,
+    previous: Record<string, FormValue>,
+    names: string[],
+): Record<string, FormValue> {
+    const removed = removedItemPrefixes(values, previous, names)
     if (removed.length === 0) {
         return values
     }

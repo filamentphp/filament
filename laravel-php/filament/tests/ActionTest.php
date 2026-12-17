@@ -580,6 +580,118 @@ it('reserves the primary footer key even after removing the submit action', func
         ->toThrow(LogicException::class, 'reserves the `submit` key');
 });
 
+function refreshableActionForm(): Form
+{
+    return Form::make('editor')
+        ->subject(static fn (): stdClass => (object) ['title' => 'Original'])
+        ->subjectKey('articles.7')
+        ->fillUsing(static fn (stdClass $subject): array => ['title' => $subject->title])
+        ->protectAgainstConflicts()
+        ->schema([TextInput::make('title')])
+        ->submitUsing(static fn (): never => throw new RuntimeException('Unexpected submission'));
+}
+
+it('keeps `refreshForm()` independent of handler order and only exposes the configured handler', function (): void {
+    $events = [];
+    $handler = static function () use (&$events): void {
+        $events[] = 'handler';
+    };
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Action::make('publish')->refreshForm('details.editor', only: ['title'])
+            ->before(static function () use (&$events): void {
+                $events[] = 'before';
+            })->action($handler)->after(static function () use (&$events): void {
+                $events[] = 'after';
+            }),
+        Section::make()->key('details')->schema(static fn (): array => [
+            refreshableActionForm()->schema([
+                TextInput::make('title'),
+                ActionGroup::make('tools')->actions(static fn (): array => [
+                    Action::make('refresh')->refreshForm('missing', ['title'])->refreshForm()->requiresConfirmation(),
+                    Action::make('update')->action($handler)->refreshForm(only: ['title']),
+                    Action::make('clear')->refreshForm('missing')->action(null)->submit(),
+                ]),
+            ]),
+        ]),
+    ])])->register();
+
+    $schema = $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema');
+    [$refresh, $update, $clear] = $schema[1]['schema'][0]['schema'][1]['schema'];
+    expect($schema[0]['props']['refreshForm'])->toBe(['form' => 'details.editor', 'only' => ['title']])
+        ->and($clear['props'])->not->toHaveKey('refreshForm')
+        ->and($refresh['props']['refreshForm'])->toBe(['form' => true])
+        ->and($refresh['props']['action'])->toBeNull()
+        ->and($refresh['surfaces']['modal']['action'])->toBeTrue()
+        ->and($update['props']['refreshForm'])->toBe(['form' => true, 'only' => ['title']])
+        ->and($update['props']['action']['writing'])->toBeTrue();
+
+    $this->postJson('/admin/dashboard', ['component' => 'details.editor.tools.refresh', 'method' => 'action'])->assertNotFound();
+    $this->postJson('/admin/dashboard', ['component' => 'publish', 'method' => 'action'])->assertOk();
+    expect($events)->toBe(['before', 'handler', 'after']);
+});
+
+it('resolves `refreshForm()` against the local modal primary and grouped footer bindings', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Form::make('editor'),
+        Action::make('open')->modal(Modal::make()
+            ->schema(static fn (): array => [
+                Action::make('refresh')->refreshForm(),
+                Section::make()->key('details')->schema([refreshableActionForm()]),
+            ])
+            ->applyUsing('details.editor', static fn () => null)
+            ->footerActions([
+                ActionGroup::make('tools')->actions([Action::make('refresh')->refreshForm()]),
+                Action::make('reload')->parentForm(false)->refreshForm('details.editor'),
+            ])),
+    ])])->register();
+
+    $this->postJson('/admin/dashboard', [
+        'component' => 'open', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal'],
+    ])->assertOk()->assertJsonPath('result.schema.0.props.refreshForm.form', true)
+        ->assertJsonPath('result.schema.1.schema.0.schema.1.schema.0.schema.0.props.refreshForm.form', true)
+        ->assertJsonPath('result.schema.2.schema.1.props.refreshForm.form', 'details.editor');
+});
+
+it('rejects conflicting operations and invalid or unbound `refreshForm()` targets', function (): void {
+    foreach ([
+        Action::make('save')->refreshForm()->submit(),
+        Action::make('close')->refreshForm()->close(),
+        Action::make('visit')->refreshForm()->url('/'),
+        Action::make('save')->submit()->refreshForm(),
+        Action::make('close')->close()->refreshForm(),
+        Action::make('visit')->url('/')->refreshForm(),
+    ] as $action) {
+        expect(fn () => Schema::validate([$action]))->toThrow(LogicException::class, 'refreshForm() cannot be combined');
+    }
+
+    $refresh = Action::make('refresh')->refreshForm();
+    expect(fn () => Schema::validate([refreshableActionForm(), $refresh]))->toThrow(LogicException::class, 'refreshForm() requires a local form key')
+        ->and(fn () => Schema::validate([Action::make('open')->modal(Modal::make()->schema([refreshableActionForm()])->footerActions([$refresh]))]))
+        ->toThrow(LogicException::class, 'refreshForm() requires a local form key')
+        ->and(fn () => Schema::validate([Section::make()->key('details')->schema([refreshableActionForm()]), Action::make('reload')->refreshForm('editor')]))
+        ->toThrow(LogicException::class, 'refreshForm() must address a local form [editor]')
+        ->and(fn () => Schema::validate([Form::make('edit')->schema([$refresh])]))
+        ->toThrow(LogicException::class, 'refreshForm() requires `protectAgainstConflicts()`')
+        ->and(fn () => Schema::validate([Action::make('refresh')->refreshForm('editor', [''])]))
+        ->toThrow(LogicException::class, 'list of non-empty state paths');
+});
+
+it('checks dynamic `refreshForm()` targets at resolution without crossing modal boundaries', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        refreshableActionForm(),
+        Action::make('open')->modal(Modal::make()->schema(static fn (): array => [
+            Form::make('other')->schema([ActionGroup::make('tools')->actions(static fn (): array => [
+                Action::make('refresh')->refreshForm('editor'),
+            ])]),
+        ])),
+    ])])->register();
+
+    $this->withoutExceptionHandling();
+    expect(fn () => $this->postJson('/admin/dashboard', [
+        'component' => 'open', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal'],
+    ]))->toThrow(LogicException::class, 'refreshForm() must address a local form [editor]');
+});
+
 it('rejects `validateParentForm()` without a writing action during configuration', function (): void {
     foreach ([
         Action::make('preview')->validateParentForm()->action(Method::make(static fn (): string => 'Preview')),

@@ -1,4 +1,4 @@
-//! Private change signals for read-only components bound to a subject.
+//! Private change signals for read-only components and protected edit forms.
 
 use std::any::TypeId;
 use std::collections::HashMap;
@@ -28,7 +28,6 @@ use crate::Context;
 use crate::forms::CallbackFuture;
 use crate::props::Prop;
 use crate::subject::Instance;
-use crate::tree::Entry;
 
 // The host may use Laravel transactions without enabling Filament's model support.
 laravel::__database! {
@@ -43,7 +42,7 @@ struct Registration {
     channel: fn(&Instance) -> laravel::Result<String>,
 }
 
-/// A service provider for real-time updates to read-only page components.
+/// A service provider for real-time updates to read-only components and protected forms.
 #[derive(Clone, Default)]
 pub struct Realtime {
     models: HashMap<TypeId, Registration>,
@@ -111,7 +110,8 @@ impl Realtime {
 
     pub(crate) async fn subscription(
         context: &Context,
-        entry: &Entry,
+        key: &str,
+        kind: &str,
         subject_key: Option<&Prop<String>>,
     ) -> laravel::Result<Subscription> {
         let subject = context
@@ -155,8 +155,9 @@ impl Realtime {
             scope,
             &context.panel.id,
             request.full_url(),
-            &entry.key,
-            entry.kind(),
+            &context.surface_path,
+            key,
+            kind,
             &channel,
         ))?;
         Ok(Subscription { channel, scope })

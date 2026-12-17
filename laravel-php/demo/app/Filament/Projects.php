@@ -4,10 +4,13 @@ namespace App\Filament;
 
 use App\Models\Project;
 use App\Models\ProjectBrief;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Heroicon;
 use Filament\Page;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
@@ -38,7 +41,7 @@ class Projects extends Page
                 ->schema([Text::make(static fn (Project $subject): string => $subject->name)])] : []),
             Section::make('Your project')
                 ->description('Create a project and its tasks. Changes are saved to the database for this browser session.')
-                ->schema(static function (Request $request): array {
+                ->schema(static function (Request $request) use ($shared): array {
                     $owner = $request->session()->get('project-owner');
 
                     if (! is_string($owner)) {
@@ -58,10 +61,11 @@ class Projects extends Page
                     }
 
                     return [Form::make('project')
-                        ->subject($selected === null ? Project::class : static fn (): Project => Project::query()->where('owner', $owner)->whereKey($selected)->firstOrFail())
-                        ->submitActionLabel('Save project')
+                        ->subject($selected === null ? Project::class : static fn (): Project => Project::onWriteConnection()->where('owner', $owner)->whereKey($selected)->firstOrFail())
+                        ->submitAction(false)
                         ->persistence($mapping)
                         ->protectAgainstConflicts()
+                        ->realtime(static fn (?Project $subject): bool => $subject?->getKey() === $shared)
                         ->schema([
                             TextInput::make('name')->label('Project name')->required()->maxLength(100),
                             Repeater::make('tasks')
@@ -87,6 +91,12 @@ class Projects extends Page
                                     Text::make(static fn (?ProjectBrief $subject): string => $subject?->is_locked ? 'This brief is locked against deletion.' : 'Only your project can load or change this brief.'),
                                 ]),
                             Text::make(static fn (?Project $subject): string => $subject === null ? 'No project saved yet.' : 'Editing project ' . $subject->id),
+                            ActionGroup::make('actions')->dropdown(false)->actions([
+                                Action::make('save')->label('Save project')->submit(),
+                                Action::make('refresh')->label('Refresh')->icon(Heroicon::ArrowPath)->color('gray')
+                                    ->hidden(static fn (?Project $subject): bool => $subject === null)
+                                    ->refreshForm(),
+                            ]),
                         ])];
                 })]);
     }

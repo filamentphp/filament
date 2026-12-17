@@ -113,7 +113,13 @@ abstract class Surface
 
         $body = $this->resolveSchema($owner)->getComponents();
         $footer = $this->footerSlot($owner);
-        Schema::validate([...$body, $footer], isPage: false);
+        $targets = new FormTargets($this->applyForm, $footer->getKey());
+
+        if ($this->schema instanceof Closure) {
+            $targets->deferChildren('');
+        }
+
+        Schema::validate([...$body, $footer], isPage: false, targets: $targets);
         $this->validateForms([...$body, $footer]);
 
         $checked = [];
@@ -255,7 +261,7 @@ abstract class Surface
 
         $footer->schema($layout->components($components));
         $schema->components([...$schema->getComponents(), $footer]);
-        $tree = new Tree($schema, $context, $context->state);
+        $tree = new Tree($schema, $context, $context->state, primaryForm: $this->applyForm);
 
         // Attach to the resolved form only: the same declaration may serve other mounts.
         foreach ($actions as $key => $children) {

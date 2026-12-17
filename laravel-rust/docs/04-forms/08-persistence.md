@@ -80,6 +80,12 @@ Filament only shows values you can still read. If the record disappears, you los
 
 Filament matches owned repeater items by record key, even after reordering. If someone edits an item you remove, or you make incompatible changes to the list, open the latest version in another tab and reapply the edits you want to keep.
 
+### Refreshing untouched fields
+
+Use a [refresh action](../actions/overview#refreshing-a-form) or enable [real-time updates](../schemas/realtime#refreshing-an-edit-form) on the protected form. Filament resolves the subject again and fills the form from its persistence mapping without submitting, validating or running pending field hooks.
+
+Filament keeps edits, including cleared fields and changes made during the refresh. Only values the form adopts become the starting point for the next comparison.
+
 ### Distinguishing records that reuse a key
 
 If your application reuses primary keys, use `generation_using()` on the root or related persistence to identify each lifetime of a record. Return a string or integer that changes on recreation or restoration and stays the same on ordinary updates:
