@@ -35,6 +35,7 @@ use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Center;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
+use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -332,6 +333,7 @@ class ConformanceFixture
                 Repeater::make('rows')->defaultItems(0)->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
             static::subjectPage(), static::persistencePage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(), static::textPresentationPage(),
+            static::emptyStatesPage(),
             Page::make('lock-resolution')->content([$lockResolution]),
             Page::make('protected-defaults')->content([static::recordingForm('form', [
                 Repeater::make('items')->defaultItems(0)->schema([
@@ -1590,6 +1592,29 @@ class ConformanceFixture
                 Section::make('Notes')->key('callback')
                     ->headingLevel(static fn (Context $context): HeadingLevel => $context->getString('layout') === 'aside' ? HeadingLevel::H5 : HeadingLevel::H2)
                     ->aside(static fn (Context $context): bool => $context->getString('layout') === 'aside'),
+            ]),
+        ]);
+    }
+
+    protected static function emptyStatesPage(): Page
+    {
+        return Page::make('empty-states')->content([
+            EmptyState::make('No results')->footer('Old')->footer(null),
+            EmptyState::make('Members')->key('members')
+                ->heading(new HtmlString('No <strong>members</strong> yet'))->headingLevel(HeadingLevel::H3)
+                ->description(static fn (): HtmlString => new HtmlString('Invite a <em>teammate</em>.'))
+                ->icon(Heroicon::OutlinedUsers)->iconColor(Color::Indigo)->iconSize(IconSize::Medium)
+                ->compact()->contained(false)
+                ->footer(static fn (): array => [
+                    new ConformanceNode('help'),
+                    Action::make('invite')->action(static fn (): string => 'Invited'),
+                    Action::make('import')->authorize(false)->action(static fn (): string => 'Imported'),
+                ]),
+            Form::make('search')->schema([
+                TextInput::make('query')->default('Ada'),
+                EmptyState::make(Expression::when(Expression::state('query')->isFilled(), then: 'No matches', otherwise: 'No users'))
+                    ->description(static fn (Get $get): string => 'Search: ' . $get('query'))
+                    ->compact(Expression::state('query')->isFilled()),
             ]),
         ]);
     }

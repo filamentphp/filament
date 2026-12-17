@@ -19,6 +19,7 @@ export type {
     Expression,
     CustomSchemaComponent,
     DisclosureProps,
+    EmptyStateProps,
     EntryLabelProps,
     EntryProps,
     FieldProps,
@@ -89,6 +90,7 @@ export { SurfaceOwner, useSurface } from './use-surface'
 export { Center } from './center'
 export { Section } from './section'
 export { SimpleHeader } from './simple-header'
+export { EmptyState } from './empty-state'
 export { sanitizeRichContent } from './rich-content'
 export { Text } from './text'
 export { Entry, EntryLayout } from './infolists/entry'
