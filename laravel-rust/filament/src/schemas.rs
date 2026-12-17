@@ -510,8 +510,9 @@ macro_rules! component_builders {
             }
         }
     };
-    (@display $type:ty) => {
+    (@leaf $type:ty) => {
         $crate::component_builders!(@scope $type);
+        $crate::component_builders!(@attributes $type);
         impl $type {
             /// Sets the key that addresses the component on its page and nests the keys of the
             /// components inside it, as [`CustomComponent::key`]($crate::schemas::CustomComponent::key)
@@ -539,7 +540,11 @@ macro_rules! component_builders {
                 self.component = self.component.column_span_full();
                 self
             }
-
+        }
+    };
+    (@display $type:ty) => {
+        $crate::component_builders!(@leaf $type);
+        impl $type {
             /// Sets the components inside this one: an array, a vector, or a closure that
             /// works them out from the [`Context`]($crate::Context), as
             /// [`CustomComponent::schema`]($crate::schemas::CustomComponent::schema) describes.
@@ -589,7 +594,10 @@ macro_rules! component_builders {
                 self.component = self.component.slot(name, components);
                 self
             }
-
+        }
+    };
+    (@attributes $type:ty) => {
+        impl $type {
             /// Sets HTML attributes for the component's outer element, replacing those set
             /// before, as [`CustomComponent::extra_attributes`]($crate::schemas::CustomComponent::extra_attributes)
             /// takes them.

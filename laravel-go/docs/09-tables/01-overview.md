@@ -1,0 +1,199 @@
+---
+title: Overview
+---
+
+## Introduction
+
+A table displays records from a [resource](../resources/overview) or a callback. Use `Columns()` to choose which values to display and in which order:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/filters"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+type Project struct {
+	ID     int64
+	Name   string
+	Status string
+	Active bool
+}
+
+func Projects() *filament.Resource[Project] {
+	return filament.NewResource[Project]().
+		Table(tables.NewTable().
+			Columns(
+				tables.NewTextColumn("name").
+					Sortable(true),
+				tables.NewTextColumn("status"),
+			).
+			Filters([]filament.ListFilter{
+				filters.NewSelectFilter("status").
+					Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
+			}).
+			DefaultSort("name").
+			Paginated(10, 25)).
+		List(filament.NewRecordList().
+			DefaultPaginationPageOption(25)).
+		Lists(map[string]*filament.RecordList{
+			"active": filament.NewRecordList().
+				Where("active", true),
+		})
+}
+```
+
+This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
+
+## Displaying a resource table
+
+Register `Projects()` with `Resources()` on the panel, then add the table to a [page](../panels/pages). Pass a [named list](../resources/overview#defining-named-lists) to `List()` or omit it to display the default list:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+filament.NewPage("projects").
+	Content(filament.NewSchema(
+		tables.NewTable().
+			Resource("projects").
+			List("active"),
+	))
+```
+
+The component key defaults to the resource slug, or `table` for a standalone table. Give each table a different `Key()` when displaying the same resource twice.
+
+### Inferring resource attributes and lists
+
+By default, `Find()` and `Paginate()` return the attributes bound to the resource's columns. An explicit `Attributes()` replaces those attributes, even when empty. Overriding `Columns()` on the page can change the presentation but can't make another attribute readable.
+
+The default list takes its `Only()` selection, filters, order and page sizes from the table. `List()` overrides individual settings, so the example still offers 10 and 25 records per page but starts at 25. Named lists inherit the resulting default unless you call `WithoutList()`.
+
+### Filtering and sorting records
+
+`Filters()` displays a select for `NewSelectFilter()` and a text input for `NewFilter()`. Configure [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) on the resource, not the page.
+
+If you embed `filters.Filter` or `filters.SelectFilter`, override `ResolveValue()` to validate or convert the caller's value. Whenever a default or named list amends inherited filters, implement `Clone() filament.ListFilter` on your custom filter to return a copy of the same concrete type, not the embedded filter.
+
+Pass `ctx` through to `SelectFilter.ResolveValue()` to reuse the choices displayed by the select. Opening a record loads choices only for selected filters.
+
+`Sortable(true)` makes an inferred attribute sortable. With explicit attributes, set `Sortable(true)` on the attribute instead. `Sortable(false)` on the column removes its sort control without changing an explicit attribute. An unreadable attribute has no column, filter or sort control.
+
+## Customizing headings
+
+Use `Label()` to replace the heading derived from a column name and `EmptyStateHeading()` to replace “No records”:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	Columns(
+		tables.NewTextColumn("name").
+			Label("Project"),
+	).
+	EmptyStateHeading("No matching projects")
+```
+
+<DynamicSetting language="go" methods="Label() EmptyStateHeading()" expressions="none" />
+
+## Formatting a column
+
+`FormatStateUsing()` changes the displayed value without changing the attribute or sort order:
+
+```go
+import (
+	"strings"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTextColumn("status").
+	FormatStateUsing(func(ctx *filament.Context, state any) (any, error) {
+		return strings.ToUpper(state.(string)), nil
+	})
+```
+
+## Calculating column state
+
+Use `State()` to display a fixed value or calculate one from the record. Return a string, number, boolean or `nil`. This column doesn't bind an attribute, so it doesn't add `reference` to the resource:
+
+```go
+import (
+	"fmt"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTextColumn("reference").
+	State(func(ctx *filament.Context, record filament.Record) (any, error) {
+		return fmt.Sprintf("P-%v", record.Key), nil
+	})
+```
+
+## Opening records
+
+Use `RecordURL()` to make rows open a fixed URL or a URL calculated from the list record. Filament checks that the record is still on the selected page and, for a resource, that `Find()` allows access before calling your callback:
+
+```go
+import (
+	"fmt"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Resource("projects").
+	RecordURL(func(ctx *filament.Context, record filament.Record) (string, error) {
+		return fmt.Sprintf("/projects/%d", record.Key), nil
+	})
+```
+
+## Supplying your own records
+
+Use `Records()` instead of `Resource()` for a standalone table. Return only records the caller may see, each with a unique, stable string or integer key:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Key("recent").
+	Columns(tables.NewTextColumn("name")).
+	Records(func(ctx *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+		return []filament.Record{
+			{Key: "p7", Attributes: map[string]any{"name": "Oak"}},
+		}, nil
+	})
+```
+
+Apply the filters and ordering in `options` before returning records. If you set `Paginated()` or `PaginationPageOptions()`, apply `options.Page` and `options.PerPage` too and return `(*pagination.Paginator[filament.Record], error)` from `go.laravel.com/pagination` with the total before pagination.
+
+## Creating a custom column
+
+Embed `ColumnBase` and use the same type name as your [React renderer](../../../ui/docs/11-custom-columns.md). For example, replace `tables.NewTextColumn("status")` with `NewStatusColumn("status")`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+type StatusColumn struct {
+	filament.ColumnBase[*StatusColumn]
+}
+
+var _ filament.Column = (*StatusColumn)(nil)
+
+func NewStatusColumn(name string) *StatusColumn {
+	column := &StatusColumn{}
+	column.ColumnBase = filament.NewColumnBase(column, "status-column", name)
+
+	return column
+}
+```
+
+To supply extra props, implement `Props(ctx *filament.Context, state any) (map[string]any, error)` on your column. `Props()` receives the formatted Go value. For example, `uint64(9007199254740993)` stays a `uint64` in `Props()`, while the React renderer receives `state` as the exact string `"9007199254740993"`.

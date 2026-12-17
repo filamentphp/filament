@@ -1,9 +1,11 @@
 import {
+    Badge,
     builtInRenderers,
     type ComponentRenderer,
     registerComponents,
     Schema,
     type SchemaComponent,
+    type TextColumnProps,
     UnorderedList,
     useSchemaVisibility,
 } from '@filament-hq/ui/react'
@@ -69,6 +71,9 @@ registerComponents({
     metadata: () => <input type="hidden" name="source" value="profile" />,
     plain: ({ content }: { content: string | null }) =>
         content === null ? null : <span>{content}</span>,
+    'status-column': ({ state }: TextColumnProps) => (
+        <Badge>{state === 'open' ? 'Open' : 'Closed'}</Badge>
+    ),
     raw: (_props, { schema, layout }) => (
         <Schema schema={schema} layout={layout} />
     ),

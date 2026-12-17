@@ -136,6 +136,7 @@ func TestProjectSessionContinuesEditingAndOrdersOwnedTasks(t *testing.T) {
 	})
 	client.AssertDatabaseCount("projects", 1).AssertDatabaseHas("tasks", db.Values{"id": task.ID, "position": 2})
 	client.Get("/admin/projects").AssertOK().AssertProp("page.schema.0.schema.0.props.state.name", "Launch")
+	client.Get("/admin/tables").AssertOK().AssertProp("page.schema.2.schema.0.props.records.0.cells.0.props.state", "Launch")
 	client.PostJSON("/admin/projects", projectSubmission(map[string]any{"name": "Launch", "tasks": []string{}})).AssertOK().AssertJSONMissingPath("errors")
 	client.AssertDatabaseCount("tasks", 0)
 }

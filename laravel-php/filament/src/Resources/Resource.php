@@ -5,6 +5,7 @@ namespace Filament\Resources;
 use Closure;
 use Filament\Actions\Concerns\HasActions;
 use Filament\Context;
+use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
@@ -40,8 +41,12 @@ class Resource
 
     protected ?Closure $authorizeRecordUsing = null;
 
-    /** @var list<Attribute | AttributeGroup> | Closure */
-    protected array | Closure $attributes = [];
+    /** @var list<Attribute | AttributeGroup> | Closure | null */
+    protected array | Closure | null $attributes = null;
+
+    protected ?Table $table = null;
+
+    private ?Table $readingTable = null;
 
     protected ?RecordList $list;
 
@@ -204,6 +209,10 @@ class Resource
     /** @return list<Attribute | AttributeGroup> */
     public function getAttributes(): array
     {
+        if ($this->attributes === null) {
+            return array_values(($this->readingTable ?? $this->getTable())->getBoundAttributes());
+        }
+
         $attributes = $this->attributes instanceof Closure
             ? $this->evaluate($this->attributes)
             : $this->attributes;
@@ -251,6 +260,23 @@ class Resource
         return $this->visibleAttributes($model, $readable);
     }
 
+    public function table(?Table $table): static
+    {
+        $this->table = $table;
+
+        return $this;
+    }
+
+    public function getTable(): Table
+    {
+        return $this->configureTable($this->table === null ? Table::make() : clone $this->table);
+    }
+
+    public function configureTable(Table $table): Table
+    {
+        return $table;
+    }
+
     public function list(?RecordList $list): static
     {
         $this->list = $list;
@@ -260,7 +286,13 @@ class Resource
 
     public function getList(): ?RecordList
     {
-        return $this->list === null ? null : $this->configureList(clone $this->list);
+        if ($this->list === null) {
+            return null;
+        }
+
+        $defaults = ($this->readingTable ?? $this->getTable())->getListDefaults();
+
+        return $this->configureList($this->list->withDefaults($defaults));
     }
 
     public function configureList(RecordList $list): ?RecordList
@@ -453,20 +485,78 @@ class Resource
         int $page = 1,
         ?int $perPage = null,
     ): LengthAwarePaginator {
+        return $this->readList($list, $filters, $sort, $direction, $page, $perPage)[0];
+    }
+
+    /**
+     * @param  list<string> | null  $only
+     * @param  array<string, mixed>  $filters
+     * @return LengthAwarePaginator<int, Record>
+     *
+     * @internal
+     */
+    public function paginateForApi(
+        ?array $only,
+        ?string $list = null,
+        array $filters = [],
+        ?string $sort = null,
+        string $direction = 'asc',
+        int $page = 1,
+        ?int $perPage = null,
+    ): LengthAwarePaginator {
+        return $this->readList($list, $filters, $sort, $direction, $page, $perPage, $only)[0];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @param  list<string> | null  $only
+     * @return array{LengthAwarePaginator<int, Record>, ListSelection, Table}
+     *
+     * @internal
+     */
+    public function readList(
+        ?string $list,
+        array $filters,
+        ?string $sort,
+        string $direction,
+        int $page,
+        ?int $perPage,
+        ?array $only = null,
+        ?Table $mount = null,
+    ): array {
         $this->authorizeViewAny();
 
-        $definition = $this->resolveList($list);
-        $perPage = $definition->getPageSize($page, $perPage);
+        $previous = $this->readingTable;
+        $table = $this->readingTable = $this->getTable();
 
-        $query = $this->scopedQuery($definition);
-        $attributes = $this->getReadableAttributes($query->getModel(), $definition->getOnly());
-        $definition->apply($query, $attributes, $filters, $sort, $direction);
+        try {
+            $definition = $this->resolveList($list);
+            $query = $this->scopedQuery($definition);
+            $attributes = $this->getReadableAttributes($query->getModel(), $definition->getOnly());
+        } finally {
+            $this->readingTable = $previous;
+        }
 
-        $results = $query->paginate($perPage, [$query->qualifyColumn('*')], page: $page);
+        $columns = $mount === null ? null : ($mount->getColumns() ?? $table->getColumns() ?? []);
+        $selection = $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $only, $columns);
+
+        foreach ($selection->values as $name => $value) {
+            $query->where($query->qualifyColumn($selection->filters[$name]->getAttribute()), '=', $value);
+        }
+
+        if ($selection->sort !== null) {
+            $query->orderBy($query->qualifyColumn($selection->sort), $selection->direction);
+        }
+
+        if ($selection->sort !== $query->getModel()->getKeyName()) {
+            $query->orderBy($query->getModel()->getQualifiedKeyName(), $selection->direction);
+        }
+
+        $results = $query->paginate($selection->perPage, [$query->qualifyColumn('*')], page: $page);
         $results->setCollection($results->getCollection()->toBase());
-        $results->through(fn (Model $record): Record => $this->toRecord($record, $attributes));
+        $results->through(fn (Model $record): Record => $this->toRecord($record, $selection->attributes));
 
-        return $results;
+        return [$results, $selection, $table];
     }
 
     /**

@@ -139,6 +139,8 @@ export interface SchemaComponentProps {
     'text-entry': TextEntryProps
     'repeatable-entry': RepeatableEntryProps
     'repeatable-item': Record<string, never>
+    table: TableProps
+    'text-column': TextColumnProps
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
@@ -689,6 +691,29 @@ export interface TableColumn {
     alignment: Alignment
     verticalAlignment: VerticalAlignment
     width: string | null
+}
+
+/** One page of a `table`, also returned by its `getRecords` method. */
+export interface TableProps {
+    extraAttributes?: ExtraAttributes
+    columns: { name: string; label: string; sortable: boolean }[]
+    /** Each record keeps its exact key and one cell per column, in column order. */
+    records: { key: string; cells: SchemaComponent[] }[]
+    filters: SchemaComponent[]
+    /** The requested column, or `null` to use the server's default order. */
+    sort: string | null
+    direction: 'asc' | 'desc'
+    page: number
+    perPage: number
+    /** An empty list disables pagination. */
+    paginationPageOptions: number[]
+    total: number
+    emptyStateHeading: string
+    hasRecordUrl: boolean
+}
+
+export interface TextColumnProps {
+    state: string | number | boolean | null
 }
 
 /** The `props` of an `unordered-list`. Each component in its `schema` is one item. */

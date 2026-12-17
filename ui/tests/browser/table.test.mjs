@@ -1,0 +1,396 @@
+import { test } from 'node:test'
+import { expect } from 'playwright/test'
+
+import { repeater } from './fixtures/repeater.mjs'
+import { checkAccessibility, schemaPage } from './schema-page.mjs'
+
+function record(key, name, status) {
+    return {
+        key,
+        cells: [
+            { type: 'text-column', props: { state: name } },
+            { type: 'status-column', props: { state: status } },
+        ],
+    }
+}
+
+const table = {
+    type: 'table',
+    key: 'projects',
+    props: {
+        columns: [
+            { name: 'name', label: 'Name', sortable: true },
+            { name: 'status', label: 'Status', sortable: false },
+        ],
+        records: [record('9007199254740993', 'Oak', 'open')],
+        filters: [
+            {
+                type: 'select',
+                props: {
+                    label: 'Status',
+                    name: 'status',
+                    options: [
+                        { value: 'open', label: 'Open' },
+                        { value: 'closed', label: 'Closed' },
+                    ],
+                    placeholder: 'All',
+                },
+            },
+            {
+                type: 'text-input',
+                props: { name: 'name', label: 'Project name', type: 'text' },
+            },
+        ],
+        page: 1,
+        perPage: 1,
+        paginationPageOptions: [1, 5],
+        sort: null,
+        direction: 'asc',
+        total: 3,
+        emptyStateHeading: 'No matching projects',
+        hasRecordUrl: true,
+    },
+}
+
+test('table filters use local fields, apply explicitly and stay out of the enclosing form', async (context) => {
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: { state: { name: 'Team' }, submitActionLabel: 'Save' },
+                schema: [
+                    {
+                        type: 'text-input',
+                        key: 'settings.name',
+                        props: {
+                            name: 'name',
+                            label: 'Team name',
+                            type: 'text',
+                        },
+                    },
+                    { ...table, key: 'settings.projects' },
+                ],
+            },
+        ],
+        (request) => {
+            calls.push(request)
+            if (request.method === 'submit')
+                return { result: null, savedWithoutReload: true }
+            return {
+                result: request.arguments.filters.name
+                    ? { ...table.props, records: [], total: 0 }
+                    : table.props,
+            }
+        },
+    )
+
+    const status = page.getByLabel('Status')
+    const name = page.getByLabel('Project name')
+    const apply = page.getByRole('button', { name: 'Apply' })
+    await expect(page.locator('form')).toHaveCount(1)
+    await expect(name).toHaveValue('')
+    await status.selectOption('closed')
+    await name.fill('0')
+    await name.press('Enter')
+    await expect(page.getByLabel('Team name')).toHaveValue('Team')
+    expect(
+        await page.locator('form').evaluate((form) => [...new FormData(form)]),
+    ).toEqual([['name', 'Team']])
+    expect(calls).toEqual([])
+
+    await apply.click()
+    await expect(page.getByText('No matching projects')).toBeVisible()
+    expect(calls[0]).toEqual({
+        form: 'settings',
+        component: 'settings.projects',
+        method: 'getRecords',
+        state: { name: 'Team' },
+        arguments: {
+            filters: { name: '0', status: 'closed' },
+            page: 1,
+            perPage: 1,
+            sort: null,
+            direction: 'asc',
+        },
+    })
+    await status.selectOption('')
+    await name.clear()
+    await apply.click()
+    await expect(page.getByText('Oak')).toBeVisible()
+    expect(calls[1].arguments.filters).toEqual({})
+
+    await status.selectOption('open')
+    await apply.click()
+    await expect.poll(() => calls.length).toBe(3)
+    expect(calls[2].arguments.filters).toEqual({ status: 'open' })
+    await page.getByRole('button', { name: 'Reset' }).click()
+    await expect(status).toHaveValue('')
+    await expect.poll(() => calls.length).toBe(4)
+    expect(calls[3].arguments.filters).toEqual({})
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect.poll(() => calls.length).toBe(5)
+    expect(calls[4]).toMatchObject({
+        method: 'submit',
+        state: { name: 'Team' },
+        updated: [],
+    })
+})
+
+test('a repeated table keeps its scoped attributes, selection and pending read across sibling edits', async (context) => {
+    const members = repeater(['ada'])
+    const projects = {
+        ...table,
+        key: 'settings.members.ada.projects',
+        props: {
+            ...table.props,
+            extraAttributes: { id: 'projects', class: 'member-projects' },
+        },
+    }
+    members.schema[0].schema.push(projects)
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: { members: ['ada'], 'members.ada.name': 'Ada' },
+                    submitActionLabel: 'Save',
+                },
+                schema: [members],
+            },
+        ],
+        ({ method, state }) =>
+            method === 'submit'
+                ? { result: null, submitted: { state, schema: [members] } }
+                : {
+                      result: {
+                          ...table.props,
+                          records: [record('2', 'Elm', 'closed')],
+                      },
+                  },
+    )
+    const member = page.getByLabel('Member name')
+    const root = page.locator('.fi-ta')
+    const id = await root.getAttribute('id')
+    expect(id).toMatch(/^projects-.+/)
+
+    const status = page.getByLabel('Status')
+    await status.selectOption('closed')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(page.getByText('Elm')).toBeVisible()
+    await member.fill('Ada L')
+    await expect(page.getByText('Elm')).toBeVisible()
+    await expect(root).toHaveAttribute('id', id)
+    await expect(root).toHaveClass(/member-projects/)
+
+    const pending = Promise.withResolvers()
+    await page.route(
+        'http://filament.test/',
+        (route) => pending.resolve(route),
+        { times: 1 },
+    )
+    await page.getByRole('button', { name: 'Next' }).click()
+    const route = await pending.promise
+    expect(route.request().postDataJSON().arguments).toMatchObject({
+        filters: { status: 'closed' },
+        page: 2,
+    })
+    await member.fill('Ada Lovelace')
+    await expect(page.getByText('Loading records…')).toBeVisible()
+    await route.fulfill({
+        json: {
+            result: {
+                ...projects.props,
+                page: 2,
+                records: [record('3', 'Fir', 'closed')],
+            },
+        },
+    })
+    await expect(page.getByText('Fir')).toBeVisible()
+    await expect(root).toHaveAttribute('id', id)
+    await expect(status).toHaveValue('closed')
+
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Oak')).toBeVisible()
+    await expect(status).toHaveValue('')
+})
+
+test('sorting, pagination and opening a record use the displayed selection, not draft filters', async (context) => {
+    const calls = []
+    const page = await schemaPage(context, [table], (request) => {
+        calls.push(request)
+        if (request.method === 'openRecord') return { result: '#project' }
+        const { page, perPage, sort, direction } = request.arguments
+        return {
+            result: {
+                ...table.props,
+                page,
+                perPage,
+                sort,
+                direction,
+                records:
+                    page === 1
+                        ? table.props.records
+                        : [record('007', 'Elm', 'closed')],
+            },
+        }
+    })
+    const sort = page.getByRole('button', { name: 'Name', exact: true })
+    const heading = page.getByRole('columnheader', { name: 'Name' })
+    await expect(
+        page
+            .getByRole('cell', { name: 'Open', exact: true })
+            .locator('.fi-badge'),
+    ).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Status' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled()
+    await checkAccessibility(page)
+
+    await page.getByLabel('Status').selectOption('open')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await page.getByLabel('Status').selectOption('closed')
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect(page.getByText('Elm')).toBeVisible()
+    await sort.press('Enter')
+    await expect(heading).toHaveAttribute('aria-sort', 'ascending')
+    await expect(page.getByText('Oak')).toBeVisible()
+    await sort.press('Space')
+    await expect(heading).toHaveAttribute('aria-sort', 'descending')
+    await sort.click()
+    await expect(heading).not.toHaveAttribute('aria-sort')
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect(page.getByText('Elm')).toBeVisible()
+    await page.getByLabel('Per page').selectOption('5')
+    await expect(page.getByText('Oak')).toBeVisible()
+    await expect(page.getByLabel('Per page')).toHaveValue('5')
+    await page.getByRole('button', { name: 'Open record: Oak' }).press('Enter')
+    await expect(page).toHaveURL(/#project$/)
+
+    const selection = {
+        filters: { status: 'open' },
+        page: 1,
+        perPage: 1,
+        sort: null,
+        direction: 'asc',
+    }
+    expect(calls.map((call) => call.arguments)).toEqual([
+        selection,
+        { ...selection, page: 2 },
+        { ...selection, sort: 'name' },
+        { ...selection, sort: 'name', direction: 'desc' },
+        selection,
+        { ...selection, page: 2 },
+        { ...selection, perPage: 5 },
+        { ...selection, perPage: 5, key: '9007199254740993' },
+    ])
+    expect(calls.at(-1)).toMatchObject({
+        component: 'projects',
+        method: 'openRecord',
+        state: {},
+    })
+})
+
+test('a failed read keeps the last page usable and unsafe record URLs never navigate', async (context) => {
+    const page = await schemaPage(context, [table], (request) => {
+        if (request.method === 'openRecord')
+            return { result: 'javascript:location.hash="unsafe"' }
+        const { page } = request.arguments
+        return {
+            result: {
+                ...table.props,
+                total: 1,
+                records: page === 1 ? table.props.records : [],
+                page,
+            },
+        }
+    })
+    const pending = Promise.withResolvers()
+    await page.route(
+        'http://filament.test/',
+        (route) => pending.resolve(route),
+        { times: 1 },
+    )
+    const next = page.getByRole('button', { name: 'Next' })
+    await next.click()
+    await expect(page.getByText('Loading records…')).toBeVisible()
+    await expect(next).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Apply' })).toBeDisabled()
+    await (await pending.promise).fulfill({ status: 422 })
+    await expect(page.getByRole('alert')).toContainText(
+        'Could not load records',
+    )
+    await expect(next).toBeEnabled()
+    await next.click()
+    await expect(page.getByText('No matching projects')).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Previous' }).click()
+    await page.getByRole('row').filter({ hasText: 'Oak' }).click()
+    await expect(page.getByRole('alert')).toContainText(
+        'Could not open this record',
+    )
+    await expect(page).toHaveURL('http://filament.test/')
+})
+
+test('independent tables fit narrow RTL pages and expose only the controls the server supplied', async (context) => {
+    const select = table.props.filters[0]
+    const recent = {
+        type: 'table',
+        key: 'settings.recent',
+        props: {
+            ...table.props,
+            paginationPageOptions: [],
+            hasRecordUrl: false,
+            filters: [{ ...select, props: { ...select.props, native: false } }],
+            columns: table.props.columns.map((column) => ({
+                ...column,
+                sortable: false,
+            })),
+            records: [
+                record('p7', false, 'open'),
+                record('p8', 0, 'closed'),
+                record('p9', null, 'closed'),
+            ],
+        },
+    }
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: { state: {} },
+            schema: [table, recent],
+        },
+    ])
+    await page.setViewportSize({ width: 320, height: 700 })
+    await page.evaluate(() => {
+        document.documentElement.dir = 'rtl'
+    })
+    const tables = page.locator('.fi-ta')
+    await expect(tables.last().getByRole('navigation')).toHaveCount(0)
+    await expect(
+        tables.last().getByRole('table').getByRole('button'),
+    ).toHaveCount(0)
+    await expect(tables.last().locator('tbody td:first-child')).toHaveText([
+        'false',
+        '0',
+        '',
+    ])
+    await tables.last().getByRole('combobox', { name: 'Status' }).click()
+    await page
+        .getByRole('listbox')
+        .getByRole('option', { name: 'Closed' })
+        .click()
+    await expect(
+        tables.last().getByRole('combobox', { name: 'Status' }),
+    ).toHaveText('Closed')
+    await expect(tables.first().getByLabel('Status')).toHaveValue('')
+    expect(
+        await page.locator('form').evaluate((form) => [...new FormData(form)]),
+    ).toEqual([])
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(320)
+})

@@ -239,6 +239,15 @@ async fn a_session_continues_editing_its_project_and_orders_owned_tasks(app: App
         .assert_ok()
         .assert_inertia()
         .equals("page.schema.0.schema.0.props.state.name", "Launch");
+    app.get("/admin/tables")
+        .with_cookies_from(&updated)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.2.schema.0.props.records.0.cells.0.props.state",
+            "Launch",
+        );
     app.post("/admin/projects")
         .with_cookies_from(&updated)
         .json(submit(json!({"name":"Launch", "tasks":[]})))

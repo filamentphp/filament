@@ -1,0 +1,303 @@
+use std::fmt;
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::Context;
+use crate::forms::CallbackFuture;
+use crate::props::{Prop, browser_number, default_label, non_empty};
+use crate::resources::{AttributeName, Record, Rule};
+use crate::schemas::Node;
+
+type Compute = Box<dyn Fn(Context, Record<String>) -> CallbackFuture<Value> + Send + Sync>;
+type Transform = Box<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
+
+/// A fixed cell value or a calculation on a projected record. `Kind` is inferred.
+pub struct ColumnState<Kind>(Compute, PhantomData<fn() -> Kind>);
+
+impl<Kind> fmt::Debug for ColumnState<Kind> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ColumnState")
+            .finish_non_exhaustive()
+    }
+}
+
+impl<T: Into<Value>> From<T> for ColumnState<()> {
+    fn from(value: T) -> Self {
+        let value = value.into();
+        Self(
+            Box::new(move |_, _| {
+                let value = value.clone();
+                Box::pin(async move { Ok(value) })
+            }),
+            PhantomData,
+        )
+    }
+}
+
+impl<F, Fut> From<F> for ColumnState<(Fut,)>
+where
+    F: Fn(Context, Record<String>) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<Value>> + Send + 'static,
+{
+    fn from(compute: F) -> Self {
+        Self(
+            Box::new(move |context, record| Box::pin(compute(context, record))),
+            PhantomData,
+        )
+    }
+}
+
+/// A data binding and a cell renderer. Use [`super::TextColumn`] for plain text.
+pub struct Column<A = Context> {
+    pub(super) cell: Cell,
+    pub(super) sortable: Option<Arc<Rule<A, bool>>>,
+}
+
+impl<A> Column<A> {
+    /// Binds a field to the registered React component `kind`.
+    ///
+    /// # Panics
+    /// Panics for a blank type or label.
+    #[must_use]
+    pub fn custom(name: impl Into<AttributeName>, kind: impl Into<String>) -> Self {
+        let name = name.into();
+        let kind = kind.into();
+        let label = default_label(name.name);
+        assert!(
+            !kind.trim().is_empty() && !label.trim().is_empty(),
+            "a column needs a type and name"
+        );
+        Self {
+            cell: Cell {
+                name,
+                kind,
+                label: label.into(),
+                state: None,
+                format: None,
+                props: None,
+            },
+            sortable: None,
+        }
+    }
+
+    /// Overrides the heading inferred from the name.
+    #[must_use]
+    pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.cell.label = label.into();
+        self
+    }
+
+    /// Allows sorting by the bound attribute, subject to the list's restrictions.
+    #[must_use]
+    pub fn sortable(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
+        self.sortable = Some(Arc::new(condition.into()));
+        self
+    }
+
+    /// Replaces the binding with a scalar, null or a calculation on a projected record.
+    #[must_use]
+    pub fn state<Kind>(mut self, state: impl Into<ColumnState<Kind>>) -> Self {
+        self.cell.state = Some(state.into().0);
+        self
+    }
+
+    /// Changes the displayed state without changing the binding.
+    #[must_use]
+    pub fn format_state_using<Fut>(
+        mut self,
+        format: impl Fn(Context, Value) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = laravel::Result<Value>> + Send + 'static,
+    {
+        self.cell.format = Some(Box::new(move |context, state| {
+            Box::pin(format(context, state))
+        }));
+        self
+    }
+
+    /// Adds props to the registered renderer using the formatted state.
+    #[must_use]
+    pub fn props<Fut, P: Serialize>(
+        mut self,
+        props: impl Fn(Context, Value) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = laravel::Result<P>> + Send + 'static,
+    {
+        self.cell.props = Some(Box::new(move |context, state| {
+            let future = props(context, state);
+            Box::pin(async move { Ok(serde_json::to_value(future.await?)?) })
+        }));
+        self
+    }
+}
+
+impl<A> fmt::Debug for Column<A> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Column")
+            .field("name", &self.cell.name)
+            .field("kind", &self.cell.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+pub(super) struct Cell {
+    pub name: AttributeName,
+    kind: String,
+    label: Prop<String>,
+    state: Option<Compute>,
+    format: Option<Transform>,
+    props: Option<Transform>,
+}
+
+impl Cell {
+    pub fn bound(&self) -> bool {
+        self.state.is_none()
+    }
+
+    pub async fn label(&self, context: &Context) -> laravel::Result<String> {
+        Ok(non_empty(self.label.resolve(context).await?)
+            .unwrap_or_else(|| default_label(self.name.name)))
+    }
+
+    pub async fn render(
+        &self,
+        context: &Context,
+        record: &Record<String>,
+    ) -> laravel::Result<Node> {
+        let mut state = if let Some(compute) = &self.state {
+            compute(context.clone(), record.clone()).await?
+        } else {
+            record
+                .attributes
+                .get(self.name.name)
+                .cloned()
+                .unwrap_or_default()
+        };
+        if let Some(format) = &self.format {
+            state = format(context.clone(), state).await?;
+        }
+        if state.is_array() || state.is_object() {
+            return Err(laravel::Error::msg(
+                "a table cell needs a scalar value or null",
+            ));
+        }
+        let mut props = if let Some(props) = &self.props {
+            let Value::Object(values) = props(context.clone(), state.clone()).await? else {
+                return Err(laravel::Error::msg("column props must be an object"));
+            };
+            values
+        } else {
+            Map::new()
+        };
+        props.insert("state".to_owned(), browser_number(state));
+        Ok(Node {
+            kind: self.kind.clone(),
+            props,
+            ..Node::default()
+        })
+    }
+}
+
+/// Adds the shared column setters and conversion to a custom `Column` wrapper.
+#[macro_export]
+macro_rules! column_builders {
+    ($type:ident) => {
+        impl<A> $type<A> {
+            /// Overrides the column heading.
+            #[must_use]
+            pub fn label(mut self, label: impl Into<$crate::props::Prop<String>>) -> Self {
+                self.column = self.column.label(label);
+                self
+            }
+
+            /// Allows sorting by the bound attribute.
+            #[must_use]
+            pub fn sortable(
+                mut self,
+                condition: impl Into<$crate::resources::Rule<A, bool>>,
+            ) -> Self {
+                self.column = self.column.sortable(condition);
+                self
+            }
+
+            /// Replaces the attribute binding with fixed or computed state.
+            #[must_use]
+            pub fn state<Kind>(
+                mut self,
+                state: impl Into<$crate::tables::ColumnState<Kind>>,
+            ) -> Self {
+                self.column = self.column.state(state);
+                self
+            }
+
+            /// Formats a value for display without changing its binding.
+            #[must_use]
+            pub fn format_state_using<Fut>(
+                mut self,
+                format: impl Fn($crate::Context, $crate::__private::serde_json::Value) -> Fut
+                + Send
+                + Sync
+                + 'static,
+            ) -> Self
+            where
+                Fut: Future<
+                        Output = $crate::__private::laravel::Result<
+                            $crate::__private::serde_json::Value,
+                        >,
+                    > + Send
+                    + 'static,
+            {
+                self.column = self.column.format_state_using(format);
+                self
+            }
+        }
+
+        impl<A> From<$type<A>> for $crate::tables::Column<A> {
+            fn from(column: $type<A>) -> Self {
+                column.column
+            }
+        }
+    };
+}
+
+/// An array or vector of columns, or a tuple of up to twelve different types.
+pub trait IntoColumns<A, Kind> {
+    #[doc(hidden)]
+    fn into_columns(self) -> Vec<Column<A>>;
+}
+
+impl<A, I: IntoIterator<Item: Into<Column<A>>>> IntoColumns<A, ()> for I {
+    fn into_columns(self) -> Vec<Column<A>> {
+        self.into_iter().map(Into::into).collect()
+    }
+}
+
+macro_rules! columns {
+    ($($item:ident $index:tt),+) => {
+        impl<Access, $($item: Into<Column<Access>>),+> IntoColumns<Access, Self> for ($($item,)+) {
+            fn into_columns(self) -> Vec<Column<Access>> {
+                vec![$(self.$index.into()),+]
+            }
+        }
+    };
+}
+
+columns!(A 0);
+columns!(A 0, B 1);
+columns!(A 0, B 1, C 2);
+columns!(A 0, B 1, C 2, D 3);
+columns!(A 0, B 1, C 2, D 3, E 4);
+columns!(A 0, B 1, C 2, D 3, E 4, F 5);
+columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6);
+columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7);
+columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8);
+columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
+columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
+columns!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);

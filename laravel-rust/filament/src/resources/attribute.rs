@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::Arc;
 
 use laravel::model::{Field, Model};
 
@@ -10,7 +11,7 @@ use super::{AttributeName, Rule};
 pub struct Attribute<A> {
     field: AttributeName,
     readable: Rule<A, bool>,
-    sortable: Rule<A, bool>,
+    pub(crate) sortable: Option<Arc<Rule<A, bool>>>,
 }
 
 impl<A> Attribute<A> {
@@ -20,7 +21,7 @@ impl<A> Attribute<A> {
         Self {
             field: name.into(),
             readable: true.into(),
-            sortable: false.into(),
+            sortable: None,
         }
     }
 
@@ -34,7 +35,7 @@ impl<A> Attribute<A> {
     /// Allows callers to request sorting by this attribute when readable.
     #[must_use]
     pub fn sortable(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
-        self.sortable = condition.into();
+        self.sortable = Some(Arc::new(condition.into()));
         self
     }
 }
@@ -93,22 +94,34 @@ pub struct Attributes<A> {
     using: Option<Select<A>>,
 }
 
+pub(super) struct Selected<M: Model> {
+    pub fields: Vec<&'static Field<M>>,
+    pub sortable: BTreeSet<&'static str>,
+}
+
 impl<A> Attributes<A> {
     pub(super) fn selected<M: Model>(
-        &self,
+        attributes: Option<&Self>,
         access: &A,
         only: Option<&[AttributeName<&str>]>,
-        sort: Option<&str>,
-    ) -> laravel::Result<Vec<&'static Field<M>>> {
+        check_sort: impl Fn(&str) -> bool,
+    ) -> laravel::Result<Selected<M>> {
         if let Some(names) = only {
             for name in names {
                 name.resolve::<M>()?;
             }
         }
-        let dynamic = self.using.as_ref().map(|select| select(access));
+        let dynamic = attributes
+            .and_then(|attributes| attributes.using.as_ref())
+            .map(|select| select(access));
+        let groups = dynamic
+            .as_deref()
+            .or_else(|| attributes.map(|attributes| attributes.fixed.as_slice()))
+            .unwrap_or_default();
         let mut seen = BTreeSet::new();
+        let mut sortable = BTreeSet::new();
         let mut fields = Vec::new();
-        for group in dynamic.as_ref().unwrap_or(&self.fixed) {
+        for group in groups {
             let allowed = (group.readable.0)(access);
             for attribute in &group.attributes {
                 let name = attribute.field.resolve::<M>()?;
@@ -123,8 +136,13 @@ impl<A> Attributes<A> {
                 {
                     continue;
                 }
-                if sort == Some(name) && !(attribute.sortable.0)(access) {
-                    return Err(laravel::Error::msg("invalid resource sort"));
+                if check_sort(name)
+                    && attribute
+                        .sortable
+                        .as_ref()
+                        .is_some_and(|rule| (rule.0)(access))
+                {
+                    sortable.insert(attribute.field.name);
                 }
                 let mut columns = M::META.columns.iter().filter(|column| column.field == name);
                 let field = columns.next().ok_or_else(|| {
@@ -138,7 +156,7 @@ impl<A> Attributes<A> {
                 fields.push(field);
             }
         }
-        Ok(fields)
+        Ok(Selected { fields, sortable })
     }
 }
 

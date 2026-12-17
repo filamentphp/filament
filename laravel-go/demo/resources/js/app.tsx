@@ -3,6 +3,7 @@ import { reverb } from '@filament-hq/ui/reverb';
 import { createInertiaApp, type ResolvedComponent } from '@inertiajs/react';
 
 import { RatingField, type RatingFieldProps } from './filament/rating';
+import { StatusColumn } from './filament/status-column';
 
 const pages = import.meta.glob<{ default: ResolvedComponent }>('./pages/**/*.tsx');
 
@@ -11,7 +12,10 @@ void createInertiaApp({
     // Custom schema components register by the `type` the backend sends.
     resolve: createPageResolver(async (name) => (await pages[`./pages/${name}.tsx`]()).default, {
         realtime: reverb(),
-        components: { rating: (props: RatingFieldProps, { slots }) => <RatingField {...props} slots={slots} /> },
+        components: {
+            rating: (props: RatingFieldProps, { slots }) => <RatingField {...props} slots={slots} />,
+            'status-column': StatusColumn,
+        },
     }),
     serverHead: true,
     progress: {

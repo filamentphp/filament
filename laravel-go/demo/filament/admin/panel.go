@@ -2,13 +2,18 @@
 package admin
 
 import (
+	"context"
+
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/model"
+	"go.laravel.com/web"
 
 	"app/filament/admin/pages"
 	"app/models"
 )
 
-func Panel(documents *filament.Upload, projects *filament.Page) *filament.Panel {
+func Panel(documents *filament.Upload, projectsPage *filament.Page) *filament.Panel {
 	return filament.NewPanel("admin").
 		BrandName("Admin").
 		Login[models.User]().
@@ -18,6 +23,8 @@ func Panel(documents *filament.Upload, projects *filament.Page) *filament.Panel 
 		}).
 		ViteTheme("resources/css/filament/admin/theme.css").
 		NavigationGroups(filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth)).
+		Middleware(web.MiddlewareFunc(withProjectSelection)).
+		Resources(projects()).
 		Pages(
 			pages.Dashboard().
 				NavigationIcon(filament.HeroiconOutlinedHome).
@@ -27,10 +34,38 @@ func Panel(documents *filament.Upload, projects *filament.Page) *filament.Panel 
 			pages.Contact(),
 			pages.Publishing(),
 			pages.Teams(),
-			projects,
+			projectsPage,
+			pages.Tables(),
 			pages.FileUploads(documents),
 			pages.Site().NavigationGroup("Settings"),
 			pages.Billing().NavigationGroup("Settings"),
 			pages.Settings().NavigationGroup("Settings").NavigationLabel("Preferences"),
 		)
+}
+
+type projectSelectionKey struct{}
+
+type projectSelection struct{ owner, id any }
+
+func withProjectSelection(request *web.Request, next web.Next) *web.Response {
+	session := request.Session()
+	selection := projectSelection{owner: session.Get("project-owner"), id: session.Get("project-id")}
+
+	return next(request.WithContext(context.WithValue(request.Context(), projectSelectionKey{}, selection)))
+}
+
+func projects() *filament.Resource[models.Project] {
+	return filament.NewResource[models.Project]().
+		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[models.Project]) *model.Builder[models.Project] {
+			selection, _ := ctx.Value(projectSelectionKey{}).(projectSelection)
+			return query.WhereEq("owner", selection.owner)
+		}).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true)).
+			DefaultSort("name").EmptyStateHeading("Save a project on the Projects page to see it here.")).
+		Lists(map[string]*filament.RecordList{
+			"saved": filament.NewRecordList().ModifyQueryUsing(func(ctx context.Context, query *model.Builder[models.Project]) *model.Builder[models.Project] {
+				selection, _ := ctx.Value(projectSelectionKey{}).(projectSelection)
+				return query.WhereEq("id", selection.id)
+			}),
+		})
 }

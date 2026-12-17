@@ -23,12 +23,12 @@ mod panel;
 pub mod persistence;
 pub mod props;
 pub mod realtime;
-#[cfg(feature = "database")]
 pub mod resources;
 pub mod schemas;
 mod size;
 mod slide_over_position;
 mod subject;
+pub mod tables;
 mod text_size;
 mod tree;
 mod upload;

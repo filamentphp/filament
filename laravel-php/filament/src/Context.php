@@ -12,11 +12,13 @@ use Filament\Forms\Get;
 use Filament\Forms\Items;
 use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Set;
+use Filament\Resources\Record;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
+use Filament\Tables\Columns\Column;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
@@ -650,6 +652,12 @@ class Context
             'arguments' => $this->arguments,
         ];
         $objects = [$this, $this->request, $this->state];
+
+        foreach ($parameters as $object) {
+            if (($object instanceof Record) || ($object instanceof Column)) {
+                $objects[] = $object;
+            }
+        }
 
         if (is_object($subject = $this->getSubject())) {
             $objects[] = $subject;

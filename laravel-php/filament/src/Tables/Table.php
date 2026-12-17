@@ -1,0 +1,384 @@
+<?php
+
+namespace Filament\Tables;
+
+use Closure;
+use Filament\Context;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Panel;
+use Filament\Resources\Attribute;
+use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\InvalidSelection;
+use Filament\Resources\ListSelection;
+use Filament\Resources\Record;
+use Filament\Resources\RecordList;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Method;
+use Filament\Tables\Columns\Column;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Validation\ValidationException;
+use LogicException;
+
+class Table extends Component
+{
+    protected const bool CAN_CONTAIN_CHILDREN = false;
+
+    protected ?string $resource = null;
+
+    protected ?string $list = null;
+
+    protected ?Closure $records = null;
+
+    /** @var array<string, Column> | null */
+    protected ?array $tableColumns = null;
+
+    protected ?RecordList $defaults = null;
+
+    protected bool $isPaginated = false;
+
+    protected string | Closure | null $emptyStateHeading = null;
+
+    protected string | Closure | null $recordUrl = null;
+
+    public static function make(): static
+    {
+        return app(static::class);
+    }
+
+    public function __clone(): void
+    {
+        if ($this->tableColumns !== null) {
+            $this->tableColumns = array_map(static fn (Column $column): Column => clone $column, $this->tableColumns);
+        }
+
+        if ($this->defaults !== null) {
+            $this->defaults = clone $this->defaults;
+        }
+    }
+
+    public function getType(): string
+    {
+        return 'table';
+    }
+
+    public function getKey(): string
+    {
+        return parent::getKey() ?? $this->resource ?? 'table';
+    }
+
+    public function resource(string $slug): static
+    {
+        $this->resource = $slug;
+
+        return $this;
+    }
+
+    public function list(?string $name): static
+    {
+        $this->list = $name;
+
+        return $this;
+    }
+
+    public function records(Closure $callback): static
+    {
+        $this->records = $callback;
+
+        return $this;
+    }
+
+    /** @param list<Column> | array<string, int> | int $columns */
+    public function columns(array | int $columns = 2): static
+    {
+        if (! is_array($columns)) {
+            throw new LogicException('Expected a list of table columns.');
+        }
+
+        $this->tableColumns = [];
+
+        foreach ($columns as $column) {
+            if ((! $column instanceof Column) || (trim($column->getName()) === '') || isset($this->tableColumns[$column->getName()])) {
+                throw new LogicException('Table columns need unique, non-empty names.');
+            }
+
+            $this->tableColumns[$column->getName()] = $column;
+        }
+
+        return $this;
+    }
+
+    /** @return array<string, Column> | null */
+    public function getColumns(): ?array
+    {
+        return $this->tableColumns;
+    }
+
+    /** @param list<Filter> | Closure $filters */
+    public function filters(array | Closure $filters): static
+    {
+        ($this->defaults ??= RecordList::make())->filters($filters);
+
+        return $this;
+    }
+
+    public function defaultSort(string | Closure | null $column, string | Closure | null $direction = 'asc'): static
+    {
+        ($this->defaults ??= RecordList::make())->defaultSort($column, $direction);
+
+        return $this;
+    }
+
+    /** @param array<int, mixed> | Closure $condition */
+    public function paginated(array | Closure $condition): static
+    {
+        return $this->paginationPageOptions($condition);
+    }
+
+    /** @param array<int, mixed> | Closure | null $options */
+    public function paginationPageOptions(array | Closure | null $options): static
+    {
+        $this->isPaginated = $options !== null;
+        ($this->defaults ??= RecordList::make())->paginationPageOptions($options);
+
+        return $this;
+    }
+
+    public function defaultPaginationPageOption(int | Closure | null $option): static
+    {
+        ($this->defaults ??= RecordList::make())->defaultPaginationPageOption($option);
+
+        return $this;
+    }
+
+    public function emptyStateHeading(string | Closure | null $heading): static
+    {
+        $this->emptyStateHeading = $heading;
+
+        return $this;
+    }
+
+    public function recordUrl(string | Closure | null $url): static
+    {
+        $this->recordUrl = $url;
+
+        return $this;
+    }
+
+    /**
+     * @return array<string, Attribute>
+     *
+     * @internal
+     */
+    public function getBoundAttributes(): array
+    {
+        return array_filter(array_map(static fn (Column $column): ?Attribute => $column->getAttribute(), $this->getColumns() ?? []));
+    }
+
+    /** @internal */
+    public function getListDefaults(): RecordList
+    {
+        if (($this->resource !== null) || ($this->records !== null) || ($this->list !== null)) {
+            throw new LogicException('A resource owns its table data source.');
+        }
+
+        $defaults = $this->defaults === null ? RecordList::make() : clone $this->defaults;
+
+        return $this->getColumns() === null ? $defaults : $defaults->only(array_keys($this->getBoundAttributes()));
+    }
+
+    public function validate(): void
+    {
+        if ($this->resource !== null) {
+            if (($this->records !== null) || ($this->defaults !== null)) {
+                throw new LogicException('Configure records and list settings on the resource.');
+            }
+        } elseif (($this->records === null) || ($this->list !== null) || ! $this->getColumns()) {
+            throw new LogicException('A standalone table needs columns and records instead of a resource list.');
+        }
+    }
+
+    public function getMethods(): array
+    {
+        return [...parent::getMethods(),
+            'getRecords' => Method::make(fn (Context $context, array $arguments): array => $this->read($context, $arguments)),
+            'openRecord' => Method::make(fn (Context $context, array $arguments): string => $this->read($context, $arguments, true)),
+        ];
+    }
+
+    public function getProps(Context $context): array
+    {
+        return $this->read($context, []);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $arguments
+     * @return ($opening is true ? string : array<string, mixed>)
+     */
+    private function read(Context $context, array $arguments, bool $opening = false): array | string
+    {
+        $input = $arguments['filters'] ?? [];
+        $sort = $arguments['sort'] ?? null;
+        $direction = $arguments['direction'] ?? 'asc';
+        $page = $arguments['page'] ?? 1;
+        $perPage = $arguments['perPage'] ?? null;
+        $key = $arguments['key'] ?? null;
+
+        if (! is_array($input) || (($sort !== null) && ! is_string($sort)) || ! is_string($direction) || ! is_int($page) || (($perPage !== null) && ! is_int($perPage))) {
+            throw ValidationException::withMessages(['arguments' => 'The table selection is invalid.']);
+        }
+
+        $filters = [];
+
+        foreach ($input as $name => $value) {
+            if (! is_string($name)) {
+                throw ValidationException::withMessages(['arguments.filters' => 'The table filters are invalid.']);
+            }
+
+            if (($value !== null) && ($value !== '')) {
+                $filters[$name] = $value;
+            }
+        }
+
+        $resource = $this->resource === null ? null : Panel::fromRequest($context->request)->getResource($this->resource);
+        $defaults = null;
+
+        try {
+            if ($resource !== null) {
+                [$results, $selection, $defaults] = $resource->readList($this->list, $filters, $sort, $direction, $page, $perPage, mount: $this);
+                $rows = $results->items();
+                $total = $results->total();
+            } else {
+                [$rows, $total, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage);
+            }
+        } catch (InvalidSelection $exception) {
+            throw ValidationException::withMessages(['arguments.' . $exception->field => $exception->getMessage()]);
+        }
+
+        $records = [];
+
+        foreach ($rows as $row) {
+            if (((string) $row->key === '') || isset($records[$row->key])) {
+                throw new LogicException('Table records need unique, non-empty keys.');
+            }
+            $records[$row->key] = $row;
+        }
+
+        $url = $this->recordUrl ?? $defaults?->recordUrl;
+
+        if ($opening) {
+            if (! is_string($key) || ! isset($records[$key]) || ($url === null)) {
+                abort(404);
+            }
+
+            $record = $records[$key];
+
+            if (($resource !== null) && ($resource->find($record->key, only: [])?->key !== $record->key)) {
+                abort(404);
+            }
+
+            $destination = $context->evaluate($url, $this, ['record' => $record]);
+
+            if (! is_string($destination) || ($destination === '')) {
+                abort(404);
+            }
+
+            return $destination;
+        }
+
+        $columns = $this->getColumns() ?? $defaults?->getColumns();
+
+        if (! $columns) {
+            throw new LogicException('A table needs columns.');
+        }
+
+        $columns = array_values(array_filter($columns, static fn (Column $column): bool => ($column->getAttribute() === null) || isset($selection->attributes[$column->getName()])));
+
+        return [
+            'columns' => array_map(static fn (Column $column): array => [
+                'name' => $column->getName(), 'label' => $column->getLabel($context), 'sortable' => in_array($column->getName(), $selection->sorts, true),
+            ], $columns),
+            'records' => array_map(static fn (Record $record): array => [
+                'key' => (string) $record->key,
+                'cells' => array_map(static fn (Column $column): array => $column->render($context, $record), $columns),
+            ], array_values($records)),
+            'filters' => $this->renderFilters($context, $selection),
+            'sort' => $sort, 'direction' => $direction, 'page' => $page, 'perPage' => $selection->perPage,
+            'paginationPageOptions' => (($resource === null) && ! $this->isPaginated) ? [] : $selection->pageOptions,
+            'total' => $total,
+            'emptyStateHeading' => $context->evaluate($this->emptyStateHeading ?? $defaults?->emptyStateHeading, $this) ?? 'No records',
+            'hasRecordUrl' => $url !== null,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array{list<Record>, int, ListSelection}
+     */
+    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage): array
+    {
+        $list = $this->defaults === null ? RecordList::make() : clone $this->defaults;
+
+        if (! $this->isPaginated) {
+            if ($page !== 1) {
+                throw new InvalidSelection('page');
+            }
+            $list->paginated([10]);
+        }
+
+        $selection = $list->select($this->getBoundAttributes(), $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns());
+        $results = $context->evaluate($this->records, $this, [
+            'filters' => $selection->values,
+            'sort' => [$selection->sort, $selection->direction],
+            'sortColumn' => $selection->sort,
+            'sortDirection' => $selection->direction,
+            'page' => $page,
+            'recordsPerPage' => $selection->perPage,
+        ]);
+
+        if ($this->isPaginated !== ($results instanceof LengthAwarePaginator) || ! is_iterable($results)) {
+            throw new LogicException('Return a keyed paginator for a paginated table or keyed records otherwise.');
+        }
+
+        $rows = [];
+
+        foreach ($results as $key => $attributes) {
+            if ((! is_string($key) && ! is_int($key)) || ! is_array($attributes)) {
+                throw new LogicException('Table records must be attribute arrays indexed by record key.');
+            }
+
+            $values = [];
+
+            foreach ($attributes as $name => $value) {
+                if (! is_string($name)) {
+                    throw new LogicException('A table record needs named attributes.');
+                }
+                $values[$name] = $value;
+            }
+
+            $rows[] = app(Record::class, ['key' => $key, 'attributes' => $values]);
+        }
+
+        return [$rows, $results instanceof LengthAwarePaginator ? $results->total() : count($rows), $selection];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function renderFilters(Context $context, ListSelection $selection): array
+    {
+        if ($selection->filters === []) {
+            return [];
+        }
+
+        $fields = [];
+
+        foreach ($selection->filters as $filter) {
+            $fields[] = $filter instanceof SelectFilter
+                ? Select::make($filter->getName())->options($filter->getOptions())
+                : TextInput::make($filter->getName());
+        }
+
+        return Form::make('filters')->submitAction(false)->schema($fields)->render($context->forSurface(), 'filters')['schema'];
+    }
+}

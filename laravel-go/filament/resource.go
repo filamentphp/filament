@@ -28,6 +28,9 @@ type ResourceReader interface {
 	CanViewAny(ctx context.Context) (bool, error)
 	Find(ctx context.Context, key any, only ...string) (*Record, error)
 	Paginate(ctx context.Context, options ...ListOptions) (*pagination.Paginator[Record], error)
+	paginateForAPI(ctx context.Context, only []string, options ListOptions) (*pagination.Paginator[Record], error)
+	paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
+	resourceTable() *Table
 	resourceSlug() string
 	lockSlug()
 }
@@ -43,6 +46,7 @@ type Resource[T any] struct {
 	authorizeResource func(context.Context) error
 	authorizeRecord   func(context.Context, *T) error
 	attributes        func(context.Context) ([]ResourceAttribute, error)
+	table             *Table
 	list              *RecordList
 	lists             map[string]*RecordList
 }
@@ -153,6 +157,17 @@ func (r *Resource[T]) Attributes[V []ResourceAttribute | func(context.Context) (
 	return r
 }
 
+// Table supplies default attributes and list settings. Explicit resource
+// attributes and list settings take precedence regardless of call order.
+func (r *Resource[T]) Table(table *Table) *Resource[T] {
+	if table == nil || table.resource != "" || table.records != nil || table.list != "" {
+		panic("filament: a resource supplies its table's records and list")
+	}
+	r.table = table
+
+	return r
+}
+
 // List replaces the default list that named lists inherit from.
 func (r *Resource[T]) List(list *RecordList) *Resource[T] {
 	if list == nil {
@@ -212,8 +227,20 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 
 // Paginate counts the scoped list and loads only the requested page.
 func (r *Resource[T]) Paginate(ctx context.Context, options ...ListOptions) (*pagination.Paginator[Record], error) {
+	page, _, err := r.paginate(ctx, listRead{}, options...)
+
+	return page, err
+}
+
+func (r *Resource[T]) paginateForAPI(ctx context.Context, only []string, options ListOptions) (*pagination.Paginator[Record], error) {
+	page, _, err := r.paginate(ctx, listRead{only: only}, options)
+
+	return page, err
+}
+
+func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error) {
 	if err := r.AuthorizeViewAny(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var request ListOptions
@@ -221,35 +248,44 @@ func (r *Resource[T]) Paginate(ctx context.Context, options ...ListOptions) (*pa
 		request = options[0]
 	}
 	definition := r.list
-	if request.List != "" {
-		definition = r.lists[request.List]
-		if definition != nil && r.list != nil {
-			definition = definition.withDefaults(r.list)
+	if definition != nil && r.table != nil {
+		defaults := r.table.defaults
+		if r.table.columns != nil {
+			defaults.only = make([]string, 0, len(r.table.columns))
+			for attribute := range r.table.bindings {
+				defaults.only = append(defaults.only, attribute.name)
+			}
 		}
+		definition = definition.withDefaults(&defaults)
+	}
+	if request.List != "" {
+		named := r.lists[request.List]
+		if named != nil && definition != nil {
+			named = named.withDefaults(definition)
+		}
+		definition = named
 	}
 	if len(options) > 1 || definition == nil {
-		return nil, errors.New("filament: unknown resource list")
-	}
-	page, err := definition.page(ctx, request)
-	if err != nil {
-		return nil, err
+		return nil, nil, errors.New("filament: unknown resource list")
 	}
 
 	fields, err := r.fields(ctx, definition.only)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	query, err := definition.apply(ctx, r.query(ctx, nil), request, fields, r.key.Column)
+	selection, err := definition.resolve(ctx, request, fields, read)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	results, err := query.Paginate(ctx, page)
+	results, err := definition.apply(ctx, r.query(ctx, nil), selection, r.key.Column)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return results.Map(func(record T) Record { return r.project(record, fields) }), nil
+	return results.Map(func(record T) Record { return r.project(record, fields) }), selection, nil
 }
+
+func (r *Resource[T]) resourceTable() *Table { return r.table }
 
 func (r *Resource[T]) resourceSlug() string { return r.slug }
 
@@ -320,7 +356,7 @@ func restrictQuery[T any](ctx context.Context, query *model.Builder[T], key stri
 
 type resourceField struct {
 	db.Field
-	sortable func(context.Context) (bool, error)
+	attribute *Attribute
 }
 
 func nilResourceDefinition(definition any) bool {
@@ -330,12 +366,17 @@ func nilResourceDefinition(definition any) bool {
 }
 
 func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]resourceField, error) {
-	if r.attributes == nil {
-		return nil, nil
-	}
-	attributes, err := r.attributes(ctx)
-	if err != nil {
-		return nil, err
+	var attributes []ResourceAttribute
+	if r.attributes != nil {
+		var err error
+		attributes, err = r.attributes(ctx)
+		if err != nil {
+			return nil, err
+		}
+	} else if r.table != nil {
+		for attribute := range r.table.bindings {
+			attributes = append(attributes, attribute)
+		}
 	}
 
 	fields := map[string]resourceField{}
@@ -371,7 +412,7 @@ func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]res
 				return nil, err
 			}
 			if !hiddenColumn(reflect.TypeFor[T](), field) {
-				fields[column] = resourceField{field, attribute.sortable}
+				fields[column] = resourceField{field, attribute}
 			}
 		}
 	}

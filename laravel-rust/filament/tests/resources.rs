@@ -13,11 +13,13 @@ use filament::resources::{
     Attribute, AttributeGroup, AttributeName, Record, RecordList, RegisteredResource, Resource,
 };
 use filament::schemas::{Method, Modal, Text};
+use filament::tables::{Column, Table, TextColumn};
 use filament::{Context, Page, Panel, Subject};
 use laravel::OrAbort;
 use laravel::auth;
 use laravel::db::{self, AnyRow, Decode, Direction, values};
 use laravel::hash::PasswordHash;
+use laravel::http::{Next, Request, Response, middleware};
 use laravel::model::{Users, model};
 use laravel::pagination::Paginator;
 use laravel::str::{Uuid, uuid};
@@ -39,6 +41,7 @@ struct Project {
     budget: i64,
 }
 
+#[derive(Clone)]
 struct Access {
     tenant: i64,
     manager: bool,
@@ -694,6 +697,299 @@ async fn a_panel_scopes_lookups_and_lists_to_the_user_authenticated_on_each_requ
     })
     .await
     .expect("authenticated resource reads");
+}
+
+fn member(id: i64, organization_id: i64) -> User {
+    User {
+        id,
+        email: format!("member{id}@example.com"),
+        organization_id,
+        ..User::default()
+    }
+}
+
+fn table_app(panel: Panel) -> Application {
+    common::configure([panel])
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .with_migrations(migrations())
+        .create()
+}
+
+#[middleware]
+async fn membership(mut request: Request, next: Next) -> laravel::Result<Response> {
+    if let Some(user) = request.user::<User>().await? {
+        request.extensions_mut().insert(Access {
+            tenant: user.organization_id,
+            manager: false,
+            blocked: user.id == 3,
+        });
+    }
+    Ok(next.run(request).await)
+}
+
+#[laravel::test]
+async fn a_bound_table_resolves_its_named_list_once_and_rechecks_access_when_opening_a_row() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
+    let projects = Resource::new(Project::query)
+        .authorize_resource_using(ProjectPolicy::view_any)
+        .authorize_record_using(ProjectPolicy::view)
+        .modify_query_using(|access: &Access, query| {
+            query.filter(Project::organization_id.eq(access.tenant))
+        })
+        .list(RecordList::new().default_pagination_page_option(2))
+        .lists([("active", RecordList::new().filter(Project::active.eq(true)))])
+        .table(
+            Table::new()
+                .columns((
+                    TextColumn::new(Project::name).sortable(true),
+                    Column::custom(Project::status, "status-column"),
+                ))
+                .filters([SelectFilter::new(Project::status)
+                    .options(move |_: &Access| {
+                        counter.fetch_add(1, Ordering::Relaxed);
+                        [("open", "Open"), ("closed", "Closed")]
+                    })
+                    .into()])
+                .default_sort(Project::name)
+                .paginated([5, 2])
+                .record_url(|_, record| async move {
+                    assert_eq!(record.attributes.len(), 2);
+                    Ok(format!("/projects/{}", record.key))
+                }),
+        );
+    let table = Table::new()
+        .resource_from_extension::<Project, Access>("projects")
+        .list("active");
+    let panel = Panel::new("admin")
+        .middleware(membership)
+        .resources([projects])
+        .pages([Page::new("settings").content([table])]);
+    let app = table_app(panel);
+    app.scope(async || {
+        seed().await?;
+        let user = member(1, 7);
+        app.get(common::PAGE).await.assert_forbidden();
+        app.get(common::PAGE)
+            .acting_as(&user)
+            .await
+            .assert_inertia()
+            .equals("page.schema.0.key", "projects")
+            .equals("page.schema.0.props.total", 5)
+            .equals("page.schema.0.props.perPage", 2)
+            .equals("page.schema.0.props.records.0.key", "6")
+            .equals(
+                "page.schema.0.props.records.1.cells.1.props.state",
+                "closed",
+            );
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        let call = |method, arguments| common::call("projects", method, arguments, json!({}));
+        app.post(common::PAGE)
+            .acting_as(&user)
+            .json(call(
+                "getRecords",
+                json!({"filters":{"status":"open"},"page":3}),
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("result.records", json!([]))
+            .assert_json_path("result.total", 4)
+            .assert_json_path("result.filters.0.props.options.0.label", "Open")
+            .assert_json_path("result.columns.0.sortable", true)
+            .assert_json_path("result.paginationPageOptions", json!([5, 2]));
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        for key in ["1", "2", "3", "4", "06"] {
+            app.post(common::PAGE)
+                .acting_as(&user)
+                .json(call("openRecord", json!({"key":key})))
+                .await
+                .assert_not_found();
+        }
+        app.post(common::PAGE)
+            .acting_as(&user)
+            .json(call("openRecord", json!({"key":"1", "page":2})))
+            .await
+            .assert_ok()
+            .assert_json_path("result", "/projects/1");
+        app.post(common::PAGE)
+            .acting_as(&member(3, 7))
+            .json(call("getRecords", json!({})))
+            .await
+            .assert_not_found();
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("resource table");
+}
+
+#[laravel::test]
+async fn only_direct_bindings_infer_attributes_and_explicit_lists_override_table_defaults() {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let projects = Resource::new(Project::query)
+            .table(
+                Table::new()
+                    .columns((
+                        TextColumn::new(Project::name)
+                            .sortable(true)
+                            .format_state_using(|_, _| async {
+                                panic!("direct reads must not render cells")
+                            }),
+                        Column::custom("status", "status-column"),
+                        TextColumn::new(Project::budget).state("private"),
+                    ))
+                    .filters([Filter::new(Project::status)])
+                    .default_sort("name")
+                    .paginated([2]),
+            )
+            .list(RecordList::new().filters(|(): &(), filters: Vec<_>| {
+                assert_eq!(filters.len(), 1);
+                filters
+            }))
+            .lists([(
+                "plain",
+                RecordList::new()
+                    .without_default_sort()
+                    .only(["status"])
+                    .filters([]),
+            )]);
+        let record = projects.find(&(), 1).await?.expect("project");
+        assert_eq!(
+            json!(record.attributes),
+            json!({"name":"Oak", "status":"open"})
+        );
+        let page = projects.paginate(&()).filter("status", "open").await?;
+        assert_eq!(page.per_page(), 2);
+        assert_eq!(page.items()[0].key, 2);
+        assert_eq!(projects.paginate(&()).sort("name").await?.total(), 7);
+        assert!(projects.paginate(&()).sort("budget").await.is_err());
+        let page = projects.paginate(&()).list("plain").await?;
+        assert_eq!(json!(page.items()[0].attributes), json!({"status":"open"}));
+        assert!(
+            projects
+                .paginate(&())
+                .list("plain")
+                .filter("status", "open")
+                .await
+                .is_err()
+        );
+        let projects = projects.without_list();
+        assert!(projects.paginate(&()).await.is_err());
+        assert_eq!(projects.paginate(&()).list("plain").await?.per_page(), 10);
+        let projects = projects.attributes(|(): &()| Vec::<Attribute<()>>::new());
+        assert!(
+            projects
+                .find(&(), 1)
+                .await?
+                .expect("project")
+                .attributes
+                .is_empty()
+        );
+        assert!(
+            projects.paginate(&()).list("plain").await?.items()[0]
+                .attributes
+                .is_empty()
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("table defaults");
+}
+
+#[laravel::test]
+async fn page_columns_cannot_expand_the_users_projection_and_text_filters_keep_the_column_type() {
+    let projects = Resource::<Project, User>::new(Project::query)
+        .attributes([
+            Attribute::new("name").sortable(true),
+            Attribute::new("active"),
+            Attribute::new("budget"),
+            Attribute::new("status").readable(false),
+        ])
+        .table(
+            Table::new()
+                .columns((
+                    TextColumn::new(Project::name),
+                    TextColumn::new("budget"),
+                    TextColumn::new(Project::active),
+                    TextColumn::new(Project::status).sortable(true),
+                ))
+                .filters([
+                    Filter::new(Project::budget),
+                    Filter::new(Project::active),
+                    Filter::new("stage").attribute("status"),
+                ]),
+        );
+    let panel = Panel::new("admin")
+        .resources([projects])
+        .pages([Page::new("settings").content([
+            Table::new().resource::<Project, User>("projects"),
+            Table::new()
+                .key("custom")
+                .resource::<Project, User>("projects")
+                .columns((
+                    TextColumn::new("name").sortable(false),
+                    TextColumn::new(Project::id),
+                    TextColumn::new("status"),
+                )),
+        ])]);
+    let app = table_app(panel);
+    app.scope(async || {
+        seed().await?;
+        let user = member(1, 7);
+        app.get(common::PAGE).await.assert_status(401);
+        app.get(common::PAGE)
+            .acting_as(&user)
+            .await
+            .assert_inertia()
+            .equals("page.schema.0.props.columns.0.sortable", true)
+            .equals(
+                "page.schema.1.props.columns",
+                json!([{"name":"name", "label":"Name", "sortable":false}]),
+            );
+        let call =
+            |component, arguments| common::call(component, "getRecords", arguments, json!({}));
+        app.post(common::PAGE)
+            .acting_as(&user)
+            .json(call(
+                "projects",
+                json!({"filters":{"budget":"50", "active":"false"}}),
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("result.total", 1)
+            .assert_json_path("result.records.0.key", "3")
+            .assert_json_path("result.filters.1.props.name", "active");
+        for (component, arguments, field) in [
+            ("custom", json!({"sort":"name"}), "sort"),
+            ("projects", json!({"sort":"status"}), "sort"),
+            (
+                "projects",
+                json!({"filters":{"stage":"open"}}),
+                "filters.stage",
+            ),
+            (
+                "projects",
+                json!({"filters":{"active":"wrong"}}),
+                "filters.active",
+            ),
+            ("projects", json!({"page":0}), "page"),
+            ("projects", json!({"perPage":3}), "perPage"),
+            ("projects", json!({"direction":"invalid"}), "direction"),
+        ] {
+            app.post(common::PAGE)
+                .acting_as(&user)
+                .json(call(component, arguments))
+                .await
+                .assert_status(422)
+                .assert_invalid(&[&format!("arguments.{field}")]);
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("user table");
 }
 
 #[laravel::test]

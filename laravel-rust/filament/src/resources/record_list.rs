@@ -1,15 +1,26 @@
+use std::collections::BTreeSet;
+#[cfg(feature = "database")]
 use std::future::IntoFuture;
+#[cfg(feature = "database")]
 use std::pin::Pin;
 use std::sync::Arc;
 
-use laravel::db::{self, Builder, Condition, Direction};
+#[cfg(feature = "database")]
+use laravel::db::{self, Builder, Condition};
+#[cfg(feature = "database")]
 use laravel::model::{Field, Model};
+#[cfg(feature = "database")]
 use laravel::pagination::Paginator;
+#[cfg(feature = "database")]
 use serde::Serialize;
+#[cfg(feature = "database")]
 use serde_json::Value;
 
 use super::filters::{Filter, Filters};
-use super::{AttributeName, IntoAttributeNames, IntoItems, Record, Resource, Rule, project};
+use super::{AttributeName, IntoAttributeNames, IntoItems, Rule, invalid_selection};
+#[cfg(feature = "database")]
+use super::{Attributes, Record, Resource, project};
+use crate::tables::Direction;
 
 /// A field name, model column or callback returning either or `None`. `Kind` is inferred.
 pub trait IntoDefaultSort<A, Kind> {
@@ -47,6 +58,7 @@ type PageSizes<A> = Rule<A, laravel::Result<Arc<[u64]>>>;
 #[derive(Debug)]
 pub struct RecordList<A> {
     only: Option<Vec<AttributeName>>,
+    #[cfg(feature = "database")]
     conditions: Vec<Rule<A, Condition>>,
     filters: Option<Filters<A>>,
     sorts: Option<Vec<AttributeName>>,
@@ -61,6 +73,7 @@ impl<A> RecordList<A> {
     pub fn new() -> Self {
         Self {
             only: None,
+            #[cfg(feature = "database")]
             conditions: Vec::new(),
             filters: None,
             sorts: None,
@@ -85,6 +98,7 @@ impl<A> RecordList<A> {
     }
 
     /// Adds a fixed or caller-dependent condition to every query for this list.
+    #[cfg(feature = "database")]
     #[must_use]
     pub fn filter(mut self, condition: impl Into<Rule<A, Condition>>) -> Self {
         self.conditions.push(condition.into());
@@ -196,45 +210,79 @@ impl<A> RecordList<A> {
         self
     }
 
-    fn page_size(
-        &self,
-        defaults: &Self,
+    pub(crate) fn has_list_settings(&self) -> bool {
+        self.filters.is_some()
+            || self.page_sizes.is_some()
+            || self.default_page_size.is_some()
+            || self.default_sort.is_some()
+    }
+
+    pub(crate) fn resolve(
+        layers: &[&Self],
         access: &A,
         page: u64,
         per_page: Option<u64>,
-    ) -> laravel::Result<u64> {
-        let sizes = self
-            .page_sizes
-            .as_ref()
-            .or(defaults.page_sizes.as_ref())
+        fallback_sizes: &[u64],
+        resolve_default_sort: bool,
+    ) -> laravel::Result<ResolvedList<A>> {
+        let sizes = layers
+            .iter()
+            .find_map(|list| list.page_sizes.as_ref())
             .map(|sizes| (sizes.0)(access))
-            .transpose()?;
-        let sizes = sizes.as_deref().unwrap_or(&[5, 10, 25, 50]);
-        let default = match self
-            .default_page_size
-            .as_ref()
-            .or(defaults.default_page_size.as_ref())
+            .transpose()?
+            .unwrap_or_else(|| fallback_sizes.into());
+        let allowed = if sizes.is_empty() {
+            &[10][..]
+        } else {
+            sizes.as_ref()
+        };
+        let default = match layers
+            .iter()
+            .find_map(|list| list.default_page_size.as_ref())
         {
             Some(size) => (size.0)(access),
-            None if sizes.contains(&10) => 10,
-            None => sizes[0],
+            None if allowed.contains(&10) => 10,
+            None => allowed[0],
         };
-        if !sizes.contains(&default) {
+        if !allowed.contains(&default) {
             return Err(laravel::Error::msg(
                 "the default page size must be one of the permitted page sizes",
             ));
         }
 
         let size = per_page.unwrap_or(default);
+        if !allowed.contains(&size) {
+            return Err(invalid_selection("perPage"));
+        }
         // Laravel would silently clamp the page number to its supported range.
-        if !sizes.contains(&size)
+        if (sizes.is_empty() && page != 1)
             || page == 0
             || u32::try_from(page).is_err()
             || page > i64::MAX as u64 / size
         {
-            return Err(laravel::Error::msg("invalid resource page or page size"));
+            return Err(invalid_selection("page"));
         }
-        Ok(size)
+        let (sort, direction) = if resolve_default_sort
+            && let Some((field, direction)) =
+                layers.iter().find_map(|list| list.default_sort.as_ref())
+        {
+            ((field.0)(access), (direction.0)(access))
+        } else {
+            (None, Direction::Asc)
+        };
+        let filters = Filters::resolve(
+            layers.iter().filter_map(|list| list.filters.as_ref()),
+            access,
+        )?;
+        Ok(ResolvedList {
+            size,
+            sizes,
+            sort,
+            direction,
+            filters,
+            sortable: BTreeSet::new(),
+            fields: None,
+        })
     }
 }
 
@@ -244,7 +292,18 @@ impl<A> Default for RecordList<A> {
     }
 }
 
+pub(crate) struct ResolvedList<A> {
+    pub size: u64,
+    pub sizes: Arc<[u64]>,
+    pub sort: Option<AttributeName>,
+    pub direction: Direction,
+    pub filters: Vec<Filter<A>>,
+    pub sortable: BTreeSet<&'static str>,
+    pub fields: Option<BTreeSet<&'static str>>,
+}
+
 /// A pending list read from [`Resource::paginate`].
+#[cfg(feature = "database")]
 #[derive(Debug)]
 #[must_use = "the query only runs when awaited"]
 pub struct Paginate<'a, M: Model, A> {
@@ -256,8 +315,10 @@ pub struct Paginate<'a, M: Model, A> {
     direction: Direction,
     page: u64,
     per_page: Option<u64>,
+    only: Option<Vec<AttributeName>>,
 }
 
+#[cfg(feature = "database")]
 impl<'a, M: Model, A> Paginate<'a, M, A> {
     pub(super) fn new(resource: &'a Resource<M, A>, access: &'a A) -> Self {
         Self {
@@ -269,7 +330,20 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
             direction: Direction::Asc,
             page: 1,
             per_page: None,
+            only: None,
         }
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the HTTP resource adapter consumes this projection separately"
+        )
+    )]
+    pub(crate) fn for_api(mut self, only: Option<&[AttributeName]>) -> Self {
+        self.only = only.map(<[_]>::to_vec);
+        self
     }
 
     /// Selects a named list instead of the default list.
@@ -312,14 +386,12 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
         self
     }
 
-    fn query<'s>(
+    fn query(
         &self,
         mut query: Builder<M>,
-        filters: &[Filter<A>],
-        sort: Option<&'s str>,
-        direction: Direction,
+        list: &mut ResolvedList<A>,
         attributes: &[&Field<M>],
-    ) -> laravel::Result<(Builder<M>, Vec<&'s str>)> {
+    ) -> laravel::Result<(Builder<M>, Vec<&'static str>)> {
         // Resolve names through the model, never through caller-supplied SQL identifiers.
         let column = |name: &str| {
             attributes
@@ -330,20 +402,34 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
         let qualified = |name: &str| db::col(format!("{}.{name}", M::META.table));
         let mut required = Vec::new();
         for (name, value) in &self.filters {
-            let name = name.resolve::<M>()?;
-            let filter = filters
-                .iter()
+            let invalid = || invalid_selection(format!("filters.{}", name.name));
+            let name = name.resolve::<M>().map_err(|_| invalid())?;
+            let filter = list
+                .filters
+                .iter_mut()
                 .find(|filter| filter.name() == name)
-                .ok_or_else(|| laravel::Error::msg("invalid resource filter"))?;
+                .ok_or_else(invalid)?;
             let field = column(filter.attribute_name())?;
             query =
                 query.filter(qualified(field.name).eq(filter.bind(self.access, field, value)?));
             required.push(field.field);
         }
 
+        let (sort, direction) = if let Some(requested) = &self.sort {
+            let name = requested
+                .resolve::<M>()
+                .map_err(|_| invalid_selection("sort"))?;
+            if !list.sortable.contains(name) {
+                return Err(invalid_selection("sort"));
+            }
+            (Some(name), self.direction)
+        } else {
+            (list.sort.map(|field| field.name), list.direction)
+        };
         if let Some(name) = sort {
-            required.push(name);
-            let name = column(name)?.name;
+            let field = column(name)?;
+            required.push(field.field);
+            let name = field.name;
             if name != M::META.key.name() {
                 query = query.order_by(qualified(name).order(direction));
             }
@@ -355,110 +441,154 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
     }
 }
 
+#[cfg(feature = "database")]
+impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
+    fn layers(&self) -> laravel::Result<Vec<&RecordList<A>>> {
+        let mut layers = Vec::new();
+        if let Some(name) = &self.list {
+            layers.push(
+                self.resource
+                    .lists
+                    .get(name.as_str())
+                    .ok_or_else(|| laravel::Error::msg("unknown resource list"))?,
+            );
+        }
+        if let Some(default) = &self.resource.list {
+            layers.push(default);
+            if let Some(table) = &self.resource.table {
+                layers.push(&table.defaults);
+            }
+        } else if layers.is_empty() {
+            return Err(laravel::Error::msg("resource has no default list"));
+        }
+        Ok(layers)
+    }
+
+    fn selection(
+        &self,
+        layers: &[&RecordList<A>],
+        controls: Option<&(dyn Fn(&str) -> bool + Sync)>,
+    ) -> laravel::Result<(ResolvedList<A>, Vec<&'static Field<M>>)> {
+        let mut list = RecordList::resolve(
+            layers,
+            self.access,
+            self.page,
+            self.per_page,
+            &[5, 10, 25, 50],
+            self.sort.is_none() || self.only.is_some(),
+        )?;
+        let only = layers.iter().find_map(|list| list.only.as_deref());
+        let sorts = layers.iter().find_map(|list| list.sorts.as_deref());
+        for field in sorts
+            .into_iter()
+            .flatten()
+            .chain(self.only.iter().flatten())
+        {
+            field.resolve::<M>()?;
+        }
+        let within_cap = |name: &str| {
+            self.only
+                .as_ref()
+                .is_none_or(|fields| fields.iter().any(|field| field.name == name))
+        };
+        let selected = Attributes::selected::<M>(
+            self.resource.readable_attributes(),
+            self.access,
+            only,
+            |name| {
+                (controls.is_some() || self.sort.as_ref().is_some_and(|sort| sort.name == name))
+                    && within_cap(name)
+                    && sorts.is_none_or(|sorts| sorts.iter().any(|field| field.name == name))
+            },
+        )?;
+        let mut attributes = selected.fields;
+        list.sortable = selected.sortable;
+        if let Some(sort) = list.sort {
+            let name = sort.resolve::<M>()?;
+            if !attributes.iter().any(|field| field.field == name) {
+                return Err(laravel::Error::msg("unavailable default resource sort"));
+            }
+            if !within_cap(name) {
+                list.sort = None;
+                list.direction = Direction::Asc;
+            }
+        }
+        attributes.retain(|field| within_cap(field.field));
+        for filter in &list.filters {
+            filter.validate::<M>()?;
+        }
+        list.filters.retain(|filter| {
+            attributes
+                .iter()
+                .any(|field| field.field == filter.attribute_name())
+        });
+        if let Some(can_sort) = controls {
+            list.sortable.retain(|name| can_sort(name));
+            list.fields = Some(attributes.iter().map(|field| field.field).collect());
+        }
+        Ok((list, attributes))
+    }
+
+    pub(crate) async fn read(
+        self,
+        controls: Option<&(dyn Fn(&str) -> bool + Sync)>,
+    ) -> laravel::Result<(Paginator<Record<M::Key>>, ResolvedList<A>)> {
+        self.resource.authorize_view_any(self.access).await?;
+        let layers = self.layers()?;
+        let (mut list, attributes) = self.selection(&layers, controls)?;
+
+        let mut scope = self.resource.scoped(self.access, None).unordered();
+        for condition in layers.iter().rev().flat_map(|list| &list.conditions) {
+            scope = scope.filter((condition.0)(self.access));
+        }
+        // Paginate the model's keys once even if the source joins multiple matching rows.
+        // Comparing or grouping whole rows isn't portable for columns like PostgreSQL JSON.
+        let keys = scope.clone().select_column(M::META.key.expr());
+        let models = Builder::new(scope.on.clone(), M::META.table.into())
+            .filter(M::META.key.expr().is_in(keys));
+        let (query, required) = self.query(models, &mut list, &attributes)?;
+        let page = query.paginate(list.size).page(self.page).await?;
+
+        let checked = |model: &M| {
+            let record = project(model, &attributes)?;
+            if required
+                .iter()
+                .any(|name| !record.attributes.contains_key(*name))
+            {
+                return Err(laravel::Error::msg("unavailable resource attribute"));
+            }
+            Ok(record)
+        };
+        // Laravel's metadata doesn't expose Serde exclusions. Even an empty filtered page
+        // could reveal a hidden field through its total. Check one scoped model in that case.
+        if page.items().is_empty()
+            && !required.is_empty()
+            && let Some(model) = scope.first().await?
+        {
+            checked(&model)?;
+        }
+
+        let records = page
+            .items()
+            .iter()
+            .map(checked)
+            .collect::<laravel::Result<_>>()?;
+        Ok((
+            Paginator::new(records, page.total(), list.size, self.page),
+            list,
+        ))
+    }
+}
+
+#[cfg(feature = "database")]
 impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Paginate<'a, M, A> {
     type Output = laravel::Result<Paginator<Record<M::Key>>>;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
 
     fn into_future(self) -> Self::IntoFuture {
-        Box::pin(async move {
-            self.resource.authorize_view_any(self.access).await?;
-
-            let empty = RecordList::new();
-            let default = self.resource.list.as_ref();
-            let (list, defaults) = match self.list.as_deref() {
-                Some(name) => (
-                    self.resource
-                        .lists
-                        .get(name)
-                        .ok_or_else(|| laravel::Error::msg("unknown resource list"))?,
-                    default.unwrap_or(&empty),
-                ),
-                None => (
-                    default.ok_or_else(|| laravel::Error::msg("resource has no default list"))?,
-                    &empty,
-                ),
-            };
-            let size = list.page_size(defaults, self.access, self.page, self.per_page)?;
-            let requested = self
-                .sort
-                .as_ref()
-                .map(AttributeName::resolve::<M>)
-                .transpose()?;
-            let (sort, direction) = if let Some(name) = requested {
-                if let Some(sorts) = list.sorts.as_ref().or(defaults.sorts.as_ref()) {
-                    for field in sorts {
-                        field.resolve::<M>()?;
-                    }
-                    if !sorts.iter().any(|field| field.name == name) {
-                        return Err(laravel::Error::msg("invalid resource sort"));
-                    }
-                }
-                (Some(name), self.direction)
-            } else if let Some((field, direction)) = list
-                .default_sort
-                .as_ref()
-                .or(defaults.default_sort.as_ref())
-            {
-                let direction = (direction.0)(self.access);
-                let field = (field.0)(self.access);
-                if let Some(field) = field {
-                    field.resolve::<M>()?;
-                }
-                (field.map(|field| field.name), direction)
-            } else {
-                (None, Direction::Asc)
-            };
-
-            let only = list.only.as_deref().or(defaults.only.as_deref());
-            let attributes = self
-                .resource
-                .attributes
-                .selected(self.access, only, requested)?;
-            let filters = match (&list.filters, &defaults.filters) {
-                (Some(filters), defaults) => {
-                    filters.resolve::<M>(self.access, defaults.as_ref())?
-                }
-                (None, Some(filters)) => filters.resolve::<M>(self.access, None)?,
-                (None, None) => Vec::new(),
-            };
-
-            let mut scope = self.resource.scoped(self.access, None).unordered();
-            for condition in defaults.conditions.iter().chain(&list.conditions) {
-                scope = scope.filter((condition.0)(self.access));
-            }
-            // Paginate the model's keys once even if the source joins multiple matching rows.
-            // Comparing or grouping whole rows isn't portable for columns like PostgreSQL JSON.
-            let keys = scope.clone().select_column(M::META.key.expr());
-            let models = Builder::new(scope.on.clone(), M::META.table.into())
-                .filter(M::META.key.expr().is_in(keys));
-            let (query, required) = self.query(models, &filters, sort, direction, &attributes)?;
-            let page = query.paginate(size).page(self.page).await?;
-
-            let checked = |model: &M| {
-                let record = project(model, &attributes)?;
-                if required
-                    .iter()
-                    .any(|name| !record.attributes.contains_key(*name))
-                {
-                    return Err(laravel::Error::msg("unavailable resource attribute"));
-                }
-                Ok(record)
-            };
-            // Laravel's metadata doesn't expose Serde exclusions. Even an empty filtered page
-            // could reveal a hidden field through its total. Check one scoped model in that case.
-            if page.items().is_empty()
-                && !required.is_empty()
-                && let Some(model) = scope.first().await?
-            {
-                checked(&model)?;
-            }
-
-            let records = page
-                .items()
-                .iter()
-                .map(checked)
-                .collect::<laravel::Result<_>>()?;
-            Ok(Paginator::new(records, page.total(), size, self.page))
-        })
+        Box::pin(async move { Ok(self.read(None).await?.0) })
     }
 }
+
+#[cfg(all(test, feature = "database"))]
+mod tests;

@@ -3,13 +3,17 @@ import { reverb } from '@filament-hq/ui/reverb';
 import { createInertiaApp, type ResolvedComponent } from '@inertiajs/react';
 
 import { RatingField, type RatingFieldProps } from './filament/rating';
+import { StatusColumn } from './filament/status-column';
 
 const pages = import.meta.glob<{ default: ResolvedComponent }>('./pages/**/*.tsx');
 
 void createInertiaApp({
     resolve: createPageResolver(async (name) => (await pages[`./pages/${name}.tsx`]()).default, {
         realtime: reverb(),
-        components: { rating: (props: RatingFieldProps, { slots }) => <RatingField {...props} slots={slots} /> },
+        components: {
+            rating: (props: RatingFieldProps, { slots }) => <RatingField {...props} slots={slots} />,
+            'status-column': StatusColumn,
+        },
     }),
     progress: {
         color: 'var(--primary, var(--primary-500))',

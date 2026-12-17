@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
@@ -13,6 +14,7 @@ import (
 // SelectFilter limits equality comparisons to enabled option keys.
 type SelectFilter struct {
 	Filter
+	choices []forms.SelectOption
 	options map[string]any
 	load    func(context.Context) ([]forms.SelectOption, error)
 }
@@ -37,7 +39,7 @@ func (f *SelectFilter) WithoutAttribute() *SelectFilter {
 }
 
 // Options replaces the choices with value and label pairs, select options or
-// a callback that runs only when the caller requests this filter.
+// a callback that runs only when comparing or displaying this filter.
 func (f *SelectFilter) Options[V [][2]string | []forms.SelectOption | func(context.Context) ([]forms.SelectOption, error)](options V) *SelectFilter {
 	switch value := any(options).(type) {
 	case [][2]string:
@@ -52,12 +54,16 @@ func (f *SelectFilter) Options[V [][2]string | []forms.SelectOption | func(conte
 		if err != nil {
 			panic(err)
 		}
+		f.choices = slices.Clone(value)
+		for index := range f.choices {
+			f.choices[index].Options = slices.Clone(f.choices[index].Options)
+		}
 		f.options, f.load = fixed, nil
 	case func(context.Context) ([]forms.SelectOption, error):
 		if value == nil {
 			panic("filament: Options takes a callback, not nil")
 		}
-		f.options, f.load = nil, value
+		f.choices, f.options, f.load = nil, nil, value
 	}
 
 	return f
@@ -67,29 +73,56 @@ func (f *SelectFilter) Options[V [][2]string | []forms.SelectOption | func(conte
 func (f *SelectFilter) ResolveValue(ctx context.Context, value any) (any, error) {
 	key := reflect.ValueOf(value)
 	if !keys.IsScalar(key.Kind()) {
-		return nil, errors.New("filament: invalid filter")
+		return nil, filament.InvalidSelection("filters." + f.name)
 	}
-	allowed := f.options
-	if f.load != nil {
-		options, err := f.load(ctx)
-		if err != nil {
-			return nil, err
-		}
-		allowed, err = optionKeys(options)
-		if err != nil {
-			return nil, err
-		}
+	resolved, err := f.resolve(ctx)
+	if err != nil {
+		return nil, err
 	}
-	option, ok := allowed[keys.String(key)]
+	option, ok := resolved.options[keys.String(key)]
 	if !ok {
-		return nil, errors.New("filament: invalid filter")
+		return nil, filament.InvalidSelection("filters." + f.name)
 	}
 
 	return option, nil
 }
 
-// Clone returns a copy for a named list to customize.
+// ForTable uses the same choices for the comparison and its local select.
+func (f *SelectFilter) ForTable(ctx context.Context) (context.Context, filament.Field, error) {
+	resolved, err := f.resolve(ctx)
+	if err != nil {
+		return ctx, nil, err
+	}
+	if f.load != nil {
+		ctx = context.WithValue(ctx, selectOptionsKey{f}, resolved)
+	}
+
+	return ctx, forms.NewSelect(f.name).Options(resolved.choices), nil
+}
+
+// Clone returns a copy for a list to customize.
 func (f *SelectFilter) Clone() filament.ListFilter { return new(*f) }
+
+type selectOptionsKey struct{ filter *SelectFilter }
+
+func (f *SelectFilter) resolve(ctx context.Context) (*SelectFilter, error) {
+	if f.load == nil {
+		return f, nil
+	}
+	if resolved, ok := ctx.Value(selectOptionsKey{f}).(*SelectFilter); ok {
+		return resolved, nil
+	}
+	choices, err := f.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	allowed, err := optionKeys(choices)
+	if err != nil {
+		return nil, err
+	}
+
+	return &SelectFilter{Filter: f.Filter, choices: choices, options: allowed}, nil
+}
 
 func optionKeys(options []forms.SelectOption) (map[string]any, error) {
 	allowed := make(map[string]any, len(options))

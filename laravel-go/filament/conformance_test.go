@@ -629,6 +629,7 @@ func conformanceFixture() *filament.Panel {
 		entriesConformancePage(),
 		textEntriesConformancePage(),
 		repeatableEntriesConformancePage(),
+		tablesConformancePage(),
 		formSettingsConformancePage(),
 		filament.NewPage("protected-defaults").Content([]filament.Component{
 			recordingConformanceForm("form",

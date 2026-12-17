@@ -16,6 +16,8 @@ mod section_slots;
 mod select_defaults;
 #[path = "conformance/subjects.rs"]
 mod subjects;
+#[path = "conformance/tables.rs"]
+mod tables;
 #[path = "common/user.rs"]
 mod user;
 
@@ -299,6 +301,7 @@ fn fixture() -> Panel {
             Ok(format!("shipments.{}", shipment["id"]))
         })
         .realtime(true)]),
+        tables::page(),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
         item_defaults(),

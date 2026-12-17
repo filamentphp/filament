@@ -88,6 +88,8 @@ it('creates a project with owned tasks and continues editing through a server se
     $state = $response->json('props.page.schema.0.schema.0.props.state');
     expect($state['tasks.0.name'])->toBe('Publish release notes')
         ->and($state['tasks.1._record'])->toBe($task->id)->and($state['tasks.1.name'])->toBe('Approve the changelog');
+    $this->get('/admin/tables', ['X-Inertia' => 'true', 'X-Inertia-Version' => $page->viewData('page')['version']])
+        ->assertOk()->assertJsonPath('props.page.schema.2.schema.0.props.records.0.cells.0.props.state', 'Release preparation');
 
     $this->postJson('/admin/projects', ['component' => 'project', 'method' => 'submit', 'state' => ['name' => 'Release preparation', 'tasks' => []]])->assertOk();
     expect(Task::count())->toBe(0);

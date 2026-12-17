@@ -46,6 +46,8 @@ export type {
     SelectOption,
     SelectOptionGroup,
     TableColumn,
+    TableProps,
+    TextColumnProps,
     TextContent,
     TextEntryProps,
     TextInputFieldProps,
@@ -90,6 +92,7 @@ export { Center } from './center'
 export { Section } from './section'
 export { SimpleHeader } from './simple-header'
 export { sanitizeRichContent } from './rich-content'
+export { TextColumn } from './table'
 export { Text } from './text'
 export { Entry, EntryLayout } from './infolists/entry'
 export { RepeatableEntry } from './infolists/repeatable-entry'

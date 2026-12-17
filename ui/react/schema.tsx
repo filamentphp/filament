@@ -51,6 +51,7 @@ import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
 import { SimpleHeader } from './simple-header'
+import { Table, TextColumn } from './table'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
 import { UnorderedList } from './unordered-list'
@@ -127,6 +128,8 @@ export const builtInRenderers: {
         ) => <RepeatableItem schema={schema}>{children}</RepeatableItem>,
         { hideWhenEmpty: true, scopesIds: true },
     ),
+    table: (props, { key }) => <Table initial={props} componentKey={key} />,
+    'text-column': (props) => <TextColumn {...props} />,
     'unordered-list': Object.assign(
         (
             props: SchemaComponentProps['unordered-list'],

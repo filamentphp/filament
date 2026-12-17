@@ -205,6 +205,9 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `modal.close-button` | `heroicon-m-x-mark` | Button to close a modal |
 | `panels::topbar.group.toggle-button` | `heroicon-m-chevron-down` | Button to open a navigation group in the topbar |
 | `section.collapse-button` | `heroicon-m-chevron-down` | Button to collapse a section |
+| `tables::header-cell.sort-asc-button` | `heroicon-m-chevron-up` | Table column sorted in ascending order |
+| `tables::header-cell.sort-button` | `heroicon-m-chevron-down` | Sortable table column with no active sort |
+| `tables::header-cell.sort-desc-button` | `heroicon-m-chevron-down` | Table column sorted in descending order |
 
 ## Bundling icons
 

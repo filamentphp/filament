@@ -29,7 +29,7 @@ func Projects() *filament.Resource[Project] {
 }
 ```
 
-This example allows every caller to read every project in the model's query. Without `Attributes()`, callers still receive each record's key.
+This example allows every caller to read every project in the model's query. Without `Attributes()`, Filament uses the columns bound to the resource's [table](../tables/overview#inferring-resource-attributes-and-lists), or returns only the key if there's no table.
 
 Each result is a `filament.Record`, not a model. Its `Key` holds the primary key and its `Attributes` map uses database column names. Filament leaves out relationships and fields tagged `json:"-"`.
 
@@ -198,7 +198,7 @@ By default, a filter uses the attribute of the same name. In this example, `cost
 
 Like a [select field](../forms/select), `Options()` accepts value and label pairs or a `[]forms.SelectOption`. Use `forms.NewSelectOption(project.ID, project.Name)` to compare against the original string or integer ID, even when the caller supplies a string. Give each key a distinct string representation.
 
-To load options only when the caller uses the filter, pass a callback to `Options()`. This example assumes your user model has an `IsAdmin` boolean:
+To load options only when the caller uses the filter or a table displays it, pass a callback to `Options()`. This example assumes your user model has an `IsAdmin` boolean:
 
 ```go
 import (
@@ -321,6 +321,8 @@ func ActiveProjects(ctx context.Context, projects filament.ResourceReader) (*pag
 ```
 
 Use `page.Items()` for the records and `page.Total()` for the number of matching records across all pages. `Paginate()` returns an error for unavailable lists, filters, sorts and page sizes.
+
+Use `errors.AsType[filament.InvalidSelection](err)` to identify an invalid `page`, `perPage`, `sort`, `direction` or `filters.{name}` separately from a configuration or callback error.
 
 ## Reading records outside a request
 

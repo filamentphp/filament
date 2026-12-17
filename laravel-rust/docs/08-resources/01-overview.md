@@ -29,7 +29,15 @@ fn projects() -> Resource<Project, User> {
 }
 ```
 
-This example allows every caller to read every project in the model's query. Without `attributes()`, callers still receive each record's key.
+This example allows every caller to read every project in the model's query. Without `attributes()` or a [table](../tables/overview), callers receive only each record's key.
+
+## Inferring attributes from a table
+
+When you omit `attributes()`, `table()` makes the attributes bound to its columns available to `find()` and `paginate()`. Calling `attributes()` replaces that selection, even when the list is empty or a callback returns no attributes.
+
+The table also supplies the default list's `only()` selection, filters, sort order and page sizes. Settings on `list()` override those defaults individually, and named lists inherit the result. `without_list()` removes those defaults from named lists without changing the resource's attributes.
+
+## Choosing attributes
 
 Wherever you specify an attribute, you may pass a column from the resource's model or a Rust field name. `Attribute::new(Project::name)` and `Attribute::new("name")` both select the `name` field, even when `#[column]` maps it to a different database column.
 
@@ -137,7 +145,7 @@ fn project_list<A>() -> RecordList<A> {
 
 By default, both filters use the attribute of the same name. Passing a model column instead of a string to `new()` or `attribute()` also tells Filament how to interpret the filter value. For example, on PostgreSQL, `Filter::new(Invoice::organization_id)` binds a UUID instead of text if `organization_id` is a UUID.
 
-For a typed `SelectFilter`, option keys must deserialize to the column's type. Use `Filter` for booleans.
+For a typed `SelectFilter`, option keys must deserialize to the column's type. Use `Filter` for booleans. Typed numeric and boolean columns accept text from filter controls, while text columns preserve codes such as `"010"`.
 
 Use `attribute()` to target another attribute. Here, callers can filter by `cost` when the resource makes `budget` readable. Use `without_attribute()` to restore the attribute and type inferred by `new()`.
 

@@ -32,6 +32,7 @@ use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
+use Filament\Resources\Record;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Center;
@@ -47,6 +48,9 @@ use Filament\Schemas\TableColumn;
 use Filament\SimplePage;
 use Filament\Size;
 use Filament\SlideOverPosition;
+use Filament\Tables\Columns\Column;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Filament\TextSize;
 use Filament\Upload;
 use Filament\Width;
@@ -57,6 +61,14 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 use Opis\JsonSchema\Validator;
+
+class ConformanceStatusColumn extends Column
+{
+    public function getType(): string
+    {
+        return 'status-column';
+    }
+}
 
 dataset('conformance cases', static function (): iterable {
     $root = __DIR__ . '/../../../conformance/cases';
@@ -341,6 +353,12 @@ class ConformanceFixture
                     ->subject(['id' => 7, 'status' => 'In transit'])
                     ->subjectKey(static fn (array $subject): string => "shipments.{$subject['id']}")
                     ->realtime(),
+            ]),
+            Page::make('tables')->content([
+                Table::make()->key('recent')
+                    ->columns([TextColumn::make('name'), ConformanceStatusColumn::make('status')])
+                    ->records(static fn (): array => ['p7' => ['name' => 'Oak', 'status' => 'open']])
+                    ->recordUrl(static fn (Record $record): string => '/projects/' . $record->key),
             ]),
             Page::make('numbers')->title('Numbers')->content([static::recordingForm('numbers', [
                 TextInput::make('quantity')->integer()->minValue(1)->maxValue(100),

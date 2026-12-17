@@ -4,8 +4,8 @@ namespace Filament\Resources;
 
 use Closure;
 use Filament\Resources\Filters\Filter;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
+use Filament\Resources\Filters\SelectFilter;
+use Filament\Tables\Columns\Column;
 use InvalidArgumentException;
 use LogicException;
 
@@ -176,7 +176,7 @@ class RecordList
 
     final public function getDefaultPaginationPageOption(): int
     {
-        return $this->resolvePageSize(null);
+        return $this->resolvePageSize($this->validatePageOptions($this->getPaginationPageOptions()), null);
     }
 
     protected function getConfiguredDefaultPaginationPageOption(): ?int
@@ -225,6 +225,11 @@ class RecordList
         $list = clone $this;
         $list->defaults = $defaults;
 
+        // Keep edits to inherited filters on this builder without evaluating dynamic definitions.
+        if (($list->filters === null) && is_array($defaults->filters)) {
+            $list->filters = array_map(static fn (Filter $filter): Filter => clone $filter, $defaults->getFilters());
+        }
+
         return $list;
     }
 
@@ -255,21 +260,9 @@ class RecordList
         return array_values($filters);
     }
 
-    /** @internal */
-    public function getPageSize(int $page, ?int $perPage): int
+    /** @param non-empty-list<positive-int> $options */
+    private function resolvePageSize(array $options, ?int $perPage): int
     {
-        $perPage = $this->resolvePageSize($perPage);
-
-        if (($page < 1) || ($page > intdiv(PHP_INT_MAX, $perPage))) {
-            throw new InvalidArgumentException('Invalid page.');
-        }
-
-        return $perPage;
-    }
-
-    private function resolvePageSize(?int $perPage): int
-    {
-        $options = $this->validatePageOptions($this->getPaginationPageOptions());
         $default = $this->getConfiguredDefaultPaginationPageOption() ?? (in_array(10, $options, true) ? 10 : $options[0]);
 
         if (! in_array($default, $options, true)) {
@@ -277,64 +270,101 @@ class RecordList
         }
 
         if (($perPage !== null) && ! in_array($perPage, $options, true)) {
-            throw new InvalidArgumentException('Invalid page size.');
+            throw new InvalidSelection('perPage');
         }
 
         return $perPage ?? $default;
     }
 
     /**
-     * @param  Builder<Model>  $query
      * @param  array<string, Attribute>  $attributes
      * @param  array<string, mixed>  $filters
+     * @param  list<string> | null  $only
+     * @param  array<string, Column> | null  $columns
      *
      * @internal
      */
-    public function apply(Builder $query, array $attributes, array $filters, ?string $sort, string $direction): void
-    {
+    public function select(
+        array $attributes,
+        array $filters,
+        ?string $sort,
+        string $direction,
+        int $page,
+        ?int $perPage,
+        ?array $only = null,
+        ?array $columns = null,
+    ): ListSelection {
+        $options = $this->validatePageOptions($this->getPaginationPageOptions());
+        $perPage = $this->resolvePageSize($options, $perPage);
+
+        if (($page < 1) || ($page > intdiv(PHP_INT_MAX, $perPage))) {
+            throw new InvalidSelection('page');
+        }
+
+        if (! in_array($direction, ['asc', 'desc'], true)) {
+            throw new InvalidSelection('direction');
+        }
+
+        if (($sort === null) || ($only !== null)) {
+            [$defaultSort, $defaultDirection] = $this->getDefaultSort();
+
+            if (($defaultSort !== null) && ! isset($attributes[$defaultSort])) {
+                throw new InvalidArgumentException('Invalid default sort.');
+            }
+        }
+
+        if ($only !== null) {
+            $attributes = array_intersect_key($attributes, array_flip($only));
+        }
+
+        $sorts = [];
+
+        if (($columns !== null) || ($sort !== null)) {
+            $allowed = $this->getSorts();
+
+            foreach ($attributes as $attribute) {
+                $name = $attribute->getName();
+
+                if (($columns === null) ? ($sort !== $name) : ! isset($columns[$name])) {
+                    continue;
+                }
+
+                if ((($allowed === null) || in_array($name, $allowed, true)) && $attribute->isSortable() && (($columns === null) || $columns[$name]->allowsSort($attribute))) {
+                    $sorts[] = $name;
+                }
+            }
+        }
+
+        if ($sort === null) {
+            [$sort, $direction] = (($defaultSort !== null) && ! isset($attributes[$defaultSort])) ? [null, 'asc'] : [$defaultSort, $defaultDirection];
+        } elseif (! in_array($sort, $sorts, true)) {
+            throw new InvalidSelection('sort');
+        }
+
         $available = [];
 
         foreach ($this->getFilters() as $filter) {
             if (isset($attributes[$filter->getAttribute()])) {
+                if (($columns !== null) && isset($filters[$filter->getName()]) && ($filter instanceof SelectFilter)) {
+                    $filter = (clone $filter)->options($filter->getOptions());
+                }
                 $available[$filter->getName()] = $filter;
             }
         }
+
+        $values = [];
 
         foreach ($filters as $name => $value) {
             $filter = $available[$name] ?? null;
             $value = $filter?->resolveValue($value);
 
             if ($value === null) {
-                throw new InvalidArgumentException('Invalid filter.');
+                throw new InvalidSelection('filters.' . $name);
             }
 
-            $query->where($query->qualifyColumn($filter->getAttribute()), '=', $value);
+            $values[$name] = $value;
         }
 
-        if (! in_array($direction, ['asc', 'desc'], true)) {
-            throw new InvalidArgumentException('Invalid sort.');
-        }
-
-        if ($sort === null) {
-            [$sort, $direction] = $this->getDefaultSort();
-        } else {
-            $sorts = $this->getSorts();
-
-            if ((($sorts !== null) && (! in_array($sort, $sorts, true))) || (! isset($attributes[$sort])) || (! $attributes[$sort]->isSortable())) {
-                throw new InvalidArgumentException('Invalid sort.');
-            }
-        }
-
-        if ($sort !== null) {
-            if (! isset($attributes[$sort])) {
-                throw new InvalidArgumentException('Invalid sort.');
-            }
-
-            $query->orderBy($query->qualifyColumn($sort), $direction);
-        }
-
-        if ($sort !== $query->getModel()->getKeyName()) {
-            $query->orderBy($query->getModel()->getQualifiedKeyName(), $direction);
-        }
+        return new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage);
     }
 }

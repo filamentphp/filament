@@ -1,0 +1,21 @@
+//! Tables backed by resource lists or application-supplied records.
+
+mod column;
+mod table;
+mod text_column;
+
+pub use column::{Column, ColumnState, IntoColumns};
+#[cfg(feature = "database")]
+pub use laravel::db::Direction;
+pub use table::{ListOptions, Records, Table};
+pub use text_column::TextColumn;
+
+/// The order requested from a standalone table's record provider.
+#[cfg(not(feature = "database"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Direction {
+    /// Smallest values first.
+    Asc,
+    /// Largest values first.
+    Desc,
+}

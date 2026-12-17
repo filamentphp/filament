@@ -235,17 +235,7 @@ impl<User> Panel<User> {
     /// Returns an error if the slug isn't registered or either type differs.
     #[cfg(feature = "database")]
     pub fn resource<M: Model, A: 'static>(&self, slug: &str) -> laravel::Result<&Resource<M, A>> {
-        self.settings
-            .resources
-            .iter()
-            .find(|resource| resource.slug == slug)
-            .and_then(|resource| resource.definition.downcast_ref())
-            .ok_or_else(|| {
-                laravel::Error::msg(format!(
-                    "no matching resource [{slug}] in panel [{}]",
-                    self.settings.id
-                ))
-            })
+        self.settings.resource(slug)
     }
 
     /// Registers groups for the panel's navigation, after any that earlier calls registered.
@@ -281,6 +271,23 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
+    #[cfg(feature = "database")]
+    pub(crate) fn resource<M: Model, A: 'static>(
+        &self,
+        slug: &str,
+    ) -> laravel::Result<&Resource<M, A>> {
+        self.resources
+            .iter()
+            .find(|resource| resource.slug == slug)
+            .and_then(|resource| resource.definition.downcast_ref())
+            .ok_or_else(|| {
+                laravel::Error::msg(format!(
+                    "no matching resource [{slug}] in panel [{}]",
+                    self.id
+                ))
+            })
+    }
+
     fn url(&self, page: &Page) -> String {
         self.route(page.slug())
     }

@@ -25,6 +25,7 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
                     { "label": "Publishing", "url": "/admin/publishing", "active": false },
                     { "label": "Teams", "url": "/admin/teams", "active": false },
                     { "label": "Projects", "url": "/admin/projects", "active": false },
+                    { "label": "Project tables", "url": "/admin/tables", "active": false },
                     { "label": "File uploads", "url": "/admin/file-uploads", "active": false },
                 ] },
                 { "label": "Settings", "icon": "heroicon-o-cog-6-tooth", "items": [
@@ -35,6 +36,26 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
             ]),
         )
         .equals("page.subheading", "Your workspace at a glance.");
+}
+
+#[laravel::test]
+async fn the_project_table_opens_the_selected_project(app: Application) {
+    let app = common::as_admin(&app).await;
+    app.get("/admin/tables")
+        .await
+        .assert_inertia()
+        .equals("page.schema.1.props.total", 5)
+        .equals("page.schema.1.props.records.0.key", "p2");
+
+    app.post("/admin/tables")
+        .json(json!({"component":"recent", "method":"openRecord", "arguments":{"filters":{"status":"open"},"page":2,"key":"p7"}}))
+        .await
+        .assert_ok()
+        .assert_json_path("result", "/admin/tables?project=p7");
+    app.get("/admin/tables?project=p7")
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.content", "Selected project: Oak");
 }
 
 #[laravel::test]

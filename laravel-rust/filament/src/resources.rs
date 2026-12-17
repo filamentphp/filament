@@ -1,37 +1,79 @@
 //! Panel-local, scoped reads and actions on Laravel models.
 
+#[cfg(feature = "database")]
 mod attribute;
 mod attribute_name;
 pub mod filters;
 mod record_list;
 
-use std::any::Any;
-use std::collections::BTreeMap;
 use std::fmt;
-use std::future::IntoFuture;
-use std::pin::Pin;
-use std::sync::Arc;
+#[cfg(feature = "database")]
+use std::{any::Any, collections::BTreeMap, future::IntoFuture, pin::Pin, sync::Arc};
 
-use laravel::auth::{Ability, Access};
-use laravel::db::{Builder, Condition, Direction, Value as DatabaseValue};
-use laravel::model::{Field, Model};
-use laravel::str::Str;
+#[cfg(feature = "database")]
+use laravel::{
+    OrAbort,
+    auth::{Ability, Access, Authenticatable},
+    db::{Builder, Condition, Value as DatabaseValue},
+    http::Request,
+    model::{Field, Model},
+    str::Str,
+};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+#[cfg(feature = "database")]
 use crate::actions::{Action, Actions, RegisteredAction};
+#[cfg(feature = "database")]
 use crate::forms::BoxFuture;
+use crate::tables::Direction;
+#[cfg(feature = "database")]
+use crate::tables::Table;
+#[cfg(feature = "database")]
 pub use attribute::{Attribute, AttributeGroup, Attributes};
 pub use attribute_name::{AttributeName, IntoAttributeNames};
-pub use record_list::{IntoDefaultSort, Paginate, RecordList};
+#[cfg(feature = "database")]
+pub use record_list::Paginate;
+pub(crate) use record_list::ResolvedList;
+pub use record_list::{IntoDefaultSort, RecordList};
 
+#[derive(Debug)]
+pub(crate) struct InvalidSelection(pub(crate) String);
+
+impl fmt::Display for InvalidSelection {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "invalid selection for {}", self.0)
+    }
+}
+
+impl std::error::Error for InvalidSelection {}
+
+pub(crate) fn invalid_selection(field: impl Into<String>) -> laravel::Error {
+    laravel::Error::new(422, InvalidSelection(field.into()))
+}
+
+#[cfg(feature = "database")]
+pub(crate) async fn request_user<U: Authenticatable>(request: &Request) -> laravel::Result<U> {
+    request.user::<U>().await?.or_abort(401)
+}
+
+#[cfg(feature = "database")]
+pub(crate) fn request_extension<A: Send + Sync + 'static>(
+    request: &Request,
+) -> laravel::Result<&A> {
+    request.extension::<A>().or_abort(403)
+}
+
+#[cfg(feature = "database")]
 type Scope<M, A> = Box<dyn Fn(&A, Builder<M>) -> Builder<M> + Send + Sync>;
+#[cfg(feature = "database")]
 type AuthorizeResource<A> = Box<dyn Fn(&A) -> BoxFuture<'_, Access> + Send + Sync>;
+#[cfg(feature = "database")]
 type AuthorizeRecord<M, A> =
     Box<dyn for<'a> Fn(&'a A, &'a M) -> BoxFuture<'a, Access> + Send + Sync>;
 
 /// A fixed value or a callback evaluated for the current caller.
-pub struct Rule<A, T>(Box<dyn Fn(&A) -> T + Send + Sync>);
+pub struct Rule<A, T>(pub(crate) Box<dyn Fn(&A) -> T + Send + Sync>);
 
 impl<A, T> fmt::Debug for Rule<A, T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -57,6 +99,7 @@ impl<A> From<Direction> for Rule<A, Direction> {
     }
 }
 
+#[cfg(feature = "database")]
 impl<A> From<Condition> for Rule<A, Condition> {
     fn from(condition: Condition) -> Self {
         Self(Box::new(move |_| condition.clone()))
@@ -100,18 +143,21 @@ impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoI
 }
 
 /// A model query, reads and actions for callers with verified application access `A`.
+#[cfg(feature = "database")]
 pub struct Resource<M: Model, A> {
     slug: String,
     query: fn() -> Builder<M>,
     scopes: Vec<Scope<M, A>>,
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
-    attributes: Attributes<A>,
+    attributes: Option<Attributes<A>>,
+    table: Option<Table<A>>,
     list: Option<RecordList<A>>,
     lists: BTreeMap<&'static str, RecordList<A>>,
     pub(crate) actions: Actions,
 }
 
+#[cfg(feature = "database")]
 impl<M: Model, A> Resource<M, A> {
     /// Starts with a default list and key-only results.
     ///
@@ -125,7 +171,8 @@ impl<M: Model, A> Resource<M, A> {
             scopes: Vec::new(),
             view_any: None,
             view: None,
-            attributes: Vec::<Attribute<A>>::new().into(),
+            attributes: None,
+            table: None,
             list: Some(RecordList::new()),
             lists: BTreeMap::new(),
             actions: Actions::default(),
@@ -250,8 +297,33 @@ impl<M: Model, A> Resource<M, A> {
     /// Replaces the attributes and groups with a fixed list or a callback evaluated per read.
     #[must_use]
     pub fn attributes(mut self, attributes: impl Into<Attributes<A>>) -> Self {
-        self.attributes = attributes.into();
+        self.attributes = Some(attributes.into());
         self
+    }
+
+    /// Sets the table and its defaults for attributes and the default list.
+    ///
+    /// # Panics
+    /// Panics when the table supplies its own source or names a list.
+    #[must_use]
+    pub fn table(mut self, table: Table<A>) -> Self {
+        table.validate_definition();
+        self.table = Some(table);
+        self
+    }
+
+    pub(crate) fn table_definition(&self) -> Option<&Table<A>> {
+        self.table.as_ref()
+    }
+
+    pub(crate) fn infers_attributes(&self) -> bool {
+        self.attributes.is_none()
+    }
+
+    fn readable_attributes(&self) -> Option<&Attributes<A>> {
+        self.attributes
+            .as_ref()
+            .or_else(|| self.table.as_ref().map(|table| &table.attributes))
     }
 
     /// Configures the default list, whose settings named lists inherit.
@@ -345,6 +417,7 @@ impl<M: Model, A> Resource<M, A> {
     }
 }
 
+#[cfg(feature = "database")]
 impl<M: Model, A> fmt::Debug for Resource<M, A> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -356,18 +429,21 @@ impl<M: Model, A> fmt::Debug for Resource<M, A> {
 }
 
 /// A resource stored alongside other models and access types in a [`Panel`](crate::Panel).
+#[cfg(feature = "database")]
 #[derive(Clone, Debug)]
 pub struct RegisteredResource {
     pub(crate) slug: String,
     pub(crate) definition: Arc<dyn Any + Send + Sync>,
 }
 
+#[cfg(feature = "database")]
 impl<M: Model, A: 'static> From<Resource<M, A>> for RegisteredResource {
     fn from(resource: Resource<M, A>) -> Self {
         Arc::new(resource).into()
     }
 }
 
+#[cfg(feature = "database")]
 impl<M: Model, A: 'static> From<Arc<Resource<M, A>>> for RegisteredResource {
     fn from(resource: Arc<Resource<M, A>>) -> Self {
         Self {
@@ -378,6 +454,7 @@ impl<M: Model, A: 'static> From<Arc<Resource<M, A>>> for RegisteredResource {
 }
 
 /// A pending lookup through [`Resource::find`].
+#[cfg(feature = "database")]
 #[derive(Debug)]
 #[must_use = "the query only runs when awaited"]
 pub struct Find<'a, M: Model, A> {
@@ -387,6 +464,7 @@ pub struct Find<'a, M: Model, A> {
     only: Option<Vec<AttributeName<&'a str>>>,
 }
 
+#[cfg(feature = "database")]
 impl<'a, M: Model, A> Find<'a, M, A> {
     /// Narrows the readable attributes by field name or model column.
     pub fn only<Kind>(mut self, names: impl IntoAttributeNames<'a, Kind>) -> Self {
@@ -395,6 +473,7 @@ impl<'a, M: Model, A> Find<'a, M, A> {
     }
 }
 
+#[cfg(feature = "database")]
 impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
     type Output = laravel::Result<Option<Record<M::Key>>>;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
@@ -413,11 +492,13 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
                 return Ok(None);
             }
 
-            let attributes =
-                self.resource
-                    .attributes
-                    .selected(self.access, self.only.as_deref(), None)?;
-            Ok(Some(project(&model, &attributes)?))
+            let attributes = Attributes::selected(
+                self.resource.readable_attributes(),
+                self.access,
+                self.only.as_deref(),
+                |_| false,
+            )?;
+            Ok(Some(project(&model, &attributes.fields)?))
         })
     }
 }
@@ -431,6 +512,7 @@ pub struct Record<K> {
     pub attributes: Map<String, Value>,
 }
 
+#[cfg(feature = "database")]
 fn project<M: Model + Serialize>(
     model: &M,
     fields: &[&Field<M>],
@@ -453,6 +535,7 @@ fn project<M: Model + Serialize>(
     Ok(Record { key, attributes })
 }
 
+#[cfg(feature = "database")]
 fn attribute_value(value: DatabaseValue<'_>) -> laravel::Result<Value> {
     Ok(match value {
         DatabaseValue::Boolean(value) => serde_json::to_value(value)?,

@@ -1,19 +1,43 @@
 //! Equality filters for a resource's lists.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
+#[cfg(feature = "database")]
 use laravel::db::{self, Expr, IntoExpr};
+#[cfg(feature = "database")]
 use laravel::model::{Column, Field, Model};
-use serde::Deserialize;
+#[cfg(feature = "database")]
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::{AttributeName, IntoItems, Rule};
+use super::{AttributeName, IntoItems, Rule, invalid_selection};
+use crate::forms::{Select, TextInput};
+use crate::schemas::Component;
 
-type Options = Arc<BTreeMap<String, (Value, String)>>;
+type Options = Arc<[(String, Value, String)]>;
+#[cfg(feature = "database")]
 type Bind = fn(&Value) -> laravel::Result<Expr>;
+
+#[cfg(feature = "database")]
+fn bind_typed<T: DeserializeOwned + IntoExpr>(value: &Value) -> laravel::Result<Expr> {
+    // Try text first: codes such as "010" and "true" may themselves be strings.
+    let parsed = T::deserialize(value).or_else(|error| {
+        let Some(text) = value.as_str() else {
+            return Err(error);
+        };
+        let scalar: Value = serde_json::from_str(text)?;
+        if !matches!(scalar, Value::Bool(_) | Value::Number(_)) {
+            return Err(error);
+        }
+        T::deserialize(&scalar).or_else(|error| match text {
+            "0" | "1" => T::deserialize(Value::Bool(text == "1")),
+            _ => Err(error),
+        })
+    })?;
+    Ok(db::expr(parsed))
+}
 
 fn option_key(value: &Value) -> Option<String> {
     match value {
@@ -27,6 +51,7 @@ fn option_key(value: &Value) -> Option<String> {
 #[derive(Clone, Copy, Debug)]
 pub struct FilterAttribute {
     field: AttributeName,
+    #[cfg(feature = "database")]
     bind: Option<Bind>,
 }
 
@@ -34,16 +59,18 @@ impl From<&'static str> for FilterAttribute {
     fn from(name: &'static str) -> Self {
         Self {
             field: name.into(),
+            #[cfg(feature = "database")]
             bind: None,
         }
     }
 }
 
+#[cfg(feature = "database")]
 impl<M: Model, T: DeserializeOwned + IntoExpr> From<Column<M, T>> for FilterAttribute {
     fn from(column: Column<M, T>) -> Self {
         Self {
             field: column.into(),
-            bind: Some(|value| Ok(db::expr(T::deserialize(value)?))),
+            bind: Some(bind_typed::<T>),
         }
     }
 }
@@ -54,6 +81,7 @@ pub struct Filter<A> {
     name: FilterAttribute,
     attribute: Option<FilterAttribute>,
     options: Option<Arc<Rule<A, laravel::Result<Options>>>>,
+    resolved: Option<Options>,
 }
 
 impl<A> Filter<A> {
@@ -65,6 +93,7 @@ impl<A> Filter<A> {
             name: name.into(),
             attribute: None,
             options: None,
+            resolved: None,
         }
     }
 
@@ -88,43 +117,97 @@ impl<A> Filter<A> {
         self
     }
 
-    pub(super) fn attribute_name(&self) -> &'static str {
+    pub(crate) fn attribute_name(&self) -> &'static str {
         self.attribute.unwrap_or(self.name).field.name
     }
 
+    #[cfg(feature = "database")]
+    pub(super) fn validate<M: Model>(&self) -> laravel::Result<()> {
+        self.name.field.resolve::<M>()?;
+        if let Some(attribute) = self.attribute {
+            attribute.field.resolve::<M>()?;
+        }
+        Ok(())
+    }
+
+    fn options(&mut self, access: &A) -> laravel::Result<Option<&Options>> {
+        if self.resolved.is_none()
+            && let Some(options) = &self.options
+        {
+            self.resolved = Some((options.0)(access)?);
+        }
+        Ok(self.resolved.as_ref())
+    }
+
+    pub(crate) fn field(&mut self, access: &A) -> laravel::Result<Component> {
+        let name = self.name();
+        Ok(if let Some(options) = self.options(access)? {
+            Select::new(name)
+                .options(
+                    options
+                        .iter()
+                        .map(|(key, _, label)| (key.clone(), label.clone()))
+                        .collect::<Vec<_>>(),
+                )
+                .into()
+        } else {
+            TextInput::new(name).into()
+        })
+    }
+
+    pub(crate) fn value<'a>(
+        &'a mut self,
+        access: &A,
+        value: &'a Value,
+    ) -> laravel::Result<&'a Value> {
+        let name = self.name();
+        let invalid = || invalid_selection(format!("filters.{name}"));
+        if let Some(options) = self.options(access)? {
+            let key = option_key(value).ok_or_else(invalid)?;
+            return options
+                .iter()
+                .find(|(candidate, _, _)| candidate == &key)
+                .map(|(_, value, _)| value)
+                .ok_or_else(invalid);
+        }
+        match value {
+            Value::Null | Value::Array(_) | Value::Object(_) => Err(invalid()),
+            _ => Ok(value),
+        }
+    }
+
+    #[cfg(feature = "database")]
     pub(super) fn bind<M: Model>(
-        &self,
+        &mut self,
         access: &A,
         field: &Field<M>,
         value: &Value,
     ) -> laravel::Result<Expr> {
-        let resolved;
-        let value = if let Some(options) = &self.options {
-            resolved = (options.0)(access)?;
-            let (key, _) = option_key(value)
-                .and_then(|key| resolved.get(&key))
-                .ok_or_else(|| laravel::Error::msg("invalid resource filter option"))?;
-            key
-        } else {
-            value
-        };
-
-        match (value, self.attribute.unwrap_or(self.name).bind) {
-            (Value::Null | Value::Array(_) | Value::Object(_), _) => Err(laravel::Error::msg(
-                "a resource filter needs a scalar value",
-            )),
-            (_, Some(bind)) => bind(value),
-            (_, None) if field.name == M::META.key.name() => {
-                Ok(db::expr(M::Key::deserialize(value)?))
-            }
-            (Value::String(text), None) => Ok(db::expr(text)),
-            (Value::Bool(value), None) => Ok(db::expr(value)),
-            (Value::Number(number), None) => number
+        let name = self.name();
+        let select = self.options.is_some();
+        let bind = self.attribute.unwrap_or(self.name).bind;
+        let value = self.value(access, value)?;
+        if let Some(bind) =
+            bind.or_else(|| (field.name == M::META.key.name()).then_some(bind_typed::<M::Key>))
+        {
+            return bind(value).map_err(|error| {
+                if select {
+                    error
+                } else {
+                    invalid_selection(format!("filters.{name}"))
+                }
+            });
+        }
+        match value {
+            Value::String(text) => Ok(db::expr(text)),
+            Value::Bool(value) => Ok(db::expr(value)),
+            Value::Number(number) => number
                 .as_i64()
                 .map(db::expr)
                 .or_else(|| number.as_u64().map(db::expr))
                 .or_else(|| number.as_f64().map(db::expr))
                 .ok_or_else(|| laravel::Error::msg("invalid resource filter number")),
+            _ => Err(invalid_selection(format!("filters.{name}"))),
         }
     }
 }
@@ -135,6 +218,7 @@ impl<A> Clone for Filter<A> {
             name: self.name,
             attribute: self.attribute,
             options: self.options.clone(),
+            resolved: None,
         }
     }
 }
@@ -186,10 +270,9 @@ impl<A> SelectFilter<A> {
                     let key = option_key(&value).ok_or_else(|| {
                         laravel::Error::msg("select filter keys must be strings or integers")
                     })?;
-                    Ok((key, (value, label.into())))
+                    Ok((key, value, label.into()))
                 })
                 .collect::<laravel::Result<_>>()
-                .map(Arc::new)
         })));
         self
     }
@@ -228,27 +311,25 @@ pub struct Filters<A> {
 }
 
 impl<A> Filters<A> {
-    pub(super) fn resolve<M: Model>(
-        &self,
+    pub(super) fn resolve<'a>(
+        mut layers: impl Iterator<Item = &'a Self>,
         access: &A,
-        defaults: Option<&Self>,
-    ) -> laravel::Result<Vec<Filter<A>>> {
-        let filters = if let Some(amend) = &self.using {
-            let inherited = defaults
-                .map(|filters| filters.resolve::<M>(access, None))
-                .transpose()?
-                .unwrap_or_default();
-            amend(access, inherited)
+    ) -> laravel::Result<Vec<Filter<A>>>
+    where
+        A: 'a,
+    {
+        let Some(filters) = layers.next() else {
+            return Ok(Vec::new());
+        };
+        let filters = if let Some(amend) = &filters.using {
+            amend(access, Self::resolve(layers, access)?)
         } else {
-            self.fixed.clone()
+            filters.fixed.clone()
         };
         let mut names = BTreeSet::new();
         for filter in &filters {
             if filter.name().is_empty() || !names.insert(filter.name()) {
                 return Err(laravel::Error::msg("invalid or duplicate resource filter"));
-            }
-            for attribute in [Some(filter.name), filter.attribute].into_iter().flatten() {
-                attribute.field.resolve::<M>()?;
             }
         }
         Ok(filters)

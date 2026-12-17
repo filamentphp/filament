@@ -1,0 +1,196 @@
+---
+title: Overview
+---
+
+## Introduction
+
+A table displays records from a [resource](../resources/overview) or a callback. Use `columns()` to choose which values to display and in which order:
+
+```php
+namespace App\Filament\Resources\Projects;
+
+use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\RecordList;
+use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+
+class ProjectResource extends Resource
+{
+    public function configureTable(Table $table): Table
+    {
+        return $table
+            ->columns([
+                TextColumn::make('name')
+                    ->sortable(),
+                TextColumn::make('status'),
+            ])
+            ->filters([
+                SelectFilter::make('status')
+                    ->options(['open' => 'Open', 'closed' => 'Closed']),
+            ])
+            ->defaultSort('name')
+            ->paginated([10, 25]);
+    }
+
+    public function getLists(): array
+    {
+        return [
+            'active' => RecordList::make()
+                ->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))
+                ->defaultPaginationPageOption(25),
+        ];
+    }
+}
+```
+
+This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
+
+## Displaying a resource table
+
+[Register the resource](../resources/overview#registering-a-resource-on-a-panel), then add a `Table` to a [page](../panels/pages). Pass a [named list](../resources/overview#defining-named-lists) to `list()` or omit it to display the default list:
+
+```php
+use Filament\Page;
+use Filament\Tables\Table;
+
+Page::make('overview')
+    ->content([
+        Table::make()
+            ->resource('projects')
+            ->list('active'),
+    ]);
+```
+
+Naming a list doesn't add a page or tab. The table uses the resource slug as its key. Use `key('active-projects')` to distinguish tables for the same resource on one page.
+
+### Inferring resource attributes and lists
+
+Unless you declare [attributes](../resources/overview#restricting-attributes), the resource's bound columns supply the readable attributes for both `find()` and `paginate()`. An explicit declaration, even an empty array or a callback, replaces that inference.
+
+The bound column names also supply the list's default `only()` selection. If you declare `budget` for individual lookups but leave it out of the table, add it to `only()` to include it in a list.
+
+On a resource instance, `table()` supplies the table that `configureTable()` receives. `configureList()` receives a fresh list with the table defaults and any explicit `list()` settings applied. Named lists inherit the result. A page can replace the displayed columns, but can't grant access to more attributes.
+
+### Filtering and sorting records
+
+`filters()` displays a select for `SelectFilter` and a text input for `Filter`. The controls keep their state separate from a surrounding form. Configure [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) on the resource, not the page.
+
+`sortable()` makes an inferred attribute sortable. If you declare attributes explicitly, mark the attribute as sortable instead. Use `sortable(false)` on the column to hide sorting in the table.
+
+## Customizing headings
+
+Use `label()` to change a column heading and `emptyStateHeading()` to replace “No records”:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Table::make()
+    ->columns([
+        TextColumn::make('name')
+            ->label('Project'),
+    ])
+    ->emptyStateHeading('No projects found');
+```
+
+<DynamicSetting language="php" methods="label() emptyStateHeading()" expressions="none" />
+
+## Formatting a column
+
+`formatStateUsing()` changes the displayed value without changing the underlying attribute, filters or sort order:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('status')
+    ->formatStateUsing(static fn (string $state): string => ucfirst($state));
+```
+
+## Calculating column state
+
+Use `state()` to display a scalar value, `null` or the result of a callback. A calculated column doesn't add a resource attribute. The `$record` passed to the callback contains the key and the list's readable attributes:
+
+```php
+use Filament\Resources\Record;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('reference')
+    ->state(static fn (Record $record): string => 'Project #' . $record->key);
+```
+
+## Opening records
+
+`recordUrl()` resolves the URL when the user opens a record. Filament checks that the record still belongs to the selected page and that the resource allows individual access. Authorize the destination independently.
+
+```php
+use Filament\Resources\Record;
+use Filament\Tables\Table;
+
+Table::make()
+    ->resource('projects')
+    ->recordUrl(static fn (Record $record): string => route('projects.show', $record->key));
+```
+
+## Supplying your own records
+
+Use `records()` instead of `resource()` to supply records from your application. Return authorized attribute arrays indexed by stable record keys, never by their position on the current page. Filament calls the provider again when opening a record.
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Table::make()
+    ->key('recent')
+    ->columns([
+        TextColumn::make('name'),
+        TextColumn::make('status'),
+    ])
+    ->records(static fn (): array => [
+        'p7' => ['name' => 'Oak', 'status' => 'open'],
+        'p2' => ['name' => 'Ash', 'status' => 'closed'],
+    ]);
+```
+
+If you enable filtering or sorting, apply `$filters`, `$sortColumn` and `$sortDirection` in the callback. For a paginated table, use `$page` and `$recordsPerPage` and return a `LengthAwarePaginator` with the keyed rows and total number of matches:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Pagination\LengthAwarePaginator;
+
+Table::make()
+    ->columns([TextColumn::make('name')])
+    ->paginated([10, 25])
+    ->records(static function (int $page, int $recordsPerPage): LengthAwarePaginator {
+        $projects = collect(['p7' => ['name' => 'Oak'], 'p2' => ['name' => 'Ash']]);
+
+        return new LengthAwarePaginator(
+            $projects->forPage($page, $recordsPerPage),
+            $projects->count(),
+            $recordsPerPage,
+            $page,
+        );
+    });
+```
+
+## Creating a custom column
+
+Extend `Column` and return the type of your [React renderer](../../../ui/docs/11-custom-columns.md). For example, replace `TextColumn::make('status')` with `StatusColumn::make('status')`:
+
+```php
+namespace App\Filament\Tables;
+
+use Filament\Tables\Columns\Column;
+
+class StatusColumn extends Column
+{
+    public function getType(): string
+    {
+        return 'status-column';
+    }
+}
+```
+
+Custom columns support the same bindings, labels, sorting, calculated state and formatting as text columns. To send extra props alongside `state`, override `getProps(Context $context, mixed $state): array` using `Filament\Context`.

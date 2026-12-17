@@ -21,8 +21,9 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md) and [action groups](docs/06-actions/03-grouping-actions.md)
 - [Shared actions](docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page
 - [Resources](docs/08-resources/01-overview.md) with scoped lookups, readable attributes, named lists, filtering, sorting and pagination
+- [Tables](docs/09-tables/01-overview.md) with resource lists or application records, text and custom columns, and record links
 
-Resource pages, tables, notifications, widgets, and belongs-to and many-to-many persistence aren't available yet.
+Resource pages, notifications, widgets, and belongs-to and many-to-many persistence aren't available yet.
 
 ## Contributing
 

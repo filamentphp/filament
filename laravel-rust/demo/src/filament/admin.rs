@@ -1,9 +1,12 @@
 mod pages;
 
 use filament::navigation::NavigationGroup;
+use filament::resources::{RecordList, Resource};
+use filament::tables::{Table, TextColumn};
 use filament::{Heroicon, Panel};
+use laravel::session::Session;
 
-use crate::models::User;
+use crate::models::{Project, User};
 
 pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Panel<User> {
     Panel::new("admin")
@@ -17,6 +20,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
         })
         .vite_theme("resources/css/filament/admin/theme.css")
         .navigation_groups([NavigationGroup::new("Settings").icon(Heroicon::OutlinedCog6Tooth)])
+        .resources([projects()])
         .pages([
             pages::dashboard::page()
                 .navigation_icon(Heroicon::OutlinedHome)
@@ -27,6 +31,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
             pages::publishing::page(),
             pages::teams::page(),
             pages::projects::page(shared_project_id),
+            pages::tables::page(),
             pages::file_uploads::page(upload_documents_to_s3),
             pages::site::page().navigation_group("Settings"),
             pages::billing::page().navigation_group("Settings"),
@@ -34,4 +39,25 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
                 .navigation_group("Settings")
                 .navigation_label("Preferences"),
         ])
+}
+
+fn projects() -> Resource<Project, Session> {
+    Resource::new(Project::query)
+        .modify_query_using(|session: &Session, query| {
+            query.filter(
+                Project::owner.eq(session.get::<String>("project-owner").unwrap_or_default()),
+            )
+        })
+        .table(
+            Table::new()
+                .columns([TextColumn::new(Project::name).sortable(true)])
+                .default_sort(Project::name)
+                .empty_state_heading("Save a project on the Projects page to see it here."),
+        )
+        .lists([(
+            "saved",
+            RecordList::new().filter(|session: &Session| {
+                Project::id.eq(session.get::<u64>("project-id").unwrap_or_default())
+            }),
+        )])
 }

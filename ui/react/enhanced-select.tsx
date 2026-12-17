@@ -198,6 +198,11 @@ export function EnhancedSelect({
         ownValue(labels, chosen) ??
         chosen
     const root = {
+        // The submitted value lives on the SDK's hidden input, not the trigger.
+        form:
+            typeof extraInputAttributes?.form === 'string'
+                ? extraInputAttributes.form
+                : undefined,
         items: entries.map((entry) =>
             isGroup(entry)
                 ? {

@@ -10,6 +10,6 @@ type ListFilter interface {
 	Column() string
 	// ResolveValue returns the value to compare or an error if it isn't permitted.
 	ResolveValue(ctx context.Context, value any) (any, error)
-	// Clone isolates changes a named list makes to an inherited filter.
+	// Clone returns a copy of the same concrete type for lists to amend.
 	Clone() ListFilter
 }

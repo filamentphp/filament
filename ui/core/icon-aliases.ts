@@ -61,6 +61,9 @@ export const iconAliases = {
     'modal.close-button': 'heroicon-m-x-mark',
     'panels::topbar.group.toggle-button': 'heroicon-m-chevron-down',
     'section.collapse-button': 'heroicon-m-chevron-down',
+    'tables::header-cell.sort-asc-button': 'heroicon-m-chevron-up',
+    'tables::header-cell.sort-button': 'heroicon-m-chevron-down',
+    'tables::header-cell.sort-desc-button': 'heroicon-m-chevron-down',
 } as const satisfies Record<string, string>
 
 /**
