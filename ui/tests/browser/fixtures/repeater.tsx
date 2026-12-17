@@ -117,6 +117,25 @@ function RepresentationField({ name }: { name: string }) {
     return <output aria-label={name}>{JSON.stringify(field.value)}</output>
 }
 
+function CustomValidationField({
+    name,
+    disabled,
+}: {
+    name: string
+    disabled?: boolean
+}) {
+    const field = useField({ name, live: null })
+    return (
+        <input
+            aria-label="Custom member name"
+            aria-invalid={field.error ? true : undefined}
+            disabled={disabled}
+            value={typeof field.value === 'string' ? field.value : ''}
+            onChange={(event) => field.setValue(event.target.value)}
+        />
+    )
+}
+
 function CustomAction({ componentKey }: { componentKey: string }) {
     const { write } = useComponentMethod(componentKey)
     const [controller] = useState(() => new AbortController())
@@ -159,6 +178,10 @@ function ConditionalLayout({ children }: { children: ReactNode }) {
 }
 
 registerComponents({
+    'custom-validation-field': (props: {
+        name: string
+        disabled?: boolean
+    }) => <CustomValidationField {...props} />,
     'custom-action': (_props, { key }) => <CustomAction componentKey={key} />,
     conditional: (_props, { children }) => (
         <ConditionalLayout>{children}</ConditionalLayout>

@@ -7,6 +7,7 @@ import {
     type HTMLAttributes,
     type ReactNode,
     type RefObject,
+    useCallback,
     useContext,
     useLayoutEffect,
     useRef,
@@ -192,13 +193,16 @@ export function RepeaterField({
     const [collapsedItems, setCollapsedItems] = useState(
         () => new Set(collapsed ? items : []),
     )
-    const setCollapsed = (item: string, value: boolean) =>
-        setCollapsedItems((current) => {
-            const next = new Set(current)
-            if (value) next.add(item)
-            else next.delete(item)
-            return next
-        })
+    const setCollapsed = useCallback(
+        (item: string, value: boolean) =>
+            setCollapsedItems((current) => {
+                const next = new Set(current)
+                if (value) next.add(item)
+                else next.delete(item)
+                return next
+            }),
+        [],
+    )
 
     useLayoutEffect(() => {
         // An earlier request, such as a save that replaces the item keys,
@@ -724,6 +728,39 @@ export function RepeaterItem({
                 identity.identity ?? null,
             ))
     const collapsed = isCollapsed(item)
+    const reveals = useRef(new Set<() => void>()).current
+    const panel = useCallback(
+        (content: HTMLDivElement | null) => {
+            if (!content) return
+
+            const reveal = (event: Event) => {
+                if (!content.hidden) return
+
+                const pending = new Promise<void>((resolve) =>
+                    reveals.add(resolve),
+                )
+                const revealEvent = event as CustomEvent<
+                    Promise<void>[] | undefined
+                >
+                revealEvent.detail?.push(pending)
+                setCollapsed(item, false)
+            }
+            content.addEventListener('filament:reveal', reveal)
+
+            return () => {
+                content.removeEventListener('filament:reveal', reveal)
+                for (const resolve of reveals) resolve()
+                reveals.clear()
+            }
+        },
+        [item, setCollapsed, reveals],
+    )
+    useLayoutEffect(() => {
+        if (collapsed) return
+        for (const resolve of reveals) resolve()
+        reveals.clear()
+    }, [collapsed, reveals])
+
     const action = (
         method: 'clone' | 'delete' | 'add',
         methodArguments: Record<string, unknown>,
@@ -1135,7 +1172,11 @@ export function RepeaterItem({
                 data-collapsed={collapsed || undefined}
             >
                 {header}
-                <div className="fi-fo-repeater-item-content" hidden={collapsed}>
+                <div
+                    ref={panel}
+                    className="fi-fo-repeater-item-content"
+                    hidden={collapsed}
+                >
                     {content}
                 </div>
                 {simple &&

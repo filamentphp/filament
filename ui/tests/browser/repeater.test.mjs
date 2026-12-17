@@ -22,6 +22,170 @@ const memberColumn = {
     wrapHeader: false,
 }
 
+for (const initiallyCollapsed of [true, false]) {
+    test(`validation reveals nested repeater items ${initiallyCollapsed ? 'initially collapsed' : 'closed with Collapse all'}`, async (context) => {
+        const inner = repeater(['ada', 'grace', 'linus'], {
+            name: 'teams.team.members',
+            collapsible: true,
+        })
+        inner.props.collapsed = initiallyCollapsed
+        const outer = repeater(['team'], {
+            name: 'teams',
+            label: 'Teams',
+            collapsible: true,
+        })
+        outer.schema[0].schema = [inner]
+        outer.props.collapsed = initiallyCollapsed
+        const page = await renderRepeater(
+            context,
+            (route) =>
+                route.fulfill({
+                    json: {
+                        result: null,
+                        errors: {
+                            'teams.team.members.grace.name': 'Correct Grace.',
+                            'teams.team.members.ada.name': 'Correct Ada.',
+                        },
+                    },
+                }),
+            {
+                component: outer,
+                state: {
+                    teams: ['team'],
+                    'teams.team.members': ['ada', 'grace', 'linus'],
+                    'teams.team.members.ada.name': 'Ada draft',
+                    'teams.team.members.grace.name': 'Grace draft',
+                    'teams.team.members.linus.name': 'Linus draft',
+                },
+                strict: true,
+            },
+        )
+        if (!initiallyCollapsed) {
+            await page
+                .getByRole('button', { name: 'Collapse all', exact: true })
+                .click()
+            await page
+                .getByRole('button', {
+                    name: 'Collapse item 1 of teams',
+                    exact: true,
+                })
+                .click()
+        }
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
+        const names = page.locator('input')
+        await expect(names.nth(0)).toBeFocused()
+        await expect(names.nth(0)).toHaveValue('Ada draft')
+        await expect(names.nth(1)).toBeVisible()
+        await expect(names.nth(1)).toHaveValue('Grace draft')
+        await expect(names.nth(2)).toBeHidden()
+        await expect(names.nth(2)).toHaveValue('Linus draft')
+    })
+}
+
+test('validation reveals the reordered item inside a collapsed section without changing its siblings', async (context) => {
+    const component = repeater(['ada', 'grace', 'linus'], { collapsible: true })
+    const requests = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            if (request.method === 'reorder') {
+                const members = request.arguments.items
+                return route.fulfill({
+                    json: {
+                        result: null,
+                        state: { members },
+                        nodes: {
+                            'settings.members': repeater(members, {
+                                collapsible: true,
+                            }),
+                        },
+                    },
+                })
+            }
+            return route.fulfill({
+                json: {
+                    result: null,
+                    errors: { 'members.grace.name': 'Correct Grace.' },
+                },
+            })
+        },
+        {
+            component: {
+                type: 'section',
+                key: 'settings.team',
+                props: { heading: 'Team', collapsible: true },
+                schema: [component],
+            },
+        },
+    )
+    await addTheme(page)
+    await page.getByRole('textbox').nth(1).fill('Grace edited')
+    await page
+        .getByRole('button', { name: 'Collapse all', exact: true })
+        .click()
+    await page
+        .getByRole('button', { name: 'Expand item 3 of members', exact: true })
+        .click()
+    await page
+        .getByRole('button', { name: 'Move up item 2 of members', exact: true })
+        .click()
+    await expect(page.locator('input').first()).toHaveValue('Grace edited')
+    await page.getByRole('button', { name: 'Team', exact: true }).click()
+    await expect(
+        page.getByRole('button', { name: 'Team', exact: true }),
+    ).toHaveAttribute('aria-expanded', 'false')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.locator('input').first()).toBeFocused()
+    await expect(page.locator('input').first()).toHaveValue('Grace edited')
+    await expect(page.locator('input').nth(1)).toBeHidden()
+    await expect(page.locator('input').nth(2)).toBeVisible()
+    assert.deepEqual(requests.at(-1).state.members, ['grace', 'ada', 'linus'])
+    assert.equal(requests.at(-1).state['members.grace.name'], 'Grace edited')
+})
+
+test('validation reveals custom fields, skips unfocusable errors and keeps the form alert when none can focus', async (context) => {
+    const component = repeater(['ada', 'grace', 'linus'], { collapsible: true })
+    component.props.collapsed = true
+    for (const [index, item] of component.schema.entries()) {
+        item.schema[0].type = 'custom-validation-field'
+        item.schema[0].props.disabled = index === 0
+    }
+    let submissions = 0
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            route.fulfill({
+                json: {
+                    result: null,
+                    errors:
+                        ++submissions === 1
+                            ? {
+                                  'members.ada.name': 'Correct Ada.',
+                                  'members.grace.name': 'Correct Grace.',
+                              }
+                            : { 'members.ada.name': 'Correct Ada.' },
+                },
+            }),
+        { component },
+    )
+    const names = page.getByLabel('Custom member name', { exact: true })
+    const save = page.getByRole('button', { name: 'Save', exact: true })
+    await save.click()
+    await expect(names.nth(0)).toBeVisible()
+    await expect(names.nth(1)).toBeFocused()
+    await expect(names.nth(2)).toBeHidden()
+    await page
+        .getByRole('button', { name: 'Collapse all', exact: true })
+        .click()
+    await save.click()
+    await expect(names.nth(0)).toBeVisible()
+    await expect(names.nth(1)).toBeHidden()
+    await expect(save).toBeFocused()
+    await expect(page.getByRole('alert')).toContainText('Correct Ada.')
+})
+
 test('repeater add buttons keep physical alignment in RTL', async (context) => {
     const page = await renderRepeater(context, undefined, {
         direction: 'rtl',
