@@ -8,6 +8,7 @@ use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Concerns\CanLimitItemCount;
+use Filament\Forms\InvalidItemArguments;
 use Filament\Forms\Items;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
@@ -17,7 +18,6 @@ use Filament\Schemas\Concerns\HasTable;
 use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
 use Filament\Schemas\TableColumn;
-use Illuminate\Validation\ValidationException;
 use LogicException;
 
 class Repeater extends Field
@@ -299,7 +299,7 @@ class Repeater extends Field
                             $before = $scope->get($this->getName());
 
                             if ($item !== null && ($identity = $this->getItemIdentity()) !== null && array_key_exists('identity', $arguments) && $context->get($identity) !== $arguments['identity']) {
-                                throw ValidationException::withMessages(['arguments' => 'The item has changed. Open the confirmation again.']);
+                                throw InvalidItemArguments::withMessages(['arguments' => 'The item has changed. Open the confirmation again.']);
                             }
 
                             $method = $operation;
@@ -756,16 +756,16 @@ class Repeater extends Field
                 abort_if($operation === 'clone' && $this->isCloneable === false && $this->getItemIdentity() !== null, 403);
 
                 if (in_array($operation, ['delete', 'clone'], true) && ! is_string($arguments['item'] ?? null)) {
-                    throw ValidationException::withMessages(['arguments' => 'The arguments are invalid.']);
+                    throw InvalidItemArguments::withMessages(['arguments' => 'The arguments are invalid.']);
                 }
                 $after = $operation === 'add' ? ($arguments['after'] ?? null) : null;
 
                 if ($after !== null && ! is_string($after)) {
-                    throw ValidationException::withMessages(['arguments' => 'The arguments are invalid.']);
+                    throw InvalidItemArguments::withMessages(['arguments' => 'The arguments are invalid.']);
                 }
 
                 if ($operation === 'reorder' && (! is_array($arguments['items'] ?? null) || ! array_is_list($arguments['items']) || count(array_filter($arguments['items'], is_string(...))) !== count($arguments['items']))) {
-                    throw ValidationException::withMessages(['arguments' => 'The arguments are invalid.']);
+                    throw InvalidItemArguments::withMessages(['arguments' => 'The arguments are invalid.']);
                 }
 
                 $items = Items::keyed($context->get($this->getName()));
@@ -784,7 +784,7 @@ class Repeater extends Field
                 }
 
                 if ($itemContext !== null && ($identity = $this->getItemIdentity()) !== null && array_key_exists('identity', $arguments) && ($items[$arguments['item']][$identity] ?? null) !== $arguments['identity']) {
-                    throw ValidationException::withMessages(['arguments' => 'The item has changed. Open the confirmation again.']);
+                    throw InvalidItemArguments::withMessages(['arguments' => 'The item has changed. Open the confirmation again.']);
                 }
 
                 if (! $this->isAllowed($operation, $context, $itemContext, $after !== null, count($items))) {

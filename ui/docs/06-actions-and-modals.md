@@ -64,6 +64,16 @@ export function Invite() {
 
 Filament looks for the key in the open modal first, then its parents up to the page. Pass `{ scope: 'page' }` as the third argument to look only on the page. A footer action's key is `footer.<name>`, such as `footer.submit`. `openAction()` returns `false` when it can't open the modal, and never runs an action without one.
 
+### Handling action outcomes
+
+Use `Action` in a custom renderer to get the built-in feedback and submission controls. To run a writing action yourself, call `const { write } = useComponentMethod(key)` in your component, then `const response = await write('action', {})` in the click handler.
+
+Skip success effects if `response.outcome` is set, including `halt` and `cancel`, or if `errors` or `formErrors` contain messages. The application `result` doesn't tell you whether the action succeeded.
+
+Show `message` as plain text for `failure`, `partialSuccess` and `unknown`, with a fallback if the message is missing or blank. Allow corrections after a failure. After partial success or an unknown outcome, including a lost response, disable the action until reload and don't repeat the write.
+
+The form displays `errors` beside fields with matching state paths and below wrapped `layoutOnly` components with matching form-relative keys. It also lists the messages in the summary.
+
 ### Selecting an action in browser tests
 
 Each action's button has a `data-fi-action` attribute holding its absolute key, such as `[data-fi-action="tools.invite"]`. Scope the selector to the open dialog when several modals use the same footer key.

@@ -381,7 +381,7 @@ class Tree
         try {
             return ActionResult::response($method->call($here, $request['arguments'], $entry->component));
         } catch (ActionInterrupted $interruption) {
-            return ['result' => null, 'outcome' => $interruption->outcome];
+            return ['result' => null, ...$interruption->response($here->request)];
         }
     }
 

@@ -985,10 +985,7 @@ impl Form {
             if error.downcast_ref::<ResultSerializationError>().is_some() {
                 return Ok(Submission::AfterCommitFailed(error));
             }
-            let Some(handler_invalid) = error
-                .downcast_ref::<InvalidInput>()
-                .filter(|input| !input.is_empty())
-            else {
+            let Some(handler_invalid) = editable_input(&error) else {
                 return Err(error);
             };
 
@@ -1000,20 +997,10 @@ impl Form {
                 }
             }
 
-            for (path, messages) in handler_invalid.errors() {
-                if let Some(message) = messages.first() {
-                    if let Some(path) = handler_path(path, &lists) {
-                        invalid
-                            .fields
-                            .entry(path)
-                            .or_insert_with(|| Value::String(message.clone()));
-                    } else {
-                        invalid.form.push(message.clone());
-                    }
-                }
-            }
-
-            return Ok(Submission::Invalid(invalid));
+            return Ok(Submission::Invalid(SubmissionErrors::from_input(
+                handler_invalid,
+                &lists,
+            )));
         }
 
         if matches!(result, Ok(Submission::Accepted(_))) {
@@ -1468,16 +1455,28 @@ impl Form {
                 }
                 response["errors"] = json!({});
             }
-            let mut method_response = match method.call(writing.clone(), write.arguments).await {
-                Err(ref error) if let Some(stop) = context.action_stop(error) => {
-                    response["outcome"] = Value::from(stop);
-                    Value::Null.into()
-                }
-                result => result?,
-            };
             let applying = method.mode == MethodMode::Apply;
-            let rejected = applying && method_response.result.get("submitted").is_none()
-                || response.get("outcome").is_some();
+            let result = method.call(writing.clone(), write.arguments).await;
+            let (mut method_response, rejected) = match result {
+                Ok(result) => {
+                    let rejected = applying && result.result.get("submitted").is_none();
+                    (result, rejected)
+                }
+                Err(ref error) if let Some(stop) = context.action_stop(error) => {
+                    stop.write_to(&mut response);
+                    (Value::Null.into(), true)
+                }
+                Err(ref error)
+                    if method.mode == MethodMode::Action
+                        && let Some(invalid) = editable_input(error) =>
+                {
+                    // Direct actions use draft paths, not submitted repeater positions.
+                    let errors = SubmissionErrors::from_input(invalid, &HashMap::new());
+                    response["errors"] = Value::Object(errors.fields);
+                    (Value::Null.into(), true)
+                }
+                Err(error) => return Err(error),
+            };
             // Preserve the writing scope while the item check resolves the changed state.
             let rollback = if rejected {
                 called.state().restore(before.clone(), write_count);
@@ -2030,6 +2029,31 @@ enum Submission {
 struct SubmissionErrors {
     fields: Map<String, Value>,
     form: Vec<String>,
+}
+
+impl SubmissionErrors {
+    fn from_input(input: &InvalidInput, lists: &HashMap<&str, SubmittedList<'_>>) -> Self {
+        let mut errors = Self::default();
+        for (path, messages) in input.errors() {
+            if let Some(message) = messages.first() {
+                if let Some(path) = handler_path(path, lists) {
+                    errors
+                        .fields
+                        .entry(path)
+                        .or_insert_with(|| Value::String(message.clone()));
+                } else {
+                    errors.form.push(message.clone());
+                }
+            }
+        }
+        errors
+    }
+}
+
+fn editable_input(error: &laravel::Error) -> Option<&InvalidInput> {
+    error
+        .downcast_ref::<InvalidInput>()
+        .filter(|input| error.status() == 422 && !input.is_empty())
 }
 
 #[derive(Default)]

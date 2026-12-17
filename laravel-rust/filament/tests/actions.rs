@@ -13,6 +13,8 @@ use filament::schemas::{
 use filament::{Color, Context, Heroicon, Page, Panel, Schema, Size, Subject, Width};
 #[cfg(feature = "database")]
 use laravel::db;
+#[cfg(feature = "database")]
+use laravel::http::{Next, Request, Response, middleware};
 use laravel::rate_limit::Limit;
 use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
@@ -1474,6 +1476,421 @@ async fn a_transaction_commits_the_action_and_hooks_together_unless_stopped() {
 }
 
 #[laravel::test]
+async fn malformed_arguments_are_distinct_from_errors_on_a_field_named_arguments() {
+    let action = Action::new("rename")
+        .validate_parent_form(true)
+        .action(Method::write(|context, data: Rename| async move {
+            context.set("arguments", data.title);
+            Ok(())
+        }))
+        .after(|_| async {
+            Err(InvalidInput::new()
+                .with("arguments", "Check the arguments.")
+                .with("arguments", "Another message.")
+                .into())
+        });
+    let app = common::form_app(Form::new("form").schema((TextInput::new("arguments"), action)));
+    let request = |arguments| {
+        common::call(
+            "form.rename",
+            "action",
+            arguments,
+            json!({"arguments":"Draft"}),
+        )
+    };
+    app.post(METHODS)
+        .json(request(json!({})))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["arguments"]);
+
+    let response = app
+        .post(METHODS)
+        .json(request(json!({"title":"Changed"})))
+        .await;
+    let body = response.assert_ok().json();
+    assert_eq!(body["errors"], json!({"arguments":"Check the arguments."}));
+    assert!(body.get("state").is_none());
+    assert!(body.get("outcome").is_none());
+}
+
+#[laravel::test]
+async fn an_explicit_conflict_is_not_an_editable_input_error() {
+    let action =
+        Action::new("publish").action(Method::write::<_, (), _, _>(|_, _: IgnoredAny| async {
+            Err(laravel::Error::new(
+                409,
+                InvalidInput::new().with("title", "Conflict."),
+            ))
+        }));
+    let app = common::form_app(Form::new("form").schema((TextInput::new("title"), action)));
+    app.post(METHODS)
+        .json(common::call(
+            "form.publish",
+            "action",
+            json!({}),
+            json!({"title":"Draft"}),
+        ))
+        .await
+        .assert_status(409);
+}
+
+#[cfg(feature = "database")]
+#[laravel::test]
+async fn a_modal_action_does_not_report_a_save_when_serialization_rolls_back_its_transaction() {
+    let action = Action::new("publish")
+        .schema([TextInput::new("title")])
+        .database_transaction(true)
+        .action(Method::write(|_, _: Rename| async {
+            db::query!("INSERT INTO persisted_articles (title, owner) VALUES ('Post', 'server')")
+                .insert()
+                .await?;
+            Ok(u128::MAX)
+        }));
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([action])])])
+            .with_migrations(migrations())
+            .create();
+    app.post(METHODS)
+        .json(common::call(
+            "publish",
+            "applySurface",
+            json!({
+                "surface":"modal", "key":"modal",
+                "request":common::call("form", "submit", json!({}), json!({"title":"Draft"}))
+            }),
+            json!({}),
+        ))
+        .await
+        .assert_status(500);
+    app.assert_database_count("persisted_articles", 0).await;
+}
+
+#[cfg(feature = "database")]
+#[laravel::test]
+async fn action_feedback_waits_for_commit_and_input_errors_roll_back_the_draft_and_database() {
+    let publish = Action::new("publish")
+        .database_transaction(true)
+        .before(|context| async move {
+            context.replace_action("review", json!({}))?;
+            context.failure("Publication pending.")
+        })
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            db::query!("INSERT INTO persisted_articles (title, owner) VALUES ('Post', 'server')")
+                .insert()
+                .await?;
+            context.set("title", "Published");
+            if context.arguments()["delivery"] == "blocked" {
+                return Ok(u128::MAX);
+            }
+            context.partial_success("Published. Email not sent.")?;
+            match context.arguments()["delivery"].as_str().unwrap() {
+                "rejected" => context.failure("Not published.")?,
+                "invalid" => {
+                    return Err(InvalidInput::new().with("title", "Already taken.").into());
+                }
+                "halt" => return Err(context.halt()),
+                "timeout" => context.unknown("Published. Delivery unknown.")?,
+                "refused" | "cancel" | "unencodable" => (),
+                "withdrawn" => context.success()?,
+                "sent" => return Ok(42),
+                _ => unreachable!(),
+            }
+            Ok(u128::MAX)
+        }))
+        .after(|context| async move {
+            db::query!("INSERT INTO persisted_articles (title, owner) VALUES ('After', 'server')")
+                .insert()
+                .await?;
+            match context.arguments()["delivery"].as_str().unwrap() {
+                "withdrawn" => context.failure("Not published."),
+                "sent" | "unencodable" => context.success(),
+                "cancel" => Err(context.cancel()),
+                _ => Ok(()),
+            }
+        });
+    let form = Form::new("form").schema((TextInput::new("title"), publish));
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+            .with_migrations(migrations())
+            .create();
+    let request = |delivery: &str| {
+        common::call(
+            "form.publish",
+            "action",
+            json!({"delivery":delivery}),
+            json!({"title":"Draft"}),
+        )
+    };
+
+    let failure = json!({"outcome":"failure", "message":"Not published."});
+    for (delivery, mut expected, count) in [
+        ("invalid", json!({"errors":{"title":"Already taken."}}), 0),
+        ("halt", json!({"outcome":"halt"}), 0),
+        ("cancel", json!({"outcome":"cancel"}), 0),
+        (
+            "blocked",
+            json!({"outcome":"failure", "message":"Publication pending."}),
+            2,
+        ),
+        ("rejected", failure.clone(), 4),
+        ("withdrawn", failure, 6),
+        (
+            "timeout",
+            json!({"outcome":"unknown", "message":"Published. Delivery unknown."}),
+            8,
+        ),
+        (
+            "refused",
+            json!({"outcome":"partialSuccess", "message":"Published. Email not sent."}),
+            10,
+        ),
+    ] {
+        let response = app.post(METHODS).json(request(delivery)).await;
+        let mut body = response.assert_ok().json();
+        assert!(body["schema"].is_array());
+        body.as_object_mut().unwrap().remove("schema");
+        expected["result"] = json!(null);
+        assert_eq!(body, expected);
+        app.assert_database_count("persisted_articles", count).await;
+    }
+
+    app.post(METHODS)
+        .json(request("unencodable"))
+        .await
+        .assert_status(500);
+    app.assert_database_count("persisted_articles", 10).await;
+
+    let response = app.post(METHODS).json(request("sent")).await;
+    let body = response.assert_ok().json();
+    assert_eq!(body["state"]["title"], "Published");
+    assert_eq!(body["result"], 42);
+    assert_eq!(body["replacement"], json!({"action":"review"}));
+    app.assert_database_count("persisted_articles", 12).await;
+}
+
+#[cfg(feature = "database")]
+#[middleware]
+async fn enclose_action(request: Request, next: Next) -> laravel::Result<Response> {
+    db::transaction(async |_| Ok(next.run(request).await)).await
+}
+
+#[cfg(feature = "database")]
+#[laravel::test]
+async fn an_enclosing_transaction_withholds_feedback_even_without_an_action_transaction() {
+    for transaction in [false, true] {
+        let publish = Action::new("publish")
+            .database_transaction(transaction)
+            .action(Method::write(|context, _: IgnoredAny| async move {
+                if context.arguments()["timeout"] == true {
+                    return context.unknown("Published. Delivery unknown.");
+                }
+                context.partial_success("Published. Email not sent.")
+            }));
+        let app = common::app([Panel::new("admin")
+            .middleware(enclose_action)
+            .pages([Page::new("settings").content([publish])])]);
+        for timeout in [false, true] {
+            app.post(METHODS)
+                .json(common::call("publish", "action", json!({"timeout":timeout}), json!({})))
+                .await
+                .assert_ok()
+                .assert_exact_json(json!({
+                    "result":null, "outcome":"unknown",
+                    "message":"The transaction has not committed yet. Check the result before continuing."
+                }));
+        }
+    }
+}
+
+#[cfg(feature = "database")]
+#[laravel::test]
+async fn a_late_form_error_preserves_terminal_feedback_at_the_executing_depth() {
+    let publish = Method::write(|context, _: IgnoredAny| async move {
+        db::query!("INSERT INTO persisted_articles (title, owner) VALUES ('Post', 'server')")
+            .insert()
+            .await?;
+        context.replace_action("review", json!({}))?;
+        match context.arguments()["outcome"].as_str().unwrap() {
+            "partial" => context.partial_success("Published. Email not sent."),
+            "explicit" => context.success(),
+            "implicit" => Ok(()),
+            _ => unreachable!(),
+        }
+    });
+    let form = Form::new("editor")
+        .schema((
+            TextInput::new("title"),
+            Action::new("publish")
+                .database_transaction(true)
+                .action(publish),
+            Action::new("send")
+                .schema([TextInput::new("email")])
+                .action(Method::write(|context, _: IgnoredAny| async move {
+                    context.unknown("Delivery unknown.")
+                })),
+        ))
+        .after_state_updated(|_| async {
+            Err(InvalidInput::new().with("title", "Invalid draft.").into())
+        });
+    let tools = Section::new("Tools")
+        .key("tools")
+        .surface("edit", Modal::new().schema([form.clone()]));
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").content((form, tools))])
+    ])
+    .with_migrations(migrations())
+    .create();
+    let nested = |request| {
+        common::call(
+            "tools",
+            "surface",
+            json!({"surface":"edit", "key":"edit", "request":request}),
+            json!({}),
+        )
+    };
+    let mut request = json!({
+        "component":"editor.publish", "method":"action", "arguments":{"outcome":"partial"},
+        "state":{"title":"Draft"}, "updated":["title"], "old":{"title":"Old"}
+    });
+    app.post(METHODS)
+        .json(request.clone())
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({
+            "result":null, "outcome":"partialSuccess", "message":"Published. Email not sent."
+        }));
+    app.assert_database_count("persisted_articles", 1).await;
+
+    let unknown = json!({
+        "result":null, "outcome":"unknown", "message":"Check the result before continuing."
+    });
+    request["arguments"]["outcome"] = json!("implicit");
+    app.post(METHODS)
+        .json(request.clone())
+        .await
+        .assert_ok()
+        .assert_exact_json(unknown.clone());
+    app.assert_database_count("persisted_articles", 2).await;
+
+    request["arguments"]["outcome"] = json!("explicit");
+    app.post(METHODS)
+        .json(nested(request.clone()))
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({"result":unknown}));
+    app.assert_database_count("persisted_articles", 3).await;
+
+    request["component"] = json!("editor.send");
+    request["method"] = json!("applySurface");
+    request["arguments"] = json!({
+        "surface":"modal", "key":"modal",
+        "request":common::call("form", "submit", json!({}), json!({"email":"buyer@example.com"}))
+    });
+    app.post(METHODS)
+        .json(nested(request))
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({
+            "result":{"result":{"result":null, "outcome":"unknown", "message":"Delivery unknown."}}
+        }));
+}
+
+#[cfg(feature = "database")]
+#[laravel::test]
+async fn a_failed_after_commit_callback_overrides_success_and_reported_feedback() {
+    let publish = Method::write(|context, _: IgnoredAny| async move {
+        db::query!("INSERT INTO persisted_articles (title, owner) VALUES ('Post', 'server')")
+            .insert()
+            .await?;
+        if context.arguments()["partial"] == true {
+            context.partial_success("Published. Email not sent.")?;
+        }
+        db::after_commit(|| async {
+            Err(InvalidInput::new().with("title", "Invalid draft.").into())
+        })
+        .await
+    });
+    let page = Page::new("settings").content([
+        Action::new("publish")
+            .database_transaction(true)
+            .action(publish.clone()),
+        Action::new("edit")
+            .database_transaction(true)
+            .schema([TextInput::new("title")])
+            .action(publish),
+    ]);
+    let app = common::configure([Panel::new("admin").pages([page])])
+        .with_migrations(migrations())
+        .create();
+    let unknown = json!({
+        "result":null, "outcome":"unknown", "message":"Check the result before continuing."
+    });
+    for partial in [true, false] {
+        app.post(METHODS)
+            .json(common::call(
+                "publish",
+                "action",
+                json!({"partial":partial}),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .assert_exact_json(unknown.clone())
+            .assert_reported::<db::AfterCommitError>();
+        app.post(METHODS)
+            .json(common::call(
+                "edit",
+                "applySurface",
+                json!({
+                    "surface":"modal", "key":"modal", "mount":{"partial":partial},
+                    "request":common::call("form", "submit", json!({}), json!({"title":"Draft"}))
+                }),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .assert_exact_json(json!({"result":unknown}))
+            .assert_reported::<db::AfterCommitError>();
+    }
+    app.assert_database_count("persisted_articles", 4).await;
+}
+
+#[laravel::test]
+async fn a_failed_render_or_result_encoding_only_blocks_retries_for_writing_actions() {
+    let app = common::form_app(Form::new("editor").schema((
+        TextInput::new("title"),
+        Text::new(|context: Context| async move {
+            if context.get("title") == "Published" {
+                return Err(InvalidInput::new().with("title", "Invalid draft.").into());
+            }
+            Ok("Draft".to_owned())
+        }),
+        Action::new("publish").action(Method::write(|context, _: IgnoredAny| async move {
+            context.set("title", "Published");
+            Ok(())
+        })),
+        Action::new("encode").action(Method::write(|_, _: IgnoredAny| async { Ok(u128::MAX) })),
+        Action::new("read").action(Method::new(|_, _: IgnoredAny| async { Ok(u128::MAX) })),
+    )));
+    let request =
+        |component| common::call(component, "action", json!({}), json!({"title":"Draft"}));
+    for component in ["editor.publish", "editor.encode"] {
+        app.post(METHODS)
+            .json(request(component))
+            .await
+            .assert_ok()
+            .assert_exact_json(json!({
+                "result":null, "outcome":"unknown", "message":"Check the result before continuing."
+            }));
+    }
+    app.post(METHODS)
+        .json(request("editor.read"))
+        .await
+        .assert_status(500);
+}
+
+#[laravel::test]
 async fn same_key_forms_have_distinct_subjects_and_failed_handoffs_discard_owner_changes() {
     let editor = Form::new("settings")
         .subject(Subject::of::<usize>().resolve_using(|_| async { Ok(7_usize) }))
@@ -2008,6 +2425,25 @@ async fn both_routes_check_the_current_item_key_and_index_even_for_a_slot_named_
             }
         }
     }
+}
+
+#[laravel::test]
+async fn a_direct_delete_action_rejects_a_stale_record_identity_as_invalid_arguments() {
+    let members = Repeater::new("members")
+        .record_identity(true)
+        .delete_action(|action: Action| action.requires_confirmation(true))
+        .schema([TextInput::new("name")]);
+    let app = common::form_app(Form::new("settings").schema([members]));
+    app.post(METHODS)
+        .json(common::call(
+            "settings.members.ada.@deleteButton.button",
+            "action",
+            json!({"identity":"previous"}),
+            json!({"members":["ada"], "members.ada._record":"current", "members.ada.name":"Ada"}),
+        ))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["arguments"]);
 }
 
 #[laravel::test]

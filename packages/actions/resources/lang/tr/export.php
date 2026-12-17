@@ -76,7 +76,7 @@ return [
 
         'max_rows' => [
             'title' => 'Maksimum satır sayısı aşıldı',
-            'body' => 'Birden fazla satırı dışa aktaramazsınız.|:count satırı dışa aktaramazsınız.',
+            'body' => 'Tek seferde birden fazla satırı dışa aktaramazsınız.|Tek seferde :count satırdan fazlasını dışa aktaramazsınız.',
         ],
 
         'no_columns' => [

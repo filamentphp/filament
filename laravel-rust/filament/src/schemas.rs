@@ -33,6 +33,7 @@ use crate::actions::ParentForm;
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
+use crate::tree::lock;
 use crate::{Alignment, Context, Subject, Upload};
 
 pub use badge::Badge;
@@ -1454,6 +1455,31 @@ impl fmt::Display for ResultSerializationError {
 
 impl Error for ResultSerializationError {}
 
+/// Keep malformed method arguments distinct from correctable input errors returned by an action.
+#[derive(Debug)]
+pub(crate) struct InvalidArguments(pub(crate) &'static str);
+
+impl InvalidArguments {
+    pub(crate) fn input(&self) -> InvalidInput {
+        InvalidInput::new().with("arguments", self.0)
+    }
+
+    pub(crate) fn error(self, context: &Context) -> laravel::Error {
+        if context.is_handoff() {
+            return self.input().into();
+        }
+        self.into()
+    }
+}
+
+impl fmt::Display for InvalidArguments {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl Error for InvalidArguments {}
+
 /// A method of a component that its React component calls on the server, which takes its JSON
 /// arguments and returns its JSON result: one that reads, made with [`Method::new`], or one
 /// that changes the form's state, made with [`Method::write`]. Custom fields return theirs
@@ -1510,17 +1536,23 @@ impl Method {
                         column = error.column(),
                         "A component method's arguments are invalid."
                     );
-                    let invalid =
-                        InvalidInput::new().with("arguments", "The arguments are invalid.");
-                    return Box::pin(async move { Err(invalid.into()) });
+                    let invalid = InvalidArguments("The arguments are invalid.").error(&context);
+                    return Box::pin(async move { Err(invalid) });
                 }
             };
+            let action = context.action.clone();
             let future = method(context, arguments);
 
             Box::pin(async move {
-                Ok(serde_json::to_value(future.await?)
-                    .map_err(ResultSerializationError)?
-                    .into())
+                match serde_json::to_value(future.await?) {
+                    Ok(result) => Ok(result.into()),
+                    // Only the final outcome after `after()` determines whether the result is used.
+                    Err(error) if let Some(action) = action => {
+                        lock(&action).serialization_error = Some(error);
+                        Ok(Value::Null.into())
+                    }
+                    Err(error) => Err(ResultSerializationError(error).into()),
+                }
             })
         });
 

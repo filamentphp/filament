@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use LogicException;
+use Throwable;
 
 trait RunsActions
 {
@@ -29,6 +30,10 @@ trait RunsActions
     protected ?Closure $after = null;
 
     protected bool $validatesParentForm = false;
+
+    protected ?ActionInterrupted $feedback = null;
+
+    private ?Throwable $rejection = null;
 
     /** @var array{action: string, arguments?: object} | null */
     protected ?array $replacement = null;
@@ -107,6 +112,26 @@ trait RunsActions
         throw new ActionInterrupted('cancel', $shouldRollBackDatabaseTransaction);
     }
 
+    public function success(): void
+    {
+        $this->feedback = null;
+    }
+
+    public function failure(string $message): void
+    {
+        $this->feedback = new ActionInterrupted('failure', false, $message);
+    }
+
+    public function partialSuccess(string $message): void
+    {
+        $this->feedback = new ActionInterrupted('partialSuccess', false, $message);
+    }
+
+    public function unknown(string $message): void
+    {
+        $this->feedback = new ActionInterrupted('unknown', false, $message);
+    }
+
     /** @param array<string, mixed> $arguments */
     public function replace(string $action, array $arguments = []): void
     {
@@ -137,9 +162,10 @@ trait RunsActions
         }
 
         $context = $context->withArguments($arguments);
-        // A schema action may serve multiple invocations. Only this invocation's hooks and handler share its replacement.
+        // Only this invocation's hooks and handler share feedback and replacement.
         $action = clone $this;
         $action->replacement = null;
+        $action->feedback = null;
         $parameters = ['action' => $action, 'data' => $data, 'parentData' => $context->getParentData()];
         $maxAttempts = $this->rateLimit instanceof Closure ? $action->evaluate($this->rateLimit, $context->inside(''), $parameters) : $this->rateLimit;
 
@@ -156,25 +182,54 @@ trait RunsActions
             $result = $action->action?->call($context, $arguments, $action, $parameters);
             $action->evaluate($action->after, $context, [...$parameters, 'result' => $result]);
 
+            if ($action->feedback !== null) {
+                return $action->feedback;
+            }
+
             return $action->replacement === null ? $result : new ActionResult($result, $action->replacement);
         };
 
-        if ($this->usesDatabaseTransaction === false || ! $action->evaluate($this->usesDatabaseTransaction, $context->inside(''), $parameters)) {
-            return $run();
+        $result = ($this->usesDatabaseTransaction !== false && $action->evaluate($this->usesDatabaseTransaction, $context->inside(''), $parameters))
+            ? $action->runInTransaction($run)
+            : $run();
+
+        if ($result instanceof ActionInterrupted) {
+            throw $result;
         }
 
-        $result = DB::transaction(static function () use ($run): mixed {
-            try {
-                return $run();
-            } catch (ActionInterrupted $interruption) {
-                if ($interruption->rollBack) {
-                    throw $interruption;
+        if ($action->action?->isWriting()) {
+            // A later form hook or render can fail after this write is permanent.
+            $context->request->attributes->set('filament.actionFeedback', ['outcome' => 'unknown', 'message' => 'Check the result before continuing.']);
+        }
+
+        return $result;
+    }
+
+    private function runInTransaction(Closure $run): mixed
+    {
+        try {
+            return DB::transaction(function () use ($run): mixed {
+                try {
+                    return $run();
+                } catch (Throwable $exception) {
+                    if ($exception instanceof ActionInterrupted && ! $exception->rollBack) {
+                        return $exception;
+                    }
+
+                    $this->rejection = $exception;
+
+                    throw $exception;
                 }
-
-                return $interruption;
+            });
+        } catch (Throwable $exception) {
+            // A commit listener can throw the same type after the write is permanent.
+            if ($exception === $this->rejection) {
+                throw $exception;
             }
-        });
 
-        return $result instanceof ActionInterrupted ? throw $result : $result;
+            report($exception);
+
+            throw new ActionInterrupted('unknown', false, 'Check the result before continuing.');
+        }
     }
 }

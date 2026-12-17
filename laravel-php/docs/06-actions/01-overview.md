@@ -151,9 +151,97 @@ Use `rateLimit(5, decaySeconds: 60)` to allow five executions per minute for eac
 
 ### Running code before or after an action
 
-`before()` runs after validation and rate limiting. `after()` runs when the handler succeeds. Both hooks require a server handler set with `action()`.
+`before()` runs after validation and rate limiting. Use `after()` to extend an action without replacing its handler. It runs whenever the handler returns normally, even if it reports a failure. Both hooks require a server handler set with `action()`.
 
 Call `$action->halt()` to stop the action and keep the modal open, or `$action->cancel()` to dismiss it. Neither applies changes to the draft.
+
+### Reporting the outcome of an action
+
+Return normally for success. Use `$action->failure()` when nothing completed, `$action->partialSuccess()` when some work completed and the rest failed, or `$action->unknown()` when you can't confirm part or all of the work.
+
+Pass the message you want the user to see. For example, bind `PlaceOrder` to an implementation that saves the order before sending the receipt. Both actions receive the same `OrderResult`, but choose different messages for the customer and the support agent:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+
+enum OrderResult
+{
+    case NotSaved;
+    case ReceiptSent;
+    case ReceiptNotSent;
+    case DeliveryUnknown;
+}
+
+interface PlaceOrder
+{
+    public function __invoke(string $recipient): OrderResult;
+}
+
+Action::make('checkout')
+    ->schema([
+        TextInput::make('email')
+            ->required(),
+    ])
+    ->action(static function (Action $action, array $data, PlaceOrder $placeOrder): void {
+        match ($placeOrder($data['email'])) {
+            OrderResult::NotSaved => $action->failure('Order not saved.'),
+            OrderResult::ReceiptSent => $action->success(),
+            OrderResult::ReceiptNotSent => $action->partialSuccess('Order saved. Receipt not sent.'),
+            OrderResult::DeliveryUnknown => $action->unknown('Order saved. Receipt delivery unknown.'),
+        };
+    });
+
+Action::make('placeForCustomer')
+    ->schema([
+        TextInput::make('customer_email')
+            ->required(),
+    ])
+    ->action(static function (Action $action, array $data, PlaceOrder $placeOrder): void {
+        match ($placeOrder($data['customer_email'])) {
+            OrderResult::NotSaved => $action->failure('No order was created for this customer.'),
+            OrderResult::ReceiptSent => $action->success(),
+            OrderResult::ReceiptNotSent => $action->partialSuccess('Order saved. Contact the customer about their receipt.'),
+            OrderResult::DeliveryUnknown => $action->unknown('Order saved. Check the delivery log before contacting the customer.'),
+        };
+    });
+```
+
+Reporting an outcome doesn't stop the action or roll back its transaction. Filament uses the last outcome reported across `before()`, the handler and `after()`. Call `$action->success()` to clear an earlier report.
+
+If a callback throws an exception, Filament handles the exception instead. Otherwise, a final failure, partial success or unknown outcome shows the message and skips draft changes, configured notifications, redirects and action replacements.
+
+If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
+
+After a direct writing action succeeds, Filament reports an unknown outcome if a form hook or an after-commit callback fails, or if Filament can't build the response.
+
+Users can correct a failure. After partial success, an unknown outcome or a lost response to a write, Filament blocks the action until the page reloads.
+
+### Associating errors with inputs
+
+Throw a `ValidationException` to let the user correct the action's modal form or, for a direct writing action, the surrounding form. In the action, map an application error to one or more field state paths:
+
+```php
+use Filament\Actions\Action;
+use Illuminate\Validation\ValidationException;
+
+Action::make('checkDelivery')
+    ->validateParentForm()
+    ->action(static function (array $parentData): void {
+        if ($parentData['starts_at'] >= $parentData['ends_at']) {
+            throw ValidationException::withMessages([
+                'starts_at' => 'Check the delivery window.',
+                'ends_at' => 'Check the delivery window.',
+            ]);
+        }
+    });
+```
+
+To mark a group, use the section's key relative to the form, such as `'delivery'` for `Section::make('Delivery')->key('delivery')`. Choose a key that isn't a field state path.
+
+For a message in the form summary alone, use a key such as `'order'` that doesn't match any field or group. Filament shows the first message for each field and lists each distinct message once in the summary.
+
+For a repeater, use the draft item key in a direct action (`'items.abc.email'`) and the submitted index in a modal form (`'items.0.email'`).
 
 ### Using a database transaction
 

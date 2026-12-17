@@ -153,6 +153,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 // `MethodResponse` in `ui/core/contract.ts` types it.
 type methodResponse struct {
 	Outcome      string                     `json:"outcome,omitempty"`
+	Message      string                     `json:"message,omitempty"`
 	Replacement  *actionReplacement         `json:"replacement,omitempty"`
 	Surfaces     map[string]modalDefinition `json:"surfaces,omitempty"`
 	Completion   *completion                `json:"completion,omitempty"`
@@ -176,7 +177,7 @@ func (r *methodResponse) setResult(result any, method string) {
 	case actionResult:
 		r.Result, r.Replacement = value.result, value.replacement
 	case actionOutcome:
-		r.Outcome = string(value)
+		r.Outcome, r.Message, r.submissionErrors = value.outcome, value.message, value.errors
 	case *submissionErrors:
 		r.submissionErrors = value
 		// Parent errors belong to the owner, but the interruption belongs to the editor.

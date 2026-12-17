@@ -29,7 +29,13 @@ import { useComponentMethod } from './component-methods'
 import { Confirmation } from './confirmation'
 import { FormContext, type FormTransport } from './form'
 import { FormTargets, FormTargetsContext } from './form-targets'
-import { failureMessage, hasValidationErrors } from './form-updates'
+import {
+    blocksResubmission,
+    failureMessage,
+    hasValidationErrors,
+    outcomeMessage,
+} from './form-updates'
+import { MethodError, unconfirmed } from './method-error'
 import { ModalSurface } from './modal-surface'
 import {
     invocationArguments,
@@ -48,6 +54,11 @@ type OpeningAction = Pick<
     ActionProps,
     'actionName' | 'cancelParentActions' | 'cancelParentActionsOnClose'
 >
+
+interface Feedback {
+    message: string
+    blocked: boolean
+}
 
 interface Invocation extends OpeningAction {
     id: number
@@ -71,7 +82,7 @@ interface Invocation extends OpeningAction {
         signal: AbortSignal,
         confirmation: Invocation['confirmation'],
         submitArguments?: Record<string, unknown>,
-    ) => Promise<void | 'halt' | 'cancel' | ActionReplacement>
+    ) => Promise<void | 'halt' | 'cancel' | ActionReplacement | Feedback>
 }
 
 /** Each opening owns its baseline, including values captured before lazy preparation. */
@@ -238,7 +249,8 @@ export function SurfaceOwner({
 }) {
     const parent = useContext(SurfaceOwnerContext)
     const activity = useContext(SurfaceActivityContext)
-    const actions = useContext(FormTargetsContext)?.actions
+    const targets = useContext(FormTargetsContext)
+    const actions = targets?.actions
     const scope = useContext(OperationScopeContext)
     const form = useContext(FormContext)
     const [instances, setInstances] = useState<Invocation[]>([])
@@ -282,6 +294,7 @@ export function SurfaceOwner({
     }, [definitions])
     const canOpen = (name: string) =>
         !!definitions[name] &&
+        !targets?.getBlock(JSON.stringify([componentKey, name])) &&
         !activity?.closing &&
         !scope.disabled &&
         !scope.busy &&
@@ -371,7 +384,8 @@ function MountedSurface({
     const ownerForm = useContext(FormContext)
     const operation = useContext(OperationScopeContext)
     const parentActivity = useContext(SurfaceActivityContext)
-    const actions = useContext(FormTargetsContext)?.actions
+    const targets = useContext(FormTargetsContext)
+    const actions = targets?.actions
     const notify = useContext(NotificationsContext)
     const latest = useRef({
         methods,
@@ -385,6 +399,7 @@ function MountedSurface({
         invocation.content,
     )
     const [error, setError] = useState<string | null>(null)
+    const [feedback, setFeedback] = useState<Feedback>()
     const [attempt, setAttempt] = useState(0)
     const [discarding, setDiscarding] = useState(false)
     const [pending, setPending] = useState(false)
@@ -448,6 +463,10 @@ function MountedSurface({
             setDiscarding(true)
         } else disposeCurrent(reason)
         return true
+    }
+    const blockOpening = () => {
+        targets?.block(JSON.stringify([componentKey, invocation.name]))
+        if (invocation.source) targets?.block(invocation.source)
     }
     const activity = useMemo<SurfaceActivity>(
         () => ({
@@ -540,6 +559,7 @@ function MountedSurface({
                 if (!invocation.action)
                     throw new Error('This surface has no opening operation.')
                 const release = activity.beginSubmit(null)
+                setFeedback(undefined)
                 try {
                     const outcome = await invocation.action(
                         controller.current.signal,
@@ -548,6 +568,14 @@ function MountedSurface({
                     )
                     guard()
                     if (outcome === 'halt') return
+                    if (
+                        outcome &&
+                        typeof outcome === 'object' &&
+                        'message' in outcome
+                    ) {
+                        setFeedback(outcome)
+                        return
+                    }
                     if (outcome === 'cancel')
                         closeWhenSettled.current = 'cancelled'
                     else if (
@@ -567,6 +595,10 @@ function MountedSurface({
                     formKey !== activity.applyForm
                 )
                     return
+                if (blocksResubmission(response)) {
+                    blockOpening()
+                    return
+                }
                 if (response.outcome === 'cancel')
                     closeWhenSettled.current = 'cancelled'
                 else {
@@ -696,6 +728,14 @@ function MountedSurface({
                                     onDetached: (response) => {
                                         const applied =
                                             response.result as SurfaceResponse
+                                        const message =
+                                            applied && outcomeMessage(applied)
+                                        if (message) {
+                                            if (blocksResubmission(applied))
+                                                blockOpening()
+                                            notify?.error(message)
+                                            return
+                                        }
                                         if (
                                             applied?.completion &&
                                             !applied.outcome &&
@@ -738,7 +778,11 @@ function MountedSurface({
                                 }
                             }
                         } catch (failure) {
-                            if (!execution.signal.aborted) invocation.failed?.()
+                            if (
+                                !execution.signal.aborted &&
+                                !unconfirmed(failure)
+                            )
+                                invocation.failed?.()
                             throw failure
                         }
                     } else {
@@ -752,6 +796,12 @@ function MountedSurface({
                     }
                     guard()
                     execution.signal.throwIfAborted()
+                    if (!response || !Object.hasOwn(response, 'result')) {
+                        throw new MethodError(
+                            'The server response was incomplete.',
+                            0,
+                        )
+                    }
                     return response
                 } finally {
                     lifetime.removeEventListener('abort', abort)
@@ -768,7 +818,13 @@ function MountedSurface({
                 <FormContext.Provider value={null}>
                     <OperationScopeContext.Provider value={{}}>
                         <ButtonScopeContext.Provider value={{}}>
-                            <FormTargets active={open}>
+                            <FormTargets
+                                active={open}
+                                owner={JSON.stringify([
+                                    componentKey,
+                                    invocation.name,
+                                ])}
+                            >
                                 <ModalSurface
                                     open={open}
                                     onClosed={() => {
@@ -782,6 +838,8 @@ function MountedSurface({
                                     submitActionColor={invocation.color}
                                     definition={definition}
                                     content={content}
+                                    feedback={feedback?.message}
+                                    submitBlocked={feedback?.blocked}
                                     pending={pending}
                                     onOpenChange={(next) => {
                                         if (next) return true

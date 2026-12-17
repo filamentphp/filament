@@ -1,5 +1,7 @@
 # Filament conformance cases
 
+The database tests in all three packages share [resource read cases](reads.json) separately from HTTP. Staff see their tenant's projects, with budgets and closed project details reserved for managers. Blocked staff cannot access the resource. `only` narrows a lookup. The default list filters by budget and status (open or closed) and sorts by name or budget. The `active` list limits the selection to name and status, defaults to name order and offers page sizes 2 and 5. The `summary` list offers sizes 10 and 2 and defaults to 2. The `open` list adds a `cost` filter mapped to budget. Customers see only names of open projects in their tenant. Invalid list requests use non-manager staff access in tenant 7.
+
 Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel PHP, Laravel Rust and Laravel Go discover and run every case. Native database tests in each implementation exercise actual persistence writes, authorization, ownership and rollback separately from the shared custom-save protocol fixture.
 
 - Laravel PHP runs them in `laravel-php/filament/tests/ConformanceTest.php` (`composer --working-dir=laravel-php/filament test -- --filter=ConformanceTest`).

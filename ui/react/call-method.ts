@@ -34,6 +34,9 @@ export async function callMethod<Result>(
         throw new Error('Filament components with methods must be on a page.')
     }
 
+    // An abort before dispatch is a cancellation. Once sent, a missing
+    // response cannot tell a writing caller whether the server committed.
+    signal?.throwIfAborted()
     const token = xsrfToken()
     const response = await fetch(methodsUrl, {
         method: 'POST',
@@ -44,6 +47,8 @@ export async function callMethod<Result>(
             ...(token && { 'X-XSRF-TOKEN': token }),
         },
         body: JSON.stringify(body),
+    }).catch(() => {
+        throw new MethodError('The server did not respond.', 0)
     })
 
     if (!response.ok) {
@@ -55,5 +60,11 @@ export async function callMethod<Result>(
         )
     }
 
-    return (await response.json()) as MethodResponse<Result>
+    const data = await response.json().catch(() => null)
+    if (!data || typeof data !== 'object' || !Object.hasOwn(data, 'result')) {
+        throw new MethodError('The server response was incomplete.', 0)
+    }
+
+    signal?.throwIfAborted()
+    return data as MethodResponse<Result>
 }

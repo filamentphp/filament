@@ -584,6 +584,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceSelectActions(),
 		conformanceSelectLabels(),
 		conformanceSelectGroups(),
+		conformanceCheckboxes(),
 		conformanceSelectSiblings(),
 		conformanceSelectCounts(),
 		conformanceRepeaterCounts(),
@@ -600,6 +601,7 @@ func conformanceFixture() *filament.Panel {
 		fieldSlotsConformancePage(),
 		sectionLabelsConformancePage(),
 		actionsConformancePage(),
+		outcomesConformancePage(),
 		entriesConformancePage(),
 		textEntriesConformancePage(),
 		repeatableEntriesConformancePage(),
@@ -1860,6 +1862,27 @@ func conformanceSelects() *filament.Page {
 	).FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"initial": "7", "limited": "b"}, nil
 	})})
+}
+
+// conformanceCheckboxes returns checkboxes that fill from loose values,
+// validate as accepted or declined, and fix a repeater's items.
+func conformanceCheckboxes() *filament.Page {
+	strict := filament.State("strict").IsTrue()
+
+	return filament.NewPage("checkboxes").Content([]filament.Component{recordingConformanceFormWithFill("checkboxes",
+		map[string]any{"terms": "true", "newsletter": 1, "minor": "0", "confirmed": nil, "stacked": "1"},
+		forms.NewCheckbox("terms").Accepted(true),
+		forms.NewCheckbox("newsletter"),
+		forms.NewCheckbox("minor").Declined(true),
+		forms.NewCheckbox("confirmed").Required(true),
+		forms.NewCheckbox("stacked").Inline(false),
+		forms.NewCheckbox("strict"),
+		forms.NewCheckbox("consent").Accepted(strict).Inline(strict),
+		forms.NewCheckbox("locked").Default(filament.Value(true).IsTrue()).Disabled(true),
+		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
+			forms.NewCheckbox("lead").FixIndistinctState(true),
+		}),
+	)})
 }
 
 // conformanceSelectSiblings returns selects in a repeater that fix

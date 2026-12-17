@@ -9,7 +9,7 @@ import {
     type FormValue,
 } from '@filament-hq/ui/react'
 import '@filament-hq/ui/theme.css'
-import { StrictMode, useState } from 'react'
+import { type ReactNode, StrictMode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { MethodsUrlContext } from '../../../react/call-method'
@@ -133,9 +133,54 @@ function EditableField({ name, label }: { name: string; label: string }) {
     )
 }
 
+function CustomAction({ componentKey }: { componentKey: string }) {
+    const { write } = useComponentMethod(componentKey)
+    const [controller] = useState(() => new AbortController())
+    const [status, setStatus] = useState('Ready')
+    return (
+        <>
+            <button
+                type="button"
+                onClick={() => {
+                    void write(
+                        'action',
+                        {},
+                        { signal: controller.signal },
+                    ).then(
+                        (response) => setStatus(response.outcome ?? 'success'),
+                        () => setStatus('cancelled'),
+                    )
+                }}
+            >
+                Place order
+            </button>
+            <button type="button" onClick={() => controller.abort()}>
+                Stop waiting
+            </button>
+            <output aria-label="Order outcome">{status}</output>
+        </>
+    )
+}
+
+function ConditionalLayout({ children }: { children: ReactNode }) {
+    const [shown, setShown] = useState(true)
+    return (
+        <>
+            <button type="button" onClick={() => setShown(!shown)}>
+                Toggle content
+            </button>
+            {shown && children}
+        </>
+    )
+}
+
 registerComponents({
     'editable-field': (props: { name: string; label: string }) => (
         <EditableField {...props} />
+    ),
+    'custom-action': (_props, { key }) => <CustomAction componentKey={key} />,
+    conditional: (_props, { children }) => (
+        <ConditionalLayout>{children}</ConditionalLayout>
     ),
     'representation-field': Object.assign(
         (props: { name: string; mode: string }) => (

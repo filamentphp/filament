@@ -34,7 +34,12 @@ import {
 import { Button, type ButtonProps } from './button'
 import { useComponentMethod } from './component-methods'
 import { FormContext } from './form'
-import { failureMessage, hasValidationErrors } from './form-updates'
+import {
+    blocksResubmission,
+    failureMessage,
+    hasValidationErrors,
+    outcomeMessage,
+} from './form-updates'
 import type { ItemEdit } from './local-items'
 import { FormTargetsContext, submitters } from './form-targets'
 import {
@@ -54,6 +59,7 @@ interface ButtonScope {
     modalActions?: ModalActions
     footerForm?: string
     defaultFooter?: boolean
+    submitBlocked?: boolean
     submitActionColor?: string | null
     appendTo?: string
     toolbar?: boolean
@@ -204,6 +210,8 @@ export function Action({
     const blocked =
         disabled ||
         operation.disabled ||
+        !!targets?.getBlock(address) ||
+        (submit && !formKey && scope.submitBlocked) ||
         (formKey &&
             formKey === form?.componentKey &&
             (form.submitting || form.uploading)) ||
@@ -212,7 +220,10 @@ export function Action({
         blocked ||
         operation.busy ||
         pending ||
-        Boolean(formKey && targets?.blockedForms.has(formKey))
+        Boolean(
+            formKey &&
+            (targets?.reviewing.has(formKey) || targets?.getBlock(formKey)),
+        )
     const modalText =
         modalLabel && scope.modalLabels?.[`${modalLabel}ActionLabel`]
     const text = (modalText ?? label).trim()
@@ -442,7 +453,17 @@ export function Action({
                     'Correct the errors in the surrounding form before continuing.',
                 )
             }
-            if (response.outcome) return response.outcome
+            if (response.outcome === 'halt' || response.outcome === 'cancel')
+                return response.outcome
+            const message = outcomeMessage(response)
+            if (message) {
+                const blocked = blocksResubmission(response)
+                if (blocked) targets?.block(address, message)
+                if (signal && !detached) return { blocked, message }
+                if (group || detached) notify?.error(message)
+                else setError(message)
+                return
+            }
             if (safeUrl) navigate(safeUrl, { postToUrl, openUrlInNewTab })
             if (action) succeeded(!!response.replacement)
             if (signal && !detached) return response.replacement

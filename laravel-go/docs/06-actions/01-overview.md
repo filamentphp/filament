@@ -142,9 +142,133 @@ Pass Laravel rate limits to `RateLimit()`. Each action has a separate limit per 
 
 ### Running code before or after an action
 
-`Before()` runs after validation and rate limiting. `After()` runs when the handler succeeds. Both hooks require a server handler set with `Action()`.
+`Before()` runs after validation and rate limiting. Use `After()` to extend an action without replacing its handler. It runs whenever the handler returns a `nil` error, even if it reports a failure. Both hooks require a server handler set with `Action()`.
 
 Return `filament.ErrHalt` to stop the action and keep the modal open, or `filament.ErrCancel` to dismiss it. Neither applies changes to the draft.
+
+### Reporting the outcome of an action
+
+Return a `nil` error for success. Use `ctx.Failure()` when nothing completed, `ctx.PartialSuccess()` when some work completed and the rest failed, or `ctx.Unknown()` when you can't confirm part or all of the work.
+
+Pass the message you want the user to see. For example, pass a `placeOrder()` function that saves the order before sending the receipt. Both actions receive the same `OrderResult`, but choose different messages for the customer and the support agent:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+type OrderResult int
+
+const (
+	NotSaved OrderResult = iota
+	ReceiptSent
+	ReceiptNotSent
+	DeliveryUnknown
+)
+
+func OrderActions(placeOrder func(context.Context, string) (OrderResult, error)) []filament.Component {
+	return []filament.Component{
+		actions.NewAction("checkout").
+			Schema([]filament.Component{
+				forms.NewTextInput("email").
+					Required(true),
+			}).
+			Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
+				result, err := placeOrder(ctx, data["email"])
+				if err != nil {
+					return nil, err
+				}
+				switch result {
+				case NotSaved:
+					ctx.Failure("Order not saved.")
+				case ReceiptSent:
+					ctx.Success()
+				case ReceiptNotSent:
+					ctx.PartialSuccess("Order saved. Receipt not sent.")
+				case DeliveryUnknown:
+					ctx.Unknown("Order saved. Receipt delivery unknown.")
+				}
+
+				return nil, nil
+			})),
+		actions.NewAction("placeForCustomer").
+			Schema([]filament.Component{
+				forms.NewTextInput("customer_email").
+					Required(true),
+			}).
+			Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
+				result, err := placeOrder(ctx, data["customer_email"])
+				if err != nil {
+					return nil, err
+				}
+				switch result {
+				case NotSaved:
+					ctx.Failure("No order was created for this customer.")
+				case ReceiptSent:
+					ctx.Success()
+				case ReceiptNotSent:
+					ctx.PartialSuccess("Order saved. Contact the customer about their receipt.")
+				case DeliveryUnknown:
+					ctx.Unknown("Order saved. Check the delivery log before contacting the customer.")
+				}
+
+				return nil, nil
+			})),
+	}
+}
+```
+
+Report outcomes in the action handler or its `Before()` or `After()` hook. Calling these methods outside an action, such as in `SubmitUsing()`, panics.
+
+Reporting an outcome doesn't stop the action or roll back its transaction. Filament uses the last outcome reported across `Before()`, the handler and `After()`. Call `ctx.Success()` to clear an earlier report.
+
+If a callback returns an error, Filament handles the error instead. Otherwise, a final failure, partial success or unknown outcome shows the message and skips draft changes, configured notifications, redirects and action replacements.
+
+If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
+
+After a direct writing action succeeds, Filament reports an unknown outcome if a form hook or an after-commit callback fails, or if Filament can't build the response.
+
+Users can correct a failure. After partial success, an unknown outcome or a lost response to a write, Filament blocks the action until the page reloads.
+
+### Associating errors with inputs
+
+Return a `*web.InputError` to let the user correct the action's modal form or, for a direct writing action, the surrounding form. In the action, map an application error to one or more field state paths:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/validation"
+	"go.laravel.com/web"
+)
+
+actions.NewAction("checkDelivery").
+	ValidateParentForm(true).
+	Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+		data := ctx.ParentData()
+		startsAt, _ := data["starts_at"].(string)
+		endsAt, _ := data["ends_at"].(string)
+		if startsAt >= endsAt {
+			var invalid validation.Errors
+			invalid.Add("starts_at", "Check the delivery window.")
+			invalid.Add("ends_at", "Check the delivery window.")
+
+			return nil, &web.InputError{Fields: invalid}
+		}
+
+		return nil, nil
+	}))
+```
+
+To mark a group, use the section's key relative to the form, such as `"delivery"` for `schemas.NewSection("Delivery").Key("delivery")`. Choose a key that isn't a field state path.
+
+For a message in the form summary alone, use a key such as `"order"` that doesn't match any field or group. Filament shows the first message for each field and lists each distinct message once in the summary.
+
+For a repeater, use the draft item key in a direct action (`"items.abc.email"`) and the submitted index in a modal form (`"items.0.email"`).
 
 ### Using a database transaction
 

@@ -19,6 +19,7 @@ import type {
     SchemaLayout,
 } from '../core/contract'
 import { evaluate } from '../core/expression'
+import { ownValue, validationMessages } from '../core/object'
 import { Action } from './action'
 import { ActionGroup } from './action-group'
 import {
@@ -43,6 +44,7 @@ import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
+import { CheckboxField } from './checkbox'
 import { UnorderedList } from './unordered-list'
 import { canCloneFiles } from './upload-queue'
 import { type SurfaceAnchor, SurfaceOwner, SurfaceTrigger } from './use-surface'
@@ -141,6 +143,9 @@ registerBuiltIns({
         { convertValue: convertTextInputValue },
     ),
     'radio-cards': (props: RadioCardsProps) => <RadioCards {...props} />,
+    checkbox: ((props, { slots }) => (
+        <CheckboxField {...props} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['checkbox']>,
     'file-upload': Object.assign(
         ((props, { key, slots }) => (
             <FileUpload {...props} componentKey={key} slots={slots} />
@@ -404,7 +409,8 @@ export function Schema({
     /** Render directly into a parent that owns the layout, such as a table body. */
     unwrapped?: boolean
 }) {
-    const values = useContext(FormContext)?.shownValues ?? noValues
+    const form = useContext(FormContext)
+    const values = form?.shownValues ?? noValues
     const isVisible = useSchemaVisibility()
     const ids = useContext(IdScope)
     const targets = useContext(FormTargetsContext)
@@ -485,6 +491,17 @@ export function Schema({
                 return <Fragment key={key}>{scoped}</Fragment>
             }
 
+            const group =
+                form &&
+                render.layoutOnly &&
+                component.key?.startsWith(`${form.componentKey}.`)
+                    ? component.key.slice(form.componentKey.length + 1)
+                    : undefined
+            const errors =
+                form && group && !Object.hasOwn(values, group)
+                    ? validationMessages(ownValue(form.errors, group))
+                    : []
+
             return (
                 <Item
                     key={key}
@@ -496,6 +513,14 @@ export function Schema({
                     }
                 >
                     {scoped}
+                    {errors.map((message, index) => (
+                        <p
+                            key={index}
+                            className="fi-fo-field-wrp-error-message"
+                        >
+                            {message}
+                        </p>
+                    ))}
                 </Item>
             )
         },

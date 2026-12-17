@@ -4,17 +4,23 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::mem;
 use std::sync::Arc;
+#[cfg(feature = "database")]
+use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(feature = "database")]
+use laravel::db;
 use laravel::rate_limit::{self, Limit};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+#[cfg(feature = "database")]
+use crate::context::ActionStop;
 use crate::expression::Operand;
 use crate::forms::Form;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
-    Responsive, Schema, Span, Triggers,
+    Responsive, ResultSerializationError, Schema, Span, Triggers,
 };
 use crate::tree::lock;
 use crate::{Color, Context};
@@ -50,24 +56,76 @@ impl Lifecycle {
                     if let Some((key, limit)) = &lifecycle.limit {
                         rate_limit::attempt(&key.resolve(&context).await?, *limit).await??;
                     }
-                    let replacement = Arc::default();
-                    context.action_replacement = Some(Arc::clone(&replacement));
+                    let action = Arc::default();
+                    context.action = Some(Arc::clone(&action));
                     let execute = async {
                         if let Some(before) = &lifecycle.before {
                             before.call(context.clone(), Map::new()).await?;
                         }
-                        let mut response = method.call(context.clone(), arguments).await?;
+                        let response = method.call(context.clone(), arguments).await?;
                         if let Some(after) = &lifecycle.after {
                             after.call(context.clone(), Map::new()).await?;
                         }
-                        response.replacement = lock(&replacement).take();
-                        Ok(response)
+
+                        Ok::<_, laravel::Error>((response, mem::take(&mut *lock(&action))))
+                    };
+                    #[cfg(not(feature = "database"))]
+                    let (mut response, state) = execute.await?;
+                    #[cfg(feature = "database")]
+                    let (mut response, state) = if lifecycle.transaction {
+                        let mut completed = false;
+                        let result = db::transaction(async |_| {
+                            let (response, state) = execute.await?;
+                            // Roll back only if the action needs the unencodable result.
+                            if state.feedback.is_none()
+                                && let Some(error) = state.serialization_error
+                            {
+                                return Err(error.into());
+                            }
+                            completed = true;
+                            Ok((response, state))
+                        })
+                        .await;
+                        // Report commit errors at the submitting surface, not its owner.
+                        if completed && let Err(error) = result {
+                            laravel::report(error);
+                            return Err(ActionStop::Unknown(
+                                "Check the result before continuing.".to_owned(),
+                            )
+                            .into());
+                        }
+                        result?
+                    } else {
+                        execute.await?
+                    };
+
+                    let Some(feedback) = state.feedback else {
+                        // Only direct actions need this fallback; a submitted form tracks its own save.
+                        if !validated && method.mode.writes() {
+                            context.mark_terminal_action(None);
+                        }
+                        if let Some(error) = state.serialization_error {
+                            return Err(ResultSerializationError(error).into());
+                        }
+                        response.replacement = state.replacement;
+                        return Ok(response);
                     };
                     #[cfg(feature = "database")]
-                    if lifecycle.transaction {
-                        return laravel::db::transaction(async move |_| execute.await).await;
+                    if feedback.is_terminal() {
+                        // Laravel runs this immediately unless an enclosing transaction is open.
+                        let committed = Arc::new(AtomicBool::new(false));
+                        let flag = Arc::clone(&committed);
+                        db::after_commit(move || async move {
+                            flag.store(true, Ordering::Relaxed);
+                            Ok(())
+                        })
+                        .await?;
+                        if !committed.load(Ordering::Relaxed) {
+                            let message = "The transaction has not committed yet. Check the result before continuing.";
+                            return Err(ActionStop::Unknown(message.to_owned()).into());
+                        }
                     }
-                    execute.await
+                    Err(feedback.into())
                 })
             }),
         }
@@ -341,7 +399,7 @@ impl Action {
         self
     }
 
-    /// Runs after the handler succeeds, before committing.
+    /// Runs before committing whenever the handler returns `Ok`, even if it reports a failure.
     #[must_use]
     pub fn after<F, Fut>(mut self, hook: F) -> Self
     where

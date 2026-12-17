@@ -24,6 +24,8 @@ namespace App\Models {
      */
     class Post extends Model {}
 
+    class Project extends Model {}
+
     class Category extends Model {}
 
     class Comment extends Model {}

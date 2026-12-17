@@ -5,7 +5,6 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use laravel::str;
-use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -18,7 +17,7 @@ use crate::actions::Action;
 use crate::expression::Expression;
 use crate::props::{Prop, Props};
 use crate::schemas::{
-    Component, ComponentSchema, CustomComponent, Method, Responsive, TableColumn,
+    Component, ComponentSchema, CustomComponent, InvalidArguments, Method, Responsive, TableColumn,
 };
 use crate::{Alignment, Context, Schema};
 
@@ -1094,7 +1093,7 @@ impl Repeater {
                             .get("identity")
                             .is_some_and(|expected| *expected != context.get(&identity))
                     {
-                        return Err(changed_item());
+                        return Err(changed_item(&context));
                     }
                     match operation {
                         RepeaterAction::AddBetween => {
@@ -1354,19 +1353,14 @@ impl Item {
                 .get("identity")
                 .is_some_and(|expected| expected != current.get(identity).unwrap_or(&Value::Null))
         {
-            return Err(changed_item());
+            return Err(changed_item(context));
         }
         Ok(Some((position, current)))
     }
 }
 
-fn changed_item() -> laravel::Error {
-    InvalidInput::new()
-        .with(
-            "arguments",
-            "The item has changed. Open the confirmation again.",
-        )
-        .into()
+fn changed_item(context: &Context) -> laravel::Error {
+    InvalidArguments("The item has changed. Open the confirmation again.").error(context)
 }
 
 fn copy_item(context: &Context, path: &str, item: &str, mut copy: Value) -> Value {

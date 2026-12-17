@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"runtime"
 	"runtime/debug"
@@ -39,6 +40,7 @@ type Panel struct {
 	middlewareGroup *web.Stack
 	middleware      []web.Middleware
 	pages           []*Page
+	resources       map[string]ResourceReader
 	groups          []*NavigationGroup
 }
 
@@ -120,6 +122,34 @@ func (p *Panel) Pages(pages ...*Page) *Panel {
 	p.pages = slices.Clone(pages)
 
 	return p
+}
+
+// Resources adds to this panel's resources without adding routes or pages.
+// Two resources in the same panel must not share a slug.
+func (p *Panel) Resources(resources ...ResourceReader) *Panel {
+	if p.resources == nil {
+		p.resources = make(map[string]ResourceReader, len(resources))
+	}
+	for _, resource := range resources {
+		slug := resource.resourceSlug()
+		if p.resources[slug] != nil {
+			panic(fmt.Sprintf("filament: panel %q has more than one resource with slug %q", p.id, slug))
+		}
+		resource.lockSlug()
+		p.resources[slug] = resource
+	}
+
+	return p
+}
+
+// Resource looks up a resource by its slug in this panel only.
+func (p *Panel) Resource(slug string) (ResourceReader, error) {
+	resource := p.resources[slug]
+	if resource == nil {
+		return nil, fmt.Errorf("filament: panel %q has no resource with slug %q", p.id, slug)
+	}
+
+	return resource, nil
 }
 
 // Register installs the panel's routes in an application. It fails when the
@@ -383,11 +413,22 @@ type methodRequest struct {
 
 	parentValidated bool
 
-	// Follow only dispatched surfaces to the form that actually saved.
-	nested  *methodRequest
-	saved   bool
-	applied bool
-	moves   uploadMoves
+	nested   *methodRequest
+	saved    bool
+	applied  bool
+	moves    uploadMoves
+	terminal *actionOutcome
+}
+
+// Follow only dispatched surfaces to the form or action that actually ran.
+func (r *methodRequest) innermost() (*methodRequest, int) {
+	depth := 0
+	for r.nested != nil {
+		r = r.nested
+		depth++
+	}
+
+	return r, depth
 }
 
 // maxMethodBody is the largest body, in bytes, of a request that calls a
@@ -445,17 +486,12 @@ func (p *Panel) callMethod(page *Page) web.Handler {
 			return web.Fail(err)
 		}
 
-		// Even encoding the reloaded schema can fail. Never invite a retry of
-		// a successful write or return partially refreshed state.
-		if body.Method == submit || body.Method == "surface" || body.Method == "applySurface" {
+		// A late hook, render or encoding failure must not invite a retry
+		// after a save or an action that may already have written data.
+		if body.Method == submit || body.Method == "action" || body.Method == "surface" || body.Method == "readSurface" || body.Method == "applySurface" {
 			defer func() {
-				depth := 0
-				request := &body
-				for request.nested != nil {
-					request = request.nested
-					depth++
-				}
-				if !request.saved && !request.applied {
+				request, depth := body.innermost()
+				if !request.saved && !request.applied && request.terminal == nil {
 					return
 				}
 				var failure error
@@ -465,8 +501,14 @@ func (p *Panel) callMethod(page *Page) web.Handler {
 					failure = result.Cause()
 				}
 				if failure != nil {
-					r.Report(web.Errorf(http.StatusInternalServerError, "filament: saved the form but could not reload it: %w", failure))
-					response := map[string]any{"result": nil, "savedWithoutReload": true}
+					var response any
+					if request.saved || request.applied {
+						r.Report(web.Errorf(http.StatusInternalServerError, "filament: saved the form but could not reload it: %w", failure))
+						response = map[string]any{"result": nil, "savedWithoutReload": true}
+					} else {
+						r.Report(web.Errorf(http.StatusInternalServerError, "filament: could not render the action response: %w", failure))
+						response = methodResponse{Outcome: request.terminal.outcome, Message: request.terminal.message}
+					}
 					for range depth {
 						response = map[string]any{"result": response}
 					}
