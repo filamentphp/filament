@@ -35,7 +35,7 @@ import {
     hasValidationErrors,
     outcomeMessage,
 } from './form-updates'
-import { MethodError, unconfirmed } from './method-error'
+import { isMethodResponse, MethodError, unconfirmed } from './method-error'
 import { ModalSurface } from './modal-surface'
 import {
     invocationArguments,
@@ -785,7 +785,7 @@ function MountedSurface({
                     }
                     guard()
                     execution.signal.throwIfAborted()
-                    if (!response || !Object.hasOwn(response, 'result')) {
+                    if (!isMethodResponse(response)) {
                         throw new MethodError(
                             'The server response was incomplete.',
                             0,
