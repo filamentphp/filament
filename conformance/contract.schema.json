@@ -712,6 +712,9 @@
                             "type": "boolean",
                             "const": false
                         },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -764,6 +767,9 @@
                         "hidden": {
                             "type": "boolean",
                             "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",

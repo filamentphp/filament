@@ -219,6 +219,47 @@ test('a repeated table keeps its scoped attributes, selection and pending read a
     await expect(status).toHaveValue('')
 })
 
+test('refreshing a realtime summary preserves a sibling table’s page and draft filters', async (context) => {
+    const summary = (content) => ({
+        type: 'text',
+        key: 'summary',
+        props: { content },
+        realtime: { channel: 'private-project', scope: 'viewer' },
+    })
+    let content = 'Mounted'
+    const reads = []
+    const page = await schemaPage(
+        context,
+        [summary('Original'), table],
+        ({ method, arguments: selection }) => {
+            if (method === 'filament:refreshSubject')
+                return { result: summary(content) }
+            reads.push(selection.page)
+            return {
+                result: {
+                    ...table.props,
+                    page: selection.page,
+                    records: [record('2', 'Elm', 'closed')],
+                },
+            }
+        },
+    )
+    await expect(page.getByText('Mounted')).toBeVisible()
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect(page.getByText('Elm')).toBeVisible()
+    await page.getByLabel('Project name').fill('Oak')
+
+    content = 'Updated'
+    await page.evaluate(() =>
+        document.dispatchEvent(new Event('visibilitychange')),
+    )
+    await expect(page.getByText('Updated')).toBeVisible()
+    await expect(page.getByText('Elm')).toBeVisible()
+    await expect(page.getByLabel('Project name')).toHaveValue('Oak')
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect.poll(() => reads).toEqual([2, 3])
+})
+
 test('sorting, pagination and opening a record use the displayed selection, not draft filters', async (context) => {
     const calls = []
     const page = await schemaPage(context, [table], (request) => {
