@@ -13,6 +13,7 @@ use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -144,9 +145,9 @@ it('passes the shared HTTP contract', function (string $name): void {
 
 class ConformanceLogin extends Login
 {
-    public function getForm(): Schema
+    public function configureForm(Schema $schema): Schema
     {
-        return Schema::make()->components([
+        return $schema->components([
             $this->getEmailFormComponent()->label('Work email')->helperText('Use your company address.'),
             $this->getPasswordFormComponent(),
         ]);
@@ -301,6 +302,20 @@ class ConformanceFixture
                 Repeater::make('notes')->defaultItems(0)->schema([TextInput::make('text')]),
             ]),
         ]), static::combinationsPage(),
+            Page::make('hidden-fields')->content([static::recordingForm('form', [
+                Hidden::make('source')->default('  web  ')->required()->rules(['min:3'])
+                    ->fillUsing(static fn (string $state): string => strtoupper(trim($state)))
+                    ->submitUsing(static fn (string $state): string => strtolower($state))
+                    ->live()->afterStateUpdated(static fn (Context $context) => $context->set('seen', $context->old() . ':' . $context->getString('source'))),
+                Hidden::make('seen')->default(''),
+                TextInput::make('private')->hidden()->default('server-only'),
+                Section::make('Metadata')->statePath('meta')->schema([Hidden::make('code')->default('draft')->required()]),
+                Repeater::make('rows')->defaultItems(0)->schema([
+                    Hidden::make('code')->default('fallback')->required()
+                        ->fillUsing(static fn (string $state): string => strtoupper(trim($state)))
+                        ->submitUsing(static fn (string $state): string => strtolower($state)),
+                ]),
+            ])->fillUsing(static fn (): array => ['rows' => [['code' => '  row  ']]])]),
             Page::make('numbers')->title('Numbers')->content([static::recordingForm('numbers', [
                 TextInput::make('quantity')->integer()->minValue(1)->maxValue(100),
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
@@ -2387,8 +2402,14 @@ class ConformanceFixture
                 ->schema([TextInput::make('mode')->default('monthly')->live()->partiallyRenderComponentsAfterStateUpdated(['afterHeader'])]),
             TextInput::make('event'),
             Repeater::make('rows')->defaultItems(0)->schema([
-                Section::make('Row')->key('card')->afterHeader([TextInput::make('note')->default('Row'), $tool()])
-                    ->footer([Text::make(static fn (Context $context): string => $context->getString('../label'))])
+                Section::make('Row')->key('card')
+                    ->afterHeader(Schema::start([TextInput::make('note')->default('Row'), $tool(), Action::make('save')->submit()]))
+                    ->footer(Schema::between([
+                        Text::make(static fn (Context $context): string => $context->getString('../label')),
+                        ActionGroup::make('tools')->actions([
+                            Action::make('inspect')->action(Method::make(static fn (Context $context): mixed => $context->get('../label'))),
+                        ]),
+                    ]))
                     ->schema([TextInput::make('label')]),
             ]),
             Section::make('Hidden')->key('secret')->hidden()
@@ -2405,7 +2426,7 @@ class ConformanceFixture
                 {
                     return ['heading' => 'Custom', 'description' => null];
                 }
-            })->key('custom')->slot('header', [Text::make('Custom summary')]),
+            })->key('custom')->slot('header', Schema::center([Text::make('Custom summary')])),
         ])->fillUsing(static fn (): array => ['rows' => ['i1' => ['label' => 'First']]])]);
     }
 

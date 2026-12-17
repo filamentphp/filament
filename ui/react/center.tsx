@@ -9,7 +9,9 @@ export function Center({
     children,
 }: CenterProps & { children?: ReactNode }) {
     return (
-        <div {...withAttributes(extraAttributes, { className: 'fi-sc-center' })}>
+        <div
+            {...withAttributes(extraAttributes, { className: 'fi-sc-center' })}
+        >
             <div
                 className={[
                     'fi-sc-center-content',

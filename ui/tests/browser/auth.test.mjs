@@ -376,6 +376,64 @@ test('direct and ordinary forms isolate edits and errors for the same field name
     ])
 })
 
+for (const failure of ['lost response', 'forbidden refresh']) {
+    test(`a direct form blocks only its own submitters after a ${failure}`, async (context) => {
+        const options = {
+            schema: [
+                form('Invite', { email: '' }, [
+                    input('email', 'Invitee', 'email'),
+                ]),
+                {
+                    type: 'button',
+                    key: 'another',
+                    props: {
+                        label: 'Invite another',
+                        submit: 'form',
+                        resetFormAfterSubmit: [],
+                    },
+                },
+                { ...form('Join', {}, []), key: 'join' },
+            ],
+        }
+        const initial = account('register', options)
+        const page = await start(context, initial)
+        const address = page.getByLabel('Invitee')
+        await address.fill(email)
+        await visit(
+            page,
+            'button',
+            'Invite another',
+            initial.url,
+            account('register', options, { email: 'Try again.' }),
+            { email },
+        )
+        await expect(address).toHaveAccessibleDescription('Try again.')
+
+        let attempts = 0
+        await page.route(`https://filament.test${initial.url}`, (route) => {
+            attempts++
+            if (failure === 'lost response') return route.abort()
+            return route.fulfill({
+                status: 403,
+                headers: { 'X-Inertia': 'true' },
+                json: initial,
+            })
+        })
+        const other = page.getByRole('button', { name: 'Invite another' })
+        await other.click()
+        await expect(page.getByText(/couldn't confirm/)).toBeVisible()
+        await expect(address).toHaveValue(email)
+        await expect(address).toHaveAccessibleDescription('')
+        await expect(other).toBeDisabled()
+        await expect(
+            page.getByRole('button', { name: 'Invite', exact: true }),
+        ).toBeDisabled()
+        await expect(page.getByRole('button', { name: 'Join' })).toBeEnabled()
+        await address.press('Enter')
+        expect(attempts).toBe(1)
+    })
+}
+
 test('Enter uses Save before a sibling submitter and follows a replaced submit action', async (context) => {
     const field = input('name', 'Name', 'text', { live: { onBlur: true } })
     const button = (key) => ({
@@ -456,7 +514,13 @@ test('an ordinary page posts autofilled controls and hidden fields without sendi
                                 live: { onBlur: false, debounce: 1 },
                             }),
                             input('source', 'Source', 'text'),
-                            hidden('queue'),
+                            {
+                                ...hidden('queue'),
+                                props: {
+                                    name: 'queue',
+                                    live: { onBlur: false, debounce: 1 },
+                                },
+                            },
                             {
                                 type: 'select',
                                 key: 'form.region',
@@ -495,6 +559,12 @@ test('an ordinary page posts autofilled controls and hidden fields without sendi
     const contact = page.getByLabel('Contact email')
     await contact.fill('initial@example.com')
     await contact.blur()
+    const queue = page.locator('input[type=hidden][name=queue]')
+    await queue.evaluate((input) => {
+        input.value = 'support'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await expect(queue).toHaveValue('support')
     await contact.evaluate((control, address) => {
         Object.getOwnPropertyDescriptor(
             HTMLInputElement.prototype,
@@ -505,11 +575,14 @@ test('an ordinary page posts autofilled controls and hidden fields without sendi
     await expect(page.getByText('Choose a region')).toBeVisible()
     const increase = page.getByRole('button', { name: 'Increase quantity' })
     await expect(increase).toBeVisible()
+    await queue.evaluate((input) => {
+        input.value = 'priority'
+    })
     support.props.errors = { 'contact.email': 'Use a work address.' }
     await visit(page, 'button', 'Send request', '/admin/tickets', support, {
         'contact.email': email,
         source: 'other',
-        queue: 'billing',
+        queue: 'priority',
         region: null,
         quantity: null,
     })

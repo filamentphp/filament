@@ -6,11 +6,11 @@ return [
 
     'single' => [
 
-        'label' => 'Змінити',
+        'label' => 'Редагувати',
 
         'modal' => [
 
-            'heading' => 'Змінити :label',
+            'heading' => 'Редагувати :label',
 
             'actions' => [
 
