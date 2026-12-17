@@ -253,6 +253,39 @@ Section::make('Rate limiting')
     ->footer(Action::make('test'));
 ```
 
+## Aligning header and footer content
+
+Use `Schema::start()`, `Schema::center()`, `Schema::end()` or `Schema::between()` to align actions, [action groups](../actions/grouping-actions) and other components independently in each slot. In the header, the alignment applies to the space after the heading and description:
+
+```php
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
+use Filament\Forms\Components\TextInput;
+use Filament\Schema;
+use Filament\Schemas\Components\Section;
+
+Section::make('Article')
+    ->afterHeader(Schema::between([
+        'Draft',
+        ActionGroup::make('tools')
+            ->actions([
+                Action::make('preview')
+                    ->url('/preview'),
+                Action::make('history')
+                    ->url('/history'),
+            ]),
+    ]))
+    ->schema([
+        TextInput::make('title'),
+    ])
+    ->footer(Schema::end(
+        Action::make('save')
+            ->submit(),
+    ));
+```
+
+Only the `save` action submits the enclosing form, since it calls `submit()`.
+
 ## Inserting components above and below the section
 
 `aboveContent()` and `belowContent()` insert components above and below the section:

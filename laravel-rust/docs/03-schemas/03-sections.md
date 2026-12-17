@@ -218,6 +218,36 @@ Section::new("Rate limiting")
     .footer(Action::new("test"))
 ```
 
+## Aligning header and footer content
+
+Use `Schema::start()`, `Schema::center()`, `Schema::end()` or `Schema::between()` to align actions, [action groups](../actions/grouping-actions) and other components independently in each slot. In the header, the alignment applies to the space after the heading and description:
+
+```rust
+use filament::Schema;
+use filament::actions::{Action, ActionGroup};
+use filament::forms::TextInput;
+use filament::schemas::{Section, Text};
+
+Section::new("Article")
+    .after_header(Schema::between((
+        Text::new("Draft"),
+        ActionGroup::new("tools")
+            .actions([
+                Action::new("preview")
+                    .url("/preview"),
+                Action::new("history")
+                    .url("/history"),
+            ]),
+    )))
+    .schema([TextInput::new("title")])
+    .footer(Schema::end(
+        Action::new("save")
+            .submit(),
+    ))
+```
+
+Only the `save` action submits the enclosing form, since it calls `submit()`.
+
 ## Inserting components above and below the section
 
 `above_content()` and `below_content()` insert components above and below the section:

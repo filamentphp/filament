@@ -128,7 +128,7 @@ Returning `null` from a child renderer doesn't hide the child's grid cell. Hide 
 
 ### Rendering named slots
 
-The backend adds named slots with `slot()` in Laravel PHP and Laravel Rust, or `Slot()` in Laravel Go. Sections use `header` and `footer` slots. A renderer receives them by name:
+The backend adds named slots with `slot()` in Laravel PHP and Laravel Rust, or `Slot()` in Laravel Go. A renderer receives them by name, such as `afterHeader` and `footer` on a section:
 
 ```tsx
 import { registerComponents } from '@filament-hq/ui/react'
@@ -136,13 +136,15 @@ import { registerComponents } from '@filament-hq/ui/react'
 registerComponents({
     card: (_props, { children, slots }) => (
         <article className="app-card">
-            {slots.header}
+            {slots.afterHeader}
             {children}
             {slots.footer}
         </article>
     ),
 })
 ```
+
+If the slot shares a row with a heading, let the slot fill the remaining space so its schema can align the content.
 
 A slot with nothing visible is absent from `slots`. Fields in a slot belong to the enclosing form, so a required field in a slot you don't render can still block submission.
 

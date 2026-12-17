@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
@@ -62,13 +63,32 @@ func sectionSlotsConformancePage() *filament.Page {
 			Schema([]filament.Component{forms.NewTextInput("mode").Default("monthly").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"afterHeader"})}),
 		forms.NewTextInput("event"),
 		forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
-			schemas.NewSection("Row").Key("card").AfterHeader([]filament.Component{forms.NewTextInput("note").Default("Row"), tool()}).
-				Footer([]filament.Component{schemas.NewText(func(ctx *filament.Context) (string, error) { return ctx.String("../label"), nil })}).
+			schemas.NewSection("Row").Key("card").
+				AfterHeader(filament.Start([]filament.Component{
+					forms.NewTextInput("note").Default("Row"),
+					tool(),
+					actions.NewAction("copy").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+						ctx.Set("../label", ctx.Get("note"))
+
+						return nil, nil
+					})),
+				})).
+				Footer(filament.Between([]filament.Component{
+					schemas.NewText(func(ctx *filament.Context) (string, error) { return ctx.String("../label"), nil }),
+					actions.NewActionGroup("tools").Actions([]filament.Component{
+						actions.NewAction("inspect").Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) ([]any, error) {
+							return []any{ctx.ItemKey(), ctx.ItemIndex(), ctx.Get("../label")}, nil
+						})),
+						actions.NewAction("save").Submit(),
+					}),
+				})).
 				Schema([]filament.Component{forms.NewTextInput("label")}),
 		}),
 		schemas.NewSection("Hidden").Key("secret").Hidden(true).
 			AfterHeader(func(*filament.Context) ([]filament.Component, error) { return nil, errors.New("hidden slot evaluated") }).Footer([]filament.Component{tool()}),
-		newConformanceSlotCard().Key("custom").Slot("header", []filament.Component{schemas.NewText("Custom summary")}),
+		newConformanceSlotCard().Key("custom").Slot("afterHeader", filament.Center([]filament.Component{
+			schemas.NewText("Custom summary"), actions.NewAction("help").URL("/help"),
+		})),
 	).FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"rows": map[string]any{"i1": map[string]any{"label": "First"}}}, nil
 	})})

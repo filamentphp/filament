@@ -1,6 +1,7 @@
+use filament::actions::{Action, ActionGroup};
 use filament::expression::{state, when};
 use filament::forms::{Repeater, TextInput};
-use filament::schemas::{Component, CustomComponent, Section, Text};
+use filament::schemas::{Component, CustomComponent, Method, Section, Text};
 use filament::{Context, Page, Schema};
 use serde::de::IgnoredAny;
 use serde_json::json;
@@ -124,13 +125,7 @@ pub(super) fn page() -> Page {
             TextInput::new("event").into(),
             Repeater::new("rows")
                 .default_items(0)
-                .schema([Section::new("Row")
-                    .key("card")
-                    .after_header((TextInput::new("note").default("Row"), tool()))
-                    .footer([Text::new(|context: Context| async move {
-                        Ok(context.get_string("../label").unwrap_or_default())
-                    })])
-                    .schema([TextInput::new("label")])])
+                .schema([row()])
                 .into(),
             Section::new("Hidden")
                 .key("secret")
@@ -142,9 +137,48 @@ pub(super) fn page() -> Page {
                 .into(),
             CustomComponent::new("section", json!({"heading": "Custom", "description": null}))
                 .key("custom")
-                .slot("header", [Text::new("Custom summary")])
+                .slot(
+                    "afterHeader",
+                    Schema::center((
+                        Text::new("Custom summary"),
+                        Action::new("help").url("/help"),
+                    )),
+                )
                 .into(),
         ],
     )
     .fill_using(|_| async { Ok(json!({"rows": {"i1": {"label": "First"}}})) })])
+}
+
+fn row() -> Section {
+    Section::new("Row")
+        .key("card")
+        .after_header(Schema::start((
+            TextInput::new("note").default("Row"),
+            tool(),
+            Action::new("copy").action(Method::write(
+                |context: Context, _: IgnoredAny| async move {
+                    context.set("../label", context.get("note"));
+                    Ok(())
+                },
+            )),
+        )))
+        .footer(Schema::between((
+            Text::new(|context: Context| async move {
+                Ok(context.get_string("../label").unwrap_or_default())
+            }),
+            ActionGroup::new("tools").actions([
+                Action::new("inspect").action(Method::new(
+                    |context: Context, _: IgnoredAny| async move {
+                        Ok(json!([
+                            context.item_key(),
+                            context.item_index(),
+                            context.get("../label")
+                        ]))
+                    },
+                )),
+                Action::new("save").submit(),
+            ]),
+        )))
+        .schema([TextInput::new("label")])
 }

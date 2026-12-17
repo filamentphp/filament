@@ -286,6 +286,40 @@ schemas.NewSection("Rate limiting").
 	})
 ```
 
+## Aligning header and footer content
+
+Use `filament.Start()`, `filament.Center()`, `filament.End()` or `filament.Between()` to align actions, [action groups](../actions/grouping-actions) and other components independently in each slot. In the header, the alignment applies to the space after the heading and description:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Article").
+	AfterHeader(filament.Between([]filament.Component{
+		schemas.NewText("Draft"),
+		actions.NewActionGroup("tools").
+			Actions([]filament.Component{
+				actions.NewAction("preview").
+					URL("/preview"),
+				actions.NewAction("history").
+					URL("/history"),
+			}),
+	})).
+	Schema([]filament.Component{
+		forms.NewTextInput("title"),
+	}).
+	Footer(filament.End([]filament.Component{
+		actions.NewAction("save").
+			Submit(),
+	}))
+```
+
+Only the `save` action submits the enclosing form, since it calls `Submit()`.
+
 ## Inserting components above and below the section
 
 `AboveContent()` and `BelowContent()` insert components above and below the section:

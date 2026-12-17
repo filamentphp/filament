@@ -179,6 +179,25 @@
     &.fi-section-header-content-has-heading {
         @apply flex-1;
     }
+
+    /* An aligned schema needs the space the heading would otherwise fill. */
+    &:has(
+        > .fi-section-header-after-ctn > .fi-sc[data-alignment],
+        > .fi-section-header-after-ctn
+            > .fi-sc
+            > .fi-sc-item
+            > .fi-sc[data-alignment]
+    ) {
+        @apply flex-1;
+
+        & > .fi-section-header-text-ctn {
+            @apply grow-0;
+        }
+
+        & > .fi-section-header-after-ctn {
+            @apply grow;
+        }
+    }
 }
 
 .fi-section-header-text-ctn {

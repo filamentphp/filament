@@ -2319,8 +2319,21 @@ class ConformanceFixture
                 ->schema([TextInput::make('mode')->default('monthly')->live()->partiallyRenderComponentsAfterStateUpdated(['afterHeader'])]),
             TextInput::make('event'),
             Repeater::make('rows')->defaultItems(0)->schema([
-                Section::make('Row')->key('card')->afterHeader([TextInput::make('note')->default('Row'), $tool()])
-                    ->footer([Text::make(static fn (Context $context): string => $context->getString('../label'))])
+                Section::make('Row')->key('card')
+                    ->afterHeader(Schema::start([
+                        TextInput::make('note')->default('Row'),
+                        $tool(),
+                        Action::make('copy')->action(static function (Context $context): void {
+                            $context->set('../label', $context->get('note'));
+                        }),
+                    ]))
+                    ->footer(Schema::between([
+                        Text::make(static fn (Context $context): string => $context->getString('../label')),
+                        ActionGroup::make('tools')->actions([
+                            Action::make('inspect')->action(Method::make(static fn (Context $context): array => [$context->getItemKey(), $context->getItemIndex(), $context->get('../label')])),
+                            Action::make('save')->submit(),
+                        ]),
+                    ]))
                     ->schema([TextInput::make('label')]),
             ]),
             Section::make('Hidden')->key('secret')->hidden()
@@ -2337,7 +2350,7 @@ class ConformanceFixture
                 {
                     return ['heading' => 'Custom', 'description' => null];
                 }
-            })->key('custom')->slot('header', [Text::make('Custom summary')]),
+            })->key('custom')->slot('afterHeader', Schema::center([Text::make('Custom summary'), Action::make('help')->url('/help')])),
         ])->fillUsing(static fn (): array => ['rows' => ['i1' => ['label' => 'First']]])]);
     }
 
