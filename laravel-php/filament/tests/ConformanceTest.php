@@ -378,6 +378,32 @@ class ConformanceFixture
                         ->submitUsing(static fn (string $state): string => strtolower($state)),
                 ]),
             ])->fillUsing(static fn (): array => ['rows' => [['code' => '  row  ']]])]),
+            Page::make('polling')->content([
+                Text::make('Revenue')->key('total')->poll('10s'),
+                Text::make('Static')->key('static')->poll('1m')->poll(null),
+                static::recordingForm('filters', [
+                    TextInput::make('period')->default('month')
+                        ->afterStateUpdated(static fn (Context $context) => $context->set('period', 'hook-ran')),
+                    Text::make(static fn (Context $context): string => $context->getString('period'))->key('amount')
+                        ->poll(static fn (Context $context): ?string => match ($context->getString('period')) {
+                            'stopped' => null,
+                            'year' => '30s',
+                            default => '5s',
+                        })
+                        ->hidden(static fn (Context $context): bool => $context->getString('period') === 'denied'),
+                    Section::make()->hidden(Expression::state('period')->is('month'))->schema(static fn (Context $context): array => [
+                        Text::make('Conditional')->key('conditional')->poll('1s'),
+                    ]),
+                ]),
+                app(ConformanceNode::class, ['type' => 'polling-card'])->key('custom')->poll('250ms')->schema(['Service ready']),
+                Action::make('open')->modal(Modal::make()->schema([
+                    Text::make('Modal total')->key('modalTotal')->poll('1s'),
+                    Form::make('filters')->schema([
+                        TextInput::make('period'),
+                        Text::make(static fn (Context $context): string => $context->getString('period'))->key('amount')->poll('1s'),
+                    ]),
+                ])),
+            ]),
             Page::make('record-updates')->content([
                 Section::make('Summary')->key('summary')
                     ->subject(static fn (): ConformanceEloquentPost => (new ConformanceEloquentPost)->newFromBuilder(['id' => 7]))

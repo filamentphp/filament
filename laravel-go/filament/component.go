@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"go.laravel.com/db"
 
@@ -30,7 +31,7 @@ type componentSettings struct {
 	hidden                Prop[bool]
 	disabled              Prop[bool]
 	realtime              Prop[bool]
-	ownsDataState         bool
+	pollingInterval       Prop[*time.Duration]
 	subject               subjectSetting
 	subjectKey            *Prop[string]
 	relationship          *relationshipSetting
@@ -113,6 +114,36 @@ func (c *ComponentBase[Self]) WithoutSubjectKey() Self {
 // changes. The subject resolver must authorize each read.
 func (c *ComponentBase[Self]) Realtime[V bool | func(ctx *Context) (bool, error)](condition V) Self {
 	c.realtime = NewProp[bool](condition)
+
+	return c.self
+}
+
+// Poll refreshes this keyed, read-only component at interval, including inside
+// a form. An interval callback may return a nil *time.Duration to disable polling.
+// Intervals must be whole milliseconds from 1 through 2147483647.
+func (c *ComponentBase[Self]) Poll[V time.Duration | func(ctx *Context) (time.Duration, error) | func(ctx *Context) (*time.Duration, error)](interval V) Self {
+	switch interval := any(interval).(type) {
+	case time.Duration:
+		c.pollingInterval = fixed(&interval)
+	case func(ctx *Context) (time.Duration, error):
+		if interval == nil {
+			panic("filament: Poll takes a callback, not nil")
+		}
+		c.pollingInterval = NewProp[*time.Duration](func(ctx *Context) (*time.Duration, error) {
+			duration, err := interval(ctx)
+
+			return &duration, err
+		})
+	case func(ctx *Context) (*time.Duration, error):
+		c.pollingInterval = NewProp[*time.Duration](interval)
+	}
+
+	return c.self
+}
+
+// WithoutPolling removes a fixed interval or callback set with Poll.
+func (c *ComponentBase[Self]) WithoutPolling() Self {
+	c.pollingInterval = Prop[*time.Duration]{}
 
 	return c.self
 }

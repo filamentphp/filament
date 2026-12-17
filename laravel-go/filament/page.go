@@ -248,6 +248,17 @@ type submittedForm struct {
 // requestTarget selects the page component or the one form whose state may
 // resolve the requested child. Never probe another form's dynamic schema.
 func (t *tree) requestTarget(component, form string) int {
+	index := t.requestOwner(component, form)
+	if index >= 0 {
+		if target := t.entries[index].form(); target != nil && target.submitDirectly {
+			return -1
+		}
+	}
+
+	return index
+}
+
+func (t *tree) requestOwner(component, form string) int {
 	index := t.indexOf(component)
 	if form != "" {
 		index = t.indexOf(form)
@@ -266,9 +277,6 @@ func (t *tree) requestTarget(component, form string) int {
 				break
 			}
 		}
-	}
-	if target := t.entries[index].form(); target != nil && target.submitDirectly {
-		return -1
 	}
 
 	return index
@@ -295,13 +303,34 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *surfaceCall) (response methodResponse, ok bool, err error) {
 	memoOf(ctx).method = request
 
-	index := t.requestTarget(request.Component, request.Form)
+	form := ""
+	if request.Form != nil {
+		form = *request.Form
+		// A removed page target must not move its batch into a same-prefix form.
+		if request.Method == "filament:refresh" && form == "" {
+			if surface != nil && surface.applying {
+				return response, true, errForbiddenSurface()
+			}
+
+			return t.callPolling(ctx, request, NewFormState(nil))
+		}
+	}
+
+	index := t.requestOwner(request.Component, form)
 	if index < 0 {
+		if _, batch := request.Arguments["components"]; batch && request.Method == "filament:refresh" && form == "" && (surface == nil || !surface.applying) {
+			return t.callPolling(ctx, request, NewFormState(nil))
+		}
+
 		return response, false, nil
 	}
 
 	entry := &t.entries[index]
 	if form := entry.form(); form != nil {
+		if form.submitDirectly {
+			return response, false, nil
+		}
+
 		// A disabled form can't submit: its handler would receive no fields.
 		own := request.Method == submit || request.Method == afterStateUpdated
 		usable, disabled, err := t.usable(ctx, index, NewFormState(nil), own && request.Component == entry.key)
@@ -322,6 +351,10 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	if surface != nil && surface.applying {
 		return response, true, errForbiddenSurface()
 	}
+	if request.Method == "filament:refresh" {
+		return t.callPolling(ctx, request, NewFormState(nil))
+	}
+
 	method, ok := entry.method(request.Method)
 	if !ok {
 		return response, false, nil

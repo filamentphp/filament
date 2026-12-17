@@ -365,6 +365,13 @@ func nestedRequest(value any) (*methodRequest, error) {
 		return nil, badSurfaceArguments()
 	}
 	request := &methodRequest{Component: component, Method: method, State: state, Arguments: arguments}
+	if raw, exists := input["form"]; exists && raw != nil {
+		form, ok := raw.(string)
+		if !ok || len(form) > maxNameBytes {
+			return nil, badSurfaceArguments()
+		}
+		request.Form = &form
+	}
 	request.EditBaseline, _ = input["editBaseline"].(string)
 	request.Resolutions, _ = input["resolutions"].(map[string]any)
 	if raw, exists := input["old"]; exists {

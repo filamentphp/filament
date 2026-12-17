@@ -17,10 +17,13 @@ use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Subject\SubjectScope;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use stdClass;
+use Throwable;
 
 /** @internal */
 class Tree
@@ -95,7 +98,7 @@ class Tree
      * @param  list<Component | string | Htmlable> | Schema  $components
      * @param  array<string, bool> | null  $templateFields  Scalar paths a preview may reference, including fields omitted from the example.
      */
-    public function __construct(array | Schema $components, Context $context, FormState $state, protected string $root = '', protected bool $isDisabled = false, protected int $maxItemsForProcessing = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null, protected ?array $templateFields = null, ?string $primaryForm = null)
+    public function __construct(array | Schema $components, Context $context, FormState $state, protected string $root = '', protected bool $isDisabled = false, protected int $maxItemsForProcessing = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null, protected ?array $templateFields = null, ?string $primaryForm = null, protected bool $requiresReadOnly = false)
     {
         $schema = Schema::from($components);
         $container = $entryFields === null ? '' : $context->getContainer();
@@ -111,6 +114,10 @@ class Tree
         $targets = $root === '' ? new FormTargets($primaryForm) : $context->formTargets;
 
         foreach ($this->entries as $entry) {
+            if ($this->requiresReadOnly && ! $entry->component->allowsAutomaticRefresh()) {
+                throw new LogicException('Automatic refreshes require a read-only component subtree.');
+            }
+
             if ($root === '' && $entry->component instanceof Action && $entry->component->shouldValidateParentForm()) {
                 throw new LogicException('validateParentForm() requires a writing action inside a form.');
             }
@@ -547,7 +554,7 @@ class Tree
         }
 
         if (! filled($entry->component->getKey()) || $this->root !== '' || $here->getAncestorDrafts() !== []
-            || ! array_all($entry->ancestors, static fn (ResolvedComponent $parent): bool => $parent->component->allowsRealtime())
+            || ! array_all($entry->ancestors, static fn (ResolvedComponent $parent): bool => $parent->component->allowsAutomaticRefresh())
             || ! $this->isReadOnly($entry)) {
             throw new LogicException('Real-time updates require a keyed, read-only page component.');
         }
@@ -557,8 +564,55 @@ class Tree
 
     protected function isReadOnly(ResolvedComponent $entry): bool
     {
-        return $entry->component->allowsRealtime()
+        return $entry->component->allowsAutomaticRefresh()
             && array_all($this->children[$entry->location] ?? [], fn (ResolvedComponent $child): bool => $this->isReadOnly($child));
+    }
+
+    public function pollingInterval(ResolvedComponent $entry, Context $here): ?int
+    {
+        if (! $entry->component->hasPollingConfiguration()) {
+            return null;
+        }
+
+        if (! filled($entry->component->getKey()) || ! $this->isReadOnly($entry)) {
+            throw new LogicException('Polling requires a keyed, read-only component.');
+        }
+
+        return $entry->component->getPollingMilliseconds($here);
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     * @return array<array-key, mixed>
+     */
+    public function refresh(string $key, Context $context, FormState $state, array $arguments = []): array
+    {
+        if (array_key_exists('components', $arguments)) {
+            $validated = Validator::make($arguments, [
+                'components' => ['required', 'array', 'list', 'min:1', 'max:50'],
+                'components.*' => ['required', 'string', 'distinct:strict'],
+            ])->validate();
+            /** @var list<string> $components */
+            $components = $validated['components'];
+            abort_unless($components[0] === $key && array_all($components, static fn (string $component): bool => strlen($component) <= 1024), 422);
+
+            return array_map(function (string $component) use ($context, $state): array {
+                try {
+                    return ['component' => $component, 'status' => 200, 'result' => $this->refresh($component, $context, $state)];
+                } catch (Throwable $exception) {
+                    report($exception);
+                    $status = app(ExceptionHandler::class)->render($context->request, $exception)->getStatusCode();
+
+                    return ['component' => $component, 'status' => $status, 'result' => null];
+                }
+            }, $components);
+        }
+
+        $entry = $this->find($key) ?? abort(404);
+        abort_if($entry->isHidden($context, $state), 404);
+        abort_unless($entry->component->hasPollingConfiguration(), 404);
+
+        return $this->renderNode($entry, $context, $state);
     }
 
     /**
@@ -580,6 +634,10 @@ class Tree
         }
 
         $here = $entry->context($context, $state);
+
+        if ($component->hasPollingConfiguration() && ($interval = $this->pollingInterval($entry, $here)) !== null) {
+            $node['pollingInterval'] = $interval;
+        }
 
         if (! $component instanceof Form && $component->hasRealtimeConfiguration() && ! $entry->isHidden($context, $state) && ($updates ??= $this->realtimeSubscription($entry, $here))) {
             $node['realtime'] = $updates;
@@ -666,13 +724,17 @@ class Tree
             }
 
             $owner = isset($node['key']) ? "key:{$entry->key}" : "location:{$entry->location}";
+            $requiresReadOnly = $this->requiresReadOnly || array_any(
+                [...$entry->ancestors, $entry],
+                static fn (ResolvedComponent $ancestor): bool => $ancestor->component->hasPollingConfiguration() || $ancestor->component->hasRealtimeConfiguration(),
+            );
 
             foreach (array_keys($display->items) as $index => $itemKey) {
                 $key = ltrim($entry->key . '.display-' . hash('sha256', $owner . "\0" . $itemKey), '.');
                 $itemContext = $display->itemContext($here, (string) $itemKey, $index);
                 $schema = $component->getSchema($itemContext->inside(''), ['state' => $display->items]);
                 $component->validateItemSchema(count($schema->getComponents()), $props);
-                $contents = new self($schema, $itemContext, $itemContext->state, $key, entryFields: $this->entryFields ?? $this)->render($itemContext, $itemContext->state);
+                $contents = new self($schema, $itemContext, $itemContext->state, $key, entryFields: $this->entryFields ?? $this, requiresReadOnly: $requiresReadOnly)->render($itemContext, $itemContext->state);
                 $children[] = [
                     'type' => $itemType,
                     'key' => $key,

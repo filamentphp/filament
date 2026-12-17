@@ -26,7 +26,6 @@ import (
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/realtime"
 	"github.com/filamentphp/filament-laravel-go/schemas"
-	"github.com/filamentphp/filament-laravel-go/tables"
 )
 
 func TestRecordChangesOnlySignalAfterTheOuterCommit(t *testing.T) {
@@ -580,15 +579,10 @@ func TestRealtimeRequiresAKeyedReadOnlyPageComponent(t *testing.T) {
 	editor := &uploadEditor{policy: documents()}
 	editor.ComponentBase = filament.NewComponentBase(editor)
 	summary := []filament.Component{schemas.NewText("Summary").Key("summary").Realtime(true)}
-	table := func() *tables.Table {
-		return tables.NewTable().Query[project](model.Query[project]()).Columns(tables.NewTextColumn("name"))
-	}
 	for _, component := range []filament.Component{
 		schemas.NewText("Missing key").Realtime(true),
 		schemas.NewText("Missing key").Realtime(func(*filament.Context) (bool, error) { panic("evaluated at startup") }),
 		editor.Key("upload").Realtime(true),
-		table().Realtime(true),
-		schemas.NewSection("Projects").Key("projects").Realtime(true).Schema([]filament.Component{table()}),
 		forms.NewForm("edit").Schema(summary),
 		infolists.NewRepeatableEntry("projects").Schema(summary),
 		actions.NewAction("view").Modal(schemas.NewModal().Schema(summary)),

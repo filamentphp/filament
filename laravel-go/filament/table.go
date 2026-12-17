@@ -38,7 +38,6 @@ func NewTable() *Table {
 	table := &Table{}
 	table.ComponentBase = NewLeafComponentBase(table, "a table", "emptyState")
 	table.ComponentBase.Key("table")
-	table.ownsDataState = true
 	table.fieldRestriction = errors.New("filament: a table's empty state cannot contain fields bound to the surrounding form")
 
 	return table.WithoutEmptyState()

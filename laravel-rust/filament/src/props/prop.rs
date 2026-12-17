@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use laravel::validation::Rule;
 use serde::de::DeserializeOwned;
@@ -499,6 +500,12 @@ impl From<usize> for Prop<Option<usize>> {
 impl From<Option<usize>> for Prop<Option<usize>> {
     fn from(value: Option<usize>) -> Self {
         Self::fixed(value)
+    }
+}
+
+impl From<Duration> for Prop<Option<Duration>> {
+    fn from(value: Duration) -> Self {
+        Self::fixed(Some(value))
     }
 }
 

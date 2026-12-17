@@ -15,12 +15,14 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Pagination\LengthAwarePaginator;
 
-it('rejects `realtime()` on the table or a parent that would replace its state', function (bool $onParent): void {
-    $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => []);
-    $target = $onParent ? Section::make('Projects')->key('projects')->schema([$table]) : $table;
+it('refreshes a table or a parent containing it with `poll()`', function (bool $onParent): void {
+    $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => [['id' => 1, 'name' => 'Oak']]);
+    $target = $onParent ? Section::make('Projects')->key('projects')->schema([$table]) : $table->key('projects');
 
-    Panel::make('admin')->pages([Page::make('overview')->content([$target->realtime()])])->register();
-})->with([true, false])->throws(LogicException::class, 'Real-time updates require a keyed, read-only page component.');
+    Panel::make('admin')->pages([Page::make('overview')->content([$target->poll('10s')])])->register();
+    $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'filament:refresh'])
+        ->assertOk()->assertJsonPath('result.key', 'projects')->assertJsonPath('result.pollingInterval', 10000);
+})->with([true, false]);
 
 it('requires one standalone data source and can clear `query()` before using `records()`', function (): void {
     $table = Table::make()->columns([TextColumn::make('name')])

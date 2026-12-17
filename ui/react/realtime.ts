@@ -1,6 +1,7 @@
 import type { RealtimeSubscription, SchemaComponent } from '../core/contract'
 import { callMethod } from './call-method'
 import { MethodError, unconfirmed } from './method-error'
+import { nextRefreshSequence, poll } from './poll'
 
 interface Subscription {
     subscribed: boolean
@@ -46,8 +47,6 @@ const listeners = new Map<string, Set<Listener>>()
 const rejectedSockets = new WeakMap<Subscription, string>()
 let connect: Realtime | undefined
 let client: Client | undefined
-// A parent read and a nested component read can complete in either order.
-let readSequence = 0
 
 export function configureRealtime(factory?: Realtime) {
     if (connect !== factory && !listeners.size) client = undefined
@@ -97,9 +96,14 @@ export function subscribeToSubject(
         sequence: number,
     ) => void,
     rejoinIfAvailable: (sequence: number) => void,
+    polling?: {
+        interval: number
+        visible: () => boolean
+        read: (signal: AbortSignal) => Promise<SchemaComponent>
+    },
 ) {
     const controller = new AbortController()
-    let pending = false
+    let pending: Promise<void> | undefined
     let dirty = false
     let generation = 0
 
@@ -111,7 +115,7 @@ export function subscribeToSubject(
             state: {},
         }
         for (let delay = 1000; ; delay *= 2) {
-            const sequence = ++readSequence
+            const sequence = nextRefreshSequence()
             try {
                 const { result } = await callMethod<Result>(
                     url,
@@ -144,51 +148,76 @@ export function subscribeToSubject(
         }
     }
 
-    async function refresh() {
-        if (controller.signal.aborted) return
+    function refresh(): Promise<void> {
         if (pending) {
             dirty = true
-            return
+            return pending
         }
-        pending = true
+        pending = refreshPending().finally(() => {
+            pending = undefined
+        })
+        return pending
+    }
+
+    async function refreshPending() {
+        if (controller.signal.aborted) return
         let trailing = false
         do {
             dirty = false
             const started = generation
             try {
-                const { result, sequence } = await read<SchemaComponent>(
-                    'filament:refreshSubject',
-                )
+                const sequence = nextRefreshSequence()
+                const response = polling
+                    ? {
+                          result: await polling
+                              .read(
+                                  AbortSignal.any([
+                                      controller.signal,
+                                      AbortSignal.timeout(15000),
+                                  ]),
+                              )
+                              .catch((error) => {
+                                  if (denied(error)) return null
+                                  throw error
+                              }),
+                          sequence,
+                      }
+                    : await read<SchemaComponent>('filament:refreshSubject')
+                const result = response.result
                 if (controller.signal.aborted || started !== generation)
                     continue
                 if (
                     !result ||
                     result.hidden ||
                     result.key !== component ||
-                    result.realtime?.scope !== scope ||
-                    result.realtime.channel !== channel
+                    (!polling &&
+                        (result.realtime?.scope !== scope ||
+                            result.realtime.channel !== channel))
                 ) {
-                    replace(null, sequence)
-                    if (dirty) rejoinIfAvailable(sequence)
+                    replace(null, response.sequence)
+                    if (dirty) rejoinIfAvailable(response.sequence)
                     break
                 }
                 // Skip the first superseded read, but keep showing progress under continuous writes.
-                if (!dirty || trailing) replace(result, sequence)
+                if (!dirty || trailing) replace(result, response.sequence)
                 trailing = true
             } catch {
                 // Keep the previous content until the next signal or reconnect.
             }
         } while (dirty && !controller.signal.aborted)
-        pending = false
     }
 
-    return listen(
+    const unsubscribe = listen(
         channel,
         controller,
         {
             authorize: (socketId) =>
                 read<Grant>('filament:authorizeRealtime', socketId),
             unavailable: (sequence) => {
+                if (polling) {
+                    void refresh()
+                    return
+                }
                 replace(null, sequence)
                 rejoinIfAvailable(sequence)
             },
@@ -196,6 +225,16 @@ export function subscribeToSubject(
         refresh,
         () => generation++,
     )
+    // After `listen()`, so a returning tab reuses its refresh instead of reading twice.
+    if (polling)
+        poll(
+            polling.interval,
+            () => pending ?? refresh(),
+            polling.visible,
+            controller.signal,
+        )
+
+    return unsubscribe
 }
 
 export function subscribeToForm(
@@ -231,7 +270,7 @@ export function subscribeToForm(
         controller,
         {
             async authorize(socketId) {
-                const sequence = ++readSequence
+                const sequence = nextRefreshSequence()
                 try {
                     const result = await grant(
                         socketId,

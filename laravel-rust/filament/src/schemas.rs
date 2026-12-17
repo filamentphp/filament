@@ -27,6 +27,7 @@ use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
+use std::time::Duration;
 
 use laravel::validation::InvalidInput;
 use serde::Serialize;
@@ -347,7 +348,7 @@ where
 
 /// Adds the builders that every component shares, which
 /// [`CustomComponent`](crate::schemas::CustomComponent) has, to `$type`: `key()`, `state_path()`,
-/// `realtime()`, `subject_key()`, `without_subject_key()`,
+/// `realtime()`, `poll()`, `without_polling()`, `subject_key()`, `without_subject_key()`,
 /// `column_span()`, `column_span_full()`, `schema()`, `columns()`, `gap()`, `after_state_updated()`,
 /// `id()`, `without_id()`, `extra_attributes()`, `merge_extra_attributes()`, `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
 /// its props with [`CustomComponent::props`](crate::schemas::CustomComponent::props) when it
@@ -413,6 +414,24 @@ macro_rules! component_builders {
             #[must_use]
             pub fn realtime(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
                 self.component = self.component.realtime(condition);
+                self
+            }
+
+            /// Refreshes this keyed, read-only component at an interval, including inside forms.
+            /// A server callback returns `Some(duration)` to poll or `None` to stop.
+            #[must_use]
+            pub fn poll(
+                mut self,
+                interval: impl Into<$crate::props::Prop<Option<std::time::Duration>>>,
+            ) -> Self {
+                self.component = self.component.poll(interval);
+                self
+            }
+
+            /// Removes the polling interval, including a previously configured callback.
+            #[must_use]
+            pub fn without_polling(mut self) -> Self {
+                self.component = self.component.without_polling();
                 self
             }
 
@@ -703,10 +722,6 @@ pub(crate) enum Inner {
 /// on the request or the form's state. Give it methods that its React component calls on the
 /// server with [`CustomComponent::method`].
 #[derive(Clone, Debug)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "item rendering, item context, action handling and data ownership are independent capabilities"
-)]
 pub struct CustomComponent {
     #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
@@ -715,6 +730,7 @@ pub struct CustomComponent {
     #[cfg(feature = "database")]
     pub(crate) relationship_condition: Option<Arc<Prop<bool>>>,
     pub(crate) realtime: Option<Arc<Prop<bool>>>,
+    pub(crate) polling_interval: Option<Arc<Prop<Option<Duration>>>>,
     pub(crate) subject_key: Option<Arc<Prop<String>>>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
@@ -736,8 +752,6 @@ pub struct CustomComponent {
     pub(crate) methods: BTreeMap<String, Method>,
     /// The result key under which a read method needs the current child schema.
     pub(crate) method_schema: Option<MethodSchema>,
-    /// Whether refreshing the component would discard state managed by its renderer.
-    pub(crate) owns_data_state: bool,
     /// The placement that prevents descendants from binding fields to the surrounding form.
     pub(crate) field_restriction: Option<&'static str>,
     pub(crate) surfaces: Surfaces,
@@ -850,6 +864,7 @@ impl CustomComponent {
             #[cfg(feature = "database")]
             relationship_condition: None,
             realtime: None,
+            polling_interval: None,
             subject_key: None,
             subject: None,
             kind: kind.into(),
@@ -867,7 +882,6 @@ impl CustomComponent {
             extra_attributes: Arc::default(),
             methods: BTreeMap::new(),
             method_schema: None,
-            owns_data_state: false,
             field_restriction: None,
             surfaces: Surfaces::default(),
             uses_item_context: false,
@@ -954,6 +968,16 @@ impl CustomComponent {
         problems.extend(self.relationship_binding.problems(None));
         if self.realtime.as_deref().is_some_and(Prop::is_expression) {
             problems.push("realtime() does not accept an expression".to_owned());
+        }
+        if let Some(interval) = self.polling_interval.as_deref() {
+            if interval.is_expression() {
+                problems.push("poll() does not accept an expression".to_owned());
+            }
+            if let Some(Some(interval)) = interval.value()
+                && let Err(problem) = polling_milliseconds(*interval)
+            {
+                problems.push(problem.to_owned());
+            }
         }
         if self.subject_key.as_deref().is_some_and(Prop::is_expression) {
             problems.push("subject_key() does not accept an expression".to_owned());
@@ -1174,6 +1198,23 @@ impl CustomComponent {
     pub fn realtime(mut self, condition: impl Into<Prop<bool>>) -> Self {
         let condition = condition.into();
         self.realtime = (condition.value() != Some(&false)).then(|| Arc::new(condition));
+        self
+    }
+
+    /// Refreshes this keyed, read-only component at an interval, including inside forms.
+    /// Accepts a duration in whole milliseconds, from 1 through 2147483647, or a server
+    /// callback returning `Some(duration)` to poll or `None` to stop. Expressions aren't supported.
+    #[must_use]
+    pub fn poll(mut self, interval: impl Into<Prop<Option<Duration>>>) -> Self {
+        let interval = interval.into();
+        self.polling_interval = (interval.value() != Some(&None)).then(|| Arc::new(interval));
+        self
+    }
+
+    /// Removes the polling interval, including a previously configured callback.
+    #[must_use]
+    pub fn without_polling(mut self) -> Self {
+        self.polling_interval = None;
         self
     }
 
@@ -1819,6 +1860,8 @@ pub(crate) struct Node {
     pub(crate) hidden_when: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) realtime: Option<crate::realtime::Subscription>,
+    #[serde(rename = "pollingInterval", skip_serializing_if = "Option::is_none")]
+    pub(crate) polling_interval: Option<u32>,
     #[serde(rename = "itemsFrom", skip_serializing_if = "Option::is_none")]
     pub(crate) items_from: Option<String>,
     pub(crate) props: Map<String, Value>,
@@ -1836,4 +1879,12 @@ pub(crate) struct Node {
     pub(crate) schema_layout: SchemaLayout,
     #[serde(rename = "columnSpan", skip_serializing_if = "Responsive::is_default")]
     pub(crate) column_span: Responsive<Span>,
+}
+
+pub(crate) fn polling_milliseconds(interval: Duration) -> Result<u32, &'static str> {
+    u32::try_from(interval.as_millis())
+        .ok()
+        .filter(|milliseconds| (1..=2_147_483_647).contains(milliseconds))
+        .filter(|milliseconds| Duration::from_millis(u64::from(*milliseconds)) == interval)
+        .ok_or("a polling interval must be between 1 and 2147483647 whole milliseconds")
 }

@@ -1,0 +1,79 @@
+{
+    "description": "Polling batches preserve target-level results, form scope and read-only boundaries without running writes.",
+    "steps": [
+        {
+            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "total", "method": "filament:refresh", "arguments": { "components": ["total", "static", "missing", "custom"] } } },
+            "response": { "status": 200, "json": { "result": [
+                { "component": "total", "status": 200, "result": { "$etc": true, "key": "total", "props": { "$etc": true, "content": "Revenue" } } },
+                { "component": "static", "status": 404, "result": null },
+                { "component": "missing", "status": 404, "result": null },
+                { "component": "custom", "status": 200, "result": { "$etc": true, "key": "custom", "pollingInterval": 250 } }
+            ] } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "filters.amount", "form": "filters", "method": "filament:refresh", "arguments": { "components": ["filters.amount", "filters.conditional", "total", "filters"] }, "state": { "period": "year" }, "updated": ["period"], "old": { "period": "month" } } },
+            "response": { "status": 200, "json": { "result": [
+                { "component": "filters.amount", "status": 200, "result": { "$etc": true, "key": "filters.amount", "props": { "$etc": true, "content": "year" } } },
+                { "component": "filters.conditional", "status": 200, "result": { "$etc": true, "key": "filters.conditional", "props": { "$etc": true, "content": "Conditional" } } },
+                { "component": "total", "status": 404, "result": null },
+                { "component": "filters", "status": 404, "result": null }
+            ] } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "filters.amount", "method": "filament:refresh", "arguments": { "components": ["filters.amount", "filters.conditional"] }, "state": { "period": "denied" } } },
+            "response": { "status": 200, "json": { "result": [
+                { "component": "filters.amount", "status": 404, "result": null },
+                { "component": "filters.conditional", "status": 200, "result": { "$etc": true, "key": "filters.conditional" } }
+            ] } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "open", "method": "readSurface", "arguments": { "surface": "modal", "key": "modal", "request": { "component": "modalTotal", "method": "filament:refresh", "state": {}, "arguments": { "components": ["modalTotal", "total"] } } } } },
+            "response": { "status": 200, "json": { "result": { "result": [
+                { "component": "modalTotal", "status": 200, "result": { "$etc": true, "key": "modalTotal", "props": { "$etc": true, "content": "Modal total" } } },
+                { "component": "total", "status": 404, "result": null }
+            ] } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "missing", "method": "filament:refresh", "arguments": { "components": ["missing", "total"] } } },
+            "response": { "status": 200, "json": { "result": [
+                { "component": "missing", "status": 404, "result": null },
+                { "component": "total", "status": 200, "result": { "$etc": true, "key": "total", "props": { "$etc": true, "content": "Revenue" } } }
+            ] } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "filters.removed", "form": "", "method": "filament:refresh", "arguments": { "components": ["filters.removed", "total"] } } },
+            "response": { "status": 200, "json": { "result": [
+                { "component": "filters.removed", "status": 404, "result": null },
+                { "component": "total", "status": 200, "result": { "$etc": true, "key": "total", "props": { "$etc": true, "content": "Revenue" } } }
+            ] } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "open", "method": "readSurface", "arguments": { "surface": "modal", "key": "modal", "request": { "component": "filters.removed", "form": "", "method": "filament:refresh", "state": {}, "arguments": { "components": ["filters.removed", "modalTotal", "filters.amount"] } } } } },
+            "response": { "status": 200, "json": { "result": { "result": [
+                { "component": "filters.removed", "status": 404, "result": null },
+                { "component": "modalTotal", "status": 200, "result": { "$etc": true, "key": "modalTotal", "props": { "$etc": true, "content": "Modal total" } } },
+                { "component": "filters.amount", "status": 404, "result": null }
+            ] } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "open", "method": "readSurface", "arguments": { "surface": "modal", "key": "modal", "request": { "component": "filters.amount", "method": "filament:refresh", "state": { "period": "year" }, "arguments": {} } } } },
+            "response": { "status": 200, "json": { "result": { "result": { "$etc": true, "key": "filters.amount", "props": { "$etc": true, "content": "year" } } } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "open", "method": "readSurface", "arguments": { "surface": "modal", "key": "modal", "request": { "component": "filters.amount", "form": "missing", "method": "filament:refresh", "state": { "period": "year" }, "arguments": {} } } } },
+            "response": { "status": 404 }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "open", "method": "readSurface", "arguments": { "surface": "modal", "key": "modal", "request": { "component": "filters.amount", "form": "filters", "method": "filament:refresh", "state": { "period": "year" }, "arguments": {} } } } },
+            "response": { "status": 200, "json": { "result": { "result": { "$etc": true, "key": "filters.amount", "props": { "$etc": true, "content": "year" } } } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "total", "method": "filament:refresh", "arguments": { "components": ["custom", "total"] } } },
+            "response": { "status": 422 }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "total", "method": "filament:refresh", "arguments": { "components": ["total", "total"] } } },
+            "response": { "status": 422 }
+        }
+    ]
+}

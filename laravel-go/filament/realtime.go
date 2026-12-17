@@ -20,7 +20,7 @@ type realtimeSubscription struct {
 
 func (t *tree) callRealtime(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
 	index := t.indexOf(request.Component)
-	if index < 0 || request.Form != "" {
+	if index < 0 || request.Form != nil && *request.Form != "" {
 		return response, false, nil
 	}
 	state := NewFormState(nil)
@@ -132,7 +132,7 @@ func (t *tree) realtimeTarget(index int) bool {
 		return false
 	}
 	for parent := entry.parent; parent >= 0; parent = t.entries[parent].parent {
-		if !t.entries[parent].readOnly() {
+		if !t.entries[parent].allowsAutomaticRefresh() {
 			return false
 		}
 	}
@@ -142,7 +142,7 @@ func (t *tree) realtimeTarget(index int) bool {
 
 func (t *tree) readOnlyBranch(index int) bool {
 	entry := &t.entries[index]
-	if !entry.readOnly() {
+	if !entry.allowsAutomaticRefresh() {
 		return false
 	}
 	for _, children := range [][]int{entry.children, entry.slots, entry.buttons} {
@@ -156,12 +156,9 @@ func (t *tree) readOnlyBranch(index int) bool {
 	return true
 }
 
-func (e *entry) readOnly() bool {
+func (e *entry) allowsAutomaticRefresh() bool {
 	_, action := e.component.(ActionGroupItem)
 	if action || e.form() != nil || e.field != nil || e.upload != nil || len(e.surfaces) > 0 {
-		return false
-	}
-	if settings := settingsOf(e.component); settings != nil && settings.ownsDataState {
 		return false
 	}
 	for _, method := range e.methods() {

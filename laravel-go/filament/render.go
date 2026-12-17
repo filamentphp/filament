@@ -20,18 +20,19 @@ import (
 // changes the form and those of its props, by name, and the components
 // inside it.
 type wireNode struct {
-	Surfaces     map[string]modalDefinition `json:"surfaces,omitempty"`
-	Realtime     *realtimeSubscription      `json:"realtime,omitempty"`
-	Type         string                     `json:"type"`
-	Key          string                     `json:"key,omitempty"`
-	Hidden       bool                       `json:"hidden,omitzero"`
-	HiddenWhen   *expressionNode            `json:"hiddenWhen,omitempty"`
-	ItemsFrom    string                     `json:"itemsFrom,omitempty"`
-	Props        any                        `json:"props"`
-	Expressions  map[string]*expressionNode `json:"expressions,omitempty"`
-	Schema       []wireNode                 `json:"schema,omitempty"`
-	SchemaLayout schemaLayout               `json:"schemaLayout,omitzero"`
-	ColumnSpan   wireColumnSpan             `json:"columnSpan,omitempty"`
+	Surfaces        map[string]modalDefinition `json:"surfaces,omitempty"`
+	Realtime        *realtimeSubscription      `json:"realtime,omitempty"`
+	PollingInterval int                        `json:"pollingInterval,omitzero"`
+	Type            string                     `json:"type"`
+	Key             string                     `json:"key,omitempty"`
+	Hidden          bool                       `json:"hidden,omitzero"`
+	HiddenWhen      *expressionNode            `json:"hiddenWhen,omitempty"`
+	ItemsFrom       string                     `json:"itemsFrom,omitempty"`
+	Props           any                        `json:"props"`
+	Expressions     map[string]*expressionNode `json:"expressions,omitempty"`
+	Schema          []wireNode                 `json:"schema,omitempty"`
+	SchemaLayout    schemaLayout               `json:"schemaLayout,omitzero"`
+	ColumnSpan      wireColumnSpan             `json:"columnSpan,omitempty"`
 }
 
 // hiddenNode is a hidden component as the frontend receives it: in its
@@ -163,9 +164,10 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 
 	layout := entry.schemaLayout
 	var (
-		node       wireNode
-		hiddenWhen *expressionNode
-		rows       []wireNode
+		node            wireNode
+		hiddenWhen      *expressionNode
+		rows            []wireNode
+		pollingInterval int
 	)
 
 	switch component := entry.component.(type) {
@@ -189,6 +191,11 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 			node = hiddenNode(component.Node().Type)
 
 			break
+		}
+
+		pollingInterval, err = t.pollingInterval(here, index)
+		if err != nil {
+			return wireNode{}, err
 		}
 
 		if updates == nil && !here.where.hidden && !flags.hidden {
@@ -219,7 +226,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 			if state := items.EntryState(); state != nil {
 				here.where.entryState = state
 			}
-			rows, err = renderDisplayItems(here, entry, display, items)
+			rows, err = t.renderDisplayItems(here, index, display, items)
 			if err != nil {
 				return wireNode{}, err
 			}
@@ -267,6 +274,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 	}
 
 	node.Realtime = updates
+	node.PollingInterval = pollingInterval
 	node.SchemaLayout = layout
 
 	if node.Surfaces, err = entry.surfaces.render(here); err != nil {

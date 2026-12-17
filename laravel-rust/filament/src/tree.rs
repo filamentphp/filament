@@ -12,6 +12,8 @@ use std::iter;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
+use laravel_http::context::{Context as LaravelContext, Internals};
+use laravel_http::errors::{ErrorHandler, panic};
 use serde_json::{Map, Value, json};
 
 use crate::context::{BrowserPaths, ItemScope, ItemSelector, ParentRepeater, PersistenceMode};
@@ -26,7 +28,7 @@ use crate::props::{Prop, Props, attributes};
 use crate::realtime::{Realtime, Subscription};
 use crate::schemas::{
     Component, CustomComponent, Inner, Method, MethodMode, Node, NodeProps, SchemaLayout, Surface,
-    Surfaces,
+    Surfaces, polling_milliseconds,
 };
 use crate::subject::{Scope, Subjects};
 use crate::upload::UploadTarget;
@@ -226,6 +228,13 @@ impl Entry {
 
     pub(crate) fn upload_policy(&self) -> Option<&Upload> {
         self.component.as_ref()?.upload_policy()
+    }
+
+    pub(crate) fn has_polling_configuration(&self) -> bool {
+        matches!(
+            self.component.as_ref().map(|component| &*component.0),
+            Some(Inner::Node(node)) if node.polling_interval.is_some()
+        )
     }
 
     /// The methods the component's React component calls, by name. A form's own methods
@@ -1230,7 +1239,6 @@ impl Tree {
         };
         node.action.is_none()
             && !node.is_action
-            && !node.owns_data_state
             && node.surfaces.is_empty()
             && node
                 .methods
@@ -1251,12 +1259,114 @@ impl Tree {
             && self.read_only_subtree(index)
     }
 
-    fn read_only_subtree(&self, index: usize) -> bool {
+    pub(crate) fn read_only_subtree(&self, index: usize) -> bool {
         self.read_only(index)
             && self.entries[index]
                 .children
                 .iter()
                 .all(|&child| self.read_only_subtree(child))
+    }
+
+    pub(crate) fn polling_target(&self, index: usize) -> bool {
+        let entry = &self.entries[index];
+        let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+        else {
+            return false;
+        };
+        node.key.as_ref().is_some_and(|key| !key.trim().is_empty())
+            && !entry.defaults.display_only
+            && self.ancestors(index).iter().all(|&parent| {
+                self.entries[parent]
+                    .form()
+                    .is_none_or(|form| !form.submits_directly)
+            })
+            && self.read_only_subtree(index)
+    }
+
+    async fn polling_interval(&self, index: usize, at: &Context) -> laravel::Result<Option<u32>> {
+        let entry = &self.entries[index];
+        let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+        else {
+            return Ok(None);
+        };
+        let Some(interval) = &node.polling_interval else {
+            return Ok(None);
+        };
+        if !self.polling_target(index) {
+            return Err(laravel::Error::msg(
+                "polling requires a keyed, read-only component in an ordinary page or form",
+            ));
+        }
+        interval
+            .resolve(at)
+            .await?
+            .map(|interval| polling_milliseconds(interval).map_err(laravel::Error::msg))
+            .transpose()
+    }
+
+    pub(crate) async fn poll(
+        &self,
+        key: &str,
+        context: &Context,
+        state: &FormState,
+        arguments: &Map<String, Value>,
+    ) -> laravel::Result<Value> {
+        let Some(components) = arguments.get("components") else {
+            return Ok(json!(self.refresh_node(key, context, state).await?));
+        };
+        let components = components
+            .as_array()
+            .filter(|components| (1..=50).contains(&components.len()))
+            .ok_or_else(|| laravel::abort(422))?;
+        let mut distinct = BTreeSet::new();
+        let mut keys = Vec::with_capacity(components.len());
+        for component in components {
+            let component = component
+                .as_str()
+                .filter(|component| !component.trim().is_empty() && component.len() <= 1024)
+                .ok_or_else(|| laravel::abort(422))?;
+            if !distinct.insert(component) {
+                return Err(laravel::abort(422));
+            }
+            keys.push(component);
+        }
+        if keys.first().copied() != Some(key) {
+            return Err(laravel::abort(422));
+        }
+
+        let request = LaravelContext::current()
+            .ok_or_else(|| laravel::Error::msg("automatic refreshes require a request context"))?;
+        let handler = request.part::<ErrorHandler>();
+        let mut results = Vec::with_capacity(keys.len());
+        for component in keys {
+            let (status, result) =
+                match panic::catch(self.refresh_node(component, context, state)).await {
+                    Ok(node) => (200, json!(node)),
+                    Err(error) => {
+                        // Laravel 0.2 exposes status mappings, but not its configured response renderer.
+                        let status = handler.reporter().status_of(&error).0;
+                        laravel::report(error);
+                        (status.as_u16(), Value::Null)
+                    }
+                };
+            results.push(json!({ "component": component, "status": status, "result": result }));
+        }
+        Ok(Value::Array(results))
+    }
+
+    async fn refresh_node(
+        &self,
+        key: &str,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Node> {
+        let index = self.index_of(key).ok_or_else(|| laravel::abort(404))?;
+        if !self.entries[index].has_polling_configuration()
+            || !self.usable(index, context, state, false).await?
+        {
+            return Err(laravel::abort(404));
+        }
+        self.render(index, context, state).await
     }
 
     pub(crate) async fn subscription(
@@ -1334,8 +1444,11 @@ impl Tree {
                     }
                     updates => updates,
                 };
+                let polling_interval = self
+                    .polling_interval(index, &at.with_state(state.snapshot()))
+                    .await?;
                 let (mut props, schema, schema_layout, items_from) = self
-                    .render_content(node, entry, &at, context, state)
+                    .render_content(node, index, &at, context, state)
                     .await?;
                 let attributes =
                     attributes(&node.extra_attributes, node.id.as_deref(), &at, state).await?;
@@ -1357,6 +1470,7 @@ impl Tree {
                     hidden: false,
                     hidden_when: own.hidden_when,
                     realtime,
+                    polling_interval,
                     items_from,
                     props: props.values,
                     expressions: props.expressions,
@@ -1413,7 +1527,7 @@ impl Tree {
     async fn render_content(
         &self,
         node: &CustomComponent,
-        entry: &Entry,
+        index: usize,
         at: &Context,
         context: &Context,
         state: &FormState,
@@ -1421,9 +1535,19 @@ impl Tree {
         if let NodeProps::Invalid(error) = &node.props {
             return Err(laravel::Error::msg(*error));
         }
+        let entry = &self.entries[index];
         let schema = self.render_all(&entry.children, context, state).await?;
-        let at = at.with_state(state.snapshot());
+        let mut at = at.with_state(state.snapshot());
         if let Some(items) = &node.display_items {
+            at.requires_read_only |= self
+                .with_ancestors(index)
+                .iter()
+                .any(|&index| {
+                    matches!(
+                        self.entries[index].component.as_ref().map(|component| &*component.0),
+                        Some(Inner::Node(node)) if node.polling_interval.is_some() || node.realtime.is_some()
+                    )
+                });
             return items.render(node, entry, &at, schema).await;
         }
         let props = node.props.resolve(at).await?;

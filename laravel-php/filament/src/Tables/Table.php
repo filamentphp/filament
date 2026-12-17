@@ -81,11 +81,6 @@ class Table extends Component
         return parent::getKey() ?? 'table';
     }
 
-    public function allowsRealtime(): bool
-    {
-        return false;
-    }
-
     /** @internal */
     public function listDefaults(RecordList $list): static
     {
