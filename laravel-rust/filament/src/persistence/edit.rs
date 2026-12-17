@@ -102,28 +102,57 @@ impl EditSnapshot {
         proof: &str,
         tree: &Tree,
         state: &FormState,
-    ) -> laravel::Result<bool> {
+    ) -> laravel::Result<Option<HashSet<String>>> {
         let Ok(original) = crypt::decrypt::<Baseline>(proof) else {
-            return Ok(false);
+            return Ok(None);
         };
-        if original.scope != scope(context).await?
-            || !entries(tree, state)?.iter().any(|(path, entry)| {
-                !original.fields.contains_key(path)
-                    || (entry.rows.is_some() && !original.collections.contains_key(path))
-            })
-        {
-            return Ok(false);
+        if original.scope != scope(context).await? {
+            return Ok(None);
+        }
+        let mut shown = HashSet::new();
+        let mut new_field = false;
+        for (path, entry) in entries(tree, state)? {
+            new_field |= !original.fields.contains_key(&path);
+            if let Some(rows) = entry.rows {
+                new_field |= !original.collections.contains_key(&path);
+                shown.insert(format!("{path}.*"));
+                shown.extend(rows.into_iter().map(|(id, _)| id));
+            }
+        }
+        if !new_field {
+            return Ok(None);
+        }
+        for (index, entry) in tree.entries.iter().enumerate() {
+            if let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+                && node.relationship.is_some()
+            {
+                shown.insert(record_path(tree, state, index)?);
+            }
         }
         self.original.get_or_init(|| original);
         // Rebuild canonical paths, but keep the native rows used for the displayed fill.
         *lock(&self.storage) = Storage::default();
-        Ok(true)
+        Ok(Some(shown))
     }
 
-    pub(crate) fn extend(&self, tree: &Tree, state: &FormState) -> laravel::Result<Option<String>> {
+    pub(crate) fn extend(
+        &self,
+        tree: &Tree,
+        state: &FormState,
+        shown: &HashSet<String>,
+    ) -> laravel::Result<Option<String>> {
         let mut original = self.original.get().expect("original snapshot").clone();
         let storage = lock(&self.storage);
         if original.storage.records[""].identity != storage.records[""].identity {
+            return Ok(None);
+        }
+        // A removed parent hides the entire relationship, even its unfiltered deletion set.
+        if !storage.records.iter().all(|(path, record)| {
+            original.storage.records.contains_key(path)
+                || shown.contains(path)
+                // Keep verified empty sets so a later insert still changes the subtree.
+                || (path.ends_with(".*") && record.contents == hash(&Vec::<String>::new()))
+        }) {
             return Ok(None);
         }
         let mut changed = false;
@@ -207,7 +236,7 @@ impl EditSnapshot {
             type_name::<M>(),
             M::META.connection,
             M::META.table,
-            M::META.key.get(record),
+            serde_json::to_value(M::META.key.get(record))?,
             generation,
         ));
         lock(&self.storage).records.insert(
@@ -247,8 +276,13 @@ impl EditSnapshot {
             .insert(path.to_owned(), present);
     }
 
-    pub(crate) fn relationship<M: Model>(parent: &M, name: &str, path: &str) -> String {
-        hash(&(type_name::<M>(), M::META.key.get(parent), name, path))
+    pub(crate) fn relationship<M: Model>(
+        parent: &M,
+        name: &str,
+        path: &str,
+    ) -> laravel::Result<String> {
+        let key = serde_json::to_value(M::META.key.get(parent))?;
+        Ok(hash(&(type_name::<M>(), key, name, path)))
     }
 
     pub(crate) fn loaded<M: Model>(&self, key: &str) -> Option<Vec<M>> {
@@ -886,7 +920,7 @@ async fn scope(context: &Context) -> laravel::Result<String> {
         context.request().uri(),
         &context.panel.id,
         &context.form_key,
-        context.is_mounted(),
+        &context.surface_path,
         actor,
     )))
 }

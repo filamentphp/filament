@@ -2933,7 +2933,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			}
 
 			client := newApp(t, true, conformanceFixture(), navigationConformancePanel())
-			var uploaded, editBaseline, comparison string
+			var uploaded, editBaseline, detailsBaseline, comparison string
 			if strings.HasPrefix(filepath.ToSlash(name), "cases/persistence/") {
 				if err := model.Create(client.Context(), &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}); err != nil {
 					t.Fatal(err)
@@ -2956,11 +2956,17 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					body[key] = uploaded
 				}
 				requestBody, _ := step.Request["json"].(map[string]any)
-				if requestBody["editBaseline"] == "$editBaseline" {
+				switch requestBody["editBaseline"] {
+				case "$editBaseline":
 					if editBaseline == "" {
 						t.Fatal("no previous edit form")
 					}
 					requestBody["editBaseline"] = editBaseline
+				case "$detailsBaseline":
+					if detailsBaseline == "" {
+						t.Fatal("no previous details form")
+					}
+					requestBody["editBaseline"] = detailsBaseline
 				}
 				resolutions, _ := requestBody["resolutions"].(map[string]any)
 				for _, resolution := range resolutions {
@@ -2985,7 +2991,11 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				if step.Request["path"] == "/admin/persistence" && response.Status == http.StatusOK {
 					if step.Request["method"] == http.MethodGet {
 						editBaseline = response.Prop[string]("page.schema.1.props.editBaseline")
-					} else if conflict := response.JSON[methodConflict]().Conflict; len(conflict.Fields) > 0 {
+						detailsBaseline = response.Prop[string]("page.schema.2.props.editBaseline")
+					} else if extended, ok := response.JSON[map[string]any]()["editBaseline"].(string); ok && requestBody["component"] == "details" {
+						detailsBaseline = extended
+					}
+					if conflict := response.JSON[methodConflict]().Conflict; len(conflict.Fields) > 0 {
 						comparison = conflict.Fields[0]["token"].(string)
 					}
 				}

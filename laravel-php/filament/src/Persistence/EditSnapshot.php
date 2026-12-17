@@ -265,6 +265,37 @@ class EditSnapshot
         return array_any($before + $after, static fn ($value, $key) => self::changesStructure($before[$key] ?? null, $after[$key] ?? null));
     }
 
+    private static function relationshipBinding(ResolvedComponent $entry, FormState $state): ?string
+    {
+        $relationship = $entry->component->getRelationship();
+
+        if ($relationship === null) {
+            return null;
+        }
+        $path = self::canonical($entry, $state);
+
+        if ($entry->isCollectionField()) {
+            return $path;
+        }
+        $owner = '';
+
+        foreach ($entry->getStateAncestors() as $ancestor) {
+            if ($ancestor->component instanceof Item) {
+                $selector = $state->get($ancestor->path . '._record');
+
+                if ($selector === null) {
+                    return null;
+                }
+                $owner = self::item($owner, $selector);
+            } elseif (($parent = $ancestor->component->getRelationship()) !== null) {
+                $parentPath = self::canonical($ancestor, $state);
+                $owner = $ancestor->isCollectionField() ? $parentPath : self::singular($parentPath, $owner, $parent['name']);
+            }
+        }
+
+        return self::singular($path, $owner, $relationship['name']);
+    }
+
     /** @param array<string, true> $submitted */
     public function deletesChangedChild(Context $context, FormState $state, Tree $tree, array $submitted): bool
     {
@@ -273,32 +304,13 @@ class EditSnapshot
         }
 
         foreach ($tree->entries as $entry) {
-            if (! isset($submitted[$entry->location]) || $entry->component->getRelationship() === null) {
+            if (! isset($submitted[$entry->location])) {
                 continue;
             }
 
-            $binding = self::canonical($entry, $state);
+            $binding = self::relationshipBinding($entry, $state);
 
-            if (! $entry->isCollectionField()) {
-                $owner = '';
-
-                foreach ($entry->getStateAncestors() as $ancestor) {
-                    if ($ancestor->component instanceof Item) {
-                        $selector = $state->get($ancestor->path . '._record');
-
-                        if ($selector === null) {
-                            continue 2;
-                        }
-                        $owner = self::item($owner, $selector);
-                    } elseif (($relationship = $ancestor->component->getRelationship()) !== null) {
-                        $path = self::canonical($ancestor, $state);
-                        $owner = $ancestor->isCollectionField() ? $path : self::singular($path, $owner, $relationship['name']);
-                    }
-                }
-                $binding = self::singular($binding, $owner, $entry->component->getRelationship()['name']);
-            }
-
-            if (! isset($this->changedChildren[$binding])) {
+            if ($binding === null || ! isset($this->changedChildren[$binding])) {
                 continue;
             }
             $this->changedPaths[$entry->path] = true;
@@ -373,16 +385,24 @@ class EditSnapshot
             $value = $state->get($entry->path);
 
             if ($entry->isCollectionField() && $field->getRelationship() !== null) {
-                $this->items[$path] = [];
-
-                foreach (Items::keyed($value) as $key => $item) {
-                    $id = $item['_record'] ?? null;
-                    $this->items[$path][$id === null ? 'new:' . $key : self::item($path, $id)] = $key;
-                }
+                $this->items[$path] = self::itemKeys($path, $value);
                 $value = array_keys($this->items[$path]);
             }
             $this->fields[$path] = self::hash($value);
         }
+    }
+
+    /** @return array<string, int|string> */
+    private static function itemKeys(string $path, mixed $value): array
+    {
+        $keys = [];
+
+        foreach (Items::keyed($value) as $key => $item) {
+            $id = $item['_record'] ?? null;
+            $keys[$id === null ? 'new:' . $key : self::item($path, $id)] = $key;
+        }
+
+        return $keys;
     }
 
     public function needsShape(Tree $tree, FormState $state): bool
@@ -423,7 +443,37 @@ class EditSnapshot
         }
         $load($this);
 
-        if ($original['identities'][''] !== $this->identities[''] || (array_diff_key($this->fields, $original['fields']) === [] && array_diff_key($this->relationships, $original['relationships']) === [])) {
+        $newRelationships = array_diff_key($this->relationships, $original['relationships']);
+
+        if ($original['identities'][''] !== $this->identities[''] || (array_diff_key($this->fields, $original['fields']) === [] && $newRelationships === [])) {
+            return null;
+        }
+
+        // A removed parent hides the entire relationship, even its unfiltered deletion set.
+        $unseen = array_diff_key($this->records, $original['records']);
+
+        foreach ($tree->entries as $entry) {
+            if ($unseen === []) {
+                break;
+            }
+            $binding = self::relationshipBinding($entry, $state);
+
+            if ($binding === null) {
+                continue;
+            }
+
+            if ($entry->isCollectionField()) {
+                foreach (self::itemKeys($binding, $state->get($entry->path)) as $item => $key) {
+                    unset($unseen[$item]);
+                }
+                unset($unseen[$binding . '.*']);
+            } else {
+                unset($unseen[$binding]);
+            }
+        }
+
+        // Keep verified empty sets so a later insert still changes the subtree.
+        if (array_any($unseen, static fn (string $value, string $path): bool => ! str_ends_with($path, '.*') || $value !== self::hash([]))) {
             return null;
         }
 

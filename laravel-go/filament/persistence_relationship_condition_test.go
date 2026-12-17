@@ -33,6 +33,7 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 		t.Run(fmt.Sprintf("conditional=%v", conditional), func(t *testing.T) {
 			var selected int64
 			deleteChecks := 0
+			allowed := false
 			bound := filament.NewSubject[persistedNote]().ResolveUsing(func(ctx *filament.Context) (*persistedNote, error) {
 				note, err := ctx.Subject[persistedNote]()
 				if err != nil {
@@ -61,7 +62,9 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 							AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
 								if operation == filament.PersistenceOperationDelete {
 									deleteChecks++
-									return web.Errorf(http.StatusForbidden, "Annotation deletion denied.")
+									if !allowed {
+										return web.Errorf(http.StatusForbidden, "Annotation deletion denied.")
+									}
 								}
 
 								return nil
@@ -89,14 +92,37 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 			if err := model.CreateRelated(client.Context(), &note, "annotation", &annotation); err != nil {
 				t.Fatal(err)
 			}
-			client.Get(editPage).AssertOK()
-			submitEdit(client, map[string]any{"title": "Changed", "notes": []string{}}).AssertForbidden()
+			clear := map[string]any{"title": "Changed", "notes": []string{}}
+			submitEdit(client, clear).AssertForbidden()
 			if deleteChecks != 1 {
 				t.Errorf("got %d descendant delete checks, want 1", deleteChecks)
 			}
 			client.AssertDatabaseHas("persisted_articles", db.Values{"id": record.ID, "title": "Original"}).
 				AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Original"}).
 				AssertDatabaseHas("persisted_annotations", db.Values{"id": annotation.ID, "content": "Original"})
+
+			allowed = true
+			baseline := client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
+				"title": record.Title, "notes": []string{"0"}, "notes.0._record": note.ID, "notes.0.body": note.Body,
+			}).Prop[string]("page.schema.0.props.editBaseline")
+			if err := model.Update(client.Context(), &annotation, db.Values{"content": "Concurrent edit"}); err != nil {
+				t.Fatal(err)
+			}
+			client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": clear}).
+				AssertOK().AssertJSONPath("conflict.reason", "structure").AssertJSONMissingPath("submitted")
+			if deleteChecks != 1 {
+				t.Errorf("got %d descendant delete checks after stale clear, want 1", deleteChecks)
+			}
+			client.AssertDatabaseHas("persisted_articles", db.Values{"id": record.ID, "title": "Original"}).
+				AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Original"}).
+				AssertDatabaseHas("persisted_annotations", db.Values{"id": annotation.ID, "content": "Concurrent edit"})
+
+			assertSubmitted(t, submitEdit(client, clear))
+			if deleteChecks != 2 {
+				t.Errorf("got %d descendant delete checks after fresh clear, want 2", deleteChecks)
+			}
+			client.AssertDatabaseHas("persisted_articles", db.Values{"id": record.ID, "title": "Changed"}).
+				AssertDatabaseCount("persisted_notes", 0).AssertDatabaseCount("persisted_annotations", 0)
 		})
 	}
 }

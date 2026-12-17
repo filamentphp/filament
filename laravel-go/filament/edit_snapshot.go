@@ -17,7 +17,6 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
 	"go.laravel.com/db"
-	"go.laravel.com/web"
 )
 
 type editConflict struct {
@@ -173,7 +172,7 @@ func (p *ModelPersistence[T]) captureRelated(ctx *Context, snapshot *editSnapsho
 }
 
 func editItem(path string, selector any) string {
-	return path + ".@" + fingerprint(fmt.Sprint(selector))
+	return path + ".@" + fingerprint(selectorKey(selector))
 }
 
 func restoreEditAttributes(values map[string]any, base string, retained map[string]any) {
@@ -214,7 +213,7 @@ func sameEditSelectors(before, after any, identity string) bool {
 		}
 	case map[string]any:
 		item, ok := after.(map[string]any)
-		if !ok || fmt.Sprint(item[identity]) != fmt.Sprint(value[identity]) {
+		if !ok || !sameSelector(item[identity], value[identity]) {
 			return false
 		}
 		for key, child := range value {
@@ -279,12 +278,7 @@ func (f *formSettings) captureEdit(ctx *Context, key string, state *FormState, r
 	}
 	if !draft {
 		request := ctx.Request()
-		location := []string{key}
-		for owner := memoOf(ctx).owner; owner != nil; owner = memoOf(owner).owner {
-			method := memoOf(owner).method
-			surface, _ := method.Arguments["surface"].(string)
-			location = append(location, method.Component, surface)
-		}
+		location := with(memoOf(ctx).surfacePath, key)
 		snapshot.Scope = fingerprint([]any{request.URL.Path, request.URL.Query(), location, auth.ID(request)})
 		identity, err := f.persistence.identity(ctx)
 		if err != nil {
@@ -493,14 +487,22 @@ func (f *formSettings) extendEdit(ctx *Context, key string, state *FormState, ba
 	if err != nil || extra == nil || original.Scope != extra.Scope || original.Identities[""] != extra.Identities[""] {
 		return "", err
 	}
-	for path, items := range local.items {
-		if _, known := original.Relationships[path]; known {
+	// A removed parent hides the entire relationship, even its unfiltered deletion set.
+	for path, value := range extra.Records {
+		if _, known := original.Records[path]; known {
 			continue
 		}
-		for _, item := range extra.Relationships[path] {
-			if _, shown := items[item]; !shown {
-				return "", nil
-			}
+		if index, shown := local.indexes[path]; shown && local.tree.entries[index].field == nil {
+			continue
+		}
+		parent := extra.Parents[path]
+		items := local.items[parent]
+		// Keep verified empty sets so a later insert still changes the subtree.
+		if path == parent+".*" && (items != nil || value == fingerprint(map[string]string{})) {
+			continue
+		}
+		if _, shown := items[path]; !shown {
+			return "", nil
 		}
 	}
 	original.extend(extra)
@@ -545,12 +547,6 @@ func (f *formSettings) submitEdit(ctx *Context, key string, request *methodReque
 			return err
 		}
 		response, ok, err = f.process(&here, key, request, surface, values)
-		if err != nil {
-			switch web.StatusOf(err) {
-			case http.StatusForbidden, http.StatusNotFound:
-				return editRefusal{err}
-			}
-		}
 
 		return err
 	})

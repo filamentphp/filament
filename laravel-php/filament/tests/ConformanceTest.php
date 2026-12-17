@@ -80,6 +80,7 @@ it('passes the shared HTTP contract', function (string $name): void {
 
     $uploaded = null;
     $editBaseline = null;
+    $detailsBaseline = null;
     $comparison = null;
 
     if (str_starts_with($name, 'persistence/')) {
@@ -92,6 +93,10 @@ it('passes the shared HTTP contract', function (string $name): void {
 
         if (($request->json->editBaseline ?? null) === '$editBaseline') {
             $request->json->editBaseline = $editBaseline ?? throw new LogicException('No previous edit form.');
+        }
+
+        if (($request->json->editBaseline ?? null) === '$detailsBaseline') {
+            $request->json->editBaseline = $detailsBaseline ?? throw new LogicException('No previous details form.');
         }
 
         if (($request->json->resolutions->headline->token ?? null) === '$comparison') {
@@ -129,6 +134,9 @@ it('passes the shared HTTP contract', function (string $name): void {
 
         if ($request->method === 'GET' && $request->path === '/admin/persistence') {
             $editBaseline = $response->json('props.page.schema.1.props.editBaseline');
+            $detailsBaseline = $response->json('props.page.schema.2.props.editBaseline');
+        } elseif (($request->json->component ?? null) === 'details') {
+            $detailsBaseline = $response->json('editBaseline') ?? $detailsBaseline;
         }
 
         if ($request->path === '/admin/persistence' && $response->json('conflict.fields.0.token') !== null) {
@@ -1879,6 +1887,11 @@ class ConformanceFixture
         return Page::make('persistence')->content([
             Form::make('create')->subject(ConformanceEloquentPost::class)->persistence($mapping())->schema($fields()),
             Form::make('edit')->subject(static fn (): ConformanceEloquentPost => ConformanceEloquentPost::findOrFail(7))->persistence($mapping())->schema($fields()),
+            Form::make('details')->subject(static fn (): ConformanceEloquentPost => ConformanceEloquentPost::findOrFail(7))->persistence($mapping())->schema([
+                TextInput::make('mode')->submitted(false),
+                TextInput::make('confirmation')->required()->live()->submitted(false),
+                Section::make('Details')->schema(static fn (Get $get): array => $get('mode') === 'edit' ? [TextInput::make('headline')->attribute('title')] : []),
+            ]),
         ]);
     }
 

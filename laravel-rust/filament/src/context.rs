@@ -195,7 +195,8 @@ pub struct Context {
     request: Arc<Request>,
     arguments: Arc<Map<String, Value>>,
     submit_result: Option<Arc<Value>>,
-    mount_depth: usize,
+    pub(crate) surface_owner_key: Option<Arc<str>>,
+    pub(crate) surface_path: Arc<[(String, String)]>,
     mount_owner: Option<Arc<Context>>,
     pub(crate) parent_data: Option<Arc<Value>>,
     pub(crate) saved: Arc<OnceLock<SavedForm>>,
@@ -245,7 +246,8 @@ impl Context {
             request: request.into(),
             arguments: Arc::default(),
             submit_result: None,
-            mount_depth: 0,
+            surface_owner_key: None,
+            surface_path: Arc::default(),
             mount_owner: None,
             parent_data: None,
             saved: Arc::default(),
@@ -398,10 +400,17 @@ impl Context {
         }
     }
 
-    pub(crate) fn mounted(&self) -> Self {
+    pub(crate) fn mounted(&self, name: &str) -> Self {
+        let owner = self
+            .surface_owner_key
+            .as_deref()
+            .or(self.form_key.as_deref())
+            .expect("a surface owner has a key");
+        let mut path = self.surface_path.to_vec();
+        path.push((owner.to_owned(), name.to_owned()));
         Self {
             arguments: Arc::clone(&self.arguments),
-            mount_depth: self.mount_depth + 1,
+            surface_path: path.into(),
             mount_owner: Some(Arc::new(self.clone())),
             saved: Arc::clone(&self.saved),
             terminal_action: Arc::clone(&self.terminal_action),
@@ -412,7 +421,7 @@ impl Context {
     /// Whether this is a form in an action's or surface's dialog, which may fill from the
     /// browser's arguments or the owner's draft.
     pub(crate) fn is_mounted(&self) -> bool {
-        self.mount_depth > 0
+        !self.surface_path.is_empty()
     }
 
     pub(crate) fn mount_owner(&self) -> Self {
@@ -426,14 +435,14 @@ impl Context {
     pub(crate) fn mark_saved(&self, key: &str, local: bool) {
         self.saved.get_or_init(|| SavedForm {
             key: key.to_owned(),
-            depth: self.mount_depth,
+            depth: self.surface_path.len(),
             local,
         });
     }
 
     pub(crate) fn mark_terminal_action(&self, feedback: Option<ActionStop>) {
         self.terminal_action
-            .get_or_init(|| (self.mount_depth, feedback));
+            .get_or_init(|| (self.surface_path.len(), feedback));
     }
 
     pub(crate) fn action_stop<'a>(&self, error: &'a laravel::Error) -> Option<&'a ActionStop> {

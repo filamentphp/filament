@@ -753,7 +753,7 @@ class Form extends Component
         $initial = null;
         $input = $request instanceof UploadRequest ? $request->state : $request['state'];
 
-        if (is_array($request) && $request['method'] !== 'submit' && isset($context->wireRequest->editBaseline) && $this->persistence !== null) {
+        if (is_array($request) && isset($context->wireRequest->editBaseline) && $this->persistence !== null) {
             $context->editSnapshot = new EditSnapshot($context, $key);
         }
 
@@ -1123,6 +1123,7 @@ class Form extends Component
                 }
 
                 // Persistent editors need the saved record selectors before another submission.
+                $context->editSnapshot = null;
                 $reloadAfterSubmit = ! $isMounted || $this->persistence !== null;
                 $rendered = $reloadAfterSubmit ? $this->render($context, $key, withLocalItems: false) : [
                     'props' => ['state' => (object) $afterTree->flat($context, $browserState)],
@@ -1146,7 +1147,9 @@ class Form extends Component
                 return ['result' => null, ...$errors];
             }
             $response += $errors;
-        } elseif ($context->editSnapshot !== null && $context->getSubject() !== null) {
+        }
+
+        if ($context->editSnapshot !== null && $context->getSubject() !== null) {
             $extended = $context->editSnapshot->extend($context, $browserState, $afterTree, function (EditSnapshot $snapshot) use ($context, $key, $browserState): void {
                 $fresh = $this->initialState($context, $key, $snapshot, $browserState);
                 $snapshot->capture($context, $fresh, $this->tree($context, $fresh, $key));

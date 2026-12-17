@@ -53,12 +53,25 @@ func persistenceConformancePage() *filament.Page {
 		}
 	}
 
+	article := filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+		record, err := model.Find[persistedArticle](ctx, 7)
+
+		return &record, err
+	})
+
 	return filament.NewPage("persistence").Content([]filament.Component{
 		forms.NewForm("create").Persistence(mapping()).Schema(fields()),
-		forms.NewForm("edit").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
-			record, err := model.Find[persistedArticle](ctx, 7)
+		forms.NewForm("edit").Subject(article).Persistence(mapping()).Schema(fields()),
+		forms.NewForm("details").Subject(article).Persistence(mapping()).Schema([]filament.Component{
+			forms.NewTextInput("mode").Submitted(false),
+			forms.NewTextInput("confirmation").Required(true).Live(true).Submitted(false),
+			schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+				if ctx.String("mode") != "edit" {
+					return nil, nil
+				}
 
-			return &record, err
-		})).Persistence(mapping()).Schema(fields()),
+				return []filament.Component{forms.NewTextInput("headline").Attribute("title")}, nil
+			}),
+		}),
 	})
 }

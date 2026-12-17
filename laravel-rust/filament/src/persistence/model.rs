@@ -34,6 +34,8 @@ type Generation<M> = Arc<dyn Fn(&M) -> Value + Send + Sync>;
 type LoadRelated<M> = Arc<dyn Fn(Context, M, String, &str) -> CallbackFuture<Value> + Send + Sync>;
 type PrepareRelated<M> =
     Arc<dyn Fn(Context, M, Value) -> CallbackFuture<CallbackFuture<()>> + Send + Sync>;
+type CaptureRelated<M> =
+    Arc<dyn Fn(Arc<EditSnapshot>, M, String) -> CallbackFuture<()> + Send + Sync>;
 type RemoveRelated<M> = Arc<dyn Fn(Context, M) -> CallbackFuture<()> + Send + Sync>;
 type Check = Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>;
 type AfterWrite = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
@@ -338,6 +340,7 @@ impl<M: Model> ModelPersistence<M> {
         let check = Arc::clone(&mapping);
         let remove = Arc::clone(&mapping);
         self.related.push(Related {
+            capture: capture_deletion("", relation, &mapping),
             path,
             condition: true,
             connection: N::META.connection,
@@ -473,6 +476,7 @@ impl<M: Model> ModelPersistence<M> {
         let check = Arc::clone(&mapping);
         let remove = Arc::clone(&mapping);
         self.related.push(Related {
+            capture: capture_deletion(&path, relation, &mapping),
             path,
             condition: true,
             connection: N::META.connection,
@@ -508,33 +512,16 @@ impl<M: Model> ModelPersistence<M> {
                         && owner != path
                         && (mapping.modify_query.is_some() || mapping.modify_records.is_some())
                     {
-                        let key = EditSnapshot::relationship(
+                        capture_children(
+                            edit,
                             &parent,
-                            relation.__relation().name(),
+                            relation,
                             &path,
-                        );
-                        if edit.loaded::<N>(&format!("{key}.*")).is_none() {
-                            let query = relation(&parent).order_by(N::META.key.asc());
-                            let query = if edit.locking {
-                                query.lock_for_update()
-                            } else {
-                                query
-                            };
-                            let children = query.get().await?;
-                            // A filtered record's own schema hasn't been authorized for reading.
-                            // Never delete a subtree we couldn't verify without traversing it.
-                            if children.iter().any(|child| {
-                                !records
-                                    .iter()
-                                    .any(|record| N::META.key.get(record) == N::META.key.get(child))
-                            }) && may_have_relationships(
-                                &mapping.schema.body,
-                                &mapping.schema.slots,
-                            ) {
-                                edit.unverified(&owner);
-                            }
-                            edit.remember_children(&key, &owner, children);
-                        }
+                            &owner,
+                            &records,
+                            &mapping.schema,
+                        )
+                        .await?;
                     }
                     for record in records {
                         let key = serde_json::to_value(N::META.key.get(&record))?;
@@ -894,7 +881,7 @@ impl<M: Model> ModelPersistence<M> {
         // Singular mappings never filter the native relationship. Its subject and
         // persistence loader must share the first read, including an absent row.
         let path = if many { path } else { "" };
-        let key = EditSnapshot::relationship(parent, relation.__relation().name(), path);
+        let key = EditSnapshot::relationship(parent, relation.__relation().name(), path)?;
         if let Some(records) = snapshot.and_then(|edit| edit.loaded(&key)) {
             return Ok(records);
         }
@@ -1145,14 +1132,42 @@ impl<M: Model> ModelPersistence<M> {
             let mut context = mapping.record_context(&parent, Some(record.clone()));
             authorize_record(mapping.authorize.as_ref(), context.clone(), Operation::Read).await?;
             context.persistence = PersistenceMode::Loading;
-            let mapping = mapping
+            let (resolved, deletion_schema) = mapping
                 .resolve(&context, context.state().snapshot(), None, false)
                 .await?;
 
             let mut values = Map::new();
 
             let scope = singular_binding.as_deref().unwrap_or(&owner);
+            if let Some(edit) = &context.edit
+                && !scope.is_empty()
+                && matches!(deletion_schema, DeletionSchema::Reconstruct)
+            {
+                // Reconstruct on a private state, without filling deletion-only children.
+                let mut source = context.clone();
+                source.persistence = PersistenceMode::Bound;
+                let source = mapping.reconstruct(&source, Map::new(), true).await?;
+                let (deletion, _) = mapping
+                    .resolve(&source, source.state().snapshot(), None, true)
+                    .await?;
+                for relation in &deletion.related {
+                    if resolved
+                        .related
+                        .iter()
+                        .any(|visible| visible.path == relation.path)
+                    {
+                        continue;
+                    }
+                    let path = join(scope, &relation.path);
+                    edit.parent(&path, scope);
+                    (relation.capture)(Arc::clone(edit), record.clone(), path).await?;
+                }
+            }
+            let mapping = resolved;
             let snapshot = if let Some(edit) = &context.edit {
+                if matches!(deletion_schema, DeletionSchema::Unverified) {
+                    edit.unverified(scope);
+                }
                 let identity = edit.record(
                     scope,
                     &record,
@@ -1263,7 +1278,7 @@ impl<M: Model> ModelPersistence<M> {
             } else {
                 context.clone()
             };
-            let mapping = mapping
+            let (mapping, _) = mapping
                 .resolve(
                     &schema_context,
                     schema_context.state().snapshot(),
@@ -1423,7 +1438,7 @@ impl<M: Model> ModelPersistence<M> {
             }
             let mut mapping = (*mapping).clone();
             mapping.source = Some(Source::new(&context));
-            let mapping = mapping
+            let (mapping, _) = mapping
                 .resolve(&context, context.state().snapshot(), None, true)
                 .await?;
 
@@ -1499,7 +1514,7 @@ impl<M: Model> ModelPersistence<M> {
         values: Arc<Map<String, Value>>,
         submitted_values: Option<&Map<String, Value>>,
         discover_hidden_schemas: bool,
-    ) -> laravel::Result<Plan> {
+    ) -> laravel::Result<(Plan, DeletionSchema)> {
         let writing = submitted_values.is_some();
         let state = FormState::new(values);
         let (tree, schemas_hidden) = self
@@ -1546,7 +1561,27 @@ impl<M: Model> ModelPersistence<M> {
             tree.hidden_schemas(context, &state, schemas_hidden).await?
         };
 
-        Ok(Plan::from_tree(
+        let skipped_schema = hidden.iter().any(|index| {
+            let entry = &tree.entries[*index];
+            entry.dynamic
+                && matches!(entry.component.as_ref().map(|component| &*component.0),
+                    Some(Inner::Node(node)) if node.relationship.is_none() && node.display_items.is_none())
+                && !tree.ancestors(*index).iter().any(|parent| {
+                    let ancestor = &tree.entries[*parent];
+                    ancestor.item.is_some()
+                        || matches!(ancestor.component.as_ref().map(|component| &*component.0),
+                            Some(Inner::Node(node)) if node.relationship.is_some())
+                })
+        });
+        let deletion_schema = if schemas_hidden && (self.schema.withholds_body() || skipped_schema)
+        {
+            DeletionSchema::Unverified
+        } else if skipped_schema {
+            DeletionSchema::Reconstruct
+        } else {
+            DeletionSchema::Complete
+        };
+        let plan = Plan::from_tree(
             &tree,
             &tree.roots,
             &context.container(),
@@ -1554,7 +1589,8 @@ impl<M: Model> ModelPersistence<M> {
             &conditions,
             &hidden,
             schemas_hidden,
-        ))
+        );
+        Ok((plan, deletion_schema))
     }
 
     async fn resolve(
@@ -1563,10 +1599,10 @@ impl<M: Model> ModelPersistence<M> {
         values: Arc<Map<String, Value>>,
         submitted_values: Option<&Map<String, Value>>,
         discover_hidden_schemas: bool,
-    ) -> laravel::Result<Self> {
+    ) -> laravel::Result<(Self, DeletionSchema)> {
         let writing = submitted_values.is_some();
-        let plan = if let Some(plan) = self.plans.first() {
-            plan.clone()
+        let (plan, deletion_schema) = if let Some(plan) = self.plans.first() {
+            (plan.clone(), DeletionSchema::Complete)
         } else {
             self.plan(context, values, submitted_values, discover_hidden_schemas)
                 .await?
@@ -1603,8 +1639,14 @@ impl<M: Model> ModelPersistence<M> {
             }
         }
         mapping.check()?;
-        Ok(mapping)
+        Ok((mapping, deletion_schema))
     }
+}
+
+enum DeletionSchema {
+    Complete,
+    Reconstruct,
+    Unverified,
 }
 
 impl<M: Model> Default for ModelPersistence<M> {
@@ -1630,7 +1672,66 @@ struct Related<M> {
     check: Check,
     load: LoadRelated<M>,
     prepare: PrepareRelated<M>,
+    capture: CaptureRelated<M>,
     remove: RemoveRelated<M>,
+}
+
+fn capture_deletion<M: Model, N: Model>(
+    path: &str,
+    relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
+    mapping: &Arc<ModelPersistence<N>>,
+) -> CaptureRelated<M> {
+    let path = path.to_owned();
+    let mapping = Arc::clone(mapping);
+    Arc::new(move |edit, parent, owner| {
+        let mapping = Arc::clone(&mapping);
+        let path = path.clone();
+        Box::pin(async move {
+            capture_children(
+                &edit,
+                &parent,
+                relation,
+                &path,
+                &owner,
+                &[],
+                &mapping.schema,
+            )
+            .await
+        })
+    })
+}
+
+async fn capture_children<M: Model, N: Model>(
+    edit: &EditSnapshot,
+    parent: &M,
+    relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
+    path: &str,
+    owner: &str,
+    records: &[N],
+    schema: &RetainedSchema,
+) -> laravel::Result<()> {
+    let key = EditSnapshot::relationship(parent, relation.__relation().name(), path)?;
+    if edit.loaded::<N>(&format!("{key}.*")).is_none() {
+        let query = relation(parent).order_by(N::META.key.asc());
+        let query = if edit.locking {
+            query.lock_for_update()
+        } else {
+            query
+        };
+        let children = query.get().await?;
+        // An unseen record's own schema hasn't been authorized for reading.
+        // Never delete a subtree we couldn't verify without traversing it.
+        if children.iter().any(|child| {
+            !records
+                .iter()
+                .any(|record| N::META.key.get(record) == N::META.key.get(child))
+        }) && may_have_relationships(&schema.body, &schema.slots)
+        {
+            edit.unverified(owner);
+        }
+        edit.remember_children(&key, owner, children);
+    }
+    Ok(())
 }
 
 fn may_have_relationships(body: &Prop<Schema>, slots: &[Component]) -> bool {
@@ -1667,7 +1768,7 @@ async fn children<M: Model, N: Model>(
             parent,
             native.name(),
             if native.holds_one() { "" } else { path },
-        );
+        )?;
         if let Some(records) = edit.children(&key) {
             return Ok(records);
         }
@@ -1786,6 +1887,10 @@ impl RetainedSchema {
         }
     }
 
+    fn withholds_body(&self) -> bool {
+        self.body.value().is_none() && (self.owner.is_some() || !self.may_submit_when_hidden)
+    }
+
     async fn resolve(
         &self,
         context: &Context,
@@ -1798,9 +1903,8 @@ impl RetainedSchema {
             && (self.inherited_hidden
                 || (!self.hidden.is_expression() && self.hidden.resolve(owner).await?));
         // Only item schemas opt in. Nested sections still inherit the hidden state.
-        let resolve_hidden_items = self.owner.is_none() && self.may_submit_when_hidden;
-        let schema = if hidden && !resolve_hidden_items {
-            self.body.value().cloned().unwrap_or_default()
+        let schema = if hidden && self.withholds_body() {
+            Schema::default()
         } else {
             self.body.resolve(owner).await?
         };

@@ -503,7 +503,7 @@ func (i Items) withEdits(edits Items, identity string) Items {
 		selector, supplied := edit.Values[identity]
 		if !retained {
 			i = append(i, Item{Key: edit.Key, Values: map[string]any{identity: selector}})
-		} else if supplied && fmt.Sprint(selector) != fmt.Sprint(i[index].Values[identity]) {
+		} else if supplied && !sameSelector(selector, i[index].Values[identity]) {
 			i[index].Values = map[string]any{identity: selector}
 		}
 	}
@@ -782,7 +782,7 @@ func (f *formSettings) initialValue(ctx context.Context, key string, resolved *t
 			items, _ := value.(Items)
 			matched := ""
 			for _, item := range items {
-				if fmt.Sprint(item.Values[identity]) == fmt.Sprint(selector) {
+				if sameSelector(item.Values[identity], selector) {
 					matched = item.Key
 					break
 				}

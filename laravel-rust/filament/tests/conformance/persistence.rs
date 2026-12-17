@@ -1,6 +1,6 @@
 use filament::forms::{Form, TextInput};
 use filament::persistence::{ModelPersistence, Operation};
-use filament::schemas::{Component, Text};
+use filament::schemas::{Component, Section, Text};
 use filament::{Context, Page, Subject};
 use laravel::db::{self, values};
 use laravel::model::model;
@@ -64,14 +64,29 @@ fn fields() -> Vec<Component> {
 }
 
 pub(super) fn page() -> Page {
+    let article =
+        Subject::of::<Article>().resolve_using(|_| async { Article::find_or_fail(7).await });
     Page::new("persistence").content([
         Form::new("create").persistence(mapping()).schema(fields()),
         Form::new("edit")
-            .subject(
-                Subject::of::<Article>()
-                    .resolve_using(|_| async { Article::find_or_fail(7).await }),
-            )
+            .subject(article.clone())
             .persistence(mapping())
             .schema(fields()),
+        Form::new("details")
+            .subject(article)
+            .persistence(mapping())
+            .schema((
+                TextInput::new("mode").submitted(false),
+                TextInput::new("confirmation")
+                    .required(true)
+                    .live(true)
+                    .submitted(false),
+                Section::new("Details").schema(|context: Context| async move {
+                    if context.get_string("mode").as_deref() == Some("edit") {
+                        return Ok(vec![TextInput::new("headline").attribute(Article::title)]);
+                    }
+                    Ok(Vec::new())
+                }),
+            )),
     ])
 }

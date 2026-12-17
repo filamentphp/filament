@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -175,7 +176,8 @@ func removeChildren[T, R any](path, relationship string, mapping *ModelPersisten
 
 func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], condition bool) persistedRelation[T] {
 	return persistedRelation[T]{
-		path: path,
+		path:    path,
+		capture: captureDeletion[T](path, relationship, mapping),
 		check: func() error {
 			if err := ownedRelationship[T, R](relationship, "has_one"); err != nil {
 				return err
@@ -223,7 +225,8 @@ func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], c
 
 func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], guards collectionGuards) persistedRelation[T] {
 	return persistedRelation[T]{
-		path: path,
+		path:    path,
+		capture: captureDeletion[T](path, relationship, mapping),
 		check: func() error {
 			if err := ownedRelationship[T, R](relationship, "has_many"); err != nil {
 				return err
@@ -279,8 +282,8 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 					var submitted []string
 					for _, item := range items {
 						values, _ := item.(map[string]any)
-						if selector, err := persistenceSelector[R](values["_record"]); values["_record"] != nil && err == nil && loaded[fmt.Sprint(selector)] != nil {
-							submitted = append(submitted, fmt.Sprint(selector))
+						if selector, err := persistenceSelector[R](values["_record"]); values["_record"] != nil && err == nil && loaded[selectorKey(selector)] != nil {
+							submitted = append(submitted, selectorKey(selector))
 						}
 					}
 					var saved []string
@@ -310,7 +313,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 					if err != nil {
 						return err
 					}
-					key := fmt.Sprint(selector)
+					key := selectorKey(selector)
 					record = loaded[key]
 					if record == nil {
 						table := db.TableName(reflect.TypeFor[R]().Name())
@@ -335,7 +338,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 				if local.itemSchemas != nil {
 					matched := -1
 					for sourceIndex, selector := range local.itemSelectors {
-						if !consumed[sourceIndex] && ((selected == nil && selector == nil) || (selected != nil && selector != nil && fmt.Sprint(selected) == fmt.Sprint(selector))) {
+						if !consumed[sourceIndex] && sameSelector(selected, selector) {
 							matched = sourceIndex
 							break
 						}
@@ -960,7 +963,12 @@ func (p *ModelPersistence[T]) authorizeRecord(ctx *Context, operation Persistenc
 		return errors.New("filament: persistence requires explicit authorization")
 	}
 
-	return p.authorize(ctx, operation)
+	err := p.authorize(ctx, operation)
+	if err != nil && !p.root && operation != PersistenceOperationRead && editing(ctx) != nil {
+		return editRefusal{err}
+	}
+
+	return err
 }
 
 type persistentForm struct {
@@ -985,6 +993,7 @@ type persistedRelation[T any] struct {
 	check   func() error
 	load    func(*Context, *T) (any, error)
 	prepare func(*Context, *T, any) (func() error, error)
+	capture func(*Context, *T, *editSnapshot, string) error
 	remove  func(*Context, *T) error
 }
 
@@ -1113,7 +1122,7 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 			}
 			loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
 			members, _ := loaded[relationshipKey(parent, name, strings.Join(ctx.where.container, "."))].([]Related)
-			index := slices.IndexFunc(members, func(member Related) bool { return persistenceKey(&member) == fmt.Sprint(selector) })
+			index := slices.IndexFunc(members, func(member Related) bool { return persistenceKey(&member) == selectorKey(selector) })
 			if index >= 0 {
 				record = members[index]
 			} else {
@@ -1156,40 +1165,30 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 		}
 		records, _ := snapshot.state.loaded[relationshipKey(parent, name, collectionPath)].([]Related)
 		rows := editRows[Related]{members: records, children: records}
-		edit := editing(ctx)
+		index := snapshot.indexes[path]
 		if path != relative && policy.modifiesRecords() {
-			// Removing the parent also deletes descendants excluded from its form.
-			all := model.Related[Related](parent, name)
-			if edit != nil {
-				all = all.LockForUpdate()
-			}
-			var err error
-			rows.children, err = all.Get(ctx)
-			if err != nil {
+			if err := captureChildren(ctx, parent, name, snapshot, path, &rows, *snapshot.tree.entries[index].field.ItemSchema()); err != nil {
 				return err
 			}
-			children := map[string]string{}
-			for index := range rows.children {
-				record := &rows.children[index]
-				children[persistenceKey(record)] = recordFingerprint(record)
-			}
-			snapshot.Records[path+".*"] = fingerprint(children)
-			snapshot.Parents[path+".*"] = path
-			// The form never visited descendants of filtered rows. Refuse
-			// ancestor removal before invoking a saver if those rows can own
-			// more records; their fingerprints alone cannot prove the subtree.
-			for index := range records {
-				delete(children, persistenceKey(&records[index]))
-			}
-			if edit != nil && len(children) > 0 && mayOwnChildren(*snapshot.tree.entries[snapshot.indexes[path]].field.ItemSchema()) {
-				snapshot.unverified = append(snapshot.unverified, path)
-			}
 		}
-		if edit != nil {
+		if edit := editing(ctx); edit != nil {
 			edit.related[relationshipKey(parent, name, relative)] = rows
 		}
+		if err := policy.captureRelated(ctx, snapshot, path, records, collection); err != nil || len(records) == 0 {
+			return err
+		}
+		hidden, err := snapshot.tree.schemaHidden(ctx, index, snapshot.state)
+		if err != nil {
+			return err
+		}
+		entry := &snapshot.tree.entries[index]
+		if hidden && entry.dynamic && (!collection || !snapshot.tree.maySubmitWhenHidden(index)) {
+			snapshot.unverified = append(snapshot.unverified, path)
 
-		return policy.captureRelated(ctx, snapshot, path, records, collection)
+			return nil
+		}
+
+		return policy.captureHidden(ctx, snapshot, index, entry.children, hidden)
 	}
 	setting.load = func(ctx *Context, schema []Component) (any, bool, error) {
 		parent, err := ctx.Subject[Parent]()
@@ -1226,6 +1225,114 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 	}
 
 	return setting
+}
+
+// Only visible owners permit resolving withheld callbacks for deletion evidence.
+func (p *ModelPersistence[T]) captureHidden(ctx *Context, snapshot *editSnapshot, owner int, indexes []int, ownerHidden bool) error {
+	tree := snapshot.tree
+	for _, index := range indexes {
+		entry := &tree.entries[index]
+		settings := settingsOf(entry.component)
+		childOwner, children := owner, entry.children
+		switch {
+		case entry.field != nil:
+			children = entry.slots
+		case entry.item != "":
+			childOwner = index
+		case settings == nil || settings.relationship != nil:
+			continue
+		}
+		if err := p.captureHidden(ctx, snapshot, childOwner, children, ownerHidden); err != nil {
+			return err
+		}
+		if _, display := entry.component.(DisplayItemComponent); display || settings == nil || !entry.dynamic || entry.owner == nil {
+			continue
+		}
+		if ownerHidden {
+			snapshot.unverified = append(snapshot.unverified, tree.editOwner(index, snapshot.state))
+
+			continue
+		}
+		hidden, err := tree.schemaHidden(ctx, index, snapshot.state)
+		if err != nil {
+			return err
+		}
+		record, _ := entry.owner.instance.(*T)
+		if !hidden || record == nil {
+			continue
+		}
+		source := tree.contextFor(ctx, index, snapshot.state)
+		body, err := settings.schema.resolve(source, source.State)
+		if err != nil {
+			return err
+		}
+		base := tree.entries[owner].path
+		prefix := cmp.Or(entry.path, strings.Join(entry.container, "."))
+		local := *p
+		local.deleting = true
+		local.schema = []Component{&persistenceGroup{
+			componentSettings: componentSettings{schema: fixed(body), statePath: strings.TrimPrefix(strings.TrimPrefix(prefix, base), ".")},
+			source:            source,
+		}}
+		here := at(ctx, where{container: persistenceContainer(base), path: base}, source.State)
+		here.subject = entry.owner
+		configured, err := local.configured(here, record, NewFormState(nil))
+		if err != nil {
+			return err
+		}
+		for _, relation := range configured.related {
+			if err := relation.capture(here, record, snapshot, tree.editOwner(index, snapshot.state)); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func captureDeletion[T, R any](path, name string, mapping *ModelPersistence[R]) func(*Context, *T, *editSnapshot, string) error {
+	return func(ctx *Context, parent *T, snapshot *editSnapshot, owner string) error {
+		binding := join(owner, path)
+		snapshot.Parents[binding] = owner
+		var rows editRows[R]
+		if err := captureChildren(ctx, parent, name, snapshot, binding, &rows, fixed(NewSchema(mapping.schema...))); err != nil {
+			return err
+		}
+		if edit := editing(ctx); edit != nil {
+			edit.related[relationshipKey(parent, name, path)] = rows
+		}
+
+		return nil
+	}
+}
+
+func captureChildren[T, R any](ctx *Context, parent *T, name string, snapshot *editSnapshot, path string, rows *editRows[R], schema Prop[*Schema]) error {
+	all := model.Related[R](parent, name)
+	edit := editing(ctx)
+	if edit != nil {
+		all = all.LockForUpdate()
+	}
+	var err error
+	rows.children, err = all.Get(ctx)
+	if err != nil {
+		return err
+	}
+	children := map[string]string{}
+	for index := range rows.children {
+		record := &rows.children[index]
+		children[persistenceKey(record)] = recordFingerprint(record)
+	}
+	snapshot.Records[path+".*"] = fingerprint(children)
+	snapshot.Parents[path+".*"] = path
+	// An unseen record's fingerprint alone cannot prove its subtree.
+	for index := range rows.members {
+		delete(children, persistenceKey(&rows.members[index]))
+	}
+	if edit != nil && len(children) > 0 && mayOwnChildren(schema) {
+		snapshot.unverified = append(snapshot.unverified, path)
+	}
+
+	return nil
 }
 
 // A dynamic schema or slot can reveal more relationships when an omitted
@@ -1316,7 +1423,7 @@ func (p *ModelPersistence[T]) scoped(ctx *Context, record *T, index int) *Contex
 					key += "-deleted"
 				}
 				for _, item := range items {
-					if fmt.Sprint(item.Values["_record"]) == persistenceKey(record) {
+					if selector := item.Values["_record"]; selector != nil && selectorKey(selector) == persistenceKey(record) {
 						key = item.Key
 						break
 					}
@@ -1941,7 +2048,25 @@ func keyColumn[T any](key reflect.StructField) string {
 }
 
 func persistenceKey[T any](record *T) string {
-	return fmt.Sprint(model.Keys([]T{*record})[0])
+	return selectorKey(model.Keys([]T{*record})[0])
+}
+
+func sameSelector(left, right any) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+
+	return selectorKey(left) == selectorKey(right)
+}
+
+func selectorKey(selector any) string {
+	value := reflect.ValueOf(selector)
+	if keys.IsScalar(value.Kind()) {
+		return keys.String(value)
+	}
+
+	// Non-scalar keys such as UUIDs supply their own text representation.
+	return fmt.Sprint(selector)
 }
 
 func rootPersistenceContext(ctx *Context) *Context {

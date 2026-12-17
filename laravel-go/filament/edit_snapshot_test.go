@@ -88,6 +88,78 @@ func TestConcurrentEditsRequireARevealedBaselineBeforeRemovingExistingChildren(t
 	client.AssertDatabaseCount("persisted_notes", 0)
 }
 
+func TestLiveRevealCannotCertifyANewChildUnderALocallyRemovedParent(t *testing.T) {
+	for _, scenario := range []string{"collection", "singular", "filtered", "empty", "later"} {
+		t.Run(scenario, func(t *testing.T) {
+			article := conditionalCollectionArticle{Title: "Original", Owner: "private"}
+			relation := "annotations"
+			if scenario == "singular" {
+				relation = "annotation"
+			}
+			details := schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+				if ctx.String("/mode") != "advanced" {
+					return nil, nil
+				}
+				if relation == "annotation" {
+					return []filament.Component{schemas.NewSection("Annotation").StatePath("annotation").Relationship[conditionalNote, persistedAnnotation]("Annotation").Schema([]filament.Component{forms.NewTextInput("content").Default("New")})}, nil
+				}
+
+				annotations := forms.NewRepeater("annotations").DefaultItems(0).Relationship[conditionalNote, persistedAnnotation]("Annotations").Schema([]filament.Component{forms.NewTextInput("content")})
+				if scenario != "collection" {
+					annotations.RelationshipPersistence(filament.NewModelPersistence[persistedAnnotation]().ModifyQueryUsing(func(_ *filament.Context, query *model.Builder[persistedAnnotation]) *model.Builder[persistedAnnotation] {
+						return query.Where("content", "!=", "Remote")
+					}))
+				}
+
+				return []filament.Component{annotations}, nil
+			})
+			client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[conditionalCollectionArticle]().ResolveUsing(func(*filament.Context) (*conditionalCollectionArticle, error) {
+				return &article, nil
+			})).Persistence(filament.NewModelPersistence[conditionalCollectionArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
+				forms.NewTextInput("mode").Live(true).Submitted(false),
+				forms.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{forms.NewTextInput("body"), details}),
+			}))
+			if err := model.Create(client.Context(), &article); err != nil {
+				t.Fatal(err)
+			}
+			kept, removed := conditionalNote{Body: "A"}, conditionalNote{Body: "B"}
+			for _, note := range []*conditionalNote{&kept, &removed} {
+				if err := model.CreateRelated(client.Context(), &article, "notes", note); err != nil {
+					t.Fatal(err)
+				}
+			}
+			baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+			state := map[string]any{"mode": "advanced", "notes": []string{"a"}, "notes.a._record": kept.ID, "notes.a.body": "A"}
+			annotation := persistedAnnotation{Content: "Remote"}
+			insert := func() {
+				if err := model.CreateRelated(client.Context(), &removed, relation, &annotation); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if scenario != "empty" && scenario != "later" {
+				insert()
+			}
+			request := update("mode", state)
+			request["editBaseline"] = baseline
+			reveal := client.PostJSON(methodsURL, request).AssertOK()
+			switch scenario {
+			case "empty":
+				assertSubmitted(t, submitRevealed(client, reveal, state))
+				client.AssertDatabaseCount("persisted_notes", 1)
+
+				return
+			case "later":
+				insert()
+				submitRevealed(client, reveal, state).AssertOK().AssertJSONPath("conflict.reason", "structure")
+			default:
+				reveal.AssertJSONMissingPath("editBaseline")
+				client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": state}).AssertOK().AssertJSONPath("conflict.reason", "structure")
+			}
+			client.AssertDatabaseHas("persisted_annotations", db.Values{"id": annotation.ID, "content": "Remote"})
+		})
+	}
+}
+
 func TestConcurrentEditsRecheckChoicesBeforeCallingTheCustomSaver(t *testing.T) {
 	article := persistedArticle{Title: "Original", Subtitle: new("Overview"), Owner: "private"}
 	saves := 0
@@ -151,6 +223,32 @@ func articleEditor(selected *int64, policy *filament.ModelPersistence[persistedA
 
 		return &record, err
 	})).Persistence(policy.AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema(fields)
+}
+
+type editableProject struct {
+	ID   projectID
+	Name string
+}
+
+func (editableProject) TableName() string { return "projects" }
+
+func TestConcurrentEditsDistinguishModelKeysWithTheSameDisplayLabel(t *testing.T) {
+	selected := projectID(1)
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[editableProject]().ResolveUsing(func(ctx *filament.Context) (*editableProject, error) {
+		record, err := model.Find[editableProject](ctx, selected)
+
+		return &record, err
+	})).Persistence(filament.NewModelPersistence[editableProject]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{forms.NewTextInput("name")}))
+	for _, id := range []int64{1, 2} {
+		if err := model.Create(client.Context(), &project{ID: id, Name: "Oak"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	selected = 2
+	client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": map[string]any{"name": "Mine"}}).
+		AssertOK().AssertJSONMissingPath("submitted").AssertJSONPath("conflict.reason", "reload")
+	client.AssertDatabaseHas("projects", db.Values{"id": 2, "name": "Oak"})
 }
 
 func TestConcurrentEditsCheckEveryWriterSharingAStatePath(t *testing.T) {
@@ -763,10 +861,40 @@ func TestConcurrentEditsCheckFilteredDescendantsBeforeDeletingTheirParent(t *tes
 }
 
 func TestRemovingAParentWithUnverifiedFilteredGrandchildrenRefusesBeforeSaving(t *testing.T) {
-	article := conditionalCollectionArticle{Title: "Original", Owner: "private"}
 	policy := filament.NewModelPersistence[persistedAnnotation]().ModifyQueryUsing(func(_ *filament.Context, query *model.Builder[persistedAnnotation]) *model.Builder[persistedAnnotation] {
 		return query.Where("content", "!=", "Hidden")
 	})
+	assertUnverifiedRemovalRefused(t, forms.NewRepeater("annotations").Relationship[conditionalNote, persistedAnnotation]("Annotations").RelationshipPersistence(policy).Schema([]filament.Component{
+		forms.NewTextInput("content"), forms.NewRepeater("attachments").Relationship[persistedAnnotation, persistedAttachment]("Attachments").Schema([]filament.Component{forms.NewTextInput("name")}),
+	}))
+}
+
+func TestRemovingAParentWithAHiddenDynamicItemSchemaRefusesBeforeSaving(t *testing.T) {
+	for _, placement := range []string{"item", "nested layout"} {
+		t.Run(placement, func(t *testing.T) {
+			calls := 0
+			schema := func(*filament.Context) ([]filament.Component, error) {
+				calls++
+
+				return []filament.Component{forms.NewRepeater("attachments").Relationship[persistedAnnotation, persistedAttachment]("Attachments").Schema([]filament.Component{forms.NewTextInput("name")})}, nil
+			}
+			annotations := forms.NewRepeater("annotations").Relationship[conditionalNote, persistedAnnotation]("Annotations").Hidden(true)
+			if placement == "item" {
+				annotations.Schema(schema)
+			} else {
+				annotations.Schema([]filament.Component{schemas.NewSection("Details").Schema(schema)})
+			}
+			assertUnverifiedRemovalRefused(t, annotations)
+			if calls != 0 {
+				t.Fatalf("got %d hidden schema calls, want 0", calls)
+			}
+		})
+	}
+}
+
+func assertUnverifiedRemovalRefused(t *testing.T, annotations filament.Component) {
+	t.Helper()
+	article := conditionalCollectionArticle{Title: "Original", Owner: "private"}
 	saves := 0
 	root := filament.NewModelPersistence[conditionalCollectionArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).SaveUsing(func(ctx *filament.Context, _ struct{}) (*conditionalCollectionArticle, error) {
 		saves++
@@ -777,10 +905,7 @@ func TestRemovingAParentWithUnverifiedFilteredGrandchildrenRefusesBeforeSaving(t
 		return &article, nil
 	})).Persistence(root).Schema([]filament.Component{
 		forms.NewRepeater("notes").Relationship[conditionalCollectionArticle, conditionalNote]("Notes").Schema([]filament.Component{
-			forms.NewTextInput("body"),
-			forms.NewRepeater("annotations").Relationship[conditionalNote, persistedAnnotation]("Annotations").RelationshipPersistence(policy).Schema([]filament.Component{
-				forms.NewTextInput("content"), forms.NewRepeater("attachments").Relationship[persistedAnnotation, persistedAttachment]("Attachments").Schema([]filament.Component{forms.NewTextInput("name")}),
-			}),
+			forms.NewTextInput("body"), annotations,
 		}),
 	}))
 	if err := model.Create(client.Context(), &article); err != nil {

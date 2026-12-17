@@ -4664,6 +4664,22 @@ fn navigation() -> Panel {
         ])
 }
 
+fn replace_edit_tokens(data: &mut Value, baseline: &Value, details: &Value, comparison: &Value) {
+    let token = match data["editBaseline"].as_str() {
+        Some("$editBaseline") => Some(baseline),
+        Some("$detailsBaseline") => Some(details),
+        _ => None,
+    };
+    if let Some(token) = token {
+        assert!(token.is_string(), "previous edit baseline");
+        data["editBaseline"] = token.clone();
+    }
+    if data["resolutions"]["headline"]["token"] == "$comparison" {
+        assert!(comparison.is_string(), "previous comparison");
+        data["resolutions"]["headline"]["token"] = comparison.clone();
+    }
+}
+
 #[laravel::test]
 async fn every_conformance_case_passes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
@@ -4709,17 +4725,12 @@ async fn every_conformance_case_passes() {
 
         let mut uploaded: Option<Value> = None;
         let mut baseline = Value::Null;
+        let mut details_baseline = Value::Null;
         let mut comparison = Value::Null;
         for (index, step) in steps.iter_mut().enumerate() {
             let mut want = expected(&step["response"]);
-            let request = &mut step["request"];
-            if request["json"]["editBaseline"] == "$editBaseline" {
-                assert!(baseline.is_string(), "previous edit baseline");
-                request["json"]["editBaseline"] = baseline.clone();
-            }
-            if request["json"]["resolutions"]["headline"]["token"] == "$comparison" {
-                assert!(comparison.is_string(), "previous comparison");
-                request["json"]["resolutions"]["headline"]["token"] = comparison.clone();
+            if let Some(data) = step["request"].get_mut("json") {
+                replace_edit_tokens(data, &baseline, &details_baseline, &comparison);
             }
             for message in [&mut step["request"], &mut want] {
                 if message["json"]["reference"] == "$upload" {
@@ -4746,6 +4757,12 @@ async fn every_conformance_case_passes() {
                 let body = response.json();
                 if step["request"]["method"] == "GET" {
                     baseline = body["props"]["page"]["schema"][1]["props"]["editBaseline"].clone();
+                    details_baseline =
+                        body["props"]["page"]["schema"][2]["props"]["editBaseline"].clone();
+                } else if step["request"]["json"]["component"] == "details"
+                    && let Some(extended) = body.get("editBaseline")
+                {
+                    details_baseline = extended.clone();
                 }
                 if let Some(token) = body["conflict"]["fields"][0].get("token") {
                     comparison = token.clone();

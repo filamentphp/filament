@@ -4,9 +4,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::ModelPersistence;
-use filament::schemas::Section;
+use filament::schemas::{Component, Section};
 use filament::{Context, Page, Panel, Subject};
 use laravel::Application;
+use laravel::db;
 use laravel::testing::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
@@ -33,6 +34,79 @@ async fn article() -> Article {
         .owner("Ada")
         .await
         .expect("article")
+}
+
+#[laravel::test]
+async fn a_competing_sqlite_write_requests_a_new_comparison_without_replaying_the_save() {
+    let database = format!(
+        "{}/writer-{}.sqlite",
+        env!("CARGO_TARGET_TMPDIR"),
+        std::process::id()
+    );
+    let calls = Arc::new(AtomicBool::new(false));
+    let called = Arc::clone(&calls);
+    let form = Form::new("settings")
+        .subject(
+            Subject::of::<Article>()
+                .resolve_using(|_| async { Article::query().first_or_fail().await }),
+        )
+        .persistence(mapping().mutate_data_before_save_using(move |_, values| {
+            assert!(!called.swap(true, Ordering::SeqCst));
+            async move {
+                db::default_connection()?
+                    .outside_transaction()
+                    .query("UPDATE persisted_articles SET title = 'Intervening write'")
+                    .statement()
+                    .await?;
+                Ok(values)
+            }
+        }))
+        .schema([TextInput::new(Article::title)]);
+    let app = common::without_test_transaction([
+        Panel::new("admin").pages([Page::new("settings").content([form])])
+    ])
+    .with_env("DATABASE_URL", format!("sqlite://{database}?mode=rwc"))
+    .create();
+    app.scope(async || {
+        let connection = db::default_connection().expect("SQLite connection");
+        connection
+            .query("PRAGMA journal_mode=WAL")
+            .statement()
+            .await
+            .expect("enable WAL");
+        connection
+            .schema()
+            .create("persisted_articles", |table| {
+                table.id();
+                table.string("title");
+                table.string("owner");
+            })
+            .await
+            .expect("create articles");
+        let article = article().await;
+        let request = edit(&app).await(json!({"title":"Draft"}));
+        let first = app
+            .post(METHODS)
+            .json(request.clone())
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(first["conflict"]["fields"], json!([]));
+        assert!(first.get("submitted").is_none());
+        assert!(calls.load(Ordering::SeqCst));
+        let next = app.post(METHODS).json(request).await.assert_ok().json();
+        assert_eq!(next["conflict"]["fields"][0]["saved"], "Intervening write");
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
+            "Intervening write"
+        );
+    })
+    .await;
+    drop(app);
+    std::fs::remove_file(database).expect("remove database");
 }
 
 #[laravel::test]
@@ -1098,6 +1172,107 @@ async fn a_live_reveal_compares_against_the_row_it_displayed_not_a_later_read() 
 }
 
 #[laravel::test]
+async fn a_reveal_cannot_certify_a_new_child_under_a_locally_removed_parent() {
+    for scenario in [
+        "singular",
+        "collection",
+        "filtered",
+        "mounted",
+        "empty",
+        "later",
+    ] {
+        let details = Section::new("Details").schema(move |context: Context| async move {
+            let advanced = context.get_string("/mode").as_deref() == Some("advanced");
+            if !advanced && scenario != "mounted" {
+                return Ok(Vec::new());
+            }
+            let child = if scenario == "singular" {
+                Component::from(
+                    Section::new("Annotation")
+                        .relationship(Note::annotation)
+                        .schema([TextInput::new(Annotation::content).default("New")]),
+                )
+            } else {
+                let mut annotations = Repeater::new("annotations")
+                    .relationship(Note::annotations)
+                    .schema([TextInput::new(Annotation::content)]);
+                if matches!(scenario, "filtered" | "empty" | "later") {
+                    annotations = annotations.relationship_persistence(
+                        ModelPersistence::<Annotation>::new().modify_query_using(|query| {
+                            query.filter(Annotation::content.ne("Remote"))
+                        }),
+                    );
+                }
+                Component::from(annotations)
+            };
+            let mut fields = vec![child];
+            if scenario == "mounted" && advanced {
+                fields.push(TextInput::new("helper").submitted(false).into());
+            }
+            Ok(fields)
+        });
+        let app = application(
+            Form::new("settings").persistence(mapping()).schema((
+                TextInput::new("mode").live(true).submitted(false),
+                Repeater::new("notes")
+                    .relationship(Article::notes)
+                    .schema((TextInput::new(Note::body), details)),
+            )),
+        );
+        app.scope(async || {
+            let article = article().await;
+            let kept = article.notes().create().body("A").await.expect("note");
+            let removed = article.notes().create().body("B").await.expect("note");
+            let state = json!({
+                "mode":"advanced", "notes":["a"], "notes.a._record":kept.id, "notes.a.body":"A"
+            });
+            let mut submit = edit(&app).await(state.clone());
+            let insert = async || {
+                removed
+                    .annotations()
+                    .create()
+                    .content("Remote")
+                    .await
+                    .expect("annotation")
+            };
+            let before = if matches!(scenario, "empty" | "later") {
+                None
+            } else {
+                Some(insert().await)
+            };
+            let mut update = common::update("mode", &state);
+            update["editBaseline"] = submit["editBaseline"].clone();
+            let response = app.post(METHODS).json(update).await.assert_ok().json();
+            let annotation = if let Some(annotation) = before {
+                assert!(response.get("editBaseline").is_none());
+                annotation
+            } else {
+                submit = submit_revealed(&response, state);
+                if scenario == "empty" {
+                    app.post(METHODS).json(submit).await.assert_submitted();
+                    assert_eq!(Note::query().count().await.expect("notes"), 1);
+                    return;
+                }
+                insert().await
+            };
+            app.post(METHODS)
+                .json(submit)
+                .await
+                .assert_ok()
+                .assert_json_path("conflict.reason", "structure");
+            assert_eq!(
+                Annotation::find_or_fail(annotation.id)
+                    .await
+                    .expect("annotation")
+                    .content,
+                "Remote"
+            );
+        })
+        .await;
+    }
+}
+
+#[laravel::test]
 async fn a_save_mutation_cannot_remove_a_changed_child_before_a_custom_write() {
     let persistence = mapping()
         .mutate_data_before_save_using(|_, mut data| async move {
@@ -1189,6 +1364,61 @@ async fn deleting_a_parent_with_unverified_descendants_below_a_filter_stops_befo
                 .name,
             "Changed"
         );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_hidden_dynamic_item_schema_blocks_parent_removal_before_custom_writes() {
+    let called = Arc::new(AtomicBool::new(false));
+    let schema_called = Arc::clone(&called);
+    let annotations = Repeater::new("annotations")
+        .relationship(Note::annotations)
+        .hidden(true)
+        .schema(move |_: Context| {
+            schema_called.store(true, Ordering::SeqCst);
+            async {
+                Ok([Repeater::new("attachments")
+                    .relationship(Annotation::attachments)
+                    .schema([TextInput::new(Attachment::name)])])
+            }
+        });
+    let app = application(
+        Form::new("settings")
+            .persistence(mapping().save_using(|_, _: Value| async { panic!("unverified save") }))
+            .schema([Repeater::new("notes")
+                .relationship(Article::notes)
+                .schema([annotations])]),
+    );
+    app.scope(async || {
+        let article = article().await;
+        let note = article.notes().create().body("Keep").await.expect("note");
+        let annotation = note
+            .annotations()
+            .create()
+            .content("hidden")
+            .await
+            .expect("annotation");
+        let request = edit(&app).await(json!({"notes":[]}));
+        let attachment = annotation
+            .attachments()
+            .create()
+            .name("New")
+            .await
+            .expect("attachment");
+        app.post(METHODS)
+            .json(request)
+            .await
+            .assert_ok()
+            .assert_json_path("conflict.reason", "structure");
+        assert!(!called.load(Ordering::SeqCst));
+        Note::find_or_fail(note.id).await.expect("note");
+        Annotation::find_or_fail(annotation.id)
+            .await
+            .expect("annotation");
+        Attachment::find_or_fail(attachment.id)
+            .await
+            .expect("attachment");
     })
     .await;
 }

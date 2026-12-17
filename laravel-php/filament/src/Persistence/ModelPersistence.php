@@ -77,6 +77,8 @@ class ModelPersistence
 
     protected bool $maySubmitWhenHidden = false;
 
+    private bool $hasWithheldSchema = false;
+
     /** @var array<string, mixed> */
     protected array $values = [];
 
@@ -482,6 +484,13 @@ class ModelPersistence
                 throw new LogicException('`generationUsing()` must return a string or integer.');
             }
             $snapshot->record($owner, $record, $generation, $mapping['attributes'], $binding);
+
+            if ($mapping['withheldSchema']) {
+                $this->hasWithheldSchema = true;
+            } elseif ($owner !== '' && $mapping['skippedSchema']) {
+                // Only deletion can reach these relationships. Keep their values out of the form.
+                $this->captureDescendants($context->at(clone $context->state, $context->getContainer()), $record, $snapshot, $binding ?? $owner, $mapping['relationships']);
+            }
         }
         $recordContext = $context;
         $context = $context->withoutItem();
@@ -518,11 +527,24 @@ class ModelPersistence
                 }
                 $all->orderBy($all->getRelated()->getQualifiedKeyName());
                 $children = array_values($all->get()->all());
-                $visible = array_column($records, $all->getRelated()->getKeyName());
             }
-            $childBinding = $snapshot?->relationship($binding ?? $owner, $location, $record, $configuration['name'], $path, $records, $configuration['many'], $children);
 
-            if ($children !== null && $childBinding !== null) {
+            // Evaluate visibility in the collection's schema after loading later siblings.
+            if ($configuration['many'] && ! $mapping->schemasHidden && $mapping->schema instanceof Field && $mapping->schema->getHiddenExpression() === null) {
+                $container = rtrim(substr($path, 0, -strlen($mapping->schema->getName())), '.');
+                $mapping->schemasHidden = $mapping->schema->isHidden($context->inside($container)
+                    ->withSubjectScope($mapping->collectionSubject)->withEntryScope($mapping->entryScope));
+            }
+
+            // A filter may hide every row. Check its fixed schema before reconstructing any of them.
+            if ($children !== null && $children !== [] && $mapping->schemasHidden) {
+                $mapping->hasWithheldSchema = $mapping->mapping()['withheldSchema'];
+            }
+            $childBinding = $snapshot?->relationship($binding ?? $owner, $location, $record, $configuration['name'], $path, $records, $configuration['many'], $mapping->hasWithheldSchema ? null : $children);
+
+            if (! $mapping->hasWithheldSchema && $children !== null && $childBinding !== null) {
+                $visible = array_column($records, $relationship->getRelated()->getKeyName());
+
                 foreach ($children as $index => $child) {
                     if (! in_array($child->getKey(), $visible, true)) {
                         $mapping->captureDeletion($context, $child, $snapshot, $childBinding, $path, $configuration['many'] ? $index : null);
@@ -532,13 +554,6 @@ class ModelPersistence
 
             if ($configuration['many']) {
                 $items = [];
-
-                // Evaluate visibility in the collection's schema after loading later siblings.
-                if (! $mapping->schemasHidden && $mapping->schema instanceof Field && $mapping->schema->getHiddenExpression() === null) {
-                    $container = rtrim(substr($path, 0, -strlen($mapping->schema->getName())), '.');
-                    $mapping->schemasHidden = $mapping->schema->isHidden($context->inside($container)
-                        ->withSubjectScope($mapping->collectionSubject)->withEntryScope($mapping->entryScope));
-                }
 
                 foreach ($records as $item) {
                     $item = $mapping->checkedRecord($item);
@@ -554,6 +569,12 @@ class ModelPersistence
                 // A layout can already have filled fields under the same path from another owner.
                 $existing = Arr::get($values, $path);
                 Arr::set($values, $path, is_array($existing) ? array_replace_recursive($existing, $child ?? []) : $child);
+            }
+
+            // Only fingerprint an unverifiable child set at lock. Its missing baseline proof
+            // protects the owner without ever evaluating a hidden relationship's callbacks.
+            if ($snapshot?->locking && $mapping->hasWithheldSchema) {
+                $snapshot->relationship($binding ?? $owner, $location, $record, $configuration['name'], $path, $records, $configuration['many'], $children ?? $records);
             }
         }
 
@@ -642,9 +663,11 @@ class ModelPersistence
                 }
                 $context = $context->at(new FormState($data));
             }
+            // The saver can mutate and return the very same model instance.
+            $original = $record === null ? null : clone $record;
             $saved = $this->checkedRecord($context->evaluate($this->saveUsing, parameters: ['data' => $data]), $connection);
 
-            if ($record !== null && ! $saved->is($record)) {
+            if ($original !== null && ! $saved->is($original)) {
                 throw new LogicException('`saveUsing()` must return the record being edited.');
             }
         } else {
@@ -847,7 +870,13 @@ class ModelPersistence
             $location = EditSnapshot::item($location, $record->getKey());
         }
         $context = $this->recordContext($parent->at(clone $parent->state, FormState::relative($parent->getContainer(), $path)), $record);
-        $relationships = $this->deletionRelationships($context, $record);
+        $this->captureDescendants($context, $record, $snapshot, $location);
+    }
+
+    /** @param array<string, mixed> $visible */
+    private function captureDescendants(Context $context, Model $record, EditSnapshot $snapshot, string $location, array $visible = []): void
+    {
+        $relationships = array_diff_key($this->deletionRelationships($context, $record), $visible);
         $context = $context->withoutItem();
 
         foreach ($relationships as $relative => $configuration) {
@@ -1079,15 +1108,18 @@ class ModelPersistence
     /**
      * @param  list<Component> | Schema | null  $schema
      * @param  list<Component>  $slots
-     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>}
+     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>, skippedSchema: bool, withheldSchema: bool}
      */
     protected function mapping(?Context $context = null, ?Model $loading = null, array | Schema | null $schema = null, string $container = '', bool $insideAttributeCollection = false, bool $reconstruct = false, bool $hidden = false, bool $disabled = false, bool $schemasHidden = false, array $slots = [], ?SubjectScope $owner = null): array
     {
         $attributes = [];
         $relationships = [];
+        $skippedSchema = false;
+        $withheldSchema = false;
+        $root = $schema === null;
         $owner ??= $context?->getSubjectScope();
 
-        if ($schema === null) {
+        if ($root) {
             $schemasHidden = $schemasHidden || $this->schemasHidden;
             $hidden = $hidden || $schemasHidden;
 
@@ -1108,6 +1140,7 @@ class ModelPersistence
                 }
                 $resolveItems = $this->schema instanceof Field && $this->maySubmitWhenHidden;
                 $schemaContext = $schemasHidden && ! $reconstruct && ! $resolveItems ? null : $here;
+                $withheldSchema = $schemasHidden && ! $reconstruct && ! $resolveItems && $this->schema->hasDynamicSchema();
                 // A relationship field's slots belong to the parent record, not to each item.
                 $slots = $this->schema instanceof Field ? [] : $this->schema->getSlots();
                 $schema = $this->schema instanceof Field
@@ -1120,7 +1153,7 @@ class ModelPersistence
 
         // Slots inherit the owner's scope, independently of its body schema.
         if ($slots !== []) {
-            ['attributes' => $attributes, 'relationships' => $relationships] = $this->mapping($context?->withoutItem(), $loading, $slots, $container, $insideAttributeCollection, $reconstruct, $hidden, $disabled, $schemasHidden, owner: $owner);
+            ['attributes' => $attributes, 'relationships' => $relationships, 'skippedSchema' => $skippedSchema] = $this->mapping($context?->withoutItem(), $loading, $slots, $container, $insideAttributeCollection, $reconstruct, $hidden, $disabled, $schemasHidden, owner: $owner);
         }
 
         if ($schema instanceof Schema && $context !== null) {
@@ -1259,6 +1292,7 @@ class ModelPersistence
             $childSchema = $component instanceof Field || $component instanceof HasDisplayItems ? [] : $component->getSchema($childSchemasHidden && ! $reconstruct ? null : $here);
             $children = $this->mapping($childContext, $loading, $childSchema, $component instanceof Field ? $container : $path, $insideAttributeCollection, $reconstruct, $childHidden, $childDisabled, $childSchemasHidden, $childSlots, $owner);
             $attributes = array_replace($attributes, $children['attributes']);
+            $skippedSchema = $skippedSchema || $children['skippedSchema'] || ($childSchemasHidden && $childSchema instanceof Schema && $component->hasDynamicSchema());
 
             if (array_intersect_key($relationships, $children['relationships']) !== []) {
                 throw new LogicException('Relationship components must have distinct state paths within their persistence scope.');
@@ -1266,7 +1300,12 @@ class ModelPersistence
             $relationships = array_replace($relationships, $children['relationships']);
         }
 
-        return ['attributes' => $attributes, 'relationships' => $relationships];
+        return [
+            'attributes' => $attributes,
+            'relationships' => $relationships,
+            'skippedSchema' => $skippedSchema,
+            'withheldSchema' => $withheldSchema || ($root && $schemasHidden && $skippedSchema),
+        ];
     }
 
     /**

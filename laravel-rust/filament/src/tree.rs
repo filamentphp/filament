@@ -370,6 +370,21 @@ impl Tree {
     pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
         let entry = &self.entries[index];
         let mut context = self.root(&entry.context(context));
+        if entry
+            .surfaces()
+            .is_some_and(|surfaces| !surfaces.is_empty())
+            && let Some(mut key) = entry.key.clone()
+        {
+            // Browser item keys don't distinguish surface definitions. Replace them
+            // from the inside out so earlier offsets stay valid.
+            for ancestor in self.ancestors(index) {
+                let ancestor = &self.entries[ancestor];
+                if let (Some(item), Some(path)) = (&ancestor.item, &ancestor.key) {
+                    key.replace_range(path.len() - item.len()..path.len(), "*");
+                }
+            }
+            context.surface_owner_key = Some(Arc::from(key));
+        }
         if entry.upload_policy().is_some()
             && let (Some(key), Some(component)) = (&entry.key, &entry.component)
         {

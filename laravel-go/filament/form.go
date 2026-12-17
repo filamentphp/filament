@@ -867,7 +867,7 @@ func (f *formSettings) requestTree(ctx context.Context, key string, input fieldS
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if f.persistence != nil && editing(ctx) == nil {
+	if f.persistence != nil {
 		bound.Context = context.WithValue(bound.Context, editFillKey{}, map[relatedKey]any{})
 	}
 	state, err := f.restoreState(bound, key, true, input)
@@ -980,13 +980,6 @@ func (f *formSettings) process(ctx context.Context, key string, request *methodR
 		response.State = changes
 	}
 
-	if !submitting && f.persistence != nil && bound.subjectInstance() != nil && request.EditBaseline != "" {
-		response.EditBaseline, err = f.extendEdit(bound, key, applied.state, request.EditBaseline)
-		if err != nil {
-			return response, true, err
-		}
-	}
-
 	if submitting {
 		if editValues != nil {
 			err = f.reconcileEdit(bound, key, applied.state, editValues, request, &response)
@@ -1011,6 +1004,14 @@ func (f *formSettings) process(ctx context.Context, key string, request *methodR
 			return response, true, err
 		}
 	}
+
+	if f.persistence != nil && bound.subjectInstance() != nil && request.EditBaseline != "" {
+		response.EditBaseline, err = f.extendEdit(bound, key, applied.state, request.EditBaseline)
+		if err != nil {
+			return response, true, err
+		}
+	}
+
 	if len(f.surfaces) > 0 {
 		current, err := f.tree(ctx, key, applied.state)
 		if err != nil {
@@ -1273,7 +1274,7 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 				items = field.itemSkeleton(rows.withEdits(edits, identity))
 			}
 			for _, item := range items {
-				if selector, present := selectors[item.Key]; !present || fmt.Sprint(selector) != fmt.Sprint(item.Values[identity]) {
+				if selector, present := selectors[item.Key]; !present || !sameSelector(selector, item.Values[identity]) {
 					replaced[path+"."+item.Key] = true
 				}
 			}

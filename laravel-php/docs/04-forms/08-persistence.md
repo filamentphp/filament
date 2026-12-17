@@ -55,6 +55,8 @@ Form::make('post')
 
 Open this page with a query such as `/admin/posts?post=123`. A missing or denied record keeps its status. Callbacks receive the record as `$subject`, or `null` when creating.
 
+Check ownership in `authorizeUsing()` too. If ownership changes after the lookup, Filament checks read and update access on the locked record without repeating your scoped query.
+
 ## Resolving concurrent edits
 
 When you save an existing record, Filament compares your draft with the values you opened and the values now in the database. If you edit the title and someone else edits the summary, Filament saves both changes. This works without a timestamp column or live updates.
@@ -398,6 +400,8 @@ Filament saves the record and its relationships in one database transaction, so 
 ### Resolving dynamic schemas when deleting records
 
 When it deletes a repeater item, Filament works out the item's schema from its stored attributes and defaults, so it can delete the item's own relationships. Choose an item's schema from its stored values, not from values only a hook sets.
+
+If Filament can't check a nested record's relationships without running a hidden schema callback, it refuses to delete the parent item. Use a fixed schema for the nested record if users need to delete the parent while that relationship is hidden.
 
 ## Continuing after a save
 

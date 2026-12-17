@@ -1187,11 +1187,7 @@ impl Form {
         #[cfg(feature = "database")]
         let bound = {
             let mut bound = bound;
-            if self.persistence.is_some()
-                && bound.has_subject()
-                && edit_baseline.is_some()
-                && !(name == SUBMIT && component == key)
-            {
+            if self.persistence.is_some() && bound.has_subject() && edit_baseline.is_some() {
                 bound.edit = Some(Arc::default());
             }
             bound
@@ -1296,22 +1292,20 @@ impl Form {
             response["state"] = Value::Object(changes.clone());
         }
 
-        if let Some(submit) = submit {
-            if Box::pin(self.submit_into(&mut response, context, key, &after, &input, submit))
+        if let Some(submit) = submit
+            && Box::pin(self.submit_into(&mut response, context, key, &after, &input, submit))
                 .await?
-            {
-                return Ok(Some(response));
-            }
-        } else {
-            #[cfg(feature = "database")]
-            if self.persistence.is_some()
-                && context.has_subject()
-                && let Some(proof) = edit_baseline.as_ref().and_then(Value::as_str)
-                && let Some(extended) =
-                    Box::pin(self.extend_edit(context, key, &after, proof)).await?
-            {
-                response["editBaseline"] = extended.into();
-            }
+        {
+            return Ok(Some(response));
+        }
+
+        #[cfg(feature = "database")]
+        if self.persistence.is_some()
+            && context.has_subject()
+            && let Some(proof) = edit_baseline.as_ref().and_then(Value::as_str)
+            && let Some(extended) = Box::pin(self.extend_edit(context, key, &after, proof)).await?
+        {
+            response["editBaseline"] = extended.into();
         }
 
         // A hook can reveal rows the browser retained. They aren't in the old
@@ -1677,11 +1671,11 @@ impl Form {
         let Some(snapshot) = &context.edit else {
             return Ok(None);
         };
-        if !snapshot.extending(context, proof, &tree, after).await? {
+        let Some(shown) = snapshot.extending(context, proof, &tree, after).await? else {
             return Ok(None);
-        }
+        };
         let (state, current) = self.edit_state(context, key, after, &tree).await?;
-        snapshot.extend(&current, &state)
+        snapshot.extend(&current, &state, &shown)
     }
 
     async fn submit_request(
@@ -1710,8 +1704,11 @@ impl Form {
             let snapshot = Arc::new(EditSnapshot::locking());
             writing.edit = Some(Arc::clone(&snapshot));
             let mut written = false;
+            let mut outer_sqlite = false;
             let result = connection
-                .transaction(async |_| {
+                .transaction(async |transaction| {
+                    outer_sqlite =
+                        transaction.level() == 1 && transaction.driver() == db::Driver::Sqlite;
                     (persistence.lock)(writing.with_state(after.snapshot())).await?;
                     let draft = FormState::new(after.snapshot());
                     let proof = request
@@ -1774,6 +1771,10 @@ impl Form {
                 }
                 Err(error) if written && error.is::<db::AfterCommitError>() => {
                     Ok(Submission::AfterCommitFailed(error))
+                }
+                // Ask for a fresh comparison without replaying the application's saver.
+                Err(error) if outer_sqlite && !written && sqlite_snapshot_changed(&error) => {
+                    Ok(Submission::Conflict(json!({"fields":[]})))
                 }
                 result => result,
             };
@@ -2023,6 +2024,16 @@ enum Submission {
     Invalid(SubmissionErrors),
     AfterCommitFailed(laravel::Error),
     Accepted(MethodResponse),
+}
+
+#[cfg(feature = "database")]
+fn sqlite_snapshot_changed(error: &laravel::Error) -> bool {
+    // Only SQLITE_BUSY_SNAPSHOT identifies another write after the transaction read the record.
+    error
+        .downcast_ref::<db::sqlx::Error>()
+        .and_then(db::sqlx::Error::as_database_error)
+        .and_then(db::sqlx::error::DatabaseError::code)
+        .is_some_and(|code| code == "517")
 }
 
 #[derive(Default)]
