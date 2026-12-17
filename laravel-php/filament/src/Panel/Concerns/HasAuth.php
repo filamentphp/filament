@@ -16,6 +16,7 @@ use Filament\Http\AuthenticatePanel;
 use Filament\Http\MethodController;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Foundation\Auth\EmailVerificationRequest;
@@ -116,7 +117,18 @@ trait HasAuth
 
     public function isEmailVerificationRequired(): bool
     {
-        return $this->hasEmailVerification() && app(Context::class)->evaluateBoolean($this->isEmailVerificationRequired, parameters: ['user' => Auth::user()]);
+        if (! $this->hasEmailVerification()) {
+            return false;
+        }
+
+        $context = app(Context::class);
+        $user = $context->request->user();
+
+        if ($user instanceof Authenticatable) {
+            $context = $context->withSubjectScope(new SubjectScope($user::class, $user));
+        }
+
+        return $context->evaluateBoolean($this->isEmailVerificationRequired, parameters: ['user' => $user]);
     }
 
     public function revealablePasswords(bool | Closure $condition = true): static
@@ -251,7 +263,7 @@ trait HasAuth
         }
 
         Route::post('logout', static function (Request $request): RedirectResponse {
-            abort_if(Auth::guest(), 401);
+            abort_if($request->user() === null, 401);
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
@@ -283,9 +295,9 @@ trait HasAuth
     /** @internal */
     public function renderAuth(Request $request, string $screen): Response | RedirectResponse
     {
-        $user = Auth::user();
+        $user = $request->user();
 
-        if ($user && ($screen !== 'verifyEmail' || ($user instanceof MustVerifyEmail && $user->hasVerifiedEmail()))) {
+        if ($user instanceof Authenticatable && ($screen !== 'verifyEmail' || ($user instanceof MustVerifyEmail && $user->hasVerifiedEmail()))) {
             abort_unless($this->allowsAccess($user), 403);
 
             return $this->redirectAfterLogin($request);
@@ -299,7 +311,7 @@ trait HasAuth
     /** @internal */
     public function submitAuth(Request $request, string $screen): HttpResponse
     {
-        abort_if($screen !== 'verifyEmail' && Auth::check(), 403);
+        abort_if($screen !== 'verifyEmail' && $request->user() !== null, 403);
 
         if ($screen === 'verifyEmail' && ($user = $request->user()) instanceof MustVerifyEmail && $user->hasVerifiedEmail()) {
             return $this->redirectAfterLogin($request);
@@ -311,7 +323,7 @@ trait HasAuth
             return $response;
         }
 
-        if (in_array($screen, ['login', 'register'], true) && ($user = Auth::user())) {
+        if (in_array($screen, ['login', 'register'], true) && ($user = $request->user()) instanceof Authenticatable) {
             abort_unless($this->allowsAccess($user), 403);
 
             $verification = $screen === 'login' ? $request->session()->pull("filament.{$this->id}.verification") : null;

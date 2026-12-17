@@ -160,7 +160,8 @@ func TestResourceReadsUseTheAuthenticatedUserInRequestsAndOutsidePages(t *testin
 			return query.WhereEq("organization_id", auth.User[User](ctx).OrganizationID)
 		}).
 		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")})
-	panel := filament.NewPanel("staff").Middleware(auth.Authenticate{}).Resources(projects)
+	panel := filament.NewPanel("staff").Middleware(auth.Authenticate{}).Resources(projects).
+		CanAccessPanel[User](func(user *User) bool { return user.ID != 12 })
 	reader, err := panel.Resource("projects")
 	if err != nil {
 		t.Fatal(err)
@@ -184,6 +185,7 @@ func TestResourceReadsUseTheAuthenticatedUserInRequestsAndOutsidePages(t *testin
 
 	member := &User{ID: 10, OrganizationID: 7}
 	other := &User{ID: 11, OrganizationID: 9}
+	client.ActingAs(&User{ID: 12, OrganizationID: 7}).Get("/staff/overview").AssertForbidden()
 	client.ActingAs(member).Get("/staff/overview").AssertOK().AssertProp("page.schema.0.props.content", "Oak")
 	client.ActingAs(other).Get("/staff/overview").AssertOK().AssertProp("page.schema.0.props.content", "Unavailable")
 

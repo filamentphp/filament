@@ -55,6 +55,8 @@ Registering a resource or naming a list doesn't create a page, tab or HTTP endpo
 
 ## Authorizing resource access
 
+Direct calls to a resource don't run panel middleware or check [`canAccessPanel()`](../panels/authentication). Check the caller's access before reading records outside the panel.
+
 Filament checks `viewAny()` on the [model policy](https://laravel.com/docs/authorization#creating-policies) before running either query. If access is denied, `find()` returns `null` and `paginate()` throws Laravel's `AuthorizationException` with the policy's message and status.
 
 Use `canViewAny()` to check access, `authorizeViewAny()` to throw on denial or `getViewAnyAuthorizationResponse()` to inspect or customize the decision. If a policy or policy method is missing, Filament allows the operation unless a `Gate::before()` callback denies it.
@@ -266,7 +268,7 @@ function projectNames(Panel $panel): array
 }
 ```
 
-Pass `app('filament.panels.admin')` to `projectNames()` after [checking access](../security/authorizing-users). Direct calls don't run panel middleware. Outside a request, establish the trusted user and any required membership for the duration of the operation.
+Pass `app('filament.panels.admin')` to `projectNames()` after [checking access](../security/authorizing-users). Outside a request, establish the trusted user and any required membership for the duration of the operation.
 
 `find()` returns a `Record` containing the model's `key` and readable `attributes`, or `null` for a missing or unavailable record. Omit `only` to receive all readable attributes.
 

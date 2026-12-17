@@ -4,9 +4,9 @@ namespace Filament\Http;
 
 use Closure;
 use Filament\Panel;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -17,12 +17,12 @@ class AuthenticatePanel
     {
         $panel = Panel::fromRequest($request);
         $id = $panel->getId();
-        $user = Auth::user();
+        $user = $request->user();
         $verification = $request->routeIs("filament.{$id}.auth.verify");
         $prompt = $request->routeIs("filament.{$id}.auth.verifyEmail*");
         $visit = $request->isMethod('GET') && ! $request->expectsJson();
 
-        if (! $user) {
+        if (! $user instanceof Authenticatable) {
             $login = $panel->getLoginUrl();
 
             if (! $visit || ! $login) {

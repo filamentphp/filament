@@ -65,7 +65,7 @@ it('returns to the originating panel after registration and signed verification'
 it('sends optional verification links and checks the requirement on each request', function (): void {
     Panel::make('projects')->login()->canAccessPanel(true)->registration()->emailVerification(isRequired: false)->register();
     Panel::make('staff')->login()->canAccessPanel(true)->emailVerification()
-        ->requiresEmailVerification(static fn (User $user, Request $request): bool => $user->name === 'Asha' && $request->is('staff/*'))->register();
+        ->requiresEmailVerification(static fn (User $member, Request $request): bool => $member->name === 'Asha' && $request->is('staff/*'))->register();
     Route::getRoutes()->refreshNameLookups();
 
     $this->post('/projects/register', $this->registration)->assertRedirect('/projects');

@@ -57,7 +57,11 @@ Filament infers the slug `projects` from `Project`. Use `slug("work")` to overri
 
 Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint.
 
+If you use [panel authentication](../panels/authentication) with `login::<User>()` or `can_access_panel::<User>()` instead of `middleware(Authenticate)`, return `Panel<User>` from `staff_panel()` and pass `&Panel<User>` to functions that read from it.
+
 ## Authorizing resource access
+
+Direct calls to a resource don't run panel middleware or check `can_access_panel()`. Check the caller's access before reading records outside the panel.
 
 Use `authorize_resource_using()` to check a Laravel policy before either query. On denial, `find()` returns `None` and `paginate()` returns the policy's error with its original status or message.
 
