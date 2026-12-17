@@ -41,7 +41,20 @@ Serve the panel over HTTPS or localhost so Inertia can encrypt its browser histo
 
 After sign-in, Filament returns the user to the requested page or redirects them to the panel's path. If you remove all panel pages, register a route at that path that returns an Inertia page or an Inertia location response for a full-page visit.
 
-If your application requires a custom sign-in flow, such as a second factor, keep using your [application's middleware](overview#protecting-a-panel) instead of enabling `login()`.
+## Using your application's login page
+
+To check the session guard's user without registering login or logout routes, call `can_access_panel::<User>()` without `login()`:
+
+```rust
+use filament::Panel;
+
+use crate::models::User;
+
+Panel::new("projects")
+    .can_access_panel::<User>(true)
+```
+
+Guests receive `401` and users denied access receive `403`. To redirect guests to your login page, add your [application's middleware](overview#protecting-a-panel).
 
 ## Enabling registration
 
@@ -226,7 +239,7 @@ Panel::new("projects")
     })
 ```
 
-Authentication pages [submit the form directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects. Adding a field doesn't automatically save it.
+Built-in account forms [submit directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects, including the [hidden](../forms/hidden) `token` field on the password reset page. Adding a field doesn't automatically save it.
 
 Registration and password reset use `rule(Rule::password())` and `confirmed()` on the password field. To change the confirmation error, use `validation_messages([("confirmed", "Passwords must match.")])` on that field.
 
@@ -236,7 +249,7 @@ If you replace a field, include the validation rules it needs. Filament uses the
 
 ### Replacing the submission handler
 
-Each built-in account form uses `submit_using()` to handle submissions. To keep the built-in operation, customize the form passed to `form_content_component()` or `content()`. If you return a new `Form` instead, give it its own handler.
+Each built-in account form uses `submit_using()` to handle submissions. To keep the built-in operation, customize the form passed to `form_content_component()` or `content()`. If you return a new `Form` instead, call `submit_directly(true)` and give it its own handler.
 
 Set `submit_using()` on the provided form to replace the built-in operation. For example, use `request_password_reset_page()` to send reset links through your application's `PasswordRecovery` service:
 
@@ -278,7 +291,9 @@ Filament keeps the panel's routes and redirects and skips the built-in success m
 
 Authentication pages use the [simple page](pages#using-a-simple-page) layout. By default, a [centered schema](../schemas/layouts#centering-a-schema) limits the card to `Width::Medium`. You may [change the width across the panel](../../../ui/docs/08-themes.md#changing-the-width-of-authentication-cards) in your theme.
 
-Return a schema from `form()` to choose the fields. Use `content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. This example puts the header above the card and leaves half the screen for a photo on larger screens:
+Return a schema from `form()` to choose the fields. Use `content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), form and status text. Include `status` to display messages such as the password reset confirmation. It stays hidden when there is no message.
+
+This example puts the header above the [section](../schemas/sections) and leaves half the screen for a photo on larger screens:
 
 ```rust
 use filament::schemas::{Center, Section, Text};
@@ -300,7 +315,7 @@ Panel::new("projects")
                     .revealable(false),
             )
         })
-        .content(|header, form| {
+        .content(|header, form, status| {
             Schema::new([
                 Center::new()
                     .max_width(Width::Medium)
@@ -311,6 +326,7 @@ Panel::new("projects")
                             .schema((
                                 Text::new("Sign in to view your projects."),
                                 form.submit_action_label("Continue"),
+                                status,
                             )),
                     )),
             ])
@@ -337,12 +353,27 @@ Use `title()` to set the browser title. The heading defaults to the title, as do
 
 ### Choosing a page to extend
 
-Each page accepts the same settings. Customizing a page doesn't enable the feature. For example, enable `password_reset()` and use `reset_password_page()` to change only the page that opens from the email.
+Customizing a page doesn't enable the feature. For example, enable `password_reset()` and use `reset_password_page()` to change only the page that opens from the email.
 
 | Enabled by | Page method | Default fields passed to `form()` |
 | --- | --- | --- |
 | `login::<User>()` | `login_page()` | `email`, `password`, `remember` |
 | `registration()` | `registration_page()` | `name`, `email`, `password`, `password_confirmation` |
 | `password_reset()` | `request_password_reset_page()` | `email` |
-| `password_reset()` | `reset_password_page()` | `email`, `password`, `password_confirmation` |
-| `email_verification()` | `email_verification_page()` | An empty `Schema` |
+| `password_reset()` | `reset_password_page()` | `email`, `password`, `password_confirmation`, `token` |
+
+### Customizing the verification prompt
+
+Use `email_verification_page()` to customize the prompt enabled by `email_verification()`. Its `content()` callback receives the `resend` [action](../actions/overview) instead of a form:
+
+```rust
+use filament::Panel;
+
+use crate::models::User;
+
+fn customize_prompt(panel: Panel<User>) -> Panel<User> {
+    panel.email_verification_page(|page| {
+        page.content(|header, resend, status| (header, resend.label("Send again"), status))
+    })
+}
+```

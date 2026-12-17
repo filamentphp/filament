@@ -1,4 +1,4 @@
-import { Head, Link, router } from '@inertiajs/react'
+import { Head, Link } from '@inertiajs/react'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu'
 import { type ReactNode, useState } from 'react'
 
@@ -13,24 +13,6 @@ export interface PanelLayoutProps {
     children: ReactNode
 }
 
-function post(url: URL) {
-    return new Promise<void>((resolve) => {
-        let started = false
-        router.post(
-            url,
-            {},
-            {
-                onStart: () => {
-                    started = true
-                },
-                onFinish: () => resolve(),
-            },
-        )
-        // A regular Inertia POST starts synchronously. Cancelling `inertia:before` skips `onFinish`.
-        if (!started) resolve()
-    })
-}
-
 export function PanelActions({
     panel,
     className,
@@ -41,7 +23,7 @@ export function PanelActions({
     if (!panel.actions?.length) return null
 
     return (
-        <ButtonScopeContext.Provider value={{ post }}>
+        <ButtonScopeContext.Provider value={{ inertia: true }}>
             <Schema
                 className={className}
                 schema={panel.actions}

@@ -93,6 +93,16 @@ func documents() *filament.Upload {
 		AcceptedFileTypes("image/png")
 }
 
+func TestOnlyOrdinaryFormsAcceptUploadsOnAnAccountPage(t *testing.T) {
+	client := newClient(t, loginPanel("staff").CanAccessPanel(true).LoginPage(func(page *filament.LoginPage) {
+		page.Form.Schema(filament.NewSchema(receipt(documents())))
+		page.Content(filament.NewSchema(page.Form, forms.NewForm("files").Schema(filament.NewSchema(receipt(documents())))))
+	}))
+	image := webtest.FakeImage("file", "receipt.png", 8, 8)
+	uploadFile(client, "/staff/login", "form.reference", image).AssertNotFound()
+	uploadFile(client, "/staff/login", "files.reference", image).AssertCreated()
+}
+
 // `laraveltest.FakeDisk` replaces S3 with a public local disk. Keep the real
 // S3 driver and signer and serve its object requests in memory instead.
 func s3UploadClient(t *testing.T, panels ...laravel.Package) *laraveltest.Client {

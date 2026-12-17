@@ -69,17 +69,17 @@ it('registers simple page classes and instances alongside ordinary pages', funct
         ->assertJsonPath('props.page.schema.0.schema.0.props.content', 'Welcome');
 });
 
-it('can `submitFormDirectly()` on an ordinary page without syncing or flashing the input', function (): void {
+it('can `submitDirectly()` without syncing or flashing the input', function (): void {
     $submissions = [];
     Panel::make('admin')->pages([
-        Page::make('join')->submitFormDirectly()->content([
-            Form::make('invitation')
+        Page::make('join')->content([
+            Form::make('invitation')->submitDirectly()
                 ->schema([TextInput::make('code')->required()->minLength(5)])
                 ->submitUsing(static function (array $data) use (&$submissions): void {
                     $submissions[] = $data;
                 }),
         ]),
-        SimplePage::make('welcome')->submitFormDirectly()->submitFormDirectly(false),
+        SimplePage::make('welcome')->content([Form::make('project')->submitDirectly()->submitDirectly(false)]),
     ])->register();
 
     $routes = Route::getRoutes();
@@ -89,13 +89,15 @@ it('can `submitFormDirectly()` on an ordinary page without syncing or flashing t
     }
     Route::setCompiledRoutes($routes->compile());
 
-    $this->get('/admin/welcome', ['X-Inertia' => 'true'])->assertJsonPath('props.page.methodsUrl', '/admin/welcome');
+    $this->get('/admin/welcome', ['X-Inertia' => 'true'])->assertJsonMissingPath('props.page.schema.0.props.submitDirectly');
     $url = '/admin/join?project=harbour';
     $this->get($url, ['X-Inertia' => 'true'])
-        ->assertJsonPath('props.page.submitUrl', $url)
-        ->assertJsonMissingPath('props.page.methodsUrl')
+        ->assertJsonPath('props.page.methodsUrl', $url)
+        ->assertJsonPath('props.page.schema.0.props.submitDirectly', true)
         ->assertJsonMissingPath('props.page.simple');
+    $this->withHeader('X-Filament-Form', 'invitation');
     $this->post($url, ['code' => 'no'])->assertSessionHasErrors('code')->assertSessionMissing('_old_input');
+    $this->postJson($url, ['code' => 'harbour', 'ignored' => array_fill(0, 999, 0)])->assertStatus(413);
     $this->postJson($url, ['code' => 'harbour', 'ignored' => 'extra'])->assertRedirect($url);
     expect($submissions)->toBe([['code' => 'harbour']]);
 });
@@ -141,7 +143,7 @@ it('only registers account pages through the panel authentication features', fun
 it('requires an access decision for built-in login and rejects conflicting page routes', function (): void {
     expect(static fn () => Panel::make('staff')->login()->register())
         ->toThrow(LogicException::class, 'canAccessPanel()');
-    expect(static fn () => Panel::make('staff')->login()->canAccessPanel(false)->login(false)->register())
+    expect(static fn () => Panel::make('staff')->login()->registration()->login(false)->register())
         ->toThrow(LogicException::class, 'login()');
     expect(static fn () => Panel::make('staff')->login()->canAccessPanel(true)->pages([Page::make('login')])->register())
         ->toThrow(LogicException::class, 'login');
@@ -173,8 +175,7 @@ it('keeps disabled account routes absent and runs application middleware on the 
         ->assertJsonPath('props.auth', ['user' => null])
         ->assertJsonPath('component', 'filament/Page')
         ->assertJsonPath('props.page.simple', true)
-        ->assertJsonPath('props.page.submitUrl', '/staff/login')
-        ->assertJsonMissingPath('props.page.methodsUrl')
+        ->assertJsonPath('props.page.methodsUrl', '/staff/login')
         ->assertJsonMissingPath('props.page.schema.0.schema.0.schema.0.schema')
         ->assertJsonMissingPath('props.page.schema.0.schema.0.schema.1.schema.1.schema');
     $this->get('/staff/register')->assertNotFound();
@@ -216,11 +217,12 @@ it('can customize just the reset page and fill its fields from the current reque
 
     foreach (['asha@example.com', 'ben@example.com', ''] as $email) {
         $this->get('/office/password-reset/reset?token=link&email=' . $email, $headers)->assertOk()
-            ->assertJsonPath('props.page.submitData', ['token' => 'link'])
+            ->assertJsonPath('props.page.schema.1.props.state.token', 'link')
+            ->assertJsonPath('props.page.schema.1.schema.3.type', 'hidden')
             ->assertJsonPath('props.page.schema.0.props.heading', 'Choose a staff password')
             ->assertJsonPath('props.page.schema.1.props.state.email', $email)
             ->assertJsonPath('props.page.schema.1.schema.0.props.readOnly', $email !== '')
-            ->assertJsonPath('props.page.submitUrl', '/office/password-reset/reset');
+            ->assertJsonPath('props.page.methodsUrl', '/office/password-reset/reset');
     }
 });
 

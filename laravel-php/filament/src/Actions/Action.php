@@ -40,14 +40,25 @@ class Action extends ActionTrigger
 
     protected bool $hasHiddenTrigger = false;
 
-    /** @internal */
-    public bool $requiresEnabled = false;
+    protected bool $requiresEnabledOwner = false;
 
     protected string | Expression | Closure | null $url = null;
 
     protected ?Method $action = null;
 
     protected ?string $repeaterOperation = null;
+
+    public function requiresEnabledOwner(bool $condition = true): static
+    {
+        $this->requiresEnabledOwner = $condition;
+
+        return $this;
+    }
+
+    public function doesRequireEnabledOwner(): bool
+    {
+        return $this->requiresEnabledOwner;
+    }
 
     /** @param array<string, mixed> | Closure | null $arguments */
     public function arguments(array | Closure | null $arguments): static

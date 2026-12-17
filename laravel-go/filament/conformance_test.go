@@ -3262,8 +3262,8 @@ func navigationConformancePanel() *filament.Panel {
 		filament.NewPage("billing").NavigationGroup("Settings").NavigationSort(-2),
 		filament.NewPage("reports").NavigationLabel("All reports").NavigationIcon(filament.HeroiconChartBar).NavigationSort(2),
 		filament.NewPage("audit").RegisterNavigation(false),
-		filament.NewPage("join").RegisterNavigation(false).SubmitFormDirectly(true).Content(filament.NewSchema(
-			forms.NewForm("invitation").Schema(filament.NewSchema(forms.NewTextInput("code").Required(true).MinLength(5))).
+		filament.NewPage("join").RegisterNavigation(false).Content(filament.NewSchema(
+			forms.NewForm("invitation").SubmitDirectly(true).Schema(filament.NewSchema(forms.NewTextInput("code").Required(true).MinLength(5))).
 				SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 					if values["code"] == "expired" {
 						return &web.InputError{Fields: validation.Errors{{Field: "code", Messages: []string{"Invitation expired."}}}}
@@ -3271,6 +3271,8 @@ func navigationConformancePanel() *filament.Panel {
 
 					return nil
 				}),
+			forms.NewForm("contact").Schema(filament.NewSchema(forms.NewTextInput("code").Required(true))),
+			forms.NewForm("other").SubmitDirectly(true).Schema(filament.NewSchema(forms.NewTextInput("code").Required(true))),
 		)),
 		filament.NewSimplePage("welcome").Content(filament.NewSchema(
 			schemas.NewCenter().MaxWidth(filament.WidthLarge).Schema(filament.NewSchema(

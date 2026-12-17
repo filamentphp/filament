@@ -629,7 +629,9 @@ test('a confirmed submit action in a page form submits the enclosing draft with 
     )
     await page.getByRole('textbox').fill('Grace')
     await page.getByRole('textbox').press('Enter')
-    await page.getByRole('button', { name: 'Publish' }).click()
+    await expect(
+        page.getByRole('alertdialog', { name: 'Publish?' }),
+    ).toBeVisible()
     assert.deepEqual(calls, [])
     await page.getByRole('button', { name: 'Proceed' }).click()
     await expect(page.getByRole('status')).toHaveText('Saved.')

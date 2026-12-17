@@ -1531,6 +1531,7 @@ dependencies = [
  "jsonschema",
  "laravel-rust",
  "laravel-rust-http",
+ "percent-encoding",
  "serde",
  "serde_json",
  "sha2",

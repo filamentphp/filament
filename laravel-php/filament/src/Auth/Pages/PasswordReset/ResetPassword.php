@@ -2,21 +2,21 @@
 
 namespace Filament\Auth\Pages\PasswordReset;
 
-use Filament\Auth\Pages\AuthPage;
+use Filament\Auth\Pages\AuthFormPage;
 use Filament\Context;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\TextInput;
 use Filament\Schema;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-class ResetPassword extends AuthPage
+class ResetPassword extends AuthFormPage
 {
     public function getTitle(): string
     {
@@ -28,20 +28,15 @@ class ResetPassword extends AuthPage
         return 'Reset password';
     }
 
-    public function getProps(Context $context, string $url): array
-    {
-        return [
-            ...parent::getProps($context, $url),
-            'submitData' => ['token' => $context->request->string('token')->toString()],
-        ];
-    }
-
     public function getForm(): Schema
     {
         return Schema::make()->components([
             $this->getEmailFormComponent(),
             $this->getPasswordFormComponent(),
             $this->getPasswordConfirmationFormComponent(),
+            Hidden::make('token')
+                ->default(static fn (Context $context): ?string => $context->request->isMethod('GET') ? $context->request->string('token')->toString() : null)
+                ->required(),
         ]);
     }
 
@@ -52,10 +47,10 @@ class ResetPassword extends AuthPage
     }
 
     /** @param array<array-key, mixed> $data */
-    public function resetPassword(array $data, Request $request): void
+    public function resetPassword(array $data): void
     {
         $credentials = [
-            'token' => $this->submittedString($request->request->all(), 'token'),
+            'token' => $this->submittedString($data, 'token'),
             'email' => $this->submittedString($data, 'email'),
             'password' => $this->getNewPassword($data),
         ];

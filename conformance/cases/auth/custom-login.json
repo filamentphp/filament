@@ -12,7 +12,7 @@
                             "simple": true,
                             "heading": "Sign in",
                             "title": "Sign in",
-                            "submitUrl": "/projects/login",
+                            "methodsUrl": "/projects/login",
                             "schemaLayout": { "columns": { "lg": 2 } },
                             "schema": [
                                 { "type": "simple-header", "props": { "heading": "Welcome back", "logo": "Projects" } },
@@ -24,7 +24,7 @@
                                         {
                                             "type": "form",
                                             "key": "form",
-                                            "props": { "state": { "email": "", "password": "" }, "submitActionLabel": "Continue" },
+                                            "props": { "state": { "email": "", "password": "" }, "submitDirectly": true, "submitActionLabel": "Continue" },
                                             "schema": [
                                                 { "type": "text-input", "key": "form.email", "props": { "name": "email", "label": "Work email", "type": "email", "helperText": "Use your company address.", "$etc": true } },
                                                 { "type": "text-input", "key": "form.password", "props": { "name": "password", "type": "password", "autocomplete": "current-password", "revealable": false, "$etc": true } }

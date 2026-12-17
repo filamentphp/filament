@@ -71,6 +71,7 @@ pub struct Form {
     spacing: crate::schemas::Spacing,
     column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
+    pub(crate) submits_directly: bool,
     pub(crate) max_items_for_processing: Limit,
     fill_using: Option<FillUsingFn>,
     submit_using: Option<SubmitUsingFn>,
@@ -96,6 +97,7 @@ impl Form {
             spacing: crate::schemas::Spacing::default(),
             column_span: Responsive::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
+            submits_directly: false,
             max_items_for_processing: Limit::from(DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING),
             fill_using: None,
             submit_using: None,
@@ -345,6 +347,15 @@ impl Form {
         self
     }
 
+    /// Posts the form directly and redirects instead of syncing its state or calling methods.
+    /// Only page forms support direct submission, not forms in mounted surfaces.
+    /// Use [`Form::submit_using`] instead of model persistence.
+    #[must_use]
+    pub fn submit_directly(mut self, condition: bool) -> Self {
+        self.submits_directly = condition;
+        self
+    }
+
     /// Loads the form's initial values each time the page renders, such as a record's
     /// attributes. `T` serializes to a JSON object, such as a struct with a field for each form
     /// field. Fields without a value here use their defaults. Filled numbers and booleans become
@@ -493,6 +504,9 @@ impl Form {
                 non_empty(self.submit_action_label.resolve(&root).await?).into(),
             ),
         ]);
+        if self.submits_directly {
+            props.insert("submitDirectly".to_owned(), Value::Bool(true));
+        }
         let attributes =
             attributes(&self.extra_attributes, self.id.as_deref(), &root, &state).await?;
         if !attributes.is_empty() {
@@ -1716,6 +1730,12 @@ impl Form {
         Ok(())
     }
 
+    pub(crate) fn direct_submission_problem(&self) -> Option<&'static str> {
+        (self.submits_directly && self.persistence.is_some()).then_some(
+            "use submit_using() instead of model persistence when submitting a form directly",
+        )
+    }
+
     /// What's wrong with the setup of the form and its fields, each with its location, such as
     /// `field "owner": ...`. `key` is the form's absolute key. Components that only a
     /// `schema()` callback returns aren't checked, and a repeater's items show as `*`.
@@ -1728,6 +1748,10 @@ impl Form {
             .collect();
         let fields: Vec<_> = tree.fields().collect();
         let mut problems = Vec::new();
+
+        if let Some(problem) = self.direct_submission_problem() {
+            problems.push(problem.to_owned());
+        }
 
         for (index, field, path) in &fields {
             let entry = &tree.entries[*index];
@@ -1791,6 +1815,7 @@ impl fmt::Debug for Form {
             .field("spacing", &self.spacing)
             .field("column_span", &self.column_span)
             .field("submit_action_label", &self.submit_action_label)
+            .field("submits_directly", &self.submits_directly)
             .finish_non_exhaustive()
     }
 }

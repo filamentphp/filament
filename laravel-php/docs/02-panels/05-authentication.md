@@ -26,6 +26,19 @@ After sign-in, Filament returns the user to the requested page or redirects them
 
 If your application requires a custom sign-in flow, such as a second factor, keep using your [application's middleware](overview#protecting-a-panel) instead of enabling `login()`. The built-in login page checks an email address and password and doesn't run your application's login controller.
 
+## Checking panel access without a login page
+
+Use `canAccessPanel()` without `login()` to check users signed in through your application. Filament registers no account routes and returns `401` for guests and `403` for users who don't have access:
+
+```php
+use App\Models\User;
+use Filament\Panel;
+
+Panel::make('projects')
+    ->canAccessPanel(static fn (User $user): bool => $user->can('access-projects'))
+    ->register();
+```
+
 ## Enabling registration
 
 Use `registration()` to let visitors create an account with their name, email address and password. Use `canAccessPanel(true)` only if every authenticated user may enter this panel:
@@ -196,7 +209,9 @@ class Login extends BaseLogin
 
 ### Replacing the submission handler
 
-Use `submitUsing()` on the form to replace the built-in operation. If you return a new form instead of customizing the existing one, it has no submission handler until you set one. For example, pass this page to `passwordReset(requestAction: RequestPasswordReset::class)` to send reset links through your application's `PasswordRecovery` service:
+Use `submitUsing()` on the form to replace the built-in operation. If you return a new form instead of customizing the existing one, call `submitDirectly()` and give it its own handler.
+
+For example, pass this page to `passwordReset(requestAction: RequestPasswordReset::class)` to send reset links through your application's `PasswordRecovery` service:
 
 ```php
 namespace App\Filament\Pages;
@@ -258,6 +273,7 @@ class Login extends BaseLogin
                                 Text::make('Sign in to view your projects.'),
                                 $this->getFormContentComponent()
                                     ->submitActionLabel('Continue'),
+                                $this->getStatusComponent(),
                             ]),
                     ]),
             ]);
@@ -276,7 +292,7 @@ Add the decorative photo to the second column in your [theme](themes):
 }
 ```
 
-To remove the card, place `getFormContentComponent()` directly in `Center`. The form uses your `getForm()` schema and keeps its original submission route.
+To remove the card, place `getFormContentComponent()` directly in `Center`. Include `getStatusComponent()` to show messages such as a successful password reset.
 
 Override `getTitle()` to set the browser title. The heading defaults to the title, as does the submit label on login and registration pages. Override `getHeading()` or `getSubmitActionLabel()` to change either separately.
 
@@ -284,7 +300,9 @@ To change only the links or text below the heading, override `getSubheadingSchem
 
 ### Choosing a page to extend
 
-Each page accepts the same `getContent()` and `getForm()` overrides. For example, `passwordReset(resetAction: ResetPassword::class)` replaces only the page that opens from the email.
+Override `getContent()` on any page. The verification prompt's `resendNotificationAction()` returns the resend action. On the other pages, `getFormContentComponent()` returns a form whose fields you can change with `getForm()`.
+
+When replacing the password reset fields, include the `token` hidden field from `parent::getForm()`. Laravel checks the token against the email address before changing the password.
 
 | Panel method | Page class | Submission handler |
 | --- | --- | --- |

@@ -19,17 +19,16 @@ use laravel::rate_limit::{self, Limit};
 use laravel::routing::Router;
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
-use serde_json::Map;
 use sha2::{Digest, Sha256};
 
-use self::pages::{AccountRequest, ForgotPassword, Pages, ResetEmail};
+use self::pages::{AccountRequest, ForgotPassword, Pages};
 pub use self::pages::{
     AuthPage, LoginFields, RegistrationFields, RequestPasswordResetFields, ResetPasswordFields,
 };
 use self::verification::Verification;
 pub(super) use self::verification::VerificationPanels;
 pub use self::verification::verify_email;
-use super::{Panel, Settings, submit_form, validation_redirect};
+use super::{Panel, Settings, dispatch, method_middleware, validation_redirect};
 use crate::actions::Action;
 use crate::forms::CallbackFuture;
 use crate::props::Prop;
@@ -148,7 +147,7 @@ impl<User: Authenticatable> Panel<User> {
     }
 
     fn accounts_mut(&mut self) -> &mut Accounts<User> {
-        self.accounts.as_mut().expect("login() sets the user type")
+        self.accounts.as_mut().expect("panel with a session guard")
     }
 }
 
@@ -157,6 +156,7 @@ type ResolvedPages = Vec<Arc<Page>>;
 
 #[derive(Clone)]
 pub(super) struct Accounts<User> {
+    pub(super) login: bool,
     pub(super) access: Option<Arc<dyn PanelAccess<User>>>,
     pub(super) routes: fn(&mut Router, &Arc<Settings>, &Arc<Self>, &mut MiddlewareGroup),
     pub(super) verification: Option<Verification<User>>,
@@ -171,11 +171,12 @@ pub(super) struct Accounts<User> {
 }
 
 impl<User> Accounts<User> {
-    pub(super) fn new() -> Self
+    pub(super) fn new(login: bool) -> Self
     where
         User: Authenticatable,
     {
         Self {
+            login,
             access: None,
             routes: routes::<User>,
             verification: None,
@@ -191,8 +192,15 @@ impl<User> Accounts<User> {
     }
 
     pub(super) fn pages(&self, panel: &Settings) -> &[Arc<Page>] {
+        if !self.login {
+            return &[];
+        }
         self.resolved
             .get_or_init(|| (self.build_pages)(self, panel))
+    }
+
+    pub(super) fn has_account_pages(&self) -> bool {
+        self.registration.is_some() || self.recipient.is_some() || self.verification.is_some()
     }
 
     pub(super) fn actions(&self, panel: &Settings) -> Schema {
@@ -261,7 +269,7 @@ impl<User: Authenticatable> PanelAuth<User> {
     }
 
     fn redirect_guest(&self, request: &Request, key: Option<&str>) -> laravel::Result<Redirect> {
-        if request.method() != "GET" || request.expects_json() {
+        if !self.accounts.login || request.method() != "GET" || request.expects_json() {
             return Err(laravel::abort(401));
         }
         if let Some(key) = key {
@@ -303,20 +311,12 @@ impl<User: Authenticatable> PanelAuth<User> {
             return Ok(self.redirect_guest(&request, None)?.into_response());
         }
 
-        let submit_data = if slug == RESET {
+        if slug == RESET {
             let link = request.query::<ResetLink>().await?;
-            request.extensions_mut().insert(ResetEmail(link.email));
-            Some(Map::from_iter([("token".to_owned(), link.token.into())]))
-        } else {
-            None
-        };
+            request.extensions_mut().insert(link);
+        }
         let context = Context::new(request, Arc::clone(&self.panel));
-        let mut props = page.props(self.panel.url(page), &context).await?;
-        props.submit_data = submit_data;
-        props.status = context
-            .request()
-            .session()?
-            .get(&self.session_key("status"));
+        let props = page.props(self.panel.url(page), &context).await?;
         self.panel
             .render_page(&context, props, None, slug == PROMPT)
             .await
@@ -327,26 +327,15 @@ impl<User: Authenticatable> PanelAuth<User> {
         page: &Page,
         parts: Parts,
         mut request: Request,
-    ) -> laravel::Result<Redirect> {
+    ) -> laravel::Result<Response> {
         let slug = page.slug();
-        let user = request.user::<User>().await?;
-        if slug == PROMPT {
-            let user = user.or_abort(401)?;
-            self.accounts.authorize(&user)?;
-            if !self.accounts.unverified(&user) {
-                return self.redirect(&request, &user);
-            }
-        } else if user.is_some() {
-            return Err(laravel::abort(403));
-        }
-
         request.extensions_mut().insert(AccountRequest {
             accounts: Arc::clone(&self.accounts),
             parts,
         });
         let context = Context::new(request, Arc::clone(&self.panel));
-        if let Some(redirect) = submit_form(page, &context).await? {
-            return Ok(redirect);
+        if let Some(response) = dispatch(page, &context, Some("form")).await? {
+            return Ok(response);
         }
 
         let request = context.request();
@@ -359,16 +348,15 @@ impl<User: Authenticatable> PanelAuth<User> {
                     .session()?
                     .pull::<String>(&self.session_key("verification"))
             {
-                return Ok(Redirect::to(link));
+                return Ok(Redirect::to(link).into_response());
             }
-            return self.redirect(request, &user);
+            return Ok(self.redirect(request, &user)?.into_response());
         }
 
-        Ok(Redirect::to(self.panel.route(if slug == RESET {
-            LOGIN
-        } else {
-            slug
-        })))
+        Ok(
+            Redirect::to(self.panel.route(if slug == RESET { LOGIN } else { slug }))
+                .into_response(),
+        )
     }
 }
 
@@ -401,6 +389,10 @@ fn routes<User: Authenticatable>(
         panel: Arc::clone(panel),
         accounts: Arc::clone(accounts),
     };
+    protected.append(handler.clone());
+    if !accounts.login {
+        return;
+    }
     for page in accounts.pages(panel) {
         let url = panel.url(page);
         let show = handler.clone();
@@ -415,7 +407,11 @@ fn routes<User: Authenticatable>(
             .post(&url, move |parts: Parts, request: Request| async move {
                 submit.submit(&post_page, parts, request).await
             })
-            .middleware(Throttle(page.slug().to_owned()));
+            .middleware(AccountPost {
+                auth: handler.clone(),
+                slug: page.slug().to_owned(),
+            })
+            .middleware(method_middleware(page, panel));
     }
 
     let login_url = panel.route(LOGIN);
@@ -430,16 +426,17 @@ fn routes<User: Authenticatable>(
             Ok(Redirect::to(login_url))
         }
     });
-
-    protected.append(handler);
 }
 
-struct Throttle(String);
+struct AccountPost<User> {
+    auth: PanelAuth<User>,
+    slug: String,
+}
 
-impl Middleware for Throttle {
+impl<User: Authenticatable> Middleware for AccountPost<User> {
     async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
-        let mut key = format!("filament:auth:{}:{}", self.0, request.ip());
-        if self.0 == LOGIN {
+        let mut key = format!("filament:auth:{}:{}", self.slug, request.ip());
+        if self.slug == LOGIN {
             request.load_input().await?;
             if let Ok(input) = request.parse::<ForgotPassword>() {
                 key.push(':');
@@ -459,6 +456,18 @@ impl Middleware for Throttle {
             }
             return Err(error.into());
         }
+
+        // Check access before the upload middleware resolves any components.
+        let user = request.user::<User>().await?;
+        if self.slug == PROMPT {
+            let user = user.or_abort(401)?;
+            self.auth.accounts.authorize(&user)?;
+            if !self.auth.accounts.unverified(&user) {
+                return Ok(self.auth.redirect(&request, &user)?.into_response());
+            }
+        } else if user.is_some() {
+            return Err(laravel::abort(403));
+        }
         Ok(next.run(request).await)
     }
 }
@@ -475,6 +484,7 @@ pub struct Registration {
 }
 
 #[laravel::query]
+#[derive(Clone)]
 struct ResetLink {
     #[default]
     email: String,

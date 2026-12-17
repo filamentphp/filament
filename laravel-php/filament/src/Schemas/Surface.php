@@ -114,6 +114,7 @@ abstract class Surface
         $body = $this->resolveSchema($owner)->getComponents();
         $footer = $this->footerSlot($owner);
         Schema::validate([...$body, $footer]);
+        $this->validateForms([...$body, $footer]);
 
         $checked = [];
 
@@ -135,6 +136,18 @@ abstract class Surface
             }
 
             $checked[$form] = true;
+        }
+    }
+
+    /** @param list<Component> $components */
+    private function validateForms(array $components): void
+    {
+        foreach ($components as $component) {
+            if ($component instanceof Form && $component->shouldSubmitDirectly()) {
+                throw new LogicException('Only page forms can use submitDirectly().');
+            }
+
+            $this->validateForms([...$component->getSlots(), ...$component->getSchema()->getComponents()]);
         }
     }
 
@@ -258,6 +271,10 @@ abstract class Surface
         }
 
         foreach ($tree->entries as $entry) {
+            if ($entry->component instanceof Form && $entry->component->shouldSubmitDirectly()) {
+                throw new LogicException('Only page forms can use submitDirectly().');
+            }
+
             if ($entry->component instanceof Field) {
                 throw new LogicException('Surface fields must belong to an explicit form.');
             }

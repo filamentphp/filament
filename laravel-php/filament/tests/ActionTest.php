@@ -618,6 +618,36 @@ it('validates the parent without saving and provides earlier drafts to nested ac
     expect($response->getData()->errors)->toEqual((object) []);
 });
 
+it('rejects `submitDirectly()` in fixed and dynamic modal content', function (): void {
+    $content = [Section::make()->schema([Form::make('invite')->submitDirectly()])];
+    expect(static fn () => Schema::validate([Action::make('open')->modal(Modal::make()->schema($content))]))
+        ->toThrow(LogicException::class, 'Only page forms');
+
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Action::make('open')->modal(Modal::make()->schema(static fn (): array => $content)),
+    ])])->register();
+
+    $this->withoutExceptionHandling();
+    expect(fn () => $this->postJson('/admin/dashboard', [
+        'component' => 'open', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal'],
+    ]))->toThrow(LogicException::class, 'Only page forms');
+});
+
+it('can require an enabled owner even to open a read-only modal', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Section::make()->disabled()->schema([
+            Action::make('invite')->requiresEnabledOwner()->modal(Modal::make()->schema(['Invite'])),
+            Action::make('view')->requiresEnabledOwner()->requiresEnabledOwner(false)->modal(Modal::make()->schema(['Details'])),
+        ]),
+    ])])->register();
+
+    $prepare = fn (string $name) => $this->postJson('/admin/dashboard', [
+        'component' => $name, 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal'],
+    ]);
+    $prepare('invite')->assertNotFound();
+    $prepare('view')->assertOk();
+});
+
 it('checks fixed footer form targets without evaluating dynamic schemas', function (): void {
     $review = Action::make('review')->validateParentForm()->action(static fn (): bool => true);
     $editor = Action::make('edit')->schema([TextInput::make('title')])->action(static fn (): bool => true);

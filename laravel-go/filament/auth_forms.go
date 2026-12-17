@@ -21,12 +21,8 @@ import (
 	"go.laravel.com/web"
 )
 
-func (a *PanelLogin[U]) submit(screen authScreen) web.Handler {
+func (a *PanelLogin[U]) afterSubmit(screen authScreen) web.Handler {
 	return func(r *web.Request) *web.Response {
-		if failure := a.submitForm(r, screen.page); failure != nil {
-			return failure
-		}
-
 		if user := auth.User[U](r); user != nil && (screen.name == "login" || screen.name == "register") {
 			if !a.allows(user) {
 				return web.Abort(http.StatusForbidden)
@@ -168,7 +164,7 @@ func (a *PanelLogin[U]) resetPassword(ctx *Context, values map[string]any) error
 	if err != nil {
 		return err
 	}
-	token, err := submittedString(input, "token")
+	token, err := submittedString(values, "token")
 	if err != nil {
 		return err
 	}
@@ -223,15 +219,6 @@ func accountNewPassword(values, input map[string]any) (string, error) {
 
 func accountError(field, message string) error {
 	return &web.InputError{Fields: validation.Errors{{Field: field, Messages: []string{message}}}}
-}
-
-func (a *PanelLogin[U]) resendVerification(ctx *Context, _ struct{}) error {
-	if err := a.sendVerification(ctx.Request(), auth.User[U](ctx)); err != nil {
-		return err
-	}
-	ctx.Request().Session().Flash(a.sessionKey("status"), "A new verification link has been sent.")
-
-	return nil
 }
 
 func (a *PanelLogin[U]) sendVerification(r *web.Request, user *U) error {

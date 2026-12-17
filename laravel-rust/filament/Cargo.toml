@@ -47,6 +47,7 @@ jiff = "1.1"
 laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia", "minijinja"] }
 # Type-erased identities and the native signed URL helper aren't re-exported by `laravel`.
 laravel-http = { version = "=0.2.0", package = "laravel-rust-http", default-features = false }
+percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"

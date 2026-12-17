@@ -92,9 +92,11 @@ The group replaces `web` for this panel only, so it needs what `web` provided: c
 
 ## Calling component methods
 
-Each ordinary panel page has a `GET` route that renders it and a `POST` route at the same URL, named `filament.{id}.pages.{slug}.methods`, that runs component methods and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.
+Each panel page has a `GET` route that renders it and a `POST` route at the same URL that runs component methods, [direct submissions](pages#submitting-a-form-directly) and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.
 
 A client of your own sends JSON to the page's `methodsUrl`, with the CSRF token and without the `X-Inertia` header, and names the component by its absolute key, with its form's key as `form`. The URL keeps the page's query string, which is untrusted, so resolve and authorize records from it on every request. A request body may be up to 512 KiB, with 64 levels of nesting and 1,000 values.
+
+For a direct submission, post the flat field values to `methodsUrl` with the CSRF token and the `X-Filament-Form` header set to `encodeURIComponent()` of the form's absolute key.
 
 ## Checking the panel's setup
 

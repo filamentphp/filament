@@ -46,6 +46,7 @@ Filament provides these fields:
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)
+- [Hidden](hidden)
 
 You may also build your own [custom fields](custom-fields).
 
@@ -543,6 +544,26 @@ Form::make('settings')
 <DynamicSetting language="php" methods="submitActionLabel()" expressions="server" />
 
 A callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass `null` to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+
+To send field values only on submission, [submit the form directly](../panels/pages#submitting-a-form-directly).
+
+### Replacing the submit button
+
+Hide the default button and add an [action](../actions/overview) with `submit()` to the form's schema. Pressing Enter uses the default button if present, otherwise the first action in schema order that submits this form.
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+
+Form::make('project')
+    ->schema([
+        TextInput::make('name'),
+        Action::make('publish')
+            ->submit(),
+    ])
+    ->submitActionLabel(null);
+```
 
 ## Changing a field's submitted value
 

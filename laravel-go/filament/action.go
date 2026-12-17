@@ -15,9 +15,10 @@ import (
 // Action is the builder shared by actions.NewAction and account page links.
 type Action struct{ ActionBase[*Action] }
 
-func newAction(key string) *Action {
+// NewAction uses its local key as the source of its default label.
+func NewAction(key string) *Action {
 	action := &Action{}
-	action.ActionBase = NewActionBase(action, key, newAction)
+	action.ActionBase = NewActionBase(action, key, NewAction)
 
 	return action
 }
@@ -49,6 +50,7 @@ type actionComponent interface {
 	ActionGroupItem
 	authorizer() func(*Context) error
 	validatesParent() bool
+	requiresEnabledOwner() bool
 	configuredSurfaces() (surfaceSet, error)
 }
 
@@ -66,6 +68,7 @@ type ActionBase[Self any] struct {
 	authorize, before, after                        func(*Context) error
 	limits                                          []rate.Limit
 	transaction, validateParent                     bool
+	enabledOwnerRequired                            bool
 	label                                           anyProp
 	modalLabel                                      string
 	cancelParentActions, cancelParentActionsOnClose any
@@ -111,6 +114,14 @@ func (c *componentSettings) validateActionSettings() error {
 	}
 
 	return nil
+}
+
+// RequiresEnabledOwner makes all methods, including opening a modal,
+// unavailable when the action or one of its ancestors is disabled.
+func (a *ActionBase[Self]) RequiresEnabledOwner(condition bool) Self {
+	a.enabledOwnerRequired = condition
+
+	return a.self
 }
 
 // Label also supplies the accessible name of an icon button.
@@ -512,6 +523,8 @@ func (a *ActionBase[Self]) actionBase() *ActionBase[Self] { return a }
 func (a *ActionBase[Self]) authorizer() func(*Context) error { return a.authorize }
 
 func (a *ActionBase[Self]) validatesParent() bool { return a.validateParent }
+
+func (a *ActionBase[Self]) requiresEnabledOwner() bool { return a.enabledOwnerRequired }
 
 // A modal can be shared by several actions and concurrent requests.
 func (a *ActionBase[Self]) configuredModal() modalSettings {

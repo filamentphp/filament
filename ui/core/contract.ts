@@ -91,9 +91,7 @@ export interface SchemaLayout {
 export type ColumnSpan = Responsive<ColumnCount | 'full'>
 
 /** The panel page being shown, sent as the `page` prop. */
-export type Page = PageContent & (SyncedPage | DirectPage)
-
-interface PageContent {
+export interface Page {
     title: string
     /** The schema fills the page without the panel's navigation and header. */
     simple?: boolean
@@ -101,9 +99,7 @@ interface PageContent {
     subheading?: string
     schema: SchemaComponent[]
     schemaLayout?: SchemaLayout
-}
 
-interface SyncedPage {
     /**
      * The URL that runs a component's method from a POST whose JSON body holds
      * `component` (its absolute key, such as `settings.city`), `method`,
@@ -119,13 +115,6 @@ interface SyncedPage {
      * key and current state. They don't submit changes or run update hooks.
      */
     methodsUrl: string
-}
-
-/** The page's only form posts to this URL without syncing a draft. */
-interface DirectPage {
-    submitUrl: string
-    submitData?: Record<string, string>
-    status?: string
 }
 
 /**
@@ -153,6 +142,7 @@ export interface SchemaComponentProps {
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
+    hidden: FieldProps
     checkbox: CheckboxFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
@@ -707,6 +697,8 @@ export interface FormProps {
     /** Each field's initial value, by state path, such as `address.city`. */
     state: Record<string, FormValue>
     submitActionLabel: string | null
+    /** Send named controls only on submit, with the encoded form key in `X-Filament-Form`. */
+    submitDirectly?: true
     /** Absent when structural edits need a server render. */
     localItems?: LocalItems
 }

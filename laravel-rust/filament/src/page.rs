@@ -1,9 +1,10 @@
+use laravel::OrAbort;
 use laravel::config::filesystems::Filesystems;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::context::ActionStop;
-use crate::forms::disabled_component;
+use crate::forms::Form;
 use crate::panel::MethodRequest;
 use crate::schemas::{
     Component, Dispatch, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
@@ -25,7 +26,6 @@ pub struct Page {
     navigation_sort: Option<i32>,
     navigation_group: Option<String>,
     registers_navigation: bool,
-    pub(crate) submits_form_directly: bool,
     schema: Schema,
 }
 
@@ -46,7 +46,6 @@ impl Page {
             navigation_sort: None,
             navigation_group: None,
             registers_navigation: true,
-            submits_form_directly: false,
             schema: Schema::default(),
         }
     }
@@ -134,14 +133,6 @@ impl Page {
         self
     }
 
-    /// Posts the page's single visible form directly instead of calling component methods.
-    /// Use `submit_using()` instead of model persistence. The page redirects after submission.
-    #[must_use]
-    pub fn submit_form_directly(mut self, condition: bool) -> Self {
-        self.submits_form_directly = condition;
-        self
-    }
-
     /// Sets the components that make up the page's content. Components of different types go in a
     /// tuple.
     #[must_use]
@@ -185,15 +176,13 @@ impl Page {
 
     async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
         let tree = tree::root(&self.schema, context).await?;
-        if self.submits_form_directly
-            && tree
-                .entries
-                .iter()
-                .any(|entry| entry.form().is_some_and(|form| form.persistence.is_some()))
+        if let Some(problem) = tree
+            .entries
+            .iter()
+            .filter_map(|entry| entry.form())
+            .find_map(Form::direct_submission_problem)
         {
-            return Err(laravel::Error::msg(
-                "use submit_using() instead of model persistence when submitting a form directly",
-            ));
+            return Err(laravel::Error::msg(problem));
         }
         Ok(tree)
     }
@@ -206,13 +195,7 @@ impl Page {
             heading: self.heading.clone().unwrap_or_else(|| title.clone()),
             title,
             subheading: self.subheading.clone(),
-            endpoint: if self.submits_form_directly {
-                Endpoint::SubmitUrl(url)
-            } else {
-                Endpoint::MethodsUrl(url)
-            },
-            status: None,
-            submit_data: None,
+            methods_url: url,
             schema: tree
                 .render_all(&tree.roots, context, context.state())
                 .await?,
@@ -332,33 +315,21 @@ impl Page {
         maximum(&self.schema.components)
     }
 
-    /// A direct submission has no client-selected method or form key.
+    /// A direct submission addresses a single form by its absolute key.
     pub(crate) async fn submit_once(
         &self,
         context: &Context,
+        key: &str,
         input: &Map<String, Value>,
     ) -> laravel::Result<()> {
         let tree = self.tree(context).await?;
-        let mut target = None;
-        for (index, entry) in tree.entries.iter().enumerate() {
-            let Some(form) = entry.form() else {
-                continue;
-            };
-            let (hidden, disabled) = tree
-                .hidden_disabled(index, context, context.state())
-                .await?;
-            if hidden {
-                continue;
-            }
-            if target.is_some() {
-                return Err(laravel::abort(404));
-            }
-            target = Some((form, entry.key.as_deref().expect("form key"), disabled));
-        }
-
-        let (form, key, disabled) = target.ok_or_else(|| laravel::abort(404))?;
-        if disabled {
-            return Err(disabled_component());
+        let index = tree.index_of(key).or_abort(404)?;
+        let form = tree.entries[index]
+            .form()
+            .filter(|form| form.submits_directly)
+            .or_abort(404)?;
+        if !tree.usable(index, context, context.state(), true).await? {
+            return Err(laravel::abort(404));
         }
         form.submit_once(context, key, input).await
     }
@@ -371,21 +342,25 @@ impl Page {
                 .strip_prefix(key)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
         };
-        if let Some(key) = form.filter(|key| !key.is_empty()) {
-            return tree
-                .index_of(key)
-                .filter(|index| matches(key) && tree.entries[*index].form().is_some());
-        }
-        tree.index_of(component).or_else(|| {
-            tree.entries
-                .iter()
-                .enumerate()
-                .filter(|(_, entry)| entry.form().is_some())
-                .filter_map(|(index, entry)| Some((index, entry.key.as_deref()?)))
-                .filter(|(_, key)| matches(key))
-                .max_by_key(|(_, key)| key.len())
-                .map(|(index, _)| index)
-        })
+        let index = if let Some(key) = form.filter(|key| !key.is_empty()) {
+            tree.index_of(key)
+                .filter(|index| matches(key) && tree.entries[*index].form().is_some())
+        } else {
+            tree.index_of(component).or_else(|| {
+                tree.entries
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, entry)| entry.form().is_some())
+                    .filter_map(|(index, entry)| Some((index, entry.key.as_deref()?)))
+                    .filter(|(_, key)| matches(key))
+                    .max_by_key(|(_, key)| key.len())
+                    .map(|(index, _)| index)
+            })
+        }?;
+        tree.entries[index]
+            .form()
+            .is_none_or(|form| !form.submits_directly)
+            .then_some(index)
     }
 
     pub(crate) async fn upload_context(
@@ -419,11 +394,11 @@ impl Page {
     /// Runs a component's method, with protected browser state inside a form.
     pub(crate) async fn call(
         &self,
-        context: Context,
+        context: &Context,
         request: MethodRequest,
     ) -> laravel::Result<Option<Value>> {
-        let tree = self.tree(&context).await?;
-        let error = match Self::dispatch(&tree, &context, request, Dispatch::Page).await {
+        let tree = self.tree(context).await?;
+        let error = match Self::dispatch(&tree, context, request, Dispatch::Page).await {
             Ok(response) => return Ok(response),
             Err(error) => error,
         };
@@ -541,22 +516,10 @@ pub(crate) struct PageProps {
     heading: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     subheading: Option<String>,
-    #[serde(flatten)]
-    endpoint: Endpoint,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) status: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) submit_data: Option<Map<String, Value>>,
+    methods_url: String,
     schema: Vec<Node>,
     #[serde(skip_serializing_if = "SchemaLayout::is_default")]
     schema_layout: SchemaLayout,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-enum Endpoint {
-    MethodsUrl(String),
-    SubmitUrl(String),
 }
 
 /// `value`, or `None` when it's empty, which leaves a setting unset.

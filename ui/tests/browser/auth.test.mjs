@@ -52,6 +52,11 @@ const email = 'ada@example.com'
 const password = 'example password'
 
 const text = (content) => ({ type: 'text', props: { content } })
+const hidden = (name) => ({
+    type: 'hidden',
+    key: `form.${name}`,
+    props: { name },
+})
 const link = (label, url) => ({
     type: 'button',
     props: { label, url, trigger: 'link' },
@@ -69,7 +74,7 @@ const section = (...schema) => ({
 const form = (submitActionLabel, state, schema) => ({
     type: 'form',
     key: 'form',
-    props: { submitActionLabel, state },
+    props: { submitActionLabel, state, submitDirectly: true },
     schema,
 })
 
@@ -150,6 +155,24 @@ function account(
         ]),
     )
     if (address) state.email = address
+    const { token, status, schema, ...pageOptions } = options
+    if (token) {
+        state.token = token
+        fields.push(hidden('token'))
+    }
+    const body =
+        route === 'verifyEmail'
+            ? {
+                  type: 'button',
+                  key: 'resend',
+                  props: {
+                      label: submit,
+                      extraAttributes: { class: 'fi-simple-page-action' },
+                      action: { method: 'action', writing: true },
+                      successNotificationTitle: 'Email sent.',
+                  },
+              }
+            : form(submit, state, fields)
 
     return {
         component: 'filament/Page',
@@ -162,14 +185,36 @@ function account(
                 heading: title,
                 title,
                 schema: [
-                    {
-                        type: 'center',
-                        props: { maxWidth: 'md' },
-                        schema: [section(header, form(submit, state, fields))],
-                    },
+                    ...(schema ?? [
+                        {
+                            type: 'center',
+                            props: { maxWidth: 'md' },
+                            schema: [
+                                {
+                                    ...section(header, body),
+                                    props: {
+                                        extraAttributes: {
+                                            class: 'fi-simple-page-card',
+                                        },
+                                    },
+                                },
+                            ],
+                        },
+                    ]),
+                    ...(status
+                        ? [
+                              {
+                                  type: 'text',
+                                  props: {
+                                      content: status,
+                                      extraAttributes: { role: 'status' },
+                                  },
+                              },
+                          ]
+                        : []),
                 ],
-                submitUrl: `/admin/${route}`,
-                ...options,
+                methodsUrl: `/admin/${route}`,
+                ...pageOptions,
             },
             errors,
         },
@@ -234,7 +279,134 @@ async function visit(page, role, name, url, response, data) {
     }
 }
 
-test('an ordinary page posts autofilled controls and `submitData` without syncing a draft', async (context) => {
+test('direct and ordinary forms isolate edits and errors for the same field name', async (context) => {
+    const contact = form('Save', { email: '' }, [
+        input('email', 'Contact', 'email'),
+    ])
+    delete contact.props.submitDirectly
+    const invite = form('Invite', { email: '' }, [
+        input('email', 'Invitee', 'email', { live: { onBlur: true } }),
+    ])
+    invite.key = 'team.invite'
+    invite.schema[0].key = 'team.invite.email'
+    const other = form('Join', { email: '' }, [
+        input('email', 'Member', 'email'),
+    ])
+    other.key = 'join'
+    other.schema[0].key = 'join.email'
+    const options = { schema: [contact, invite, other] }
+    const page = await start(context, account('login', options))
+    const requests = []
+    const pending = Promise.withResolvers()
+    await page.route('https://filament.test/admin/login', async (route) => {
+        const request = route.request()
+        const target = request.headers()['x-filament-form']
+        requests.push([target, request.postDataJSON()])
+        if (target) {
+            await pending.promise
+            invite.props.state.email = 'next@example.com'
+            return route.fulfill({
+                headers: { 'X-Inertia': 'true' },
+                json: account('login', options, { email: 'Invite expired.' }),
+            })
+        }
+        return route.fulfill({
+            json: {
+                result: null,
+                errors: { email: 'Contact already exists.' },
+            },
+        })
+    })
+    await page.getByLabel('Invitee').fill(email)
+    await page.getByLabel('Member').fill('member@example.com')
+    await page.getByLabel('Contact').fill('contact@example.com')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByLabel('Contact')).toHaveAccessibleDescription(
+        'Contact already exists.',
+    )
+    await page.getByLabel('Invitee').press('Enter')
+    await expect(page.getByRole('button', { name: 'Join' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
+    await page.getByLabel('Member').press('Enter')
+    pending.resolve()
+    await expect(page.getByLabel('Invitee')).toHaveAccessibleDescription(
+        'Invite expired.',
+    )
+    await expect(page.getByRole('button', { name: 'Join' })).toBeEnabled()
+    await expect(page.getByLabel('Invitee')).toHaveValue('next@example.com')
+    await expect(page.getByLabel('Member')).toBeFocused()
+    await expect(page.getByLabel('Member')).toHaveValue('member@example.com')
+    await expect(page.getByLabel('Member')).toHaveAccessibleDescription('')
+    await expect(page.getByLabel('Contact')).toHaveAccessibleDescription(
+        'Contact already exists.',
+    )
+    expect(requests).toEqual([
+        [
+            undefined,
+            expect.objectContaining({
+                component: 'form',
+                method: 'submit',
+                state: { email: 'contact@example.com' },
+            }),
+        ],
+        ['team.invite', { email }],
+    ])
+})
+
+test('Enter uses Save before a sibling submitter and follows a replaced submit action', async (context) => {
+    const field = input('name', 'Name', 'text', { live: { onBlur: true } })
+    const button = (key) => ({
+        type: 'button',
+        key,
+        props: { label: key, submit: true, arguments: { key } },
+    })
+    const editor = form(null, { name: '' }, [field, button('form.original')])
+    delete editor.props.submitDirectly
+    const invitation = form('Save', { email: '' }, [
+        input('email', 'Email', 'email'),
+    ])
+    invitation.key = 'invitation'
+    invitation.schema[0].key = 'invitation.email'
+    const repeat = button('repeat')
+    repeat.props.submit = 'invitation'
+    const options = { schema: [editor, invitation, repeat] }
+    const page = await start(context, account('login', options))
+    const requests = []
+    await page.route('https://filament.test/admin/login', (route) => {
+        const request = route.request().postDataJSON()
+        requests.push(request)
+        if (!request.component)
+            return route.fulfill({
+                headers: { 'X-Inertia': 'true' },
+                json: account('login', options),
+            })
+        return route.fulfill({
+            json: {
+                result: null,
+                state: request.state,
+                schema: [field, button('form.publish')],
+            },
+        })
+    })
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Email').press('Enter')
+    await expect.poll(() => requests.length).toBe(1)
+    await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
+    await page.getByLabel('Name').fill('Asha')
+    await page.getByLabel('Name').blur()
+    await expect(
+        page.getByRole('button', { name: 'form.publish' }),
+    ).toBeVisible()
+    await page.getByLabel('Name').press('Enter')
+    await expect.poll(() => requests.length).toBe(3)
+    expect(requests[0]).toEqual({ email })
+    expect(requests[2]).toMatchObject({
+        method: 'submit',
+        arguments: { key: 'form.publish' },
+    })
+})
+
+test('an ordinary page posts autofilled controls and hidden fields without sending edits', async (context) => {
     const support = {
         component: 'filament/Page',
         url: '/admin/support',
@@ -245,14 +417,14 @@ test('an ordinary page posts autofilled controls and `submitData` without syncin
             page: {
                 title: 'Support',
                 heading: 'Contact support',
-                submitUrl: '/admin/tickets',
-                submitData: { source: 'panel', queue: 'billing' },
+                methodsUrl: '/admin/tickets',
                 schema: [
                     form(
                         'Send request',
                         {
                             'contact.email': '',
                             source: 'other',
+                            queue: 'billing',
                             region: null,
                             quantity: null,
                         },
@@ -261,6 +433,7 @@ test('an ordinary page posts autofilled controls and `submitData` without syncin
                                 live: { onBlur: false, debounce: 1 },
                             }),
                             input('source', 'Source', 'text'),
+                            hidden('queue'),
                             {
                                 type: 'select',
                                 key: 'form.region',
@@ -312,7 +485,7 @@ test('an ordinary page posts autofilled controls and `submitData` without syncin
     support.props.errors = { 'contact.email': 'Use a work address.' }
     await visit(page, 'button', 'Send request', '/admin/tickets', support, {
         'contact.email': email,
-        source: 'panel',
+        source: 'other',
         queue: 'billing',
         region: null,
         quantity: null,
@@ -397,16 +570,34 @@ test('direct submit actions reject method arguments and apply `resetFormAfterSub
         account('register', { ...options, status: 'Added.' }),
         { name: 'Anonymous', passcode: password },
     )
-    await expect(page.locator('form').getByRole('status')).toHaveText('Added.')
+    await expect(page.getByRole('main').getByRole('status')).toHaveText(
+        'Added.',
+    )
     await expect(name).toHaveValue('Guest')
     await expect(address).toHaveValue(email)
     await expect(code).toHaveValue('')
+
+    await name.fill('Asha')
+    await code.fill(password)
+    options.schema[0].props.state.name = 'Asha'
+    await visit(
+        page,
+        'button',
+        'Add another',
+        '/admin/register',
+        account('register', { ...options, status: 'Updated.' }),
+        { email, name: 'Asha', passcode: password },
+    )
+    await expect(page.getByRole('main').getByRole('status')).toHaveText(
+        'Updated.',
+    )
+    await expect(name).toHaveValue('Asha')
 })
 
-test('changing `submitData` resets a preserved page with the same `submitUrl`', async (context) => {
+test('changing initial direct form state resets only that form on a preserved page', async (context) => {
     const first = account('resetPassword', {
         email,
-        submitData: { token: 'first-link' },
+        token: 'first-link',
     })
     first.props.panel = authenticated
     const page = await start(context, first)
@@ -415,12 +606,14 @@ test('changing `submitData` resets a preserved page with the same `submitUrl`', 
     const secondEmail = 'grace@example.com'
     const next = account('resetPassword', {
         email: secondEmail,
-        submitData: { token: 'second-link' },
+        token: 'second-link',
     })
     await visit(page, 'button', 'Sign out', signOut.props.url, next, {})
     await expect(page.getByLabel('Email address')).toHaveValue(secondEmail)
     await expect(secret).toHaveValue('')
-    expect(await page.locator('#app').innerHTML()).not.toContain('second-link')
+    await expect(page.locator('input[type=hidden][name=token]')).toHaveValue(
+        'second-link',
+    )
     await expect(page).toHaveURL('https://filament.test/admin/resetPassword')
     await secret.fill(password)
     await page.getByLabel('Confirm password').fill(password)
@@ -428,7 +621,7 @@ test('changing `submitData` resets a preserved page with the same `submitUrl`', 
         page,
         'button',
         'Reset password',
-        next.props.page.submitUrl,
+        next.props.page.methodsUrl,
         next,
         {
             email: secondEmail,
@@ -643,15 +836,21 @@ test('registration leads to verification with separate resend and sign-out actio
         page.getByText(`Follow the link sent to ${email}.`),
     ).toBeVisible()
     await expect(page.locator('input')).toHaveCount(0)
-    await visit(
-        page,
-        'button',
-        'Resend verification email',
-        '/admin/verifyEmail',
-        account('verifyEmail', { status: 'Email sent.' }),
-        {},
+    await expect(page.locator('form')).toHaveCount(0)
+    await page.route('https://filament.test/admin/verifyEmail', (route) =>
+        route.fulfill({ json: { result: null } }),
     )
-    await expect(page.getByRole('status')).toHaveText('Email sent.')
+    const resend = page.waitForRequest(
+        'https://filament.test/admin/verifyEmail',
+    )
+    await page
+        .getByRole('button', { name: 'Resend verification email' })
+        .click()
+    expect((await resend).postDataJSON()).toMatchObject({
+        component: 'resend',
+        method: 'action',
+    })
+    await expect(page.getByText('Email sent.').first()).toBeVisible()
     await visit(
         page,
         'button',
@@ -708,7 +907,7 @@ test('the reset request submits only the email and announces the server status',
 })
 
 test('a password reset posts the supplied email and token and shows token errors', async (context) => {
-    const reset = { email, submitData: { token: 'example-token' } }
+    const reset = { email, token: 'example-token' }
     const page = await start(context, account('resetPassword', reset))
     await expect(page.getByLabel('Email address')).toHaveValue(email)
     await page.getByLabel('Password', { exact: true }).fill(password)
@@ -808,7 +1007,7 @@ test('a centered schema follows the responsive container and local width express
 test('a custom login schema lays out the header outside the section and keeps live edits local', async (context) => {
     const options = {
         title: 'Staff portal',
-        submitUrl: '/staff/session',
+        methodsUrl: '/staff/session',
         schemaLayout: { columns: { md: 2 } },
         schema: [
             {
@@ -862,14 +1061,14 @@ test('a custom login schema lays out the header outside the section and keeps li
         page,
         'button',
         'Continue',
-        options.submitUrl,
+        options.methodsUrl,
         account('login', options, { password: 'Try again.' }),
         { email, password },
     )
     await expect(secret).toHaveAccessibleDescription('Try again.')
     await expect(secret).toHaveValue('')
     await expect(secret).toBeFocused()
-    expect(requests).toEqual([`https://filament.test${options.submitUrl}`])
+    expect(requests).toEqual([`https://filament.test${options.methodsUrl}`])
 })
 
 test('a custom account form submits boolean fields and clears renamed passwords', async (context) => {
@@ -1115,6 +1314,27 @@ test('confirming a login action submits the enclosing account form exactly once'
     await expect(secret).toHaveValue(password)
     expect(requests).toEqual([])
 
+    const hold = Promise.withResolvers()
+    const target = `https://filament.test${loginUrl}`
+    await page.route(
+        target,
+        async (route) => {
+            await hold.promise
+            await route.fulfill({
+                headers: { 'X-Inertia': 'true' },
+                json: account('login', options, { email: 'Check your email.' }),
+            })
+        },
+        { times: 1 },
+    )
+    await secret.press('Enter')
+    await page.getByRole('button', { name: 'Proceed' }).click()
+    await expect(login).toBeFocused()
+    hold.resolve()
+    await expect(page.getByLabel('Email address')).toBeFocused()
+    expect(requests).toEqual([target])
+
+    await secret.fill(password)
     await secret.press('Enter')
     await visit(
         page,
@@ -1124,9 +1344,11 @@ test('confirming a login action submits the enclosing account form exactly once'
         account('login', { ...options, status: 'Submitted' }),
         { email, password },
     )
-    await expect(page.getByRole('status')).toHaveText('Submitted')
+    await expect(page.getByRole('main').getByRole('status')).toHaveText(
+        'Submitted',
+    )
     await expect(secret).toHaveValue('')
-    expect(requests).toEqual([`https://filament.test${loginUrl}`])
+    expect(requests).toEqual([target, target])
 })
 
 test('account errors reveal collapsed fields without resetting other disclosures', async (context) => {
@@ -1411,15 +1633,25 @@ test('Enter follows the conditional account submit action without bypassing it',
 test('Enter activates a sibling account action targeting the form by key', async (context) => {
     const options = {
         schema: [
+            confirmedButton(
+                'login',
+                { label: 'Log in', submit: 'form' },
+                {
+                    props: {
+                        heading: 'Sign in?',
+                        submitActionLabel: 'Proceed',
+                    },
+                },
+            ),
             form(null, { email, password: null }, [
                 input('email', 'Email address', 'email'),
                 input('password', 'Password', 'password'),
+                {
+                    type: 'button',
+                    key: 'form.alternate',
+                    props: { label: 'Alternate', submit: true },
+                },
             ]),
-            {
-                type: 'button',
-                key: 'login',
-                props: { label: 'Log in', submit: 'form' },
-            },
         ],
     }
     const page = await start(context, account('login', options))
@@ -1432,6 +1664,7 @@ test('Enter activates a sibling account action targeting the form by key', async
         }),
     )
     await secret.press('Enter')
+    await page.getByRole('button', { name: 'Proceed' }).click()
     await expect(page.getByRole('status')).toHaveText('Submitted')
     await expect(secret).toHaveValue('')
 })

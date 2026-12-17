@@ -7,6 +7,7 @@ import {
     type ReactElement,
     type ReactNode,
     type Ref,
+    useCallback,
     useContext,
     useEffect,
     useImperativeHandle,
@@ -33,7 +34,7 @@ import {
 } from './action-trigger'
 import { Button, type ButtonProps } from './button'
 import { useComponentMethod } from './component-methods'
-import { FormContext, LocalFieldContext } from './form'
+import { FormContext, useFieldState } from './form'
 import {
     blocksResubmission,
     failureMessage,
@@ -52,7 +53,8 @@ import { SurfaceActivityContext } from './surface-context'
 import { useSurface } from './use-surface'
 
 interface ButtonScope {
-    post?: (url: URL) => Promise<void>
+    inertia?: boolean
+    primary?: boolean
     edit?: () => ItemEdit
     /** A drag handle invokes its action on drop instead of on click. */
     drop?: Ref<(items: string[]) => void>
@@ -172,7 +174,7 @@ export function Action({
     const targets = useContext(FormTargetsContext)
     const activity = useContext(SurfaceActivityContext)
     const form = useContext(FormContext)
-    const enclosingForm = useContext(LocalFieldContext) ?? form
+    const enclosingForm = useFieldState()
     const methods = useComponentMethod(action?.component ?? componentKey)
     const [pending, setPending] = useState(false)
     const [validating, setValidating] = useState(false)
@@ -208,7 +210,12 @@ export function Action({
             ? (enclosingForm?.componentKey ?? activity?.applyForm)
             : submit
     const primary =
-        (scope.modalLabels || scope.footerForm) && address === 'footer.submit'
+        scope.primary ||
+        ((scope.modalLabels || scope.footerForm) && address === 'footer.submit')
+    const saving =
+        formKey &&
+        formKey === enclosingForm?.componentKey &&
+        enclosingForm.submitting
     const blocked =
         disabled ||
         operation.disabled ||
@@ -364,6 +371,7 @@ export function Action({
                     submitters.set(target, {
                         arguments: supplied,
                         resetFormAfterSubmit,
+                        trigger: confirmation?.trigger ?? group?.trigger(),
                     })
                     try {
                         // Named controls can shadow the form's own methods.
@@ -455,7 +463,7 @@ export function Action({
                 await navigate(
                     safeUrl,
                     { postToUrl, openUrlInNewTab },
-                    scope.post,
+                    scope.inertia,
                 )
             if (action) succeeded(!!response.replacement)
             if (signal && !detached) return response.replacement
@@ -655,6 +663,26 @@ export function Action({
             )
     })
 
+    const scoped =
+        scope.componentKey === undefined || scope.componentKey === componentKey
+            ? scope.attributes
+            : undefined
+    const scopedRef = scoped?.ref
+    const actions = targets?.submitActions
+    const submitKey = primary ? formKey : componentKey
+    const ref = useCallback(
+        (node: HTMLElement | null) => {
+            if (formKey && submitKey && actions) {
+                if (node) actions.set(submitKey, node)
+                else if (actions.get(submitKey) === element.current)
+                    actions.delete(submitKey)
+            }
+            element.current = node
+            scopedRef?.(node)
+        },
+        [actions, formKey, submitKey, scopedRef],
+    )
+
     if (hiddenTrigger) return null
 
     const look = actionTrigger(
@@ -672,21 +700,10 @@ export function Action({
         },
         { text, color: buttonColor, inMenu: Boolean(group) },
     )
-    const scoped =
-        scope.componentKey === undefined || scope.componentKey === componentKey
-            ? scope.attributes
-            : undefined
     const attributes = {
         ...actionAttributes(extraAttributes),
         ...scoped,
-        ref: (node: HTMLElement | null) => {
-            element.current = node
-            if (primary && formKey && targets) {
-                if (node) targets.primarySubmitters.set(formKey, node)
-                else targets.primarySubmitters.delete(formKey)
-            }
-            scoped?.ref?.(node)
-        },
+        ref,
         size: look.size,
         'aria-keyshortcuts': keys ? hint.ariaKeyshortcuts : undefined,
         color: buttonColor,
@@ -703,11 +720,12 @@ export function Action({
         focusableWhenDisabled:
             pending ||
             validating ||
+            Boolean(saving) ||
             Boolean(operation.busy) ||
             Boolean(scope.toolbar),
         'aria-label':
             scope.content === undefined ? withBadge(name, badge) : undefined,
-        'aria-busy': pending || validating || undefined,
+        'aria-busy': pending || validating || saving || undefined,
         'aria-haspopup': surface ? ('dialog' as const) : undefined,
         'data-fi-action': address || undefined,
         'data-fi-surface-close': close ? '' : undefined,

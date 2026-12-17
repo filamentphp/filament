@@ -1286,6 +1286,25 @@ async fn actions_can_change_the_select_mode_by_replacing_only_the_subject() {
 }
 
 #[laravel::test]
+async fn read_only_actions_can_require_an_enabled_owner() {
+    let read = |name| {
+        Action::new(name)
+            .requires_enabled_owner(true)
+            .action(Method::new(|_, _: IgnoredAny| async { Ok(()) }))
+    };
+    let app = common::form_app(Form::new("form").disabled(true).schema([
+        read("restricted"),
+        read("available").requires_enabled_owner(false),
+    ]));
+    for (component, status) in [("form.restricted", 404), ("form.available", 200)] {
+        app.post(METHODS)
+            .json(common::call(component, "action", json!({}), json!({})))
+            .await
+            .assert_status(status);
+    }
+}
+
+#[laravel::test]
 async fn denied_actions_are_hidden_and_cannot_be_opened_or_called() {
     let app = common::form_app(
         Form::new("form").schema([Action::new("remove")
@@ -2581,6 +2600,33 @@ async fn invalid_actions_and_fixed_surface_schemas_fail_startup() {
             common::app([Panel::new("admin").pages([Page::new("settings").content([component])])]);
         let _ = app.boot().await.expect_err("invalid configuration");
     }
+}
+
+#[laravel::test]
+async fn mounted_surfaces_reject_direct_forms_at_startup_and_when_resolving_callbacks() {
+    let modal = Modal::new().schema([Form::new("draft").submit_directly(true)]);
+    let app = common::form_app(Form::new("settings").surface("editor", modal));
+    let error = app.boot().await.expect_err("direct form in a surface");
+    assert!(error.to_string().contains("submit_directly()"));
+
+    let modal = Modal::new().schema(|context: Context| async move {
+        Ok([Form::new("draft").submit_directly(context.arguments().contains_key("direct"))])
+    });
+    let app = common::form_app(Form::new("settings").surface("editor", modal));
+    app.boot().await.expect("dynamic surface");
+    let prepare = |mount| {
+        common::call(
+            "settings",
+            "prepareSurface",
+            json!({"surface":"editor", "mount":mount}),
+            json!({}),
+        )
+    };
+    app.post(METHODS).json(prepare(json!({}))).await.assert_ok();
+    app.post(METHODS)
+        .json(prepare(json!({"direct":true})))
+        .await
+        .assert_server_error();
 }
 
 #[laravel::test]

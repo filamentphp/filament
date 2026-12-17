@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -39,6 +40,7 @@ type Panel struct {
 	middlewareGroup          *web.Stack
 	middleware               []web.Middleware
 	auth                     panelAuthentication
+	login                    bool
 	registration             bool
 	passwordReset            bool
 	verification             bool
@@ -50,7 +52,7 @@ type Panel struct {
 	registrationPage         func(*RegistrationPage)
 	requestPasswordResetPage func(*RequestPasswordResetPage)
 	resetPasswordPage        func(*ResetPasswordPage)
-	emailVerificationPage    func(*AuthPage)
+	emailVerificationPage    func(*EmailVerificationPage)
 	pages                    []*Page
 	groups                   []*NavigationGroup
 }
@@ -146,9 +148,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	}
 
 	var screens []authScreen
-	var registerAuthRoutes func(*routing.Router)
-	if p.auth != nil {
-		logout := newAction("logout").Label("Sign out").Color(ColorGray).URL(p.authURL("logout")).PostToURL(true)
+	var registerAuthRoutes func(*routing.Router, map[*Page]int64)
+	if p.login {
+		logout := NewAction("logout").Label("Sign out").Color(ColorGray).URL(p.authURL("logout")).PostToURL(true)
 		if p.logoutAction != nil {
 			p.logoutAction(logout)
 		}
@@ -167,7 +169,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 
 	app.ViewFuncs(viteFuncs)
 	app.Middleware(func(stack *laravel.Middleware) {
-		stack.Global.Prepend(web.MiddlewareFunc(p.decodeUploadState))
+		stack.Global.Prepend(p.decodeUploadState(uploadLimits))
 	})
 
 	var accountRoutes *routing.Router
@@ -206,23 +208,11 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				return p.renderPage(r, page, pageView{url: withQuery(r, url), current: page, showActions: true})
 			}).Name(pageName)
 
-			if page.submitFormDirectly {
-				route.Post(url, func(r *web.Request) *web.Response {
-					if failure := p.submitForm(r, page); failure != nil {
-						return failure
-					}
-
-					return web.Redirect(withQuery(r, url))
-				}).Name(pageName + ".submit").Limits(web.Limits{Body: maxMethodBody})
-
-				continue
-			}
-
 			// A method request holds a form's state, which needs far less
 			// than the app's default body limit, and decoding a body costs
 			// several times its size. The route's limit applies before any
 			// middleware reads the body, such as to find a CSRF token.
-			route.Post(url, p.callMethod(page)).Name(pageName + ".methods").Limits(web.Limits{
+			route.Post(url, p.callMethod(page, nil)).Name(pageName + ".methods").Limits(web.Limits{
 				Body: maxMethodBody, Uploads: uploadLimits[page], Files: 1,
 			})
 		}
@@ -237,7 +227,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		// Laravel registers application web routes after package web routes.
 		// Wait for their mail route names, retaining this panel's web stack.
 		app.Bare(func(*routing.Router, *config.Config) {
-			registerAuthRoutes(accountRoutes)
+			registerAuthRoutes(accountRoutes, uploadLimits)
 		})
 	}
 
@@ -325,8 +315,6 @@ type pageView struct {
 	url         string
 	current     *Page
 	showActions bool
-	status      string
-	submitData  map[string]string
 }
 
 func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Response {
@@ -335,7 +323,6 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 	if err != nil {
 		return web.Fail(err)
 	}
-	props.Status, props.SubmitData = view.status, view.submitData
 
 	panel := panelProps{
 		ID:         p.id,
@@ -359,18 +346,6 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 	}
 
 	return inertia.Render("filament/Page", inertia.Props{"panel": panel, "page": props})
-}
-
-func (p *Panel) submitForm(r *web.Request, page *Page) *web.Response {
-	input, err := r.Bind[map[string]any]()
-	if err != nil {
-		return submissionFailure(r, err)
-	}
-	if err := page.submitForm(p.withMemo(r, page), input); err != nil {
-		return submissionFailure(r, err)
-	}
-
-	return nil
 }
 
 func submissionFailure(r *web.Request, err error) *web.Response {
@@ -525,10 +500,41 @@ func (m maxBytes) Validate(_ context.Context, field validation.Field) error {
 // callMethod runs a method of one of page's components, such as the search
 // of a select. A POST keeps the form's state, which may be sensitive, out of
 // URLs and logs. An unknown component or method is a 404.
-func (p *Panel) callMethod(page *Page) web.Handler {
+func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 	return func(r *web.Request) (result *web.Response) {
 		if operations, ok := r.Header["X-Filament-Upload"]; ok {
 			return page.handleUpload(p.withMemo(r, page), operations)
+		}
+
+		if keys, direct := r.Header["X-Filament-Form"]; direct || afterSubmit != nil {
+			input, err := r.Bind[map[string]any]()
+			if err != nil {
+				return submissionFailure(r, err)
+			}
+			// Built-in account forms also accept plain posts. An explicit
+			// header always wins, even for fields named component and method.
+			_, component := input["component"]
+			_, method := input["method"]
+			if direct || !r.IsJSON() || !component || !method {
+				key := "form"
+				if direct {
+					if len(keys) != 1 {
+						return web.Abort(http.StatusNotFound)
+					}
+					key, err = url.PathUnescape(keys[0])
+					if err != nil || key == "" || len(key) > maxNameBytes {
+						return web.Abort(http.StatusNotFound)
+					}
+				}
+				if err := page.submitForm(p.withMemo(r, page), key, input); err != nil {
+					return submissionFailure(r, err)
+				}
+				if afterSubmit != nil {
+					return afterSubmit(r)
+				}
+
+				return web.Redirect(withQuery(r, p.url(page)))
+			}
 		}
 
 		if err := requireJSON(r); err != nil {

@@ -1479,6 +1479,7 @@ dependencies = [
  "jiff 1.1.0",
  "laravel-rust",
  "laravel-rust-http",
+ "percent-encoding",
  "serde",
  "serde_json",
  "sha2",

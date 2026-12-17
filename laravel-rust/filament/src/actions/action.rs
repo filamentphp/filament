@@ -366,8 +366,10 @@ impl Action {
         self
     }
 
-    pub(crate) fn require_enabled_owner(mut self) -> Self {
-        self.component.action_node().requires_enabled_owner = true;
+    /// Blocks even read-only methods, such as opening a modal, while the owner is disabled.
+    #[must_use]
+    pub fn requires_enabled_owner(mut self, condition: bool) -> Self {
+        self.component.action_node().requires_enabled_owner = condition;
         self
     }
 

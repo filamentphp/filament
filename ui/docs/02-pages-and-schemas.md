@@ -11,9 +11,9 @@ Filament for Laravel PHP, Laravel Rust and Laravel Go send the same Inertia prop
 Every panel page renders the Inertia page `filament/Page` with these props:
 
 - `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
-- `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and either `methodsUrl` or `submitUrl`.
+- `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and `methodsUrl`.
 
-On pages with `methodsUrl`, components [call methods](custom-components#calling-methods-on-the-server) at that URL and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server.
+Components [call methods](custom-components#calling-methods-on-the-server) at `methodsUrl` and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server by default.
 
 Filament renders `panel.actions` in the topbar or below a simple page. Panel actions only support URLs, not server methods, form submissions or modals. With `postToUrl: true`, a panel action such as Sign out posts to its same-origin `url` through Inertia in the current tab.
 
@@ -25,15 +25,13 @@ The `center` component centers its child schema in the available space and accep
 
 ### Submitting a form directly
 
-On pages with `submitUrl`, such as authentication pages, the page's single form posts its named controls to that URL through Inertia. [`useField()`](custom-fields#binding-a-field-to-its-state) keeps changes local. Live updates and component methods aren't available.
+With `submitDirectly: true`, a form posts its named controls to `methodsUrl` through Inertia. The `X-Filament-Form` header identifies the form by its URL-encoded absolute key. [`useField()`](custom-fields#binding-a-field-to-its-state) keeps changes local. Other forms on the same page can still use live updates and component methods.
 
 Give each input the field's full `name`, including any dots in the state path. An enabled named checkbox sends `true` or `false`, even when unchecked. Filament clears password fields bound to `useField()` when submission starts.
 
-`page.submitData` adds string values to the POST, replacing any controls with the same names. For example, a password reset page includes the reset token in `submitData`.
+Only the submitted form displays the validation messages Inertia returns. You can include a `hidden` field to submit a value without displaying a control. Always validate hidden values on the server.
 
-The form displays validation messages from Inertia's `errors` prop and an optional message from `page.status`.
-
-Submit actions may set `resetFormAfterSubmit` to an array of field paths to retain while resetting the other fields to their initial values after success. Passwords are never retained. Submit actions with `arguments` require a page with `methodsUrl` and won't submit a direct form.
+Submit actions may set `resetFormAfterSubmit` to an array of field paths to retain while resetting the other fields to their initial values after success. Passwords are never retained. Submit actions with `arguments` require an ordinary form.
 
 ### Resolving Filament's pages
 
@@ -56,7 +54,7 @@ void createInertiaApp({
 
 Each panel page loads its panel's [theme](themes) instead of your app's CSS. A visit between your app's pages and a panel's, or between two panels, loads the new page in full.
 
-An Inertia visit with `preserveState: true` keeps a mounted form's draft while its `methodsUrl` or `submitUrl` and `submitData` stay the same. Changing the URL, including its query string, or `submitData` resets the page's schema and drafts.
+An Inertia visit with `preserveState: true` keeps a mounted form's edits while `methodsUrl` stays the same. Changing the URL, including its query string, resets the page's schema and edits. Changing the initial state of a direct form, such as its password reset token, resets that form.
 
 ## Rendering schemas
 

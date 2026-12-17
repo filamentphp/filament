@@ -100,6 +100,28 @@ async fn receive(app: &Application) -> String {
 }
 
 #[laravel::test]
+async fn uploads_only_resolve_for_the_ordinary_form_on_a_mixed_page() {
+    let form =
+        |key| Form::new(key).schema([FileUpload::new("attachment").upload(upload("documents"))]);
+    let app =
+        common::app([Panel::new("admin")
+            .pages([Page::new("settings")
+                .content([form("direct").submit_directly(true), form("settings")])])]);
+    app.scope(async || {
+        storage::fake("local").expect("local");
+        app.post(METHODS)
+            .header("x-filament-upload", "upload")
+            .header("x-owner", "member")
+            .form([("component", "direct.attachment"), ("form", "direct")])
+            .attach("file", Attachment::from_data(PNG, "file.png"))
+            .await
+            .assert_not_found();
+        receive(&app).await;
+    })
+    .await;
+}
+
+#[laravel::test]
 async fn only_an_authorized_upload_writes_a_temporary_file_under_a_generated_key() {
     let app = common::app([panel("admin", [upload("documents")])]);
     app.scope(async || {

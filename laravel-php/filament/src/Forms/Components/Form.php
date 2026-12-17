@@ -48,6 +48,8 @@ class Form extends Component
 
     protected ?ModelPersistence $persistence = null;
 
+    protected bool $shouldSubmitDirectly = false;
+
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $submitActionLabel = 'Save';
 
@@ -109,6 +111,10 @@ class Form extends Component
             return;
         }
 
+        if ($this->shouldSubmitDirectly()) {
+            throw new LogicException('Use `submitUsing()` instead of model persistence when submitting a form directly.');
+        }
+
         if ($this->subjectBinding === null || ($this->subjectBinding->getSubjectType() === null && ! $this->subjectBinding->isDynamic())) {
             throw new LogicException('ModelPersistence requires an Eloquent model. Configure the form with subject().');
         }
@@ -144,6 +150,18 @@ class Form extends Component
         $this->fillUsing = $callback;
 
         return $this;
+    }
+
+    public function submitDirectly(bool $condition = true): static
+    {
+        $this->shouldSubmitDirectly = $condition;
+
+        return $this;
+    }
+
+    public function shouldSubmitDirectly(): bool
+    {
+        return $this->shouldSubmitDirectly;
     }
 
     public function submitUsing(Closure $callback): static
@@ -220,6 +238,10 @@ class Form extends Component
             ->withExpressionValues(static fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
         $surfaces = $this->renderOwnSurfaces($context, $state, $tree);
         $props = ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label];
+
+        if ($this->shouldSubmitDirectly()) {
+            $props['submitDirectly'] = true;
+        }
 
         if (($attributes = $this->getExtraAttributes($context->at(clone $state))) !== []) {
             $props['extraAttributes'] = $attributes;
@@ -784,7 +806,7 @@ class Form extends Component
         abort_if($isForm && $isDisabled, 403, 'This component is disabled.');
 
         if (! $isForm) {
-            if ($entry === null || $method === null || $entry->isHidden($context, $state) || ($isDisabled && $entry->component instanceof Action && $entry->component->requiresEnabled)) {
+            if ($entry === null || $method === null || $entry->isHidden($context, $state) || ($isDisabled && $entry->component instanceof Action && $entry->component->doesRequireEnabledOwner())) {
                 abort(404);
             }
 

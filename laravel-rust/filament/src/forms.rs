@@ -825,6 +825,7 @@ mod field;
 mod field_name;
 mod file_upload;
 mod form;
+mod hidden;
 mod item_count;
 mod limit;
 mod repeater;
@@ -855,6 +856,7 @@ pub(crate) use form::disabled_component;
 pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
+pub use hidden::Hidden;
 pub use limit::Limit;
 #[cfg(feature = "database")]
 pub(crate) use repeater::ItemPermissions;

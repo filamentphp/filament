@@ -22,6 +22,7 @@ use laravel::validation::InvalidInput;
 use laravel::{db, mail};
 use serde_json::Value;
 
+use common::Submission;
 use user::User;
 
 db::migrations!(fn migrations = "tests/fixtures/authentication");
@@ -69,7 +70,7 @@ fn app() -> Application {
                             .header(|header| header.heading("Create an account").without_logo())
                             .form(|fields| fields.name(|name| name.label("Full name")))
                             .submit_action_label("Join")
-                            .content(|header, form| (header, form.columns(2)))
+                            .content(|header, form, status| (header, form.columns(2), status))
                     })
                     .request_password_reset_page(|page| {
                         page.form(|fields| [fields.email.label("Account email")])
@@ -230,7 +231,7 @@ async fn the_rendered_login_form_handles_filtered_data_once_without_flashing_cre
                     .login::<User>()
                     .can_access_panel(true)
                     .login_page(|page| {
-                        page.content(move |_, form| {
+                        page.content(move |_, form, _| {
                             let recorded = Arc::clone(&recorded);
                             [Section::new("").key("card").schema([form
                                 .key("entry")
@@ -266,14 +267,16 @@ async fn the_rendered_login_form_handles_filtered_data_once_without_flashing_cre
         app.post("/team/login")
             .from("/team/login")
             .header("X-Inertia", "true")
+            .header("X-Filament-Form", "card.entry")
             .form([("code", code)])
             .await
             .assert_redirect_back_with_errors(&["code"])
             .assert_session_missing("_old_input");
     }
     app.post("/team/login")
+        .header("X-Filament-Form", "card.entry")
         .json(json!({
-            "code": "harbour", "helper": "ignored", "extra": true, "method": "afterStateUpdated",
+            "code": "harbour", "helper": "ignored", "extra": true, "component": "form", "method": "afterStateUpdated",
             "arguments": {"id": 1},
         }))
         .await
@@ -423,6 +426,7 @@ async fn custom_registration_and_password_handlers_replace_the_operations_and_su
         .remove("password_confirmation");
     let mut reset = registered.clone();
     reset.as_object_mut().expect("registration").remove("name");
+    reset["token"] = "issued".into();
     for (page, destination, expected) in [
         ("register", "/team/register", registered),
         (
@@ -438,8 +442,10 @@ async fn custom_registration_and_password_handlers_replace_the_operations_and_su
             .assert_invalid(&["email"]);
         assert!(submissions.lock().expect("submissions").is_empty());
 
+        let mut input = registration();
+        input["token"] = "issued".into();
         app.post(format!("/team/{page}"))
-            .json(registration())
+            .json(input)
             .await
             .assert_redirect_to(destination)
             .assert_guest()
@@ -462,7 +468,7 @@ async fn a_replacement_form_without_a_handler_validates_but_does_not_register_a_
                     .registration(create_user)
                     .registration_page(|page| {
                         page.form_content_component(|_| {
-                            Form::new("replacement").schema([
+                            Form::new("replacement").submit_directly(true).schema([
                                 TextInput::new("name").required(true),
                                 TextInput::new("email"),
                                 TextInput::new("password").password(),
@@ -475,10 +481,12 @@ async fn a_replacement_form_without_a_handler_validates_but_does_not_register_a_
         .create();
 
     app.post("/team/register")
+        .header("X-Filament-Form", "replacement")
         .json(json!({}))
         .await
         .assert_invalid(&["name"]);
     app.post("/team/register")
+        .header("X-Filament-Form", "replacement")
         .json(registration())
         .await
         .assert_redirect_to("/team/register")
@@ -487,71 +495,96 @@ async fn a_replacement_form_without_a_handler_validates_but_does_not_register_a_
 }
 
 #[laravel::test]
-async fn direct_pages_reject_persistence_before_resolving_the_model() {
+async fn direct_forms_reject_persistence_before_resolving_the_model() {
+    fn persistent(form: Form) -> Form {
+        form.subject(
+            Subject::of::<User>().resolve_using(|_| async { Err::<User, _>(laravel::abort(404)) }),
+        )
+        .persistence(ModelPersistence::<User>::new().authorize_using(|_, _| async { Ok(()) }))
+    }
+
     let app = configure()
         .with_providers(|providers| {
-            let persistent = |form: Form| {
-                form.subject(
-                    Subject::of::<User>()
-                        .resolve_using(|_| async { Err::<User, _>(laravel::abort(404)) }),
-                )
-                .persistence(
-                    ModelPersistence::<User>::new().authorize_using(|_, _| async { Ok(()) }),
-                )
-            };
             providers.add(
                 Panel::new("team")
                     .login::<User>()
                     .can_access_panel(true)
                     .login_page(|page| page.form_content_component(persistent)),
             );
+        })
+        .create();
+    let error = app.boot().await.expect_err("persistent login form");
+    assert!(error.to_string().contains("use submit_using()"));
+
+    let app = configure()
+        .with_providers(|providers| {
             providers.add(Panel::new("public").pages([
-                Page::new("profile").content([persistent(Form::new("profile"))]),
-                Page::new("direct").submit_form_directly(true).content([
-                    Form::new("preferences"),
-                    persistent(Form::new("profile")).hidden(true),
+                Page::new("profile").content([
+                    persistent(Form::new("profile")),
+                    Form::new("preferences").submit_directly(true),
                 ]),
+                Page::new("direct").content([Section::new("").schema(|_: Context| async {
+                    Ok([persistent(Form::new("profile")).submit_directly(true)])
+                })]),
             ]));
         })
         .create();
 
     app.get("/public/profile").await.assert_not_found();
-    app.get("/public/direct").await.assert_status(500);
-    app.post("/public/direct")
+    app.post("/public/profile")
+        .header("X-Filament-Form", "preferences")
         .json(json!({}))
         .await
-        .assert_status(500);
-    app.get("/team/login").await.assert_status(500);
-    app.post("/team/login")
-        .json(registration())
+        .assert_redirect_to("/public/profile");
+    app.get("/public/direct").await.assert_status(500);
+    app.post("/public/direct")
+        .header("X-Filament-Form", "profile")
+        .json(json!({}))
         .await
         .assert_status(500);
 }
 
 #[laravel::test]
-async fn only_one_visible_enabled_form_can_handle_an_account_submission() {
+async fn plain_account_submissions_target_the_default_form_and_siblings_accept_methods() {
     let app = configure()
         .with_providers(|providers| {
             let panel = |name| Panel::new(name).login::<User>().can_access_panel(true);
-            providers.add(panel("missing").login_page(|page| page.content(|header, _| [header])));
+            providers
+                .add(panel("missing").login_page(|page| page.content(|header, _, _| [header])));
             providers.add(panel("hidden").login_page(|page| {
-                page.content(|_, form| [Section::new("").hidden(true).schema([form])])
+                page.content(|_, form, _| [Section::new("").hidden(true).schema([form])])
             }));
-            providers.add(
-                panel("multiple")
-                    .login_page(|page| page.content(|_, form| [form, Form::new("other")])),
-            );
+            providers.add(panel("multiple").login_page(|page| {
+                page.content(|_, form, _| {
+                    [
+                        form,
+                        Form::new("other").schema([TextInput::new("code").required(true)]),
+                    ]
+                })
+            }));
             providers.add(panel("disabled").login_page(|page| {
-                page.content(|_, form| [Section::new("").disabled(true).schema([form])])
+                page.content(|_, form, _| [Section::new("").disabled(true).schema([form])])
             }));
         })
         .create();
-    for panel in ["missing", "hidden", "multiple"] {
+    for panel in ["missing", "hidden"] {
         app.post(format!("/{panel}/login"))
             .json(json!({}))
             .await
             .assert_not_found();
     }
+    app.post("/multiple/login")
+        .json(json!({}))
+        .await
+        .assert_invalid(&["email"]);
+    app.post("/multiple/login")
+        .json(common::submit_to("other", json!({})))
+        .await
+        .assert_errors(&["code"]);
+    app.post("/multiple/login")
+        .json(common::submit_to("form", json!({})))
+        .await
+        .assert_not_found();
     app.post("/disabled/login")
         .json(json!({}))
         .await
@@ -579,8 +612,15 @@ async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_r
                 panel("staff")
                     .requires_email_verification(|user: &User| user.name == "Asha")
                     .email_verification_page(|page| {
-                        page.content(move |_, form| {
-                            [handle(form.schema([TextInput::new("code").required(true)]))]
+                        page.content(move |_, resend, _| {
+                            (
+                                resend.label("Send again"),
+                                handle(
+                                    Form::new("form")
+                                        .submit_directly(true)
+                                        .schema([TextInput::new("code").required(true)]),
+                                ),
+                            )
                         })
                     }),
             );
@@ -589,16 +629,21 @@ async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_r
     let mail = app.scope(async || mail::fake()).await;
     let signed_in = app.post("/team/register").json(registration()).await;
     signed_in.assert_redirect_to("/team");
-    app.get("/team/dashboard")
-        .with_cookies_from(&signed_in)
-        .await
-        .assert_ok();
+    let get = |path: &str| app.get(path).with_cookies_from(&signed_in);
+    let post = |path: &str| app.post(path).with_cookies_from(&signed_in);
+    get("/team/dashboard").await.assert_ok();
     let prompt = "/team/email-verification/prompt";
-    app.get(prompt)
-        .with_cookies_from(&signed_in)
+    get(prompt)
         .await
         .assert_ok()
         .assert_inertia()
+        .equals("page.methodsUrl", prompt)
+        .equals("page.schema.0.schema.0.schema.1.type", "button")
+        .equals("page.schema.0.schema.0.schema.1.key", "resend")
+        .equals(
+            "page.schema.0.schema.0.schema.1.props.successNotificationTitle",
+            "A new verification link has been sent.",
+        )
         .equals("panel.navigation", json!([]))
         .equals("panel.actions.0.type", "button")
         .equals("panel.actions.0.key", "logout")
@@ -606,27 +651,16 @@ async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_r
         .equals("panel.actions.0.props.color", "gray")
         .equals("panel.actions.0.props.url", "/team/logout")
         .equals("panel.actions.0.props.postToUrl", true);
-    app.post(prompt)
-        .with_cookies_from(&signed_in)
+    post(prompt)
+        .json(json!({"component": "resend", "method": "action"}))
         .await
-        .assert_redirect_to(prompt)
-        .assert_session_has(
-            "filament.team.status",
-            "A new verification link has been sent.",
-        );
+        .assert_ok()
+        .assert_session_missing("filament.team.status");
     let staff = "/staff/email-verification/prompt";
-    app.get("/staff/dashboard")
-        .with_cookies_from(&signed_in)
-        .await
-        .assert_redirect_to(staff);
-    app.post(staff)
-        .with_cookies_from(&signed_in)
-        .json(json!({}))
-        .await
-        .assert_invalid(&["code"]);
+    get("/staff/dashboard").await.assert_redirect_to(staff);
+    post(staff).json(json!({})).await.assert_invalid(&["code"]);
     assert!(submissions.lock().expect("submissions").is_empty());
-    app.post(staff)
-        .with_cookies_from(&signed_in)
+    post(staff)
         .json(json!({"code": "harbour"}))
         .await
         .assert_redirect_to(staff)
@@ -637,18 +671,55 @@ async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_r
     );
     let messages = mail.queued::<VerificationEmail>();
     assert_eq!(messages.len(), 2);
-    app.get(&messages[0].mailable().url)
-        .with_cookies_from(&signed_in)
+    get(&messages[0].mailable().url)
         .await
         .assert_redirect_to("/team");
-    app.post(staff)
-        .with_cookies_from(&signed_in)
+    post(staff).await.assert_redirect_to("/staff/dashboard");
+    get("/staff/dashboard").await.assert_ok();
+}
+
+#[laravel::test]
+async fn a_panel_can_check_the_application_session_without_registering_account_routes() {
+    let app = configure()
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("staff").can_access_panel::<User>(|user: &User| user.name == "Asha"),
+            );
+            providers.add(Panel::new("closed").can_access_panel::<User>(false));
+            providers.add(
+                Panel::new("team")
+                    .login::<User>()
+                    .can_access_panel(true)
+                    .registration(create_user),
+            );
+        })
+        .create();
+    app.get("/staff").await.assert_unauthorized();
+    app.get("/staff/dashboard").await.assert_unauthorized();
+    app.post("/staff/dashboard")
+        .json(json!({}))
         .await
-        .assert_redirect_to("/staff/dashboard");
+        .assert_unauthorized();
+    app.get("/staff/login").await.assert_not_found();
+    app.post("/staff/logout").await.assert_not_found();
+
+    let signed_in = app.post("/team/register").json(registration()).await;
+    signed_in.assert_authenticated();
     app.get("/staff/dashboard")
         .with_cookies_from(&signed_in)
         .await
-        .assert_ok();
+        .assert_ok()
+        .assert_inertia()
+        .missing("panel.actions");
+    app.get("/closed/dashboard")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_forbidden();
+    app.post("/closed/dashboard")
+        .with_cookies_from(&signed_in)
+        .json(json!({}))
+        .await
+        .assert_forbidden();
 }
 
 #[laravel::test]
@@ -739,7 +810,15 @@ async fn account_schemas_use_the_final_panel_path_and_keep_independent_page_sett
         .equals("page.schema.0.type", "center")
         .equals("page.schema.0.props.maxWidth", "md")
         .equals("page.schema.0.schema.0.type", "section")
-        .missing("page.methodsUrl")
+        .equals(
+            "page.schema.0.schema.0.props.extraAttributes.class",
+            "fi-simple-page-card",
+        )
+        .equals("page.methodsUrl", "/work/login")
+        .equals("page.schema.0.schema.0.schema.1.props.submitDirectly", true)
+        .equals("page.schema.0.schema.0.schema.2.type", "text")
+        .equals("page.schema.0.schema.0.schema.2.hidden", true)
+        .equals("page.schema.0.schema.0.schema.2.props", json!({}))
         .equals(
             "page.schema.0.schema.0.schema.0.schema.1.props.url",
             "/work/register",
@@ -760,7 +839,7 @@ async fn account_schemas_use_the_final_panel_path_and_keep_independent_page_sett
         .await
         .assert_inertia()
         .equals("page.title", "Join the team")
-        .equals("page.submitUrl", "/work/register")
+        .equals("page.methodsUrl", "/work/register")
         .equals("page.schema.0.props.heading", "Create an account")
         .missing("page.schema.0.props.logo")
         .equals("page.schema.0.schema.0.props.url", "/work/login")
@@ -769,7 +848,9 @@ async fn account_schemas_use_the_final_panel_path_and_keep_independent_page_sett
         .equals("page.schema.1.schema.0.props.label", "Full name")
         .equals("page.schema.1.schema.0.props.maxLength", 255)
         .equals("page.schema.1.schema.1.props.maxLength", 255)
-        .equals("page.schema.1.schema.3.props.autocomplete", "new-password");
+        .equals("page.schema.1.schema.3.props.autocomplete", "new-password")
+        .equals("page.schema.2.type", "text")
+        .equals("page.schema.2.hidden", true);
     app.get("/work/password-reset/request")
         .await
         .assert_inertia()
@@ -1007,8 +1088,14 @@ async fn reset_links_use_the_originating_panel_and_check_access_before_sending_a
         .with_cookies_from(&sent)
         .await
         .assert_inertia()
+        .missing("page.status")
+        .equals("page.schema.0.schema.0.schema.2.type", "text")
         .equals(
-            "page.status",
+            "page.schema.0.schema.0.schema.2.props.extraAttributes.role",
+            "status",
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.2.props.content",
             "If your account exists, we’ve emailed you a password reset link.",
         );
     let messages = mail.queued::<ResetPasswordEmail>();
@@ -1027,9 +1114,17 @@ async fn reset_links_use_the_originating_panel_and_check_access_before_sending_a
             "page.schema.0.schema.0.schema.1.schema.1.props.autofocus",
             true,
         )
-        .missing("page.schema.0.schema.0.schema.1.props.state.token")
-        .equals("page.submitData", json!({"token": link.token}))
-        .equals("page.submitUrl", "/work/password-reset/reset");
+        .equals("page.schema.0.schema.0.schema.1.schema.3.type", "hidden")
+        .equals(
+            "page.schema.0.schema.0.schema.1.schema.3.props.name",
+            "token",
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.1.props.state.token",
+            &link.token,
+        )
+        .missing("page.submitData")
+        .equals("page.methodsUrl", "/work/password-reset/reset");
     app.post(&link.url)
         .json(registration())
         .await

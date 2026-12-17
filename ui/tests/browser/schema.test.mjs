@@ -98,6 +98,80 @@ test('a `checkbox` updates a `simple-header` and sends booleans through a regula
     })
 })
 
+test('custom types reuse built-in conversion, empty slots and schema visibility', async (context) => {
+    const members = repeater([])
+    members.type = 'members'
+    members.schema.push({
+        type: 'slot',
+        props: { slot: 'addButton' },
+        schema: [],
+    })
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: { mode: 'text', amount: '12.5', members: [] },
+                    submitActionLabel: 'Save',
+                },
+                schema: [
+                    field('mode', 'Mode'),
+                    {
+                        ...field('amount', 'Amount'),
+                        type: 'amount',
+                        expressions: { type: { state: 'mode' } },
+                    },
+                    members,
+                    {
+                        type: 'summary',
+                        props: {},
+                        schema: [
+                            {
+                                type: 'button',
+                                key: 'settings.preview',
+                                props: { label: 'Preview', hiddenTrigger: true },
+                            },
+                            {
+                                type: 'group',
+                                props: {},
+                                schema: [
+                                    {
+                                        type: 'text',
+                                        props: { content: 'Numeric details' },
+                                        hiddenWhen: {
+                                            eq: [
+                                                { state: 'mode' },
+                                                { value: 'text' },
+                                            ],
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+        (request) => {
+            calls.push(request)
+            return { result: null }
+        },
+    )
+
+    await expect(page.getByText('No details')).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Members' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add member' })).toHaveCount(
+        0,
+    )
+    await page.getByLabel('Mode').fill('numeric')
+    await expect(page.getByText('Numeric details')).toBeVisible()
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect.poll(() => calls[0]?.state.amount).toBe(12.5)
+})
+
 test('the demo rating focuses the selected star and sends one update on leaving the group', async (context) => {
     const calls = []
     const page = await schemaPage(

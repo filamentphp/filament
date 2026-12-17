@@ -4683,17 +4683,23 @@ fn navigation() -> Panel {
                 .navigation_icon(Heroicon::ChartBar)
                 .navigation_sort(2),
             Page::new("audit").register_navigation(false),
-            Page::new("join")
-                .register_navigation(false)
-                .submit_form_directly(true)
-                .content([Form::new("invitation")
+            Page::new("join").register_navigation(false).content([
+                Form::new("invitation")
+                    .submit_directly(true)
                     .schema([TextInput::new("code").required(true).min_length(5)])
                     .submit_using(|_, data: Value| async move {
                         if data["code"] == "expired" {
-                            return Err(InvalidInput::new().with("code", "Invitation expired.").into());
+                            return Err(InvalidInput::new()
+                                .with("code", "Invitation expired.")
+                                .into());
                         }
                         Ok(())
-                    })]),
+                    }),
+                Form::new("contact").schema([TextInput::new("code").required(true)]),
+                Form::new("other")
+                    .submit_directly(true)
+                    .schema([TextInput::new("code").required(true)]),
+            ]),
             Page::simple("welcome").content([Center::new().max_width(Width::Large).schema([
                 Form::new("project").schema((
                     TextInput::new("name").required(true),
@@ -4747,7 +4753,7 @@ fn projects() -> Panel<User> {
                     Ok(())
                 })
             })
-            .content(|header, form| {
+            .content(|header, form, _| {
                 Schema::new((
                     header.heading("Welcome back"),
                     Section::new("").schema((

@@ -299,38 +299,41 @@ struct RoutedPageQuery {
 }
 
 #[laravel::test]
-async fn direct_pages_submit_only_the_visible_form_and_redirect_with_the_original_query() {
+async fn direct_submissions_use_the_absolute_key_and_redirect_with_the_original_query() {
     let submitted = Submitted::default();
     let app = common::app([Panel::new("admin").pages([
-        Page::new("preferences")
-            .submit_form_directly(true)
-            .content((
-                Form::new("other").hidden(true),
-                Section::new("Project").key("project").schema([submitted
+        Page::new("preferences").content((
+            Form::new("other").submit_directly(true).hidden(true),
+            Section::new("Project")
+                .key("projet + été")
+                .schema([submitted
                     .form()
+                    .submit_directly(true)
                     .schema([TextInput::new("code").required(true).min_length(4)])]),
-            )),
-        Page::simple("edit")
-            .submit_form_directly(true)
-            .submit_form_directly(false),
+        )),
+        Page::simple("edit").content([Form::new("settings")
+            .submit_directly(true)
+            .submit_directly(false)]),
     ])]);
     let url = "/admin/preferences?record=project%2F42&filters%5B%5D=open&filters%5B%5D=mine";
+    let key = "projet%20%2B%20%C3%A9t%C3%A9.settings";
     app.get(url)
         .await
         .assert_inertia()
         .component("filament/Page")
         .missing("page.simple")
-        .missing("page.methodsUrl")
-        .equals("page.submitUrl", url);
-    app.post(url)
-        .json(common::submit_to(
-            "project.settings",
-            json!({"code": "secret"}),
-        ))
-        .await
-        .assert_invalid(&["code"]);
+        .equals("page.methodsUrl", url)
+        .equals("page.schema.1.schema.0.props.submitDirectly", true);
+    for invalid in ["other", "settings", "missing", ""] {
+        app.post(url)
+            .header("X-Filament-Form", invalid)
+            .json(json!({"code": "secret"}))
+            .await
+            .assert_not_found();
+    }
     app.post(url)
         .from(url)
+        .header("X-Filament-Form", key)
         .header("X-Inertia", "true")
         .form([("code", "abc")])
         .await
@@ -339,6 +342,7 @@ async fn direct_pages_submit_only_the_visible_form_and_redirect_with_the_origina
     assert!(submitted.get().is_none());
     app.post(url)
         .header("X-Inertia", "true")
+        .header("X-Filament-Form", key)
         .form([("code", "secret"), ("form", "other")])
         .await
         .assert_redirect_to(url);
@@ -347,6 +351,7 @@ async fn direct_pages_submit_only_the_visible_form_and_redirect_with_the_origina
         .await
         .assert_inertia()
         .missing("page.submitUrl")
+        .missing("page.schema.0.props.submitDirectly")
         .equals("page.methodsUrl", "/admin/edit");
 }
 

@@ -65,7 +65,7 @@ The title sets the browser title. Instead of `heading()` and `subheading()`, use
 
 ## Submitting a form directly
 
-Use `submit_form_directly(true)` on a regular or simple page to send the form only when the user submits it. Filament validates the fields, applies their transformations and calls `submit_using()` before redirecting to the same page with its query string:
+Use `submit_directly(true)` on a form to send its fields only when the user submits it. Filament validates the fields, applies their transformations and calls `submit_using()` before redirecting to the same page with its query string:
 
 ```rust
 use filament::Page;
@@ -78,9 +78,9 @@ struct Preferences {
 }
 
 Page::new("project-preferences")
-    .submit_form_directly(true)
     .content([
         Form::new("preferences")
+            .submit_directly(true)
             .schema([
                 TextInput::new("project_name")
                     .required(true),
@@ -92,9 +92,11 @@ Page::new("project-preferences")
     ])
 ```
 
-Use one visible, enabled form with a `submit_using()` handler. Validation errors redirect back without flashing the submitted values to the session.
+You may place multiple direct and ordinary forms on the same page. If validation fails, Filament returns the errors without flashing the directly submitted values to the session.
 
-Direct pages don't support live updates, component methods, submit action arguments or model persistence. Use fixed options for selects and leave out file uploads and repeaters.
+Only page forms support direct submission. Use ordinary forms in mounted surfaces such as modals.
+
+Direct forms don't support live updates, component methods, submit action arguments or model persistence. Use fixed options for selects and leave out file uploads and repeaters.
 
 ## Defining a page in its own module
 

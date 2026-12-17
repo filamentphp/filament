@@ -29,7 +29,9 @@ pub fn panel() -> Panel<User> {
         .password_reset()
         .email_verification()
         .email_verification_page(|page| {
-            page.content(|header, form| (header, Section::new("").schema([form])))
+            page.content(|header, resend, status| {
+                (header, Section::new("").schema((resend, status)))
+            })
         })
 }
 

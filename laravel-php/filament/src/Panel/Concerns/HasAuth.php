@@ -13,6 +13,7 @@ use Filament\Auth\Pages\Register;
 use Filament\Context;
 use Filament\Forms\Components\TextInput;
 use Filament\Http\AuthenticatePanel;
+use Filament\Http\MethodController;
 use Filament\Panel;
 use Filament\Schema;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -25,6 +26,7 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Inertia\Response;
 use LogicException;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 trait HasAuth
 {
@@ -186,8 +188,8 @@ trait HasAuth
     protected function validateAuth(): array
     {
         if (! isset($this->authPages['login'])) {
-            if ($this->canAccessPanel !== null || $this->authPages !== [] || $this->modifyLogoutActionUsing !== null) {
-                throw new LogicException("Panel [{$this->id}] needs `login()` to use `canAccessPanel()` or the built-in account pages.");
+            if ($this->authPages !== [] || $this->modifyLogoutActionUsing !== null) {
+                throw new LogicException("Panel [{$this->id}] needs `login()` to use the built-in account pages.");
             }
 
             return [];
@@ -241,7 +243,7 @@ trait HasAuth
                 ->defaults('screen', $screen)
                 ->name($screen);
 
-            Route::post($path, static fn (Request $request): RedirectResponse => Panel::fromRequest($request)->submitAuth($request, $screen))
+            Route::post($path, static fn (Request $request): HttpResponse => Panel::fromRequest($request)->submitAuth($request, $screen))
                 ->middleware([...$middleware, 'throttle:filament-auth'])
                 ->defaults('filamentPanel', $this->id)
                 ->defaults('screen', $screen)
@@ -295,7 +297,7 @@ trait HasAuth
     }
 
     /** @internal */
-    public function submitAuth(Request $request, string $screen): RedirectResponse
+    public function submitAuth(Request $request, string $screen): HttpResponse
     {
         abort_if($screen !== 'verifyEmail' && Auth::check(), 403);
 
@@ -305,7 +307,7 @@ trait HasAuth
 
         $page = app($this->authPages[$screen], ['panel' => $this]);
 
-        if ($response = $page->submitForm($request)) {
+        if ($response = app(MethodController::class)->handle($request, $page, 'form')) {
             return $response;
         }
 

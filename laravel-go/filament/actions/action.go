@@ -7,9 +7,4 @@ import "github.com/filamentphp/filament-laravel-go"
 type Action = filament.Action
 
 // NewAction uses its local key as the source of its default label.
-func NewAction(key string) *Action {
-	action := &Action{}
-	action.ActionBase = filament.NewActionBase(action, key, NewAction)
-
-	return action
-}
+func NewAction(key string) *Action { return filament.NewAction(key) }

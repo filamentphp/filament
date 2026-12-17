@@ -32,6 +32,8 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 	slugs := map[string]int{}
 	if p.auth != nil {
 		list(p.auth.checkAuth()...)
+	}
+	if p.login {
 		actions, err := resolveTree(p.actions, nil, resolveMode{})
 		if err != nil {
 			return nil, err
@@ -57,7 +59,7 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 			list(pageAt.problem("another page in the panel has the same slug"))
 		}
 
-		resolved, err := resolveTree(page.content, nil, resolveMode{})
+		resolved, err := resolveTree(page.content, nil, resolveMode{page: true})
 		if err != nil {
 			return nil, err
 		}

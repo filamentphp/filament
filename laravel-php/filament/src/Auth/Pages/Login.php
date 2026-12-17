@@ -11,7 +11,7 @@ use Illuminate\Auth\SessionGuard;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 
-class Login extends AuthPage
+class Login extends AuthFormPage
 {
     public function getTitle(): string
     {

@@ -34,6 +34,7 @@ import { FileUpload } from './file-upload'
 import { Form, LocalFieldContext, useFieldState } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
+import { HiddenField } from './hidden'
 import { withAttributes } from './input-attributes'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
@@ -55,7 +56,12 @@ function SyncedField({ children }: { children: ReactNode }) {
     return useContext(LocalFieldContext) ? null : children
 }
 
-registerBuiltIns({
+/** Filament's original renderers, including their value conversion and layout settings. */
+export const builtInRenderers: {
+    readonly [Type in keyof SchemaComponentProps]: ComponentRenderer<
+        SchemaComponentProps[Type]
+    >
+} = {
     slot: Object.assign(
         (
             _props: SchemaComponentProps['slot'],
@@ -162,6 +168,7 @@ registerBuiltIns({
         )) satisfies ComponentRenderer<SchemaComponentProps['text-input']>,
         { convertValue: convertTextInputValue },
     ),
+    hidden: (props) => <HiddenField {...props} />,
     checkbox: ((props, { slots }) => (
         <CheckboxField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['checkbox']>,
@@ -209,7 +216,9 @@ registerBuiltIns({
         )) satisfies ComponentRenderer<SchemaComponentProps['repeater-item']>,
         { preserveEmptySlots: true, scopesIds: true },
     ),
-})
+}
+
+registerBuiltIns(builtInRenderers)
 
 const noValues: Record<string, FormValue> = {}
 const noSurfaces: Record<string, ModalSurfaceDefinition> = {}
@@ -612,5 +621,5 @@ export function Schema({
                   )}
         </>
     )
-    return targets ? body : <FormTargets>{body}</FormTargets>
+    return targets ? body : <FormTargets schema={schema}>{body}</FormTargets>
 }

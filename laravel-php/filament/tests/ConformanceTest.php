@@ -892,13 +892,15 @@ class ConformanceFixture
             Page::make('billing')->navigationGroup('Settings')->navigationSort(-2),
             Page::make('reports')->navigationLabel('All reports')->navigationIcon(Heroicon::ChartBar)->navigationSort(2),
             Page::make('audit')->registerNavigation(false),
-            Page::make('join')->registerNavigation(false)->submitFormDirectly()->content([
-                Form::make('invitation')->schema([TextInput::make('code')->required()->minLength(5)])
+            Page::make('join')->registerNavigation(false)->content([
+                Form::make('invitation')->submitDirectly()->schema([TextInput::make('code')->required()->minLength(5)])
                     ->submitUsing(static function (array $data): void {
                         if ($data['code'] === 'expired') {
                             throw ValidationException::withMessages(['code' => 'Invitation expired.']);
                         }
                     }),
+                Form::make('contact')->schema([TextInput::make('code')->required()]),
+                Form::make('other')->submitDirectly()->schema([TextInput::make('code')->required()]),
             ]),
             SimplePage::make('welcome')->content([
                 Center::make()->maxWidth(Width::Large)->schema([

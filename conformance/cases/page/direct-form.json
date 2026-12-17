@@ -11,16 +11,18 @@
                         "page": {
                             "heading": "Join",
                             "title": "Join",
-                            "submitUrl": "/navigation/join?project=harbour",
+                            "methodsUrl": "/navigation/join?project=harbour",
                             "schema": [
                                 {
                                     "type": "form",
                                     "key": "invitation",
-                                    "props": { "state": { "code": "" }, "submitActionLabel": "Save" },
+                                    "props": { "state": { "code": "" }, "submitDirectly": true, "submitActionLabel": "Save" },
                                     "schema": [
                                         { "type": "text-input", "key": "invitation.code", "props": { "name": "code", "required": true, "$etc": true } }
                                     ]
-                                }
+                                },
+                                { "type": "form", "key": "contact", "props": { "state": { "code": "" }, "submitActionLabel": "Save" }, "$etc": true },
+                                { "type": "form", "key": "other", "props": { "state": { "code": "" }, "submitDirectly": true, "submitActionLabel": "Save" }, "$etc": true }
                             ]
                         },
                         "$etc": true
@@ -30,15 +32,31 @@
             }
         },
         {
-            "request": { "method": "POST", "path": "/navigation/join?project=harbour", "json": { "code": "no" } },
+            "request": { "method": "POST", "path": "/navigation/join", "json": { "component": "contact", "method": "submit" } },
+            "response": { "status": 200, "json": { "result": null, "errors": { "code": "$any" }, "state": { "code": "" } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/navigation/join", "json": { "component": "invitation", "method": "submit", "state": { "code": "harbour" } } },
+            "response": { "status": 404 }
+        },
+        {
+            "request": { "method": "POST", "headers": { "X-Filament-Form": "contact" }, "path": "/navigation/join", "json": { "code": "no" } },
+            "response": { "status": 404 }
+        },
+        {
+            "request": { "method": "POST", "headers": { "X-Filament-Form": "oth%65r" }, "path": "/navigation/join", "json": { "code": "no" } },
+            "response": { "status": 302 }
+        },
+        {
+            "request": { "method": "POST", "headers": { "X-Filament-Form": "invitation" }, "path": "/navigation/join?project=harbour", "json": { "code": "no" } },
             "response": { "status": 422 }
         },
         {
-            "request": { "method": "POST", "path": "/navigation/join?project=harbour", "json": { "code": "expired" } },
+            "request": { "method": "POST", "headers": { "X-Filament-Form": "invitation" }, "path": "/navigation/join?project=harbour", "json": { "code": "expired" } },
             "response": { "status": 422 }
         },
         {
-            "request": { "method": "POST", "path": "/navigation/join?project=harbour", "json": { "code": "harbour" } },
+            "request": { "method": "POST", "headers": { "X-Filament-Form": "invitation" }, "path": "/navigation/join?project=harbour", "json": { "code": "harbour" } },
             "response": { "status": 302 }
         }
     ]

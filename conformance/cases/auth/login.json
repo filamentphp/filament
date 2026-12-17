@@ -13,7 +13,7 @@
                             "simple": true,
                             "heading": "Sign in",
                             "title": "Sign in",
-                            "submitUrl": "/staff/login",
+                            "methodsUrl": "/staff/login",
                             "schema": [
                                 {
                                     "type": "center",
@@ -21,19 +21,20 @@
                                     "schema": [
                                         {
                                             "type": "section",
-                                            "props": { "$etc": true },
+                                            "props": { "extraAttributes": { "class": "fi-simple-page-card" }, "$etc": true },
                                             "schema": [
                                                 { "type": "simple-header", "props": { "heading": "Sign in", "logo": "Staff" } },
                                                 {
                                                     "type": "form",
                                                     "key": "form",
-                                                    "props": { "state": { "email": "", "password": "", "remember": false }, "submitActionLabel": "Sign in" },
+                                                    "props": { "state": { "email": "", "password": "", "remember": false }, "submitDirectly": true, "submitActionLabel": "Sign in" },
                                                     "schema": [
                                                         { "type": "text-input", "key": "form.email", "props": { "name": "email", "type": "email", "required": true, "autocomplete": "email", "autofocus": true, "$etc": true } },
                                                         { "type": "text-input", "key": "form.password", "props": { "name": "password", "type": "password", "required": true, "autocomplete": "current-password", "revealable": true, "$etc": true } },
                                                         { "type": "checkbox", "key": "form.remember", "props": { "name": "remember", "label": "Remember me", "inline": true, "$etc": true } }
                                                     ]
-                                                }
+                                                },
+                                                { "type": "text", "hidden": true, "props": {} }
                                             ]
                                         }
                                     ]

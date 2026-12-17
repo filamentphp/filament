@@ -393,5 +393,5 @@ func (s *Select) optionAction(ctx *filament.Context, value string, multiple bool
 		action.Modal(func(modal *schemas.Modal) { modal.Key("editOption:" + value) })
 	}
 
-	return action, nil
+	return action.RequiresEnabledOwner(true), nil
 }

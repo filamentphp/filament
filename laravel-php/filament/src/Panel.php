@@ -146,6 +146,9 @@ class Panel
 
         if (isset($this->authPages['login'])) {
             Route::middleware($middleware)->prefix($this->path)->name('filament.' . $this->id . '.auth.')->group($this->registerAuthRoutes(...));
+        }
+
+        if ($this->canAccessPanel !== null) {
             $middleware[] = AuthenticatePanel::class;
         }
 
@@ -166,20 +169,6 @@ class Panel
                         ->defaults('filamentPage', $page->getSlug())
                         ->name('.pages.' . $page->getSlug());
 
-                    if ($page->shouldSubmitFormDirectly()) {
-                        Route::post($this->url($page), static function (Request $request, string $filamentPanel, string $filamentPage): RedirectResponse {
-                            $panel = Panel::fromRequest($request);
-                            $page = $panel->getPage($filamentPage);
-
-                            return $page->submitForm($request) ?? redirect($panel->pageUrl($request, $page));
-                        })
-                            ->defaults('filamentPanel', $this->id)
-                            ->defaults('filamentPage', $page->getSlug())
-                            ->name('.pages.' . $page->getSlug() . '.submit');
-
-                        continue;
-                    }
-
                     Route::post($this->url($page), MethodController::class)
                         ->defaults('filamentPanel', $this->id)
                         ->defaults('filamentPage', $page->getSlug())
@@ -195,7 +184,8 @@ class Panel
         return $this->renderPage($request, $page, $this->pageUrl($request, $page), $this->getProps($page));
     }
 
-    protected function pageUrl(Request $request, Page $page): string
+    /** @internal */
+    public function pageUrl(Request $request, Page $page): string
     {
         $query = $request->getQueryString();
 

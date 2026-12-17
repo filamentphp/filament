@@ -20,6 +20,16 @@ import (
 	"go.laravel.com/web"
 )
 
+func TestActionsCanRequireAnEnabledOwnerEvenForReads(t *testing.T) {
+	read := filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "details", nil })
+	client := newPage(t, schemas.NewSection("Project").Disabled(true).Schema(filament.NewSchema(
+		actions.NewAction("locked").Action(read).RequiresEnabledOwner(true),
+		actions.NewAction("preview").Action(read).RequiresEnabledOwner(true).RequiresEnabledOwner(false),
+	)))
+	client.PostJSON(methodsURL, call("locked", "action", nil, nil)).AssertNotFound()
+	client.PostJSON(methodsURL, call("preview", "action", nil, nil)).AssertOK().AssertJSONPath("result", "details")
+}
+
 func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *testing.T) {
 	dynamic := func(*filament.Context) ([]filament.Component, error) {
 		t.Error("startup evaluated a dynamic schema")
@@ -1273,6 +1283,28 @@ func TestNestedSavesSurviveHandoffAndEncodingFailuresWithoutReturningDrafts(t *t
 				t.Fatalf("got %d saves and %d reports, want one each", saves, len(response.Reported))
 			}
 		})
+	}
+}
+
+func TestMountedSurfacesRejectDirectFormsAtStartupAndWhenResolvingDynamicSchemas(t *testing.T) {
+	const want = "only page forms can use SubmitDirectly"
+	body := []filament.Component{schemas.NewSection("Invitation").Schema(filament.NewSchema(
+		forms.NewForm("invitation").SubmitDirectly(true),
+	))}
+	open := actions.NewAction("open").Modal(schemas.NewModal().Schema(body))
+	panel := filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(open)))
+	if err := startupError(panel); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got %v, want error containing %q", err, want)
+	}
+
+	modal := schemas.NewModal().Schema(func(*filament.Context) ([]filament.Component, error) {
+		return body, nil
+	})
+	client := newPage(t, actions.NewAction("open").Modal(modal))
+	client.Get(editPage).AssertOK()
+	response := client.PostJSON(methodsURL, call("open", "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertInternalServerError()
+	if len(response.Reported) != 1 || !strings.Contains(response.Reported[0].Error(), want) {
+		t.Errorf("got %v, want error containing %q", response.Reported, want)
 	}
 }
 

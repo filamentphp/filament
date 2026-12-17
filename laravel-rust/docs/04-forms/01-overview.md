@@ -48,6 +48,7 @@ Filament provides these fields:
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)
+- [Hidden](hidden)
 
 You may also build your own [custom fields](custom-fields).
 
@@ -506,6 +507,8 @@ Fields fill in schema order, so a callback sees a sibling's transformed value on
 
 ## Submitting a form
 
+To send field values only on submission, [submit the form directly](../panels/pages#submitting-a-form-directly).
+
 <DynamicSetting language="rust" methods="submit_using()" expressions="none" />
 
 You may handle a valid submission using the `submit_using()` method. The handler receives the `Context` and the values of the form's enabled, visible fields, nested by state path and decoded into your type:
@@ -577,6 +580,23 @@ Form::new("settings")
 <DynamicSetting language="rust" methods="submit_action_label()" expressions="server" />
 
 A callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass empty text to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+
+### Replacing the submit button
+
+Hide the default button and add an [action](../actions/overview) with `submit()` to the form's schema. Pressing Enter uses the default button if present, otherwise the first action in schema order that submits this form.
+
+```rust
+use filament::actions::Action;
+use filament::forms::{Form, TextInput};
+
+Form::new("project")
+    .schema((
+        TextInput::new("name"),
+        Action::new("publish")
+            .submit(),
+    ))
+    .submit_action_label("")
+```
 
 ## Changing a field's submitted value
 

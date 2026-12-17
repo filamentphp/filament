@@ -12,9 +12,4 @@ type Form = filament.Form
 // NewForm returns a form. key addresses it and, after it, the components
 // inside it, such as `settings.city`. Its fields' state paths start again from
 // the form, which holds their state.
-func NewForm(key string) *Form {
-	form := &Form{}
-	form.FormBase = filament.NewFormBase(form, key)
-
-	return form
-}
+func NewForm(key string) *Form { return filament.NewForm(key) }

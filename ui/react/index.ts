@@ -71,7 +71,7 @@ export {
     registerComponents,
 } from './components'
 export { evaluate } from '../core/expression'
-export { Schema } from './schema'
+export { builtInRenderers, Schema, useSchemaVisibility } from './schema'
 export {
     Disclosure,
     DisclosurePanel,

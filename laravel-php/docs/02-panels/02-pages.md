@@ -62,7 +62,7 @@ You may also extend `SimplePage` and override `getContent()` just as you would o
 
 ## Submitting a form directly
 
-Use `submitFormDirectly()` on a `Page` or `SimplePage` to send the form only when the user submits it. Filament validates the fields, applies their transformations and calls `submitUsing()` before redirecting to the same page with its query string:
+Use `submitDirectly()` on a form to send its fields only when the user submits it. Filament validates the fields, applies their transformations and calls `submitUsing()` before redirecting to the same page with its query string:
 
 ```php
 use Filament\Forms\Components\Form;
@@ -70,9 +70,9 @@ use Filament\Forms\Components\TextInput;
 use Filament\Page;
 
 Page::make('project-preferences')
-    ->submitFormDirectly()
     ->content([
         Form::make('preferences')
+            ->submitDirectly()
             ->schema([
                 TextInput::make('project_name')
                     ->required(),
@@ -83,9 +83,11 @@ Page::make('project-preferences')
     ]);
 ```
 
-Use one visible, enabled form with a `submitUsing()` handler. If validation fails, Filament returns the errors without flashing the submitted values to the session.
+You may place multiple direct and ordinary forms on the same page. If validation fails, Filament returns the errors without flashing the directly submitted values to the session.
 
-Direct pages don't support live updates, component methods, submit action arguments or model persistence. Use fixed options for selects and leave out file uploads and repeaters.
+Only page forms support direct submission. Use ordinary forms in mounted surfaces such as modals.
+
+Direct forms don't support live updates, component methods, submit action arguments or model persistence. Use fixed options for selects and leave out file uploads and repeaters.
 
 ## Defining a page class
 

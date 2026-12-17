@@ -4,15 +4,14 @@ import type { ReactNode } from 'react'
 import type { CheckboxFieldProps } from '../core/contract'
 import { validationMessages } from '../core/object'
 import { useField } from './component-methods'
-import { FieldWrapper, fieldWrapperSettings } from './field-wrapper'
+import { FieldWrapper } from './field-wrapper'
 import { withInputAttributes } from './input-attributes'
 
 /** A checkbox in a schema form, bound to the form value `name`, which is `true` or `false`. */
-export function CheckboxField({
-    slots,
-    ...props
-}: CheckboxFieldProps & { slots?: Record<string, ReactNode> }) {
-    const { name, label, helperText, required, disabled, live, inline } = props
+export function CheckboxField(
+    props: CheckboxFieldProps & { slots?: Record<string, ReactNode> },
+) {
+    const { name, disabled, live, inline } = props
     const attributes = withInputAttributes(
         props.extraAttributes,
         withInputAttributes(props.extraInputAttributes, {
@@ -27,12 +26,7 @@ export function CheckboxField({
     // Native `required` demands a checked box, but `required()` accepts `false`.
     return (
         <FieldWrapper
-            {...fieldWrapperSettings(props, slots)}
-            name={name}
-            label={label}
-            helperText={helperText}
-            required={required}
-            disabled={disabled}
+            {...props}
             announceRequired
             className={['fi-fo-checkbox', isInline && 'fi-fo-checkbox-inline']
                 .filter(Boolean)

@@ -19,6 +19,14 @@ import (
 // Form is the form builder shared by forms.NewForm and account pages.
 type Form struct{ FormBase[*Form] }
 
+// NewForm returns a form addressed by key in the surrounding schema.
+func NewForm(key string) *Form {
+	form := &Form{}
+	form.FormBase = NewFormBase(form, key)
+
+	return form
+}
+
 // FormBase lets a custom builder add settings to a form while keeping the
 // built-in form renderer, state and submission methods.
 type FormBase[Self any] struct {
@@ -53,6 +61,7 @@ type formSettings struct {
 	schema                *Schema
 	childLayout           schemaLayoutOverrides
 	submitActionLabel     Prop[string]
+	submitDirectly        bool
 	fillUsing             func(ctx *Context) (any, error)
 	submitUsing           func(ctx *Context) (any, error)
 	maxItemsForProcessing Prop[int]
@@ -266,6 +275,15 @@ func (f *FormBase[Self]) SubmitActionLabel[V string | func(ctx *Context) (string
 	return f.self
 }
 
+// SubmitDirectly posts a page form's fields only on submission, without
+// component methods, live updates or model persistence. Use SubmitUsing for
+// the operation. Forms in mounted surfaces must use ordinary submission.
+func (f *FormBase[Self]) SubmitDirectly(condition bool) Self {
+	f.submitDirectly = condition
+
+	return f.self
+}
+
 // FillUsing loads the form's initial values each time the page renders,
 // such as a record's attributes. fillUsing returns a value that encodes to a JSON
 // object, or nil; fields without a value there use their defaults. Each field
@@ -331,6 +349,7 @@ type formProps struct {
 	ExtraAttributes   map[string]any `json:"extraAttributes,omitempty"`
 	State             map[string]any `json:"state"`
 	SubmitActionLabel any            `json:"submitActionLabel"`
+	SubmitDirectly    bool           `json:"submitDirectly,omitzero"`
 	LocalItems        *localItems    `json:"localItems,omitempty"`
 }
 
@@ -408,10 +427,13 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	surfaces, err := f.surfaces.render(at(ctx, around, state))
 
 	return wireNode{
-		Type:         "form",
-		Key:          key,
-		ColumnSpan:   f.columnSpan,
-		Props:        formProps{ExtraAttributes: attributes, State: held, SubmitActionLabel: wire.TextOrNull(submitActionLabel), LocalItems: f.localItems(ctx, resolved, children)},
+		Type:       "form",
+		Key:        key,
+		ColumnSpan: f.columnSpan,
+		Props: formProps{
+			ExtraAttributes: attributes, State: held, SubmitActionLabel: wire.TextOrNull(submitActionLabel),
+			SubmitDirectly: f.submitDirectly, LocalItems: f.localItems(ctx, resolved, children),
+		},
 		Schema:       children,
 		SchemaLayout: f.childLayout.apply(f.schema.wireLayout()),
 		Surfaces:     surfaces,

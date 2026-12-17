@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react'
 import {
     createContext,
     type FormHTMLAttributes,
@@ -22,18 +23,24 @@ import type {
     SchemaLayout,
     SurfaceResponse,
 } from '../core/contract'
-import { Button } from './button'
 import { sameValue } from '../core/expression'
 import { validationMessages } from '../core/object'
+import { Action, ButtonScopeContext } from './action'
 import { callMethod, MethodsUrlContext } from './call-method'
-import { DirectForm, DirectSubmissionContext } from './direct-form'
+import {
+    fieldErrors,
+    revealInvalidControl,
+    submittedValues,
+} from './direct-submit'
 import { FormFooter } from './footer-action'
 import {
     blocksResubmission,
     failureMessage,
     FormUpdates,
     hasValidationErrors,
+    mergeReloadedState,
     outcomeMessage,
+    resetFormValues,
     type WriteOptions,
 } from './form-updates'
 import { withAttributes } from './input-attributes'
@@ -44,7 +51,12 @@ import {
     reconcileValues,
     shownValues,
 } from './schema-values'
-import { FormTargetsContext, submitters, useFormTarget } from './form-targets'
+import {
+    firstSubmitAction,
+    FormTargetsContext,
+    submitters,
+    useFormTarget,
+} from './form-targets'
 import { SurfaceOwner } from './use-surface'
 import {
     MethodTransportContext,
@@ -64,7 +76,7 @@ export interface FormWriteOptions extends WriteOptions {
 
 interface FocusRequest {
     focused: Element | null
-    menuTrigger?: HTMLElement | null
+    trigger?: HTMLElement | null
 }
 
 // A named control can shadow the form's own DOM methods.
@@ -209,40 +221,6 @@ export interface SchemaFormProps extends FormProps {
     surfaces?: Record<string, ModalSurfaceDefinition>
 }
 
-export function Form(props: SchemaFormProps) {
-    const submission = useContext(DirectSubmissionContext)
-
-    return submission ? (
-        <DirectForm {...props} submission={submission} />
-    ) : (
-        <SyncedForm {...props} />
-    )
-}
-
-// Enter must not fall through to another action when an expression hides the first.
-function submitActionKey(
-    schema: SchemaComponent[],
-    target: string,
-    enclosing?: string,
-): string | undefined {
-    for (const component of schema) {
-        if (component.hidden) continue
-        if (component.type === 'button') {
-            const { submit } = component.props
-            if (submit === target || (submit === true && enclosing === target))
-                return component.key
-        }
-        if (component.schema) {
-            const key = submitActionKey(
-                component.schema,
-                target,
-                component.type === 'form' ? component.key : enclosing,
-            )
-            if (key) return key
-        }
-    }
-}
-
 interface FormContentProps
     extends
         Pick<
@@ -254,19 +232,19 @@ interface FormContentProps
             'onInvalidCapture' | 'onInputCapture' | 'onSubmit'
         > {
     element: RefObject<HTMLFormElement | null>
-    busy: boolean
+    direct?: string
     status?: string
     formErrors?: string[]
     failure?: string | null
 }
 
-export function FormContent({
+function FormContent({
     element,
     extraAttributes,
     schema,
     layout,
     submitActionLabel,
-    busy,
+    direct,
     status,
     formErrors = [],
     failure,
@@ -274,10 +252,8 @@ export function FormContent({
     onInvalidCapture,
     onInputCapture,
 }: FormContentProps) {
-    const direct = useContext(DirectSubmissionContext)
     const { componentKey, errors, submitting, values } = useFieldState()!
-    const uploading = useContext(FormContext)?.uploading
-    const { primarySubmitters } = useContext(FormTargetsContext)!
+    const targets = useContext(FormTargetsContext)!
     useFormTarget(componentKey, element)
 
     const htmlMessageFields = useMemo(() => htmlMessageNames(schema), [schema])
@@ -306,9 +282,11 @@ export function FormContent({
     }
     const feedback = (
         <>
-            <p className="fi-fo-actions-message" role="status">
-                {status}
-            </p>
+            {!direct && (
+                <p className="fi-fo-actions-message" role="status">
+                    {status}
+                </p>
+            )}
             <div className="fi-fo-actions-error" role="alert">
                 {failure ??
                     Array.from(messages, ([key, [message, html]]) =>
@@ -326,15 +304,16 @@ export function FormContent({
             </div>
         </>
     )
-    const submit = submitActionLabel !== null && (
-        <Button
-            type="submit"
-            disabled={submitting || uploading}
-            aria-busy={busy || undefined}
-            focusableWhenDisabled={!direct}
+    const submit = submitActionLabel != null && (
+        <ButtonScopeContext.Provider
+            value={{ primary: true, className: 'fi-fo-submit' }}
         >
-            {submitActionLabel}
-        </Button>
+            <Action
+                componentKey={`${componentKey}.submit`}
+                label={submitActionLabel}
+                submit
+            />
+        </ButtonScopeContext.Provider>
     )
 
     return (
@@ -342,7 +321,7 @@ export function FormContent({
             {...withAttributes(extraAttributes, {
                 className: 'fi-fo',
                 ...(direct
-                    ? { action: direct.page.submitUrl, method: 'post' }
+                    ? { action: direct, method: 'post' }
                     : { noValidate: true }),
             })}
             ref={element}
@@ -355,32 +334,24 @@ export function FormContent({
             }}
         >
             {/* Never let an implicit submit bypass the configured action's confirmation. */}
-            {submitActionLabel === null && (
-                <button
-                    type="submit"
-                    hidden
-                    disabled={submitting}
-                    onClick={(event) => {
-                        event.preventDefault()
-                        const primary = primarySubmitters.get(componentKey)
-                        if (primary) return primary.click()
-                        if (!direct) return
-                        const key = submitActionKey(
-                            direct.page.schema,
-                            componentKey,
-                        )
-                        if (key)
-                            event.currentTarget
-                                .closest(
-                                    '.fi-simple-page-content, .fi-page-content',
-                                )
-                                ?.querySelector<HTMLElement>(
-                                    `[data-fi-action="${CSS.escape(key)}"]`,
-                                )
-                                ?.click()
-                    }}
-                />
-            )}
+            <button
+                type="submit"
+                hidden
+                disabled={submitting}
+                onClick={(event) => {
+                    event.preventDefault()
+                    const primary = targets.submitActions.get(componentKey)
+                    if (primary) return primary.click()
+                    const key = targets.schema
+                        ? firstSubmitAction(
+                              targets.schema,
+                              componentKey,
+                              schema,
+                          )
+                        : firstSubmitAction(schema, componentKey)
+                    if (key) targets.submitActions.get(key)?.click()
+                }}
+            />
             {direct && feedback}
             <Schema schema={schema} layout={layout} />
             {direct ? (
@@ -401,8 +372,9 @@ export function FormContent({
  * through {@link FormUpdates}, renders the `schema` it gets back, and submits
  * through its `submit` method.
  */
-function SyncedForm({
+export function Form({
     componentKey,
+    submitDirectly,
     extraAttributes,
     state,
     localItems,
@@ -414,7 +386,8 @@ function SyncedForm({
     const methodsUrl = useContext(MethodsUrlContext)
     const inheritedTransport = useContext(MethodTransportContext)
     const activity = useContext(SurfaceActivityContext)
-    const { getBlock, block } = useContext(FormTargetsContext)!
+    const { getBlock, block, directPending, setDirectPending } =
+        useContext(FormTargetsContext)!
     const submissionBlock = getBlock(componentKey)
     const send = useMemo<FormTransport>(
         () =>
@@ -441,7 +414,8 @@ function SyncedForm({
     const submitting = useRef(false)
     const [uploading, setUploading] = useState(false)
     const [failure, setFailure] = useState<string | null>(null)
-    const [schema, setSchema] = useState(initialSchema)
+    const [updatedSchema, setSchema] = useState(initialSchema)
+    const schema = submitDirectly ? initialSchema : updatedSchema
     const last = schema.at(-1)
     const footer =
         last?.type === 'slot' && last.props.slot === 'modalFooter'
@@ -463,7 +437,19 @@ function SyncedForm({
     const latestSchema = useRef(initialSchema)
     const names = useMemo(() => fieldNames(schema), [schema])
     const shown = useMemo(() => shownValues(values, names), [values, names])
-    const blocked = status === 'saving' || !!submissionBlock
+    const blocked =
+        status === 'saving' ||
+        !!submissionBlock ||
+        !!(submitDirectly && directPending)
+
+    useLayoutEffect(() => {
+        if (!submitDirectly) return
+        latestSchema.current = initialSchema
+        if (sameValue(baseline.current, state)) return
+        baseline.current = latestValues.current = state
+        setValuesState(state)
+        if (!submitting.current) setErrors({})
+    }, [submitDirectly, state, initialSchema])
 
     useEffect(() => {
         latestSurfaces.current = initialSurfaces
@@ -506,7 +492,7 @@ function SyncedForm({
     }, [activity, componentKey])
 
     useEffect(() => {
-        if (submissionBlock) return
+        if (submitDirectly || submissionBlock) return
         const created = new FormUpdates(
             {
                 values: () => latestValues.current,
@@ -562,7 +548,7 @@ function SyncedForm({
             updates.current = null
             created.destroy()
         }
-    }, [send, componentKey, submissionBlock])
+    }, [send, componentKey, submissionBlock, submitDirectly])
 
     useEffect(() => {
         if (status !== 'saved') {
@@ -587,17 +573,132 @@ function SyncedForm({
             () =>
                 pendingFocus.current === request &&
                 (form.ownerDocument.activeElement === request.focused ||
-                    form.ownerDocument.activeElement === request.menuTrigger),
+                    form.ownerDocument.activeElement === request.trigger),
         )
     }, [errors])
+
+    const passwordNames = useRef(new Set<string>())
+    // An expression may hide a password field after the user edits it.
+    useLayoutEffect(() => {
+        if (!submitDirectly) return
+        for (const input of formElements<HTMLInputElement>(
+            element.current!,
+            'input[type="password"][name], input[data-slot="password-input-control"][name]',
+        )) {
+            passwordNames.current.add(input.name)
+        }
+    }, [submitDirectly, schema, values])
+
+    const fields: FieldState = {
+        componentKey,
+        submitting: blocked,
+        values,
+        shownValues: shown,
+        errors,
+        setValue: (name, value) => {
+            setValues(
+                { ...latestValues.current, [name]: value },
+                submitDirectly ? schema : latestSchema.current,
+            )
+            const pending = updates.current
+            if (!pending) return
+
+            const batch = pending.changed(name)
+            return () => {
+                // The form shows the failure.
+                pending.update(batch).catch(() => {})
+            }
+        },
+    }
+
+    if (submitDirectly) {
+        if (!methodsUrl)
+            throw new Error('Direct submission requires a page URL.')
+
+        const submit = (form: HTMLFormElement) => {
+            if (submitting.current || blocked) return
+            const submitter = submitters.get(form)
+            if (Object.keys(submitter?.arguments ?? {}).length) {
+                setFailure(
+                    'Direct form submissions do not support action arguments.',
+                )
+                return
+            }
+            const retain = submitter?.resetFormAfterSubmit
+            const data = submittedValues(form, latestValues.current)
+            const payload = { ...data }
+            for (const name of passwordNames.current) data[name] = null
+            const sent = { ...latestValues.current, ...data }
+            const focus = {
+                focused: form.ownerDocument.activeElement,
+                trigger: submitter?.trigger,
+            }
+
+            router.post(methodsUrl, payload, {
+                headers: {
+                    'X-Filament-Form': encodeURIComponent(componentKey),
+                },
+                onStart: () => {
+                    pendingFocus.current = focus
+                    submitting.current = true
+                    setDirectPending(true)
+                    setStatus('saving')
+                    setFailure(null)
+                    setValues(sent, schema)
+                    passwordNames.current.clear()
+                },
+                onError: (messages) => {
+                    revealsInvalidFields.current = focus
+                    setErrors(fieldErrors(messages))
+                },
+                onSuccess: () => {
+                    setErrors({})
+                    if (!retain || !sameValue(baseline.current, state)) return
+                    const reset = resetFormValues(
+                        baseline.current,
+                        sent,
+                        retain,
+                    )
+                    setValues(
+                        mergeReloadedState(latestValues.current, sent, reset),
+                    )
+                },
+                onFinish: () => {
+                    submitting.current = false
+                    setDirectPending(false)
+                    setStatus('idle')
+                },
+            })
+        }
+
+        return (
+            <MethodsUrlContext.Provider value={null}>
+                <LocalFieldContext.Provider value={fields}>
+                    <FormContent
+                        extraAttributes={extraAttributes}
+                        schema={schema}
+                        layout={layout}
+                        submitActionLabel={submitActionLabel}
+                        element={element}
+                        direct={methodsUrl}
+                        failure={failure}
+                        onInvalidCapture={revealInvalidControl}
+                        onInputCapture={() => {
+                            pendingFocus.current = null
+                        }}
+                        onSubmit={(event) => submit(event.currentTarget)}
+                    />
+                </LocalFieldContext.Provider>
+            </MethodsUrlContext.Provider>
+        )
+    }
 
     return (
         <FormContext.Provider
             value={{
+                ...fields,
                 resetVersion,
-                componentKey,
                 currentValues,
-                submitting: blocked,
                 uploading,
                 beginUpload: () => {
                     if (submitting.current || submissionBlock) return
@@ -609,26 +710,11 @@ function SyncedForm({
                         if (!uploads.current) setUploading(false)
                     }
                 },
-                values,
-                shownValues: shown,
-                errors,
                 applyingChange: (name) => updates.current?.applyingChange(name),
                 reportFailure: setFailure,
                 flushChanges: () => {
                     // The form shows the failure.
                     updates.current?.update().catch(() => {})
-                },
-                setValue: (name, value) => {
-                    setValues({ ...latestValues.current, [name]: value })
-                    const pending = updates.current
-                    if (!pending) return
-
-                    const batch = pending.changed(name)
-
-                    return () => {
-                        // The form shows the failure.
-                        pending.update(batch).catch(() => {})
-                    }
                 },
                 write: (key, method, methodArguments, options) => {
                     const pending = updates.current
@@ -641,7 +727,7 @@ function SyncedForm({
 
                     const focus = {
                         focused: document.activeElement,
-                        menuTrigger: options?.menuTrigger,
+                        trigger: options?.menuTrigger,
                     }
                     pendingFocus.current = focus
 
@@ -702,7 +788,6 @@ function SyncedForm({
                     schema={body}
                     layout={layout}
                     submitActionLabel={submitActionLabel}
-                    busy={status === 'saving'}
                     status={
                         status === 'saving'
                             ? 'Submitting…'
@@ -730,16 +815,17 @@ function SyncedForm({
                         // The server runs the pending changes' hooks, validates
                         // and saves in one request, which waits for the updates
                         // before it. When it fails, the form shows the failure.
+                        const submitter = submitters.get(event.currentTarget)
                         const focus = {
                             focused:
                                 event.currentTarget.ownerDocument.activeElement,
+                            trigger: submitter?.trigger,
                         }
                         pendingFocus.current = focus
                         submitting.current = true
                         setStatus('saving')
                         const releaseSubmit =
                             activity?.beginSubmit(componentKey)
-                        const submitter = submitters.get(event.currentTarget)
                         const retained = submitter?.resetFormAfterSubmit
                         void pending
                             .submit(

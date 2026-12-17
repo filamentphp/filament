@@ -32,6 +32,21 @@ After sign-in, Filament returns the user to the requested page or redirects them
 
 If your application requires a custom sign-in flow, such as a second factor, keep using your [application's middleware](overview#protecting-a-panel) instead of enabling `Login()`. The built-in page doesn't run your application's login handler.
 
+## Checking panel access without a login page
+
+Use `CanAccessPanel[models.User]()` without `Login()` to check users signed in through your application. Filament registers no account routes and returns `401` for guests and `403` for users who don't have access:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+filament.NewPanel("admin").
+	CanAccessPanel[models.User](func(user *models.User) bool { return user.IsAdmin })
+```
+
 ## Enabling registration
 
 Use `Registration()` to let visitors create an account with their name, email address and password. Use `CanAccessPanel(true)` only if every authenticated user may enter this panel, or `CanAccessPanel(false)` to deny everyone:
@@ -182,7 +197,7 @@ filament.NewPanel("projects").
 
 Each built-in account form uses `SubmitUsing()` for its operation. Customize the provided `page.Form` to keep that behavior.
 
-To replace the form, give the new form its own `SubmitUsing()` handler and include it in the schema you pass to `page.Content()` or `page.Section.Schema()`. Reassigning `page.Form` alone doesn't change the page's schema.
+To replace the form, call `SubmitDirectly(true)` and `SubmitUsing()` on the new form and include it in the schema you pass to `page.Content()` or `page.Section.Schema()`. Reassigning `page.Form` alone doesn't change the page's schema.
 
 Use `page.Form.Schema()` to choose the fields. This example changes the email label and helper text, disables the password reveal button and omits the "Remember me" checkbox:
 
@@ -200,7 +215,9 @@ func login(page *filament.LoginPage) {
 }
 ```
 
-Authentication pages [submit the form directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects. Adding a field doesn't automatically save it.
+Built-in account forms [submit directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects, including the [hidden](../forms/hidden) `page.Token` field on the password reset page. Adding a field doesn't automatically save it.
+
+The email verification prompt uses `page.ResendAction` instead of a form. Customize it as an [action](../actions/overview), for example with `page.ResendAction.Label("Send again")`.
 
 Registration and password reset use `rule.Password`, `hash.Password` and `Confirmed()` on the password field. The confirmation field uses `Submitted(false)`, so the handler receives only the password.
 
@@ -246,7 +263,9 @@ Filament keeps the panel's routes and redirects and skips the built-in success m
 
 Authentication pages use the [simple page](pages#using-a-simple-page) layout. By default, a [centered schema](../schemas/layouts#centering-a-schema) limits the card to `filament.WidthMedium`. You may [change the width across the panel](../../../ui/docs/08-themes.md#changing-the-width-of-authentication-cards) in your theme.
 
-Use `page.Content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. This example puts the header above the card and leaves half the screen for a photo on larger screens:
+Use `page.Content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. Include `page.Status` to show password reset messages.
+
+This example puts the header above the card and leaves half the screen for a photo on larger screens:
 
 ```go
 import (
@@ -270,6 +289,7 @@ func login(page *filament.LoginPage) {
 							schemas.NewText("Sign in to view your projects."),
 							page.Form.
 								SubmitActionLabel("Continue"),
+							page.Status,
 						}),
 				}),
 		}))
@@ -301,4 +321,4 @@ Each callback configures the page when the panel is registered. Customizing a pa
 | `Registration()` | `RegistrationPage()` | `*filament.RegistrationPage` |
 | `PasswordReset()` | `RequestPasswordResetPage()` | `*filament.RequestPasswordResetPage` |
 | `PasswordReset()` | `ResetPasswordPage()` | `*filament.ResetPasswordPage` |
-| `EmailVerification()` | `EmailVerificationPage()` | `*filament.AuthPage` |
+| `EmailVerification()` | `EmailVerificationPage()` | `*filament.EmailVerificationPage` |

@@ -20,6 +20,7 @@ func TestLocalItemsRenderNestedPreviewsAndScopedExpressionsEvenWhenEmpty(t *test
 					Default("member").Required(filament.State("../../name").IsFilled()),
 			}),
 			forms.NewCheckbox("active").Default(true),
+			forms.NewHidden("source").Default("directory"),
 		}),
 		schemas.NewSection("Directory").Schema(filament.NewSchema(
 			infolists.NewRepeatableEntry("teams").Grid(2).Schema([]filament.Component{
@@ -47,6 +48,7 @@ func TestLocalItemsRenderNestedPreviewsAndScopedExpressionsEvenWhenEmpty(t *test
 		AssertProp(local+"state", map[string]any{
 			"teams.__fi__.name":                "",
 			"teams.__fi__.active":              true,
+			"teams.__fi__.source":              "directory",
 			"teams.__fi__.members":             []string{"__fi__"},
 			"teams.__fi__.members.__fi__.role": "member",
 		}).

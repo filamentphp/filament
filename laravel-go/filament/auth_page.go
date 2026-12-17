@@ -1,19 +1,21 @@
 package filament
 
 import (
+	"cmp"
+	"net/http"
 	"strings"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/hash"
 	"go.laravel.com/routing"
 	"go.laravel.com/validation/rule"
 )
 
-// AuthPage holds the components of an account page. Use Form.Schema and Content
-// to change the fields and layout while keeping the form's SubmitUsing handler.
+// AuthPage holds the layout and status message shared by account pages.
 type AuthPage struct {
 	Header  *SimpleHeader
-	Form    *Form
 	Section *Section
+	Status  *Text
 	page    *Page
 }
 
@@ -24,16 +26,27 @@ func (a *AuthPage) Title(title string) *AuthPage {
 	return a
 }
 
-// Content replaces the default centered section around the header and form.
+// Content replaces the default centered section.
 func (a *AuthPage) Content[V fixedSchemaContent](components V) *AuthPage {
 	a.page.Content(components)
 
 	return a
 }
 
+func (a *AuthPage) defaultTitle(*Context) (string, error) {
+	return a.page.displayTitle(), nil
+}
+
+// AuthFormPage provides the account form. Use Form.Schema to change the fields
+// while keeping the form's SubmitUsing handler.
+type AuthFormPage struct {
+	AuthPage
+	Form *Form
+}
+
 // LoginPage provides the login fields. Each link is nil unless its feature is enabled.
 type LoginPage struct {
-	AuthPage
+	AuthFormPage
 	Email, Password                            *TextInput
 	Remember                                   *Checkbox
 	RegisterAction, RequestPasswordResetAction *Action
@@ -41,23 +54,30 @@ type LoginPage struct {
 
 // RegistrationPage provides the sign-up fields and link back to login.
 type RegistrationPage struct {
-	AuthPage
+	AuthFormPage
 	Name, Email, Password, PasswordConfirmation *TextInput
 	LoginAction                                 *Action
 }
 
 // RequestPasswordResetPage provides the email field and link back to login.
 type RequestPasswordResetPage struct {
-	AuthPage
+	AuthFormPage
 	Email       *TextInput
 	LoginAction *Action
 }
 
 // ResetPasswordPage provides the reset fields and link back to login.
 type ResetPasswordPage struct {
-	AuthPage
+	AuthFormPage
 	Email, Password, PasswordConfirmation *TextInput
+	Token                                 *Hidden
 	LoginAction                           *Action
+}
+
+// EmailVerificationPage provides the action to resend the verification link.
+type EmailVerificationPage struct {
+	AuthPage
+	ResendAction *Action
 }
 
 type authScreen struct {
@@ -67,24 +87,38 @@ type authScreen struct {
 
 // Build the schemas once at registration. Keep this application's mail routes
 // with the callbacks, even if another application registers the same panel.
-func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.Router)) {
+func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.Router, map[*Page]int64)) {
 	pages := *a
 	var screens []authScreen
-	add := func(name, path, title string, fields ...Component) AuthPage {
-		page := NewSimplePage(path).Title(title).SubmitFormDirectly(true)
-		defaultTitle := func(*Context) (string, error) { return page.displayTitle(), nil }
-		header := NewSimpleHeader(defaultTitle).Logo(brand)
-		form := &Form{}
-		form.FormBase = NewFormBase(form, "form")
-		form.Schema(fields).SubmitActionLabel(defaultTitle)
-		section := NewSection("").Schema(NewSchema(header, form))
-		page.Content(NewSchema(NewCenter().MaxWidth(WidthMedium).Schema(NewSchema(section))))
-		screens = append(screens, authScreen{name, page})
+	status := func(ctx *Context) (string, error) {
+		message, _ := ctx.Request().Session().Value[string](pages.sessionKey("status"))
 
-		return AuthPage{Header: header, Form: form, Section: section, page: page}
+		return message, nil
+	}
+	add := func(name, path, title string, body Component) AuthPage {
+		account := AuthPage{page: NewSimplePage(path).Title(title)}
+		account.Header = NewSimpleHeader(account.defaultTitle).Logo(brand)
+		account.Status = NewText(status).Visible(func(ctx *Context) (bool, error) {
+			message, err := status(ctx)
+
+			return strings.TrimSpace(message) != "", err
+		}).ExtraAttributes(map[string]string{"role": "status"})
+		account.Section = NewSection("").ExtraAttributes(map[string]string{"class": "fi-simple-page-card"}).
+			Schema(NewSchema(account.Header, body, account.Status))
+		account.page.Content(NewSchema(NewCenter().MaxWidth(WidthMedium).Schema(NewSchema(account.Section))))
+		screens = append(screens, authScreen{name: name, page: account.page})
+
+		return account
+	}
+	addForm := func(name, path, title string, fields ...Component) AuthFormPage {
+		form := NewForm("form").SubmitDirectly(true).Schema(fields)
+		account := add(name, path, title, form)
+		form.SubmitActionLabel(account.defaultTitle)
+
+		return AuthFormPage{AuthPage: account, Form: form}
 	}
 	loginAction := func() *Action {
-		return newAction("login").Link().Label("Back to login").URL(pages.authURL("login"))
+		return NewAction("login").Link().Label("Back to login").URL(pages.authURL("login"))
 	}
 	email := func() *TextInput {
 		return NewTextInput("email").Label("Email address").Email().Autocomplete("email").Required(true)
@@ -106,14 +140,14 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 		Email: email().Autofocus(true), Password: password("password").Autocomplete("current-password"),
 		Remember: NewCheckbox("remember").Label("Remember me"),
 	}
-	login.AuthPage = add("login", "login", "Sign in", login.Email, login.Password, login.Remember)
+	login.AuthFormPage = addForm("login", "login", "Sign in", login.Email, login.Password, login.Remember)
 	login.Form.SubmitUsing(pages.authenticate)
 	if pages.registration {
-		login.RegisterAction = newAction("register").Link().Label("sign up for an account").URL(pages.authURL("register"))
-		login.Header.Schema(Center(NewSchema(contentText[string]{"Or"}, login.RegisterAction)))
+		login.RegisterAction = NewAction("register").Link().Label("sign up for an account").URL(pages.authURL("register"))
+		login.Header.Schema(Center(NewSchema(NewText("Or"), login.RegisterAction)))
 	}
 	if pages.passwordReset {
-		login.RequestPasswordResetAction = newAction("requestPasswordReset").Link().Label("Forgot password?").URL(pages.authURL(requestPath))
+		login.RequestPasswordResetAction = NewAction("requestPasswordReset").Link().Label("Forgot password?").URL(pages.authURL(requestPath))
 		login.Password.HintAction(login.RequestPasswordResetAction)
 	}
 	if pages.loginPage != nil {
@@ -126,7 +160,7 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 			Email:    email().MaxLength(255).Unique[U](),
 			Password: newPassword(), PasswordConfirmation: confirmation(), LoginAction: loginAction(),
 		}
-		register.AuthPage = add("register", "register", "Sign up", register.Name, register.Email, register.Password, register.PasswordConfirmation)
+		register.AuthFormPage = addForm("register", "register", "Sign up", register.Name, register.Email, register.Password, register.PasswordConfirmation)
 		register.Form.SubmitUsing(pages.register)
 		register.Header.Schema(Center(NewSchema(register.LoginAction)))
 		if pages.registrationPage != nil {
@@ -136,7 +170,7 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 
 	if pages.passwordReset {
 		request := RequestPasswordResetPage{Email: email().Autofocus(true), LoginAction: loginAction()}
-		request.AuthPage = add("forgotPassword", requestPath, "Forgot password?", request.Email)
+		request.AuthFormPage = addForm("forgotPassword", requestPath, "Forgot password?", request.Email)
 		request.Form.SubmitActionLabel("Send email").SubmitUsing(pages.requestPasswordReset)
 		request.Header.Schema(Center(NewSchema(request.LoginAction)))
 		if pages.requestPasswordResetPage != nil {
@@ -155,8 +189,16 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 				return !filled, err
 			}),
 			Password: newPassword().Autofocus(hasEmail), PasswordConfirmation: confirmation(), LoginAction: loginAction(),
+			Token: NewHidden("token").Required(true).Default(func(ctx *Context) (any, error) {
+				request := ctx.Request()
+				if request.Method != http.MethodGet {
+					return nil, nil
+				}
+
+				return cmp.Or(request.PathValue("token"), request.URL.Query().Get("token")), nil
+			}),
 		}
-		reset.AuthPage = add("resetPassword", resetPath, "Reset your password", reset.Email, reset.Password, reset.PasswordConfirmation)
+		reset.AuthFormPage = addForm("resetPassword", resetPath, "Reset your password", reset.Email, reset.Password, reset.PasswordConfirmation, reset.Token)
 		reset.Form.SubmitActionLabel("Reset password").SubmitUsing(pages.resetPassword)
 		reset.Header.Schema(Center(NewSchema(reset.LoginAction)))
 		if pages.resetPasswordPage != nil {
@@ -165,13 +207,22 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 	}
 
 	if pages.verification {
-		prompt := add("verifyEmail", promptPath, "Verify your email address")
-		prompt.Form.SubmitActionLabel("Resend verification email").SubmitUsing(pages.resendVerification)
+		resend := NewAction("resend").Label("Resend verification email").
+			ExtraAttributes(map[string]string{"class": "fi-simple-page-action"}).
+			Action(NewWriteMethod(func(ctx *Context, _ struct{}) (any, error) {
+				return nil, pages.sendVerification(ctx.Request(), auth.User[U](ctx))
+			})).SuccessNotificationTitle("A new verification link has been sent.")
+		prompt := EmailVerificationPage{
+			AuthPage:     add("verifyEmail", promptPath, "Verify your email address", resend),
+			ResendAction: resend,
+		}
 		prompt.Header.Schema(Center("Follow the link we sent to your email address to verify your account."))
 		if pages.emailVerificationPage != nil {
 			pages.emailVerificationPage(&prompt)
 		}
 	}
 
-	return screens, func(route *routing.Router) { pages.registerRoutes(route, screens) }
+	return screens, func(route *routing.Router, uploadLimits map[*Page]int64) {
+		pages.registerRoutes(route, screens, uploadLimits)
+	}
 }

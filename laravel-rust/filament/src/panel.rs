@@ -15,10 +15,11 @@ use laravel::http::{
 use laravel::inertia::{self, props};
 use laravel::routing::Router;
 use laravel::validation::InvalidInput;
+use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use self::auth::Accounts;
+use self::auth::{Accounts, PanelAccess};
 use crate::navigation::NavigationGroup;
 use crate::page::{Page, PageProps, filled};
 use crate::schemas::Node;
@@ -48,6 +49,10 @@ pub(crate) const MAX_ADDRESS_BYTES: usize = 1024;
 /// own body limit answers.
 const TOO_LARGE: &str = "The POST data is too large.";
 
+/// A panel without a session guard.
+#[derive(Clone, Debug)]
+pub struct Public;
+
 /// A Filament panel: a set of pages under one path, such as `/admin`.
 ///
 /// Register each panel as a service provider:
@@ -68,7 +73,7 @@ const TOO_LARGE: &str = "The POST data is too large.";
 /// When the app boots, the panel checks its pages, forms, and fields, and stops the app with a
 /// list of every mistake, such as two fields of a form with the same name.
 #[derive(Clone, Debug)]
-pub struct Panel<User = ()> {
+pub struct Panel<User = Public> {
     settings: Settings,
     accounts: Option<Accounts<User>>,
 }
@@ -102,8 +107,21 @@ impl Panel {
     pub fn login<User: Authenticatable>(self) -> Panel<User> {
         Panel {
             settings: self.settings,
-            accounts: Some(Accounts::new()),
+            accounts: Some(Accounts::new(true)),
         }
+    }
+
+    /// Checks the session guard's user on every request without registering account routes.
+    #[must_use]
+    pub fn can_access_panel<User: Authenticatable>(
+        self,
+        condition: impl PanelAccess<User>,
+    ) -> Panel<User> {
+        Panel::<User> {
+            settings: self.settings,
+            accounts: Some(Accounts::new(false)),
+        }
+        .can_access_panel(condition)
     }
 }
 
@@ -330,7 +348,7 @@ impl Settings {
         let panel = format!("panel \"{}\"", self.id);
         let mut problems = Vec::new();
         let mut slugs = BTreeSet::new();
-        if accounts.is_some() {
+        if accounts.is_some_and(|accounts| accounts.login) {
             slugs.insert("logout");
         }
         if let Some(actions) = self.actions.get() {
@@ -343,6 +361,9 @@ impl Settings {
             problems.push(format!(
                 "{panel}: login() requires an explicit can_access_panel() decision"
             ));
+        }
+        if accounts.is_some_and(|accounts| !accounts.login && accounts.has_account_pages()) {
+            problems.push(format!("{panel}: built-in account pages require login()"));
         }
         if accounts.is_some_and(|accounts| accounts.revealable_passwords.is_expression()) {
             problems.push(format!(
@@ -385,9 +406,11 @@ impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
         let accounts = self.accounts.as_ref().map(|accounts| {
             // Build once so boot validates the same schemas the routes serve.
             accounts.pages(&self.settings);
-            self.settings
-                .actions
-                .get_or_init(|| accounts.actions(&self.settings));
+            if accounts.login {
+                self.settings
+                    .actions
+                    .get_or_init(|| accounts.actions(&self.settings));
+            }
             Arc::new(accounts.clone())
         });
         let panel = Arc::new(self.settings.clone());
@@ -405,7 +428,7 @@ impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
                 .clone()
                 .unwrap_or_default()
                 .with(panel.middleware.clone());
-            let login = accounts.is_some();
+            let protected = accounts.is_some();
             if let Some(accounts) = &accounts {
                 route.middleware(middleware.clone()).group(|route| {
                     (accounts.routes)(route, &panel, accounts, &mut middleware);
@@ -432,7 +455,7 @@ impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
 
                 // Register only the first route for each slug. `problems()` reports collisions.
                 let mut posts = BTreeSet::new();
-                if let Some(accounts) = &accounts {
+                if let Some(accounts) = accounts.as_ref().filter(|accounts| accounts.login) {
                     posts.insert("logout");
                     posts.extend(accounts.pages(&panel).iter().map(|page| page.slug()));
                 }
@@ -441,21 +464,20 @@ impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
                         continue;
                     }
                     let url = panel.url(page);
-                    if page.submits_form_directly {
-                        let panel = Arc::clone(&panel);
-                        let page = Arc::clone(page);
-                        route.post(&url, move |request: Request| async move {
-                            let url = panel.url_with_query(&page, &request);
-                            let context = Context::new(request, panel);
-                            Ok::<_, laravel::Error>(
-                                submit_form(&page, &context)
-                                    .await?
-                                    .unwrap_or_else(|| Redirect::to(url)),
-                            )
-                        });
-                    } else {
-                        register_methods(route, &url, page, &panel);
-                    }
+                    let post_page = Arc::clone(page);
+                    let post_panel = Arc::clone(&panel);
+                    route
+                        .post(&url, move |request: Request| async move {
+                            let context = Context::new(request, post_panel);
+                            let response = dispatch(&post_page, &context, None).await?;
+                            Ok::<_, laravel::Error>(response.unwrap_or_else(|| {
+                                Redirect::to(
+                                    context.panel.url_with_query(&post_page, context.request()),
+                                )
+                                .into_response()
+                            }))
+                        })
+                        .middleware(method_middleware(page, &panel));
 
                     let panel = Arc::clone(&panel);
                     let page = Arc::clone(page);
@@ -464,7 +486,9 @@ impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
                         let url = panel.url_with_query(&page, &request);
                         let context = Context::new(request, Arc::clone(&panel));
                         let props = page.props(url, &context).await?;
-                        panel.render_page(&context, props, Some(&page), login).await
+                        panel
+                            .render_page(&context, props, Some(&page), protected)
+                            .await
                     });
                 }
             });
@@ -540,18 +564,57 @@ fn normalize_path(path: &str) -> String {
     format!("/{}", path.trim_matches('/'))
 }
 
-async fn submit_form(page: &Page, context: &Context) -> laravel::Result<Option<Redirect>> {
+/// Returns `None` for a successful direct submission so the route can choose its redirect.
+async fn dispatch(
+    page: &Page,
+    context: &Context,
+    default_form: Option<&str>,
+) -> laravel::Result<Option<Response>> {
     let request = context.request();
-    let result = async {
-        let input = request.parse()?;
-        limit_body(&input)?;
-        page.submit_once(context, &input).await
+    if let Some(upload) = request.extension::<Arc<PendingUpload>>() {
+        return upload.handle().await.map(Some);
     }
-    .await;
-    match result {
-        Ok(()) => Ok(None),
-        Err(error) => validation_redirect(request, error).map(Some),
+    let mut headers = request.headers().get_all("x-filament-form").iter();
+    let form = if let Some(header) = headers.next() {
+        if headers.next().is_some() {
+            return Err(laravel::abort(404));
+        }
+        let key = header.to_str().ok().or_abort(404)?;
+        let key = percent_decode_str(key).decode_utf8().ok().or_abort(404)?;
+        if key.is_empty() || key.len() > MAX_ADDRESS_BYTES {
+            return Err(laravel::abort(404));
+        }
+        Some(key)
+    } else {
+        None
+    };
+
+    let input = request.parse()?;
+    limit_body(&input)?;
+    let fallback = default_form.filter(|_| {
+        !input.contains_key("component") || !input.contains_key("method") || !is_json(request)
+    });
+    if let Some(key) = form.as_deref().or(fallback) {
+        return match page.submit_once(context, key, &input).await {
+            Ok(()) => Ok(None),
+            Err(error) => {
+                validation_redirect(request, error).map(|redirect| Some(redirect.into_response()))
+            }
+        };
     }
+
+    require_json(request)?;
+    if request.header("x-inertia").is_some() {
+        return Err(laravel::abort_with(
+            400,
+            "Component methods must be called with JSON, not an Inertia visit.",
+        ));
+    }
+
+    let input: MethodRequest = request.parse()?;
+    input.require()?;
+    let response = page.call(context, input).await?.or_abort(404)?;
+    Ok(Some(Json(response).into_response()))
 }
 
 /// Laravel's default validation redirect would flash sensitive fields as old input.
@@ -565,15 +628,7 @@ fn validation_redirect(request: &Request, error: laravel::Error) -> laravel::Res
     Err(error)
 }
 
-/// Registers the route that runs the methods of `page`'s components, such as a select's search.
-/// A `POST` keeps the form's state, which may be sensitive, out of URLs and logs. An unknown
-/// component or method is a `404`. Each request resolves the form's components for the state
-/// it sends, so its body holds at most [`MAX_METHOD_BODY`] bytes, and its `state`, `old`,
-/// `arguments` and `updated` at most as many values as the app's `server.max_input_vars`
-/// allows a form (`SERVER_MAX_INPUT_VARS`, 1,000 by default), as [`limit_body`] counts them,
-/// which fails with a `413`, nested at most [`MAX_METHOD_DEPTH`] levels deep, which fails with
-/// a `400`.
-fn register_methods(route: &mut Router, url: &str, page: &Arc<Page>, panel: &Arc<Settings>) {
+fn method_middleware(page: &Arc<Page>, panel: &Arc<Settings>) -> MiddlewareGroup {
     let throttle = UploadThrottle {
         page: Arc::clone(page),
         panel: Arc::clone(panel),
@@ -582,46 +637,13 @@ fn register_methods(route: &mut Router, url: &str, page: &Arc<Page>, panel: &Arc
         .upload_limit()
         .saturating_add(FORM_OVERHEAD)
         .saturating_add(MAX_METHOD_BODY);
-    let page = Arc::clone(page);
-    let panel = Arc::clone(panel);
-
-    route
-        .post(url, move |request: Request| {
-            let page = Arc::clone(&page);
-            let panel = Arc::clone(&panel);
-
-            async move {
-                if let Some(upload) = request.extension::<Arc<PendingUpload>>() {
-                    return upload.handle().await;
-                }
-                require_json(&request)?;
-
-                if request.header("x-inertia").is_some() {
-                    return Err(laravel::abort_with(
-                        400,
-                        "Component methods must be called with JSON, not an Inertia visit.",
-                    ));
-                }
-
-                limit_body(&request.parse()?)?;
-                let input: MethodRequest = request.parse()?;
-                input.require()?;
-
-                let response = page
-                    .call(Context::new(request, panel), input)
-                    .await?
-                    .or_abort(404)?;
-
-                Ok(Json(response).into_response())
-            }
-        })
-        .middleware(LimitBody::bytes(MAX_METHOD_BODY))
-        .middleware(LimitUploads::bytes(upload_limit))
-        .middleware(throttle);
+    MiddlewareGroup::new()
+        .with(LimitBody::bytes(MAX_METHOD_BODY))
+        .with(LimitUploads::bytes(upload_limit))
+        .with(throttle)
 }
 
-/// Fails with a `415` unless the request's body is JSON.
-fn require_json(request: &Request) -> laravel::Result<()> {
+fn is_json(request: &Request) -> bool {
     let media_type = request
         .header("content-type")
         .and_then(|value| value.split(';').next())
@@ -629,7 +651,12 @@ fn require_json(request: &Request) -> laravel::Result<()> {
         .trim()
         .to_ascii_lowercase();
 
-    if media_type == "application/json" || media_type.ends_with("+json") {
+    media_type == "application/json" || media_type.ends_with("+json")
+}
+
+/// Fails with a `415` unless the request's body is JSON.
+fn require_json(request: &Request) -> laravel::Result<()> {
+    if is_json(request) {
         Ok(())
     } else {
         Err(laravel::abort_with(415, "The request body must be JSON."))

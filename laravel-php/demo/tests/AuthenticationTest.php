@@ -49,7 +49,7 @@ it('returns to the originating panel after registration and signed verification'
     Notification::assertCount(1);
     expect($this->get('/account/email-verification/prompt')->assertOk()->viewData('page')['encryptHistory'])->toBeTrue();
     $this->postJson('/account/dashboard')->assertForbidden();
-    $this->post('/account/email-verification/prompt')->assertRedirect('/account/email-verification/prompt');
+    $this->postJson('/account/email-verification/prompt', ['component' => 'resend', 'method' => 'action'])->assertOk();
     Notification::assertSentToTimes($user, VerifyEmail::class, 2);
     $link = Notification::sent($user, VerifyEmail::class)->first()->toMail($user)->actionUrl;
     $this->get($link . '&extra=1')->assertForbidden();
@@ -73,7 +73,7 @@ it('sends optional verification links and checks the requirement on each request
     $this->get('/projects/dashboard')->assertOk();
     $this->get('/staff/dashboard')->assertRedirect('/staff/email-verification/prompt');
     $this->get('/projects/email-verification/prompt')->assertOk();
-    $this->post('/projects/email-verification/prompt')->assertRedirect('/projects/email-verification/prompt');
+    $this->postJson('/projects/email-verification/prompt', ['component' => 'resend', 'method' => 'action'])->assertOk();
     Notification::assertSentToTimes($user, VerifyEmail::class, 2);
     $this->get(Notification::sent($user, VerifyEmail::class)->first()->toMail($user)->actionUrl)->assertRedirect('/projects');
     $this->get('/staff/dashboard')->assertOk();
@@ -146,13 +146,14 @@ it('lets the login page extend `authenticate()` and keep Laravel sign-in', funct
 
     $this->post('/projects/login', $this->credentials)->assertSessionHasErrors('invitation');
     $this->assertGuest();
-    $this->post('/projects/login', [...$this->credentials, 'invitation' => 'harbour'])->assertRedirect('/projects');
+    $this->postJson('/projects/login?component=other&method=show', [...$this->credentials, 'invitation' => 'harbour'])->assertRedirect('/projects');
     $this->assertAuthenticatedAs($user);
     expect($checks)->toBe([false, true]);
 });
 
 it('runs only the configured `submitUsing()` with validated fields from the rendered form', function (): void {
     Panel::make('projects')->login(ProjectLogin::class)->canAccessPanel(true)->register();
+    $this->withHeader('X-Filament-Form', 'card.form');
     $this->postJson('/projects/login', ['code' => 'harbour'], ['X-Closed' => 'yes'])->assertNotFound();
     $this->postJson('/projects/login', ['code' => 'harbour'], ['X-Paused' => 'yes'])->assertForbidden();
     $this->post('/projects/login', ['code' => 'harbour'], ['X-Expired' => 'yes'])->assertSessionHasErrors('invitation')->assertSessionMissing('_old_input');
@@ -185,11 +186,8 @@ it('does not sign in when a replacement form has no submission handler', functio
 });
 
 it('rejects model persistence before an account page loads or submits its form', function (): void {
-    Panel::make('projects')->login(PersistentLogin::class)->canAccessPanel(true)->register();
-    $this->withoutExceptionHandling();
-
-    expect(fn () => $this->get('/projects/login'))->toThrow(LogicException::class, 'submitUsing()');
-    expect(fn () => $this->postJson('/projects/login', $this->credentials))->toThrow(LogicException::class, 'submitUsing()');
+    expect(static fn () => Panel::make('projects')->login(PersistentLogin::class)->canAccessPanel(true)->register())
+        ->toThrow(LogicException::class, 'submitUsing()');
 });
 
 it('returns a signed-out user to the verification link and then their original page', function (): void {
@@ -203,6 +201,16 @@ it('returns a signed-out user to the verification link and then their original p
     $this->post('/account/login', $this->credentials)->assertRedirect($link);
     $this->get($link)->assertRedirect('/account/dashboard?project=harbour');
     expect($user->refresh()->hasVerifiedEmail())->toBeTrue();
+});
+
+it('can check the host user without installing account routes', function (): void {
+    Panel::make('projects')->canAccessPanel(static fn (User $user): bool => $user->name === 'Asha')->register();
+    $this->get('/projects/login')->assertNotFound();
+    $this->get('/projects/dashboard')->assertUnauthorized();
+    $user = User::forceCreate(['name' => 'Asha', 'email' => $this->credentials['email'], 'password' => Hash::make($this->credentials['password'])]);
+    $this->actingAs($user)->get('/projects/dashboard')->assertOk();
+    $user->name = 'Ben';
+    $this->postJson('/projects/dashboard')->assertForbidden();
 });
 
 it('checks access before creating a session and on each subsequent request', function (): void {
@@ -292,6 +300,8 @@ it('uses the application password broker and checks panel access again on reset'
 
     $password = Str::random(24);
     $data = ['email' => $user->email, 'token' => $notification->token, 'password' => $password, 'password_confirmation' => $password];
+    $this->postJson($link, array_diff_key($data, ['token' => true]))
+        ->assertUnprocessable()->assertJsonValidationErrors('token');
     $this->postJson('/account/password-reset/reset', [...$data, 'password_confirmation' => 'different'])
         ->assertUnprocessable()->assertJsonValidationErrors('password');
     $this->postJson('/account/password-reset/reset', [...$data, 'password' => 'short', 'password_confirmation' => 'short'])
@@ -426,7 +436,7 @@ class ReplacementLogin extends Login
 {
     public function getFormContentComponent(): Form
     {
-        return Form::make('form')->schema($this->getForm());
+        return Form::make('form')->submitDirectly()->schema($this->getForm());
     }
 }
 

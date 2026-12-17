@@ -3,7 +3,6 @@ package filament
 import (
 	"cmp"
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -16,7 +15,6 @@ type Page struct {
 	slug                 string
 	title                string
 	simple               bool
-	submitFormDirectly   bool
 	heading              string
 	subheading           string
 	navigationLabel      string
@@ -121,14 +119,6 @@ func (p *Page) Content[V fixedSchemaContent](components V) *Page {
 	return p
 }
 
-// SubmitFormDirectly posts a single form to the page instead of serving
-// component methods. Use SubmitUsing rather than model persistence.
-func (p *Page) SubmitFormDirectly(condition bool) *Page {
-	p.submitFormDirectly = condition
-
-	return p
-}
-
 func (p *Page) displayTitle() string {
 	if p.title != "" {
 		return p.title
@@ -145,30 +135,17 @@ func (p *Page) displayTitle() string {
 }
 
 type pageProps struct {
-	Title        string            `json:"title"`
-	Simple       bool              `json:"simple,omitzero"`
-	Heading      string            `json:"heading"`
-	Subheading   string            `json:"subheading,omitempty"`
-	MethodsURL   string            `json:"methodsUrl,omitempty"`
-	SubmitURL    string            `json:"submitUrl,omitempty"`
-	SubmitData   map[string]string `json:"submitData,omitempty"`
-	Status       string            `json:"status,omitempty"`
-	Schema       []wireNode        `json:"schema"`
-	SchemaLayout schemaLayout      `json:"schemaLayout,omitzero"`
+	Title        string       `json:"title"`
+	Simple       bool         `json:"simple,omitzero"`
+	Heading      string       `json:"heading"`
+	Subheading   string       `json:"subheading,omitempty"`
+	MethodsURL   string       `json:"methodsUrl"`
+	Schema       []wireNode   `json:"schema"`
+	SchemaLayout schemaLayout `json:"schemaLayout,omitzero"`
 }
 
 func (p *Page) tree(ctx context.Context, state *FormState) (*tree, error) {
-	resolved, err := resolveTree(p.content, nil, resolveMode{live: true, ctx: ctx, state: state})
-	if err != nil || !p.submitFormDirectly {
-		return resolved, err
-	}
-	for index := range resolved.entries {
-		if form := resolved.entries[index].form(); form != nil && form.persistence != nil {
-			return nil, errors.New("filament: use SubmitUsing instead of model persistence when submitting a form directly")
-		}
-	}
-
-	return resolved, nil
+	return resolveTree(p.content, nil, resolveMode{live: true, page: true, ctx: ctx, state: state})
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
@@ -180,57 +157,41 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	schema, err := resolved.renderRoots(ctx, state)
 	title := p.displayTitle()
 
-	props := pageProps{
+	return pageProps{
 		Title:        title,
 		Simple:       p.simple,
 		Heading:      cmp.Or(p.heading, title),
 		Subheading:   p.subheading,
+		MethodsURL:   url,
 		Schema:       schema,
 		SchemaLayout: p.content.wireLayout(),
-	}
-	if p.submitFormDirectly {
-		props.SubmitURL = url
-	} else {
-		props.MethodsURL = url
-	}
-
-	return props, err
+	}, err
 }
 
-func (p *Page) submitForm(ctx context.Context, input map[string]any) error {
+func (p *Page) submitForm(ctx context.Context, key string, input map[string]any) error {
 	state := NewFormState(nil)
 	resolved, err := p.tree(ctx, state)
 	if err != nil {
 		return err
 	}
 
-	var selected *entry
-	var disabled bool
-	for index := range resolved.entries {
-		entry := &resolved.entries[index]
-		if entry.form() == nil {
-			continue
-		}
-		hidden, locked, _, err := resolved.hiddenDisabled(ctx, index, state)
-		if err != nil {
-			return err
-		}
-		if hidden {
-			continue
-		}
-		if selected != nil {
-			return web.Errorf(http.StatusNotFound, "Not found")
-		}
-		selected, disabled = entry, locked
-	}
-	if selected == nil {
+	index := resolved.indexOf(key)
+	if index < 0 {
 		return web.Errorf(http.StatusNotFound, "Not found")
 	}
-	if disabled {
-		return errDisabledComponent()
+	form := resolved.entries[index].form()
+	if form == nil || !form.submitDirectly {
+		return web.Errorf(http.StatusNotFound, "Not found")
+	}
+	usable, _, err := resolved.usable(ctx, index, state, true)
+	if err != nil {
+		return err
+	}
+	if !usable {
+		return web.Errorf(http.StatusNotFound, "Not found")
 	}
 
-	return selected.form().submitOnce(ctx, selected.key, input)
+	return form.submitOnce(ctx, key, input)
 }
 
 // methodResponse is what a component's method sends back, as
@@ -283,28 +244,30 @@ type submittedForm struct {
 // requestTarget selects the page component or the one form whose state may
 // resolve the requested child. Never probe another form's dynamic schema.
 func (t *tree) requestTarget(component, form string) int {
+	index := t.indexOf(component)
 	if form != "" {
-		index := t.indexOf(form)
+		index = t.indexOf(form)
 		if index < 0 || t.entries[index].form() == nil || component != form && !strings.HasPrefix(component, form+".") {
 			return -1
 		}
-
-		return index
-	}
-	if index := t.indexOf(component); index >= 0 {
-		return index
-	}
-
-	for {
-		separator := strings.LastIndexByte(component, '.')
-		if separator < 0 {
-			return -1
-		}
-		component = component[:separator]
-		if index := t.indexOf(component); index >= 0 && t.entries[index].form() != nil {
-			return index
+	} else if index < 0 {
+		for {
+			separator := strings.LastIndexByte(component, '.')
+			if separator < 0 {
+				return -1
+			}
+			component = component[:separator]
+			index = t.indexOf(component)
+			if index >= 0 && t.entries[index].form() != nil {
+				break
+			}
 		}
 	}
+	if target := t.entries[index].form(); target != nil && target.submitDirectly {
+		return -1
+	}
+
+	return index
 }
 
 // call runs a component's method for request and returns the response. A

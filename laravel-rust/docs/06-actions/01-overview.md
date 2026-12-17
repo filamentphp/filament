@@ -108,6 +108,8 @@ To redirect instead, pass a trusted URL to `success_redirect_url()` or `failure_
 
 Use `authorize()` to hide an action and prevent unauthorized requests. Check the current user and record on the server. Hiding a trigger alone doesn't authorize the operation.
 
+Use `requires_enabled_owner(true)` to make all server methods, including opening a modal, return `404` when the action or a component around it is disabled. This also applies to read-only methods.
+
 ```rust
 use crate::models::User;
 use filament::Context;

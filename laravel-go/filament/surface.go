@@ -93,19 +93,10 @@ func (r *footerActionReference) Node() Node {
 	return Node{Type: "footer-action", Props: map[string]any{"form": r.form, "action": r.form + ".modalFooter." + r.key}}
 }
 
-type modalForm struct{ FormBase[*modalForm] }
-
-func newModalForm(key string) *modalForm {
-	form := &modalForm{}
-	form.FormBase = NewFormBase(form, key)
-
-	return form
-}
-
 func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree, error) {
 	body := schema.snapshot()
 	if m.hasActionForm {
-		form := newModalForm("form").Schema(schema).SubmitActionLabel("")
+		form := NewForm("form").Schema(schema).SubmitActionLabel("")
 		if m.fillUsing != nil && owner != nil {
 			form.FillUsing(func(*Context) (any, error) {
 				return m.fillUsing(owner.Clone())
@@ -143,13 +134,13 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 		index := resolved.indexOf(key)
 		if index < 0 && !mode.live && (m.schema.dynamic() || resolved.mayBeDynamic(key)) {
 			// Check the fixed actions at startup without calling a dynamic body.
-			index = resolved.push(entry{component: newModalForm(key), key: key, parent: -1})
+			index = resolved.push(entry{component: NewForm(key), key: key, parent: -1})
 		}
 		if index < 0 || resolved.entries[index].form() == nil {
 			return nil, fmt.Errorf("filament: ParentForm must address a local form: %q", key)
 		}
 		projected := modalSlot("modalFooter", NewSchema(bound[key]...))
-		form := newModalForm(key)
+		form := NewForm(key)
 		form.formSettings = *resolved.entries[index].form()
 		form.schema = form.schema.snapshot()
 		form.schema.components = append(form.schema.components, projected)

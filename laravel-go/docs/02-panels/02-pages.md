@@ -60,7 +60,7 @@ The title sets the browser title. Instead of `Heading()` and `Subheading()`, use
 
 ## Submitting a form directly
 
-Use `SubmitFormDirectly(true)` on a page or simple page to send the form only when the user submits it. Filament validates the fields, applies their transformations and calls `SubmitUsing()` before redirecting to the same page with its query string:
+Use `SubmitDirectly(true)` on a form to send its fields only when the user submits it. Filament validates the fields, applies their transformations and calls `SubmitUsing()` before redirecting to the same page with its query string:
 
 ```go
 import (
@@ -69,9 +69,9 @@ import (
 )
 
 filament.NewPage("project-preferences").
-	SubmitFormDirectly(true).
 	Content([]filament.Component{
 		forms.NewForm("preferences").
+			SubmitDirectly(true).
 			Schema([]filament.Component{
 				forms.NewTextInput("project_name").
 					Required(true),
@@ -86,9 +86,11 @@ filament.NewPage("project-preferences").
 	})
 ```
 
-Use one visible, enabled form with a `SubmitUsing()` handler. If validation fails, Filament returns the errors without flashing the submitted values to the session.
+You may place multiple direct and ordinary forms on the same page. If validation fails, Filament returns the errors without flashing the directly submitted values to the session.
 
-Direct pages don't support live updates, component methods, submit action arguments or model persistence. Use fixed options for selects and leave out file uploads and repeaters.
+Only page forms can submit directly. Use ordinary forms in mounted surfaces such as modals.
+
+Direct forms don't support live updates, component methods, submit action arguments or model persistence. Use fixed options for selects and leave out file uploads and repeaters.
 
 ## Defining a page function
 

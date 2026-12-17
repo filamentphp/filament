@@ -3,7 +3,7 @@
 namespace Filament\Auth\Pages\PasswordReset;
 
 use Filament\Auth\Notifications\ResetPassword;
-use Filament\Auth\Pages\AuthPage;
+use Filament\Auth\Pages\AuthFormPage;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Schema;
@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Timebox;
 
-class RequestPasswordReset extends AuthPage
+class RequestPasswordReset extends AuthFormPage
 {
     public function getTitle(): string
     {

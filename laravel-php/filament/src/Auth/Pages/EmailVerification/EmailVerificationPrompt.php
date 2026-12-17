@@ -2,8 +2,8 @@
 
 namespace Filament\Auth\Pages\EmailVerification;
 
+use Filament\Actions\Action;
 use Filament\Auth\Pages\AuthPage;
-use Filament\Forms\Components\Form;
 use Filament\Schema;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\Request;
@@ -20,20 +20,18 @@ class EmailVerificationPrompt extends AuthPage
         return Schema::center('Follow the link we sent to your email address to verify your account.');
     }
 
-    public function getSubmitActionLabel(): string
+    public function getContent(): Schema
     {
-        return 'Resend verification email';
+        return $this->getCardSchema($this->resendNotificationAction());
     }
 
-    public function getForm(): Schema
+    public function resendNotificationAction(): Action
     {
-        return Schema::make();
-    }
-
-    public function getFormContentComponent(): Form
-    {
-        return parent::getFormContentComponent()
-            ->submitUsing($this->resendNotification(...));
+        return Action::make('resend')
+            ->label('Resend verification email')
+            ->extraAttributes(['class' => 'fi-simple-page-action'])
+            ->action($this->resendNotification(...))
+            ->successNotificationTitle('A new verification link has been sent.');
     }
 
     public function resendNotification(Request $request): void
@@ -41,6 +39,5 @@ class EmailVerificationPrompt extends AuthPage
         /** @var MustVerifyEmail $user */
         $user = $request->user();
         $this->sendEmailVerificationNotification($user);
-        $this->flashStatus('A new verification link has been sent.');
     }
 }

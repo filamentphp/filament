@@ -59,6 +59,7 @@ Filament provides these fields:
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)
+- [Hidden](hidden)
 
 You may also build your own [custom fields](custom-fields).
 
@@ -612,6 +613,28 @@ forms.NewForm("settings").
 <DynamicSetting language="go" methods="SubmitActionLabel()" expressions="server" />
 
 A callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass an empty string to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+
+To send field values only on submission, [submit the form directly](../panels/pages#submitting-a-form-directly).
+
+### Replacing the submit button
+
+Hide the default button and add an [action](../actions/overview) with `Submit()` to the form's schema. Pressing Enter uses the default button if present, otherwise the first action in schema order that submits this form.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewForm("project").
+	Schema(filament.NewSchema(
+		forms.NewTextInput("name"),
+		actions.NewAction("publish").
+			Submit(),
+	)).
+	SubmitActionLabel("")
+```
 
 ## Changing a field's submitted value
 

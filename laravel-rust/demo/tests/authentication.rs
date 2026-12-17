@@ -52,17 +52,19 @@ async fn registering_and_verifying_returns_to_the_requested_workspace_page(app: 
         .equals("page.schema.0.type", "simple-header")
         .equals("page.schema.0.props.heading", "Verify your email address")
         .equals("page.schema.1.type", "section")
+        .equals("page.schema.1.schema.0.key", "resend")
         .equals(
-            "page.schema.1.schema.0.props.submitActionLabel",
+            "page.schema.1.schema.0.props.label",
             "Resend verification email",
         )
-        .equals("page.submitUrl", prompt)
+        .equals("page.methodsUrl", prompt)
         .equals("panel.actions.0.props.url", "/account/logout")
         .equals("panel.actions.0.props.postToUrl", true);
     app.post(prompt)
         .with_cookies_from(&registered)
+        .json(json!({"component": "resend", "method": "action"}))
         .await
-        .assert_redirect_to(prompt);
+        .assert_ok();
     let messages = mail.queued::<VerificationEmail>();
     assert_eq!(messages.len(), 2);
     let link = &messages[0].mailable().url;
@@ -98,8 +100,9 @@ async fn verification_links_return_guests_to_the_panel_login_and_only_verify_the
     let user = User::factory().unverified().create().await.expect("user");
     app.post("/account/email-verification/prompt")
         .acting_as(&user)
+        .json(json!({"component": "resend", "method": "action"}))
         .await
-        .assert_redirect();
+        .assert_ok();
     let messages = mail.queued::<VerificationEmail>();
     let link = &messages[0].mailable().url;
     let other = User::factory()

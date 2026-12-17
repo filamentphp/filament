@@ -13,36 +13,25 @@
     padding-bottom: var(--fi-page-padding);
 }
 
+@media (width >= 40rem) {
+    .fi-simple-page-card > .fi-section-content-ctn > .fi-section-content {
+        padding: calc(var(--fi-section-padding) * 2);
+    }
+}
+
 .fi-simple-page-content {
     @apply grow;
 
     & > .fi-sc-item > .fi-sc-center {
         padding: var(--fi-page-padding);
-
-        @media (width >= 40rem) {
-            &
-                > .fi-sc-center-content
-                > .fi-sc
-                > .fi-sc-item
-                > .fi-sc-section
-                > .fi-section:not(
-                    .fi-compact,
-                    .fi-divided,
-                    .fi-section-not-contained,
-                    .fi-section-has-header
-                )
-                > .fi-section-content-ctn
-                > .fi-section-content {
-                padding: calc(var(--fi-section-padding) * 2);
-            }
-        }
     }
 
     & .fi-fo > :is(.fi-fo-actions-message, .fi-fo-actions-error) {
         @apply text-center;
     }
 
-    & .fi-fo > .fi-btn[type='submit'] {
+    & .fi-fo > .fi-fo-submit,
+    & .fi-simple-page-action {
         @apply w-full;
     }
 

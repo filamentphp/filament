@@ -16,27 +16,28 @@ use serde_json::{Map, Value};
 use url::Url;
 
 use super::{
-    Accounts, FORGOT, LOGIN, PROMPT, Panel, REGISTER, RESET, Registration, ResolvedPages, Settings,
+    Accounts, FORGOT, LOGIN, PROMPT, Panel, REGISTER, RESET, Registration, ResetLink,
+    ResolvedPages, Settings,
 };
 use crate::actions::Action;
-use crate::forms::{Checkbox, Form, TextInput};
+use crate::forms::{Checkbox, Form, Hidden, TextInput};
 use crate::props::Prop;
-use crate::schemas::{Center, Section, SimpleHeader};
+use crate::schemas::{Center, Component, Method, Section, SimpleHeader, Text};
 use crate::{Context, Page, Schema, Width};
 
-/// The content and form of an account page. A form's `submit_using()` replaces the
+/// The content of an account page. A form's `submit_using()` replaces the
 /// built-in operation after field validation and transformation.
 #[derive(Clone)]
-pub struct AuthPage<Fields> {
+pub struct AuthPage<Fields, Body = Form> {
     title: String,
     header: Arc<dyn Fn(SimpleHeader) -> SimpleHeader + Send + Sync>,
     form: Arc<dyn Fn(Fields) -> Schema + Send + Sync>,
     submit_action_label: Option<Prop<String>>,
     form_content_component: Arc<dyn Fn(Form) -> Form + Send + Sync>,
-    content: Arc<dyn Fn(SimpleHeader, Form) -> Schema + Send + Sync>,
+    content: Arc<dyn Fn(SimpleHeader, Body, Text) -> Schema + Send + Sync>,
 }
 
-impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
+impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<Fields, Body> {
     fn new(title: &str) -> Self {
         Self {
             title: title.to_owned(),
@@ -44,10 +45,12 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
             form: Arc::new(Into::into),
             submit_action_label: None,
             form_content_component: Arc::new(|form| form),
-            content: Arc::new(|header, form| {
+            content: Arc::new(|header, body, status| {
                 Schema::new([Center::new()
                     .max_width(Width::Medium)
-                    .schema([Section::new("").schema((header, form))])])
+                    .schema([Section::new("")
+                        .extra_attributes([("class", "fi-simple-page-card")])
+                        .schema((header, body, status))])])
             }),
         }
     }
@@ -70,6 +73,31 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
         self
     }
 
+    /// Arranges the header, form or resend action, and status text instead of placing them in a
+    /// centered section. The status text stays hidden when there is no message.
+    #[must_use]
+    pub fn content<S: Into<Schema>>(
+        mut self,
+        configure: impl Fn(SimpleHeader, Body, Text) -> S + Send + Sync + 'static,
+    ) -> Self {
+        self.content = Arc::new(move |header, body, status| configure(header, body, status).into());
+        self
+    }
+
+    fn page(&self, slug: &str, subheading: Schema, body: impl FnOnce(String) -> Body) -> Arc<Page> {
+        let page = Page::simple(slug).title(self.title.clone());
+        let title = page.title_text();
+        let header = SimpleHeader::new(title.clone())
+            .logo(|context: Context| async move { Ok(context.panel.brand_name()) })
+            .schema(subheading);
+        let status = Text::new(|context: Context| async move { status_message(&context) })
+            .visible(|context: Context| async move { Ok(!status_message(&context)?.is_empty()) })
+            .extra_attributes([("role", "status")]);
+        Arc::new(page.content((self.content)((self.header)(header), body(title), status)))
+    }
+}
+
+impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
     /// Builds the form schema from this page's default fields. Return the fields to
     /// keep their original order, or a new schema to rearrange or omit them.
     #[must_use]
@@ -99,16 +127,6 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
         self
     }
 
-    /// Arranges the configured header and form instead of placing both in a centered section.
-    #[must_use]
-    pub fn content<S: Into<Schema>>(
-        mut self,
-        configure: impl Fn(SimpleHeader, Form) -> S + Send + Sync + 'static,
-    ) -> Self {
-        self.content = Arc::new(move |header, form| configure(header, form).into());
-        self
-    }
-
     fn build<Fut>(
         &self,
         slug: &str,
@@ -119,34 +137,37 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
     where
         Fut: Future<Output = laravel::Result<()>> + Send + 'static,
     {
-        let page = Page::simple(slug)
-            .submit_form_directly(true)
-            .title(self.title.clone());
-        let title = page.title_text();
-        let header = SimpleHeader::new(title.clone())
-            .logo(|context: Context| async move { Ok(context.panel.brand_name()) })
-            .schema(subheading);
-        let form = Form::new("form")
-            .schema((self.form)(fields))
-            .submit_using(submit)
-            .submit_action_label(
-                self.submit_action_label
-                    .clone()
-                    .unwrap_or_else(|| title.into()),
-            );
+        self.page(slug, subheading, |title| {
+            let form = Form::new("form")
+                .submit_directly(true)
+                .schema((self.form)(fields))
+                .submit_using(submit)
+                .submit_action_label(
+                    self.submit_action_label
+                        .clone()
+                        .unwrap_or_else(|| title.into()),
+                );
 
-        let form = (self.form_content_component)(form);
-        Arc::new(page.content((self.content)((self.header)(header), form)))
+            (self.form_content_component)(form)
+        })
     }
 }
 
-impl<Fields> fmt::Debug for AuthPage<Fields> {
+impl<Fields, Body> fmt::Debug for AuthPage<Fields, Body> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("AuthPage")
             .field("title", &self.title)
             .finish_non_exhaustive()
     }
+}
+
+fn status_message(context: &Context) -> laravel::Result<String> {
+    Ok(context
+        .request()
+        .session()?
+        .get(&format!("filament.{}.status", context.panel.id))
+        .unwrap_or_default())
 }
 
 macro_rules! fields {
@@ -190,7 +211,8 @@ fields!(RequestPasswordResetFields { email: TextInput });
 fields!(ResetPasswordFields {
     email: TextInput,
     password: TextInput,
-    password_confirmation: TextInput
+    password_confirmation: TextInput,
+    token: Hidden
 });
 
 #[derive(Clone, Default)]
@@ -199,7 +221,7 @@ pub(super) struct Pages {
     registration: AuthPage<RegistrationFields>,
     request_password_reset: AuthPage<RequestPasswordResetFields>,
     reset_password: AuthPage<ResetPasswordFields>,
-    email_verification_prompt: AuthPage<Schema>,
+    email_verification_prompt: AuthPage<Schema, Action>,
 }
 
 impl Default for AuthPage<LoginFields> {
@@ -226,9 +248,9 @@ impl Default for AuthPage<ResetPasswordFields> {
     }
 }
 
-impl Default for AuthPage<Schema> {
+impl Default for AuthPage<Schema, Action> {
     fn default() -> Self {
-        Self::new("Verify your email address").submit_action_label("Resend verification email")
+        Self::new("Verify your email address")
     }
 }
 
@@ -275,11 +297,11 @@ impl<User: Authenticatable> Panel<User> {
         self
     }
 
-    /// Customizes the prompt enabled by `email_verification()`. Its form schema starts empty.
+    /// Customizes the prompt enabled by `email_verification()`, including its resend action.
     #[must_use]
     pub fn email_verification_page(
         mut self,
-        configure: impl FnOnce(AuthPage<Schema>) -> AuthPage<Schema>,
+        configure: impl FnOnce(AuthPage<Schema, Action>) -> AuthPage<Schema, Action>,
     ) -> Self {
         self.accounts_mut().pages.email_verification_prompt = configure(AuthPage::default());
         self
@@ -386,6 +408,15 @@ impl<User: Authenticatable> Accounts<User> {
                     .autofocus(!Prop::from(has_email)),
                 password: new_password().autofocus(has_email),
                 password_confirmation: password_confirmation(),
+                token: Hidden::new("token")
+                    .default(|context: Context| async move {
+                        Ok(context
+                            .request()
+                            .extension::<ResetLink>()
+                            .map_or("", |link| &link.token)
+                            .into())
+                    })
+                    .required(true),
             };
             pages.push(self.pages.reset_password.build(
                 RESET,
@@ -399,25 +430,26 @@ impl<User: Authenticatable> Accounts<User> {
             let subheading = Schema::center(
                 "Follow the link we sent to your email address to verify your account.",
             );
-            pages.push(self.pages.email_verification_prompt.build(
-                PROMPT,
-                subheading,
-                Schema::default(),
-                resend_verification::<User>,
-            ));
+            let resend = Action::new("resend")
+                .label("Resend verification email")
+                .extra_attributes([("class", "fi-simple-page-action")])
+                .action(Method::write(resend_verification::<User>))
+                .success_notification_title("A new verification link has been sent.");
+            pages.push(
+                self.pages
+                    .email_verification_prompt
+                    .page(PROMPT, subheading, |_| resend),
+            );
         }
         pages
     }
 }
 
-#[derive(Clone)]
-pub(super) struct ResetEmail(pub(super) String);
-
 fn reset_email(context: &Context) -> &str {
     context
         .request()
-        .extension::<ResetEmail>()
-        .map_or("", |email| &email.0)
+        .extension::<ResetLink>()
+        .map_or("", |link| &link.email)
 }
 
 fn email() -> TextInput {
@@ -549,13 +581,12 @@ async fn reset_password<User: Authenticatable>(
     values: Map<String, Value>,
 ) -> laravel::Result<()> {
     let input: ResetPassword = credentials(values)?;
-    let ResetToken { token } = context.request().parse()?;
-    require("token", &token)?;
+    require("token", &input.token)?;
     check_new_password(&context, &input.password)?;
     let (accounts, mut parts) = account_request::<User>(&context);
     let passwords = parts.extract::<Passwords<User>>().await?;
     let user = passwords
-        .validate(&input.email, &token)
+        .validate(&input.email, &input.token)
         .await?
         .ok_or_else(|| {
             InvalidInput::new().with(
@@ -565,7 +596,7 @@ async fn reset_password<User: Authenticatable>(
         })?;
     accounts.authorize(&user)?;
     passwords
-        .reset(&input.email, &token, &input.password)
+        .reset(&input.email, &input.token, &input.password)
         .await?;
     flash_status(&context, "Your password has been reset.")
 }
@@ -577,8 +608,7 @@ async fn resend_verification<User: Authenticatable>(
     let (accounts, mut parts) = account_request::<User>(&context);
     let user = context.request().user::<User>().await?.or_abort(401)?;
     let verification = accounts.verification.as_ref().expect("verification route");
-    (verification.send)(&mut parts, &user, &context.panel.id).await?;
-    flash_status(&context, "A new verification link has been sent.")
+    (verification.send)(&mut parts, &user, &context.panel.id).await
 }
 
 fn flash_status(context: &Context, message: &str) -> laravel::Result<()> {
@@ -631,17 +661,13 @@ pub(super) struct ForgotPassword {
 }
 
 #[laravel::input]
-struct ResetToken {
-    token: String,
-}
-
-#[laravel::input]
 struct NewPassword {
     password: Password,
 }
 
 #[derive(Deserialize)]
 struct ResetPassword {
+    token: String,
     email: String,
     password: Password,
 }

@@ -21,7 +21,7 @@ import (
 type panelAuthentication interface {
 	checkAuth() []error
 	protect(string) web.Middleware
-	authScreens(string) ([]authScreen, func(*routing.Router))
+	authScreens(string) ([]authScreen, func(*routing.Router, map[*Page]int64))
 }
 
 // PanelLogin binds the panel's access decision to the application's session user type.
@@ -36,6 +36,21 @@ type PanelLogin[U any] struct {
 // from auth.Session and call [PanelLogin.CanAccessPanel] before returning
 // to ordinary panel setters, which return *Panel.
 func (p *Panel) Login[U any]() *PanelLogin[U] {
+	p.login = true
+
+	return p.sessionUser[U]()
+}
+
+// CanAccessPanel protects a panel using the application's session without
+// registering login or logout routes. Use the user type from auth.Session.
+func (p *Panel) CanAccessPanel[U any, V bool | func(*U) bool](condition V) *Panel {
+	return p.sessionUser[U]().CanAccessPanel(condition)
+}
+
+func (p *Panel) sessionUser[U any]() *PanelLogin[U] {
+	if current, ok := p.auth.(*PanelLogin[U]); ok {
+		return current
+	}
 	login := &PanelLogin[U]{Panel: p}
 	p.auth = login
 
@@ -152,7 +167,7 @@ func (p *Panel) RevealablePasswords[V bool | func(ctx *Context) (bool, error)](c
 }
 
 // EmailVerificationPage customizes the prompt enabled by [Panel.EmailVerification].
-func (p *Panel) EmailVerificationPage(configure func(*AuthPage)) *Panel {
+func (p *Panel) EmailVerificationPage(configure func(*EmailVerificationPage)) *Panel {
 	p.emailVerificationPage = configure
 
 	return p
@@ -228,7 +243,7 @@ func (p *Panel) sessionKey(name string) string {
 	return "filament." + p.id + "." + name
 }
 
-func (a *PanelLogin[U]) registerRoutes(route *routing.Router, screens []authScreen) {
+func (a *PanelLogin[U]) registerRoutes(route *routing.Router, screens []authScreen, uploadLimits map[*Page]int64) {
 	assets := a.assets()
 	name := "filament." + a.id + ".auth."
 	guest := route.Middleware(web.MiddlewareFunc(a.guest))
@@ -239,7 +254,8 @@ func (a *PanelLogin[U]) registerRoutes(route *routing.Router, screens []authScre
 		}
 		path := a.authURL(screen.page.slug)
 		group.Get(path, a.show(screen)).Name(name + screen.name).Middleware(assets)
-		group.Post(path, a.submit(screen)).Name(name + screen.name + ".submit").Middleware(authThrottle(screen.name)).Limits(web.Limits{Body: maxMethodBody})
+		group.Post(path, a.callMethod(screen.page, a.afterSubmit(screen))).Name(name + screen.name + ".methods").
+			Middleware(authThrottle(screen.name)).Limits(web.Limits{Body: maxMethodBody, Uploads: uploadLimits[screen.page], Files: 1})
 		if screen.name == "resetPassword" {
 			a.resetRoute = mailRoute(route, "password.reset", name+"reset", path+"/{token}")
 			guest.Get(a.resetRoute.path, a.show(screen)).Name(a.resetRoute.name).Middleware(assets)
@@ -293,7 +309,7 @@ func (a *PanelLogin[U]) protect(screen string) web.Middleware {
 	return web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
 		user := auth.User[U](r)
 		if user == nil {
-			if r.Method != http.MethodGet || r.ExpectsJSON() {
+			if !a.login || r.Method != http.MethodGet || r.ExpectsJSON() {
 				return web.Abort(http.StatusUnauthorized)
 			}
 			switch screen {
@@ -344,10 +360,6 @@ func (a *PanelLogin[U]) afterLogin(r *web.Request, user *U) *web.Response {
 func (a *PanelLogin[U]) show(screen authScreen) web.Handler {
 	return func(r *web.Request) *web.Response {
 		view := pageView{url: a.url(screen.page), showActions: screen.name == "verifyEmail"}
-		view.status, _ = r.Session().Value[string](a.sessionKey("status"))
-		if screen.name == "resetPassword" {
-			view.submitData = map[string]string{"token": cmp.Or(r.PathValue("token"), r.URL.Query().Get("token"))}
-		}
 
 		return a.renderPage(r, screen.page, view)
 	}

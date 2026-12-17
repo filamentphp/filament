@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
-class Register extends AuthPage
+class Register extends AuthFormPage
 {
     public function getTitle(): string
     {
