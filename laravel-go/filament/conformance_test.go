@@ -558,6 +558,30 @@ func conformanceFixture() *filament.Panel {
 		conformanceCombinations(),
 		subjectConformancePage(),
 		selectDefaultsConformancePage(),
+		filament.NewPage("hidden-fields").Content([]filament.Component{recordingConformanceForm("form",
+			forms.NewHidden("source").Default("  web  ").Required(true).Rules([]validation.Rule{rule.Min(3)}).
+				FillUsing(func(_ *filament.Context, value any) (any, error) {
+					return strings.ToUpper(strings.TrimSpace(value.(string))), nil
+				}).
+				SubmitUsing(func(_ *filament.Context, value any) (any, error) { return strings.ToLower(value.(string)), nil }).
+				Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("seen", ctx.Old.(string)+":"+ctx.String("source"))
+
+				return nil
+			}),
+			forms.NewHidden("seen").Default(""),
+			forms.NewTextInput("private").Hidden(true).Default("server-only"),
+			schemas.NewSection("Metadata").StatePath("meta").Schema([]filament.Component{forms.NewHidden("code").Default("draft").Required(true)}),
+			forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
+				forms.NewHidden("code").Default("fallback").Required(true).
+					FillUsing(func(_ *filament.Context, value any) (any, error) {
+						return strings.ToUpper(strings.TrimSpace(value.(string))), nil
+					}).
+					SubmitUsing(func(_ *filament.Context, value any) (any, error) { return strings.ToLower(value.(string)), nil }),
+			}),
+		).FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"rows": []any{map[string]any{"code": "  row  "}}}, nil
+		})}),
 		filament.NewPage("file-upload").Content([]filament.Component{acceptingConformanceForm("files",
 			forms.NewFileUpload("cover").Upload(policy).Required(true),
 			forms.NewFileUpload("photos").Upload(policy).Multiple(true).WithFileNames(true).

@@ -31,8 +31,8 @@ use std::time::Duration;
 use filament::actions::{Action, ActionGroup};
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
-    BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, InputType,
-    Repeater, ResolvedField, Select, SelectOption, TextInput,
+    BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
+    InputType, Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
@@ -202,6 +202,60 @@ fn fixture() -> Panel {
         entries::repeatable(),
         form_settings(),
         subjects::page(),
+        Page::new("hidden-fields").content([recording(
+            "form",
+            vec![
+                Hidden::new("source")
+                    .default("  web  ")
+                    .required(true)
+                    .rules([Rule::min_length(3)])
+                    .fill_using(|_, value: Value| async move {
+                        Ok(json!(
+                            value.as_str().unwrap_or_default().trim().to_uppercase()
+                        ))
+                    })
+                    .submit_using(|_, value: Value| async move {
+                        Ok(json!(value.as_str().unwrap_or_default().to_lowercase()))
+                    })
+                    .live(true)
+                    .after_state_updated(|context: Context| async move {
+                        context.set(
+                            "seen",
+                            format!(
+                                "{}:{}",
+                                context.old().as_str().unwrap_or_default(),
+                                context.get_string("source").unwrap_or_default()
+                            ),
+                        );
+                        Ok(())
+                    })
+                    .into(),
+                Hidden::new("seen").default("").into(),
+                TextInput::new("private")
+                    .hidden(true)
+                    .default("server-only")
+                    .into(),
+                Section::new("Metadata")
+                    .state_path("meta")
+                    .schema([Hidden::new("code").default("draft").required(true)])
+                    .into(),
+                Repeater::new("rows")
+                    .default_items(0)
+                    .schema([Hidden::new("code")
+                        .default("fallback")
+                        .required(true)
+                        .fill_using(|_, value: Value| async move {
+                            Ok(json!(
+                                value.as_str().unwrap_or_default().trim().to_uppercase()
+                            ))
+                        })
+                        .submit_using(|_, value: Value| async move {
+                            Ok(json!(value.as_str().unwrap_or_default().to_lowercase()))
+                        })])
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async { Ok(json!({"rows": [{"code": "  row  "}]})) })]),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
         item_defaults(),

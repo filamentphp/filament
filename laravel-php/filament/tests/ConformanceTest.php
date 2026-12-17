@@ -13,6 +13,7 @@ use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -301,6 +302,20 @@ class ConformanceFixture
                 Repeater::make('notes')->defaultItems(0)->schema([TextInput::make('text')]),
             ]),
         ]), static::combinationsPage(),
+            Page::make('hidden-fields')->content([static::recordingForm('form', [
+                Hidden::make('source')->default('  web  ')->required()->rules(['min:3'])
+                    ->fillUsing(static fn (string $state): string => strtoupper(trim($state)))
+                    ->submitUsing(static fn (string $state): string => strtolower($state))
+                    ->live()->afterStateUpdated(static fn (Context $context) => $context->set('seen', $context->old() . ':' . $context->getString('source'))),
+                Hidden::make('seen')->default(''),
+                TextInput::make('private')->hidden()->default('server-only'),
+                Section::make('Metadata')->statePath('meta')->schema([Hidden::make('code')->default('draft')->required()]),
+                Repeater::make('rows')->defaultItems(0)->schema([
+                    Hidden::make('code')->default('fallback')->required()
+                        ->fillUsing(static fn (string $state): string => strtoupper(trim($state)))
+                        ->submitUsing(static fn (string $state): string => strtolower($state)),
+                ]),
+            ])->fillUsing(static fn (): array => ['rows' => [['code' => '  row  ']]])]),
             Page::make('numbers')->title('Numbers')->content([static::recordingForm('numbers', [
                 TextInput::make('quantity')->integer()->minValue(1)->maxValue(100),
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
