@@ -12,6 +12,9 @@ class ListTenantScopedUsers extends ListRecords
 {
     protected static string $resource = TenantScopedUserResource::class;
 
+    /**
+     * @return array<CreateAction>
+     */
     protected function getHeaderActions(): array
     {
         return [

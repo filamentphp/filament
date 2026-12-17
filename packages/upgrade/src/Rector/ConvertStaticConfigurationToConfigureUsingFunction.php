@@ -85,10 +85,6 @@ class ConvertStaticConfigurationToConfigureUsingFunction extends AbstractRector
      */
     public function refactor(Node $node): ?Expression
     {
-        if (! ($node instanceof Expression)) {
-            return null;
-        }
-
         if (! ($node->expr instanceof Assign)) {
             return null;
         }

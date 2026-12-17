@@ -246,7 +246,6 @@ trait HasRecords
             return $query->find($key);
         }
 
-        /** @var BelongsToMany $relationship */
         $relationship = $this->getTable()->getRelationship();
 
         $pivotClass = $relationship->getPivotClass();

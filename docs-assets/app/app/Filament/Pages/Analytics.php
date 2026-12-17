@@ -44,6 +44,9 @@ class Analytics extends Page
             ]);
     }
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [

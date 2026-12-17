@@ -180,7 +180,7 @@ test('reusing a render hook preserves its closure-local static state', function 
 });
 
 test('render hooks can be passed data', function (): void {
-    FilamentView::registerRenderHook('foo', function ($data): string {
+    FilamentView::registerRenderHook('foo', function (array $data): string {
         return $data['foo'];
     });
 

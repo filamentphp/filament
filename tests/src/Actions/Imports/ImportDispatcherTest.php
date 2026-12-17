@@ -269,6 +269,9 @@ class ImportDispatchPage extends Actions
 {
     public bool $canImport = true;
 
+    /**
+     * @return array<ImportAction>
+     */
     protected function getHeaderActions(): array
     {
         return [
@@ -284,6 +287,9 @@ class DispatchPostImporter extends Importer
 {
     protected static ?string $model = Post::class;
 
+    /**
+     * @return array<ImportColumn>
+     */
     public static function getColumns(): array
     {
         return [
@@ -297,6 +303,9 @@ class DispatchPostImporter extends Importer
         return app(Post::class);
     }
 
+    /**
+     * @return array<TextInput>
+     */
     public static function getOptionsFormComponents(): array
     {
         return [TextInput::make('mode')->default('append')->required()->in(['append', 'replace'])];

@@ -21,6 +21,9 @@ use Symplify\RuleDocGenerator\ValueObject\RuleDefinition;
 
 use function Filament\Support\is_path_within_directory;
 
+/**
+ * @see AddUnexposedToLivewireMethodsRectorTest
+ */
 class AddUnexposedToLivewireMethodsRector extends AbstractRector implements ConfigurableRectorInterface
 {
     /** @var array<string> */

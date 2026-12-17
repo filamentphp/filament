@@ -150,6 +150,9 @@ it('dispatches the application indexing job for the saved post but not for inval
 
 class PostRecipeImporter extends Importer
 {
+    /**
+     * @return array<ImportColumn>
+     */
     public static function getColumns(): array
     {
         return [

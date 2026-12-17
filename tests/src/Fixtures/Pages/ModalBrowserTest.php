@@ -36,6 +36,9 @@ class ModalBrowserTest extends Page
         $this->loadingButtonActivations++;
     }
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [

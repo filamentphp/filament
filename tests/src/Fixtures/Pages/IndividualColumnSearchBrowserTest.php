@@ -54,6 +54,9 @@ class IndividualColumnSearchBrowserTest extends Page implements HasTable
             ]);
     }
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Filament\Tests\Fixtures\Resources\Tickets\Pages;
 
+use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -22,6 +23,9 @@ class ManageTicketDepartments extends ManageRelatedRecords
 
     protected static string $relationship = 'departments';
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [

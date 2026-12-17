@@ -11,6 +11,9 @@ use Filament\Support\Icons\Heroicon;
 
 class EmptyStateSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

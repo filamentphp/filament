@@ -7,6 +7,7 @@ use Filament\Forms;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\PageRegistration;
 use Filament\Resources\ParentResourceRegistration;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -1466,6 +1467,9 @@ class SharedTeamUserResource extends UserResource
         return SharedCompanyTeamResource::asParent(static::class)->relationship('users')->inverseRelationship('teams');
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [
@@ -1496,6 +1500,9 @@ class ConstrainedUserPostResource extends UserPostResource
         return parent::getEloquentQuery()->withTrashed()->where('title', '!=', 'resource-excluded');
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [
@@ -1522,6 +1529,9 @@ class ConstrainedTeamUserResource extends UserResource
         return CompanyTeamResource::asParent(static::class)->relationship('nestedUsers')->inverseRelationship('teams');
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [
@@ -1548,6 +1558,9 @@ class DeepNestedPostResource extends UserPostResource
         return ConstrainedTeamUserResource::asParent(static::class)->relationship('posts')->inverseRelationship('author');
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return ['edit' => EditDeepNestedPost::route('/{record}/edit')];
@@ -1571,6 +1584,9 @@ class FlexibleInverseTeamUserResource extends UserResource
         return CompanyTeamResource::asParent(static::class)->relationship('flexibleInverseUsers')->inverseRelationship(app('nested-inverse-relationship-names')['team']);
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [
@@ -1597,6 +1613,9 @@ class FlexibleInverseUserPostResource extends UserPostResource
         return FlexibleInverseTeamUserResource::asParent(static::class)->relationship('posts')->inverseRelationship(app('nested-inverse-relationship-names')['author']);
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return ['edit' => EditFlexibleInverseUserPost::route('/{record}/edit')];
@@ -1676,6 +1695,9 @@ class NestedTeamUserResource extends Resource
         ]);
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [
@@ -1720,6 +1742,9 @@ class RouteMiddlewareTeamUserResource extends NestedTeamUserResource
             ->inverseRelationship('teams');
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [

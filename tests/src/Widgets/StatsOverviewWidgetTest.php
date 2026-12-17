@@ -296,6 +296,9 @@ class TestStatsOverviewWidgetWithChart extends StatsOverviewWidget
      */
     public static array $chartData = [1, 2, 3];
 
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [
@@ -312,6 +315,9 @@ class TestStatsOverviewWidgetWithHiddenChart extends StatsOverviewWidget
      */
     public static array $chartData = [1, 2, 3];
 
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [
@@ -328,6 +334,9 @@ class TestStatsOverviewWidgetWithPlaceholder extends StatsOverviewWidget
 {
     public static mixed $value = null;
 
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [
@@ -339,6 +348,9 @@ class TestStatsOverviewWidgetWithPlaceholder extends StatsOverviewWidget
 
 class TestStatsOverviewWidgetOneStat extends StatsOverviewWidget
 {
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [
@@ -349,6 +361,9 @@ class TestStatsOverviewWidgetOneStat extends StatsOverviewWidget
 
 class TestStatsOverviewWidgetTwoStats extends StatsOverviewWidget
 {
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [
@@ -360,6 +375,9 @@ class TestStatsOverviewWidgetTwoStats extends StatsOverviewWidget
 
 class TestStatsOverviewWidgetThreeStats extends StatsOverviewWidget
 {
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [
@@ -372,6 +390,9 @@ class TestStatsOverviewWidgetThreeStats extends StatsOverviewWidget
 
 class TestStatsOverviewWidgetFourStats extends StatsOverviewWidget
 {
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [

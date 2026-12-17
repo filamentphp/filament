@@ -45,6 +45,9 @@ class AddPanelParamToRouteMethodsRector extends AbstractRector
         );
     }
 
+    /**
+     * @return array<int, string>
+     */
     public function getChanges(): array
     {
         return [
