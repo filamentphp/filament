@@ -121,15 +121,16 @@ impl<A> Attributes<A> {
                 if sort == Some(name) && !(attribute.sortable.0)(access) {
                     return Err(laravel::Error::msg("invalid resource sort"));
                 }
-                fields.push(
-                    M::META
-                        .columns
-                        .iter()
-                        .find(|column| column.field == name)
-                        .ok_or_else(|| {
-                            laravel::Error::msg(format!("unknown resource attribute [{name}]"))
-                        })?,
-                );
+                let mut columns = M::META.columns.iter().filter(|column| column.field == name);
+                let field = columns.next().ok_or_else(|| {
+                    laravel::Error::msg(format!("unknown resource attribute [{name}]"))
+                })?;
+                if columns.next().is_some() {
+                    return Err(laravel::Error::msg(format!(
+                        "resource attribute [{name}] maps to multiple columns"
+                    )));
+                }
+                fields.push(field);
             }
         }
         Ok(fields)

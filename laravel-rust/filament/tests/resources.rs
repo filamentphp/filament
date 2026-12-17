@@ -20,7 +20,7 @@ use laravel::model::model;
 use laravel::pagination::Paginator;
 use laravel::str::{Uuid, uuid};
 use laravel::testing::prelude::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 db::migrations!(fn migrations = "tests/fixtures/resources");
@@ -394,39 +394,84 @@ struct Invoice {
     #[key]
     #[column("invoice_uuid")]
     code: Uuid,
+    #[column("organization_uuid")]
+    organization_id: Uuid,
     reference: String,
 }
 
 #[laravel::test]
-async fn filters_bind_uuid_keys_as_uuids_and_leave_text_attributes_as_text() {
+async fn filters_bind_uuid_keys_and_typed_columns_without_converting_text() {
     let app = common::configure([]).with_migrations(migrations()).create();
     app.scope(async || {
         let key = uuid();
-        let reference = key.simple().to_string();
+        let organization = uuid();
+        let reference = organization.simple().to_string();
         db::table("invoices")
             .insert([
-                values! {invoice_uuid: key, reference: "First"},
-                values! {invoice_uuid: uuid(), reference: &reference},
+                values! {invoice_uuid: key, organization_uuid: organization, reference: "First"},
+                values! {invoice_uuid: uuid(), organization_uuid: uuid(), reference: &reference},
             ])
             .await?;
         let invoices = Resource::new(Invoice::query)
-            .attributes([Attribute::new("code"), Attribute::new("reference")])
+            .attributes([
+                Attribute::new("code"),
+                Attribute::new("organization_id"),
+                Attribute::new("reference"),
+            ])
             .list(RecordList::new().filters([
                 Filter::new("invoice").attribute("code"),
+                Filter::new(Invoice::organization_id),
+                Filter::new("organization").attribute(Invoice::organization_id),
                 Filter::new("reference"),
-            ]));
+            ]))
+            .lists([(
+                "selected",
+                RecordList::new().filters([SelectFilter::new(Invoice::organization_id)
+                    .attribute(Invoice::reference)
+                    .without_attribute()
+                    .options([(reference.as_str(), "Office")])
+                    .into()]),
+            )]);
+        for name in ["organization_id", "organization"] {
+            let page = invoices
+                .paginate(&())
+                .filter(name, reference.as_str())
+                .await?;
+            assert_eq!(page.total(), 1);
+            assert_eq!(page.items()[0].key, key);
+            assert!(
+                invoices
+                    .paginate(&())
+                    .filter(name, "invalid")
+                    .await
+                    .is_err()
+            );
+        }
+        assert!(
+            invoices
+                .paginate(&())
+                .filter("organization_uuid", reference.as_str())
+                .await
+                .is_err()
+        );
+        let selected = invoices
+            .paginate(&())
+            .list("selected")
+            .filter("organization_id", reference.as_str())
+            .await?;
+        assert_eq!(selected.items()[0].key, key);
         let page = invoices
             .paginate(&())
-            .filter("invoice", reference.as_str())
+            .filter("invoice", key.simple().to_string())
             .await?;
         assert_eq!(page.total(), 1);
         assert_eq!(page.items()[0].key, key);
-        let page = invoices
+        let remapped = invoices
             .paginate(&())
-            .filter("reference", reference)
+            .filter("reference", reference.as_str())
             .await?;
-        assert_eq!(page.total(), 1);
-        assert_ne!(page.items()[0].key, key);
+        assert_eq!(remapped.total(), 1);
+        assert_ne!(remapped.items()[0].key, key);
         assert!(
             invoices
                 .paginate(&())
@@ -434,10 +479,66 @@ async fn filters_bind_uuid_keys_as_uuids_and_leave_text_attributes_as_text() {
                 .await
                 .is_err()
         );
+
+        let invoices = invoices.list(
+            RecordList::new()
+                .filters([Filter::new(Invoice::organization_id).attribute("reference")]),
+        );
+        let page = invoices
+            .paginate(&())
+            .filter("organization_id", reference)
+            .await?;
+        assert_eq!(page.total(), 1);
+        assert_eq!(page.items()[0].key, remapped.items()[0].key);
         Ok::<_, laravel::Error>(())
     })
     .await
     .expect("UUID key filtering");
+}
+
+#[model(table = "projects")]
+struct AliasedProject {
+    id: u64,
+    status: String,
+    #[column("status")]
+    state: String,
+}
+
+#[test]
+#[should_panic(expected = "filter column [status] maps to multiple model fields")]
+fn a_typed_filter_requires_a_unique_field_for_its_column() {
+    let _ = Filter::new(AliasedProject::state);
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, db::Embed)]
+struct Details {
+    name: String,
+    status: String,
+}
+
+#[model(table = "projects")]
+struct EmbeddedProject {
+    id: u64,
+    #[embed(prefix = "")]
+    details: Details,
+}
+
+#[laravel::test]
+async fn a_filter_cannot_target_an_attribute_spanning_multiple_columns() {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        let projects = Resource::new(EmbeddedProject::query)
+            .attributes([Attribute::new("details")])
+            .list(RecordList::new().filters([Filter::new(EmbeddedProject::details.status)]));
+        assert!(
+            projects
+                .paginate(&())
+                .filter("details", "open")
+                .await
+                .is_err()
+        );
+    })
+    .await;
 }
 
 #[laravel::test]
@@ -605,7 +706,7 @@ async fn select_filters_match_only_the_last_options_on_the_mapped_attribute() {
             .attributes([Attribute::new("budget")])
             .list(
                 RecordList::new().filters([SelectFilter::new("cost")
-                    .attribute("budget")
+                    .attribute(Project::budget)
                     .options([(10, "Ten")])
                     .options([(0, "Free")])
                     .into()]),
@@ -885,8 +986,25 @@ async fn group_and_member_rules_apply_together_and_duplicate_definitions_are_inv
         let page = projects.paginate(&manager).sort("name").await?;
         assert_eq!(json!(page.items()[0].attributes), json!({"name": "Ash"}));
         assert!(projects.paginate(&member).sort("name").await.is_err());
-        let projects =
-            projects.list(RecordList::new().filters([Filter::new("name"), Filter::new("name")]));
+        let projects = projects.list(RecordList::new().filters([Filter::new(Project::budget)]));
+        assert!(
+            projects
+                .paginate(&manager)
+                .filter("budget", 10)
+                .await
+                .is_err()
+        );
+        for filter in [
+            Filter::new(SalesRegion::name),
+            Filter::new("region").attribute(SalesRegion::name),
+        ] {
+            let other = Resource::new(Project::query)
+                .attributes([Attribute::new("name")])
+                .list(RecordList::new().filters([filter]));
+            assert!(other.paginate(&manager).await.is_err());
+        }
+        let projects = projects
+            .list(RecordList::new().filters([Filter::new("name"), Filter::new(Project::name)]));
         assert!(projects.paginate(&manager).await.is_err());
         let projects = projects.attributes([
             AttributeGroup::new("details")

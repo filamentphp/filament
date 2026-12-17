@@ -31,7 +31,7 @@ fn projects() -> Resource<Project, User> {
 
 This example allows every caller to read every project in the model's query. Without `attributes()`, callers still receive each record's key.
 
-Use Rust field names, even when `#[column]` maps them to different database columns. Only declare fields that Serde always publishes under their original names with their native values. Use `readable()` to restrict access, not Serde renames or conditional serialization.
+Use Rust field names, even when `#[column]` maps them to different database columns. Each attribute must map to one column and Serde must always publish it under its original name with its native value. Use `readable()` to restrict access, not Serde renames or conditional serialization.
 
 ## Registering a resource on a panel
 
@@ -87,31 +87,41 @@ You may pass a callback receiving `&User` to `attributes()`, `readable()` or `so
 
 ## Filtering and sorting a list
 
-Use `list()` to configure the default list, for example `projects().list(project_list())`. `Filter` compares an attribute with a string, number or boolean. `SelectFilter` accepts only keys from its options:
+Use `list()` to configure the default list, for example `projects().list(project_list())`. This example assumes `Project` also has a `budget: i64` field.
+
+`Filter` compares an attribute with a string, number or boolean. `SelectFilter` accepts only the string or integer keys of its options:
 
 ```rust
 use filament::resources::RecordList;
 use filament::resources::filters::{Filter, SelectFilter};
 
+use crate::models::Project;
+
 fn project_list<A>() -> RecordList<A> {
     RecordList::new()
         .filters([
-            SelectFilter::new("status")
+            SelectFilter::new(Project::status)
                 .options([("open", "Open"), ("closed", "Closed")])
                 .into(),
             Filter::new("cost")
-                .attribute("budget"),
+                .attribute(Project::budget),
         ])
         .default_sort("name")
         .paginated([10, 25])
 }
 ```
 
-By default, a filter uses the attribute of the same name. Here, `cost` filters `budget` when the resource makes it readable. Use `without_attribute()` to restore the original mapping.
+By default, both filters use the attribute of the same name. Pass a column from the resource's model to infer the Rust field name and value type, even when the database column has a different name.
 
-A record must match every supplied filter. To filter by primary key, declare the key as a readable attribute and pass its serialized value, such as a number for a `u64` or a string for a UUID.
+For a typed `SelectFilter`, option keys must deserialize to the column's type. Use `Filter` for booleans.
 
-For other UUID columns on PostgreSQL, use a typed list condition such as `RecordList::new().filter(Project::organization_id.eq(organization_id))`. A caller-supplied string filter compares those columns with text, which PostgreSQL rejects.
+Use `attribute()` to target another attribute. Here, callers can filter by `cost` when the resource makes `budget` readable. Use `without_attribute()` to restore the attribute and type inferred by `new()`.
+
+You may also use strings, such as `Filter::new("status")` or `.attribute("budget")`. Use the Rust field name if several fields map to the same column.
+
+On PostgreSQL, pass the model column for non-primary UUIDs, such as `Filter::new(Invoice::organization_id)`, so Filament binds a UUID instead of text.
+
+Pass the filter name and serialized value after `paginate()`, for example `projects.paginate(&user).filter("status", "open").await?`. Records must match every supplied filter. To filter by primary key, declare it as a readable attribute too.
 
 Callers can sort by any `sortable(true)` attribute. Use `sorts(["name"])` to limit those choices, `sorts([])` to offer none or `without_sorts()` to restore the inherited choices.
 

@@ -24,6 +24,7 @@ pub async fn migrate(connection: &AnyConnection) -> laravel::Result<()> {
         .schema()
         .create("invoices", |table| {
             table.uuid("invoice_uuid").primary();
+            table.uuid("organization_uuid");
             table.string("reference");
         })
         .await

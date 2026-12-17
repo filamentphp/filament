@@ -1,10 +1,10 @@
 use std::future::IntoFuture;
 use std::pin::Pin;
 
-use laravel::db::{self, Builder, Condition, Direction, Expr};
+use laravel::db::{self, Builder, Condition, Direction};
 use laravel::model::{Field, Model};
 use laravel::pagination::Paginator;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 
 use super::filters::{Filter, Filters};
@@ -229,10 +229,9 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
                 .iter()
                 .find(|filter| filter.name() == name)
                 .ok_or_else(|| laravel::Error::msg("invalid resource filter"))?;
-            let (attribute, value) = filter.target(value)?;
-            let name = column(attribute)?.name;
-            query = query.filter(qualified(name).eq(scalar::<M>(name, value)?));
-            required.push(attribute);
+            let field = column(filter.attribute_name())?;
+            query = query.filter(qualified(field.name).eq(filter.bind(field, value)?));
+            required.push(field.field);
         }
 
         if let Some(name) = sort {
@@ -289,8 +288,10 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Paginate<'a, M, A> {
                     .attributes
                     .selected(self.access, only, self.sort.as_deref())?;
             let filters = match (&list.filters, &defaults.filters) {
-                (Some(filters), defaults) => filters.resolve(self.access, defaults.as_ref())?,
-                (None, Some(filters)) => filters.resolve(self.access, None)?,
+                (Some(filters), defaults) => {
+                    filters.resolve::<M>(self.access, defaults.as_ref())?
+                }
+                (None, Some(filters)) => filters.resolve::<M>(self.access, None)?,
                 (None, None) => Vec::new(),
             };
 
@@ -332,25 +333,5 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Paginate<'a, M, A> {
                 .collect::<laravel::Result<_>>()?;
             Ok(Paginator::new(records, page.total(), size, self.page))
         })
-    }
-}
-
-fn scalar<M: Model>(column: &str, value: &Value) -> laravel::Result<Expr> {
-    match value {
-        // Bind the native key, since PostgreSQL can't compare a UUID column with text.
-        Value::String(_) | Value::Number(_) | Value::Bool(_) if column == M::META.key.name() => {
-            Ok(db::expr(M::Key::deserialize(value)?))
-        }
-        Value::String(text) => Ok(db::expr(text)),
-        Value::Bool(value) => Ok(db::expr(value)),
-        Value::Number(number) => number
-            .as_i64()
-            .map(db::expr)
-            .or_else(|| number.as_u64().map(db::expr))
-            .or_else(|| number.as_f64().map(db::expr))
-            .ok_or_else(|| laravel::Error::msg("invalid resource filter number")),
-        _ => Err(laravel::Error::msg(
-            "a resource filter needs a scalar value",
-        )),
     }
 }
