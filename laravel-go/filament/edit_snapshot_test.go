@@ -224,12 +224,15 @@ func TestManualActionsReplaySuppliedFieldsDroppedByANonLiveDriver(t *testing.T) 
 				return nil, nil
 			}
 
-			return []filament.Component{forms.NewTextInput("summary").Default("Default"),
-				forms.NewRepeater("authors").DefaultItems(0).Schema(filament.NewSchema(forms.NewTextInput("name")))}, nil
+			return []filament.Component{
+				forms.NewTextInput("summary").Default("Default"),
+				forms.NewRepeater("authors").DefaultItems(0).Schema(filament.NewSchema(forms.NewTextInput("name"))),
+			}, nil
 		}),
 		actions.NewAction("publish").Action(filament.NewWriteMethod(func(ctx *filament.Context, arguments struct {
 			Mode string `json:"mode"`
-		}) (any, error) {
+		},
+		) (any, error) {
 			ctx.Set("headline", "Published")
 			switch arguments.Mode {
 			case "edit":
