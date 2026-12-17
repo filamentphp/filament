@@ -6,10 +6,16 @@ return [
 
     'builder' => [
 
+        'reordering' => [
+            'item' => 'Блок',
+            'position' => ':label, позиція :position з :count',
+            'moved' => ':label переміщено на позицію :position з :count',
+        ],
+
         'actions' => [
 
             'clone' => [
-                'label' => 'Дублювати',
+                'label' => 'Клонувати',
             ],
 
             'add' => [
@@ -106,9 +112,19 @@ return [
 
         ],
 
+        'block_picker' => [
+
+            'no_search_results_message' => 'Жоден блок не відповідає пошуку.',
+
+            'search_prompt' => 'Пошук блоків',
+
+        ],
+
     ],
 
     'checkbox_list' => [
+
+        'required_description' => 'Виберіть принаймні одну опцію.',
 
         'actions' => [
 
@@ -117,16 +133,62 @@ return [
             ],
 
             'select_all' => [
-                'label' => 'Виділити все',
+                'label' => 'Обрати всі',
             ],
 
         ],
 
     ],
 
+    'color_picker' => [
+
+        'panel_label' => 'Вибір кольору',
+
+    ],
+
+    'date_time_picker' => [
+
+        'month_select' => [
+            'label' => 'Місяць',
+        ],
+
+        'year_input' => [
+            'label' => 'Рік',
+        ],
+
+        'hour_input' => [
+            'label' => 'Година',
+        ],
+
+        'minute_input' => [
+            'label' => 'Хвилина',
+        ],
+
+        'second_input' => [
+            'label' => 'Секунда',
+        ],
+
+    ],
+
     'file_upload' => [
 
+        'placeholder' => 'Файли не завантажено',
+
+        'actions' => [
+
+            'download' => [
+                'label' => 'Завантажити',
+            ],
+
+            'open' => [
+                'label' => 'Відкрити у новій вкладці',
+            ],
+
+        ],
+
         'editor' => [
+
+            'label' => 'Редактор зображень',
 
             'actions' => [
 
@@ -135,7 +197,7 @@ return [
                 ],
 
                 'drag_crop' => [
-                    'label' => 'Режим "обрізка"',
+                    'label' => 'Режим обрізання',
                 ],
 
                 'drag_move' => [
@@ -242,7 +304,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'Редагування SVG не рекомендується, оскільки може призвести до втрати якості при масштабуванні.\n Ви впевнені, що хочете продовжити?',
+                    'confirmation' => 'Редагування SVG не рекомендується, оскільки може призвести до втрати якості при масштабуванні.\\n Ви впевнені, що хочете продовжити?',
                     'disabled' => 'Редагування SVG вимкнено, оскільки може призвести до втрати якості при масштабуванні.',
                 ],
 
@@ -264,8 +326,28 @@ return [
                 'label' => 'Видалити рядок',
             ],
 
+            'move_down' => [
+                'label' => 'Перемістити вниз',
+            ],
+
+            'move_up' => [
+                'label' => 'Перемістити вгору',
+            ],
+
             'reorder' => [
-                'label' => 'Змінити порядок рядка',
+                'label' => 'Перевпорядкувати рядок',
+            ],
+
+        ],
+
+        'columns' => [
+
+            'actions' => [
+                'label' => 'Дії',
+            ],
+
+            'reorder' => [
+                'label' => 'Перевпорядкувати',
             ],
 
         ],
@@ -282,11 +364,17 @@ return [
 
         ],
 
+        'reordering' => [
+            'row' => 'Рядок',
+            'position' => ':label, позиція :position з :count',
+            'moved' => ':label переміщено на позицію :position з :count',
+        ],
+
     ],
 
     'markdown_editor' => [
 
-        'file_attachments_accepted_file_types_message' => 'Файли для завантаження повинні бути наступного типу: :values.',
+        'file_attachments_accepted_file_types_message' => 'Допустимі типи файлів: :values.',
 
         'file_attachments_max_size_message' => 'Розмір завантажених файлів не повинен перевищувати :max кілобайт.',
 
@@ -300,7 +388,7 @@ return [
             'italic' => 'Курсив',
             'link' => 'Посилання',
             'ordered_list' => 'Нумерований список',
-            'redo' => 'Повернути',
+            'redo' => 'Повторити',
             'strike' => 'Закреслений',
             'table' => 'Таблиця',
             'undo' => 'Скасувати',
@@ -341,6 +429,24 @@ return [
 
     'repeater' => [
 
+        'reordering' => [
+            'item' => 'Елемент',
+            'position' => ':label, позиція :position з :count',
+            'moved' => ':label переміщено на позицію :position з :count',
+        ],
+
+        'columns' => [
+
+            'actions' => [
+                'label' => 'Дії',
+            ],
+
+            'reorder' => [
+                'label' => 'Перевпорядкувати',
+            ],
+
+        ],
+
         'actions' => [
 
             'add' => [
@@ -356,7 +462,7 @@ return [
             ],
 
             'clone' => [
-                'label' => 'Дублювати',
+                'label' => 'Клонувати',
             ],
 
             'reorder' => [
@@ -429,6 +535,10 @@ return [
 
             ],
 
+            'close_panel' => [
+                'label' => 'Закрити панель',
+            ],
+
             'custom_block' => [
 
                 'modal' => [
@@ -461,29 +571,29 @@ return [
 
                         'preset' => [
 
-                            'label' => 'Попередньо налаштована',
+                            'label' => 'Шаблон',
 
                             'placeholder' => 'Жоден',
 
                             'options' => [
-                                'two' => 'Дві',
+                                'two' => 'Два',
                                 'three' => 'Три',
                                 'four' => 'Чотири',
-                                'five' => "П'ять",
-                                'two_start_third' => 'Дві (Початок Третя)',
-                                'two_end_third' => 'Дві (Кінець Третя)',
-                                'two_start_fourth' => 'Дві (Початок Четверта)',
-                                'two_end_fourth' => 'Дві (Кінець Четверта)',
+                                'five' => 'П\'ять',
+                                'two_start_third' => 'Два (1/3 + 2/3)',
+                                'two_end_third' => 'Два (2/3 + 1/3)',
+                                'two_start_fourth' => 'Два (1/4 + 3/4)',
+                                'two_end_fourth' => 'Два (3/4 + 1/4)',
                             ],
                         ],
 
                         'columns' => [
-                            'label' => 'Колонки',
+                            'label' => 'Стовпці',
                         ],
 
                         'from_breakpoint' => [
 
-                            'label' => 'Від точки зупинки',
+                            'label' => 'Починаючи з розміру екрана',
 
                             'options' => [
                                 'default' => 'Всі',
@@ -497,7 +607,7 @@ return [
                         ],
 
                         'is_asymmetric' => [
-                            'label' => 'Дві асиметричні колонки',
+                            'label' => 'Два асиметричні стовпці',
                         ],
 
                         'start_span' => [
@@ -516,7 +626,7 @@ return [
 
             'link' => [
 
-                'label' => 'Редагувати',
+                'label' => 'Посилання',
 
                 'modal' => [
 
@@ -550,10 +660,39 @@ return [
 
                         'color' => [
                             'label' => 'Колір',
+
+                            'options' => [
+                                'slate' => 'Сланцевий',
+                                'gray' => 'Сірий',
+                                'zinc' => 'Цинковий',
+                                'neutral' => 'Нейтральний',
+                                'stone' => 'Кам\'яний',
+                                'mauve' => 'Бузковий',
+                                'olive' => 'Оливковий',
+                                'mist' => 'Туманний',
+                                'taupe' => 'Сірувато-коричневий',
+                                'red' => 'Червоний',
+                                'orange' => 'Помаранчевий',
+                                'amber' => 'Бурштиновий',
+                                'yellow' => 'Жовтий',
+                                'lime' => 'Лаймовий',
+                                'green' => 'Зелений',
+                                'emerald' => 'Смарагдовий',
+                                'teal' => 'Бірюзовий',
+                                'cyan' => 'Блакитний',
+                                'sky' => 'Небесний',
+                                'blue' => 'Синій',
+                                'indigo' => 'Індиго',
+                                'violet' => 'Фіолетовий',
+                                'purple' => 'Пурпуровий',
+                                'fuchsia' => 'Фуксія',
+                                'pink' => 'Рожевий',
+                                'rose' => 'Трояндовий',
+                            ],
                         ],
 
                         'custom_color' => [
-                            'label' => 'Колір вибраний користувачем',
+                            'label' => 'Власний колір',
                         ],
 
                     ],
@@ -564,16 +703,49 @@ return [
 
         ],
 
-        'file_attachments_accepted_file_types_message' => 'Файли для завантаження повинні бути наступного типу: :values.',
+        'custom_blocks' => [
+
+            'actions' => [
+
+                'delete' => [
+                    'label' => 'Видалити блок',
+                ],
+
+                'edit' => [
+                    'label' => 'Редагувати блок',
+                ],
+
+            ],
+
+            'no_search_results_message' => 'Жоден блок не відповідає пошуку.',
+
+            'search_label' => 'Пошук блоків',
+
+            'search_prompt' => 'Пошук блоків',
+
+        ],
+
+        'file_attachments_accepted_file_types_message' => 'Допустимі типи файлів: :values.',
 
         'file_attachments_max_size_message' => 'Розмір завантажених файлів не повинен перевищувати :max кілобайт.',
 
         'no_merge_tag_search_results_message' => 'Немає результатів для тегів злиття.',
 
+        'mentions' => [
+            'no_options_message' => 'Немає доступних опцій.',
+            'no_search_results_message' => 'Немає результатів для вашого пошуку.',
+            'search_prompt' => 'Почніть вводити текст для пошуку...',
+            'searching_message' => 'Пошук...',
+        ],
+
+        'toolbar' => [
+            'label' => 'Панель інструментів редактора',
+        ],
+
         'tools' => [
-            'align_center' => 'Вирівняти по центру',
+            'align_center' => 'Вирівняти за центром',
             'align_end' => 'Вирівняти праворуч',
-            'align_justify' => 'Вирівняти по ширині',
+            'align_justify' => 'Вирівняти за шириною',
             'align_start' => 'Вирівняти ліворуч',
             'attach_files' => 'Прикріпити файли',
             'blockquote' => 'Цитата',
@@ -585,8 +757,11 @@ return [
             'custom_blocks' => 'Блоки',
             'details' => 'Деталі',
             'h1' => 'Заголовок',
-            'h2' => 'Підзаголовок',
-            'h3' => 'Підпідзаголовок',
+            'h2' => 'Заголовок 2',
+            'h3' => 'Заголовок 3',
+            'h4' => 'Заголовок 4',
+            'h5' => 'Заголовок 5',
+            'h6' => 'Заголовок 6',
             'grid' => 'Сітка',
             'grid_delete' => 'Видалити сітку',
             'highlight' => 'Виділити',
@@ -596,6 +771,7 @@ return [
             'link' => 'Посилання',
             'merge_tags' => 'Теги злиття',
             'ordered_list' => 'Нумерований список',
+            'paragraph' => 'Абзац',
             'redo' => 'Повторити',
             'small' => 'Малий текст',
             'strike' => 'Закреслений',
@@ -611,7 +787,8 @@ return [
             'table_delete_row' => 'Видалити рядок',
             'table_merge_cells' => 'Обʼєднати клітинки',
             'table_split_cell' => 'Розділити клітинку',
-            'table_toggle_header_row' => 'Увімкнути/вимкнути заголовок',
+            'table_toggle_header_row' => 'Перемкнути рядок заголовка',
+            'table_toggle_header_cell' => 'Перемкнути клітинку заголовка',
             'text_color' => 'Колір тексту',
             'underline' => 'Підкреслений',
             'undo' => 'Скасувати',
@@ -624,6 +801,10 @@ return [
     'select' => [
 
         'actions' => [
+
+            'clear' => [
+                'label' => 'Очистити вибір',
+            ],
 
             'create_option' => [
 
@@ -640,7 +821,7 @@ return [
                         ],
 
                         'create_another' => [
-                            'label' => 'Створити і створити ще',
+                            'label' => 'Створити та створити наступне',
                         ],
 
                     ],
@@ -669,6 +850,10 @@ return [
 
             ],
 
+            'remove_option' => [
+                'label' => 'Видалити :label',
+            ],
+
         ],
 
         'boolean' => [
@@ -676,22 +861,44 @@ return [
             'false' => 'Ні',
         ],
 
+        'error_message' => 'Не вдалося завантажити опції. Спробуйте ще раз.',
+
         'loading_message' => 'Завантаження...',
 
         'max_items_message' => 'Можна вибрати лише :count.',
 
-        'no_search_results_message' => 'Немає відповідних варіантів.',
+        'no_options_message' => 'Немає доступних опцій.',
 
-        'placeholder' => 'Виберіть варіант',
+        'no_search_results_message' => 'Немає відповідних опцій.',
+
+        'placeholder' => 'Виберіть опцію',
+
+        'required_description' => 'Виберіть опцію.',
 
         'searching_message' => 'Пошук...',
 
-        'search_prompt' => 'Введіть текст для пошуку...',
+        'search_label' => 'Пошук',
+
+        'search_prompt' => 'Почніть вводити текст для пошуку...',
 
     ],
 
     'tags_input' => [
+
+        'actions' => [
+
+            'delete' => [
+                'label' => 'Видалити',
+            ],
+
+        ],
+
         'placeholder' => 'Новий тег',
+
+        'tag_added' => 'Додано: :tag',
+
+        'tag_removed' => 'Видалено: :tag',
+
     ],
 
     'text_input' => [
@@ -716,6 +923,8 @@ return [
     ],
 
     'toggle_buttons' => [
+
+        'required_description' => 'Виберіть принаймні одну опцію.',
 
         'boolean' => [
             'true' => 'Так',

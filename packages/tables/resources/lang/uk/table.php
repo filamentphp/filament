@@ -8,15 +8,40 @@ return [
 
         'heading' => 'Стовпці',
 
+        'position' => 'Позиція :position з :count.',
+
+        'position_in_group' => 'Позиція :position з :count у групі :group.',
+
+        'reordered' => ':column переміщено на позицію :position з :count.',
+
+        'reordered_deferred' => ':column переміщено на позицію :position з :count. Застосуйте стовпці, щоб зберегти зміни.',
+
+        'reordered_in_group' => ':column переміщено на позицію :position з :count у групі :group.',
+
+        'reordered_in_group_deferred' => ':column переміщено на позицію :position з :count у групі :group. Застосуйте стовпці, щоб зберегти зміни.',
+
         'actions' => [
 
             'apply' => [
                 'label' => 'Застосувати стовпці',
             ],
 
+            'move_up' => [
+                'label' => 'Перемістити :column вгору',
+            ],
+
+            'move_down' => [
+                'label' => 'Перемістити :column вниз',
+            ],
+
+            'reorder' => [
+                'label' => 'Перевпорядкувати стовпець',
+            ],
+
             'reset' => [
                 'label' => 'Скинути',
             ],
+
         ],
 
     ],
@@ -24,16 +49,34 @@ return [
     'columns' => [
 
         'actions' => [
-            'label' => 'Дія|Дії',
+            'label' => 'Дія|Дії|Дій',
+        ],
+
+        'editable' => [
+            'saving' => 'Збереження зміни...',
+            'saved' => 'Зміну збережено.',
+            'failure' => 'Не вдалося підтвердити збереження. Оновіть сторінку та спробуйте ще раз.',
+            'unavailable' => 'Цей запис більше не можна редагувати.',
+        ],
+
+        'icon' => [
+
+            'boolean' => [
+                'true' => 'Так',
+                'false' => 'Ні',
+            ],
+
         ],
 
         'select' => [
 
             'loading_message' => 'Завантаження...',
 
-            'no_search_results_message' => 'Немає варіантів, що відповідають вашому пошуку.',
+            'no_options_message' => 'Немає доступних опцій.',
 
-            'placeholder' => 'Виберіть варіант',
+            'no_search_results_message' => 'Немає відповідних опцій.',
+
+            'placeholder' => 'Виберіть опцію',
 
             'searching_message' => 'Пошук...',
 
@@ -44,11 +87,11 @@ return [
         'text' => [
 
             'actions' => [
-                'collapse_list' => 'Показати :count менше',
-                'expand_list' => 'Показати :count більше',
+                'collapse_list' => 'Сховати :count',
+                'expand_list' => 'Показати ще :count',
             ],
 
-            'more_list_items' => 'і :count ще',
+            'more_list_items' => 'ще :count',
 
         ],
 
@@ -65,7 +108,7 @@ return [
         ],
 
         'bulk_select_group' => [
-            'label' => 'Обрати/зняти елемент групу :title для масових дій.',
+            'label' => 'Обрати/зняти виділення з групи :title для масових дій.',
         ],
 
         'search' => [
@@ -82,7 +125,7 @@ return [
 
         'subheadings' => [
             'all' => 'Всі :label',
-            'group' => 'Підсумок :group ',
+            'group' => 'Підсумок :group',
             'page' => 'Ця сторінка',
         ],
 
@@ -93,7 +136,7 @@ return [
             ],
 
             'count' => [
-                'label' => 'Кол.',
+                'label' => 'К-ть',
             ],
 
             'sum' => [
@@ -111,7 +154,19 @@ return [
         ],
 
         'enable_reordering' => [
-            'label' => 'Змінити порядок',
+            'label' => 'Перевпорядкувати',
+        ],
+
+        'reorder_record' => [
+            'label' => 'Перевпорядкувати елемент :key',
+        ],
+
+        'move_record_up' => [
+            'label' => 'Перемістити :label вгору',
+        ],
+
+        'move_record_down' => [
+            'label' => 'Перемістити :label вниз',
         ],
 
         'filter' => [
@@ -123,11 +178,15 @@ return [
         ],
 
         'open_bulk_actions' => [
-            'label' => 'Відкрити дії',
+            'label' => 'Масові дії',
         ],
 
         'column_manager' => [
-            'label' => 'Переключити стовпці',
+            'label' => 'Керувати стовпцями',
+        ],
+
+        'toggle_record_content' => [
+            'label' => 'Розгорнути/згорнути елемент :key',
         ],
 
     ],
@@ -136,7 +195,7 @@ return [
 
         'heading' => 'Не знайдено :model',
 
-        'description' => 'Створити :model для початку.',
+        'description' => 'Створіть :model, щоб почати.',
 
     ],
 
@@ -176,7 +235,7 @@ return [
             'placeholder' => 'Всі',
 
             'relationship' => [
-                'empty_option_label' => 'Немає',
+                'empty_option_label' => 'Жоден',
             ],
 
         ],
@@ -218,11 +277,20 @@ return [
 
     ],
 
+    'loading' => 'Завантаження...',
+
     'reorder_indicator' => 'Перетягуйте елементи, щоб змінити порядок.',
+
+    'reordering' => [
+        'position' => ':label, позиція :position з :count.',
+        'moved' => ':label переміщено на позицію :position з :count.',
+    ],
+
+    'result_count' => ':count результат|:count результати|:count результатів|{0} Нема результатів',
 
     'selection_indicator' => [
 
-        'selected_count' => 'Обрано 1 запис|Обрано :count записів',
+        'selected_count' => 'Обрано :count запис|Обрано :count записи|Обрано :count записів',
 
         'actions' => [
 
