@@ -17,6 +17,50 @@ struct Rename {
     title: String,
 }
 
+#[derive(Deserialize)]
+struct Recipient {
+    email: String,
+}
+
+pub(super) fn outcomes() -> Page {
+    Page::new("outcomes").content((
+        Action::new("checkout")
+            .action(Method::write(|_, _: IgnoredAny| async { Ok(42) }))
+            .after(
+                |context| async move { context.partial_success("Order saved. Receipt not sent.") },
+            ),
+        Action::new("deliver")
+            .action(Method::write(|context, _: IgnoredAny| async move {
+                context.partial_success("Order saved. Receipt not sent.")?;
+                Ok(42)
+            }))
+            .after(|context| async move { context.success() }),
+        Action::new("refuse").action(Method::write(|context, _: IgnoredAny| async move {
+            context.failure("Order not saved.")
+        })),
+        Action::new("send")
+            .schema([TextInput::new("email")])
+            .action(Method::write(|context, data: Recipient| async move {
+                if data.email == "invalid" {
+                    return Err(InvalidInput::new()
+                        .with("email", "Choose a recipient.")
+                        .into());
+                }
+                context.unknown("Order saved. Receipt delivery unknown.")
+            })),
+        Form::new("order").schema((
+            TextInput::new("email"),
+            Action::new("check").action(Method::write::<_, (), _, _>(|_, _: IgnoredAny| async {
+                Err(InvalidInput::new()
+                    .with("email", "Choose a recipient.")
+                    .with("delivery", "Check delivery.")
+                    .with("order", "Review the order.")
+                    .into())
+            })),
+        )),
+    ))
+}
+
 fn title_editor() -> Action {
     let rename = Method::write(|context: Context, data: Rename| async move {
         context.set("title", data.title.as_str());

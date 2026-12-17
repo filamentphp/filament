@@ -13,6 +13,199 @@ import {
     surfaceField,
 } from './fixtures/repeater.mjs'
 
+test('a direct action can mark several fields, a group and the whole form until corrected', async (context) => {
+    const field = surfaceField('settings.delivery')
+    let calls = 0
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            route.fulfill({
+                json:
+                    ++calls === 1
+                        ? {
+                              result: null,
+                              errors: {
+                                  name: 'Check both names.',
+                                  other: 'Check both names.',
+                                  delivery: 'Check delivery.',
+                                  order: 'Review the order.',
+                              },
+                          }
+                        : { result: null },
+            }),
+        {
+            state: { name: 'Ada', other: 'Ada' },
+            component: [
+                {
+                    type: 'section',
+                    key: 'settings.delivery',
+                    props: { heading: 'Delivery' },
+                    schema: [
+                        field,
+                        {
+                            ...field,
+                            key: 'settings.delivery.other',
+                            props: {
+                                ...field.props,
+                                name: 'other',
+                                label: 'Other name',
+                            },
+                        },
+                    ],
+                },
+                {
+                    type: 'button',
+                    key: 'settings.check',
+                    props: {
+                        label: 'Check order',
+                        action: { method: 'action', writing: true },
+                    },
+                },
+            ],
+        },
+    )
+    const check = page.getByRole('button', { name: 'Check order' })
+    await check.click()
+    const summary = page.locator('.fi-fo-actions-error')
+    await expect(summary.getByText('Check both names.')).toHaveCount(1)
+    await expect(summary).toContainText('Review the order.')
+    await expect(page.getByText('Check delivery.')).toHaveCount(2)
+    for (const input of await page.getByRole('textbox').all()) {
+        await expect(input).toHaveAccessibleDescription('Check both names.')
+    }
+    await page.getByLabel('Other name').fill('Grace')
+    await check.click()
+    await expect(summary).toBeEmpty()
+    await expect(page.getByText('Check delivery.')).toHaveCount(0)
+})
+
+test('a known failure permits correction but partial success stops the confirmed action without redirecting', async (context) => {
+    let attempts = 0
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            route.fulfill({
+                json:
+                    ++attempts === 1
+                        ? {
+                              result: null,
+                              outcome: 'failure',
+                              message: 'Order not saved.',
+                          }
+                        : {
+                              result: null,
+                              outcome: 'partialSuccess',
+                              message: 'Order saved. Receipt not sent.',
+                          },
+            }),
+        {
+            inForm: false,
+            component: confirmedButton(
+                'place',
+                {
+                    label: 'Place order',
+                    action: { method: 'action', writing: true },
+                    successRedirectUrl: '#success',
+                    failureRedirectUrl: '#failed',
+                },
+                {
+                    props: {
+                        heading: 'Place order?',
+                        submitActionLabel: 'Confirm',
+                    },
+                },
+            ),
+        },
+    )
+    const trigger = page.getByRole('button', { name: 'Place order' })
+    await trigger.click()
+    const dialog = page.getByRole('alertdialog')
+    const confirm = dialog.getByRole('button', { name: 'Confirm' })
+    await confirm.click()
+    await expect(dialog.getByRole('alert')).toHaveText('Order not saved.')
+    await confirm.click()
+    await expect(dialog.getByRole('alert')).toHaveText(
+        'Order saved. Receipt not sent.',
+    )
+    await expect(confirm).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(trigger).toBeDisabled()
+    assert.equal(attempts, 2)
+    assert.equal(new URL(page.url()).hash, '')
+})
+
+test('a dropped editor response preserves the draft and blocks Enter and the footer without failing the owner', async (context) => {
+    const action = modalButton('settings.place', { label: 'Place order' })
+    action.surfaces.modal.content = surfaceContent({ name: 'Ada' }, [
+        surfaceField(),
+    ])
+    action.props.failureRedirectUrl = '#failed'
+    action.props.successNotificationTitle = 'All done'
+    let attempts = 0
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            attempts++
+            return route.abort('failed')
+        },
+        { state: {}, component: action },
+    )
+    const trigger = page.getByRole('button', { name: 'Place order' })
+    await trigger.click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('textbox').fill('Grace')
+    const submit = dialog.getByRole('button', { name: 'Apply' })
+    await submit.click()
+    await expect(dialog.getByRole('alert')).toContainText("couldn't confirm")
+    await expect(dialog.getByRole('textbox')).toHaveValue('Grace')
+    await expect(submit).toBeDisabled()
+    await dialog.getByRole('textbox').press('Enter')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(trigger).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
+    await expect(page.locator('body')).not.toContainText(/All done|try again/i)
+    assert.equal(new URL(page.url()).hash, '')
+    assert.equal(attempts, 1)
+})
+
+test('an uncertain nested action stays blocked when its parent reopens, without blocking a sibling', async (context) => {
+    const editors = ['First', 'Second'].map((label) => {
+        const editor = modalButton(`settings.${label}`, { label })
+        editor.surfaces.modal.content = surfaceContent({}, [
+            {
+                type: 'button',
+                key: 'editor.send',
+                props: {
+                    label: 'Send receipt',
+                    action: { method: 'action', writing: true },
+                },
+            },
+        ])
+        return editor
+    })
+    const page = await renderRepeater(
+        context,
+        (route) => route.fulfill({ json: { result: null } }),
+        {
+            state: {},
+            component: editors,
+        },
+    )
+    const first = page.getByRole('button', { name: 'First' })
+    const send = page.getByRole('button', { name: 'Send receipt' })
+    const cancel = page.getByRole('button', { name: 'Cancel' })
+    await first.click()
+    await send.click()
+    await expect(page.getByText(/couldn't confirm/)).toBeVisible()
+    await expect(send).toBeDisabled()
+    await cancel.click()
+    await first.click()
+    await expect(send).toBeDisabled()
+    await cancel.click()
+    await page.getByRole('button', { name: 'Second' }).click()
+    await expect(send).toBeEnabled()
+})
+
 test('an action can retry a direct failure with confirmation after the draft changes', async (context) => {
     const requests = []
     const page = await renderRepeater(
@@ -399,7 +592,10 @@ test('a confirmed submit action in a page form submits the enclosing draft with 
             const request = route.request().postDataJSON()
             calls.push(request)
             return route.fulfill({
-                json: { submitted: { state: request.state, schema: [] } },
+                json: {
+                    result: null,
+                    submitted: { state: request.state, schema: [] },
+                },
             })
         },
         {
@@ -618,6 +814,165 @@ test('parent validation blocks direct and modal actions and preserves the editor
     await expect(
         page.getByText('Published', { exact: true }).first(),
     ).toBeVisible()
+})
+
+test('a lost response replaces earlier advice to retry the action', async (context) => {
+    let attempts = 0
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            ++attempts === 1 ? route.fulfill({ status: 422 }) : route.abort(),
+        {
+            component: {
+                type: 'button',
+                key: 'settings.place',
+                props: {
+                    label: 'Place order',
+                    action: { method: 'action', writing: true },
+                },
+            },
+        },
+    )
+    const trigger = page.getByRole('button', { name: 'Place order' })
+    await trigger.click()
+    await expect(page.getByText(/try again/i)).toBeVisible()
+    await trigger.click()
+    await expect(trigger).toBeDisabled()
+    await expect(page.getByText(/couldn't confirm/)).toBeVisible()
+    await expect(page.getByText(/try again/i)).toHaveCount(0)
+})
+
+for (const inForm of [true, false]) {
+    test(`a custom action ${inForm ? 'inside' : 'outside'} a form distinguishes aborting before and after dispatch`, async (context) => {
+        const sent = Promise.withResolvers()
+        const release = Promise.withResolvers()
+        context.after(() => release.resolve())
+        let attempts = 0
+        const page = await renderRepeater(
+            context,
+            async (route) => {
+                attempts++
+                sent.resolve()
+                await release.promise
+                return route.abort()
+            },
+            {
+                inForm,
+                component: {
+                    type: 'custom-action',
+                    key: inForm ? 'settings.place' : 'place',
+                    props: {},
+                },
+            },
+        )
+        const submit = page.getByRole('button', { name: 'Place order' })
+        const status = page.getByLabel('Order outcome')
+        await submit.click()
+        await sent.promise
+        await page.getByRole('button', { name: 'Stop waiting' }).click()
+        await expect(status).toHaveText('unknown')
+        await submit.click()
+        await expect(status).toHaveText('cancelled')
+        assert.equal(attempts, 1)
+    })
+}
+
+test('a custom layout cannot reenable an interrupted action or an uncertain page form by remounting them', async (context) => {
+    const sent = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    let attempts = 0
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            attempts++
+            if (route.request().postDataJSON().method === 'action') {
+                sent.resolve()
+                await release.promise
+            }
+            return route.abort()
+        },
+        {
+            inForm: false,
+            component: {
+                type: 'conditional',
+                props: {},
+                schema: [
+                    {
+                        type: 'button',
+                        key: 'send',
+                        props: {
+                            label: 'Send receipt',
+                            action: { method: 'action', writing: true },
+                        },
+                    },
+                    {
+                        type: 'form',
+                        key: 'order',
+                        props: {
+                            state: { name: 'Ada' },
+                            submitActionLabel: 'Place order',
+                        },
+                        schema: [surfaceField('order')],
+                    },
+                ],
+            },
+        },
+    )
+    const submit = page.getByRole('button', { name: 'Place order' })
+    const send = page.getByRole('button', { name: 'Send receipt' })
+    const toggle = page.getByRole('button', { name: 'Toggle content' })
+    await submit.click()
+    await expect(page.getByRole('alert')).toContainText("couldn't confirm")
+    await send.click()
+    await sent.promise
+    await toggle.click()
+    await expect(send).toHaveCount(0)
+    await toggle.click()
+    await expect(send).toBeDisabled()
+    await expect(submit).toBeDisabled()
+    await expect(page.locator('form')).toContainText("couldn't confirm")
+    await page.getByRole('textbox').press('Enter')
+    release.resolve()
+    assert.equal(attempts, 2)
+})
+
+test('hiding and restoring a trigger cannot repeat a dispatched action whose response was lost', async (context) => {
+    const sent = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            sent.resolve()
+            await release.promise
+            return route.fulfill({ json: { result: null } })
+        },
+        {
+            state: { name: 'Ada' },
+            component: [
+                surfaceField('settings'),
+                {
+                    type: 'button',
+                    key: 'settings.place',
+                    hiddenWhen: { eq: [{ state: 'name' }, { value: '' }] },
+                    props: {
+                        label: 'Place order',
+                        action: { method: 'action', writing: true },
+                    },
+                },
+            ],
+        },
+    )
+    const trigger = page.getByRole('button', { name: 'Place order' })
+    await trigger.click()
+    await sent.promise
+    await page.getByRole('textbox').fill('')
+    await expect(trigger).toHaveCount(0)
+    await page.getByRole('textbox').fill('Ada')
+    await expect(trigger).toBeDisabled()
+    await expect(page.getByText(/couldn't confirm/).first()).toBeVisible()
+    release.resolve()
 })
 
 test('a write can remove its own trigger, notify once and open a newly available dialog', async (context) => {

@@ -32,7 +32,11 @@ import { DisabledFieldsetContext } from './disclosure'
 import { FieldWrapper, fieldWrapperSettings } from './field-wrapper'
 import { withInputAttributes } from './input-attributes'
 import { useFormContext } from './form'
-import { failureMessage, type MethodGuard } from './form-updates'
+import {
+    failureMessage,
+    hasValidationErrors,
+    type MethodGuard,
+} from './form-updates'
 import { Icon } from './icon'
 import { type OperationOptions, OperationScopeContext } from './operation-scope'
 import { RepeatableTable, RepeatableTableCells } from './repeatable-table'
@@ -301,6 +305,8 @@ export function RepeaterField({
 
             if (
                 options?.expectsItemChange &&
+                !response.outcome &&
+                !hasValidationErrors(response) &&
                 (response.result === false || !itemsChanged)
             ) {
                 throw new Error(

@@ -189,3 +189,54 @@ func actionsConformancePage() *filament.Page {
 			URL("/admin/filters").OpenURLInNewTab(true).FailureRedirectURL("/admin/failed"),
 	})
 }
+
+func outcomesConformancePage() *filament.Page {
+	return filament.NewPage("outcomes").Content([]filament.Component{
+		actions.NewAction("checkout").
+			Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (int, error) { return 42, nil })).
+			After(func(ctx *filament.Context) error {
+				ctx.PartialSuccess("Order saved. Receipt not sent.")
+
+				return nil
+			}),
+		actions.NewAction("deliver").
+			Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (int, error) {
+				ctx.PartialSuccess("Order saved. Receipt not sent.")
+
+				return 42, nil
+			})).
+			After(func(ctx *filament.Context) error {
+				ctx.Success()
+
+				return nil
+			}),
+		actions.NewAction("refuse").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			ctx.Failure("Order not saved.")
+
+			return nil, nil
+		})),
+		actions.NewAction("send").Schema([]filament.Component{forms.NewTextInput("email")}).
+			Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (any, error) {
+				if data["email"] == "invalid" {
+					var invalid validation.Errors
+					invalid.Add("email", "Choose a recipient.")
+
+					return nil, &web.InputError{Fields: invalid}
+				}
+				ctx.Unknown("Order saved. Receipt delivery unknown.")
+
+				return nil, nil
+			})),
+		forms.NewForm("order").Schema([]filament.Component{
+			forms.NewTextInput("email"),
+			actions.NewAction("check").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (any, error) {
+				var invalid validation.Errors
+				invalid.Add("email", "Choose a recipient.")
+				invalid.Add("delivery", "Check delivery.")
+				invalid.Add("order", "Review the order.")
+
+				return nil, &web.InputError{Fields: invalid}
+			})),
+		}),
+	})
+}

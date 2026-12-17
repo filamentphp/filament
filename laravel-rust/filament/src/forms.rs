@@ -819,6 +819,7 @@ macro_rules! field_builders {
 
 mod affixes;
 mod after_state_updated;
+mod checkbox;
 mod content_slot;
 mod field;
 mod field_name;
@@ -839,6 +840,7 @@ use serde_json::Value;
 
 pub use affixes::Affixes;
 pub use after_state_updated::AfterStateUpdated;
+pub use checkbox::Checkbox;
 pub use content_slot::ContentSlot;
 #[doc(hidden)]
 pub use field::FieldTransform;

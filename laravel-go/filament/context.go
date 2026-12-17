@@ -37,6 +37,7 @@ type Context struct {
 	parentData        *FormState
 	itemState         func(path string, validate bool) (map[string]any, error)
 	actionReplacement *actionReplacement
+	actionFeedback    *actionOutcome
 
 	// Old is, in an after-state-updated hook, the field's value before the
 	// change: the value the server last saw, or nil when the browser didn't
@@ -70,6 +71,33 @@ func (c *Context) MountArguments() map[string]any {
 	arguments, _ := cloneValue(c.mount).(map[string]any)
 
 	return arguments
+}
+
+// Success clears earlier feedback from the action's handler or hooks. It is the default.
+// The last report wins without stopping the action or rolling back its transaction.
+// Like Failure, PartialSuccess and Unknown, it panics outside an action handler or hook.
+func (c *Context) Success() { c.reportOutcome("", "") }
+
+// Failure reports that the action failed. See [Context.Success].
+func (c *Context) Failure(message string) {
+	c.reportOutcome("failure", message)
+}
+
+// PartialSuccess reports that only part of the action succeeded. See [Context.Success].
+func (c *Context) PartialSuccess(message string) {
+	c.reportOutcome("partialSuccess", message)
+}
+
+// Unknown reports what could not be confirmed. See [Context.Success].
+func (c *Context) Unknown(message string) {
+	c.reportOutcome("unknown", message)
+}
+
+func (c *Context) reportOutcome(outcome, message string) {
+	if c.actionFeedback == nil {
+		panic("filament: only an action can report an outcome")
+	}
+	*c.actionFeedback = actionOutcome{outcome: outcome, message: message}
 }
 
 // ReplaceAction asks the browser to open a sibling dialog after this action
@@ -143,7 +171,7 @@ func (c *Context) ParentRepeaterItemKey() string { return c.repeater.itemKey }
 // ParentRepeaterItemState validates only the fields of the
 // [Context.ParentRepeater] item that holds the component, and returns that
 // item's values as the submit handler would receive them, after their
-// SubmitUsing callbacks. Validation errors stop the action with a 422 on the
+// SubmitUsing callbacks. Validation errors stop the action and show on the
 // item's fields. It works only while a writing method inside the item runs,
 // such as an action's.
 func (c *Context) ParentRepeaterItemState() (map[string]any, error) {

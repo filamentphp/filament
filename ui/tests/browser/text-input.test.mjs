@@ -516,7 +516,7 @@ test('`TextInputField` keeps partial numbers while typing, steps, clamps and sna
         (request) => {
             submitted.resolve(request.state)
 
-            return { result: null, errors: {} }
+            return { result: null, outcome: 'halt' }
         },
     )
 
@@ -590,7 +590,7 @@ for (const [type, step, text] of [
             ],
             (request) => {
                 submissions.push(request.state.amount)
-                return { result: null, errors: {} }
+                return { result: null, outcome: 'halt' }
             },
         )
         const input = page.getByLabel('Amount', { exact: true })
@@ -684,7 +684,7 @@ test('`TextInputField` preserves and submits values when its type changes betwee
         (request) => {
             submissions.push(request.state)
 
-            return { result: null, errors: {} }
+            return { result: null, outcome: 'halt' }
         },
     )
     const inputType = page.getByLabel('Input type', { exact: true })
@@ -816,7 +816,7 @@ test('`TextInputField` converts type-changing responses before queued submits wi
                           }
                 }
 
-                return { result: null, errors: {} }
+                return { result: null, outcome: 'halt' }
             },
         )
         await page.getByLabel('Input type').fill('numeric')

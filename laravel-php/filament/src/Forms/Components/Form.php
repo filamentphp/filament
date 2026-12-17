@@ -10,6 +10,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\FormState;
 use Filament\Forms\HookState;
+use Filament\Forms\InvalidItemArguments;
 use Filament\Forms\Items;
 use Filament\Forms\LocalItems;
 use Filament\Forms\PendingUploadMoves;
@@ -771,7 +772,7 @@ class Form extends Component
                 try {
                     return ActionResult::response($method->call($entry->context($context, $state), $request['arguments'], $entry->component));
                 } catch (ActionInterrupted $interruption) {
-                    return ['result' => null, 'outcome' => $interruption->outcome];
+                    return ['result' => null, ...$interruption->response($context->request)];
                 }
             }
 
@@ -899,7 +900,13 @@ class Form extends Component
                 try {
                     $result = $method->call($writing, $request['arguments'], $entry->component);
                 } catch (ActionInterrupted $interruption) {
-                    $actionResponse['outcome'] = $interruption->outcome;
+                    $actionResponse = $interruption->response($context->request);
+                } catch (ValidationException $exception) {
+                    if ($exception instanceof InvalidItemArguments || ! ($entry->component instanceof Action) || $request['method'] !== 'action') {
+                        throw $exception;
+                    }
+
+                    $actionResponse = $this->validationErrors($exception, []);
                 }
             }
 
@@ -1031,7 +1038,7 @@ class Form extends Component
             try {
                 $errors = $this->handleSubmit($context, $state, $key, $request['state'], $result, $afterSubmit, arguments: $request['arguments'], moves: $moves);
             } catch (ActionInterrupted $interruption) {
-                $errors = ['outcome' => $interruption->outcome];
+                $errors = $interruption->response($context->request);
             } catch (AfterSaveException $exception) {
                 $committed = true;
 
@@ -1500,26 +1507,41 @@ class Form extends Component
                 throw $exception;
             }
 
-            $messages = $exception->validator->errors();
-            $formErrors = [];
-
-            foreach ($messages->keys() as $path) {
-                $fieldPath = $this->submittedErrorPath((string) $path, $itemPaths);
-
-                if ($fieldPath === null) {
-                    $formErrors[] = $messages->first($path);
-                } else {
-                    $errors[$fieldPath] = $messages->first($path);
-                }
-            }
-
-            return [
-                ...($errors === [] ? [] : ['errors' => (object) $errors]),
-                ...($formErrors === [] ? [] : ['formErrors' => $formErrors]),
-            ];
+            return $this->validationErrors($exception, $itemPaths);
         }
 
         return [];
+    }
+
+    /**
+     * @param  array<string, list<string>>  $itemPaths
+     * @return array{errors?: object, formErrors?: list<string>}
+     */
+    private function validationErrors(ValidationException $exception, array $itemPaths): array
+    {
+        $messages = $exception->validator->errors();
+
+        if ($exception->status !== 422 || $exception->getResponse() !== null || $messages->isEmpty()) {
+            throw $exception;
+        }
+
+        $errors = [];
+        $formErrors = [];
+
+        foreach ($messages->keys() as $path) {
+            $fieldPath = $this->submittedErrorPath((string) $path, $itemPaths);
+
+            if ($fieldPath === null) {
+                $formErrors[] = $messages->first($path);
+            } else {
+                $errors[$fieldPath] = $messages->first($path);
+            }
+        }
+
+        return [
+            ...($errors === [] ? [] : ['errors' => (object) $errors]),
+            ...($formErrors === [] ? [] : ['formErrors' => $formErrors]),
+        ];
     }
 
     /** @param array<string, list<string>> $itemPaths */

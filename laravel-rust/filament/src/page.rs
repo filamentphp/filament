@@ -2,8 +2,11 @@ use laravel::config::filesystems::Filesystems;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::context::ActionStop;
 use crate::panel::MethodRequest;
-use crate::schemas::{Component, Dispatch, Inner, MethodMode, Node, SchemaLayout};
+use crate::schemas::{
+    Component, Dispatch, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
+};
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema};
 
@@ -358,22 +361,35 @@ impl Page {
         request: MethodRequest,
     ) -> laravel::Result<Option<Value>> {
         let tree = self.tree(&context).await?;
-        // Rendering an enclosing draft can fail after a mounted form has already saved.
-        // Discard every draft delta and stop retries at the submitted form's depth.
-        match Self::dispatch(&tree, &context, request, Dispatch::Page).await {
-            Err(error) if let Some(saved) = context.saved.get() => {
-                if error.status().is_client_error() {
-                    tracing::warn!(form = saved.key, status = %error.status(), "The saved form could not reload.");
-                }
-                laravel::report(error);
-                let mut response = json!({ "result": null, "savedWithoutReload": true });
-                for _ in 0..saved.depth {
-                    response = json!({ "result": response });
-                }
-                Ok(Some(response))
+        let error = match Self::dispatch(&tree, &context, request, Dispatch::Page).await {
+            Ok(response) => return Ok(response),
+            Err(error) => error,
+        };
+
+        // Discard draft deltas and stop retries at the surface that ran the operation.
+        let mut response = json!({"result":null});
+        let depth = if let Some(saved) = context.saved.get() {
+            if error.status().is_client_error() {
+                tracing::warn!(form = saved.key, status = %error.status(), "The saved form could not reload.");
             }
-            result => result,
+            response["savedWithoutReload"] = Value::Bool(true);
+            saved.depth
+        } else if let Some((depth, stop)) = context.terminal_action.get() {
+            if let Some(stop) = stop {
+                stop.write_to(&mut response);
+            } else {
+                ActionStop::Unknown("Check the result before continuing.".to_owned())
+                    .write_to(&mut response);
+            }
+            *depth
+        } else {
+            return Err(error);
+        };
+        laravel::report(error);
+        for _ in 0..depth {
+            response = json!({ "result": response });
         }
+        Ok(Some(response))
     }
 
     pub(crate) async fn dispatch(
@@ -383,8 +399,13 @@ impl Page {
         dispatch: Dispatch<'_>,
     ) -> laravel::Result<Option<Value>> {
         match Self::execute(tree, context, request, dispatch).await {
+            Err(ref error) if let Some(invalid) = error.downcast_ref::<InvalidArguments>() => {
+                Err(invalid.input().into())
+            }
             Err(ref error) if let Some(stop) = context.action_stop(error) => {
-                Ok(Some(json!({"result":null, "outcome":stop})))
+                let mut response = json!({"result":null});
+                stop.write_to(&mut response);
+                Ok(Some(response))
             }
             result => result,
         }

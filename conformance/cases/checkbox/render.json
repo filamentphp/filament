@@ -1,0 +1,136 @@
+{
+    "description": "A checkbox renders as `checkbox` with the shared field props and `inline`, which is `true` unless `inline(false)` sets it or an expression works it out. Its state is `true` or `false`: it defaults to `false`, and a loaded `1`, `\"1\"` or `\"true\"` becomes `true` while `\"0\"` and `null` become `false`.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/checkboxes",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "checkboxes",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "terms": true,
+                                            "newsletter": true,
+                                            "minor": false,
+                                            "confirmed": false,
+                                            "stacked": true,
+                                            "strict": false,
+                                            "consent": false,
+                                            "locked": true,
+                                            "members": []
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "checkbox",
+                                            "key": "checkboxes.terms",
+                                            "props": {
+                                                "name": "terms",
+                                                "label": "Terms",
+                                                "helperText": null,
+                                                "required": false,
+                                                "disabled": false,
+                                                "live": null,
+                                                "inline": true
+                                            }
+                                        },
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "type": "checkbox",
+                                            "key": "checkboxes.confirmed",
+                                            "props": {
+                                                "name": "confirmed",
+                                                "label": "Confirmed",
+                                                "helperText": null,
+                                                "required": true,
+                                                "disabled": false,
+                                                "live": null,
+                                                "inline": true
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "checkbox",
+                                            "key": "checkboxes.stacked",
+                                            "props": {
+                                                "name": "stacked",
+                                                "label": "Stacked",
+                                                "helperText": null,
+                                                "required": false,
+                                                "disabled": false,
+                                                "live": null,
+                                                "inline": false
+                                            }
+                                        },
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "type": "checkbox",
+                                            "key": "checkboxes.consent",
+                                            "props": {
+                                                "name": "consent",
+                                                "label": "Consent",
+                                                "helperText": null,
+                                                "required": false,
+                                                "disabled": false,
+                                                "live": null,
+                                                "inline": false
+                                            },
+                                            "expressions": {
+                                                "inline": {
+                                                    "eq": [
+                                                        {
+                                                            "state": "strict"
+                                                        },
+                                                        {
+                                                            "value": true
+                                                        }
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "checkbox",
+                                            "key": "checkboxes.locked",
+                                            "props": {
+                                                "name": "locked",
+                                                "label": "Locked",
+                                                "helperText": null,
+                                                "required": false,
+                                                "disabled": true,
+                                                "live": null,
+                                                "inline": true
+                                            }
+                                        },
+                                        "$any",
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -103,7 +103,9 @@ test('managed actions follow local changes in mode, capacity and eligibility', a
             const { method, state } = route.request().postDataJSON()
             assert.equal(method, 'afterStateUpdated')
             requests.push(state.name)
-            return route.fulfill({ json: { schema: schema(state.name) } })
+            return route.fulfill({
+                json: { result: null, schema: schema(state.name) },
+            })
         },
         { state: { name: 'full', owner: ['0'] }, component: schema('full') },
     )
@@ -619,7 +621,9 @@ test('selected options that become disabled retain labels and can be cleared or 
 async function renderBoundSelect(context, example) {
     const page = await renderSelect(context, undefined, `/bound?${example}`)
     const url = 'http://select.test/bound'
-    await page.route(url, (route) => route.fulfill({ json: { result: null } }))
+    await page.route(url, (route) =>
+        route.fulfill({ json: { result: null, outcome: 'halt' } }),
+    )
     const button = page.getByRole('button', { name: 'Save', exact: true })
     async function save() {
         const response = page.waitForResponse(url)
@@ -699,7 +703,7 @@ test('a queued submit drops choices removed by a live `Select` render', async (c
         const request = route.request().postDataJSON()
         requests.push(request)
         if (request.method === 'submit') {
-            return route.fulfill({ json: { result: null, errors: {} } })
+            return route.fulfill({ json: { result: null, outcome: 'halt' } })
         }
         await release.promise
         const topics = {
@@ -748,7 +752,7 @@ test('a queued submit keeps a `Select` choice made after a live request was sent
         const request = route.request().postDataJSON()
         requests.push(request)
         if (request.method === 'submit') {
-            return route.fulfill({ json: { result: null } })
+            return route.fulfill({ json: { result: null, outcome: 'halt' } })
         }
 
         await release.promise

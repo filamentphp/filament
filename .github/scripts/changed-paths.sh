@@ -49,12 +49,12 @@ while IFS= read -r path; do
         packages/*|tests/*|bootstrap/*|composer.json|composer.lock|phpunit*.xml*|phpstan.neon.dist|testbench.yaml|postcss.config.cjs|bin/patch-pest-browser) php=true ;;
     esac
 
-    # Each backend builds its demo. All three run the shared HTTP cases.
+    # Each backend builds its demo. All three run the shared HTTP and database cases.
     case "$path" in
         laravel-php/*|.agents/demo|.agents/setup|.agents/resume|.amp/services.yaml|pint.json) laravel_php=true ;;
         laravel-rust/*) laravel_rust=true ;;
         laravel-go/*) laravel_go=true ;;
-        ui/core/*|ui/react/*|ui/vite-plugin/*|ui/package*.json|conformance/cases/*|conformance/action-inputs.json|conformance/contract*|conformance/browser/*|.github/scripts/test-teams.sh|bin/check|.agents/toolchain)
+        ui/core/*|ui/react/*|ui/vite-plugin/*|ui/package*.json|conformance/cases/*|conformance/action-inputs.json|conformance/reads.json|conformance/contract*|conformance/browser/*|.github/scripts/test-teams.sh|bin/check|.agents/toolchain)
             laravel_php=true laravel_rust=true laravel_go=true ;;
     esac
     case "$path" in
@@ -80,7 +80,7 @@ while IFS= read -r path; do
 
     case "$path" in
         laravel-*/demo/resources/css/*|laravel-*/demo/resources/js/*|laravel-*/demo/package*.json|laravel-*/demo/vite.config.*|laravel-*/demo/tsconfig*.json) ui=true ;;
-        laravel-rust/*|laravel-go/*|ui/core/contract.ts|conformance/cases/*|conformance/contract*|.agents/toolchain|bin/check)
+        laravel-rust/*|laravel-go/*|ui/core/contract.ts|conformance/cases/*|conformance/reads.json|conformance/contract*|.agents/toolchain|bin/check)
             databases='["sqlite","mysql","mariadb","pgsql"]' ;;
     esac
 done <<< "$changed_files"

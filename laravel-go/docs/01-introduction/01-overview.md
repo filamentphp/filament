@@ -51,6 +51,10 @@ An [infolist](../infolists/overview) displays read-only values with entries, suc
 
 An [action](../actions/overview) is a button or link in a schema. It can run a server callback, ask for confirmation or open a [modal](../actions/modals) that collects input.
 
+## Resources
+
+A [resource](../resources/overview) defines which records and attributes a user can read. You can find a record by key or filter, sort and paginate a list without building a page.
+
 ## Writing the frontend
 
 Filament's React components are the `@filament-hq/ui` package. The [UI documentation](../../../ui/docs/01-overview.md) covers the package, the props each component receives, and how to write the React half of a custom component.

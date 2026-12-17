@@ -25,9 +25,11 @@ import { validationMessages } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { FormFooter } from './footer-action'
 import {
+    blocksResubmission,
     failureMessage,
     FormUpdates,
     hasValidationErrors,
+    outcomeMessage,
     type WriteOptions,
 } from './form-updates'
 import { withAttributes } from './input-attributes'
@@ -146,8 +148,9 @@ export function Form({
     const methodsUrl = useContext(MethodsUrlContext)
     const inheritedTransport = useContext(MethodTransportContext)
     const activity = useContext(SurfaceActivityContext)
-    const { forms, primarySubmitters, setSaved } =
+    const { forms, primarySubmitters, getBlock, block } =
         useContext(FormTargetsContext)!
+    const submissionBlock = getBlock(componentKey)
     const send = useMemo<FormTransport>(
         () =>
             inheritedTransport ??
@@ -167,9 +170,8 @@ export function Form({
         Partial<Record<string, string | string[]>>
     >({})
     const [formErrors, setFormErrors] = useState<string[]>([])
-    const [status, setStatus] = useState<
-        'idle' | 'saving' | 'saved' | 'savedWithoutReload'
-    >('idle')
+    const invalidAction = useRef<string | null>(null)
+    const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
     const uploads = useRef(0)
     const submitting = useRef(false)
     const [uploading, setUploading] = useState(false)
@@ -212,7 +214,7 @@ export function Form({
             ].map((entry) => [`${entry[1]}:${entry[0]}`, entry]),
         ).entries(),
     ]
-    const blocked = status === 'saving' || status === 'savedWithoutReload'
+    const blocked = status === 'saving' || !!submissionBlock
 
     useEffect(() => {
         latestSurfaces.current = initialSurfaces
@@ -252,15 +254,13 @@ export function Form({
             () => !sameValue(latestValues.current, baseline.current),
         )
         return () => {
-            if (forms.get(componentKey) === target) {
-                forms.delete(componentKey)
-                setSaved(componentKey, false)
-            }
+            if (forms.get(componentKey) === target) forms.delete(componentKey)
             activity?.dirty(baseline, null)
         }
-    }, [forms, setSaved, activity, componentKey])
+    }, [forms, activity, componentKey])
 
     useEffect(() => {
+        if (submissionBlock) return
         const created = new FormUpdates(
             {
                 values: () => latestValues.current,
@@ -312,8 +312,11 @@ export function Form({
         )
         updates.current = created
 
-        return () => created.destroy()
-    }, [send, componentKey])
+        return () => {
+            updates.current = null
+            created.destroy()
+        }
+    }, [send, componentKey, submissionBlock])
 
     useEffect(() => {
         if (status !== 'saved') {
@@ -391,7 +394,7 @@ export function Form({
                 submitting: blocked,
                 uploading,
                 beginUpload: () => {
-                    if (submitting.current) return
+                    if (submitting.current || submissionBlock) return
                     uploads.current++
                     setUploading(true)
 
@@ -440,9 +443,21 @@ export function Form({
                         .write(key, method, methodArguments, options)
                         .then((response) => {
                             if (
+                                method === 'action' &&
+                                blocksResubmission(response)
+                            )
+                                setFailure(null)
+                            if (
                                 response.errors ||
-                                response.formErrors?.length
+                                response.formErrors?.length ||
+                                (method === 'action' &&
+                                    invalidAction.current === key)
                             ) {
+                                invalidAction.current =
+                                    method === 'action' &&
+                                    hasValidationErrors(response)
+                                        ? key
+                                        : null
                                 setErrors(response.errors ?? {})
                                 setFormErrors(response.formErrors ?? [])
                                 revealsInvalidFields.current =
@@ -491,7 +506,12 @@ export function Form({
 
                         const pending = updates.current
 
-                        if (submitting.current || uploads.current || !pending) {
+                        if (
+                            submitting.current ||
+                            submissionBlock ||
+                            uploads.current ||
+                            !pending
+                        ) {
                             return
                         }
 
@@ -521,21 +541,29 @@ export function Form({
                             )
                             .then(
                                 (response) => {
+                                    const stop = blocksResubmission(response)
                                     submitting.current =
-                                        !!response.savedWithoutReload
+                                        !!response.savedWithoutReload || stop
+                                    invalidAction.current = null
                                     setErrors(response.errors ?? {})
                                     setFormErrors(response.formErrors ?? [])
 
                                     if (response.outcome) {
+                                        const message = outcomeMessage(response)
+                                        if (stop) block(componentKey, message!)
+                                        else setFailure(message)
                                         activity?.completed(
                                             componentKey,
                                             response,
                                         )
                                         setStatus('idle')
                                     } else if (response.savedWithoutReload) {
-                                        setSaved(componentKey, true)
+                                        block(
+                                            componentKey,
+                                            "Changes saved, but the form couldn't refresh. Reload the page before making more changes.",
+                                        )
                                         baseline.current = latestValues.current
-                                        setStatus('savedWithoutReload')
+                                        setStatus('idle')
                                     } else if (hasValidationErrors(response)) {
                                         revealsInvalidFields.current = focus
                                         setStatus('idle')
@@ -593,23 +621,22 @@ export function Form({
                                   : ''}
                         </p>
                         <div className="fi-fo-actions-error" role="alert">
-                            {status === 'savedWithoutReload'
-                                ? "Changes saved, but the form couldn't refresh. Reload the page before making more changes."
-                                : (failure ??
-                                  messages.map(([key, [message, html]]) =>
-                                      html ? (
-                                          <div
-                                              key={key}
-                                              dangerouslySetInnerHTML={{
-                                                  __html: DOMPurify.sanitize(
-                                                      message,
-                                                  ),
-                                              }}
-                                          />
-                                      ) : (
-                                          <div key={key}>{message}</div>
-                                      ),
-                                  ))}
+                            {submissionBlock?.message ??
+                                failure ??
+                                messages.map(([key, [message, html]]) =>
+                                    html ? (
+                                        <div
+                                            key={key}
+                                            dangerouslySetInnerHTML={{
+                                                __html: DOMPurify.sanitize(
+                                                    message,
+                                                ),
+                                            }}
+                                        />
+                                    ) : (
+                                        <div key={key}>{message}</div>
+                                    ),
+                                )}
                         </div>
                     </div>
                 </form>

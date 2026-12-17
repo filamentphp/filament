@@ -4,6 +4,7 @@ import type { FieldProps, FormValue, MethodResponse } from '../core/contract'
 import { ownValue } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { FormContext, type FormWriteOptions, useFormContext } from './form'
+import { unconfirmed, unknownOutcome } from './method-error'
 import {
     MethodTransportContext,
     SurfaceActivityContext,
@@ -63,6 +64,8 @@ export function useComponentMethod(key: string) {
             options?: FormWriteOptions,
         ): Promise<MethodResponse<unknown>> => {
             if (!form) {
+                if (options?.signal?.aborted)
+                    return Promise.reject(options.signal.reason)
                 const release = activity?.beginWrite()
                 return (
                     transport ??
@@ -77,7 +80,16 @@ export function useComponentMethod(key: string) {
                     },
                     options?.signal,
                     'write',
-                ).finally(() => release?.())
+                )
+                    .catch((error) => {
+                        if (method === 'action' && unconfirmed(error)) {
+                            if (options?.signal?.aborted)
+                                options.onDetached?.(unknownOutcome)
+                            return unknownOutcome
+                        }
+                        throw error
+                    })
+                    .finally(() => release?.())
             }
 
             return form.write(key, method, methodArguments, options)

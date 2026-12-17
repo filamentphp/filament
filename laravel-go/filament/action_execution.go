@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/rate"
+	"go.laravel.com/web"
 )
 
 var (
@@ -48,13 +50,17 @@ func (a *ActionBase[Self]) Before(before func(ctx *Context) error) Self {
 	return a.self
 }
 
-// After runs only when the handler returned no error.
+// After runs when the handler returns a nil error, even if it reports a failure.
 func (a *ActionBase[Self]) After(after func(ctx *Context) error) Self {
 	a.after = after
 	return a.self
 }
 
-type actionOutcome string
+type actionOutcome struct {
+	outcome string
+	message string
+	errors  *submissionErrors
+}
 
 type actionReplacement struct {
 	Action    string         `json:"action"`
@@ -104,36 +110,113 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 		here := *ctx
 		here.Context = transaction
 		here.actionReplacement = nil
+		here.actionFeedback = &actionOutcome{}
+
 		if a.before != nil {
 			if err := a.before(&here); err != nil {
 				return nil, err
 			}
 		}
 		result, err := a.handler.call(&here, arguments)
-		if err == nil && a.after != nil {
-			err = a.after(&here)
+		if err != nil {
+			return nil, err
 		}
-		if err == nil && here.actionReplacement != nil {
+		if a.after != nil {
+			if err := a.after(&here); err != nil {
+				return nil, err
+			}
+		}
+
+		if here.actionFeedback.outcome != "" {
+			return *here.actionFeedback, nil
+		}
+		if a.handler.writes && a.actionSchema == nil {
+			// A later form hook or render can fail after this write is permanent.
+			markActionUncertain(ctx)
+		}
+		if here.actionReplacement != nil {
 			return actionResult{result: result, replacement: here.actionReplacement}, nil
 		}
 
-		return result, err
+		return result, nil
 	}
 
-	// Don't consume interruptions until the transaction has rolled back.
+	var result any
+	var err error
 	if a.transaction {
-		return resolveActionOutcome(db.TransactionValue(ctx, run))
+		result, err = runActionTransaction(ctx, run)
+	} else {
+		result, err = run(ctx.Context)
+	}
+	if err != nil {
+		return resolveActionOutcome(nil, err)
 	}
 
-	return resolveActionOutcome(run(ctx.Context))
+	feedback, reported := result.(actionOutcome)
+	if !reported || feedback.outcome == "failure" {
+		return result, nil
+	}
+	// Releasing a savepoint doesn't commit the enclosing transaction.
+	if db.InTransaction(ctx) {
+		feedback = actionOutcome{outcome: "unknown", message: "The transaction has not committed yet. Check the result before continuing."}
+	}
+	request, _ := memoOf(ctx).method.innermost()
+	request.terminal = &feedback
+
+	return feedback, nil
+}
+
+func markActionUncertain(ctx *Context) {
+	request, _ := memoOf(ctx).method.innermost()
+	request.terminal = &actionOutcome{outcome: "unknown", message: "Check the result before continuing."}
+}
+
+// TransactionValue reports after-commit failures but returns success. Commit
+// returns the failure so the action can't confirm work that didn't finish.
+func runActionTransaction(ctx *Context, run func(context.Context) (any, error)) (result any, err error) {
+	transaction, err := db.From(ctx).Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Rollback is a no-op after commit and also runs on panic.
+	defer func() {
+		if rollbackErr := transaction.Rollback(ctx); rollbackErr != nil {
+			err = errors.Join(err, rollbackErr)
+		}
+	}()
+
+	result, err = run(transaction.Context(ctx))
+	if err != nil {
+		return nil, err
+	}
+	if err := transaction.Commit(ctx); err != nil {
+		markActionUncertain(ctx)
+
+		return nil, err
+	}
+
+	return result, nil
 }
 
 func resolveActionOutcome(result any, err error) (any, error) {
+	// A rollback failure is joined to the callback error. A join of
+	// ordinary client errors alone still carries the application's status.
+	group, joined := errors.AsType[interface {
+		error
+		Unwrap() []error
+	}](err)
+	_, afterCommit := errors.AsType[*db.AfterCommitError](err)
+	if afterCommit || (joined && len(group.Unwrap()) > 1 && slices.ContainsFunc(group.Unwrap(), func(cause error) bool {
+		return web.StatusOf(cause) >= http.StatusInternalServerError
+	})) {
+		return nil, &web.Error{Status: http.StatusInternalServerError, Err: err}
+	}
+
 	switch {
 	case errors.Is(err, ErrHalt):
-		return actionOutcome("halt"), nil
+		return actionOutcome{outcome: "halt"}, nil
 	case errors.Is(err, ErrCancel):
-		return actionOutcome("cancel"), nil
+		return actionOutcome{outcome: "cancel"}, nil
 	}
 
 	return result, err

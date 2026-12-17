@@ -1,0 +1,396 @@
+package filament
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"reflect"
+	"slices"
+
+	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+	"go.laravel.com/pagination"
+	"go.laravel.com/str"
+)
+
+// Record contains the model key and only the attributes allowed for this read.
+type Record struct {
+	Key        any            `json:"key"`
+	Attributes map[string]any `json:"attributes"`
+}
+
+// ResourceReader lets a panel look up resources for different model types by slug.
+type ResourceReader interface {
+	AuthorizeViewAny(ctx context.Context) error
+	CanViewAny(ctx context.Context) (bool, error)
+	Find(ctx context.Context, key any, only ...string) (*Record, error)
+	Paginate(ctx context.Context, options ...ListOptions) (*pagination.Paginator[Record], error)
+	resourceSlug() string
+	lockSlug()
+}
+
+// Resource scopes reads of a Laravel Go model to the current caller.
+type Resource[T any] struct {
+	slug              string
+	slugLocked        bool
+	key               db.Field
+	keyType           reflect.Type
+	modifiers         []func(context.Context, *model.Builder[T]) *model.Builder[T]
+	authorizeResource func(context.Context) error
+	authorizeRecord   func(context.Context, *T) error
+	attributes        func(context.Context) ([]ResourceAttribute, error)
+	list              *RecordList
+	lists             map[string]*RecordList
+}
+
+// NewResource starts with an unscoped query and a default list, returning keys only.
+func NewResource[T any]() *Resource[T] {
+	typeOf := reflect.TypeFor[T]()
+	key, err := model.KeyField(typeOf)
+	if err != nil {
+		panic(err)
+	}
+
+	return &Resource[T]{
+		slug:    str.Plural(str.Kebab(typeOf.Name())),
+		key:     db.Field{Column: keyColumn[T](key), Index: key.Index},
+		keyType: key.Type,
+		list:    NewRecordList(),
+	}
+}
+
+// Slug replaces the plural, kebab-case model name used by [Panel.Resource].
+func (r *Resource[T]) Slug(slug string) *Resource[T] {
+	if r.slugLocked {
+		panic("filament: set the resource slug before registering it on a panel")
+	}
+	r.slug = slug
+
+	return r
+}
+
+// WithoutSlug restores the slug inferred from the model name.
+func (r *Resource[T]) WithoutSlug() *Resource[T] {
+	return r.Slug(str.Plural(str.Kebab(reflect.TypeFor[T]().Name())))
+}
+
+// ModifyQueryUsing adds a restriction to every lookup and list. Use the
+// verified caller in ctx, not filter values, to determine access.
+func (r *Resource[T]) ModifyQueryUsing(modify func(ctx context.Context, query *model.Builder[T]) *model.Builder[T]) *Resource[T] {
+	if modify == nil {
+		panic("filament: ModifyQueryUsing takes a callback, not nil")
+	}
+	r.modifiers = append(r.modifiers, modify)
+
+	return r
+}
+
+// AuthorizeResourceUsing replaces the check before each lookup and list.
+func (r *Resource[T]) AuthorizeResourceUsing(authorize func(ctx context.Context) error) *Resource[T] {
+	if authorize == nil {
+		panic("filament: AuthorizeResourceUsing takes a callback, not nil")
+	}
+	r.authorizeResource = authorize
+
+	return r
+}
+
+// AuthorizeRecordUsing replaces the check on a record found by key. It doesn't filter lists.
+func (r *Resource[T]) AuthorizeRecordUsing(authorize func(ctx context.Context, record *T) error) *Resource[T] {
+	if authorize == nil {
+		panic("filament: AuthorizeRecordUsing takes a callback, not nil")
+	}
+	r.authorizeRecord = authorize
+
+	return r
+}
+
+// AuthorizeViewAny returns the resource check's original denial or failure.
+func (r *Resource[T]) AuthorizeViewAny(ctx context.Context) error {
+	if r.authorizeResource == nil {
+		return nil
+	}
+
+	return r.authorizeResource(ctx)
+}
+
+// CanViewAny reports whether the caller may access the resource.
+func (r *Resource[T]) CanViewAny(ctx context.Context) (bool, error) {
+	return resourceAllowed(r.AuthorizeViewAny(ctx))
+}
+
+// AuthorizeView checks a loaded record independently of the resource check and query.
+func (r *Resource[T]) AuthorizeView(ctx context.Context, record *T) error {
+	if r.authorizeRecord == nil {
+		return nil
+	}
+
+	return r.authorizeRecord(ctx, record)
+}
+
+// CanView reports whether a loaded record passes the record check.
+func (r *Resource[T]) CanView(ctx context.Context, record *T) (bool, error) {
+	return resourceAllowed(r.AuthorizeView(ctx, record))
+}
+
+// Attributes sets the resource's attributes and groups, fixed or resolved once per read.
+func (r *Resource[T]) Attributes[V []ResourceAttribute | func(context.Context) ([]ResourceAttribute, error)](attributes V) *Resource[T] {
+	switch value := any(attributes).(type) {
+	case []ResourceAttribute:
+		fixed := slices.Clone(value)
+		r.attributes = func(context.Context) ([]ResourceAttribute, error) { return fixed, nil }
+	case func(context.Context) ([]ResourceAttribute, error):
+		if value == nil {
+			panic("filament: Attributes takes a callback, not nil")
+		}
+		r.attributes = value
+	}
+
+	return r
+}
+
+// List replaces the default list that named lists inherit from.
+func (r *Resource[T]) List(list *RecordList) *Resource[T] {
+	if list == nil {
+		panic("filament: use WithoutList to remove the default list")
+	}
+	r.list = list
+
+	return r
+}
+
+// WithoutList removes the default list and its settings, keeping named lists.
+func (r *Resource[T]) WithoutList() *Resource[T] {
+	r.list = nil
+
+	return r
+}
+
+// Lists replaces all named lists, leaving the default list unchanged.
+func (r *Resource[T]) Lists(lists map[string]*RecordList) *Resource[T] {
+	for name, list := range lists {
+		if name == "" || list == nil {
+			panic("filament: each named list needs a non-empty name and a record list")
+		}
+	}
+	r.lists = maps.Clone(lists)
+
+	return r
+}
+
+// Find looks up a model by primary key, independently of any list. Pass column
+// names to narrow the readable attributes. An absent, out-of-scope or denied
+// record returns nil without an error.
+func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Record, error) {
+	if allowed, err := r.CanViewAny(ctx); err != nil || !allowed {
+		return nil, err
+	}
+
+	value := reflect.ValueOf(key)
+	if !keys.IsScalar(value.Kind()) && reflect.TypeOf(key) != r.keyType {
+		return nil, errors.New("filament: expected a model key, integer or string")
+	}
+	// MySQL and MariaDB would otherwise compare a string key like "003" numerically with 3.
+	if r.keyType.Kind() == reflect.String && value.Kind() != reflect.String {
+		key = keys.String(value)
+	}
+
+	// Find parses string inputs into the native key type. A scope can't compare
+	// the original text when a custom key may normalize it first.
+	lookup := key
+	if _, text := key.(string); text && r.keyType != reflect.TypeFor[string]() {
+		lookup = nil
+	}
+	record, err := r.query(ctx, lookup).Find(ctx, key)
+	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if allowed, err := r.CanView(ctx, &record); err != nil || !allowed {
+		return nil, err
+	}
+
+	fields, err := r.fields(ctx, only)
+	if err != nil {
+		return nil, err
+	}
+	result := r.project(record, fields)
+
+	return &result, nil
+}
+
+// Paginate counts the scoped list and loads only the requested page.
+func (r *Resource[T]) Paginate(ctx context.Context, options ...ListOptions) (*pagination.Paginator[Record], error) {
+	if err := r.AuthorizeViewAny(ctx); err != nil {
+		return nil, err
+	}
+
+	var request ListOptions
+	if len(options) == 1 {
+		request = options[0]
+	}
+	definition := r.list
+	if request.List != "" {
+		definition = r.lists[request.List]
+		if definition != nil && r.list != nil {
+			definition = definition.withDefaults(r.list)
+		}
+	}
+	if len(options) > 1 || definition == nil {
+		return nil, errors.New("filament: unknown resource list")
+	}
+	page, err := definition.page(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+
+	fields, err := r.fields(ctx, definition.only)
+	if err != nil {
+		return nil, err
+	}
+	query, err := definition.apply(ctx, r.query(ctx, nil), request, fields, r.key.Column)
+	if err != nil {
+		return nil, err
+	}
+	results, err := query.Paginate(ctx, page)
+	if err != nil {
+		return nil, err
+	}
+
+	return results.Map(func(record T) Record { return r.project(record, fields) }), nil
+}
+
+func (r *Resource[T]) resourceSlug() string { return r.slug }
+
+func (r *Resource[T]) lockSlug() { r.slugLocked = true }
+
+func resourceSetting[T any](setting any) func(context.Context) (T, error) {
+	if fixed, ok := setting.(T); ok {
+		return func(context.Context) (T, error) { return fixed, nil }
+	}
+	callback := setting.(func(context.Context) (T, error))
+	if callback == nil {
+		panic("filament: expected a resource setting, not nil")
+	}
+
+	return callback
+}
+
+func resourceAllowed(err error) (bool, error) {
+	if _, denied := errors.AsType[*auth.Denial](err); denied {
+		return false, nil
+	}
+
+	return err == nil, err
+}
+
+func (r *Resource[T]) query(ctx context.Context, lookup any) *model.Builder[T] {
+	query := model.Query[T]()
+	for _, modify := range r.modifiers {
+		query = restrictQuery(ctx, query, r.key.Column, lookup, modify)
+	}
+
+	return query
+}
+
+// Intersect keys so a replacement builder, a raw OR or a join cannot
+// discard earlier restrictions or repeat a record in the result.
+func restrictQuery[T any](ctx context.Context, query *model.Builder[T], key string, lookup any, modify func(context.Context, *model.Builder[T]) *model.Builder[T]) *model.Builder[T] {
+	scope := modify(ctx, model.Query[T]())
+	// Keep a single lookup from materializing every key in the scope on SQLite.
+	if lookup != nil {
+		scope = scope.WhereEq(key, lookup)
+	}
+
+	return query.WhereIn(key, scope.Reorder().Select(key))
+}
+
+type resourceField struct {
+	db.Field
+	sortable func(context.Context) (bool, error)
+}
+
+func nilResourceDefinition(definition any) bool {
+	value := reflect.ValueOf(definition)
+
+	return !value.IsValid() || value.Kind() == reflect.Pointer && value.IsNil()
+}
+
+func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]resourceField, error) {
+	if r.attributes == nil {
+		return nil, nil
+	}
+	attributes, err := r.attributes(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	fields := map[string]resourceField{}
+	seen := map[string]bool{}
+	for _, definition := range attributes {
+		if nilResourceDefinition(definition) {
+			return nil, errors.New("filament: expected a resource attribute or group")
+		}
+		members, allowed, err := definition.members(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, attribute := range members {
+			if attribute == nil || attribute.name == "" || seen[attribute.name] {
+				return nil, errors.New("filament: resource attributes need unique, non-empty names")
+			}
+			column := attribute.name
+			seen[column] = true
+			if !allowed || only != nil && !slices.Contains(only, column) {
+				continue
+			}
+			if attribute.readable != nil {
+				readable, err := attribute.readable(ctx)
+				if err != nil {
+					return nil, err
+				}
+				if !readable {
+					continue
+				}
+			}
+			field, err := persistenceColumn[T](column)
+			if err != nil {
+				return nil, err
+			}
+			if !hiddenColumn(reflect.TypeFor[T](), field) {
+				fields[column] = resourceField{field, attribute.sortable}
+			}
+		}
+	}
+
+	return fields, nil
+}
+
+func hiddenColumn(modelType reflect.Type, field db.Field) bool {
+	for _, index := range field.Index {
+		if modelType.Kind() == reflect.Pointer {
+			modelType = modelType.Elem()
+		}
+		part := modelType.Field(index)
+		if part.Tag.Get("json") == "-" {
+			return true
+		}
+		modelType = part.Type
+	}
+
+	return false
+}
+
+func (r *Resource[T]) project(record T, fields map[string]resourceField) Record {
+	value := reflect.ValueOf(&record).Elem()
+	attributes := make(map[string]any, len(fields))
+	for column, field := range fields {
+		attributes[column] = field.Value(value).Interface()
+	}
+
+	return Record{Key: r.key.Value(value).Interface(), Attributes: attributes}
+}

@@ -7,7 +7,7 @@ import type {
 import { sameValue } from '../core/expression'
 import { ownValue } from '../core/object'
 import { editItems, isCollection, type ItemEdit } from './local-items'
-import { MethodError } from './method-error'
+import { MethodError, unconfirmed, unknownOutcome } from './method-error'
 import { replaceNodes } from './replace-nodes'
 
 /** What a form sends with one of its writing methods. */
@@ -44,6 +44,39 @@ export function hasValidationErrors(response: MethodResponse) {
         response.formErrors?.length ||
         (response.errors && Object.keys(response.errors).length),
     )
+}
+
+function isSubmitResponse(response: MethodResponse | null) {
+    return Boolean(
+        response &&
+        Object.hasOwn(response, 'result') &&
+        (response.submitted ||
+            response.savedWithoutReload ||
+            response.outcome ||
+            hasValidationErrors(response)),
+    )
+}
+
+export function blocksResubmission(response: MethodResponse) {
+    return (
+        response.outcome === 'partialSuccess' || response.outcome === 'unknown'
+    )
+}
+
+export function outcomeMessage({ outcome, message }: MethodResponse) {
+    switch (outcome) {
+        case 'failure':
+            return message?.trim() || 'The action failed.'
+        case 'partialSuccess':
+            return (
+                message?.trim() ||
+                'Only part of the action completed. Check the result before continuing.'
+            )
+        case 'unknown':
+            return message?.trim() || unknownOutcome.message
+        default:
+            return null
+    }
 }
 
 export interface FormUpdatesOptions {
@@ -87,7 +120,7 @@ export type MethodGuard = (values: Record<string, FormValue>) => boolean
 export interface WriteOptions {
     edit?: ItemEdit
     signal?: AbortSignal
-    /** The accepted render removed the initiating control itself. */
+    /** The initiating control disappeared after dispatch, including during the accepted render. */
     onDetached?: (response: MethodResponse) => void
     canStart?: () => boolean
     isCurrent?: MethodGuard
@@ -379,6 +412,7 @@ export class FormUpdates {
 
         const updated = this.changes
         const isUpdate = !component && method === 'afterStateUpdated'
+        const isSubmit = !component && method === 'submit'
 
         if (isUpdate && updated.length === 0) {
             // A refusal dropped its changes, so having none left doesn't
@@ -431,7 +465,31 @@ export class FormUpdates {
                 controller.signal,
                 !!repeat,
             )
+            // Applying an incomplete owner render could remove the editor
+            // before it can warn that the save wasn't confirmed.
+            if (
+                (isSubmit && !isSubmitResponse(response)) ||
+                (method === 'applySurface' &&
+                    !hasValidationErrors(response) &&
+                    !isSubmitResponse(response.result as MethodResponse | null))
+            ) {
+                throw new MethodError('The submit response was incomplete.', 0)
+            }
         } catch (error) {
+            // A modal submit may still be queued in its owner when the
+            // control disappears. Only a dispatched write can be uncertain.
+            if (unconfirmed(error)) {
+                if (method === 'applySurface') {
+                    if (signal?.aborted)
+                        onDetached?.({ result: unknownOutcome })
+                    throw error
+                }
+                if (isSubmit || method === 'action') {
+                    if (signal?.aborted) onDetached?.(unknownOutcome)
+                    if (isSubmit) this.destroy()
+                    return unknownOutcome
+                }
+            }
             if (
                 this.destroyed.signal.aborted ||
                 signal?.aborted ||
@@ -481,7 +539,10 @@ export class FormUpdates {
             )
         }
 
-        if (response.savedWithoutReload) {
+        if (
+            response.savedWithoutReload ||
+            (isSubmit && blocksResubmission(response))
+        ) {
             // A queued write could repeat a create against the old form.
             this.destroy()
             return response

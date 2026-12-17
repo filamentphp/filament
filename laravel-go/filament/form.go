@@ -770,29 +770,16 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		}
 		if outcome, interrupted := result.(actionOutcome); interrupted {
 			if request.saved {
-				return nil, fmt.Errorf("filament: handoff interrupted after saving: %s", outcome)
+				return nil, fmt.Errorf("filament: handoff interrupted after saving: %s", outcome.outcome)
 			}
-			response.Outcome = string(outcome)
+			response.setResult(outcome, request.Method)
 
 			return nil, nil
 		}
 		request.applied = err == nil
 	}
 
-	if inputError, ok := errors.AsType[*web.InputError](err); ok && len(inputError.Fields) > 0 {
-		failure := &submissionErrors{}
-		for path, messages := range inputError.Fields.All() {
-			field, mapped := paths.field(path)
-			if !mapped {
-				failure.FormErrors = append(failure.FormErrors, messages...)
-			} else if _, seen := invalid[field]; !seen && len(messages) > 0 {
-				invalid[field] = messages[0]
-			}
-		}
-		if len(invalid) > 0 {
-			failure.Errors = invalid
-		}
-
+	if failure := paths.validationErrors(err); failure != nil {
 		return failure, nil
 	}
 
@@ -816,6 +803,28 @@ type itemScope struct {
 // Each submitted list maps positions to item keys, including the field name
 // a simple repeater drops. Nested lists are keyed by their browser paths.
 type submittedLists map[string][]string
+
+func (s submittedLists) validationErrors(err error) *submissionErrors {
+	inputError, ok := errors.AsType[*web.InputError](err)
+	if !ok || len(inputError.Fields) == 0 || web.StatusOf(err) != http.StatusUnprocessableEntity {
+		return nil
+	}
+
+	failure := &submissionErrors{}
+	for path, messages := range inputError.Fields.All() {
+		field, mapped := s.field(path)
+		if !mapped {
+			failure.FormErrors = append(failure.FormErrors, messages...)
+		} else if _, seen := failure.Errors[field]; !seen && len(messages) > 0 {
+			if failure.Errors == nil {
+				failure.Errors = map[string]any{}
+			}
+			failure.Errors[field] = messages[0]
+		}
+	}
+
+	return failure
+}
 
 func (s submittedLists) field(path string) (string, bool) {
 	var field string
@@ -909,7 +918,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	}
 
 	response.setResult(applied.result, request.Method)
-	if request.parentValidated {
+	if request.parentValidated && response.submissionErrors == nil {
 		response.submissionErrors = &submissionErrors{Errors: map[string]any{}}
 	}
 	submitting := request.Component == key && request.Method == submit
@@ -1386,7 +1395,21 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 		return item, nil
 	}
 	if result, err = method.call(writing, request.Arguments); err != nil {
-		return nil, nil, true, err
+		if index < 0 || request.Method != "action" {
+			return nil, nil, true, err
+		}
+		_, action := after.entries[index].component.(actionComponent)
+		_, malformed := errors.AsType[*wire.RequestError](err)
+		if !action || malformed {
+			return nil, nil, true, err
+		}
+
+		// A direct action works with the draft's item keys, not submitted indexes.
+		failure := submittedLists(nil).validationErrors(err)
+		if failure == nil {
+			return nil, nil, true, err
+		}
+		result = actionOutcome{errors: failure}
 	}
 	nested, _ := result.(*methodResponse)
 	_, interrupted := result.(actionOutcome)

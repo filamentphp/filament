@@ -983,6 +983,19 @@ it('rejects removal when a pending hook replaces the confirmed record selector',
     ])->assertOk()->assertJsonPath('state.members', []);
 });
 
+it('rejects missing item arguments on a customized repeater action', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            Repeater::make('members')->schema([TextInput::make('name')])->reorderAction(static fn (Action $action): Action => $action->label('Move')),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'form.members.ada.@reorderButton.button', 'method' => 'action',
+        'state' => ['members' => ['ada', 'grace'], 'members.ada.name' => 'Ada', 'members.grace.name' => 'Grace'],
+    ])->assertUnprocessable()->assertJsonValidationErrors('arguments');
+});
+
 it('customizes every repeater button as an addressable schema component', function (string $operation, string $item, array $names): void {
     $repeater = Repeater::make('members')->addBetween()->cloneable()->schema([TextInput::make('name')]);
     $setter = $operation . 'Action';
@@ -1134,14 +1147,14 @@ it('validates only the action\'s item for `getParentRepeaterItemState()` and ski
     $this->postJson('/admin/settings', [
         'component' => 'form.members.grace.@extraItemActions.validated', 'method' => 'action',
         'state' => [...$state, 'members.ada.name' => ' G-race '],
-    ])->assertUnprocessable()->assertJsonValidationErrors(['members.grace.name'])->assertJsonMissingValidationErrors(['members.ada.name', 'members.ada.email']);
+    ])->assertOk()->assertJsonPath('errors', ['members.grace.name' => 'The name field has a duplicate value.']);
 
     $call = fn (string $item, string $action) => $this->postJson('/admin/settings', [
         'component' => "form.members.{$item}.@extraItemActions.{$action}", 'method' => 'action', 'state' => $state,
     ]);
 
     $call('grace', 'validated')->assertOk();
-    $call('ada', 'validated')->assertUnprocessable()->assertJsonValidationErrors(['members.ada.email'])->assertJsonMissingValidationErrors(['team', 'members.grace.email']);
+    $call('ada', 'validated')->assertOk()->assertJsonPath('errors', ['members.ada.email' => 'The email field is required.']);
     $call('ada', 'snapshot')->assertOk();
 
     expect($captured)->toHaveCount(2)

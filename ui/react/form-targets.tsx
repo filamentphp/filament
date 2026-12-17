@@ -44,8 +44,8 @@ interface Targets {
     }
     forms: Map<string, HTMLFormElement>
     primarySubmitters: Map<string, HTMLElement>
-    saved: Set<string>
-    setSaved: (key: string, saved: boolean) => void
+    getBlock: (key: string) => { message?: string } | undefined
+    block: (key: string, message?: string) => void
 }
 
 export const FormTargetsContext = createContext<Targets | null>(null)
@@ -82,11 +82,14 @@ export function openAction(
 export function FormTargets({
     children,
     active = true,
+    owner,
 }: {
     children: ReactNode
     active?: boolean
+    owner?: string
 }) {
-    const parent = useContext(FormTargetsContext)?.actions
+    const surrounding = useContext(FormTargetsContext)
+    const parent = surrounding?.actions
     const [transition, replace] = useState<Transition | null>(null)
     const [actions] = useState(() => ({
         dialogs: new Map<string, Dialog>(),
@@ -125,20 +128,27 @@ export function FormTargets({
 
     const [forms] = useState(() => new Map<string, HTMLFormElement>())
     const [primarySubmitters] = useState(() => new Map<string, HTMLElement>())
-    const [saved, update] = useState(() => new Set<string>())
-    const [setSaved] = useState(() => (key: string, saved: boolean) => {
-        update((current) => {
-            if (current.has(key) === saved) return current
-            const next = new Set(current)
-            if (saved) next.add(key)
-            else next.delete(key)
-            return next
-        })
-    })
-    const targets = useMemo(
-        () => ({ actions, forms, primarySubmitters, saved, setSaved }),
-        [actions, forms, primarySubmitters, saved, setSaved],
+    // Remounting a form or action doesn't make the last write safe to repeat.
+    // Scope page-owned blocks by dialog so siblings can reuse local keys.
+    const [blocks, update] = useState(
+        () => new Map<string, { message?: string }>(),
     )
+    const targets = useMemo<Targets>(() => {
+        const path = (key: string) => `${owner}:${key}`
+        return {
+            actions,
+            forms,
+            primarySubmitters,
+            getBlock: (key) =>
+                surrounding ? surrounding.getBlock(path(key)) : blocks.get(key),
+            block: (key, message) =>
+                surrounding
+                    ? surrounding.block(path(key), message)
+                    : update((current) =>
+                          new Map(current).set(key, { message }),
+                      ),
+        }
+    }, [actions, forms, primarySubmitters, blocks, surrounding, owner])
     return (
         <FormTargetsContext.Provider value={targets}>
             {parent ? (

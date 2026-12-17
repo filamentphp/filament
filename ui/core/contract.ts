@@ -135,6 +135,7 @@ export interface SchemaComponentProps {
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
+    checkbox: CheckboxFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
     'collection-item': CollectionItemProps
@@ -267,13 +268,16 @@ export interface ActionReplacement {
 /** The application result is independent of form updates and action transitions. */
 export interface MethodResponse<Result = unknown> {
     result: Result
-    outcome?: 'halt' | 'cancel'
+    outcome?: 'halt' | 'cancel' | 'failure' | 'partialSuccess' | 'unknown'
+    /** The action's plain-text feedback for a failure, partial success or unknown outcome. */
+    message?: string
     replacement?: ActionReplacement
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
     /**
-     * Validation messages by state path, from a form's `submit` that didn't
-     * save: a list for a field that shows every failing rule's message.
+     * Validation messages from a form submission or action, keyed by field
+     * state path or form-relative group key. Unmatched keys appear only in
+     * the form summary. A field can show a list of failed rules' messages.
      */
     errors?: Record<string, string | string[]>
     /** Validation messages that cannot be assigned to a specific field. */
@@ -924,6 +928,12 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
      * decimal and has no step buttons.
      */
     step: TextInputStep | null
+}
+
+/** The `props` of a `checkbox` component. Its state is `true` or `false`. */
+export interface CheckboxFieldProps extends FieldProps {
+    /** Shows the label beside the box instead of above it. `inlineLabel` takes precedence. */
+    inline: boolean
 }
 
 /** One option of a select. */

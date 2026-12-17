@@ -21,7 +21,7 @@ forms.NewSelect("status").
 
 Each pair is an option's value and label. For [option groups](#grouping-options) or [disabled options](#disabling-specific-options), pass a `[]forms.SelectOption` instead, made with `forms.NewSelectOption("draft", "Draft")`.
 
-The form submits the chosen value as a string, or `null` when nothing is chosen.
+`forms.NewSelectOption()` accepts string and integer keys, including named types. The form submits the chosen value as a string, or `null` when nothing is chosen. You can reuse the same options in a [resource filter](../resources/overview#filtering-and-sorting-a-list).
 
 ## Enabling the JavaScript select
 

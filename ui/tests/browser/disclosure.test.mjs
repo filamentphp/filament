@@ -505,7 +505,13 @@ test('a failed resubmission clears the previous save confirmation', async (conte
     await page.route('http://filament.test/methods', (route) =>
         route.fulfill({
             json: route.request().postDataJSON().state.email
-                ? { result: null }
+                ? {
+                      result: null,
+                      submitted: {
+                          state: route.request().postDataJSON().state,
+                          schema: [section('settings.contact')],
+                      },
+                  }
                 : { result: null, errors: { email: 'Enter an email.' } },
         }),
     )
@@ -572,7 +578,7 @@ test('form errors and messages without a visible field stay readable beside Save
             formErrors: ['Unknown member.'],
         },
         { formErrors: ['Review your settings.'] },
-        {},
+        { submitted: { state: {}, schema: [] } },
     ]
     await page.route('http://filament.test/methods', (route) =>
         route.fulfill({ json: { result: null, ...responses.shift() } }),
