@@ -22,6 +22,7 @@ mod page;
 mod panel;
 pub mod persistence;
 pub mod props;
+pub mod realtime;
 #[cfg(feature = "database")]
 pub mod resources;
 pub mod schemas;
@@ -46,6 +47,7 @@ pub use icon_position::IconPosition;
 pub use icon_size::IconSize;
 pub use page::Page;
 pub use panel::{Panel, auth};
+pub use realtime::Realtime;
 pub use schemas::Schema;
 pub use size::Size;
 pub use slide_over_position::SlideOverPosition;

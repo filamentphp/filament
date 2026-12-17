@@ -18,6 +18,8 @@ export function HiddenField(props: FieldProps) {
             name={props.name}
             disabled={props.disabled}
             value={typeof value === 'string' ? value : JSON.stringify(value)}
+            onInput={(event) => field.setValue(event.currentTarget.value)}
+            onBlur={field.blurred}
         />
     )
 }

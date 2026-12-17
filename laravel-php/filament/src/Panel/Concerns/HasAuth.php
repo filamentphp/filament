@@ -31,7 +31,7 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 trait HasAuth
 {
-    /** @var array<string, class-string<AuthPage>> */
+    /** @var array<string, AuthPage | class-string<AuthPage>> */
     protected array $authPages = [];
 
     protected bool | Closure | null $canAccessPanel = null;
@@ -72,16 +72,16 @@ trait HasAuth
         return $action;
     }
 
-    /** @param class-string<Login> | bool | null $action */
-    public function login(string | bool | null $action = Login::class): static
+    /** @param Login | class-string<Login> | bool | null $action */
+    public function login(Login | string | bool | null $action = Login::class): static
     {
         $this->setAuthPage('login', $action === true ? Login::class : $action);
 
         return $this;
     }
 
-    /** @param class-string<Register> | bool | null $action */
-    public function registration(string | bool | null $action = Register::class): static
+    /** @param Register | class-string<Register> | bool | null $action */
+    public function registration(Register | string | bool | null $action = Register::class): static
     {
         $this->setAuthPage('register', $action === true ? Register::class : $action);
 
@@ -89,10 +89,10 @@ trait HasAuth
     }
 
     /**
-     * @param  class-string<RequestPasswordReset> | bool | null  $requestAction
-     * @param  class-string<ResetPassword>  $resetAction
+     * @param  RequestPasswordReset | class-string<RequestPasswordReset> | bool | null  $requestAction
+     * @param  ResetPassword | class-string<ResetPassword>  $resetAction
      */
-    public function passwordReset(string | bool | null $requestAction = RequestPasswordReset::class, string $resetAction = ResetPassword::class): static
+    public function passwordReset(RequestPasswordReset | string | bool | null $requestAction = RequestPasswordReset::class, ResetPassword | string $resetAction = ResetPassword::class): static
     {
         $this->setAuthPage('forgotPassword', $requestAction === true ? RequestPasswordReset::class : $requestAction);
         $this->setAuthPage('resetPassword', $requestAction ? $resetAction : null);
@@ -100,8 +100,8 @@ trait HasAuth
         return $this;
     }
 
-    /** @param class-string<EmailVerificationPrompt> | bool | null $promptAction */
-    public function emailVerification(string | bool | null $promptAction = EmailVerificationPrompt::class, bool | Closure $isRequired = true): static
+    /** @param EmailVerificationPrompt | class-string<EmailVerificationPrompt> | bool | null $promptAction */
+    public function emailVerification(EmailVerificationPrompt | string | bool | null $promptAction = EmailVerificationPrompt::class, bool | Closure $isRequired = true): static
     {
         $this->setAuthPage('verifyEmail', $promptAction === true ? EmailVerificationPrompt::class : $promptAction);
 
@@ -143,14 +143,27 @@ trait HasAuth
         return ($context ?? app(Context::class))->evaluateBoolean($this->arePasswordsRevealable, $component);
     }
 
-    /** @param class-string<AuthPage> | false | null $page */
-    protected function setAuthPage(string $screen, string | false | null $page): void
+    /** @param AuthPage | class-string<AuthPage> | false | null $page */
+    protected function setAuthPage(string $screen, AuthPage | string | false | null $page): void
     {
-        if (is_string($page)) {
-            $this->authPages[$screen] = $page;
-        } else {
+        if ($page === false || $page === null) {
             unset($this->authPages[$screen]);
+
+            return;
         }
+
+        $this->authPages[$screen] = $page;
+    }
+
+    protected function resolveAuthPage(string $screen): AuthPage
+    {
+        $page = $this->authPages[$screen];
+
+        if (is_string($page)) {
+            $page = app($page, ['panel' => $this]);
+        }
+
+        return $page->forPanel($this);
     }
 
     public function canAccessPanel(bool | Closure $condition): static
@@ -235,8 +248,8 @@ trait HasAuth
 
         $slugs = ['logout' => true];
 
-        foreach ($this->authPages as $screen => $page) {
-            app($page, ['panel' => $this])->validate();
+        foreach (array_keys($this->authPages) as $screen) {
+            $this->resolveAuthPage($screen)->validate();
             $slugs[$this->authPath($screen)] = true;
         }
 
@@ -303,7 +316,7 @@ trait HasAuth
             return $this->redirectAfterLogin($request);
         }
 
-        $page = app($this->authPages[$screen], ['panel' => $this]);
+        $page = $this->resolveAuthPage($screen);
 
         return $this->renderPage($request, $page, $this->authUrl($screen), $this->getProps(null, showActions: $screen === 'verifyEmail'));
     }
@@ -317,7 +330,7 @@ trait HasAuth
             return $this->redirectAfterLogin($request);
         }
 
-        $page = app($this->authPages[$screen], ['panel' => $this]);
+        $page = $this->resolveAuthPage($screen);
 
         if ($response = app(MethodController::class)->handle($request, $page, 'form')) {
             return $response;

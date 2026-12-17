@@ -142,7 +142,27 @@ Keep the logout action as a URL action without a modal. To sign out through the 
 
 ## Customizing the authentication pages
 
-Extend the page you want to change and pass its class to the panel. For example, to change the login form for one panel:
+Pass a configured page to the panel to change the heading or add instructions without creating a class:
+
+```php
+use Filament\Auth\Pages\Login;
+use Filament\Panel;
+
+Panel::make('projects')
+    ->login(
+        Login::make()
+            ->heading('Welcome back')
+            ->subheading('Sign in with your work email address.'),
+    )
+    ->canAccessPanel(true)
+    ->register();
+```
+
+Use `subheadingSchema()` instead of `subheading()` to include components such as links. Pass `[]` to remove the subheading or `null` to restore the default.
+
+### Extending an authentication page
+
+To reuse the built-in fields, extend the page and pass its class to the panel:
 
 ```php
 use App\Filament\Pages\Login;
@@ -172,7 +192,9 @@ class Login extends BaseLogin
 }
 ```
 
-Override `getForm()` to choose the fields. This example requires a work email address, disables the password reveal button and omits the "Remember me" checkbox:
+### Choosing the form fields
+
+Override `configureForm()` to change the supplied schema. This example requires a work email address, disables the password reveal button and omits the "Remember me" checkbox:
 
 ```php
 namespace App\Filament\Pages;
@@ -182,9 +204,9 @@ use Filament\Schema;
 
 class Login extends BaseLogin
 {
-    public function getForm(): Schema
+    public function configureForm(Schema $schema): Schema
     {
-        return Schema::make()
+        return $schema
             ->components([
                 $this->getEmailFormComponent()
                     ->label('Work email')
@@ -196,6 +218,10 @@ class Login extends BaseLogin
     }
 }
 ```
+
+To keep the existing fields, include `...$schema->getComponents()` in the array. By default, these are the built-in fields.
+
+If you pass `->form([...])` on the page instance, `configureForm()` receives those fields instead. Use `->form(null)` to restore the defaults.
 
 Authentication pages [submit the form directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects. Adding a field doesn't automatically save it.
 
@@ -337,15 +363,15 @@ Add the decorative photo to the second column in your [theme](themes):
 
 To remove the card, place `getFormContentComponent()` directly in `Center`. Include `getStatusComponent()` to show messages such as a successful password reset.
 
-Override `getTitle()` to set the browser title. The heading defaults to the title, as does the submit label on login and registration pages. Override `getHeading()` or `getSubmitActionLabel()` to change either separately.
+Use `title()` or override `getTitle()` to set the browser title. The heading defaults to the title, as does the submit label on login and registration pages. Override `getHeading()` or `getSubmitActionLabel()` to change either separately.
 
-To change only the links or text below the heading, override `getSubheadingSchema(): Schema`.
+To change only the links or text below the heading, override `configureSubheadingSchema(Schema $schema): Schema`.
 
 ### Choosing a page to extend
 
-Override `configureContent()` on any page. The verification prompt's `resendNotificationAction()` returns the resend action. On the other pages, `getFormContentComponent()` returns a form whose fields you can change with `getForm()`.
+Each panel method accepts a page class or a configured instance. The verification prompt's `resendNotificationAction()` returns the resend action. On the other pages, `getFormContentComponent()` returns a form whose fields you can change with `configureForm()`.
 
-When replacing the password reset fields, include the `token` hidden field from `parent::getForm()`. Laravel checks the token against the email address before changing the password.
+When changing the password reset form, keep the hidden `token` field in the supplied schema. Laravel checks the token against the email address before changing the password.
 
 | Panel method | Page class | Submission handler |
 | --- | --- | --- |

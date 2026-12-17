@@ -173,6 +173,8 @@ app(StatusCard::class)
     ]);
 ```
 
+Filament reserves `filament:authorizeRealtime` and `filament:refreshSubject` for [real-time updates](realtime).
+
 ### Changing the form's state from a method
 
 Use `Method::write()` to change the form's state. For example, add this template picker to a form with a `site_name` field and register its [React renderer](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method):

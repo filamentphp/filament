@@ -1,4 +1,5 @@
 import { createPageResolver } from '@filament-hq/ui/pages';
+import { reverb } from '@filament-hq/ui/reverb';
 import { createInertiaApp, type ResolvedComponent } from '@inertiajs/react';
 
 import { RatingField, type RatingFieldProps } from './filament/rating';
@@ -9,6 +10,7 @@ void createInertiaApp({
     // Filament's panel pages come from `@filament-hq/ui`, and the app's own from `./pages`.
     // Custom schema components register by the `type` the backend sends.
     resolve: createPageResolver(async (name) => (await pages[`./pages/${name}.tsx`]()).default, {
+        realtime: reverb(),
         components: { rating: (props: RatingFieldProps, { slots }) => <RatingField {...props} slots={slots} /> },
     }),
     serverHead: true,

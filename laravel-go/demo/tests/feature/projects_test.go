@@ -2,17 +2,113 @@ package feature_test
 
 import (
 	"net/http"
+	"net/url"
 	"testing"
 
+	"go.laravel.com/broadcasttest"
 	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
+	"app/database/factories"
 	"app/models"
 	"app/tests"
 )
 
 func projectSubmission(state map[string]any) map[string]any {
 	return map[string]any{"component": "project", "method": "submit", "state": state}
+}
+
+func TestSharingOneProjectNameKeepsProjectEditorsAndRefreshScopesSeparate(t *testing.T) {
+	client := tests.AsAdmin(t, laraveltest.Env(map[string]string{"FILAMENT_DEMO_SHARED_PROJECT_ID": "42"}))
+	project := models.Project{ID: 42, Owner: "owner", Name: "Release"}
+	if err := model.Create(client.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	owner := client.WithSession(map[string]any{"project-owner": project.Owner, "project-id": project.ID})
+	admin := client.Create(factories.User.State(factories.Admin))
+	reader := client.NewBrowser().ActingAs(&admin)
+	path := "/admin/projects"
+	subscription := reader.Get(path).AssertOK().AssertProp("page.schema.0.schema.0.props.content", "Release").
+		Prop[map[string]string]("page.schema.0.realtime")
+	read := map[string]any{"method": "filament:refreshSubject", "component": "summary", "arguments": map[string]any{"scope": subscription["scope"]}}
+	owner.PostJSON(path, read).AssertNotFound()
+	reader.PostJSON(path, projectSubmission(map[string]any{"name": "Private", "id": project.ID, "owner": project.Owner, "tasks": []string{}})).AssertOK()
+	client.AssertDatabaseCount("projects", 2).AssertDatabaseHas("projects", db.Values{"id": project.ID, "name": "Release"})
+	ownerPage := owner.Get(path).AssertOK().AssertProp("page.schema.0.schema.0.props.content", "Release").AssertDontSee("Private")
+
+	broadcasts := broadcasttest.New(client)
+	update := projectSubmission(map[string]any{"name": "Launch", "tasks": []string{}})
+	update["editBaseline"] = ownerPage.Prop[string]("page.schema.1.schema.0.props.editBaseline")
+	owner.PostJSON(path, update).AssertOK()
+	messages := broadcasts.Broadcasts()
+	if len(messages) != 1 || messages[0].Channels[0].String() != subscription["channel"] {
+		t.Fatal("expected a signal for the shared project")
+	}
+	reader.PostJSON(path, read).AssertOK().AssertJSONPath("result.schema.0.props.content", "Launch").AssertJSONCount("result.schema", 1)
+	readerPage := reader.Get(path).AssertProp("page.schema.1.schema.0.props.state.name", "Private")
+
+	if err := model.Delete(client.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	reader.PostJSON(path, read).AssertNotFound()
+	private := projectSubmission(map[string]any{"name": "Still private", "tasks": []string{}})
+	private["editBaseline"] = readerPage.Prop[string]("page.schema.1.schema.0.props.editBaseline")
+	reader.PostJSON(path, private).AssertOK()
+	reader.Get(path).AssertOK().AssertProp("page.schema.0.hidden", true).AssertPropMissing("page.schema.0.realtime").
+		AssertProp("page.schema.1.schema.0.props.state.name", "Still private")
+}
+
+func TestSharedProjectJoinsAndRefreshesRequireTheSameSignedInAdmin(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{
+		"FILAMENT_DEMO_SHARED_PROJECT_ID": "42",
+		"BROADCAST_CONNECTION":            "reverb",
+		"REVERB_APP_ID":                   "test",
+		"REVERB_APP_KEY":                  "test-key",
+		"REVERB_APP_SECRET":               "test-secret",
+	}))
+	broadcasttest.New(client)
+	project := models.Project{ID: 42, Owner: "owner", Name: "Release"}
+	if err := model.Create(client.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	admin := client.Create(factories.User.State(factories.Admin))
+	credentials := url.Values{"email": {admin.Email}, "password": {"password"}}
+	client.Post("/admin/login", credentials).AssertAuthenticatedAs(&admin)
+	const path = "/admin/projects"
+	scope := client.Get(path).AssertOK().Prop[string]("page.schema.0.realtime.scope")
+	join := map[string]any{
+		"method": "filament:authorizeRealtime", "component": "summary",
+		"arguments": map[string]any{"scope": scope, "socketId": "12.34"},
+	}
+	refresh := map[string]any{
+		"method": "filament:refreshSubject", "component": "summary",
+		"arguments": map[string]any{"scope": scope},
+	}
+
+	client.Post("/admin/logout", nil).AssertGuest()
+	client.Get(path).AssertRedirect("/admin/login").AssertDontSee(project.Name)
+	client.PostJSON(path, join).AssertUnauthorized()
+	client.PostJSON(path, refresh).AssertUnauthorized()
+
+	otherBrowser := client.NewBrowser()
+	otherBrowser.PostJSON(path, join).AssertUnauthorized()
+	otherBrowser.PostJSON(path, refresh).AssertUnauthorized()
+	other := client.Create(factories.User.State(factories.Admin))
+	otherBrowser.Post("/admin/login", url.Values{"email": {other.Email}, "password": {"password"}}).AssertAuthenticatedAs(&other)
+	otherBrowser.PostJSON(path, join).AssertNotFound()
+	otherBrowser.PostJSON(path, refresh).AssertNotFound()
+
+	client.Post("/admin/login", credentials).AssertAuthenticatedAs(&admin)
+	client.PostJSON(path, join).AssertOK().AssertJSONStructure(map[string]any{"result": []string{"auth"}})
+	client.PostJSON(path, refresh).AssertOK().AssertJSONPath("result.schema.0.props.content", project.Name)
+
+	if err := model.Update(client.Context(), &admin, db.Values{"is_admin": false}); err != nil {
+		t.Fatal(err)
+	}
+	client.Get(path).AssertForbidden().AssertDontSee(project.Name)
+	client.PostJSON(path, join).AssertForbidden()
+	client.PostJSON(path, refresh).AssertForbidden()
 }
 
 func TestProjectSessionContinuesEditingAndOrdersOwnedTasks(t *testing.T) {
@@ -34,6 +130,8 @@ func TestProjectSessionContinuesEditingAndOrdersOwnedTasks(t *testing.T) {
 	}
 	client.AssertDatabaseHas("tasks", db.Values{"id": task.ID, "project_id": project.ID}).AssertDatabaseCount("project_briefs", 0)
 
+	// A concurrent refresh can save the session as it was before the first save.
+	client = tests.AnotherBrowser(client).WithSession(map[string]any{"project-owner": project.Owner})
 	update := projectSubmission(map[string]any{
 		"name": "Launch", "id": 999, "tasks": []string{"new", "retained"}, "tasks.new.name": "Prepare",
 		"tasks.retained._record": task.ID, "tasks.retained.name": "Approve",
@@ -78,6 +176,18 @@ func TestClearingALockedBriefRollsBackProjectChanges(t *testing.T) {
 	clear["editBaseline"] = client.Get("/admin/projects").AssertOK().Prop[string]("page.schema.0.schema.0.props.editBaseline")
 	client.PostJSON("/admin/projects", clear).AssertOK().AssertJSONMissingPath("errors")
 	client.AssertDatabaseCount("project_briefs", 0)
+}
+
+func TestSessionWithoutASelectionCannotEditAnAmbiguousProject(t *testing.T) {
+	client := tests.AsAdmin(t).WithSession(map[string]any{"project-owner": "visitor"})
+	for _, name := range []string{"First", "Second"} {
+		if err := model.Create(client.Context(), &models.Project{Owner: "visitor", Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client.PostJSON("/admin/projects", projectSubmission(map[string]any{"name": "Changed", "tasks": []string{}})).AssertNotFound()
+	client.AssertDatabaseCount("projects", 2).AssertDatabaseHas("projects", db.Values{"name": "First"}).
+		AssertDatabaseHas("projects", db.Values{"name": "Second"})
 }
 
 func TestForeignTasksAndRevokedProjectOwnershipAreRejected(t *testing.T) {

@@ -29,9 +29,11 @@
     }
 
     &
-        > .fi-fo-field-label
-        + .fi-sc:has(> .fi-sc-item > .fi-sc[data-alignment]) {
-        @apply ms-0 grow;
+        > .fi-sc:is(
+            [data-alignment],
+            :has(> .fi-sc-item > .fi-sc[data-alignment])
+        ) {
+        @apply ms-0 min-w-0 grow;
     }
 }
 
@@ -42,6 +44,33 @@
 
 .fi-fo-field-content-ctn {
     @apply flex w-full items-center gap-x-3;
+
+    &
+        > .fi-sc:is(
+            [data-alignment],
+            :has(> .fi-sc-item > .fi-sc[data-alignment])
+        ),
+    &
+        > .fi-fo-field-content-slot:has(
+            > .fi-sc[data-alignment],
+            > .fi-sc > .fi-sc-item > .fi-sc[data-alignment]
+        ) {
+        @apply min-w-0 grow;
+    }
+
+    &:has(
+        > .fi-sc[data-alignment],
+        > .fi-sc > .fi-sc-item > .fi-sc[data-alignment],
+        > .fi-fo-field-content-slot > .fi-sc[data-alignment],
+        > .fi-fo-field-content-slot
+            > .fi-sc
+            > .fi-sc-item
+            > .fi-sc[data-alignment]
+    ) {
+        & > .fi-fo-field-content {
+            @apply grow-0;
+        }
+    }
 }
 
 .fi-fo-field-content {

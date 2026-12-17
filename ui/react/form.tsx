@@ -69,6 +69,7 @@ import {
     submitters,
     useFormTarget,
 } from './form-targets'
+import { unknownOutcome } from './method-error'
 import { SurfaceOwner } from './use-surface'
 import {
     MethodTransportContext,
@@ -784,11 +785,14 @@ export function Form({
                 trigger: submitter?.trigger,
             }
 
+            let awaitingResult = false
+            let httpException = false
             router.post(methodsUrl, payload, {
                 headers: {
                     'X-Filament-Form': encodeURIComponent(componentKey),
                 },
                 onStart: () => {
+                    awaitingResult = true
                     pendingFocus.current = focus
                     submitting.current = true
                     setDirectPending(true)
@@ -797,11 +801,20 @@ export function Form({
                     setValues(sent, schema)
                     passwordNames.current.clear()
                 },
+                onNetworkError: () => false,
+                // Inertia can still call `onSuccess` for an error page after the redirect.
+                onHttpException: () => {
+                    httpException = true
+                },
                 onError: (messages) => {
+                    if (httpException) return
+                    awaitingResult = false
                     revealsInvalidFields.current = focus
                     setErrors(fieldErrors(messages))
                 },
                 onSuccess: () => {
+                    if (httpException) return
+                    awaitingResult = false
                     setErrors({})
                     if (!retain || !sameValue(baseline.current, state)) return
                     const reset = resetFormValues(
@@ -814,7 +827,11 @@ export function Form({
                     )
                 },
                 onFinish: () => {
-                    submitting.current = false
+                    if (awaitingResult) {
+                        setErrors({})
+                        block(componentKey, unknownOutcome.message)
+                    }
+                    submitting.current = awaitingResult
                     setDirectPending(false)
                     setStatus('idle')
                 },
@@ -831,7 +848,7 @@ export function Form({
                         submitAction={submitAction}
                         element={element}
                         direct={methodsUrl}
-                        failure={failure}
+                        failure={submissionBlock?.message ?? failure}
                         onInvalidCapture={revealInvalidControl}
                         onInputCapture={() => {
                             pendingFocus.current = null

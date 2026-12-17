@@ -1349,6 +1349,7 @@ impl dyn Field {
             key,
             hidden: true,
             hidden_when: None,
+            realtime: None,
             items_from: None,
             props: Map::new(),
             surfaces: Map::new(),

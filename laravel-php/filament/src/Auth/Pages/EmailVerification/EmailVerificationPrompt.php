@@ -12,16 +12,20 @@ class EmailVerificationPrompt extends AuthPage
 {
     public function getTitle(): string
     {
-        return 'Verify your email address';
+        return filled($this->title) ? $this->title : 'Verify your email address';
     }
 
-    public function getSubheadingSchema(): Schema
+    protected function getDefaultSubheadingSchema(): Schema
     {
         return Schema::center('Follow the link we sent to your email address to verify your account.');
     }
 
     public function configureContent(Schema $schema): Schema
     {
+        if ($this->content !== []) {
+            return $schema;
+        }
+
         return $schema->components([$this->getCardComponent($this->resendNotificationAction())]);
     }
 

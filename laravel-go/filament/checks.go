@@ -38,7 +38,7 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 		if err != nil {
 			return nil, err
 		}
-		actionProblems, err := actions.check(location{"panel", p.id})
+		actionProblems, err := actions.check(location{"panel", p.id}, false)
 		if err != nil {
 			return nil, err
 		}
@@ -63,7 +63,7 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 		if err != nil {
 			return nil, err
 		}
-		pageProblems, err := resolved.check(pageAt)
+		pageProblems, err := resolved.check(pageAt, true)
 		if err != nil {
 			return nil, err
 		}
@@ -94,11 +94,15 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 // absolute key, which a request or a partial render couldn't tell apart.
 // Components that only a [ComponentBase.Schema] callback returns
 // aren't checked.
-func (t *tree) check(pageAt location) ([]error, error) {
+func (t *tree) check(pageAt location, isPage bool) ([]error, error) {
 	var problems []error
 
 	for index := range t.entries {
 		entry := &t.entries[index]
+		if settingsOf(entry.component).hasRealtimeConfiguration() && (!isPage || !t.realtimeTarget(index)) {
+			problems = append(problems, pageAt.problem("real-time updates require a keyed, read-only page component"))
+		}
+
 		// The startup tree already includes form descendants. Check each
 		// surface once, including its fixed footer when the body is dynamic.
 		for _, name := range slices.Sorted(maps.Keys(entry.surfaces)) {
@@ -108,7 +112,7 @@ func (t *tree) check(pageAt location) ([]error, error) {
 			if err != nil {
 				return nil, err
 			}
-			issues, err := surface.check(pageAt.and("component", entry.key).and("surface", name))
+			issues, err := surface.check(pageAt.and("component", entry.key).and("surface", name), false)
 			if err != nil {
 				return nil, err
 			}

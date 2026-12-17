@@ -24,6 +24,7 @@
         "@vitejs/plugin-react": "^6.3.1",
         "dompurify": "^3.5.1",
         "marked": "^18.4.2",
+        "pusher-js": "^8.6.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "typescript": "^7.0.2",

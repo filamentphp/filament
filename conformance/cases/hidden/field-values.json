@@ -1,0 +1,189 @@
+{
+    "description": "Hidden inputs expose editable state and submit browser values, unlike fields hidden by server visibility. Defaults and fill/submit transformations apply at the root and inside repeater items; ordinary rules validate them, nested section paths are preserved, and a live hidden field runs its hook with the old value.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/hidden-fields",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "form",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "source": "WEB",
+                                            "seen": "",
+                                            "meta.code": "draft",
+                                            "rows": ["0"],
+                                            "rows.0.code": "ROW"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "hidden",
+                                            "key": "form.source",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "source",
+                                                "required": true,
+                                                "live": {
+                                                    "onBlur": false,
+                                                    "debounce": null
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "hidden",
+                                            "key": "form.seen"
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "form.private",
+                                            "hidden": true,
+                                            "props": {}
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "section",
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "hidden",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "name": "meta.code"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        "$any",
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/hidden-fields",
+                "json": {
+                    "component": "form",
+                    "method": "afterStateUpdated",
+                    "updated": ["source"],
+                    "old": { "source": "WEB" },
+                    "state": {
+                        "source": "MOBILE",
+                        "seen": "",
+                        "meta.code": "api",
+                        "rows": ["a"],
+                        "rows.a.code": "Browser"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "seen": "WEB:MOBILE" },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/hidden-fields",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": {
+                        "source": "ab",
+                        "seen": "",
+                        "meta.code": "",
+                        "rows": ["a"],
+                        "rows.a.code": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "source": "The source field must be at least 3 characters.",
+                        "meta.code": "The code field is required.",
+                        "rows.a.code": "The code field is required."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/hidden-fields",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": {
+                        "source": "APP",
+                        "seen": "WEB:MOBILE",
+                        "meta.code": "API",
+                        "rows": ["a", "b"],
+                        "rows.a.code": "Browser",
+                        "private": "forged"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "rows.b.code": "FALLBACK" },
+                    "submitted": {
+                        "state": {
+                            "source": "WEB",
+                            "seen": "",
+                            "meta.code": "draft",
+                            "rows": ["0"],
+                            "rows.0.code": "ROW"
+                        },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "type": "text",
+                                "key": "form.received",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "meta.code: \"API\", rows.0.code: \"browser\", rows.1.code: \"fallback\", seen: \"WEB:MOBILE\", source: \"app\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

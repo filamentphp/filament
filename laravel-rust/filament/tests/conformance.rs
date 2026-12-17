@@ -31,8 +31,8 @@ use std::time::Duration;
 use filament::actions::{Action, ActionGroup};
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
-    BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, InputType,
-    Repeater, ResolvedField, Select, SelectOption, TextInput,
+    BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
+    InputType, Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
@@ -43,9 +43,10 @@ use filament::schemas::{
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, Heroicon, HtmlString, IconPosition,
-    IconSize, Page, Panel, Schema, TextSize, Upload, Width,
+    IconSize, Page, Panel, Realtime, Schema, Subject, TextSize, Upload, Width,
 };
 use laravel::http::client::Attachment;
+use laravel::model::model;
 use laravel::storage;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -55,6 +56,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use user::User;
+
+#[model]
+#[derive(Default)]
+struct Post {
+    id: u64,
+}
 
 /// The fixture panel, also built by `laravel-php/filament/tests/ConformanceTest.php` and
 /// `laravel-go/filament/conformance_test.go`. Its form fills
@@ -202,6 +209,96 @@ fn fixture() -> Panel {
         entries::repeatable(),
         form_settings(),
         subjects::page(),
+        Page::new("hidden-fields").content([recording(
+            "form",
+            vec![
+                Hidden::new("source")
+                    .default("  web  ")
+                    .required(true)
+                    .rules([Rule::min_length(3)])
+                    .fill_using(|_, value: Value| async move {
+                        Ok(json!(
+                            value.as_str().unwrap_or_default().trim().to_uppercase()
+                        ))
+                    })
+                    .submit_using(|_, value: Value| async move {
+                        Ok(json!(value.as_str().unwrap_or_default().to_lowercase()))
+                    })
+                    .live(true)
+                    .after_state_updated(|context: Context| async move {
+                        context.set(
+                            "seen",
+                            format!(
+                                "{}:{}",
+                                context.old().as_str().unwrap_or_default(),
+                                context.get_string("source").unwrap_or_default()
+                            ),
+                        );
+                        Ok(())
+                    })
+                    .into(),
+                Hidden::new("seen").default("").into(),
+                TextInput::new("private")
+                    .hidden(true)
+                    .default("server-only")
+                    .into(),
+                Section::new("Metadata")
+                    .state_path("meta")
+                    .schema([Hidden::new("code").default("draft").required(true)])
+                    .into(),
+                Repeater::new("rows")
+                    .default_items(0)
+                    .schema([Hidden::new("code")
+                        .default("fallback")
+                        .required(true)
+                        .fill_using(|_, value: Value| async move {
+                            Ok(json!(
+                                value.as_str().unwrap_or_default().trim().to_uppercase()
+                            ))
+                        })
+                        .submit_using(|_, value: Value| async move {
+                            Ok(json!(value.as_str().unwrap_or_default().to_lowercase()))
+                        })])
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async { Ok(json!({"rows": [{"code": "  row  "}]})) })]),
+        Page::new("record-updates").content((
+            Section::new("Summary")
+                .key("summary")
+                .subject(Subject::of::<Post>().resolve_using(|_| async {
+                    Ok(Post {
+                        id: 7,
+                        ..Default::default()
+                    })
+                }))
+                .realtime(|context: Context| async move {
+                    Ok(context.subject::<Post>()?.is_some_and(|post| post.id == 7))
+                })
+                .schema([Text::new("Published")]),
+            CustomComponent::new(
+                "text",
+                json!({
+                    "content": "Static", "color": "gray",
+                    "size": null, "weight": null, "badge": false
+                }),
+            )
+            .key("static")
+            .method("refreshSubject", |_, _: IgnoredAny| async { Ok("custom") })
+            .realtime(true)
+            .realtime(false),
+        )),
+        Page::new("shipment").content([Text::new(|context: Context| async move {
+            let shipment = context.subject::<Value>()?.expect("shipment");
+            Ok(shipment["status"].as_str().expect("status").to_owned())
+        })
+        .key("status")
+        .subject(json!({"id": 7, "status": "In transit"}))
+        .subject_key(|context: Context| async move {
+            let shipment = context.subject::<Value>()?.expect("shipment");
+            Ok(format!("shipments.{}", shipment["id"]))
+        })
+        .realtime(true)]),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
         item_defaults(),
@@ -4790,6 +4887,10 @@ fn projects() -> Panel<User> {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "each case shares its app, edit tokens, subscription and uploads across steps"
+)]
 async fn every_conformance_case_passes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
     let schema: Value = serde_json::from_str(
@@ -4819,6 +4920,11 @@ async fn every_conformance_case_passes() {
                     .can_access_panel(true),
             );
             providers.add(projects());
+            providers.add(
+                Realtime::new()
+                    .observe::<Post>()
+                    .scope_using(|_| async { Ok("reader".to_owned()) }),
+            );
         });
         let app = if name.starts_with("cases/persistence/") {
             let app = builder.with_migrations(persistence::migrations()).create();
@@ -4840,6 +4946,7 @@ async fn every_conformance_case_passes() {
         }
 
         let mut uploaded: Option<Value> = None;
+        let mut realtime_scope: Option<Value> = None;
         let mut baseline = Value::Null;
         let mut details_baseline = Value::Null;
         let mut comparison = Value::Null;
@@ -4847,6 +4954,10 @@ async fn every_conformance_case_passes() {
             let mut want = expected(&step["response"]);
             if let Some(data) = step["request"].get_mut("json") {
                 replace_edit_tokens(data, &baseline, &details_baseline, &comparison);
+                if data["arguments"]["scope"] == "$realtimeScope" {
+                    data["arguments"]["scope"] =
+                        realtime_scope.clone().expect("real-time subscription");
+                }
             }
             for message in [&mut step["request"], &mut want] {
                 if message["json"]["reference"] == "$upload" {
@@ -4883,6 +4994,17 @@ async fn every_conformance_case_passes() {
                 if let Some(token) = body["conflict"]["fields"][0].get("token") {
                     comparison = token.clone();
                 }
+            }
+            if step["request"]["method"] == "GET"
+                && matches!(
+                    step["request"]["path"].as_str(),
+                    Some("/admin/record-updates" | "/admin/shipment")
+                )
+            {
+                realtime_scope = response
+                    .json()
+                    .pointer("/props/page/schema/0/realtime/scope")
+                    .cloned();
             }
             if step["request"].get("file").is_some() && want["status"] == 201 {
                 let body: Value = serde_json::from_str(&response.text()).expect("upload JSON");

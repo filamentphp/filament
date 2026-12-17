@@ -16,7 +16,9 @@ use App\Filament\Sections;
 use App\Filament\Settings;
 use App\Filament\Site;
 use App\Filament\Teams;
+use App\Models\Project;
 use App\Models\User;
+use Filament\Facades\FilamentRealtime;
 use Filament\Heroicon;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
@@ -27,6 +29,10 @@ class FilamentServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        if (config('app.shared_project')) {
+            FilamentRealtime::observe(Project::class);
+        }
+
         Panel::make('admin')
             ->brandName('Admin')
             ->login(Login::class)

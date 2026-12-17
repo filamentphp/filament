@@ -4,6 +4,7 @@ use Filament\Actions\Action;
 use Filament\Auth\Pages\Login;
 use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
 use Filament\Auth\Pages\PasswordReset\ResetPassword;
+use Filament\Auth\Pages\Register;
 use Filament\Context;
 use Filament\Contracts\HasIcon;
 use Filament\Contracts\HasLabel;
@@ -24,6 +25,7 @@ use Filament\Schemas\Components\Text;
 use Filament\SimplePage;
 use Filament\Upload;
 use Filament\Width;
+use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -146,7 +148,7 @@ it('only registers account pages through the panel authentication features', fun
 
     expect(static fn () => $panel->pages([Login::class]))->toThrow(LogicException::class, 'pages()');
 
-    $login = app(Login::class, ['panel' => $panel]);
+    $login = Login::make();
     app()->instance(SimplePage::class, $login);
 
     expect(static fn () => $panel->pages([$login]))->toThrow(LogicException::class, 'pages()');
@@ -155,6 +157,67 @@ it('only registers account pages through the panel authentication features', fun
     app()->bind(Page::class, static fn (): Login => $login);
 
     expect(static fn () => Panel::make('admin')->register())->toThrow(LogicException::class, 'pages()');
+});
+
+it('configures fresh login fields and subheadings for each panel and request', function (): void {
+    $email = TextInput::make('email')->label('Email');
+    $message = Text::make('Sign in');
+    $login = new class extends Login
+    {
+        public function configureForm(Schema $schema): Schema
+        {
+            $schema->getComponents()[0]->label($this->panel->getBrandName() . ' email');
+
+            return $schema->components([...$schema->getComponents(), $this->getPasswordFormComponent()]);
+        }
+
+        public function configureSubheadingSchema(Schema $schema): Schema
+        {
+            $schema->getComponents()[0]->content($this->panel->getBrandName());
+
+            return Schema::center($schema);
+        }
+    };
+    $login->title('Log in')->heading('Welcome back')->form([$email])->subheading('Ignored')->subheadingSchema([$message]);
+    Panel::make('staff')->brandName('Staff')->login($login)->passwordReset()->canAccessPanel(true)->register();
+    Panel::make('client')->brandName('Client')->login($login)->canAccessPanel(true)->register();
+    Panel::make('app')->login(Login::make()->form([$email])->subheadingSchema([$message]))->canAccessPanel(true)->register();
+
+    $card = 'props.page.schema.0.schema.0.schema';
+
+    foreach (['staff', 'client', 'staff'] as $panel) {
+        $this->get("/{$panel}/login", ['X-Inertia' => 'true'])->assertOk()
+            ->assertJsonPath('props.page.title', 'Log in')
+            ->assertJsonPath("{$card}.0.props.heading", 'Welcome back')
+            ->assertJsonPath("{$card}.0.schema.0.props.content", ucfirst($panel))
+            ->assertJsonPath("{$card}.1.schema.0.props.label", ucfirst($panel) . ' email')
+            ->assertJsonPath("{$card}.1.schema.1.props.name", 'password');
+    }
+
+    $this->get('/app/login', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath("{$card}.0.schema.0.props.content", 'Sign in')
+        ->assertJsonPath("{$card}.1.schema.0.props.label", 'Email');
+});
+
+it('distinguishes empty account schemas from restoring the defaults', function (): void {
+    Panel::make('staff')->canAccessPanel(true)
+        ->login(Login::make()->form([])->subheadingSchema([]))
+        ->registration(Register::make()->subheadingSchema([])->subheading('Join our team'))
+        ->passwordReset(RequestPasswordReset::make()->content(['Contact support']), ResetPassword::make()->form([])->form(null)->subheadingSchema([])->subheadingSchema(null))
+        ->register();
+
+    $headers = ['X-Inertia' => 'true'];
+    $card = 'props.page.schema.0.schema.0.schema';
+    $this->get('/staff/login', $headers)->assertOk()
+        ->assertJsonMissingPath("{$card}.0.schema")
+        ->assertJsonMissingPath("{$card}.1.schema.0.props.name");
+    $this->get('/staff/register', $headers)->assertOk()
+        ->assertJsonPath("{$card}.0.schema.0.props.content", 'Join our team');
+    $this->get('/staff/password-reset/request', $headers)->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.content', 'Contact support');
+    $this->get('/staff/password-reset/reset?token=link', $headers)->assertOk()
+        ->assertJsonPath("{$card}.0.schema.0.props.url", '/staff/login')
+        ->assertJsonPath("{$card}.1.props.state.token", 'link');
 });
 
 it('requires an access decision for built-in login and rejects conflicting page routes', function (): void {
@@ -209,6 +272,7 @@ it('respects field autofocus overrides on both password reset pages', function (
 
     $headers = ['X-Inertia' => 'true'];
     $this->get('/staff/password-reset/request', $headers)->assertOk()
+        ->assertJsonPath('props.page.heading', 'Reset your Laravel staff password')
         ->assertJsonPath('props.page.schema.0.schema.0.schema.1.schema.0.props.name', 'email')
         ->assertJsonMissingPath('props.page.schema.0.schema.0.schema.1.schema.0.props.autofocus');
     $this->get('/staff/password-reset/reset?email=asha@example.com', $headers)->assertOk()
@@ -657,6 +721,13 @@ class Onboarding extends SimplePage
 
 class StaffRequestPasswordReset extends RequestPasswordReset
 {
+    public function __construct(Panel $panel, Repository $config)
+    {
+        parent::__construct($panel);
+
+        $this->heading("Reset your {$config->get('app.name')} {$this->panel->getId()} password");
+    }
+
     protected function getEmailFormComponent(): TextInput
     {
         return parent::getEmailFormComponent()->autofocus(false);

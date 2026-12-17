@@ -244,23 +244,31 @@ class Schema
      *
      * @param  list<Component | string | Htmlable> | self  $components
      */
-    public static function validate(array | self $components): void
+    public static function validate(array | self $components, bool $isPage = true): void
     {
         $keys = [];
-        static::validateComponents(static::from($components)->getComponents(), '', $keys);
+        static::validateComponents(static::from($components)->getComponents(), '', $keys, allowsUpdates: $isPage);
     }
 
     /**
      * @param  list<Component>  $components
      * @param  array<string, true>  $keys
      */
-    protected static function validateComponents(array $components, string $parentKey, array &$keys, bool $displayOnly = false, bool $direct = false): void
+    protected static function validateComponents(array $components, string $parentKey, array &$keys, bool $displayOnly = false, bool $direct = false, bool $allowsUpdates = true, bool $requiresReadOnly = false): void
     {
         foreach ($components as $component) {
             DisplayItems::validateComponent($component, $displayOnly);
             $component->validate();
             $component->getUpload()?->validate();
             $component->validateFixedSchema();
+
+            $receivesUpdates = $component->hasRealtimeConfiguration();
+            $allowed = $allowsUpdates && $component->allowsRealtime();
+            $readOnly = $requiresReadOnly || $receivesUpdates;
+
+            if (($readOnly && ! $allowed) || ($receivesUpdates && ! filled($component->getKey()))) {
+                throw new LogicException('Real-time updates require a keyed, read-only page component.');
+            }
 
             foreach ($component->getSurfaces() as $surface) {
                 $surface->validate($component);
@@ -273,18 +281,18 @@ class Schema
                 Form::validateDirectComponent($component, $key);
             }
 
-            static::validateComponents($component->getSlots(), $key, $keys, $displayOnly, $direct);
+            static::validateComponents($component->getSlots(), $key, $keys, $displayOnly, $direct, $allowed, $readOnly);
 
             if ($component instanceof HasDisplayItems) {
                 // Each item gets its own key namespace, even when its owner has no key.
                 $itemKeys = [];
-                static::validateComponents($component->getSchema()->getComponents(), '', $itemKeys, displayOnly: true);
+                static::validateComponents($component->getSchema()->getComponents(), '', $itemKeys, displayOnly: true, allowsUpdates: false);
             } elseif ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
-                static::validateComponents($schema->getComponents(), $key . '.*', $keys);
+                static::validateComponents($schema->getComponents(), $key . '.*', $keys, allowsUpdates: false);
             } elseif ($component instanceof Form) {
-                static::validateComponents($component->getSchemaWithActions()->getComponents(), $key, $keys, $displayOnly, $component->shouldSubmitDirectly());
+                static::validateComponents($component->getSchemaWithActions()->getComponents(), $key, $keys, $displayOnly, $component->shouldSubmitDirectly(), allowsUpdates: false);
             } else {
-                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $displayOnly, $direct);
+                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $displayOnly, $direct, $allowed, $readOnly);
             }
         }
     }

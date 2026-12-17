@@ -566,6 +566,7 @@ impl Form {
             key: Some(key.to_owned()).filter(|key| !key.is_empty()),
             hidden: false,
             hidden_when: None,
+            realtime: None,
             items_from: None,
             surfaces,
             expressions: Map::new(),

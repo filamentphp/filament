@@ -25,6 +25,86 @@ function details(columns) {
     }
 }
 
+for (const live of [null, { onBlur: false, debounce: 1 }, { onBlur: true }]) {
+    test(`a hidden input binds input events to nested state with live=${JSON.stringify(live)}`, async (context) => {
+        const calls = []
+        const page = await schemaPage(
+            context,
+            [
+                {
+                    type: 'form',
+                    key: 'settings',
+                    props: {
+                        state: { 'meta.token': 'initial', name: 'Ada' },
+                        submitActionLabel: 'Save',
+                    },
+                    schema: [
+                        field('name', 'Name'),
+                        {
+                            type: 'section',
+                            props: { heading: 'Metadata' },
+                            schema: [
+                                {
+                                    type: 'hidden',
+                                    key: 'settings.meta.token',
+                                    props: { name: 'meta.token', live },
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+            (request) => {
+                calls.push(request)
+                return request.method === 'submit'
+                    ? {
+                          result: null,
+                          errors: { 'meta.token': 'The token is invalid.' },
+                      }
+                    : { result: null }
+            },
+        )
+        const input = page.locator('input[type=hidden][name="meta.token"]')
+        await expect(input).toHaveValue('initial')
+        await input.evaluate((input) => {
+            input.value = 'unbound'
+            input.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        await page.getByRole('button', { name: 'Save' }).click()
+        await expect.poll(() => calls.length).toBe(1)
+        expect(calls[0].state['meta.token']).toBe('initial')
+        await expect(page.getByRole('alert')).toHaveText(
+            'The token is invalid.',
+        )
+
+        await input.evaluate((input) => {
+            input.value = 'edited'
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+        })
+        if (live?.onBlur) {
+            await page.waitForTimeout(350)
+            expect(calls).toHaveLength(1)
+            await input.dispatchEvent('focusout')
+        }
+        if (live) {
+            await expect.poll(() => calls.length).toBe(2)
+            expect(calls[1]).toMatchObject({
+                method: 'afterStateUpdated',
+                state: { 'meta.token': 'edited', name: 'Ada' },
+                updated: ['meta.token'],
+                old: { 'meta.token': 'initial' },
+            })
+        }
+        await page.getByRole('button', { name: 'Save' }).click()
+        await expect.poll(() => calls.length).toBe(live ? 3 : 2)
+        expect(calls.at(-1)).toMatchObject({
+            method: 'submit',
+            state: { 'meta.token': 'edited', name: 'Ada' },
+        })
+        await expect(page.getByLabel('Name')).toHaveValue('Ada')
+    })
+}
+
 test('a `checkbox` updates a `simple-header` and sends booleans through a regular form', async (context) => {
     const calls = []
     const page = await schemaPage(
@@ -132,7 +212,10 @@ test('custom types reuse built-in conversion, empty slots and schema visibility'
                             {
                                 type: 'button',
                                 key: 'settings.preview',
-                                props: { label: 'Preview', hiddenTrigger: true },
+                                props: {
+                                    label: 'Preview',
+                                    hiddenTrigger: true,
+                                },
                             },
                             {
                                 type: 'group',
@@ -1356,6 +1439,224 @@ test('custom and standalone lists render only body items and leave unused slots 
 
     await expect(page.locator('ul > li')).toHaveText(['Reports', 'Overview'])
     await expect(page.locator('ol > li')).toHaveText(['Reports', 'Overview'])
+})
+
+function contentSlot(key, slot, alignment, schema) {
+    return {
+        type: 'slot',
+        key: `${key}.${slot}`,
+        props: { slot },
+        schemaLayout: alignment && { alignment },
+        schema,
+    }
+}
+
+test('aligned inline slots use the space beside section labels, fields and entries in both directions', async (context) => {
+    const schema = []
+    for (const type of ['section', 'text-input', 'text-entry']) {
+        for (const slot of [
+            'beforeLabel',
+            'afterLabel',
+            'beforeContent',
+            'afterContent',
+        ]) {
+            if (type === 'section' && slot.endsWith('Content')) continue
+            for (const alignment of ['start', 'center', 'end', 'between']) {
+                const key = `alignment-${type}-${slot}-${alignment}`
+                schema.push({
+                    type,
+                    key,
+                    props: { name: key, label: 'Name', state: 'Ada' },
+                    schema: [
+                        contentSlot(key, slot, alignment, [
+                            {
+                                type: 'button',
+                                props: {
+                                    label: 'Preview',
+                                    url: `#${key}-preview`,
+                                },
+                            },
+                            {
+                                type: 'button',
+                                props: {
+                                    label: 'Publish',
+                                    url: `#${key}-publish`,
+                                },
+                            },
+                        ]),
+                    ],
+                })
+            }
+        }
+    }
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            columnSpan: { lg: 'full' },
+            props: { state: {}, submitActionLabel: null },
+            schema,
+        },
+    ])
+    await expect(page.getByRole('link', { name: 'Publish' })).toHaveCount(40)
+
+    for (const direction of ['ltr', 'rtl']) {
+        await page.evaluate(
+            (direction) => (document.documentElement.dir = direction),
+            direction,
+        )
+        const rows = await page
+            .locator(
+                [
+                    '.fi-sc-section-label-ctn',
+                    '.fi-fo-field-label-ctn',
+                    '.fi-fo-field-content-ctn',
+                    '.fi-in-entry-label-ctn',
+                    '.fi-in-entry-content-ctn',
+                ].join(','),
+            )
+            .evaluateAll((elements) => {
+                const logicalBox = (element) => {
+                    const rectangle = element.getBoundingClientRect()
+                    return {
+                        start:
+                            document.documentElement.dir === 'rtl'
+                                ? -rectangle.right
+                                : rectangle.left,
+                        end:
+                            document.documentElement.dir === 'rtl'
+                                ? -rectangle.left
+                                : rectangle.right,
+                        width: rectangle.width,
+                    }
+                }
+                return elements.flatMap((row) => {
+                    const links = [
+                        ...row.querySelectorAll('a[href^="#alignment-"]'),
+                    ]
+                    if (!links.length) return []
+                    const slot = links[0].closest('.fi-sc[data-alignment]')
+                    return [
+                        {
+                            name: links[0].getAttribute('href'),
+                            alignment: slot.dataset.alignment,
+                            row: logicalBox(row),
+                            slot: logicalBox(slot),
+                            first: logicalBox(links[0]),
+                            last: logicalBox(links[1]),
+                        },
+                    ]
+                })
+            })
+        expect(rows).toHaveLength(40)
+        for (const { name, alignment, row, slot, first, last } of rows) {
+            expect(slot.width, `${direction} ${name}`).toBeGreaterThan(
+                row.width * 0.6,
+            )
+            if (alignment === 'start' || alignment === 'between') {
+                expect(first.start, name).toBeCloseTo(slot.start, 1)
+            }
+            if (alignment === 'end' || alignment === 'between') {
+                expect(last.end, name).toBeCloseTo(slot.end, 1)
+            }
+            if (alignment === 'center') {
+                expect((first.start + last.end) / 2, name).toBeCloseTo(
+                    (slot.start + slot.end) / 2,
+                    1,
+                )
+            }
+        }
+    }
+})
+
+test('`Section` aligns header actions with and without a heading', async (context) => {
+    const preview = {
+        type: 'button',
+        props: { label: 'Preview', url: '#preview' },
+    }
+    const section = (key, heading, alignment) => ({
+        type: 'section',
+        key,
+        props: { heading },
+        columnSpan: { lg: 'full' },
+        schema: [contentSlot(key, 'afterHeader', alignment, [preview])],
+    })
+    const page = await schemaPage(context, [
+        section('untitled', '', 'center'),
+        section('article', 'Article', 'center'),
+        section('default', 'Default'),
+    ])
+
+    const links = page.getByRole('link', { name: 'Preview' })
+    const header = await page.locator('header').first().boundingBox()
+    const untitled = await links.first().boundingBox()
+    const article = await links.nth(1).boundingBox()
+    expect(untitled.x + untitled.width / 2).toBeCloseTo(
+        header.x + header.width / 2,
+        1,
+    )
+    expect(article.x).toBeGreaterThan(untitled.x)
+    expect(article.x).toBeLessThan((await links.last().boundingBox()).x)
+})
+
+test('a grouped footer action keeps the draft until the header submit action runs', async (context) => {
+    const section = details()
+    const inspect = {
+        type: 'button',
+        key: 'settings.details.footer.tools.inspect',
+        props: {
+            label: 'Inspect',
+            action: { method: 'action', writing: false },
+        },
+    }
+    section.schema.push(
+        contentSlot(section.key, 'afterHeader', 'start', [
+            {
+                type: 'button',
+                key: 'settings.details.afterHeader.save',
+                props: { label: 'Save', submit: true },
+            },
+        ]),
+        contentSlot(section.key, 'footer', 'between', [
+            { type: 'plain', props: { content: 'Draft' } },
+            {
+                type: 'action-group',
+                key: 'settings.details.footer.tools',
+                props: { label: 'Tools' },
+                schema: [inspect],
+            },
+        ]),
+    )
+    const form = {
+        type: 'form',
+        key: 'settings',
+        props: { state: { first: 'Ada' }, submitActionLabel: null },
+        schema: [section],
+    }
+    const requests = []
+    const page = await schemaPage(context, [form], (request) => {
+        requests.push(request)
+        return { result: null }
+    })
+
+    const save = page.locator('header').getByRole('button', { name: 'Save' })
+    const tools = page.locator('footer').getByRole('button', { name: 'Tools' })
+    const footer = await page.locator('footer').boundingBox()
+    const middle = footer.x + footer.width / 2
+    expect((await save.boundingBox()).x).toBeLessThan(middle)
+    expect((await page.getByText('Draft').boundingBox()).x).toBeLessThan(middle)
+    expect((await tools.boundingBox()).x).toBeGreaterThan(middle)
+
+    await page.getByLabel('First name').fill('Grace')
+    await tools.click()
+    await page.getByRole('menuitem', { name: 'Inspect' }).click()
+    await expect.poll(() => requests.length).toBe(1)
+    await save.click()
+    await expect.poll(() => requests.length).toBe(2)
+    expect(requests).toMatchObject([
+        { component: inspect.key, method: 'action', state: { first: 'Grace' } },
+        { component: 'settings', method: 'submit', state: { first: 'Grace' } },
+    ])
 })
 
 test('named section slots preserve form state, expressions, errors and focus through partial renders', async (context) => {

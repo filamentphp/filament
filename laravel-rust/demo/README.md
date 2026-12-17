@@ -23,6 +23,16 @@ All three panels share one session. Only administrators can open `/admin`. The `
 
 Sign out and open `/account/register` to try [registration](../docs/02-panels/05-authentication.md). Open the verification link from the application log in the same browser. To try password reset, sign out and request a link at `/account/login`. The orb processes mail immediately. With the default database queue outside an orb, run `cargo run -- queue:work`.
 
+## Trying real-time updates
+
+Sign in as the demo administrator and save a test project at `/admin/projects`. Set `FILAMENT_DEMO_SHARED_PROJECT_ID` in `.env` to the ID next to “Editing project”. Only signed-in administrators can see the shared name. The tasks, brief and editing controls stay private to the owner's session.
+
+Configure `BROADCAST_CONNECTION=reverb`, `REVERB_APP_ID`, `REVERB_APP_KEY`, `REVERB_APP_SECRET`, `REVERB_HOST`, `REVERB_PORT` and `REVERB_SCHEME` in `.env` to publish to an existing Reverb server. Point the [browser connection options](../../ui/docs/02-pages-and-schemas.md#receiving-real-time-updates) at a reachable WebSocket endpoint (`VITE_REVERB_SCHEME=https` on HTTPS pages).
+
+Rebuild the frontend and restart the demo. In a separate browser session, register a second account at `/account/register` and set `is_admin` to `true` for that user in the demo database.
+
+Open `/admin/projects` as each administrator, keeping both windows visible. Rename the project and click **Save project** in the owner's original session. **Shared project** should update in the other window without reloading. Remove `FILAMENT_DEMO_SHARED_PROJECT_ID` and restart to stop sharing.
+
 ## Trying direct uploads to private S3
 
 The **File uploads** page uses the private `local` disk by default. To send PDFs directly to a disposable private bucket, set `FILAMENT_DEMO_S3=true` and configure Laravel Rust's `s3` disk with `AWS_BUCKET`, `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For path-style S3-compatible storage set `AWS_ENDPOINT` to an origin both the app and browser can reach and `AWS_USE_PATH_STYLE_ENDPOINT=true`. Leave `AWS_URL` unset. Configure [bucket access, CORS and cleanup](../docs/04-forms/11-upload-policies.md#using-private-s3-storage), including a lifecycle rule to abort incomplete multipart uploads. Don't expose this public demo with production credentials or data.

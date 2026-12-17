@@ -113,7 +113,7 @@ abstract class Surface
 
         $body = $this->resolveSchema($owner)->getComponents();
         $footer = $this->footerSlot($owner);
-        Schema::validate([...$body, $footer]);
+        Schema::validate([...$body, $footer], isPage: false);
         $this->validateForms([...$body, $footer]);
 
         $checked = [];

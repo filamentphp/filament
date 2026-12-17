@@ -2,7 +2,11 @@
     "description": "A panel can move the login header outside the card, customize its fields and omit remember me while keeping the panel's login endpoint.",
     "steps": [
         {
-            "request": { "method": "GET", "path": "/projects/login", "headers": { "X-Inertia": "true" } },
+            "request": {
+                "method": "GET",
+                "path": "/projects/login",
+                "headers": { "X-Inertia": "true" }
+            },
             "response": {
                 "status": 200,
                 "json": {
@@ -15,23 +19,76 @@
                             "methodsUrl": "/projects/login",
                             "schemaLayout": { "columns": { "lg": 2 } },
                             "schema": [
-                                { "type": "simple-header", "props": { "heading": "Welcome back", "logo": "Projects" } },
+                                {
+                                    "type": "simple-header",
+                                    "props": {
+                                        "heading": "Welcome back",
+                                        "logo": "Projects"
+                                    }
+                                },
                                 {
                                     "type": "section",
                                     "props": { "$etc": true },
                                     "schema": [
-                                        { "type": "text", "props": { "content": "Sign in to view your projects.", "$etc": true } },
+                                        {
+                                            "type": "text",
+                                            "props": {
+                                                "content": "Sign in to view your projects.",
+                                                "$etc": true
+                                            }
+                                        },
                                         {
                                             "type": "form",
                                             "key": "form",
-                                            "props": { "state": { "email": "", "password": "" }, "submitDirectly": true, "submitActionLabel": null },
+                                            "props": {
+                                                "state": {
+                                                    "email": "",
+                                                    "password": ""
+                                                },
+                                                "submitDirectly": true,
+                                                "submitActionLabel": null
+                                            },
                                             "schema": [
-                                                { "type": "text-input", "key": "form.email", "props": { "name": "email", "label": "Work email", "type": "email", "helperText": "Use your company address.", "$etc": true } },
-                                                { "type": "text-input", "key": "form.password", "props": { "name": "password", "type": "password", "autocomplete": "current-password", "revealable": false, "$etc": true } },
                                                 {
-                                                    "type": "slot", "key": "form.submitAction", "props": { "slot": "submitAction" },
+                                                    "type": "text-input",
+                                                    "key": "form.email",
+                                                    "props": {
+                                                        "name": "email",
+                                                        "label": "Work email",
+                                                        "type": "email",
+                                                        "helperText": "Use your company address.",
+                                                        "$etc": true
+                                                    }
+                                                },
+                                                {
+                                                    "type": "text-input",
+                                                    "key": "form.password",
+                                                    "props": {
+                                                        "name": "password",
+                                                        "type": "password",
+                                                        "autocomplete": "current-password",
+                                                        "revealable": false,
+                                                        "$etc": true
+                                                    }
+                                                },
+                                                {
+                                                    "type": "slot",
+                                                    "key": "form.submitAction",
+                                                    "props": {
+                                                        "slot": "submitAction"
+                                                    },
                                                     "schema": [
-                                                        { "type": "button", "key": "form.submitAction.submit", "props": { "label": "Continue", "icon": "heroicon-arrow-right", "color": "success", "submit": true, "$etc": true } }
+                                                        {
+                                                            "type": "button",
+                                                            "key": "form.submitAction.submit",
+                                                            "props": {
+                                                                "label": "Continue",
+                                                                "icon": "heroicon-arrow-right",
+                                                                "color": "success",
+                                                                "submit": true,
+                                                                "$etc": true
+                                                            }
+                                                        }
                                                     ]
                                                 }
                                             ]
@@ -47,15 +104,27 @@
             }
         },
         {
-            "request": { "method": "POST", "path": "/projects/login", "json": { "email": "asha@example.com" } },
+            "request": {
+                "method": "POST",
+                "path": "/projects/login",
+                "json": { "email": "asha@example.com" }
+            },
             "response": { "status": 422 }
         },
         {
-            "request": { "method": "POST", "path": "/projects/login", "json": { "email": "ben@example.com", "password": "example" } },
+            "request": {
+                "method": "POST",
+                "path": "/projects/login",
+                "json": { "email": "ben@example.com", "password": "example" }
+            },
             "response": { "status": 422 }
         },
         {
-            "request": { "method": "POST", "path": "/projects/login", "json": { "email": "asha@example.com", "password": "example" } },
+            "request": {
+                "method": "POST",
+                "path": "/projects/login",
+                "json": { "email": "asha@example.com", "password": "example" }
+            },
             "response": { "status": 302 }
         }
     ]

@@ -7,6 +7,7 @@ import {
     type HTMLAttributes,
     type ReactNode,
     type RefObject,
+    useCallback,
     useContext,
     useLayoutEffect,
     useRef,
@@ -28,7 +29,7 @@ import { reorderList } from '../core/reorder-list'
 import { ButtonScope } from './action'
 import { useComponentMethod, useField } from './component-methods'
 import { components } from './components'
-import { DisabledFieldsetContext } from './disclosure'
+import { DisabledFieldsetContext, useDisclosureReveal } from './disclosure'
 import { FieldWrapper } from './field-wrapper'
 import { withInputAttributes } from './input-attributes'
 import { useFormContext } from './form'
@@ -192,13 +193,16 @@ export function RepeaterField({
     const [collapsedItems, setCollapsedItems] = useState(
         () => new Set(collapsed ? items : []),
     )
-    const setCollapsed = (item: string, value: boolean) =>
-        setCollapsedItems((current) => {
-            const next = new Set(current)
-            if (value) next.add(item)
-            else next.delete(item)
-            return next
-        })
+    const setCollapsed = useCallback(
+        (item: string, value: boolean) =>
+            setCollapsedItems((current) => {
+                const next = new Set(current)
+                if (value) next.add(item)
+                else next.delete(item)
+                return next
+            }),
+        [],
+    )
 
     useLayoutEffect(() => {
         // An earlier request, such as a save that replaces the item keys,
@@ -724,6 +728,20 @@ export function RepeaterItem({
                 identity.identity ?? null,
             ))
     const collapsed = isCollapsed(item)
+    const { panel, completeReveal } = useDisclosureReveal(
+        useCallback(
+            (content) => {
+                if (!content.hidden) return false
+                setCollapsed(item, false)
+                return true
+            },
+            [item, setCollapsed],
+        ),
+    )
+    useLayoutEffect(() => {
+        if (!collapsed) completeReveal()
+    }, [collapsed, completeReveal])
+
     const action = (
         method: 'clone' | 'delete' | 'add',
         methodArguments: Record<string, unknown>,
@@ -1135,7 +1153,11 @@ export function RepeaterItem({
                 data-collapsed={collapsed || undefined}
             >
                 {header}
-                <div className="fi-fo-repeater-item-content" hidden={collapsed}>
+                <div
+                    ref={panel}
+                    className="fi-fo-repeater-item-content"
+                    hidden={collapsed}
+                >
                     {content}
                 </div>
                 {simple &&

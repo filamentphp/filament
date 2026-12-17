@@ -1676,7 +1676,9 @@ test('an operation refusal leaves pending hooks and their original values for th
     form.set('rows', [])
     const submit = form.updates.submit()
     await tick()
-    const error = new MethodError('Deletion refused', 403, true)
+    const error = new MethodError('Deletion refused', 403, {
+        operationRefused: true,
+    })
     form.requests[0].reject(error)
     await assert.rejects(submit, error)
     assert.deepEqual(form.reports, [error])

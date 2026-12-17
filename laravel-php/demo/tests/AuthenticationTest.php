@@ -5,6 +5,7 @@ use Database\Seeders\AdminSeeder;
 use Filament\Actions\Action;
 use Filament\Auth\Notifications\ResetPassword;
 use Filament\Auth\Notifications\VerifyEmail;
+use Filament\Auth\Pages\EmailVerification\EmailVerificationPrompt;
 use Filament\Auth\Pages\Login;
 use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
 use Filament\Auth\Pages\Register;
@@ -96,7 +97,8 @@ it('returns to the originating panel after registration and signed verification'
 });
 
 it('sends optional verification links and checks the requirement on each request', function (): void {
-    Panel::make('projects')->login()->canAccessPanel(true)->registration()->emailVerification(isRequired: false)->register();
+    Panel::make('projects')->login()->canAccessPanel(true)->registration()
+        ->emailVerification(EmailVerificationPrompt::make()->heading('Check your inbox'), isRequired: false)->register();
     Panel::make('staff')->login()->canAccessPanel(true)->emailVerification()
         ->requiresEmailVerification(static fn (User $member, Request $request): bool => $member->name === 'Asha' && $request->is('staff/*'))->register();
     Route::getRoutes()->refreshNameLookups();
@@ -105,13 +107,41 @@ it('sends optional verification links and checks the requirement on each request
     $user = User::sole();
     $this->get('/projects/dashboard')->assertOk();
     $this->get('/staff/dashboard')->assertRedirect('/staff/email-verification/prompt');
-    $this->get('/projects/email-verification/prompt')->assertOk();
+    $prompt = $this->get('/projects/email-verification/prompt')->assertOk()->viewData('page');
+    expect(data_get($prompt, 'props.page.schema.0.schema.0.schema.0.props.heading'))->toBe('Check your inbox');
     $this->postJson('/projects/email-verification/prompt', ['component' => 'resend', 'method' => 'action'])->assertOk();
     Notification::assertSentToTimes($user, VerifyEmail::class, 2);
     $this->get(Notification::sent($user, VerifyEmail::class)->first()->toMail($user)->actionUrl)->assertRedirect('/projects');
     $this->get('/staff/dashboard')->assertOk();
     $this->post('/projects/email-verification/prompt')->assertRedirect('/projects');
     Notification::assertSentToTimes($user, VerifyEmail::class, 2);
+});
+
+it('uses the configured login form with the current panel’s admission check after route caching', function (): void {
+    $user = User::forceCreate(['name' => 'Asha', 'email' => $this->credentials['email'], 'password' => Hash::make($this->credentials['password'])]);
+    $login = Login::make()->form([
+        TextInput::make('email')->email()->required(),
+        TextInput::make('password')->password()->required(),
+        TextInput::make('invitation')->required(),
+    ]);
+    Panel::make('staff')->login($login)->canAccessPanel(false)->register();
+    Panel::make('projects')->login($login)->canAccessPanel(true)->register();
+
+    $routes = Route::getRoutes();
+
+    foreach ($routes as $route) {
+        $route->prepareForSerialization();
+    }
+    Route::setCompiledRoutes($routes->compile());
+
+    $page = $this->get('/projects/login')->assertOk()->viewData('page');
+    expect(data_get($page, 'props.page.schema.0.schema.0.schema.1.schema.2.props.name'))->toBe('invitation');
+    $this->post('/projects/login', $this->credentials)->assertSessionHasErrors('invitation');
+    $credentials = [...$this->credentials, 'invitation' => 'Harbour'];
+    $this->post('/staff/login', $credentials)->assertSessionHasErrors('email');
+    $this->assertGuest();
+    $this->post('/projects/login', $credentials)->assertRedirect('/projects');
+    $this->assertAuthenticatedAs($user);
 });
 
 it('validates the configured form and passes transformed fields to the default registration', function (): void {
@@ -374,9 +404,9 @@ it('checks registration against database defaults and rolls back a denied accoun
 
 class ProjectRegistration extends Register
 {
-    public function getForm(): FilamentSchema
+    public function configureForm(FilamentSchema $schema): FilamentSchema
     {
-        return FilamentSchema::make()->components([
+        return $schema->components([
             $this->getNameFormComponent()->submitUsing(static fn (string $state): string => strtoupper($state)),
             $this->getEmailFormComponent(),
             $this->getPasswordFormComponent()->validationMessages(['confirmed' => 'Enter the same password twice.']),
@@ -406,11 +436,10 @@ class ReviewRegistration extends Register
 
 class InvitedLogin extends Login
 {
-    public function getForm(): FilamentSchema
+    public function configureForm(FilamentSchema $schema): FilamentSchema
     {
-        return FilamentSchema::make()->components([
-            $this->getEmailFormComponent(),
-            $this->getPasswordFormComponent(),
+        return $schema->components([
+            ...$schema->getComponents(),
             TextInput::make('invitation')->submitUsing(static fn (?string $state): string => strtoupper($state ?? '')),
         ]);
     }

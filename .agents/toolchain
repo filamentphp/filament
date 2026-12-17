@@ -121,6 +121,18 @@ install_rust() {
         printf '[net]\ngit-fetch-with-cli = true\n' >> "$HOME/.cargo/config.toml"
     fi
 
+    # Match the demo so package tests reuse its dependencies and keep source locations without full debug info.
+    if [[ ${AMP_ORB:-} == 1 ]] && ! grep -Eq '^\[profile\.dev(\.|\])' "$HOME/.cargo/config.toml"; then
+        cat >> "$HOME/.cargo/config.toml" <<'TOML'
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+TOML
+    fi
+
     install_laravel_cli
 }
 
@@ -133,6 +145,12 @@ install_go() {
     fi
 
     link_binaries /usr/local/go/bin go gofmt
+
+    # Each edit caches new normal and race archives. Keep Go's stack traces but omit debugger data for local code.
+    if [[ ${AMP_ORB:-} == 1 && -z "$(go env GOFLAGS)" ]]; then
+        go env -w GOFLAGS='-gcflags=app/...=-dwarf=false -gcflags=github.com/filamentphp/filament-laravel-go/...=-dwarf=false'
+    fi
+
     install_laravel_cli
 }
 

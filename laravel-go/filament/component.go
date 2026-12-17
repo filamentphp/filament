@@ -28,7 +28,9 @@ type componentSettings struct {
 	afterUpdatedSet       bool
 	hidden                Prop[bool]
 	disabled              Prop[bool]
+	realtime              Prop[bool]
 	subject               subjectSetting
+	subjectKey            *Prop[string]
 	relationship          *relationshipSetting
 	relationshipBinding   relationshipBinding
 	relationshipCondition Prop[bool]
@@ -84,6 +86,29 @@ func (c *ComponentBase[Self]) Subject(subject *Subject) Self {
 // children.
 func (c *ComponentBase[Self]) WithoutSubject() Self {
 	c.subject = subjectSetting{set: true}
+
+	return c.self
+}
+
+// SubjectKey identifies the resolved subject for real-time updates instead of
+// using its model identity. The key must be unique across the application.
+func (c *ComponentBase[Self]) SubjectKey[V string | func(ctx *Context) (string, error)](key V) Self {
+	c.subjectKey = new(NewProp[string](key))
+
+	return c.self
+}
+
+// WithoutSubjectKey restores automatic identification of an observed model.
+func (c *ComponentBase[Self]) WithoutSubjectKey() Self {
+	c.subjectKey = nil
+
+	return c.self
+}
+
+// Realtime refreshes this keyed, read-only page component when its subject
+// changes. The subject resolver must authorize each read.
+func (c *ComponentBase[Self]) Realtime[V bool | func(ctx *Context) (bool, error)](condition V) Self {
+	c.realtime = NewProp[bool](condition)
 
 	return c.self
 }
