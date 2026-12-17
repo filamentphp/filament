@@ -27,7 +27,12 @@ import { NotificationsContext } from './action-effects'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
 import { Confirmation } from './confirmation'
-import { FormContext, type FormTransport, LocalFieldContext } from './form'
+import {
+    FormContext,
+    type FormTransport,
+    LocalFieldContext,
+    useFieldState,
+} from './form'
 import { FormTargets, FormTargetsContext } from './form-targets'
 import {
     blocksResubmission,
@@ -799,7 +804,7 @@ function MountedSurface({
             },
         [],
     )
-    const props = componentProps(definition, ownerForm?.shownValues ?? {})
+    const props = componentProps(definition, useFieldState()?.shownValues ?? {})
 
     return (
         <SurfaceActivityContext.Provider value={activity}>

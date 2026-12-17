@@ -21,7 +21,7 @@ use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
-use common::{METHODS, PAGE};
+use common::{METHODS, PAGE, Submission, Submitted};
 
 #[cfg(feature = "database")]
 db::migrations!(fn migrations = "tests/fixtures/persistence");
@@ -626,6 +626,76 @@ async fn an_action_form_loads_from_the_opening_owner_before_field_transforms() {
 }
 
 #[laravel::test]
+async fn a_custom_submit_action_reads_live_form_state_and_keeps_the_form_handler() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema([TextInput::new("name").default("Asha").live(true)])
+            .submit_action(|_: Action| -> Action { panic!("replaced customization") })
+            .submit_action(|action: Action| {
+                action
+                    .label(|context: Context| async move {
+                        Ok(format!("Save {}", context.get_string("name").unwrap()))
+                    })
+                    .requires_confirmation(true)
+            })
+            .submit_action_label("Save profile"),
+    );
+
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let action = page.prop("page.schema.0.schema.1.schema.0").unwrap();
+    assert_eq!(action["props"]["label"], "Save Asha");
+    assert_eq!(action["props"]["submit"], true);
+    assert_eq!(action["props"]["requiresConfirmation"], true);
+    assert_eq!(action["surfaces"]["modal"]["props"]["heading"], "Save Asha");
+
+    let state = json!({"name":"Ben"});
+    let updated = app
+        .post(METHODS)
+        .json(common::update("name", &state))
+        .await
+        .assert_ok()
+        .json();
+    let action = &updated["schema"][1]["schema"][0];
+    assert_eq!(action["props"]["label"], "Save Ben");
+    assert_eq!(action["surfaces"]["modal"]["props"]["heading"], "Save Ben");
+
+    app.post(METHODS)
+        .json(common::submit(state.clone()))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(state));
+}
+
+#[laravel::test]
+async fn removing_resetting_or_hiding_the_submit_action_skips_its_customization() {
+    let form = Form::new("settings")
+        .schema([TextInput::new("name")])
+        .submit_action_label("Save profile")
+        .submit_action(|_: Action| -> Action { panic!("unused customization") });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([
+        form.clone().submit_action(false),
+        form.clone()
+            .key("reset")
+            .submit_action(false)
+            .submit_action(true),
+        form.key("hidden").submit_action_label(""),
+    ])])]);
+
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let forms = page.prop("page.schema").unwrap();
+    assert_eq!(forms[0]["props"]["submitActionLabel"], json!(null));
+    assert_eq!(forms[1]["props"]["submitActionLabel"], "Save profile");
+    assert_eq!(forms[2]["props"]["submitActionLabel"], json!(null));
+    for form in forms.as_array().unwrap() {
+        assert_eq!(form["schema"].as_array().unwrap().len(), 1);
+    }
+}
+
+#[laravel::test]
 async fn default_footer_customizations_keep_local_keys_and_skip_unused_callbacks() {
     let app = common::form_app(
         Form::new("settings").schema([
@@ -698,7 +768,10 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
     let edit = Action::new("edit").modal(
         Modal::new()
             .lazy(false)
-            .schema((editor.clone(), details))
+            .schema((
+                editor.clone().submit_action(|action: Action| action.link()),
+                details,
+            ))
             .apply_using("editor", |_, _: Rename| async { Ok(()) })
             .extra_footer_actions([
                 ActionGroupItem::from(
@@ -725,10 +798,9 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
     let page = response.assert_inertia();
     let actions = page.prop("page.schema.0.schema").unwrap();
     let body = &actions[0]["surfaces"]["modal"]["content"]["schema"];
-    assert_eq!(
-        body[0]["schema"][1]["schema"][0]["key"],
-        "editor.modalFooter.check"
-    );
+    let editor = &body[0]["schema"];
+    assert_eq!(editor[1]["schema"][0]["key"], "editor.submitAction.submit");
+    assert_eq!(editor[2]["schema"][0]["key"], "editor.modalFooter.check");
     let group = &body[1]["schema"][0]["schema"][1]["schema"][0];
     assert_eq!(group["type"], "action-group");
     assert_eq!(group["schema"][0]["props"]["label"], "Other");

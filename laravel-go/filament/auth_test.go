@@ -18,6 +18,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
@@ -260,7 +261,10 @@ func TestAccountFormsValidateAndTransformFieldsBeforeTheBuiltInOperation(t *test
 			forms.NewTextInput("invitation").Required(true),
 		))
 	}).LoginPage(func(page *filament.LoginPage) {
-		page.Form.Schema(filament.NewSchema(page.Email, page.Password))
+		page.Form.SubmitAction(func(action *actions.Action) *actions.Action {
+			return action.Icon(filament.HeroiconArrowRight)
+		}).Schema(filament.NewSchema(page.Email, page.Password))
+		page.Title("Enter projects")
 	})
 	staff := loginPanel("staff").CanAccessPanel(true).LoginPage(func(page *filament.LoginPage) {
 		page.Remember.SubmitUsing(func(_ *filament.Context, value any) (any, error) {
@@ -281,6 +285,9 @@ func TestAccountFormsValidateAndTransformFieldsBeforeTheBuiltInOperation(t *test
 	client.Post("/projects/register", form).AssertRedirect("/projects").AssertAuthenticated()
 	client.AssertDatabaseHas("panel_users", db.Values{"name": "ASHA"})
 	client.Post("/projects/logout", nil).AssertGuest()
+	client.Get("/projects/login").AssertProp(authForm+".props.submitDirectly", true).
+		AssertProp(authForm+".schema.2.schema.0.props.label", "Enter projects").
+		AssertProp(authForm+".schema.2.schema.0.props.icon", filament.HeroiconArrowRight)
 	form.Set("remember", "1")
 	client.Post("/projects/login", form).AssertAuthenticated().AssertCookieMissing("remember_web")
 	if checks != 4 {

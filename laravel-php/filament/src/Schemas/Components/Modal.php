@@ -218,9 +218,9 @@ class Modal extends Surface
             }
         }
 
-        $cancel = $this->footerAction('cancel', Action::make('cancel')->close()->modalLabel('cancel', $this->defaultCancelLabel()), $this->cancelAction);
+        $cancel = Action::make('cancel')->close()->modalLabel('cancel', $this->defaultCancelLabel())->configureFooterAction($this->cancelAction);
         $submit = $this->hasOperation || $this->applyForm !== null
-            ? $this->footerAction('submit', Action::make('submit')->submit()->modalLabel('submit', $this->defaultSubmitLabel()), $this->submitAction)
+            ? Action::make('submit')->submit()->modalLabel('submit', $this->defaultSubmitLabel())->configureFooterAction($this->submitAction)
             : null;
 
         return Schema::make()->components([
@@ -228,25 +228,6 @@ class Modal extends Surface
             ...$this->extraFooterActions,
             ...($submit === null ? [] : [$submit]),
         ]);
-    }
-
-    protected function footerAction(string $key, Action $action, Closure | false | null $callback): ?Action
-    {
-        if ($callback === false) {
-            return null;
-        }
-
-        if ($callback === null) {
-            return $action;
-        }
-
-        $result = $callback($action);
-
-        if ($result !== null && ! $result instanceof Action) {
-            throw new LogicException('A modal action callback must return an action or nothing.');
-        }
-
-        return ($result === null ? $action : clone $result)->key($key);
     }
 
     protected function defaultCancelLabel(): string
@@ -331,7 +312,7 @@ class Modal extends Surface
             return $schema;
         }
 
-        $form = Form::make('form')->schema($schema)->submitActionLabel(null);
+        $form = Form::make('form')->schema($schema)->submitAction(false);
         $fill = $this->fillActionForm;
 
         if ($context !== null && $fill !== null) {

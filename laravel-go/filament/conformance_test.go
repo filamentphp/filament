@@ -2954,13 +2954,17 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					page.Header.Heading("Welcome back"),
 					page.Section.Schema(filament.NewSchema(
 						schemas.NewText("Sign in to view your projects."),
-						page.Form.SubmitActionLabel("Continue").SubmitUsing(func(_ *filament.Context, values map[string]any) error {
-							if values["email"] != "asha@example.com" {
-								return &web.InputError{Fields: validation.Errors{{Field: "email", Messages: []string{"Use your company address."}}}}
-							}
+						page.Form.SubmitActionLabel("Continue").
+							SubmitAction(func(action *actions.Action) *actions.Action {
+								return action.Icon(filament.HeroiconArrowRight).Color(filament.ColorSuccess)
+							}).
+							SubmitUsing(func(_ *filament.Context, values map[string]any) error {
+								if values["email"] != "asha@example.com" {
+									return &web.InputError{Fields: validation.Errors{{Field: "email", Messages: []string{"Use your company address."}}}}
+								}
 
-							return nil
-						}),
+								return nil
+							}),
 					)),
 				).Columns(2))
 			})
@@ -3271,8 +3275,13 @@ func navigationConformancePanel() *filament.Panel {
 
 					return nil
 				}),
-			forms.NewForm("contact").Schema(filament.NewSchema(forms.NewTextInput("code").Required(true))),
-			forms.NewForm("other").SubmitDirectly(true).Schema(filament.NewSchema(forms.NewTextInput("code").Required(true))),
+			forms.NewForm("contact").
+				SubmitAction(func(action *actions.Action) *actions.Action {
+					return action.Disabled(filament.State("code").IsBlank())
+				}).
+				SubmitActionLabel("Send").
+				Schema(filament.NewSchema(forms.NewTextInput("code").Required(true))),
+			forms.NewForm("other").SubmitDirectly(true).SubmitAction(false).Schema(filament.NewSchema(forms.NewTextInput("code").Required(true))),
 		)),
 		filament.NewSimplePage("welcome").Content(filament.NewSchema(
 			schemas.NewCenter().MaxWidth(filament.WidthLarge).Schema(filament.NewSchema(

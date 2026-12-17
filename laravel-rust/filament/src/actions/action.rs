@@ -796,7 +796,7 @@ impl Action {
                 }
             };
             modal.surface.apply = Some(("form".to_owned(), method));
-            let form = form.submit_action_label("");
+            let form = form.submit_action(false);
             modal.surface.schema = match schema.value() {
                 Some(fixed) => Prop::fixed(Schema::new([form.schema(fixed.clone())])),
                 None => Prop::from(move |context: Context| {

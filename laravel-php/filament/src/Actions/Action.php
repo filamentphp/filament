@@ -248,7 +248,8 @@ class Action extends ActionTrigger
             $modal = $modal->withOperation();
         }
 
-        $surfaces['modal'] = $modal->withDefaultHeading($this->label);
+        $label = $this->label;
+        $surfaces['modal'] = $modal->withDefaultHeading($label instanceof Closure ? fn (Context $context): string => $this->evaluate($label, $context) : $label);
 
         return $surfaces;
     }
@@ -259,6 +260,31 @@ class Action extends ActionTrigger
         $this->submitsForm = $form ?? true;
 
         return $this;
+    }
+
+    /**
+     * @return ($callback is false ? null : self)
+     *
+     * @internal
+     */
+    public function configureFooterAction(Closure | false | null $callback): ?self
+    {
+        if ($callback === false) {
+            return null;
+        }
+
+        if ($callback === null) {
+            return $this;
+        }
+
+        $key = $this->getKey();
+        $result = $callback($this);
+
+        if ($result !== null && ! $result instanceof self) {
+            throw new LogicException('A footer action callback must return an action or nothing.');
+        }
+
+        return ($result === null ? $this : clone $result)->key($key);
     }
 
     public function close(bool $condition = true): static

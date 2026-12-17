@@ -158,11 +158,14 @@ class ConformanceLogin extends Login
             $this->getHeaderComponent()->heading('Welcome back'),
             Section::make()->schema([
                 Text::make('Sign in to view your projects.'),
-                $this->getFormContentComponent()->submitActionLabel('Continue')->submitUsing(static function (array $data): void {
-                    if ($data['email'] !== 'asha@example.com') {
-                        throw ValidationException::withMessages(['email' => 'Use your company address.']);
-                    }
-                }),
+                $this->getFormContentComponent()
+                    ->submitActionLabel('Continue')
+                    ->submitAction(static fn (Action $action): Action => $action->icon(Heroicon::ArrowRight)->color('success'))
+                    ->submitUsing(static function (array $data): void {
+                        if ($data['email'] !== 'asha@example.com') {
+                            throw ValidationException::withMessages(['email' => 'Use your company address.']);
+                        }
+                    }),
             ]),
         ]);
     }
@@ -899,8 +902,11 @@ class ConformanceFixture
                             throw ValidationException::withMessages(['code' => 'Invitation expired.']);
                         }
                     }),
-                Form::make('contact')->schema([TextInput::make('code')->required()]),
-                Form::make('other')->submitDirectly()->schema([TextInput::make('code')->required()]),
+                Form::make('contact')
+                    ->submitAction(static fn (Action $action): Action => $action->disabled(Expression::state('code')->isBlank()))
+                    ->submitActionLabel('Send')
+                    ->schema([TextInput::make('code')->required()]),
+                Form::make('other')->submitDirectly()->submitAction(false)->schema([TextInput::make('code')->required()]),
             ]),
             SimplePage::make('welcome')->content([
                 Center::make()->maxWidth(Width::Large)->schema([

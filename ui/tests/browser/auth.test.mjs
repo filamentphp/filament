@@ -87,6 +87,13 @@ const form = (submitActionLabel, state, schema) => ({
     schema,
 })
 
+const submitAction = (button) => ({
+    type: 'slot',
+    key: 'form.submitAction',
+    props: { slot: 'submitAction' },
+    schema: [button],
+})
+
 function account(
     route,
     { registrationUrl, passwordRequestUrl, email: address, ...options } = {},
@@ -1294,26 +1301,108 @@ test('account submit actions target their enclosing form or its key and respect 
     }
 })
 
+test('Enter respects a customized submit action on an ordinary form after a live update', async (context) => {
+    const field = input('name', 'Name', 'text', { live: { onBlur: true } })
+    const schema = (label) => [
+        field,
+        {
+            type: 'button',
+            key: 'form.other',
+            props: { label: 'Other', submit: true },
+        },
+        submitAction({
+            type: 'button',
+            key: 'form.submitAction.submit',
+            props: { label, submit: true, arguments: { publish: true } },
+            hiddenWhen: { eq: [{ state: 'name' }, { value: 'hidden' }] },
+            expressions: {
+                label: {
+                    if: [
+                        { filled: { state: 'name' } },
+                        { value: label },
+                        { value: '' },
+                    ],
+                },
+                disabled: { eq: [{ state: 'name' }, { value: 'disabled' }] },
+            },
+        }),
+    ]
+    const editor = form(null, { name: '' }, schema('Publish'))
+    delete editor.props.submitDirectly
+    const page = await start(context, account('login', { schema: [editor] }))
+    const requests = []
+    await page.route(`https://filament.test${loginUrl}`, (route) => {
+        const request = route.request().postDataJSON()
+        requests.push(request)
+        return route.fulfill({
+            json: {
+                result: null,
+                state: request.state,
+                schema: schema('Publish now'),
+            },
+        })
+    })
+    const name = page.getByLabel('Name')
+    const primary = page.locator('form > .fi-sc-actions > .fi-fo-submit')
+    await expect(primary).toHaveCount(0)
+    await name.fill('Asha')
+    await expect(primary).toHaveText('Publish')
+    await name.fill('hidden')
+    await expect(primary).toHaveCount(0)
+    await name.press('Enter')
+    await name.fill('disabled')
+    await expect(primary).toBeDisabled()
+    await name.press('Enter')
+    await name.fill('Harbour')
+    await name.blur()
+    await expect(primary).toHaveText('Publish now')
+    await name.press('Enter')
+    await expect
+        .poll(() => requests.map(({ method }) => method))
+        .toEqual(['afterStateUpdated', 'submit'])
+    expect(requests[1].arguments).toEqual({ publish: true })
+})
+
 test('confirming a login action submits the enclosing account form exactly once', async (context) => {
+    const label = {
+        if: [
+            { state: 'remember' },
+            { value: 'Sign in and remember me' },
+            { value: 'Sign in' },
+        ],
+    }
+    const button = confirmedButton(
+        'form.submitAction.submit',
+        {
+            label: 'Sign in',
+            submit: true,
+            color: 'success',
+            icon: 'heroicon-arrow-right',
+        },
+        {
+            props: { heading: 'Sign in', submitActionLabel: 'Proceed' },
+            expressions: { heading: label },
+        },
+    )
     const options = {
         schema: [
-            form(null, { email, password: null }, [
+            form(null, { email, password: null, remember: false }, [
                 input('email', 'Email address', 'email', {
                     extraInputAttributes: { id: 'requestSubmit' },
                 }),
                 input('password', 'Password', 'password', {
                     extraInputAttributes: { id: 'reportValidity' },
                 }),
-                confirmedButton(
-                    'form.login',
-                    { label: 'Sign in', submit: true },
-                    {
-                        props: {
-                            heading: 'Sign in?',
-                            submitActionLabel: 'Proceed',
-                        },
+                {
+                    type: 'checkbox',
+                    key: 'form.remember',
+                    props: {
+                        name: 'remember',
+                        label: 'Remember me',
+                        inline: true,
                     },
-                ),
+                },
+                submitAction({ ...button, expressions: { label } }),
             ]),
         ],
     }
@@ -1322,16 +1411,29 @@ test('confirming a login action submits the enclosing account form exactly once'
     page.on('request', (request) => requests.push(request.url()))
     const secret = page.getByLabel('Password')
     const login = page.getByRole('button', { name: 'Sign in' })
+    await expect(login).toHaveAttribute(
+        'data-rendered-key',
+        'form.submitAction.submit',
+    )
+    await expect(login).toHaveClass(/fi-fo-submit/)
     await login.click()
     await expect(secret).toBeFocused()
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
     expect(requests).toEqual([])
 
     await secret.fill(password)
+    const remember = page.getByRole('checkbox', { name: 'Remember me' })
+    await remember.check()
+    await expect(login).toHaveText('Sign in and remember me')
     await login.click()
+    await expect(
+        page.getByRole('alertdialog', { name: 'Sign in and remember me' }),
+    ).toBeVisible()
     await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
     await expect(login).toBeFocused()
     await expect(secret).toHaveValue(password)
+    await remember.uncheck()
     expect(requests).toEqual([])
 
     const hold = Promise.withResolvers()
@@ -1352,6 +1454,7 @@ test('confirming a login action submits the enclosing account form exactly once'
     await expect(login).toBeFocused()
     hold.resolve()
     await expect(page.getByLabel('Email address')).toBeFocused()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
     expect(requests).toEqual([target])
 
     await secret.fill(password)
@@ -1362,7 +1465,7 @@ test('confirming a login action submits the enclosing account form exactly once'
         'Proceed',
         loginUrl,
         account('login', { ...options, status: 'Submitted' }),
-        { email, password },
+        { email, password, remember: false },
     )
     await expect(page.getByRole('main').getByRole('status')).toHaveText(
         'Submitted',

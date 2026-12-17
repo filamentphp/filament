@@ -96,7 +96,7 @@ func (r *footerActionReference) Node() Node {
 func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree, error) {
 	body := schema.snapshot()
 	if m.hasActionForm {
-		form := NewForm("form").Schema(schema).SubmitActionLabel("")
+		form := NewForm("form").Schema(schema).SubmitAction(false)
 		if m.fillUsing != nil && owner != nil {
 			form.FillUsing(func(*Context) (any, error) {
 				return m.fillUsing(owner.Clone())
@@ -124,7 +124,7 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 		reference.columnSpan = action.componentBase().columnSpan
 		footer.components[index] = reference.Key(action.componentBase().key)
 	}
-	body.components = append(body.components, modalSlot("footer", footer))
+	body.components = append(body.components, footerSlot("footer", footer))
 	resolved, err := resolveTree(body, nil, mode)
 	if err != nil {
 		return nil, err
@@ -139,7 +139,7 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 		if index < 0 || resolved.entries[index].form() == nil {
 			return nil, fmt.Errorf("filament: ParentForm must address a local form: %q", key)
 		}
-		projected := modalSlot("modalFooter", NewSchema(bound[key]...))
+		projected := footerSlot("modalFooter", NewSchema(bound[key]...))
 		form := NewForm(key)
 		form.formSettings = *resolved.entries[index].form()
 		form.schema = form.schema.snapshot()
@@ -159,8 +159,8 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 	return resolved, nil
 }
 
-// Unlike a component slot, a modal slot namespaces keys but not state paths.
-func modalSlot(name string, schema *Schema) *slot {
+// A footer slot namespaces keys but not state paths.
+func footerSlot(name string, schema *Schema) *slot {
 	child := &slot{name: name}
 	child.ComponentBase = NewComponentBase(child)
 

@@ -53,6 +53,7 @@ pub(crate) use layout::SchemaLayout;
 pub(crate) use layout::Spacing;
 pub use layout::{Breakpoint, Responsive, Span};
 pub use link::Link;
+pub(crate) use modal::DefaultAction;
 pub use modal::{FooterAction, Modal, ModalConfiguration};
 pub use section::{HeadingLevel, Section};
 pub use simple_header::SimpleHeader;

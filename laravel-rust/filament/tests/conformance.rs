@@ -4695,9 +4695,13 @@ fn navigation() -> Panel {
                         }
                         Ok(())
                     }),
-                Form::new("contact").schema([TextInput::new("code").required(true)]),
+                Form::new("contact")
+                    .submit_action(|action: Action| action.disabled(state("code").is_blank()))
+                    .submit_action_label("Send")
+                    .schema([TextInput::new("code").required(true)]),
                 Form::new("other")
                     .submit_directly(true)
+                    .submit_action(false)
                     .schema([TextInput::new("code").required(true)]),
             ]),
             Page::simple("welcome").content([Center::new().max_width(Width::Large).schema([
@@ -4758,7 +4762,10 @@ fn projects() -> Panel<User> {
                     header.heading("Welcome back"),
                     Section::new("").schema((
                         Text::new("Sign in to view your projects."),
-                        form.submit_action_label("Continue"),
+                        form.submit_action_label("Continue")
+                            .submit_action(|action: Action| {
+                                action.icon(Heroicon::ArrowRight).color(Color::Success)
+                            }),
                     )),
                 ))
                 .columns(2)

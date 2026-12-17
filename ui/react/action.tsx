@@ -7,6 +7,7 @@ import {
     type ReactElement,
     type ReactNode,
     type Ref,
+    type RefObject,
     useCallback,
     useContext,
     useEffect,
@@ -54,7 +55,7 @@ import { useSurface } from './use-surface'
 
 interface ButtonScope {
     inertia?: boolean
-    primary?: boolean
+    formSubmitter?: RefObject<HTMLElement | null>
     edit?: () => ItemEdit
     /** A drag handle invokes its action on drop instead of on click. */
     drop?: Ref<(items: string[]) => void>
@@ -121,7 +122,7 @@ export function ButtonScope({
 /** A schema control whose presentation is independent of navigation and server actions. */
 export function Action({
     componentKey,
-    hiddenTrigger,
+    hiddenTrigger: hideTrigger,
     arguments: defaults,
     size,
     outlined,
@@ -210,8 +211,7 @@ export function Action({
             ? (enclosingForm?.componentKey ?? activity?.applyForm)
             : submit
     const primary =
-        scope.primary ||
-        ((scope.modalLabels || scope.footerForm) && address === 'footer.submit')
+        (scope.modalLabels || scope.footerForm) && address === 'footer.submit'
     const saving =
         formKey &&
         formKey === enclosingForm?.componentKey &&
@@ -245,6 +245,7 @@ export function Action({
         ? `${accessibleText} ${scope.labelSuffix}`
         : accessibleText
     const safeUrl = navigationUrl(url)
+    const hiddenTrigger = hideTrigger || (scope.formSubmitter && !label)
     const keys = hiddenTrigger ? undefined : keyBindings?.join(' ')
     const hint = useShortcutHint(keys ?? '')
     useShortcut(unavailable ? null : keys, () => element.current?.click(), {
@@ -670,9 +671,12 @@ export function Action({
     const scopedRef = scoped?.ref
     const actions = targets?.submitActions
     const submitKey = primary ? formKey : componentKey
+    const formSubmitter = scope.formSubmitter
     const ref = useCallback(
         (node: HTMLElement | null) => {
-            if (formKey && submitKey && actions) {
+            if (formSubmitter) {
+                formSubmitter.current = formKey ? node : null
+            } else if (formKey && submitKey && actions) {
                 if (node) actions.set(submitKey, node)
                 else if (actions.get(submitKey) === element.current)
                     actions.delete(submitKey)
@@ -680,7 +684,7 @@ export function Action({
             element.current = node
             scopedRef?.(node)
         },
-        [actions, formKey, submitKey, scopedRef],
+        [actions, formKey, submitKey, formSubmitter, scopedRef],
     )
 
     if (hiddenTrigger) return null

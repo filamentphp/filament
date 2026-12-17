@@ -12,7 +12,7 @@ use filament::auth::Registration;
 use filament::forms::{FileUpload, Form, Repeater, TextInput};
 use filament::persistence::ModelPersistence;
 use filament::schemas::{Method, Section, Text};
-use filament::{Context, Page, Panel, Subject};
+use filament::{Context, Heroicon, Page, Panel, Subject};
 use laravel::auth::{Auth, ResetPasswordEmail, VerificationEmail};
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::{Next, Request, Response, middleware};
@@ -64,6 +64,11 @@ fn app() -> Application {
                     .logout_action(|action| action.label("Leave workspace"))
                     .login_page(|page| {
                         page.form(|fields| fields.password(|password| password.revealable(false)))
+                            .form_content_component(|form| {
+                                form.submit_action(|action: Action| {
+                                    action.icon(Heroicon::ArrowRight)
+                                })
+                            })
                     })
                     .registration_page(|page| {
                         page.title("Join the team")
@@ -857,6 +862,14 @@ async fn account_schemas_use_the_final_panel_path_and_keep_independent_page_sett
         )
         .equals("page.methodsUrl", "/work/login")
         .equals("page.schema.0.schema.0.schema.1.props.submitDirectly", true)
+        .equals(
+            "page.schema.0.schema.0.schema.1.schema.3.schema.0.props.label",
+            "Sign in",
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.1.schema.3.schema.0.props.icon",
+            "heroicon-arrow-right",
+        )
         .equals("page.schema.0.schema.0.schema.2.type", "text")
         .equals("page.schema.0.schema.0.schema.2.hidden", true)
         .equals("page.schema.0.schema.0.schema.2.props", json!({}))

@@ -1500,7 +1500,8 @@ func TestOnlyUsedDefaultFooterActionsAreCustomizedAndKeepTheirKeys(t *testing.T)
 
 func TestModalFooterActionsUseTheChosenLocalFormWithoutChangingSharedSchemas(t *testing.T) {
 	editor := forms.NewForm("editor").Schema([]filament.Component{forms.NewTextInput("title").Required(true)})
-	other := forms.NewForm("other").Schema([]filament.Component{forms.NewTextInput("title").Default("Other").Required(true)})
+	other := forms.NewForm("other").Schema([]filament.Component{forms.NewTextInput("title").Default("Other").Required(true)}).
+		SubmitAction(func(action *actions.Action) *actions.Action { return action.Link() })
 	group := actions.NewActionGroup("tools").ParentForm(false).ParentForm("details.other").
 		Disabled(filament.State("title").Is("Locked")).Hidden(filament.State("title").Is("Hidden")).
 		Actions(func(ctx *filament.Context) ([]filament.Component, error) {
@@ -1535,6 +1536,7 @@ func TestModalFooterActionsUseTheChosenLocalFormWithoutChangingSharedSchemas(t *
 	client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil)).AssertOK().
 		AssertJSONPath("result.schema.0.schema.1.schema.0.key", "editor.modalFooter.reset").
 		AssertJSONPath("result.schema.1.schema.0.schema.1.schema.0.schema.0.props.label", "Other").
+		AssertJSONPath("result.schema.1.schema.0.schema.2.schema.0.key", "details.other.submitAction.submit").
 		AssertJSONPath("result.schema.2.schema.1.props.form", "editor").
 		AssertJSONPath("result.schema.2.schema.2.props.action", "details.other.modalFooter.tools").
 		AssertJSONPath("result.schema.2.schema.3.props.submit", true)

@@ -693,6 +693,49 @@ for (const defaultFooter of [true, false]) {
     })
 }
 
+test('Enter respects a customized form action before the modal footer', async (context) => {
+    const editor = modalButton('edit')
+    const content = surfaceContent({ name: 'Ada' }, [
+        surfaceField(),
+        {
+            type: 'slot',
+            key: 'editor.submitAction',
+            props: { slot: 'submitAction' },
+            schema: [
+                {
+                    ...confirmedButton(
+                        'editor.submitAction.submit',
+                        { label: 'Publish', submit: true },
+                        { props: { heading: 'Publish?' } },
+                    ),
+                    hiddenWhen: { eq: [{ state: 'name' }, { value: 'Ada' }] },
+                },
+            ],
+        },
+    ])
+    content.schema[1].schema[0].key = 'footer.submit'
+    editor.surfaces.modal.content = content
+    const calls = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            calls.push(route.request().postDataJSON())
+            return route.fulfill({ json: { result: null } })
+        },
+        { inForm: false, component: editor },
+    )
+    await page.getByRole('button', { name: 'Edit' }).click()
+    const name = page.getByRole('textbox')
+    await expect(page.getByRole('button', { name: 'Apply' })).toBeEnabled()
+    await name.press('Enter')
+    await name.fill('Grace')
+    await name.press('Enter')
+    await expect(
+        page.getByRole('alertdialog', { name: 'Publish?' }),
+    ).toBeVisible()
+    assert.deepEqual(calls, [])
+})
+
 test('`openAction()` resolves the nearest dialog and can explicitly target the page', async (context) => {
     const details = (label) => {
         const action = modalButton('editor.details', { label })

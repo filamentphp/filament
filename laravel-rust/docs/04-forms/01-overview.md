@@ -579,11 +579,36 @@ Form::new("settings")
 
 <DynamicSetting language="rust" methods="submit_action_label()" expressions="server" />
 
-A callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass empty text to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+By default, a callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass an empty string to remove the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+
+### Customizing the submit action
+
+Use `submit_action()` to customize the default [action](../actions/overview) without replacing the form's submission handler:
+
+```rust
+use filament::actions::Action;
+use filament::forms::Form;
+use filament::{Color, Heroicon};
+
+Form::new("project")
+    .submit_action_label("Publish")
+    .submit_action(|action: Action| {
+        action
+            .icon(Heroicon::ArrowRight)
+            .color(Color::Success)
+            .requires_confirmation(true)
+    })
+```
+
+The action inherits `submit_action_label()` unless you set its own `label()`. On a customized action, label callbacks run on live updates and label expressions follow changes in the browser.
+
+Each call replaces the previous customization. Pass `false` to remove the action or `true` to restore the default.
+
+Filament reserves the `submitAction` key in the form's schema when you customize the action.
 
 ### Replacing the submit button
 
-Hide the default button and add an [action](../actions/overview) with `submit()` to the form's schema. Pressing Enter uses the default button if present, otherwise the first action in schema order that submits this form.
+Remove the default button and add an [action](../actions/overview) with `submit()` to the form's schema. Pressing Enter then uses the first action in schema order that submits this form. Hiding or disabling the default action prevents Enter from triggering another action.
 
 ```rust
 use filament::actions::Action;
@@ -595,7 +620,7 @@ Form::new("project")
         Action::new("publish")
             .submit(),
     ))
-    .submit_action_label("")
+    .submit_action(false)
 ```
 
 ## Changing a field's submitted value

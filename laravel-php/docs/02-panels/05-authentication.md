@@ -225,6 +225,31 @@ class Login extends BaseLogin
 }
 ```
 
+### Customizing the submit action
+
+Override `getFormContentComponent()` and [customize its submit action](../forms/overview#customizing-the-submit-action) to change the button while keeping the login fields, validation and authentication handler:
+
+```php
+namespace App\Filament\Pages;
+
+use Filament\Actions\Action;
+use Filament\Auth\Pages\Login as BaseLogin;
+use Filament\Forms\Components\Form;
+use Filament\Heroicon;
+
+class Login extends BaseLogin
+{
+    public function getFormContentComponent(): Form
+    {
+        return parent::getFormContentComponent()
+            ->submitAction(static fn (Action $action): Action => $action
+                ->label('Continue')
+                ->icon(Heroicon::ArrowRight)
+                ->color('success'));
+    }
+}
+```
+
 ### Replacing the submission handler
 
 Use `submitUsing()` on the form to replace the built-in operation. If you return a new form instead of customizing the existing one, call `submitDirectly()` and give it its own handler.

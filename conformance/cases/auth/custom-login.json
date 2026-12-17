@@ -24,10 +24,16 @@
                                         {
                                             "type": "form",
                                             "key": "form",
-                                            "props": { "state": { "email": "", "password": "" }, "submitDirectly": true, "submitActionLabel": "Continue" },
+                                            "props": { "state": { "email": "", "password": "" }, "submitDirectly": true, "submitActionLabel": null },
                                             "schema": [
                                                 { "type": "text-input", "key": "form.email", "props": { "name": "email", "label": "Work email", "type": "email", "helperText": "Use your company address.", "$etc": true } },
-                                                { "type": "text-input", "key": "form.password", "props": { "name": "password", "type": "password", "autocomplete": "current-password", "revealable": false, "$etc": true } }
+                                                { "type": "text-input", "key": "form.password", "props": { "name": "password", "type": "password", "autocomplete": "current-password", "revealable": false, "$etc": true } },
+                                                {
+                                                    "type": "slot", "key": "form.submitAction", "props": { "slot": "submitAction" },
+                                                    "schema": [
+                                                        { "type": "button", "key": "form.submitAction.submit", "props": { "label": "Continue", "icon": "heroicon-arrow-right", "color": "success", "submit": true, "$etc": true } }
+                                                    ]
+                                                }
                                             ]
                                         }
                                     ]

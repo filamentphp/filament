@@ -249,6 +249,31 @@ The confirmation field uses `submitted(false)`, so the handler receives only the
 
 If you replace a field, include the validation rules it needs. Filament uses the form schema to validate the fields before applying [field transformations](../forms/overview#changing-a-fields-submitted-value).
 
+### Customizing the submit action
+
+Use `form_content_component()` to [customize the submit action](../forms/overview#customizing-the-submit-action) while keeping the login fields, validation and authentication handler:
+
+```rust
+use filament::actions::Action;
+use filament::{Color, Heroicon, Panel};
+
+use crate::models::User;
+
+Panel::new("projects")
+    .login::<User>()
+    .can_access_panel(true)
+    .login_page(|page| {
+        page.form_content_component(|form| {
+            form.submit_action(|action: Action| {
+                action
+                    .label("Continue")
+                    .icon(Heroicon::ArrowRight)
+                    .color(Color::Success)
+            })
+        })
+    })
+```
+
 ### Replacing the submission handler
 
 Each built-in account form uses `submit_using()` to handle submissions. To keep the built-in operation, customize the form passed to `form_content_component()` or `content()`. If you return a new `Form` instead, call `submit_directly(true)` and give it its own handler.

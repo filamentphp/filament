@@ -157,7 +157,7 @@ func (t *tree) check(pageAt location) ([]error, error) {
 // can't hold another's, except a repeater's, which holds its items'. A
 // repeater's items show as `*`.
 func (f *formSettings) check(formAt location, key string) ([]error, error) {
-	resolved, err := resolveTree(f.schema, levels(key), resolveMode{})
+	resolved, err := resolveTree(f.schemaWithActions(), levels(key), resolveMode{})
 	if err != nil {
 		return nil, err
 	}

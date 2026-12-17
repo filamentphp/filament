@@ -21,8 +21,19 @@
                                         { "type": "text-input", "key": "invitation.code", "props": { "name": "code", "required": true, "$etc": true } }
                                     ]
                                 },
-                                { "type": "form", "key": "contact", "props": { "state": { "code": "" }, "submitActionLabel": "Save" }, "$etc": true },
-                                { "type": "form", "key": "other", "props": { "state": { "code": "" }, "submitDirectly": true, "submitActionLabel": "Save" }, "$etc": true }
+                                {
+                                    "type": "form", "key": "contact", "props": { "state": { "code": "" }, "submitActionLabel": null },
+                                    "schema": [
+                                        { "type": "text-input", "key": "contact.code", "$etc": true },
+                                        {
+                                            "type": "slot", "key": "contact.submitAction", "props": { "slot": "submitAction" },
+                                            "schema": [
+                                                { "type": "button", "key": "contact.submitAction.submit", "props": { "label": "Send", "submit": true, "disabled": true, "$etc": true }, "expressions": { "disabled": { "not": { "filled": { "state": "code" } } } } }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                { "type": "form", "key": "other", "props": { "state": { "code": "" }, "submitDirectly": true, "submitActionLabel": null }, "schema": [{ "type": "text-input", "$etc": true }] }
                             ]
                         },
                         "$etc": true

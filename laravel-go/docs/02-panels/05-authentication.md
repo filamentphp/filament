@@ -223,6 +223,26 @@ Registration and password reset use `rule.Password`, `hash.Password` and `Confir
 
 If you replace a field, provide its validation rules on the replacement. Leave new passwords unchanged when using the built-in operations. Laravel hashes them before saving.
 
+### Customizing the submit action
+
+Use `page.Form` to [customize the submit action](../forms/overview#customizing-the-submit-action) while keeping the login fields, validation and authentication handler:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+)
+
+func login(page *filament.LoginPage) {
+	page.Form.SubmitAction(func(action *actions.Action) *actions.Action {
+		return action.
+			Label("Continue").
+			Icon(filament.HeroiconArrowRight).
+			Color(filament.ColorSuccess)
+	})
+}
+```
+
 ### Replacing the submission handler
 
 Use `SubmitUsing()` on the form to replace the built-in operation. For example, use `RequestPasswordResetPage()` to send reset links through your application's `PasswordRecovery` service:

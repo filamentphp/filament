@@ -575,7 +575,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				mode.page = false
 				mode.direct = form.submitDirectly
 				mode.entryScope = entryScope{}
-				if err := t.walk(form.schema, innerKeys, nil, index, mode); err != nil {
+				if err := t.walk(form.schemaWithActions(), innerKeys, nil, index, mode); err != nil {
 					return err
 				}
 			}

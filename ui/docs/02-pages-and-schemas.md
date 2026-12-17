@@ -23,6 +23,12 @@ When `page.simple` is `true`, Filament renders the schema without the topbar or 
 
 The `center` component centers its child schema in the available space and accepts an optional `maxWidth` from the `Width` scale. Use `simple-header` to display a `heading`, optional `logo` text and a child schema for the subheading.
 
+### Rendering a form's submit action
+
+A form renders a customized submit button from its `submitAction` slot through the registered `button` renderer. If the slot is absent, `submitActionLabel` supplies the default button's text or `null` removes it.
+
+Pressing Enter uses the primary action, including any confirmation. Hiding or disabling it prevents Enter from triggering an alternate action. Removing it lets Enter use the first action in schema order that submits the form.
+
 ### Submitting a form directly
 
 With `submitDirectly: true`, a form posts its named controls to `methodsUrl` through Inertia. The `X-Filament-Form` header identifies the form by its URL-encoded absolute key. [`useField()`](custom-fields#binding-a-field-to-its-state) keeps changes local. Other forms on the same page can still use live updates and component methods.

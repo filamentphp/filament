@@ -223,15 +223,13 @@ export interface SchemaFormProps extends FormProps {
 
 interface FormContentProps
     extends
-        Pick<
-            SchemaFormProps,
-            'extraAttributes' | 'schema' | 'layout' | 'submitActionLabel'
-        >,
+        Pick<SchemaFormProps, 'extraAttributes' | 'schema' | 'layout'>,
         Pick<
             FormHTMLAttributes<HTMLFormElement>,
             'onInvalidCapture' | 'onInputCapture' | 'onSubmit'
         > {
     element: RefObject<HTMLFormElement | null>
+    submitAction?: SchemaComponent[]
     direct?: string
     status?: string
     formErrors?: string[]
@@ -243,7 +241,7 @@ function FormContent({
     extraAttributes,
     schema,
     layout,
-    submitActionLabel,
+    submitAction,
     direct,
     status,
     formErrors = [],
@@ -254,6 +252,7 @@ function FormContent({
 }: FormContentProps) {
     const { componentKey, errors, submitting, values } = useFieldState()!
     const targets = useContext(FormTargetsContext)!
+    const formSubmitter = useRef<HTMLElement | null>(null)
     useFormTarget(componentKey, element)
 
     const htmlMessageFields = useMemo(() => htmlMessageNames(schema), [schema])
@@ -306,20 +305,11 @@ function FormContent({
             </div>
         </>
     )
-    const submit = submitActionLabel != null && (
+    const submit = submitAction && (
         <ButtonScopeContext.Provider
-            value={{ primary: true, className: 'fi-fo-submit' }}
+            value={{ formSubmitter, className: 'fi-fo-submit' }}
         >
-            <Schema
-                unwrapped
-                schema={[
-                    {
-                        type: 'button',
-                        key: `${componentKey}.submit`,
-                        props: { label: submitActionLabel, submit: true },
-                    },
-                ]}
-            />
+            <Schema unwrapped schema={submitAction} />
         </ButtonScopeContext.Provider>
     )
 
@@ -347,6 +337,7 @@ function FormContent({
                 disabled={submitting}
                 onClick={(event) => {
                     event.preventDefault()
+                    if (submitAction) return formSubmitter.current?.click()
                     const primary = targets.submitActions.get(componentKey)
                     if (primary) return primary.click()
                     const key = targets.schema
@@ -423,15 +414,34 @@ export function Form({
     const [failure, setFailure] = useState<string | null>(null)
     const [updatedSchema, setSchema] = useState(initialSchema)
     const schema = submitDirectly ? initialSchema : updatedSchema
-    const last = schema.at(-1)
-    const footer =
-        last?.type === 'slot' && last.props.slot === 'modalFooter'
-            ? last
-            : undefined
-    const body = useMemo(
-        () => (footer ? schema.filter((node) => node !== footer) : schema),
-        [schema, footer],
-    )
+    const { body, footer, submitAction } = useMemo(() => {
+        let footer: SchemaComponent | undefined
+        let submitAction: SchemaComponent[] | undefined
+        if (submitActionLabel != null) {
+            submitAction = [
+                {
+                    type: 'button',
+                    key: `${componentKey}.submit`,
+                    props: { label: submitActionLabel, submit: true },
+                },
+            ]
+        }
+        let end = schema.length
+        while (end) {
+            const node = schema[end - 1]
+            if (node.hidden || node.type !== 'slot') break
+            if (node.props.slot === 'modalFooter') footer = node
+            else if (node.props.slot === 'submitAction')
+                submitAction = node.schema
+            else break
+            end--
+        }
+        return {
+            body: end === schema.length ? schema : schema.slice(0, end),
+            footer,
+            submitAction,
+        }
+    }, [schema, componentKey, submitActionLabel])
     const revealsInvalidFields = useRef<FocusRequest | null>(null)
     const pendingFocus = useRef<FocusRequest | null>(null)
     const [resetVersion, setResetVersion] = useState(0)
@@ -683,9 +693,9 @@ export function Form({
                 <LocalFieldContext.Provider value={fields}>
                     <FormContent
                         extraAttributes={extraAttributes}
-                        schema={schema}
+                        schema={body}
                         layout={layout}
-                        submitActionLabel={submitActionLabel}
+                        submitAction={submitAction}
                         element={element}
                         direct={methodsUrl}
                         failure={failure}
@@ -794,7 +804,7 @@ export function Form({
                     element={element}
                     schema={body}
                     layout={layout}
-                    submitActionLabel={submitActionLabel}
+                    submitAction={submitAction}
                     status={
                         status === 'saving'
                             ? 'Submitting…'

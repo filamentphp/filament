@@ -612,13 +612,40 @@ forms.NewForm("settings").
 
 <DynamicSetting language="go" methods="SubmitActionLabel()" expressions="server" />
 
-A callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass an empty string to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+By default, a callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass an empty string to remove the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
 
 To send field values only on submission, [submit the form directly](../panels/pages#submitting-a-form-directly).
 
+### Customizing the submit action
+
+Use `SubmitAction()` to customize the default [action](../actions/overview) without replacing the form's submission handler:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewForm("project").
+	SubmitActionLabel("Publish").
+	SubmitAction(func(action *actions.Action) *actions.Action {
+		return action.
+			Icon(filament.HeroiconArrowRight).
+			Color(filament.ColorSuccess).
+			RequiresConfirmation(true)
+	})
+```
+
+The action inherits `SubmitActionLabel()` unless you set its own `Label()`. On a customized action, label callbacks run on live updates and label expressions follow changes in the browser.
+
+Each call replaces the previous customization. Pass `false` to remove the action or `true` to restore the default.
+
+Filament reserves the `submitAction` key in the form's schema when you customize the action.
+
 ### Replacing the submit button
 
-Hide the default button and add an [action](../actions/overview) with `Submit()` to the form's schema. Pressing Enter uses the default button if present, otherwise the first action in schema order that submits this form.
+Remove the default button and add an [action](../actions/overview) with `Submit()` to the form's schema. Pressing Enter then uses the first action in schema order that submits this form. Hiding or disabling the default action prevents Enter from triggering another action.
 
 ```go
 import (
@@ -633,7 +660,7 @@ forms.NewForm("project").
 		actions.NewAction("publish").
 			Submit(),
 	)).
-	SubmitActionLabel("")
+	SubmitAction(false)
 ```
 
 ## Changing a field's submitted value

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/validation"
@@ -61,6 +62,9 @@ type formSettings struct {
 	schema                *Schema
 	childLayout           schemaLayoutOverrides
 	submitActionLabel     Prop[string]
+	submitAction          func(*Action) *Action
+	submitActionRemoved   bool
+	submitActionSlot      func() *slot
 	submitDirectly        bool
 	fillUsing             func(ctx *Context) (any, error)
 	submitUsing           func(ctx *Context) (any, error)
@@ -265,12 +269,22 @@ func (f *FormBase[Self]) MaxItemsForProcessing[V int | func(ctx *Context) (int, 
 	return f.self
 }
 
-// SubmitActionLabel sets the label of the submit button: a string, or a
-// callback that works it out from ctx and the form's initial state each time
-// the page renders, such as "Create" or "Save" for a new or an existing
-// record.
+// SubmitActionLabel sets the submit button's label from a string, a callback
+// or an expression. An empty string hides the button.
 func (f *FormBase[Self]) SubmitActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	f.submitActionLabel = NewProp[string](label)
+	f.prepareSubmitAction()
+
+	return f.self
+}
+
+// SubmitAction customizes a fresh submit action with the form's label.
+// The callback may return a replacement or nil to keep the modified action.
+// Pass false to remove the button or true to restore the default.
+func (f *FormBase[Self]) SubmitAction[V func(*Action) *Action | bool](action V) Self {
+	f.submitAction, _ = any(action).(func(*Action) *Action)
+	f.submitActionRemoved = any(action) == false
+	f.prepareSubmitAction()
 
 	return f.self
 }
@@ -353,6 +367,31 @@ type formProps struct {
 	LocalItems        *localItems    `json:"localItems,omitempty"`
 }
 
+func (f *formSettings) prepareSubmitAction() {
+	label, configure := f.submitActionLabel, f.submitAction
+	f.submitActionSlot = nil
+	if text, fixed := label.Value(); configure == nil || (fixed && text == "") {
+		return
+	}
+	// Only configure the final declaration, once across all resolutions of this form.
+	f.submitActionSlot = sync.OnceValue(func() *slot {
+		action := NewAction("submit").Submit()
+		action.label = label
+
+		return footerSlot("submitAction", NewSchema(configureFooterAction(action, configure)))
+	})
+}
+
+func (f *formSettings) schemaWithActions() *Schema {
+	if f.submitActionSlot == nil {
+		return f.schema
+	}
+	schema := f.schema.snapshot()
+	schema.components = append(schema.components, f.submitActionSlot())
+
+	return schema
+}
+
 // tree returns the form's components resolved for state, the values of the
 // form whose absolute key is key. Two components with the same key, which
 // only a [ComponentBase.Schema] callback can make once the app started, fail the request.
@@ -367,7 +406,7 @@ func (f *formSettings) tree(ctx context.Context, key string, state *FormState) (
 	if f.persistence != nil {
 		mode.owner = ctx.(*Context).subject
 	}
-	resolved, err := resolveTree(f.schema, levels(key), mode)
+	resolved, err := resolveTree(f.schemaWithActions(), levels(key), mode)
 	if err != nil {
 		return nil, err
 	}
@@ -409,9 +448,12 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	around := whereOf(ctx)
 	around.tree = resolved
 
-	submitActionLabel, err := f.submitActionLabel.resolve(at(ctx, around, state), state)
-	if err != nil {
-		return wireNode{}, err
+	var submitActionLabel string
+	if !f.submitActionRemoved && f.submitAction == nil {
+		submitActionLabel, err = f.submitActionLabel.resolve(at(ctx, around, state), state)
+		if err != nil {
+			return wireNode{}, err
+		}
 	}
 
 	held, err := flat(ctx, resolved, state)

@@ -268,8 +268,10 @@ class Schema
                 static::validateComponents($component->getSchema()->getComponents(), '', $itemKeys, displayOnly: true);
             } elseif ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
                 static::validateComponents($schema->getComponents(), $key . '.*', $keys);
+            } elseif ($component instanceof Form) {
+                static::validateComponents($component->getSchemaWithActions()->getComponents(), $key, $keys, $displayOnly, $component->shouldSubmitDirectly());
             } else {
-                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $displayOnly, $component instanceof Form ? $component->shouldSubmitDirectly() : $direct);
+                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $displayOnly, $direct);
             }
         }
     }

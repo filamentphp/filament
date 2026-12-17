@@ -22,6 +22,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
 use Filament\Schemas\ResolvedComponent;
+use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Upload;
 use Illuminate\Support\Arr;
@@ -52,6 +53,10 @@ class Form extends Component
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $submitActionLabel = 'Save';
+
+    protected Closure | false | null $submitAction = null;
+
+    protected ?Action $configuredSubmitAction = null;
 
     public function __construct(string $key)
     {
@@ -197,13 +202,42 @@ class Form extends Component
     public function submitActionLabel(string | Expression | Closure | null $label): static
     {
         $this->submitActionLabel = $label;
+        $this->configuredSubmitAction = null;
 
         return $this;
     }
 
+    public function submitAction(Closure | false | null $action): static
+    {
+        $this->submitAction = $action;
+        $this->configuredSubmitAction = null;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function getSchemaWithActions(): Schema
+    {
+        $schema = $this->getSchema();
+
+        if (! $this->submitAction instanceof Closure || $this->submitActionLabel === null) {
+            return $schema;
+        }
+
+        $label = $this->submitActionLabel;
+        $action = $this->configuredSubmitAction ??= Action::make('submit')
+            ->submit()
+            ->label($label instanceof Closure ? fn (Context $context): string => $this->evaluate($label, $context) : $label)
+            ->configureFooterAction($this->submitAction);
+
+        $slot = app(Slot::class, ['name' => 'submitAction', 'owner' => $this])->statePath('')->schema([$action]);
+
+        return $schema->components([...$schema->getComponents(), $slot]);
+    }
+
     protected function tree(Context $context, FormState $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false): Tree
     {
-        $tree = new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
+        $tree = new Tree($this->getSchemaWithActions(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
 
         if ($this->shouldSubmitDirectly()) {
             foreach ($tree->entries as $entry) {
@@ -250,7 +284,7 @@ class Form extends Component
                 }
             }
         }
-        $label = $this->evaluate($this->submitActionLabel, $context->at(clone $state)
+        $label = $this->submitAction !== null ? null : $this->evaluate($this->submitActionLabel, $context->at(clone $state)
             ->withExpressionValues(static fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
         $surfaces = $this->renderOwnSurfaces($context, $state, $tree);
         $props = ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label];
@@ -267,7 +301,7 @@ class Form extends Component
 
         if ($withLocalItems && ($collections = $tree->getCollectionPaths()) !== [] && ! $isDisabled && $this->isDisabled === false
             && static::class === self::class && $this->hasFixedMaxItemsForProcessing()) {
-            $props += LocalItems::props($this->getSchema(), $schema, $context->forItemTemplate(), $key, $this->getMaxItemsForProcessing($context), $collections);
+            $props += LocalItems::props($this->getSchemaWithActions(), $schema, $context->forItemTemplate(), $key, $this->getMaxItemsForProcessing($context), $collections);
         }
 
         return [
@@ -982,7 +1016,7 @@ class Form extends Component
                 $rollbackSubjects = $writing->publishSubjects($subjectsChanged);
                 $afterMethod = $methodTree->exceedsMaxItemsForProcessing($state)
                     ? null
-                    : new Tree($this->getSchema(), $context, $state, $key, maxItemsForProcessing: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
+                    : new Tree($this->getSchemaWithActions(), $context, $state, $key, maxItemsForProcessing: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
 
                 if ($afterMethod === null || $afterMethod->getItemCount() > $this->getMaxItemsForProcessing($context)) {
                     $state = $beforeMethod;

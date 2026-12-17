@@ -21,6 +21,7 @@ use super::{
     AfterStateUpdated, CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys,
     join, relative, set_path,
 };
+use crate::actions::Action;
 use crate::context::{FilledState, ItemStateResolver, PersistenceMode};
 use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
@@ -29,8 +30,8 @@ use crate::persistence::ModelPersistence;
 use crate::persistence::PersistentForm;
 use crate::props::{Prop, attributes, non_empty};
 use crate::schemas::{
-    Breakpoint, Component, Dispatch, Inner, Method, MethodMode, MethodResponse, Modal, Node,
-    Responsive, ResultSerializationError, Span, Surfaces,
+    Breakpoint, Component, CustomComponent, DefaultAction, Dispatch, FooterAction, Inner, Method,
+    MethodMode, MethodResponse, Modal, Node, Responsive, ResultSerializationError, Span, Surfaces,
 };
 use crate::tree::{self, Mode, Tree};
 use crate::upload::UploadMove;
@@ -71,6 +72,7 @@ pub struct Form {
     spacing: crate::schemas::Spacing,
     column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
+    submit_action: DefaultAction,
     pub(crate) submits_directly: bool,
     pub(crate) max_items_for_processing: Limit,
     fill_using: Option<FillUsingFn>,
@@ -97,6 +99,7 @@ impl Form {
             spacing: crate::schemas::Spacing::default(),
             column_span: Responsive::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
+            submit_action: DefaultAction::Default,
             submits_directly: false,
             max_items_for_processing: Limit::from(DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING),
             fill_using: None,
@@ -344,6 +347,15 @@ impl Form {
     #[must_use]
     pub fn submit_action_label(mut self, label: impl Into<Prop<String>>) -> Self {
         self.submit_action_label = label.into();
+        self
+    }
+
+    /// Customizes the default submit action with a closure, removes it with `false`, or
+    /// restores the default with `true`. The action inherits [`Self::submit_action_label`]
+    /// unless the closure sets its own label.
+    #[must_use]
+    pub fn submit_action<Kind>(mut self, action: impl Into<FooterAction<Kind>>) -> Self {
+        self.submit_action = action.into().0;
         self
     }
 
@@ -1837,13 +1849,31 @@ impl fmt::Debug for Form {
             .field("spacing", &self.spacing)
             .field("column_span", &self.column_span)
             .field("submit_action_label", &self.submit_action_label)
+            .field("submit_action", &self.submit_action)
             .field("submits_directly", &self.submits_directly)
             .finish_non_exhaustive()
     }
 }
 
 impl From<Form> for Component {
-    fn from(form: Form) -> Self {
+    fn from(mut form: Form) -> Self {
+        // Only the default button uses the compact label. Build a customized action once,
+        // after both the label and the schema have been set.
+        if !matches!(form.submit_action, DefaultAction::Default) {
+            let label = mem::replace(&mut form.submit_action_label, "".into());
+            if !label.value().is_some_and(String::is_empty)
+                && let Some(action) = form
+                    .submit_action
+                    .resolve(SUBMIT, Action::new(SUBMIT).submit().label(label))
+            {
+                let slot = CustomComponent::new("slot", json!({"slot":"submitAction"}))
+                    .key("submitAction")
+                    .state_path("")
+                    .schema([action]);
+                Arc::make_mut(&mut form.schema.components).push(slot.into());
+            }
+        }
+
         Component(Arc::new(Inner::Form(form)))
     }
 }
