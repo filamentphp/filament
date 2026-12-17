@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 )
 
 // Expression is a setting that an expression works out from the form's state,
@@ -47,6 +49,35 @@ type Operand struct{ node *expressionNode }
 
 func (e Operand) binding() *expressionNode       { return e.node }
 func (e Expression[T]) binding() *expressionNode { return e.node }
+
+func (e *Expression[T]) mapResults(convert func(any) (any, error)) error {
+	if e.node == nil {
+		return nil
+	}
+
+	node, err := e.node.mapResults(func(value any) (any, error) {
+		decoded, err := result[T](value)
+		if err != nil {
+			return nil, err
+		}
+
+		return convert(decoded)
+	})
+	if err != nil {
+		return err
+	}
+	e.node = node
+
+	return nil
+}
+
+func init() {
+	fields.MapExpressionResults = func(expression any, convert func(any) (any, error)) error {
+		return expression.(interface {
+			mapResults(func(any) (any, error)) error
+		}).mapResults(convert)
+	}
+}
 
 // expressionNode is one operation of an expression: op, and its arguments.
 type expressionNode struct {

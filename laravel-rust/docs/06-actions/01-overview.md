@@ -311,6 +311,37 @@ Action::new("editTitle")
 
 <DynamicSetting language="rust" methods="schema()" expressions="none" />
 
+### Comparing choices in a modal
+
+Use [radio cards](../forms/radio#displaying-options-as-cards) to compare two options. This action changes only the project's visibility in the surrounding draft. Canceling leaves the draft untouched.
+
+```rust
+use filament::actions::Action;
+use filament::forms::Radio;
+use filament::schemas::{Method, Modal};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Choice {
+    visibility: String,
+}
+
+Action::new("chooseVisibility")
+    .modal(Modal::new().submit_action_label("Apply"))
+    .schema([Radio::new("visibility")
+        .options([("team", "Team"), ("company", "Company")])
+        .descriptions([
+            ("team", "Only project members can read the brief."),
+            ("company", "Everyone in your company can read the brief."),
+        ])
+        .cards(true)
+        .required(true)])
+    .action(Method::write(|context, data: Choice| async move {
+        context.set("visibility", data.visibility);
+        Ok(())
+    }))
+```
+
 ### Filling the form on the server
 
 Pass a callback to `fill_form()` to apply the form's normal fill transformations instead of [copying browser values](modals#initializing-from-the-current-owner-draft):

@@ -13,6 +13,9 @@ class FrameworkField extends Field
 {
     use HasJsRenderer;
 
+    /**
+     * @return array<string, mixed>
+     */
     #[Exposed]
     public function replaceTitle(string $title): array
     {

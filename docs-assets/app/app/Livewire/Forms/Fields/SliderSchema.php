@@ -11,6 +11,9 @@ use Filament\Support\RawJs;
 
 class SliderSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

@@ -828,6 +828,8 @@ mod form;
 mod hidden;
 mod item_count;
 mod limit;
+mod option_disabling;
+mod radio;
 mod repeater;
 mod rule_shortcut;
 mod select;
@@ -858,6 +860,8 @@ pub use form::{DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, Form, MAX_HOOKED_CHANGES};
 pub(crate) use form::{RESOLVE_LIMIT, keyed_items};
 pub use hidden::Hidden;
 pub use limit::Limit;
+pub use option_disabling::DisableOptionWhen;
+pub use radio::Radio;
 #[cfg(feature = "database")]
 pub(crate) use repeater::ItemPermissions;
 pub use repeater::{IntoRepeaterLabel, Repeater, RepeaterActionCustomizer};

@@ -250,7 +250,7 @@ class Tree
                         if ($relationship['mapping'] === null) {
                             throw new LogicException('A relationship requires a parent model.');
                         }
-                        $child->subjectBinding($relationship['mapping']->relatedSubject($relationship['name'], $item . '._record'));
+                        $child->subjectBinding($relationship['mapping']->relatedSubject($relationship['name'], $item . '._record', $entry));
                     }
                     $children[] = $child;
                 }
@@ -299,6 +299,35 @@ class Tree
     public function fields(): array
     {
         return array_values(array_filter($this->entries, static fn (ResolvedComponent $entry): bool => $entry->component instanceof Field));
+    }
+
+    public function stateForComparison(FormState $state): FormState
+    {
+        if ($this->persistenceOwner !== null || $this->maxItemsForProcessingByPath === []) {
+            return $state;
+        }
+
+        // Strip browser keys from the inside out, while nested paths still address their original rows.
+        $values = clone $state;
+
+        foreach (array_reverse($this->getCollectionPaths()) as $path) {
+            $values->set($path, array_values(Items::keyed($values->get($path))));
+        }
+
+        return $values;
+    }
+
+    /** @return iterable<ResolvedComponent> */
+    public function fieldsForComparison(): iterable
+    {
+        foreach ($this->fields() as $entry) {
+            // Manual lists have no trusted row identity. Compare the list once, never its children by position.
+            if ($this->persistenceOwner === null && array_any($entry->getStateAncestors(), static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Item)) {
+                continue;
+            }
+
+            yield $entry;
+        }
     }
 
     /** @return iterable<ResolvedComponent> */

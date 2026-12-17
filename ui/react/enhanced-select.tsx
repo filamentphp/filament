@@ -43,7 +43,7 @@ import { FieldWrapper } from './field-wrapper'
 import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
 import { InputWrapper, inputClassName } from './input-wrapper'
-import { sanitizeRichContent } from './rich-content'
+import { OptionLabel } from './option-label'
 import {
     type SelectProps,
     type SelectEntry,
@@ -54,29 +54,6 @@ import {
     toList,
     toSingle,
 } from './select'
-
-function OptionLabel({ label }: { label: TextContent }) {
-    if (typeof label === 'string') {
-        return label
-    }
-
-    const { html } = sanitizeRichContent(label.html, {
-        inline: true,
-        links: false,
-    })
-
-    return html ? (
-        <>
-            <span className="fi-sr-only">{label.plain}</span>
-            <span
-                aria-hidden="true"
-                dangerouslySetInnerHTML={{ __html: html }}
-            />
-        </>
-    ) : (
-        label.plain
-    )
-}
 
 function listOption(option: SelectOption) {
     return { ...option, label: plainLabel(option.label), content: option.label }

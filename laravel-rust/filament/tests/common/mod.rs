@@ -34,6 +34,12 @@ impl inertia::Middleware for HandleInertiaRequests {
 
 /// An app that serves `panels`.
 pub fn configure(panels: impl IntoIterator<Item = Panel> + 'static) -> ApplicationBuilder {
+    without_test_transaction(panels).refresh_database()
+}
+
+pub fn without_test_transaction(
+    panels: impl IntoIterator<Item = Panel> + 'static,
+) -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
@@ -58,7 +64,6 @@ pub fn configure(panels: impl IntoIterator<Item = Panel> + 'static) -> Applicati
                 web.append(inertia::middleware(HandleInertiaRequests));
             });
         })
-        .refresh_database()
 }
 
 /// An app that serves `panels`. Its first request boots it.

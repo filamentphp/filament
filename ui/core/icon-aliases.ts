@@ -58,6 +58,7 @@ export const iconAliases = {
     'forms::components.text-input.actions.hide-password':
         'heroicon-m-eye-slash',
     'forms::components.text-input.actions.show-password': 'heroicon-m-eye',
+    'forms::review': 'heroicon-o-arrows-right-left',
     'modal.close-button': 'heroicon-m-x-mark',
     'pagination.next-button': 'heroicon-m-chevron-right',
     'pagination.previous-button': 'heroicon-m-chevron-left',

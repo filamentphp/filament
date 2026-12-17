@@ -26,6 +26,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.laravel.com/auth"
+	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -604,6 +605,14 @@ func conformanceFixture() *filament.Panel {
 			acceptingConformanceForm("files.archive", forms.NewFileUpload("documents").Upload(policy)),
 		}),
 		persistenceConformancePage(),
+		manualEditConformancePage(),
+		filament.NewPage("radio").Content([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{
+			forms.NewRadio("status").Options([][2]string{{"draft", "Draft"}, {"published", "Published"}, {"archived", "Archived"}}).
+				Descriptions(map[string]string{"draft": "Not visible"}).
+				DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "archived", nil }).
+				Cards(true).Required(true),
+			forms.NewRadio("notify").Boolean().Inline(true),
+		})}),
 		conformanceSelects(),
 		conformanceSelectActions(),
 		conformanceSelectLabels(),
@@ -621,6 +630,7 @@ func conformanceFixture() *filament.Panel {
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
 		schemaLayoutConformancePage(),
+		fieldsetsConformancePage(),
 		dynamicItemsConformancePage(),
 		sectionSlotsConformancePage(),
 		fieldSlotsConformancePage(),
@@ -3061,7 +3071,12 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			})
 			updates := realtime.New().Observe[persistedArticle]().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
 			client := newApp(t, true, conformanceFixture(), navigationConformancePanel(), staff, projects, updates).WithoutRedirects()
-			var uploaded, realtimeScope string
+			var uploaded, realtimeScope, editBaseline, detailsBaseline, comparison string
+			if strings.HasPrefix(filepath.ToSlash(name), "cases/persistence/") {
+				if err := model.Create(client.Context(), &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			for index, step := range testCase.Steps {
 				expected := step.Response
@@ -3079,6 +3094,28 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					body[key] = uploaded
 				}
 				requestBody, _ := step.Request["json"].(map[string]any)
+				switch requestBody["editBaseline"] {
+				case "$editBaseline":
+					if editBaseline == "" {
+						t.Fatal("no previous edit form")
+					}
+					requestBody["editBaseline"] = editBaseline
+				case "$detailsBaseline":
+					if detailsBaseline == "" {
+						t.Fatal("no previous details form")
+					}
+					requestBody["editBaseline"] = detailsBaseline
+				}
+				resolutions, _ := requestBody["resolutions"].(map[string]any)
+				for _, resolution := range resolutions {
+					choice, _ := resolution.(map[string]any)
+					if choice["token"] == "$comparison" {
+						if comparison == "" {
+							t.Fatal("no previous comparison")
+						}
+						choice["token"] = comparison
+					}
+				}
 				responseBody, _ := expected["json"].(map[string]any)
 				state, _ := requestBody["state"].(map[string]any)
 				replaceUpload(requestBody, "reference")
@@ -3096,7 +3133,20 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				if problems := checkConformance(step.Request, expected, response, contract); len(problems) > 0 {
 					t.Fatalf("step %d:\n  %s", index+1, strings.Join(problems, "\n  "))
 				}
-				if step.Request["method"] == "GET" && (step.Request["path"] == "/admin/record-updates" || step.Request["path"] == "/admin/shipment") {
+				if path := step.Request["path"]; (path == "/admin/persistence" || path == "/admin/manual-edit") && response.Status == http.StatusOK {
+					if step.Request["method"] == http.MethodGet && path == "/admin/manual-edit" {
+						editBaseline = response.Prop[string]("page.schema.0.props.editBaseline")
+					} else if step.Request["method"] == http.MethodGet {
+						editBaseline = response.Prop[string]("page.schema.1.props.editBaseline")
+						detailsBaseline = response.Prop[string]("page.schema.2.props.editBaseline")
+					} else if extended, ok := response.JSON[map[string]any]()["editBaseline"].(string); ok && requestBody["component"] == "details" {
+						detailsBaseline = extended
+					}
+					if conflict := response.JSON[methodConflict]().Conflict; len(conflict.Fields) > 0 {
+						comparison = conflict.Fields[0]["token"].(string)
+					}
+				}
+				if step.Request["method"] == http.MethodGet && (step.Request["path"] == "/admin/record-updates" || step.Request["path"] == "/admin/shipment") {
 					realtimeScope = response.Prop[string]("page.schema.0.realtime.scope")
 				}
 				headers, _ := step.Request["headers"].(map[string]any)

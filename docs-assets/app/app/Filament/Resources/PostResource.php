@@ -9,6 +9,7 @@ use Filament\Actions;
 use Filament\Actions\Action;
 use Filament\Forms;
 use Filament\Infolists;
+use Filament\Resources\Pages\PageRegistration;
 use Filament\Resources\RelationManagers\RelationGroup;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -27,6 +28,9 @@ class PostResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'title';
 
+    /**
+     * @return array<int, string>
+     */
     public static function getGloballySearchableAttributes(): array
     {
         return ['title', 'slug', 'author.name'];
@@ -40,6 +44,9 @@ class PostResource extends Resource
         ];
     }
 
+    /**
+     * @return array<Action>
+     */
     public static function getGlobalSearchResultActions(Model $record): array
     {
         return [
@@ -193,6 +200,9 @@ class PostResource extends Resource
         ];
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [

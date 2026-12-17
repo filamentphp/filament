@@ -15,6 +15,9 @@ use Filament\Support\Icons\Heroicon;
 
 class SectionSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

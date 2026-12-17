@@ -23,6 +23,7 @@ export type {
     EntryLabelProps,
     EntryProps,
     FieldProps,
+    FieldsetProps,
     FileUploadFieldProps,
     FileUploadImage,
     FormProps,
@@ -34,6 +35,7 @@ export type {
     NavigationItem,
     Page,
     Panel,
+    RadioFieldProps,
     RepeatableEntryProps,
     RepeaterFieldProps,
     RepeaterItemProps,
@@ -90,6 +92,7 @@ export { ActionGroup } from './action-group'
 export { Confirmation } from './confirmation'
 export { SurfaceOwner, useSurface } from './use-surface'
 export { Center } from './center'
+export { Fieldset } from './fieldset'
 export { Section } from './section'
 export { SimpleHeader } from './simple-header'
 export { EmptyState } from './empty-state'
@@ -112,4 +115,5 @@ export {
 } from './input-wrapper'
 export { TextInput, type TextInputProps } from './text-input'
 export { CheckboxField } from './checkbox'
+export { RadioField } from './radio'
 export { FieldWrapper, type FieldWrapperProps } from './field-wrapper'

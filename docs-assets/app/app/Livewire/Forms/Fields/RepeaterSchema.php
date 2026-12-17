@@ -10,6 +10,9 @@ use Filament\Support\Enums\Alignment;
 
 class RepeaterSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

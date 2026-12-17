@@ -874,7 +874,9 @@ func parseUploadState(request *web.Request, raw string) (map[string]any, error) 
 	}
 	message.Header.Set("Content-Type", "application/json")
 	decoder := web.NewRequest(message)
-	decoder.SetLimits(request.Limits())
+	limits := request.Limits()
+	limits.Body = maxMethodBody
+	decoder.SetLimits(limits)
 	body, err := decoder.Bind[struct {
 		State map[string]any `json:"state"`
 	}]()

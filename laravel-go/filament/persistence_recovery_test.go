@@ -143,7 +143,7 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 				"notes.keep._record": tree.notes[0].ID, "notes.keep.body": "Updated", "notes.keep.annotation.content": "Updated",
 				"notes.new.body": "Created", "notes.new.annotation.content": "Created",
 			}
-			submit(client, state).AssertStatus(http.StatusInternalServerError).AssertJSONMissingPath("submitted")
+			submitEdit(client, state).AssertStatus(http.StatusInternalServerError).AssertJSONMissingPath("submitted")
 			if afterSave != 0 {
 				t.Fatalf("got %d continuations after a failed write, want 0", afterSave)
 			}
@@ -151,7 +151,7 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 			client.AssertDatabaseCount("persisted_articles", 1).AssertDatabaseCount("persisted_details", 1).
 				AssertDatabaseCount("persisted_notes", 2).AssertDatabaseCount("persisted_annotations", 2)
 			fail = false
-			assertSubmitted(t, submit(client, state))
+			assertSubmitted(t, submitEdit(client, state))
 			if afterSave != 1 {
 				t.Fatalf("got %d continuations after retry, want 1", afterSave)
 			}
@@ -190,7 +190,7 @@ func TestReusedPersistentFormRejectsStaleRelatedSelectorsAfterSwitchingExistingR
 			"notes.1._record": tree.notes[1].ID, "notes.1.body": tree.notes[1].Body, "notes.1.annotation.content": tree.annotations[1].Content,
 		})
 		if index == 0 {
-			assertSubmitted(t, submit(client, map[string]any{
+			assertSubmitted(t, submitEdit(client, map[string]any{
 				"title": "A", "details.summary": "A", "notes": []string{"first", "second"},
 				"notes.first._record": tree.notes[0].ID, "notes.first.body": "A", "notes.first.annotation.content": "A",
 				"notes.second._record": tree.notes[1].ID, "notes.second.body": "A", "notes.second.annotation.content": "A",
@@ -204,7 +204,7 @@ func TestReusedPersistentFormRejectsStaleRelatedSelectorsAfterSwitchingExistingR
 		"title": "Invalid", "details.summary": "Invalid", "notes": []string{"stale"},
 		"notes.stale._record": first.notes[0].ID, "notes.stale.body": "Stolen", "notes.stale.annotation.content": "Stolen",
 	}
-	submit(client, state).AssertStatus(http.StatusNotFound).AssertJSONMissingPath("submitted")
+	submitEdit(client, state).AssertStatus(http.StatusNotFound).AssertJSONMissingPath("submitted")
 	if afterSave != 1 {
 		t.Fatalf("got %d continuations after a stale selector, want the previous 1", afterSave)
 	}
@@ -217,7 +217,7 @@ func TestReusedPersistentFormRejectsStaleRelatedSelectorsAfterSwitchingExistingR
 	state["notes.stale._record"] = second.notes[0].ID
 	state["notes.stale.body"] = "B updated"
 	state["notes.stale.annotation.content"] = "B updated"
-	assertSubmitted(t, submit(client, state))
+	assertSubmitted(t, submitEdit(client, state))
 	if afterSave != 2 {
 		t.Fatalf("got %d continuations after the legitimate B submission, want 2", afterSave)
 	}

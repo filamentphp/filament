@@ -252,7 +252,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     /**
      * @return scalar | null
      */
-    public function getMaxValue()
+    public function getMaxValue(): mixed
     {
         return $this->evaluate($this->maxValue);
     }
@@ -260,7 +260,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     /**
      * @return scalar | null
      */
-    public function getMinValue()
+    public function getMinValue(): mixed
     {
         return $this->evaluate($this->minValue);
     }

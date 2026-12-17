@@ -12,6 +12,7 @@ use Filament\Forms\Get;
 use Filament\Forms\Items;
 use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Set;
+use Filament\Persistence\EditSnapshot;
 use Filament\Resources\Record;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
@@ -88,6 +89,9 @@ class Context
 
     /** @internal */
     public ?PendingUploadMoves $pendingUploadMoves = null;
+
+    /** @internal */
+    public ?EditSnapshot $editSnapshot = null;
 
     /**
      * @internal

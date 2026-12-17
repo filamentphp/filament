@@ -119,7 +119,7 @@ test('another component can authorize the shared channel when the first request 
     await expect(page.getByText('Original')).toBeVisible()
 })
 
-test('an empty nested list keeps receiving changes without displacing a draft', async (context) => {
+test('refreshing a nested list preserves the draft and its original edit baseline', async (context) => {
     const warnings = (schema) => ({
         type: 'unordered-list',
         key: 'warnings',
@@ -128,6 +128,7 @@ test('an empty nested list keeps receiving changes without displacing a draft', 
         schema,
     })
     let items = []
+    let submitted
     const page = await schemaPage(
         context,
         [
@@ -135,7 +136,11 @@ test('an empty nested list keeps receiving changes without displacing a draft', 
             {
                 type: 'form',
                 key: 'settings',
-                props: { state: { title: '' }, submitActionLabel: 'Save' },
+                props: {
+                    state: { title: 'Original' },
+                    editBaseline: 'opening',
+                    submitActionLabel: 'Save',
+                },
                 schema: [
                     {
                         type: 'text-input',
@@ -145,12 +150,30 @@ test('an empty nested list keeps receiving changes without displacing a draft', 
                 ],
             },
         ],
-        ({ method }) => ({
-            result:
-                method === 'filament:refreshSubject'
-                    ? warnings(items)
-                    : { auth: 'signed' },
-        }),
+        (request) => {
+            if (request.method === 'submit') {
+                submitted = request
+                return {
+                    result: null,
+                    conflict: {
+                        fields: [
+                            {
+                                path: 'title',
+                                token: 'changed',
+                                draft: request.state.title,
+                                saved: 'Published',
+                            },
+                        ],
+                    },
+                }
+            }
+            return {
+                result:
+                    request.method === 'filament:refreshSubject'
+                        ? warnings(items)
+                        : { auth: 'signed' },
+            }
+        },
         setup,
     )
     const title = page.getByRole('textbox', { name: 'Title' })
@@ -170,6 +193,12 @@ test('an empty nested list keeps receiving changes without displacing a draft', 
     await expect(page.getByRole('listitem')).toHaveText('Unassigned')
     await expect(title).toHaveValue('Private draft')
     await expect(title).toBeFocused()
+
+    // The final write happened without another notification.
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('radio', { name: /Published/ })).toBeVisible()
+    expect(submitted.editBaseline).toBe('opening')
+    expect(submitted.state).toEqual({ title: 'Private draft' })
 })
 
 test('a section refresh preserves disclosure and uses the newest child snapshot', async (context) => {
@@ -508,7 +537,9 @@ test('returning to the tab restores a failed subscription on a connected socket'
     await page.route(
         'http://filament.test/',
         (route) => route.fulfill({ status: 429 }),
-        { times: 1 },
+        {
+            times: 1,
+        },
     )
     await page.evaluate(() => window.join('56.78'))
     await page.waitForFunction(() => window.joinFailed)

@@ -15,6 +15,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -39,6 +40,7 @@ use Filament\Schemas\Components\Center;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
 use Filament\Schemas\Components\EmptyState;
+use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -58,6 +60,7 @@ use Filament\Width;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
@@ -99,9 +102,29 @@ it('passes the shared HTTP contract', function (string $name): void {
 
     $uploaded = null;
     $realtimeScope = null;
+    $editBaseline = null;
+    $detailsBaseline = null;
+    $comparison = null;
+
+    if (str_starts_with($name, 'persistence/')) {
+        DB::statement('CREATE TABLE conformance_eloquent_posts (id INTEGER PRIMARY KEY, title TEXT, owner TEXT)');
+        ConformanceEloquentPost::query()->insert(['id' => 7, 'title' => 'Original', 'owner' => 'not for the browser']);
+    }
 
     foreach ($case->steps as $step) {
         $request = $step->request;
+
+        if (($request->json->editBaseline ?? null) === '$editBaseline') {
+            $request->json->editBaseline = $editBaseline ?? throw new LogicException('No previous edit form.');
+        }
+
+        if (($request->json->editBaseline ?? null) === '$detailsBaseline') {
+            $request->json->editBaseline = $detailsBaseline ?? throw new LogicException('No previous details form.');
+        }
+
+        if (($request->json->resolutions->headline->token ?? null) === '$comparison') {
+            $request->json->resolutions->headline->token = $comparison ?? throw new LogicException('No previous comparison.');
+        }
 
         if (($request->json->arguments->scope ?? null) === '$realtimeScope') {
             $request->json->arguments->scope = $realtimeScope ?? throw new LogicException('No real-time subscription.');
@@ -135,6 +158,19 @@ it('passes the shared HTTP contract', function (string $name): void {
         $response = $this->call($request->method, $request->path, parameters: (array) ($request->fields ?? []), files: $files, server: $server, content: $body);
         $expected = $step->response;
         $response->assertStatus($expected->status);
+
+        if ($request->method === 'GET' && $request->path === '/admin/persistence') {
+            $editBaseline = $response->json('props.page.schema.1.props.editBaseline');
+            $detailsBaseline = $response->json('props.page.schema.2.props.editBaseline');
+        } elseif ($request->method === 'GET' && $request->path === '/admin/manual-edit') {
+            $editBaseline = $response->json('props.page.schema.0.props.editBaseline');
+        } elseif (($request->json->component ?? null) === 'details') {
+            $detailsBaseline = $response->json('editBaseline') ?? $detailsBaseline;
+        }
+
+        if (in_array($request->path, ['/admin/persistence', '/admin/manual-edit'], true) && $response->json('conflict.fields.0.token') !== null) {
+            $comparison = $response->json('conflict.fields.0.token');
+        }
 
         if ($request->method === 'GET' && in_array($request->path, ['/admin/record-updates', '/admin/shipment'], true)) {
             $realtimeScope = $response->json('props.page.schema.0.realtime.scope');
@@ -366,6 +402,13 @@ class ConformanceFixture
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
                 TextInput::make('weight')->numeric(),
             ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
+            Page::make('radio')->content([Form::make('settings')->schema([
+                Radio::make('status')->options(['draft' => 'Draft', 'published' => 'Published', 'archived' => 'Archived'])
+                    ->descriptions(['draft' => 'Not visible'])
+                    ->disableOptionWhen(static fn (string $value): bool => $value === 'archived')
+                    ->cards()->required(),
+                Radio::make('notify')->boolean()->inline(),
+            ])]),
             static::checkboxesPage(), static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
@@ -391,7 +434,7 @@ class ConformanceFixture
             Page::make('fill-callback-errors')->content([Form::make('failing')->schema([
                 Repeater::make('rows')->defaultItems(0)->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
-            static::subjectPage(), static::persistencePage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(), static::textPresentationPage(),
+            static::subjectPage(), static::persistencePage(), static::manualEditPage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(), static::textPresentationPage(),
             static::emptyStatesPage(),
             Page::make('lock-resolution')->content([$lockResolution]),
             Page::make('protected-defaults')->content([static::recordingForm('form', [
@@ -707,6 +750,7 @@ class ConformanceFixture
                 Form::make('locked')->disabled()->submitUsing(static fn (): null => null)->schema([TextInput::make('name')]),
             ]),
             static::fieldBasesPage(),
+            static::fieldsetsPage(),
             static::fieldWrapperPage(),
             static::entryWrapperPage(),
         ]);
@@ -775,6 +819,40 @@ class ConformanceFixture
                     UnorderedList::make()->id('removed')->id(null)->extraAttributes(['data-list' => 'terms'])->schema([Text::make('Terms')]),
                 ]),
         ]);
+    }
+
+    protected static function fieldsetsPage(): Page
+    {
+        return Page::make('fieldsets')->content([static::recordingForm('fieldsets', [
+            TextInput::make('mode')->default('edit')->live(),
+            Fieldset::make('Replaced')
+                ->label(static fn (Context $context): HtmlString => new HtmlString($context->getString('/mode') === 'edit' ? '<strong>Contact</strong>' : '<em>Updated contact</em>'))
+                ->contained(static fn (Context $context): bool => $context->getString('/mode') === 'edit')
+                ->hiddenLabel(static fn (Context $context): bool => $context->getString('/mode') === 'view')
+                ->markAsRequired(static fn (Context $context): bool => $context->getString('/mode') === 'edit')
+                ->key('contact')->statePath('contact')
+                ->columns(['default' => 1, 'md' => 3])
+                ->disabled(Expression::state('/mode')->is('locked'))
+                ->hidden(Expression::state('/mode')->is('hidden'))
+                ->schema([
+                    TextInput::make('name')->required()->default('Ada'),
+                    TextEntry::make('plan')->state('Team'),
+                    Fieldset::make(Expression::when(Expression::state('/mode')->is('edit'), then: 'Address', otherwise: 'Location'))
+                        ->key('address')->statePath('address')->contained(false)->columns(1)
+                        ->hiddenLabel(Expression::state('/mode')->is('view'))
+                        ->markAsRequired(Expression::state('/mode')->is('edit'))
+                        ->schema([TextInput::make('city')->required()->default('Paris')]),
+                ]),
+            Fieldset::make(new HtmlString('<strong>Defaults</strong>'))->key('defaults')
+                ->hiddenLabel(Expression::state('/mode')->is('view'))->hiddenLabel(false)
+                ->markAsRequired(Expression::state('/mode')->is('edit'))->markAsRequired(null)
+                ->schema([
+                    Text::make('Default columns'),
+                    Fieldset::make('')->key('empty'),
+                ]),
+            Fieldset::make('Server hidden')->key('secret')->statePath('secret')->hidden()
+                ->schema([TextInput::make('token')->default('server')]),
+        ])]);
     }
 
     protected static function fieldBasesPage(): Page
@@ -1990,9 +2068,15 @@ class ConformanceFixture
     {
         $mapping = static fn (): ModelPersistence => ModelPersistence::make()
             ->authorizeUsing(static fn (Context $context): bool => $context->request->header('X-Persistence-Access') !== 'denied')
-            ->saveUsing(static fn (?ConformanceEloquentPost $subject, array $data): ConformanceEloquentPost => (new ConformanceEloquentPost)->newFromBuilder([
-                'id' => $subject?->getKey() ?? 10, 'title' => $data['headline'], 'owner' => 'not for the browser',
-            ]));
+            ->saveUsing(static function (?ConformanceEloquentPost $subject, array $data): ConformanceEloquentPost {
+                $subject ??= new ConformanceEloquentPost;
+                $subject->id ??= 10;
+                $subject->title = $data['headline'];
+                $subject->owner = 'not for the browser';
+                $subject->save();
+
+                return $subject;
+            });
         $fields = static fn (): array => [
             TextInput::make('headline')->attribute('title')->required(),
             Text::make(static fn (?ConformanceEloquentPost $subject): string => $subject === null ? 'new' : (string) $subject->getKey()),
@@ -2000,9 +2084,30 @@ class ConformanceFixture
 
         return Page::make('persistence')->content([
             Form::make('create')->subject(ConformanceEloquentPost::class)->persistence($mapping())->schema($fields()),
-            Form::make('edit')->subject(static fn (): ConformanceEloquentPost => (new ConformanceEloquentPost)->newFromBuilder([
-                'id' => 7, 'title' => 'Original', 'owner' => 'not for the browser',
-            ]))->persistence($mapping())->schema($fields()),
+            Form::make('edit')->subject(static fn (): ConformanceEloquentPost => ConformanceEloquentPost::findOrFail(7))->persistence($mapping())->protectAgainstConflicts()->schema($fields()),
+            Form::make('details')->subject(static fn (): ConformanceEloquentPost => ConformanceEloquentPost::findOrFail(7))->persistence($mapping())->protectAgainstConflicts()->schema([
+                TextInput::make('mode')->submitted(false),
+                TextInput::make('confirmation')->required()->live()->submitted(false),
+                Section::make('Details')->schema(static fn (Get $get): array => $get('mode') === 'edit' ? [TextInput::make('headline')->attribute('title')] : []),
+            ]),
+        ]);
+    }
+
+    protected static function manualEditPage(): Page
+    {
+        $project = (object) ['headline' => 'Original', 'summary' => 'Initial'];
+
+        return Page::make('manual-edit')->content([
+            Form::make('project')
+                ->subject(static fn (): stdClass => clone $project)
+                ->subjectKey('projects.7')
+                ->fillUsing(static fn (stdClass $subject): array => (array) $subject)
+                ->protectAgainstConflicts()
+                ->schema([TextInput::make('headline'), TextInput::make('summary')])
+                ->submitUsing(static function (array $data) use ($project): void {
+                    $project->headline = $data['headline'];
+                    $project->summary = $data['summary'];
+                }),
         ]);
     }
 
@@ -2572,7 +2677,10 @@ class ConformancePost
     public function __construct(public string $id, public string $title) {}
 }
 
-class ConformanceEloquentPost extends Model {}
+class ConformanceEloquentPost extends Model
+{
+    public $timestamps = false;
+}
 
 class ConformanceStrictData
 {

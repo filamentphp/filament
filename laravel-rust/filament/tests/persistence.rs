@@ -4,6 +4,8 @@
 #[path = "persistence/authorization.rs"]
 mod authorization;
 mod common;
+#[path = "persistence/concurrent.rs"]
+mod concurrent;
 #[path = "persistence/conditions.rs"]
 mod conditions;
 #[path = "persistence/recovery.rs"]
@@ -23,7 +25,7 @@ use filament::forms::{
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::props::Props;
-use filament::schemas::{Component, Method, Modal, Section};
+use filament::schemas::{Component, Fieldset, Method, Modal, Section};
 use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::config::database::ConnectionConfig;
 use laravel::db;
@@ -76,6 +78,15 @@ struct Annotation {
     id: u64,
     note_id: u64,
     content: String,
+    #[has_many(foreign_key = "annotation_id")]
+    attachments: HasMany<Attachment>,
+}
+
+#[model(table = "persisted_attachments")]
+struct Attachment {
+    id: u64,
+    annotation_id: u64,
+    name: String,
 }
 
 #[derive(Clone, Debug)]
@@ -116,62 +127,250 @@ fn mapping() -> ModelPersistence<Article> {
         .value(Article::owner, "server".to_owned())
 }
 
+/// Open the page's protected edit form. Reuse the returned submitter for retries of the same draft.
+async fn edit(app: &Application) -> impl Fn(Value) -> Value + use<> {
+    let response = app.get(PAGE).await;
+    let page = response.assert_ok().assert_inertia();
+    let form = page
+        .prop("page.schema")
+        .and_then(Value::as_array)
+        .expect("schema")
+        .iter()
+        .find(|node| node["props"]["editBaseline"].is_string())
+        .expect("edit form")
+        .clone();
+    move |state| {
+        let mut request = common::submit_to(form["key"].as_str().expect("form key"), state);
+        request["editBaseline"] = form["props"]["editBaseline"].clone();
+        request
+    }
+}
+
+async fn reveal(app: &Application, path: &str, state: &Value) -> Value {
+    let mut update = common::update(path, state);
+    update["editBaseline"] = edit(app).await(state.clone())["editBaseline"].clone();
+    let response = app.post(METHODS).json(update).await.assert_ok().json();
+    assert!(response["editBaseline"].is_string());
+    response
+}
+
+fn submit_revealed(response: &Value, state: Value) -> Value {
+    let mut submit = common::submit(state);
+    submit["editBaseline"] = response["editBaseline"].clone();
+    submit
+}
+
 #[laravel::test]
-async fn persistence_loads_and_writes_fields_in_root_and_related_section_slots() {
-    let selected = Arc::new(AtomicU64::new(0));
-    let editing = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
-        Form::new("settings")
-            .subject(Subject::of::<Article>().resolve_using(move |_| {
-                let selected = editing.load(Ordering::SeqCst);
-                async move { Article::find_or_fail(selected).await }
-            }))
-            .persistence(
-                ModelPersistence::<Article>::new().authorize_using(|_, _| async { Ok(()) }),
-            )
-            .schema([Section::new("Billing")
-                .key("billing")
-                .after_header([TextInput::new("headline")
-                    .attribute(Article::title)
-                    .required(true)])
-                .footer([Section::new("Details")
-                    .key("details")
-                    .relationship(Article::details)
-                    .after_header([TextInput::new(Details::summary).required(true)])])]),
-    ])])])
-    .with_migrations(migrations())
-    .create();
+async fn conflict_protection_requires_persistence_at_startup() {
+    let form = Form::new("settings").protect_against_conflicts(true);
+    let page = Page::new("settings").content([form]);
+    let error = common::configure([Panel::new("admin").pages([page])])
+        .create()
+        .boot()
+        .await
+        .expect_err("conflict protection without persistence")
+        .to_string();
+    assert!(
+        error.contains("protect_against_conflicts() requires model persistence"),
+        "{error}"
+    );
+}
+
+#[laravel::test]
+async fn conflict_protection_is_off_by_default_and_can_be_turned_back_off() {
+    let form = Form::new("settings")
+        .subject(
+            Subject::of::<Article>()
+                .resolve_using(|_| async { Article::query().first_or_fail().await }),
+        )
+        .persistence(mapping())
+        .schema([TextInput::new(Article::title)
+            .live(true)
+            .after_state_updated(|_: Context| async { panic!("stale hook") })]);
+    for form in [
+        form.clone(),
+        form.protect_against_conflicts(true)
+            .protect_against_conflicts(false),
+    ] {
+        let app =
+            common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+                .with_migrations(migrations())
+                .create();
+        app.scope(async || {
+            let article = Article::create()
+                .title("Original")
+                .owner("Ada")
+                .await
+                .expect("article");
+            app.get(PAGE)
+                .await
+                .assert_ok()
+                .assert_inertia()
+                .equals("page.schema.0.props.state.title", "Original")
+                .missing("page.schema.0.props.editBaseline");
+
+            let state = json!({"title":"Stale"});
+            for mut stale in [common::update("title", &state), common::submit(state)] {
+                stale["editBaseline"] = json!("old proof");
+                app.post(METHODS)
+                    .json(stale)
+                    .await
+                    .assert_ok()
+                    .assert_json_path("conflict.reason", "reload");
+            }
+            assert_eq!(
+                Article::find_or_fail(article.id)
+                    .await
+                    .expect("article")
+                    .title,
+                "Original"
+            );
+
+            app.post(METHODS)
+                .json(common::submit(json!({"title":"Changed"})))
+                .await
+                .assert_submitted()
+                .assert_json_missing_path("submitted.editBaseline");
+            assert_eq!(
+                Article::find_or_fail(article.id)
+                    .await
+                    .expect("article")
+                    .title,
+                "Changed"
+            );
+        })
+        .await;
+    }
+}
+
+#[laravel::test]
+async fn conflict_protection_only_requires_a_baseline_once_the_record_exists() {
+    let form = Form::new("settings")
+        .protect_against_conflicts(true)
+        .persistence(mapping())
+        .schema([TextInput::new(Article::title)]);
+    let page = Page::new("settings").content([Section::new("").schema(move |_: Context| {
+        let mut form = form.clone();
+        async move {
+            if let Some(article) = Article::query().first().await? {
+                form = form.subject(Subject::of::<Article>().resolve_using(move |_| {
+                    let id = article.id;
+                    async move { Article::find_or_fail(id).await }
+                }));
+            }
+            Ok([form])
+        }
+    })]);
+    let app = common::configure([Panel::new("admin").pages([page])])
+        .with_migrations(migrations())
+        .create();
     app.scope(async || {
-        let article = Article::create()
-            .title("Original")
-            .owner("Trusted")
+        app.get(PAGE)
             .await
-            .expect("article");
-        selected.store(article.id, Ordering::SeqCst);
-        Details::create()
-            .article_id(article.id)
-            .summary("Original summary")
-            .await
-            .expect("details");
-        app.get(PAGE).await.assert_ok().assert_inertia().equals(
-            "page.schema.0.props.state",
-            json!({"afterHeader.headline": "Original", "footer.details.afterHeader.summary": "Original summary"}),
-        );
+            .assert_ok()
+            .assert_inertia()
+            .missing("page.schema.0.schema.0.props.editBaseline");
+        let created = app
+            .post(METHODS)
+            .json(common::submit(json!({"title":"Created"})))
+            .await;
+        assert!(created.assert_submitted().json()["submitted"]["editBaseline"].is_string());
         app.post(METHODS)
-            .json(common::submit(json!({
-                "afterHeader.headline": "Changed", "footer.details.afterHeader.summary": "Changed summary"
-            })))
+            .json(common::submit(json!({"title":"Unchecked"})))
             .await
-            .assert_submitted();
-        let article = Article::find_or_fail(article.id).await.expect("article");
-        assert_eq!(article.title, "Changed");
-        assert_eq!(article.owner, "Trusted");
+            .assert_ok()
+            .assert_json_path("conflict.reason", "reload");
         assert_eq!(
-            Details::query().first().await.expect("query").expect("details").summary,
-            "Changed summary"
+            Article::query()
+                .first_or_fail()
+                .await
+                .expect("article")
+                .title,
+            "Created"
         );
     })
     .await;
+}
+
+#[laravel::test]
+async fn persistence_loads_and_writes_fields_in_root_section_slots_and_related_fieldsets() {
+    for fieldset in [false, true] {
+        let selected = Arc::new(AtomicU64::new(0));
+        let editing = Arc::clone(&selected);
+        let details: Component = if fieldset {
+            Fieldset::new("Details")
+                .key("details")
+                .relationship(Article::details)
+                .schema([TextInput::new(Details::summary).required(true)])
+                .into()
+        } else {
+            Section::new("Details")
+                .key("details")
+                .relationship(Article::details)
+                .after_header([TextInput::new(Details::summary).required(true)])
+                .into()
+        };
+        let app =
+            common::configure([Panel::new("admin").pages([Page::new("settings").content([
+                Form::new("settings")
+                    .subject(Subject::of::<Article>().resolve_using(move |_| {
+                        let selected = editing.load(Ordering::SeqCst);
+                        async move { Article::find_or_fail(selected).await }
+                    }))
+                    .persistence(
+                        ModelPersistence::<Article>::new().authorize_using(|_, _| async { Ok(()) }),
+                    )
+                    .schema([Section::new("Billing")
+                        .key("billing")
+                        .after_header([TextInput::new("headline")
+                            .attribute(Article::title)
+                            .required(true)])
+                        .footer([details])]),
+            ])])])
+            .with_migrations(migrations())
+            .create();
+        app.scope(async || {
+            let article = Article::create()
+                .title("Original")
+                .owner("Trusted")
+                .await
+                .expect("article");
+            selected.store(article.id, Ordering::SeqCst);
+            Details::create()
+                .article_id(article.id)
+                .summary("Original summary")
+                .await
+                .expect("details");
+            let summary_path = if fieldset {
+                "footer.details.summary"
+            } else {
+                "footer.details.afterHeader.summary"
+            };
+            app.get(PAGE).await.assert_ok().assert_inertia().equals(
+                "page.schema.0.props.state",
+                json!({"afterHeader.headline": "Original", (summary_path): "Original summary"}),
+            );
+            app.post(METHODS)
+                .json(common::submit(json!({
+                    "afterHeader.headline": "Changed", (summary_path): "Changed summary"
+                })))
+                .await
+                .assert_submitted();
+            let article = Article::find_or_fail(article.id).await.expect("article");
+            assert_eq!(article.title, "Changed");
+            assert_eq!(article.owner, "Trusted");
+            assert_eq!(
+                Details::query()
+                    .first()
+                    .await
+                    .expect("query")
+                    .expect("details")
+                    .summary,
+                "Changed summary"
+            );
+        })
+        .await;
+    }
 }
 
 #[laravel::test]
@@ -1059,8 +1258,7 @@ async fn persistence_isolates_forms_and_atomically_saves_their_owned_trees() {
 
         deny_delete.store(true, Ordering::SeqCst);
         app.post(METHODS)
-            .json(common::submit_to(
-                "edit",
+            .json(common::submit_to("edit",
                 json!({
                     "headline": "Must roll back", "details.summary": "Must roll back", "notes": []
                 }),
@@ -1093,8 +1291,7 @@ async fn persistence_isolates_forms_and_atomically_saves_their_owned_trees() {
         }))).await.assert_submitted();
         let foreign = Note::query().filter(Note::body.eq("Foreign")).first().await.expect("query").expect("foreign note");
         app.post(METHODS)
-            .json(common::submit_to(
-                "edit",
+            .json(common::submit_to("edit",
                 json!({
                     "headline": "Invalid", "notes": ["a", "b"], "notes.a._record": note.id.to_string(),
                     "notes.a.body": "A", "notes.a.annotation.content": "A", "notes.b._record": note.id.to_string(), "notes.b.body": "B"
@@ -1103,8 +1300,7 @@ async fn persistence_isolates_forms_and_atomically_saves_their_owned_trees() {
             .await
             .assert_errors(&["_record"]);
         app.post(METHODS)
-            .json(common::submit_to(
-                "edit",
+            .json(common::submit_to("edit",
                 json!({
                     "headline": "Invalid", "notes": ["a"], "notes.a._record": "99999", "notes.a.body": "A"
                 }),
@@ -1171,8 +1367,84 @@ async fn a_rejected_handoff_after_persistence_does_not_invite_another_insert() {
 }
 
 #[laravel::test]
+async fn persistent_modal_baselines_belong_to_their_full_surface_path() {
+    let editor = Form::new("form")
+        .protect_against_conflicts(true)
+        .subject(
+            Subject::of::<Article>()
+                .resolve_using(|_| async { Article::query().first_or_fail().await }),
+        )
+        .persistence(mapping())
+        .schema([TextInput::new(Article::title)]);
+    let modal = Modal::new().key("shared").lazy(false).schema([editor]);
+    let details = Form::new("details")
+        .surface("edit", modal.clone())
+        .surface("review", modal.clone());
+    let summary = Form::new("summary").surface("edit", modal);
+    let outer = Modal::new().lazy(false).schema([details, summary]);
+    let actions = [
+        Action::new("first").modal(outer.clone()),
+        Action::new("second").modal(outer),
+    ];
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content(actions)])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        Article::create()
+            .title("Original")
+            .owner("server")
+            .await
+            .expect("article");
+        let response = app.get(PAGE).await;
+        let page = response.assert_ok().assert_inertia();
+        let baseline = page
+            .prop("page.schema.0.surfaces.modal.content.schema.0.surfaces.edit.content.schema.0.props.editBaseline")
+            .expect("preloaded edit baseline");
+        let save = |action: &str, owner: &str, surface: &str| {
+            let mut child = common::call("form", "submit", json!({}), json!({"title":"Edited"}));
+            child["editBaseline"] = baseline.clone();
+            let request = common::call(
+                owner,
+                "surface",
+                json!({"surface":surface, "key":"shared", "request":child}),
+                json!({}),
+            );
+            common::call(
+                action,
+                "surface",
+                json!({"surface":"modal", "key":"modal", "request":request}),
+                json!({}),
+            )
+        };
+        for (action, owner, surface) in [
+            ("second", "details", "edit"),
+            ("first", "summary", "edit"),
+            ("first", "details", "review"),
+        ] {
+            app.post(METHODS)
+                .json(save(action, owner, surface))
+                .await
+                .assert_ok()
+                .assert_json_path("result.result.conflict.reason", "reload");
+        }
+        let article = Article::query().first_or_fail().await.expect("article");
+        assert_eq!(article.title, "Original");
+        app.post(METHODS)
+            .json(save("first", "details", "edit"))
+            .await
+            .assert_ok()
+            .assert_json_path("result.result.submitted.state.title", "Edited");
+        let article = Article::query().first_or_fail().await.expect("article");
+        assert_eq!(article.title, "Edited");
+    })
+    .await;
+}
+
+#[laravel::test]
 async fn a_mounted_form_reloads_new_related_record_selectors_before_the_next_save() {
     let editor = Form::new("editor")
+        .protect_against_conflicts(true)
         .subject(
             Subject::of::<Article>()
                 .resolve_using(|_| async { Article::query().first_or_fail().await }),
@@ -1192,20 +1464,36 @@ async fn a_mounted_form_reloads_new_related_record_selectors_before_the_next_sav
             .owner("server")
             .await
             .expect("article");
-        let save = |state: Value| {
+        let prepared = app
+            .post(METHODS)
+            .json(common::call(
+                "edit",
+                "prepareSurface",
+                json!({"surface":"modal"}),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        let save = |state: Value, baseline: &Value| {
+            let mut request = common::call("editor", "submit", json!({}), state);
+            request["editBaseline"] = baseline.clone();
             common::call(
                 "edit",
                 "surface",
                 json!({
                     "surface":"modal", "key":"modal",
-                    "request":common::call("editor", "submit", json!({}), state)
+                    "request":request
                 }),
                 json!({}),
             )
         };
         let first = app
             .post(METHODS)
-            .json(save(json!({"notes":["new"], "notes.new.body":"Original"})))
+            .json(save(
+                json!({"notes":["new"], "notes.new.body":"Original"}),
+                &prepared["result"]["schema"][0]["props"]["editBaseline"],
+            ))
             .await;
         let body = first.assert_ok().json();
         assert_eq!(body["result"]["completion"]["close"], false);
@@ -1214,7 +1502,10 @@ async fn a_mounted_form_reloads_new_related_record_selectors_before_the_next_sav
         assert_eq!(state["notes.0._record"], note.id);
         state["notes.0.body"] = json!("Edited");
 
-        let second = app.post(METHODS).json(save(state)).await;
+        let second = app
+            .post(METHODS)
+            .json(save(state, &body["result"]["submitted"]["editBaseline"]))
+            .await;
         assert_eq!(
             second.assert_ok().json()["result"]["submitted"]["state"]["notes.0._record"],
             note.id
@@ -1891,12 +2182,9 @@ async fn native_field_constructors_infer_typed_attributes_and_fill_without_submi
             json!({"editor.title": "Original", "editor.owner": "Server owner"}),
         );
         app.post(METHODS)
-            .json(common::submit_to(
-                "edit",
-                json!({
-                    "editor.title": "Changed", "editor.owner": "Forged", "owner": "Forged", "id": 999
-                }),
-            ))
+            .json(common::submit_to("edit", json!({
+                "editor.title": "Changed", "editor.owner": "Forged", "owner": "Forged", "id": 999
+            })))
             .await
             .assert_submitted();
         let changed = Article::find_or_fail(article.id).await.expect("article");
@@ -2020,6 +2308,7 @@ async fn revealing_an_owned_collection_loads_stored_rows_and_only_an_explicit_li
     let deny = Arc::new(AtomicBool::new(false));
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
+            .protect_against_conflicts(true)
             .subject(
                 Subject::of::<Article>()
                     .resolve_using(|_| async { Article::query().first_or_fail().await }),
@@ -2042,6 +2331,7 @@ async fn revealing_an_owned_collection_loads_stored_rows_and_only_an_explicit_li
             .owner("server")
             .await
             .expect("article");
+        let opened = edit(&app).await;
         let last = article
             .notes()
             .create()
@@ -2056,14 +2346,24 @@ async fn revealing_an_owned_collection_loads_stored_rows_and_only_an_explicit_li
             .position(1)
             .await
             .expect("first");
-        let response = app.get(PAGE).await;
-        let page = response.assert_ok().assert_inertia();
-        assert_eq!(
-            page.prop("page.schema.0.props.state"),
-            Some(&json!({"title":"Original", "mode":"hide"}))
+        app.get(PAGE).await.assert_ok().assert_inertia().equals(
+            "page.schema.0.props.state",
+            json!({"title":"Original", "mode":"hide"}),
         );
+        let unseen = opened(json!({"mode":"show", "title":"Original", "notes":[]}));
+        let mut update = common::update("mode", &unseen["state"]);
+        update["editBaseline"] = unseen["editBaseline"].clone();
+        let response = app.post(METHODS).json(update).await.assert_ok().json();
+        assert!(response.get("editBaseline").is_none());
+        app.post(METHODS)
+            .json(unseen)
+            .await
+            .assert_ok()
+            .assert_json_path("conflict.reason", "structure");
+        assert_eq!(article.notes().count().await.expect("notes"), 2);
+
         let state = json!({"mode":"show", "title":"Edited"});
-        let mut submit = common::submit(state.clone());
+        let mut submit = edit(&app).await(state.clone());
         submit["updated"] = json!(["mode"]);
         submit["old"] = json!({"mode":"hide"});
         app.post(METHODS).json(submit).await.assert_submitted();
@@ -2082,23 +2382,25 @@ async fn revealing_an_owned_collection_loads_stored_rows_and_only_an_explicit_li
             .await
             .assert_status(403);
         deny.store(false, Ordering::SeqCst);
+        let mut update = common::update("mode", &state);
+        let mut clear = edit(&app).await(json!({"mode":"show", "title":"Edited", "notes":[]}));
         app.post(METHODS)
-            .json(common::update("mode", &state))
+            .json(clear.clone())
             .await
             .assert_ok()
-            .assert_json_path(
-                "state",
-                json!({
-                    "notes":["0", "1"], "notes.0._record":first.id, "notes.0.body":"FIRST",
-                    "notes.1._record":last.id, "notes.1.body":"LAST"
-                }),
-            );
-        app.post(METHODS)
-            .json(common::submit(
-                json!({"mode":"show", "title":"Edited", "notes":[]}),
-            ))
-            .await
-            .assert_submitted();
+            .assert_json_path("conflict.reason", "structure");
+        assert_eq!(article.notes().count().await.expect("notes"), 2);
+        update["editBaseline"] = clear["editBaseline"].clone();
+        let revealed = app.post(METHODS).json(update).await;
+        revealed.assert_ok().assert_json_path(
+            "state",
+            json!({
+                "notes":["0", "1"], "notes.0._record":first.id, "notes.0.body":"FIRST",
+                "notes.1._record":last.id, "notes.1.body":"LAST"
+            }),
+        );
+        clear["editBaseline"] = revealed.json()["editBaseline"].clone();
+        app.post(METHODS).json(clear).await.assert_submitted();
         assert_eq!(article.notes().count().await.expect("notes"), 0);
     })
     .await;
@@ -2139,6 +2441,7 @@ async fn a_helper_sharing_a_repeater_path_keeps_the_owned_rows_in_either_order()
                             .resolve_using(|_| async { Article::query().first_or_fail().await }),
                     )
                     .persistence(mapping())
+                    .protect_against_conflicts(true)
                     .schema((TextInput::new("mode").live(true).submitted(false), editor)),
             ])])])
             .with_migrations(migrations())
@@ -2146,15 +2449,12 @@ async fn a_helper_sharing_a_repeater_path_keeps_the_owned_rows_in_either_order()
         app.scope(async || {
             let article = Article::create().title("Original").owner("server").await.expect("article");
             let note = article.notes().create().body("Saved").await.expect("note");
+            let response = reveal(&app, "mode", &json!({"mode":"show"})).await;
+            assert_eq!(response["state"], json!({
+                "notes":["0"], "notes.0._record":note.id, "notes.0.body":"Saved"
+            }));
             app.post(METHODS)
-                .json(common::update("mode", &json!({"mode":"show"})))
-                .await
-                .assert_ok()
-                .assert_json_path("state", json!({
-                    "notes":["0"], "notes.0._record":note.id, "notes.0.body":"Saved"
-                }));
-            app.post(METHODS)
-                .json(common::submit(json!({
+                .json(submit_revealed(&response, json!({
                     "mode":"show", "notes":["edited"], "notes.edited._record":note.id, "notes.edited.body":"Edited"
                 })))
                 .await
@@ -2228,6 +2528,7 @@ fn hook_reveal_app(placement: HiddenHelper) -> Application {
     common::configure([
         Panel::new("admin").pages([Page::new("settings").content([Form::new("settings")
             .max_items_for_processing(1)
+            .protect_against_conflicts(true)
             .subject(
                 Subject::of::<Article>()
                     .resolve_using(|_| async { Article::query().first_or_fail().await }),
@@ -2268,12 +2569,7 @@ async fn revealing_a_relationship_replaces_an_earlier_hidden_helpers_default_but
                 .await
                 .assert_ok()
                 .assert_json_path("state", json!({"notes.mine.body":"Saved"}));
-            let changes = app
-                .post(METHODS)
-                .json(common::update("mode", &state))
-                .await
-                .assert_ok()
-                .json();
+            let changes = reveal(&app, "mode", &state).await;
             assert_eq!(
                 changes["state"],
                 json!({
@@ -2282,7 +2578,7 @@ async fn revealing_a_relationship_replaces_an_earlier_hidden_helpers_default_but
             );
             let mut state = common::holding(state, changes["state"].clone());
             app.post(METHODS)
-                .json(common::submit(state.clone()))
+                .json(submit_revealed(&changes, state.clone()))
                 .await
                 .assert_submitted();
             assert_eq!(
@@ -2291,18 +2587,18 @@ async fn revealing_a_relationship_replaces_an_earlier_hidden_helpers_default_but
             );
 
             state["notes.0.body"] = json!("Edited");
+            let changes = reveal(&app, "mode", &state).await;
             app.post(METHODS)
-                .json(common::submit(state))
+                .json(submit_revealed(&changes, state))
                 .await
                 .assert_submitted();
             assert_eq!(
                 Note::find_or_fail(note.id).await.expect("same note").body,
                 "Edited"
             );
-            app.post(METHODS)
-                .json(common::submit(json!({"mode":"show", "notes":[]})))
-                .await
-                .assert_submitted();
+            let response = reveal(&app, "mode", &json!({"mode":"show"})).await;
+            let clear = submit_revealed(&response, json!({"mode":"show", "notes":[]}));
+            app.post(METHODS).json(clear).await.assert_submitted();
             assert_eq!(article.notes().count().await.expect("notes"), 0);
         })
         .await;
@@ -2381,6 +2677,7 @@ fn partial_write_app() -> Application {
                 .resolve_using(|_| async { Article::query().first_or_fail().await }),
         )
         .persistence(mapping())
+        .protect_against_conflicts(true)
         .schema((TextInput::new("mode").submitted(false), trigger, editor));
     common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
         .with_migrations(migrations())
@@ -2401,16 +2698,16 @@ async fn writing_a_leaf_on_first_reveal_keeps_the_loaded_rows_and_selectors() {
         }));
 
         let state = json!({"mode":"hide", "trigger":"first"});
-        let response = app.post(METHODS).json(common::update("trigger", &state)).await.assert_ok().json();
+        let response = reveal(&app, "trigger", &state).await;
         assert_eq!(response["state"], json!({
             "mode":"show", "notes":["0","1"], "notes.0._record":first.id, "notes.0.body":"First",
             "notes.1._record":second.id, "notes.1.body":"Written"
         }));
-        let mut submit = common::submit(state.clone());
+        let mut submit = submit_revealed(&response, state.clone());
         submit["updated"] = json!(["trigger"]);
         app.post(METHODS).json(submit).await.assert_submitted();
         assert_eq!(Note::find_or_fail(second.id).await.expect("second").body, "Second");
-        app.post(METHODS).json(common::submit(common::holding(state, response["state"].clone()))).await.assert_submitted();
+        app.post(METHODS).json(submit_revealed(&response, common::holding(state, response["state"].clone()))).await.assert_submitted();
         assert_eq!(article.notes().count().await.expect("notes"), 2);
         assert_eq!(Note::find_or_fail(first.id).await.expect("first").body, "First");
         assert_eq!(Note::find_or_fail(second.id).await.expect("second").body, "Written");
@@ -2440,16 +2737,16 @@ async fn partial_writes_when_reopening_a_collection_keep_the_other_rows_and_thei
                 "notes.mine._record":mine.id, "notes.mine.body":"Edited",
                 "notes.other._record":other.id, "notes.other.body":"Sibling edit"
             });
-            let response = app
-                .post(METHODS)
-                .json(common::update("trigger", &state))
-                .await
-                .assert_ok()
-                .json();
+            let mut update = common::update("trigger", &state);
+            update["editBaseline"] = edit(&app).await(state.clone())["editBaseline"].clone();
+            let response = app.post(METHODS).json(update).await.assert_ok().json();
             assert_eq!(response["state"], changes, "{action}");
-            if matches!(action, "body" | "row" | "add") {
+            if matches!(action, "replace" | "clear") {
+                assert!(response.get("editBaseline").is_none());
+            } else {
+                assert!(response["editBaseline"].is_string());
                 app.post(METHODS)
-                    .json(common::submit(common::holding(state, response["state"].clone())))
+                    .json(submit_revealed(&response, common::holding(state, response["state"].clone())))
                     .await
                     .assert_submitted();
                 let notes = article.notes().get().await.expect("notes");
@@ -2489,7 +2786,7 @@ async fn a_hook_can_reveal_stored_rows_or_supply_its_own_in_place_of_a_hidden_he
             assert_eq!(response["state"], json!({
                 "mode":"show", "notes":["0"], "notes.0._record":note.id, "notes.0.body":"Saved"
             }));
-            app.post(METHODS).json(common::submit(common::holding(state, response["state"].clone()))).await.assert_submitted();
+            app.post(METHODS).json(edit(&app).await(common::holding(state, response["state"].clone()))).await.assert_submitted();
             assert_eq!(Note::find_or_fail(note.id).await.expect("same note").body, "Saved");
 
             app.post(METHODS).json(common::update("trigger", &json!({"mode":"hide", "trigger":"replace"}))).await
@@ -2571,39 +2868,29 @@ async fn a_hook_reopening_a_collection_keeps_the_browsers_edits_and_explicit_cle
                 .await
                 .expect("article");
             let note = article.notes().create().body("Saved").await.expect("note");
-            let state = json!({"mode":"hide", "trigger":"reveal"});
-            let response = app
-                .post(METHODS)
-                .json(common::update("trigger", &state))
-                .await
-                .assert_ok()
-                .json();
-            let mut state = common::holding(state, response["state"].clone());
-            assert_eq!(state["notes.0._record"], note.id);
-
-            state["notes"] = json!(["custom"]);
-            state["notes.custom._record"] = json!(note.id);
-            state["notes.custom.body"] = json!("Edited");
             for clear in [false, true] {
+                let state = json!({"mode":"hide", "trigger":"reveal"});
+                let shown = reveal(&app, "trigger", &state).await;
+                let mut state = common::holding(state, shown["state"].clone());
+                assert_eq!(state["notes.0._record"], note.id);
                 if clear {
                     state["notes"] = json!([]);
+                } else {
+                    state["notes"] = json!(["custom"]);
+                    state["notes.custom._record"] = json!(note.id);
+                    state["notes.custom.body"] = json!("Edited");
                 }
                 state["mode"] = json!("hide");
-                let hidden = app
-                    .post(METHODS)
-                    .json(common::update("mode", &state))
-                    .await
-                    .assert_ok()
-                    .json();
+                let mut hide = common::update("mode", &state);
+                hide["editBaseline"] = shown["editBaseline"].clone();
+                let hidden = app.post(METHODS).json(hide).await.assert_ok().json();
                 assert!(hidden.get("state").is_none(), "{hidden}");
                 state["trigger"] = json!(if clear { "again" } else { "reopen" });
-                let response = app
-                    .post(METHODS)
-                    .json(common::update("trigger", &state))
-                    .await
-                    .assert_ok()
-                    .json();
+                let mut update = common::update("trigger", &state);
+                update["editBaseline"] = shown["editBaseline"].clone();
+                let response = app.post(METHODS).json(update).await.assert_ok().json();
                 assert_eq!(response["state"], json!({"mode":"show"}));
+                assert!(response.get("editBaseline").is_none());
                 let mapped = response["schema"]
                     .as_array()
                     .expect("form fields")
@@ -2620,9 +2907,9 @@ async fn a_hook_reopening_a_collection_keeps_the_browsers_edits_and_explicit_cle
                         "notes.custom.body"
                     );
                 }
-                state = common::holding(state, response["state"].clone());
+                let state = common::holding(state, response["state"].clone());
                 app.post(METHODS)
-                    .json(common::submit(state.clone()))
+                    .json(submit_revealed(&shown, state))
                     .await
                     .assert_submitted();
                 if clear {
@@ -2806,6 +3093,7 @@ async fn malformed_collection_keys_never_turn_into_a_request_to_delete_stored_ro
 async fn revealing_a_nested_collection_keeps_edits_and_loads_only_missing_rows_for_each_parent() {
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
+            .protect_against_conflicts(true)
             .subject(
                 Subject::of::<Article>()
                     .resolve_using(|_| async { Article::query().first_or_fail().await }),
@@ -2841,12 +3129,12 @@ async fn revealing_a_nested_collection_keeps_edits_and_loads_only_missing_rows_f
             "notes.other.annotations":["mine"], "notes.other.annotations.mine._record":edited.id,
             "notes.other.annotations.mine.content":"New", "notes.1._record":first.id, "notes.1.body":"Edited"
         });
-        let response = app.post(METHODS).json(common::update("notes.1.body", &state)).await.assert_ok().json();
+        let response = reveal(&app, "notes.1.body", &state).await;
         assert_eq!(response["state"], json!({
             "notes.1.annotations":["0"], "notes.1.annotations.0._record":kept.id, "notes.1.annotations.0.content":"Kept"
         }));
         state.as_object_mut().expect("state").extend(response["state"].as_object().expect("changes").clone());
-        app.post(METHODS).json(common::submit(state)).await.assert_submitted();
+        app.post(METHODS).json(submit_revealed(&response, state)).await.assert_submitted();
         assert_eq!(Annotation::find_or_fail(kept.id).await.expect("kept").content, "Kept");
         assert_eq!(Annotation::find_or_fail(edited.id).await.expect("edited").content, "New");
     }).await;
@@ -2856,6 +3144,7 @@ async fn revealing_a_nested_collection_keeps_edits_and_loads_only_missing_rows_f
 async fn deleting_an_item_deletes_the_children_its_nested_relationship_query_filters_out() {
     let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("settings")
+            .protect_against_conflicts(true)
             .subject(
                 Subject::of::<Article>()
                     .resolve_using(|_| async { Article::query().first_or_fail().await }),
@@ -2898,20 +3187,17 @@ async fn deleting_an_item_deletes_the_children_its_nested_relationship_query_fil
             .content("shown")
             .await
             .expect("shown");
-        removed
-            .annotations()
-            .create()
-            .content("hidden")
-            .await
-            .expect("hidden");
-        let other = kept
-            .annotations()
-            .create()
-            .content("hidden")
-            .await
-            .expect("other");
+        let hidden = async |note: &Note| {
+            note.annotations()
+                .create()
+                .content("hidden")
+                .await
+                .expect("hidden")
+        };
+        hidden(&removed).await;
+        let other = hidden(&kept).await;
         app.post(METHODS)
-            .json(common::submit(json!({
+            .json(edit(&app).await(json!({
                 "notes": ["kept", "removed"],
                 "notes.kept._record": kept.id, "notes.kept.body": "Kept",
                 "notes.kept.annotations": [],
@@ -2924,11 +3210,20 @@ async fn deleting_an_item_deletes_the_children_its_nested_relationship_query_fil
                 "errors",
                 json!({"notes.removed.annotations": "The items cannot be deleted."}),
             );
+        let remove = json!({
+            "notes": ["kept"], "notes.kept._record": kept.id, "notes.kept.body": "Kept",
+            "notes.kept.annotations": [],
+        });
+        let stale = edit(&app).await(remove.clone());
+        let added = hidden(&removed).await;
         app.post(METHODS)
-            .json(common::submit(json!({
-                "notes": ["kept"], "notes.kept._record": kept.id, "notes.kept.body": "Kept",
-                "notes.kept.annotations": [],
-            })))
+            .json(stale)
+            .await
+            .assert_ok()
+            .assert_json_path("conflict.reason", "structure");
+        assert!(Annotation::find(added.id).await.expect("added").is_some());
+        app.post(METHODS)
+            .json(edit(&app).await(remove))
             .await
             .assert_submitted();
         let remaining: Vec<u64> = Annotation::query()
@@ -3042,6 +3337,7 @@ async fn writing_a_nested_leaf_after_replacing_a_row_keeps_the_selected_records_
                 .resolve_using(|_| async { Article::query().first_or_fail().await }),
         )
         .persistence(mapping())
+        .protect_against_conflicts(true)
         .schema((TextInput::new("mode").submitted(false), target, editor));
     let app =
         common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
@@ -3058,7 +3354,10 @@ async fn writing_a_nested_leaf_after_replacing_a_row_keeps_the_selected_records_
             "notes.mine.body":"Old draft", "notes.mine.annotations":["draft"],
             "notes.mine.annotations.draft._record":null, "notes.mine.annotations.draft.content":"Old draft"
         });
-        let response = app.post(METHODS).json(common::update("target", &state)).await.assert_ok().json();
+        let shown = reveal(&app, "mode", &json!({"mode":"show"})).await;
+        let mut update = common::update("target", &state);
+        update["editBaseline"] = shown["editBaseline"].clone();
+        let response = app.post(METHODS).json(update).await.assert_ok().json();
         let held = common::holding(state.clone(), response["state"].clone());
         assert_eq!(held["notes.mine.body"], "Second");
         assert_eq!(held["notes.mine.annotations"], json!(["0","1"]));
@@ -3081,7 +3380,7 @@ async fn writing_a_nested_leaf_after_replacing_a_row_keeps_the_selected_records_
         assert_eq!(replacement["state"]["notes.mine.annotations.0._record"], Value::Null);
 
         state["mode"] = json!("hide");
-        let mut submit = common::submit(state);
+        let mut submit = submit_revealed(&shown, state);
         submit["updated"] = json!(["target"]);
         app.post(METHODS).json(submit).await.assert_submitted();
         assert_eq!(second.annotations().count().await.expect("annotations"), 2);
@@ -3250,6 +3549,7 @@ async fn omitted_items_reconstruct_native_values_and_defaults_before_recursive_d
                 async move { Article::find_or_fail(selected).await }
             }))
             .persistence(mapping())
+            .protect_against_conflicts(true)
             .schema((
                 TextInput::new(Article::title),
                 TextInput::new("mode").default("shown").submitted(false),
@@ -3278,13 +3578,14 @@ async fn omitted_items_reconstruct_native_values_and_defaults_before_recursive_d
             .body("Stored thread")
             .await
             .expect("note");
-        note.annotation()
+        let mut annotation = note
+            .annotation()
             .create()
             .content("Owned descendant")
             .await
             .expect("annotation");
         app.post(METHODS)
-            .json(common::submit(json!({
+            .json(edit(&app).await(json!({
                 "title": "Must roll back", "mode": "shown", "notes": []
             })))
             .await
@@ -3300,10 +3601,37 @@ async fn omitted_items_reconstruct_native_values_and_defaults_before_recursive_d
         assert_eq!(Note::query().count().await.expect("notes"), 1);
         assert_eq!(Annotation::query().count().await.expect("annotations"), 1);
         denied.store(false, Ordering::SeqCst);
+        let clear = json!({"title": "Committed", "mode": "shown", "notes": []});
+        let stale = edit(&app).await(clear.clone());
+        annotation
+            .update()
+            .content("Concurrent edit")
+            .await
+            .expect("edit");
         app.post(METHODS)
-            .json(common::submit(json!({
-                "title": "Committed", "mode": "shown", "notes": []
-            })))
+            .json(stale)
+            .await
+            .assert_ok()
+            .assert_json_path("conflict.reason", "structure");
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
+            "Original"
+        );
+        assert_eq!(Note::query().count().await.expect("notes"), 1);
+        assert_eq!(
+            Annotation::find_or_fail(annotation.id)
+                .await
+                .expect("annotation")
+                .content,
+            "Concurrent edit"
+        );
+
+        app.post(METHODS)
+            .json(edit(&app).await(clear))
             .await
             .assert_submitted();
         assert_eq!(attempts.load(Ordering::SeqCst), 2);

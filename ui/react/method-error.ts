@@ -3,12 +3,19 @@ import type { MethodResponse } from '../core/contract'
 /** A method call the server refused or failed, with its HTTP `status`. */
 export class MethodError extends Error {
     readonly status: number
+    /** The operation was refused, but the edited record is still available. */
+    readonly operationRefused: boolean
     readonly redirected: boolean
 
-    constructor(message: string, status: number, redirected = false) {
+    constructor(
+        message: string,
+        status: number,
+        options: { operationRefused?: boolean; redirected?: boolean } = {},
+    ) {
         super(message)
         this.status = status
-        this.redirected = redirected
+        this.operationRefused = options.operationRefused ?? false
+        this.redirected = options.redirected ?? false
     }
 }
 

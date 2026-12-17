@@ -330,6 +330,39 @@ actions.NewAction("editTitle").
 
 A `Schema()` callback reads the surrounding draft when the modal opens and again when it submits. `ctx.Get()` and `ctx.Set()` in the handler read and write that draft. To [preview fields](../infolists/overview#showing-entries-alongside-fields) in the editor, pass a schema with `FromState(true)` to `Schema()`.
 
+### Comparing choices in a modal
+
+Use [radio cards](../forms/radio#displaying-options-as-cards) to compare two options. This action changes only the project's visibility in the surrounding draft. Canceling leaves the draft untouched.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+actions.NewAction("chooseVisibility").
+	Modal(schemas.NewModal().SubmitActionLabel("Apply")).
+	Schema([]filament.Component{
+		forms.NewRadio("visibility").
+			Options([][2]string{{"team", "Team"}, {"company", "Company"}}).
+			Descriptions(map[string]string{
+				"team":    "Only project members can read the brief.",
+				"company": "Everyone in your company can read the brief.",
+			}).
+			Cards(true).
+			Required(true),
+	}).
+	Action(filament.NewWriteMethod(func(ctx *filament.Context, data struct {
+		Visibility string `json:"visibility"`
+	}) (bool, error) {
+		ctx.Set("visibility", data.Visibility)
+
+		return true, nil
+	}))
+```
+
 ### Filling the form on the server
 
 Pass a callback to `FillForm()` to apply the form's normal fill transformations instead of [copying browser values](modals#initializing-from-the-current-owner-draft):

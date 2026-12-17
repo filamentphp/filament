@@ -16,16 +16,18 @@ it('continues editing the signed-in author’s post and ordered notes', function
     $this->seed();
     $user = User::where('email', 'test@example.com')->sole();
     $this->actingAs($user);
-    $submit = fn (array $state) => $this->postJson('/app/posts', ['component' => 'post', 'method' => 'submit', 'state' => $state]);
-    $submit(['headline' => 'First post', 'user_id' => -1, 'notes' => ['new'], 'notes.new.body' => 'Review draft'])
-        ->assertOk()->assertJsonMissingPath('errors');
+    $submit = ['component' => 'post', 'method' => 'submit'];
+    $this->postJson('/app/posts', [...$submit, 'state' => [
+        'headline' => 'First post', 'user_id' => -1, 'notes' => ['new'], 'notes.new.body' => 'Review draft',
+    ]])->assertOk()->assertJsonMissingPath('errors')->assertJsonMissingPath('submitted.editBaseline');
     $post = Post::where('title', 'First post')->sole();
     expect($post->user_id)->toBe($user->id);
     $note = $post->notes()->sole();
 
-    $submit(['headline' => 'Updated post', 'notes' => ['new', 'saved'], 'notes.new.body' => 'Check title',
-        'notes.saved._record' => $note->id, 'notes.saved.body' => 'Reviewed'])
-        ->assertOk()->assertJsonMissingPath('errors');
+    $this->postJson('/app/posts', [...$submit, 'state' => [
+        'headline' => 'Updated post', 'notes' => ['new', 'saved'], 'notes.new.body' => 'Check title',
+        'notes.saved._record' => $note->id, 'notes.saved.body' => 'Reviewed',
+    ]])->assertOk()->assertJsonMissingPath('errors');
     $this->assertDatabaseCount('posts', 3);
     expect($post->notes()->orderBy('position')->pluck('body')->all())->toBe(['Check title', 'Reviewed']);
 

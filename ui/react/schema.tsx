@@ -37,6 +37,7 @@ import {
 } from './components'
 import { EmptyState } from './empty-state'
 import { FileUpload } from './file-upload'
+import { Fieldset } from './fieldset'
 import { Form, LocalFieldContext, useFieldState } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
@@ -45,6 +46,7 @@ import { withAttributes } from './input-attributes'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
+import { RadioField } from './radio'
 import { subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { RepeaterField, RepeaterItem } from './repeater'
@@ -82,6 +84,13 @@ export const builtInRenderers: {
             props: SchemaComponentProps['center'],
             { children }: ComponentRendererContext,
         ) => <Center {...props}>{children}</Center>,
+        { layoutOnly: true },
+    ),
+    fieldset: Object.assign(
+        (
+            props: SchemaComponentProps['fieldset'],
+            { children }: ComponentRendererContext,
+        ) => <Fieldset {...props}>{children}</Fieldset>,
         { layoutOnly: true },
     ),
     section: Object.assign(
@@ -175,6 +184,7 @@ export const builtInRenderers: {
         ((props, { schema, key, layout, surfaces }) => (
             <Form
                 {...props}
+                key={props.submitDirectly ? 'direct' : 'managed'}
                 componentKey={key}
                 schema={schema}
                 layout={layout}
@@ -193,6 +203,9 @@ export const builtInRenderers: {
     checkbox: ((props, { slots }) => (
         <CheckboxField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['checkbox']>,
+    radio: ((props, { slots }) => (
+        <RadioField {...props} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['radio']>,
     'file-upload': Object.assign(
         ((props, { key, slots }) => (
             <SyncedField>

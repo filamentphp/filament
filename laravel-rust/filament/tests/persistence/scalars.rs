@@ -4,7 +4,7 @@ use filament::{Context, Page, Panel, Subject};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use super::{Article, Details, Note, common, mapping, migrations};
+use super::{Article, Details, Note, common, edit, mapping, migrations, reveal, submit_revealed};
 use common::{METHODS, Submission};
 
 fn editor() -> Application {
@@ -82,6 +82,7 @@ fn editor() -> Application {
                 .resolve_using(|_| async { Article::query().first_or_fail().await }),
         )
         .persistence(mapping())
+        .protect_against_conflicts(true)
         .schema((
             TextInput::new("mode")
                 .default("hide")
@@ -111,6 +112,51 @@ async fn seed() -> (Article, Details) {
         .await
         .expect("details");
     (article, details)
+}
+
+#[laravel::test]
+async fn revealing_an_attribute_extends_the_original_edit_without_advancing_it_on_later_hooks() {
+    let app = editor();
+    app.scope(async || {
+        let (mut article, _) = seed().await;
+        let state = json!({"mode":"show", "trigger":"", "notes":[]});
+        let mut reveal = common::update("mode", &state);
+        let opening = edit(&app).await;
+        reveal["editBaseline"] = opening(state.clone())["editBaseline"].clone();
+        let response = app.post(METHODS).json(reveal).await.assert_ok().json();
+        assert_eq!(response["state"]["headline"], "Title: Original");
+        assert!(response["editBaseline"].is_string());
+        let mut draft = common::holding(state, response["state"].clone());
+        draft["headline"] = json!("Mine");
+        article.update().title("Remote").await.expect("change");
+        app.post(METHODS)
+            .json(opening(draft.clone()))
+            .await
+            .assert_ok()
+            .assert_json_path("conflict.reason", "structure");
+        let mut update = common::update("trigger", &draft);
+        update["editBaseline"] = response["editBaseline"].clone();
+        let hook = app.post(METHODS).json(update).await.assert_ok().json();
+        let mut submit = common::submit(draft);
+        submit["editBaseline"] = hook
+            .get("editBaseline")
+            .unwrap_or(&response["editBaseline"])
+            .clone();
+        app.post(METHODS)
+            .json(submit)
+            .await
+            .assert_ok()
+            .assert_json_path("conflict.fields.0.saved", "Title: Remote")
+            .assert_json_path("conflict.fields.0.draft", "Mine");
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
+            "Remote"
+        );
+    })
+    .await;
 }
 
 #[laravel::test]
@@ -149,7 +195,7 @@ async fn revealing_attributes_fills_the_authorized_records_before_defaults_on_up
             .assert_json_path("state", changes);
 
         app.post(METHODS)
-            .json(common::submit(state))
+            .json(edit(&app).await(state))
             .await
             .assert_submitted();
         assert_eq!(
@@ -211,8 +257,9 @@ async fn reopening_attributes_keeps_retained_edits_and_null_unless_a_hook_or_met
             "mode":"show", "display":"full", "trigger":"", "headline":"Edited", "details.subtitle":"Subtitle",
             "notes":["mine"], "notes.mine._record":note.id, "notes.mine.body":"Saved"
         });
+        let changes = reveal(&app, "mode", &state).await;
         app.post(METHODS)
-            .json(common::submit(state.clone()))
+            .json(submit_revealed(&changes, state.clone()))
             .await
             .assert_submitted();
         assert_eq!(
@@ -237,7 +284,7 @@ async fn reopening_attributes_keeps_retained_edits_and_null_unless_a_hook_or_met
         assert!(hidden.get("state").is_none(), "{hidden}");
         let mut shown = state.clone();
         shown["mode"] = json!("show");
-        let reopened = app.post(METHODS).json(common::update("mode", &shown)).await.assert_ok().json();
+        let reopened = reveal(&app, "mode", &shown).await;
         assert!(reopened.get("state").is_none(), "{reopened}");
         state["trigger"] = json!("reopen");
         app.post(METHODS)
@@ -263,7 +310,7 @@ async fn reopening_attributes_keeps_retained_edits_and_null_unless_a_hook_or_met
                 "mode":"show", "headline":"From method", "notes.mine._record":null, "notes.mine.body":"New note"
             }));
         state["trigger"] = json!("replace");
-        let mut submit = common::submit(state);
+        let mut submit = submit_revealed(&reopened, state);
         submit["updated"] = json!(["trigger"]);
         app.post(METHODS).json(submit).await.assert_submitted();
         assert_eq!(

@@ -47,13 +47,52 @@ Use `subject()` to resolve an existing root through a scoped Eloquent query. For
 ```php
 use App\Models\Post;
 use Filament\Forms\Components\Form;
+use Filament\Persistence\ModelPersistence;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 Form::make('post')
-    ->subject(static fn (Request $request): Post => $request->user()->posts()->findOrFail($request->query('post')));
+    ->subject(static fn (Request $request): Post => $request->user()->posts()->findOrFail($request->query('post')))
+    ->persistence(ModelPersistence::make()
+        ->authorizeUsing(static fn (Post $subject) => Gate::authorize('update', $subject)))
+    ->protectAgainstConflicts();
 ```
 
 Open this page with a query such as `/admin/posts?post=123`. A missing or denied record keeps its status. Callbacks receive the record as `$subject`, or `null` when creating.
+
+Check ownership in `authorizeUsing()` too. With conflict protection enabled, Filament checks read and update access on the locked record without repeating your scoped query.
+
+## Resolving concurrent edits
+
+Use `protectAgainstConflicts()` on a form with `ModelPersistence` to check for conflicting edits, including in a modal. This is off by default. Pass `false` to turn it off again.
+
+If your form saves through `submitUsing()` instead, see [protecting manual edits](subjects#protecting-manual-edits).
+
+Protection applies when editing an existing record. You don't need a timestamp column or live updates.
+
+When you save, Filament compares your draft with the values you opened and the values now in the database. If you edit the title and someone else edits the summary, Filament saves both changes.
+
+If you both change the same field to different values, Filament saves nothing. Choose which values to keep, then save again. Filament checks the choices against the latest values and validates the combined changes before writing.
+
+Filament only shows values you can still read. If the record disappears, you lose access or you switch accounts before saving, Filament removes the editor and prevents further saves.
+
+Filament matches owned repeater items by record key, even after reordering. If someone edits an item you remove, or you make incompatible changes to the list, open the latest version in another tab and reapply the edits you want to keep.
+
+### Distinguishing records that reuse a key
+
+If your application reuses primary keys, use `generationUsing()` on the root or related persistence to identify each lifetime of a record. Return a string or integer that changes on recreation or restoration and stays the same on ordinary updates:
+
+```php
+use App\Models\Post;
+use Filament\Persistence\ModelPersistence;
+
+ModelPersistence::make()
+    ->generationUsing(static fn (Post $subject): string => $subject->generation);
+```
+
+<DynamicSetting language="php" methods="generationUsing()" expressions="none" />
+
+Without a generation, Filament treats a record with the same key as the same record.
 
 ## Mapping allowed attributes
 
@@ -373,6 +412,8 @@ Filament saves the record and its relationships in one database transaction, so 
 
 When it deletes a repeater item, Filament works out the item's schema from its stored attributes and defaults, so it can delete the item's own relationships. Choose an item's schema from its stored values, not from values only a hook sets.
 
+If Filament can't check a nested record's relationships without running a hidden schema callback, it refuses to delete the parent item. Use a fixed schema for the nested record if users need to delete the parent while that relationship is hidden.
+
 ## Continuing after a save
 
 After a save, the form fills from the saved record. You may run code once the transaction commits using the `afterSave()` method:
@@ -415,6 +456,10 @@ ModelPersistence::make()
 ```
 
 `$data` holds every submitted value, so write only the attributes you allow. `saveUsing()` also replaces the `value()` assignments, so apply server-controlled values yourself.
+
+With conflict protection enabled, `saveUsing()` receives the merged values after the usual submission transformations. Update the supplied record on the same connection and return it. If a transformation loses information, such as rounding a price for display, keep the original value from the record when the displayed value hasn't changed.
+
+If you make additional writes, check for conflicts atomically with each write yourself, even in the same transaction.
 
 ## Deleting a root record
 

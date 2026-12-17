@@ -168,13 +168,33 @@ for (const { editor, response, warning, formOwned } of [
         editor: true,
         response: {
             result: null,
+            conflict: { fields: [{ path: 'name', token: 'compare' }] },
+        },
+        warning: /This form needs to be reloaded/,
+    },
+    {
+        editor: true,
+        response: {
+            result: null,
+            conflict: { fields: [], reason: 'unavailable' },
+        },
+        warning: /Record unavailable/,
+    },
+    {
+        editor: true,
+        response: {
+            result: null,
             submitted: { state: {}, schema: [] },
             completion: { close: true },
         },
         warning: /saved.*reload/i,
     },
 ]) {
-    test(`a broken owner refresh preserves ${response.outcome ?? 'a completed write'} for ${editor ? 'an editor' : 'a direct action'}`, async (context) => {
+    const result =
+        response.outcome ??
+        (response.conflict?.reason ||
+            (response.conflict ? 'a conflict' : 'a completed write'))
+    test(`a broken owner refresh preserves ${result} for ${editor ? 'an editor' : 'a direct action'}`, async (context) => {
         const action = editor
             ? modalButton('settings.place', { label: 'Place order' })
             : {
@@ -185,7 +205,15 @@ for (const { editor, response, warning, formOwned } of [
                       action: { method: 'action', writing: true },
                   },
               }
-        if (editor) action.surfaces.modal.content = surfaceContent()
+        if (editor) {
+            action.surfaces.modal.content = surfaceContent()
+            if (response.conflict) {
+                const form = action.surfaces.modal.content.schema[0]
+                form.props.editBaseline = 'original'
+                form.props.state = { name: 'Local draft' }
+                form.schema = [surfaceField('editor')]
+            }
+        }
         action.props.successRedirectUrl = '#success'
         action.props.failureRedirectUrl = '#failure'
         const field = surfaceField('settings')
@@ -241,7 +269,17 @@ for (const { editor, response, warning, formOwned } of [
         await expect(
             (editor ? page.getByRole('dialog') : page).getByText(warning),
         ).toBeVisible()
-        await expect(submit).toBeDisabled()
+        if (response.conflict?.reason === 'unavailable') {
+            await expect(
+                page.getByRole('dialog').getByRole('textbox'),
+            ).toHaveCount(0)
+        } else {
+            await expect(submit).toBeDisabled()
+            if (response.conflict)
+                await expect(
+                    page.getByRole('dialog').getByRole('textbox'),
+                ).toHaveValue('Local draft')
+        }
         assert.equal(new URL(page.url()).hash, '')
     })
 }

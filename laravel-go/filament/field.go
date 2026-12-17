@@ -65,10 +65,13 @@ type Field interface {
 	// `json.Number` for numbers, or a hook's old value, to the type the
 	// field's React component sends back. Unchanged by default.
 	BrowserState(ctx *Context, value any) (any, error)
-	// SubmittedState converts the cleaned value to the one the submit handler
-	// receives, before SubmitUsing. Unchanged by default. Handle unvalidated
+	// SubmittedState converts the cleaned value to the one additional
+	// validation rules receive. Unchanged by default. Handle unvalidated
 	// values too: Distinct also converts siblings when validating one item.
 	SubmittedState(ctx *Context, value any) (any, error)
+	// SubmitValue converts a scalar field's value after validation and before
+	// SubmitUsing, such as an option value to a bool. Unchanged by default.
+	SubmitValue(value any) any
 	// ValidateState returns the validation message for value, after
 	// StripCharacters and Trim, or "" when it's valid. By default, a required field
 	// needs a value that isn't blank, as [ResolvedField.RequiredError] says.
@@ -813,6 +816,9 @@ func (f *FieldBase[Self]) BrowserState(_ *Context, value any) (any, error) { ret
 // SubmittedState returns value unchanged, as fields do by default.
 func (f *FieldBase[Self]) SubmittedState(_ *Context, value any) (any, error) { return value, nil }
 
+// SubmitValue leaves the validated value unchanged.
+func (f *FieldBase[Self]) SubmitValue(value any) any { return value }
+
 // ValidateState requires a value that isn't blank when the field is
 // required, as fields do by default.
 func (f *FieldBase[Self]) ValidateState(_ *Context, value any, field ResolvedField) (string, error) {
@@ -1124,8 +1130,7 @@ func (f *formField) fillValue(ctx context.Context, state *FormState, value any) 
 	return value, nil
 }
 
-// toSubmitted returns the value the submit handler receives, before
-// SubmitUsing.
+// toSubmitted returns the cleaned value additional validation rules receive.
 func (f *formField) toSubmitted(ctx context.Context, state *FormState, value any) (any, error) {
 	if f.ItemSchema() != nil {
 		return value, nil

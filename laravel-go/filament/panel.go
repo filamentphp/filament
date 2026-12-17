@@ -241,12 +241,15 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	app.ViewFuncs(viteFuncs)
 	app.Middleware(func(stack *laravel.Middleware) {
 		stack.Global.Prepend(p.decodeUploadState(uploadLimits))
+		if p.middlewareGroup == nil {
+			stack.Web.Prepend(web.MiddlewareFunc(p.limitFormBody))
+		}
 	})
 
 	var accountRoutes *routing.Router
 	register := func(route *routing.Router, _ *config.Config) {
 		if p.middlewareGroup != nil {
-			route = route.Middleware((*p.middlewareGroup)...)
+			route = route.Middleware(web.MiddlewareFunc(p.limitFormBody)).Middleware((*p.middlewareGroup)...)
 		}
 		route = route.Middleware(p.middleware...)
 		if p.auth != nil {
@@ -284,7 +287,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			// several times its size. The route's limit applies before any
 			// middleware reads the body, such as to find a CSRF token.
 			route.Post(url, p.callMethod(page, nil)).Name(pageName + ".methods").Limits(web.Limits{
-				Body: maxMethodBody, Uploads: uploadLimits[page], Files: 1,
+				Body: maxEditBody, Uploads: uploadLimits[page], Files: 1,
 			})
 		}
 	}
@@ -509,7 +512,9 @@ type methodRequest struct {
 	Arguments map[string]any `json:"arguments"`
 	// State holds the values of the form around the component, as the
 	// browser has them.
-	State map[string]any `json:"state"`
+	State        map[string]any `json:"state"`
+	EditBaseline string         `json:"editBaseline"`
+	Resolutions  map[string]any `json:"resolutions"`
 	// Updated holds, for a form's afterStateUpdated and submit, the state
 	// paths of the fields the user changed since the browser's last request,
 	// in the order of their last change, whose hooks run. Other methods
@@ -524,6 +529,7 @@ type methodRequest struct {
 	nested   *methodRequest
 	saved    bool
 	applied  bool
+	moves    uploadMoves
 	terminal *actionOutcome
 }
 
@@ -538,9 +544,23 @@ func (r *methodRequest) innermost() (*methodRequest, int) {
 	return r, depth
 }
 
-// maxMethodBody is the largest body, in bytes, of a request that calls a
-// component's method. A larger one fails with a 413.
-const maxMethodBody = 512 << 10
+// A baseline should not reduce the space available for the form's values.
+const (
+	maxMethodBody = 512 << 10
+	maxEditBody   = 2 * maxMethodBody
+)
+
+// Only JSON method calls can carry an edit baseline. Keep Laravel's original
+// text field limit for multipart forms, independently of the uploaded files.
+func (p *Panel) limitFormBody(request *web.Request, next web.Next) *web.Response {
+	if request.Method == http.MethodPost && !request.IsJSON() && request.RouteIs("filament."+p.id+".pages.*.methods") {
+		limits := request.Limits()
+		limits.Body = maxMethodBody
+		request.SetLimits(limits)
+	}
+
+	return next(request)
+}
 
 // maxNameBytes is the longest component key or method name, in bytes, a
 // request may send.
@@ -576,11 +596,25 @@ func (m maxBytes) Validate(_ context.Context, field validation.Field) error {
 // URLs and logs. An unknown component or method is a 404.
 func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 	return func(r *web.Request) (result *web.Response) {
-		if operations, ok := r.Header["X-Filament-Upload"]; ok {
+		operations, upload := r.Header["X-Filament-Upload"]
+		keys, direct := r.Header["X-Filament-Form"]
+		size := r.ContentLength
+		if size < 0 && r.IsJSON() {
+			data, err := r.PeekBody(maxEditBody + 1)
+			if err != nil {
+				return web.Fail(err)
+			}
+			size = int64(len(data))
+		}
+		if size > maxMethodBody && r.IsJSON() && (upload || direct) {
+			return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "The POST data is too large."))
+		}
+
+		if upload {
 			return page.handleUpload(p.withMemo(r, page), operations)
 		}
 
-		if keys, direct := r.Header["X-Filament-Form"]; direct || afterSubmit != nil {
+		if direct || afterSubmit != nil {
 			input, err := r.Bind[map[string]any]()
 			if err != nil {
 				return submissionFailure(r, err)
@@ -617,6 +651,33 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 
 		if _, inertiaVisit := r.Header[http.CanonicalHeaderKey("X-Inertia")]; inertiaVisit {
 			return web.Fail(web.Errorf(http.StatusBadRequest, "Component methods must be called with JSON, not an Inertia visit."))
+		}
+
+		if size > maxMethodBody {
+			target, err := r.Bind[map[string]any]()
+			if err != nil {
+				return web.Fail(err)
+			}
+			for target != nil {
+				if baseline, ok := target["editBaseline"].(string); ok {
+					size -= int64(len(baseline))
+					choices, _ := target["resolutions"].(map[string]any)
+					for _, value := range choices {
+						choice, _ := value.(map[string]any)
+						token, _ := choice["token"].(string)
+						size -= int64(len(token))
+					}
+				}
+				method, _ := target["method"].(string)
+				if method != "surface" && method != "applySurface" && method != "readSurface" {
+					break
+				}
+				arguments, _ := target["arguments"].(map[string]any)
+				target, _ = arguments["request"].(map[string]any)
+			}
+			if size > maxMethodBody {
+				return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "The POST data is too large."))
+			}
 		}
 
 		body, err := r.Validate[methodRequest]()

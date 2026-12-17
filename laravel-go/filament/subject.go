@@ -13,6 +13,7 @@ type Subject struct {
 	subjectType  reflect.Type
 	resolverType reflect.Type
 	resolve      func(*Context) (any, error)
+	fixed        bool
 }
 
 // NewSubject identifies a native type without constructing an instance.
@@ -24,10 +25,12 @@ func NewSubject[T any]() *Subject {
 // [Subject.ResolveUsing] on a map subject for request-specific values instead.
 func NewMapSubject(values map[string]any) *Subject {
 	snapshot := cloneValue(values).(map[string]any)
-
-	return NewSubject[map[string]any]().ResolveUsing(func(*Context) (*map[string]any, error) {
+	subject := NewSubject[map[string]any]().ResolveUsing(func(*Context) (*map[string]any, error) {
 		return &snapshot, nil
 	})
+	subject.fixed = true
+
+	return subject
 }
 
 // ResolveUsing resolves an existing instance on the server. The callback must
@@ -35,6 +38,7 @@ func NewMapSubject(values map[string]any) *Subject {
 // Errors reach the host unchanged; a nil instance is a configuration error,
 // never a request to create an instance instead.
 func (s *Subject) ResolveUsing[T any](resolve func(ctx *Context) (*T, error)) *Subject {
+	s.fixed = false
 	s.resolverType = reflect.TypeFor[T]()
 	s.resolve = func(ctx *Context) (any, error) {
 		instance, err := resolve(ctx)

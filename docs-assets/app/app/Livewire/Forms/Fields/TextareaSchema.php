@@ -9,6 +9,9 @@ use Filament\Schemas\Components\Group;
 
 class TextareaSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

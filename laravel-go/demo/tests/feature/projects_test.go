@@ -35,22 +35,26 @@ func TestSharingOneProjectNameKeepsProjectEditorsAndRefreshScopesSeparate(t *tes
 	owner.PostJSON(path, read).AssertNotFound()
 	reader.PostJSON(path, projectSubmission(map[string]any{"name": "Private", "id": project.ID, "owner": project.Owner, "tasks": []string{}})).AssertOK()
 	client.AssertDatabaseCount("projects", 2).AssertDatabaseHas("projects", db.Values{"id": project.ID, "name": "Release"})
-	owner.Get(path).AssertOK().AssertProp("page.schema.0.schema.0.props.content", "Release").AssertDontSee("Private")
+	ownerPage := owner.Get(path).AssertOK().AssertProp("page.schema.0.schema.0.props.content", "Release").AssertDontSee("Private")
 
 	broadcasts := broadcasttest.New(client)
-	owner.PostJSON(path, projectSubmission(map[string]any{"name": "Launch", "tasks": []string{}})).AssertOK()
+	update := projectSubmission(map[string]any{"name": "Launch", "tasks": []string{}})
+	update["editBaseline"] = ownerPage.Prop[string]("page.schema.1.schema.0.props.editBaseline")
+	owner.PostJSON(path, update).AssertOK()
 	messages := broadcasts.Broadcasts()
 	if len(messages) != 1 || messages[0].Channels[0].String() != subscription["channel"] {
 		t.Fatal("expected a signal for the shared project")
 	}
 	reader.PostJSON(path, read).AssertOK().AssertJSONPath("result.schema.0.props.content", "Launch").AssertJSONCount("result.schema", 1)
-	reader.Get(path).AssertProp("page.schema.1.schema.0.props.state.name", "Private")
+	readerPage := reader.Get(path).AssertProp("page.schema.1.schema.0.props.state.name", "Private")
 
 	if err := model.Delete(client.Context(), &project); err != nil {
 		t.Fatal(err)
 	}
 	reader.PostJSON(path, read).AssertNotFound()
-	reader.PostJSON(path, projectSubmission(map[string]any{"name": "Still private", "tasks": []string{}})).AssertOK()
+	private := projectSubmission(map[string]any{"name": "Still private", "tasks": []string{}})
+	private["editBaseline"] = readerPage.Prop[string]("page.schema.1.schema.0.props.editBaseline")
+	reader.PostJSON(path, private).AssertOK()
 	reader.Get(path).AssertOK().AssertProp("page.schema.0.hidden", true).AssertPropMissing("page.schema.0.realtime").
 		AssertProp("page.schema.1.schema.0.props.state.name", "Still private")
 }
@@ -128,16 +132,20 @@ func TestProjectSessionContinuesEditingAndOrdersOwnedTasks(t *testing.T) {
 
 	// A concurrent refresh can save the session as it was before the first save.
 	client = tests.AnotherBrowser(client).WithSession(map[string]any{"project-owner": project.Owner})
-	client.PostJSON("/admin/projects", projectSubmission(map[string]any{
+	update := projectSubmission(map[string]any{
 		"name": "Launch", "id": 999, "tasks": []string{"new", "retained"}, "tasks.new.name": "Prepare",
 		"tasks.retained._record": task.ID, "tasks.retained.name": "Approve",
-	})).AssertOK().AssertJSONFragment(map[string]any{
+	})
+	update["editBaseline"] = created.JSON[map[string]any]()["submitted"].(map[string]any)["editBaseline"]
+	client.PostJSON("/admin/projects", update).AssertOK().AssertJSONFragment(map[string]any{
 		"tasks.0.name": "Prepare", "tasks.1._record": task.ID, "tasks.1.name": "Approve",
 	})
 	client.AssertDatabaseCount("projects", 1).AssertDatabaseHas("tasks", db.Values{"id": task.ID, "position": 2})
-	client.Get("/admin/projects").AssertOK().AssertProp("page.schema.0.schema.0.props.state.name", "Launch")
+	page := client.Get("/admin/projects").AssertOK().AssertProp("page.schema.0.schema.0.props.state.name", "Launch")
 	client.Get("/admin/tables").AssertOK().AssertProp("page.schema.2.schema.0.props.records.0.cells.0.props.state", "Launch")
-	client.PostJSON("/admin/projects", projectSubmission(map[string]any{"name": "Launch", "tasks": []string{}})).AssertOK().AssertJSONMissingPath("errors")
+	clear := projectSubmission(map[string]any{"name": "Launch", "tasks": []string{}})
+	clear["editBaseline"] = page.Prop[string]("page.schema.0.schema.0.props.editBaseline")
+	client.PostJSON("/admin/projects", clear).AssertOK().AssertJSONMissingPath("errors")
 	client.AssertDatabaseCount("tasks", 0)
 }
 
@@ -154,9 +162,10 @@ func TestClearingALockedBriefRollsBackProjectChanges(t *testing.T) {
 	if err := model.Save(client.Context(), &brief); err != nil {
 		t.Fatal(err)
 	}
-	client.Get("/admin/projects").AssertOK().AssertProp("page.schema.0.schema.0.schema.2.schema.1.props.content", "This brief is locked against deletion.")
+	page := client.Get("/admin/projects").AssertOK().AssertProp("page.schema.0.schema.0.schema.2.schema.1.props.content", "This brief is locked against deletion.")
 
 	clear := projectSubmission(map[string]any{"name": "Updated", "tasks": []string{}, "brief.summary": ""})
+	clear["editBaseline"] = page.Prop[string]("page.schema.0.schema.0.props.editBaseline")
 	client.PostJSON("/admin/projects", clear).AssertStatus(http.StatusForbidden)
 	client.AssertDatabaseHas("projects", db.Values{"id": brief.ProjectID, "name": "Release"}).
 		AssertDatabaseHas("project_briefs", db.Values{"id": brief.ID, "summary": "December launch"})
@@ -165,6 +174,7 @@ func TestClearingALockedBriefRollsBackProjectChanges(t *testing.T) {
 	if err := model.Save(client.Context(), &brief); err != nil {
 		t.Fatal(err)
 	}
+	clear["editBaseline"] = client.Get("/admin/projects").AssertOK().Prop[string]("page.schema.0.schema.0.props.editBaseline")
 	client.PostJSON("/admin/projects", clear).AssertOK().AssertJSONMissingPath("errors")
 	client.AssertDatabaseCount("project_briefs", 0)
 }
@@ -195,10 +205,13 @@ func TestForeignTasksAndRevokedProjectOwnershipAreRejected(t *testing.T) {
 	if err := model.Create(client.Context(), &task); err != nil {
 		t.Fatal(err)
 	}
-	browser := client.WithSession(map[string]any{"project-owner": project.Owner, "project-id": project.ID}).WithHeader("Accept", "application/json")
-	browser.PostJSON("/admin/projects", projectSubmission(map[string]any{
+	browser := client.WithSession(map[string]any{"project-owner": project.Owner, "project-id": project.ID})
+	baseline := browser.Get("/admin/projects").AssertOK().Prop[string]("page.schema.0.schema.0.props.editBaseline")
+	update := projectSubmission(map[string]any{
 		"name": "Changed", "tasks": []string{"foreign"}, "tasks.foreign._record": task.ID, "tasks.foreign.name": "Changed",
-	})).AssertStatus(http.StatusNotFound)
+	})
+	update["editBaseline"] = baseline
+	browser.PostJSON("/admin/projects", update).AssertStatus(http.StatusNotFound)
 	client.AssertDatabaseHas("projects", db.Values{"id": project.ID, "name": "Mine"}).
 		AssertDatabaseHas("tasks", db.Values{"id": task.ID, "name": "Foreign"})
 
@@ -206,7 +219,8 @@ func TestForeignTasksAndRevokedProjectOwnershipAreRejected(t *testing.T) {
 	if err := model.Save(client.Context(), &project); err != nil {
 		t.Fatal(err)
 	}
-	browser.Get("/admin/projects").AssertStatus(http.StatusNotFound)
-	browser.PostJSON("/admin/projects", projectSubmission(map[string]any{"name": "Changed", "tasks": []string{}})).AssertStatus(http.StatusNotFound)
+	browser.WithHeader("Accept", "application/json").Get("/admin/projects").AssertStatus(http.StatusNotFound)
+	update["state"] = map[string]any{"name": "Changed", "tasks": []string{}}
+	browser.PostJSON("/admin/projects", update).AssertStatus(http.StatusNotFound)
 	client.AssertDatabaseHas("projects", db.Values{"id": project.ID, "name": "Mine"})
 }

@@ -42,6 +42,107 @@ SimpleHeader::new("Welcome back")
 
 <DynamicSetting language="rust" methods="heading() logo()" expressions="browser" />
 
+## Grouping fields in a fieldset
+
+Use `Fieldset` to group related components under a legend. It has a border and two columns from 64rem wide by default. You may set a different grid with `columns()`:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::{Breakpoint, Fieldset};
+
+Fieldset::new("Address")
+    .columns([(Breakpoint::Default, 1), (Breakpoint::Md, 2)])
+    .schema([
+        TextInput::new("city"),
+        TextInput::new("country"),
+    ])
+```
+
+The legend names the group for screen readers. Each field keeps its own label and validation messages. A fieldset may contain fields, read-only entries and nested layouts, and does not submit or save data on its own.
+
+You may replace the legend with `label()`, or remove it with `label("")`. Keep a meaningful legend when the group needs an accessible name. `columns()` updates only the breakpoints you set, retaining the default two columns at `lg` unless you override it.
+
+<DynamicSetting language="rust" methods="label()" expressions="browser" />
+
+### Using HTML in the legend
+
+You may pass an `HtmlString` to `new()` or `label()` for an HTML legend. Filament sanitizes it to inline formatting before rendering:
+
+```rust
+use filament::HtmlString;
+use filament::forms::TextInput;
+use filament::schemas::Fieldset;
+
+Fieldset::new(HtmlString::new("<strong>Billing</strong> address"))
+    .schema([
+        TextInput::new("city"),
+        TextInput::new("country"),
+    ])
+```
+
+### Hiding the legend
+
+Use `hidden_label(true)` to visually hide the legend while keeping the group's accessible name:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Fieldset;
+
+Fieldset::new("Address")
+    .hidden_label(true)
+    .schema([
+        TextInput::new("city"),
+        TextInput::new("country"),
+    ])
+```
+
+Use `hidden_label(false)` to show it again. Removing the legend with `label("")` also removes its accessible name.
+
+Links in a hidden legend render as text so they cannot receive focus.
+
+<DynamicSetting language="rust" methods="hidden_label()" expressions="browser" />
+
+### Marking the legend as required
+
+Use `mark_as_required(true)` to show a required mark beside the legend. The group announces the mark to screen readers; it does not make its child fields required or change their validation:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Fieldset;
+
+Fieldset::new("Address")
+    .mark_as_required(true)
+    .schema([
+        TextInput::new("city")
+            .required(true),
+        TextInput::new("country")
+            .required(true),
+    ])
+```
+
+Use `mark_as_required(false)` to remove the mark. Child validation rules do not add a group-level mark automatically.
+
+<DynamicSetting language="rust" methods="mark_as_required()" expressions="browser" />
+
+### Removing the border from a fieldset
+
+Use `contained(false)` to remove the border without removing the legend or its association with the fields:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Fieldset;
+
+Fieldset::new("Contact")
+    .contained(false)
+    .schema([TextInput::new("name")])
+```
+
+<DynamicSetting language="rust" methods="contained()" expressions="browser" />
+
+Use `contained(true)` to restore the border.
+
+Like other containers, fieldsets support [state paths](overview#nesting-state), visibility, disabling, [schema callbacks](overview#working-out-components-from-the-forms-state) and [relationships](../forms/persistence#saving-owned-relationships).
+
 ## Grid system
 
 Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `columns()`. With `columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:

@@ -6,6 +6,8 @@ mod actions;
 mod common;
 #[path = "conformance/entries.rs"]
 mod entries;
+#[path = "conformance/fieldsets.rs"]
+mod fieldsets;
 #[path = "conformance/fill_callbacks.rs"]
 mod fill_callbacks;
 #[path = "conformance/persistence.rs"]
@@ -34,7 +36,7 @@ use filament::actions::{Action, ActionGroup};
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
     BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
-    InputType, Repeater, ResolvedField, Select, SelectOption, TextInput,
+    InputType, Radio, Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
@@ -204,6 +206,7 @@ fn fixture() -> Panel {
         dynamic_items(),
         section_slots::page(),
         section_slots::labels(),
+        fieldsets::page(),
         actions::page(),
         actions::outcomes(),
         entries::page(),
@@ -304,10 +307,24 @@ fn fixture() -> Panel {
         tables::page(),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
+        persistence::manual_edit(),
         item_defaults(),
         record_items(),
         Page::new("text-colors").content([text_colors()]),
         Page::new("custom-colors").content([custom_colors()]),
+        Page::new("radio").content([Form::new("settings").schema([
+            Radio::new("status")
+                .options([
+                    ("draft", "Draft"),
+                    ("published", "Published"),
+                    ("archived", "Archived"),
+                ])
+                .descriptions([("draft", "Not visible")])
+                .disable_option_when(|_, value, _| async move { Ok(value == "archived") })
+                .cards(true)
+                .required(true),
+            Radio::new("notify").boolean().inline(true),
+        ])]),
         checkboxes(),
         selects(),
         select_actions(),
@@ -4869,6 +4886,22 @@ fn navigation() -> Panel {
         ])
 }
 
+fn replace_edit_tokens(data: &mut Value, baseline: &Value, details: &Value, comparison: &Value) {
+    let token = match data["editBaseline"].as_str() {
+        Some("$editBaseline") => Some(baseline),
+        Some("$detailsBaseline") => Some(details),
+        _ => None,
+    };
+    if let Some(token) = token {
+        assert!(token.is_string(), "previous edit baseline");
+        data["editBaseline"] = token.clone();
+    }
+    if data["resolutions"]["headline"]["token"] == "$comparison" {
+        assert!(comparison.is_string(), "previous comparison");
+        data["resolutions"]["headline"]["token"] = comparison.clone();
+    }
+}
+
 fn projects() -> Panel<User> {
     Panel::new("projects")
         .brand_name("Projects")
@@ -4912,6 +4945,10 @@ fn projects() -> Panel<User> {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "each case shares its app, edit tokens, subscription and uploads across steps"
+)]
 async fn every_conformance_case_passes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
     let schema: Value = serde_json::from_str(
@@ -4933,22 +4970,29 @@ async fn every_conformance_case_passes() {
             .to_string();
         let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
-        let app = user::configure([fixture(), navigation()])
-            .with_providers(|providers| {
-                providers.add(
-                    Panel::new("staff")
-                        .brand_name("Staff")
-                        .login::<User>()
-                        .can_access_panel(true),
-                );
-                providers.add(projects());
-                providers.add(
-                    Realtime::new()
-                        .observe::<Post>()
-                        .scope_using(|_| async { Ok("reader".to_owned()) }),
-                );
-            })
-            .create();
+        let builder = user::configure([fixture(), navigation()]).with_providers(|providers| {
+            providers.add(
+                Panel::new("staff")
+                    .brand_name("Staff")
+                    .login::<User>()
+                    .can_access_panel(true),
+            );
+            providers.add(projects());
+            providers.add(
+                Realtime::new()
+                    .observe::<Post>()
+                    .scope_using(|_| async { Ok("reader".to_owned()) }),
+            );
+        });
+        let app = if name.starts_with("cases/persistence/") {
+            let app = builder.with_migrations(persistence::migrations()).create();
+            app.scope(persistence::seed)
+                .await
+                .expect("persistence fixture");
+            app
+        } else {
+            builder.create()
+        };
         let steps = case["steps"].as_array_mut().expect("steps");
         if steps
             .iter()
@@ -4961,11 +5005,17 @@ async fn every_conformance_case_passes() {
 
         let mut uploaded: Option<Value> = None;
         let mut realtime_scope: Option<Value> = None;
+        let mut baseline = Value::Null;
+        let mut details_baseline = Value::Null;
+        let mut comparison = Value::Null;
         for (index, step) in steps.iter_mut().enumerate() {
             let mut want = expected(&step["response"]);
-            if step["request"]["json"]["arguments"]["scope"] == "$realtimeScope" {
-                step["request"]["json"]["arguments"]["scope"] =
-                    realtime_scope.clone().expect("real-time subscription");
+            if let Some(data) = step["request"].get_mut("json") {
+                replace_edit_tokens(data, &baseline, &details_baseline, &comparison);
+                if data["arguments"]["scope"] == "$realtimeScope" {
+                    data["arguments"]["scope"] =
+                        realtime_scope.clone().expect("real-time subscription");
+                }
             }
             for message in [&mut step["request"], &mut want] {
                 if message["json"]["reference"] == "$upload" {
@@ -4987,6 +5037,27 @@ async fn every_conformance_case_passes() {
                     problems.join("\n  ")
                 );
                 break;
+            }
+            if matches!(
+                step["request"]["path"].as_str(),
+                Some("/admin/persistence" | "/admin/manual-edit")
+            ) && want["status"] == 200
+            {
+                let body = response.json();
+                if step["request"]["method"] == "GET" {
+                    let index = usize::from(step["request"]["path"] == "/admin/persistence");
+                    baseline =
+                        body["props"]["page"]["schema"][index]["props"]["editBaseline"].clone();
+                    details_baseline =
+                        body["props"]["page"]["schema"][2]["props"]["editBaseline"].clone();
+                } else if step["request"]["json"]["component"] == "details"
+                    && let Some(extended) = body.get("editBaseline")
+                {
+                    details_baseline = extended.clone();
+                }
+                if let Some(token) = body["conflict"]["fields"][0].get("token") {
+                    comparison = token.clone();
+                }
             }
             if step["request"]["method"] == "GET"
                 && matches!(

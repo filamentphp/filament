@@ -299,6 +299,33 @@ Action::make('editTitle')
 
 `Get` and `Set` read and write the surrounding draft. To [preview fields](../infolists/overview#showing-entries-alongside-fields) in the editor, pass a schema with `fromState()` to `schema()`.
 
+### Comparing choices in a modal
+
+Use [radio cards](../forms/radio#displaying-options-as-cards) to compare two options. This action changes only the project's visibility in the surrounding draft. Canceling leaves the draft untouched.
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\Radio;
+use Filament\Forms\Set;
+use Filament\Schemas\Components\Modal;
+
+Action::make('chooseVisibility')
+    ->modal(Modal::make()->submitActionLabel('Apply'))
+    ->schema([
+        Radio::make('visibility')
+            ->options(['team' => 'Team', 'company' => 'Company'])
+            ->descriptions([
+                'team' => 'Only project members can read the brief.',
+                'company' => 'Everyone in your company can read the brief.',
+            ])
+            ->cards()
+            ->required(),
+    ])
+    ->action(static function (array $data, Set $set): void {
+        $set('visibility', $data['visibility']);
+    });
+```
+
 ### Filling the form on the server
 
 Pass a callback to `fillForm()` to apply the form's normal fill transformations instead of [copying browser values](modals#initializing-from-the-current-owner-draft):

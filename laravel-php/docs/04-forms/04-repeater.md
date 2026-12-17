@@ -554,7 +554,7 @@ To change the messages, pass the `distinct`, `distinct.only_one_must_be_selected
 
 #### Automatically fixing indistinct state
 
-If you'd like a [select](select) to fix indistinct state automatically, you can use the `fixIndistinctState()` method:
+Use `fixIndistinctState()` on a [select](select) or [radio group](radio) to clear duplicate choices automatically:
 
 ```php
 use Filament\Forms\Components\Repeater;
@@ -573,11 +573,11 @@ Repeater::make('members')
 
 <DynamicSetting language="php" methods="fixIndistinctState()" expressions="none" />
 
-When a user chooses an option in one item, Filament removes it from the same select in the repeater's other items. A single select there loses its value, and a multiple select loses that option. This method also enables `distinct()` and `live()` on the select.
+When a user chooses an option in one item, Filament removes it from the same field in the repeater's other items. A single select or radio group there loses its value, and a multiple select loses that option. This method also enables `distinct()` and `live()` on the field.
 
 #### Disabling options when they are already selected in another item
 
-If you'd like to disable a [select](select)'s options when they are already selected in another item, you can use the `disableOptionsWhenSelectedInSiblingRepeaterItems()` method:
+Use `disableOptionsWhenSelectedInSiblingRepeaterItems()` on a [select](select) or [radio group](radio) to disable options already selected in another item:
 
 ```php
 use Filament\Forms\Components\Repeater;
@@ -594,7 +594,7 @@ Repeater::make('members')
     ]);
 ```
 
-An item's own choices stay enabled. This method also enables `distinct()` and `live()` on the select. To [disable more options](select#disabling-specific-options), chain `disableOptionWhen()`, and both conditions apply.
+An item's own choices stay enabled. This method also enables `distinct()` and `live()` on the field. To [disable more options](select#disabling-specific-options), chain `disableOptionWhen()`, and both conditions apply.
 
 ## Limiting item processing
 
@@ -626,7 +626,7 @@ Filament falls back to requests for a repeater when an edit depends on the serve
 - A callback on `addable()`, `deletable()`, `cloneable()`, `reorderable()`, `itemLabel()` or `maxItems()`, a customized button or an extra item action sends every edit to the server. Use [expressions](../schemas/expressions) to keep these settings in the browser.
 - A default callback or `fillUsing()` on a field inside the items makes adding request the server.
 - A [custom field](custom-fields#supporting-local-repeater-edits) without reusable rendering, a server search, a relationship or `fillUsing()` on the repeater makes adding and cloning request the server.
-- A select with `disableOptionsWhenSelectedInSiblingRepeaterItems()` refreshes its options on the server when you add, clone or delete an item.
+- A select or radio group with `disableOptionsWhenSelectedInSiblingRepeaterItems()` refreshes its options on the server when you add, clone or delete an item.
 
 The page sends an example item to the browser even when the repeater is empty, so don't put protected information in item defaults or options.
 

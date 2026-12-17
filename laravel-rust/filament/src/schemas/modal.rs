@@ -373,7 +373,11 @@ impl Modal {
         });
         if !surface.lazy.unwrap_or_else(|| surface.has_body()) {
             definition["content"] = surface
-                .prepare(&context.with_arguments(Map::new()), self.footer_schema())
+                .prepare(
+                    &context.with_arguments(Map::new()),
+                    name,
+                    self.footer_schema(),
+                )
                 .await?;
         }
         Ok(definition)

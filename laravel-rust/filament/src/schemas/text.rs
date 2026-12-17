@@ -194,7 +194,7 @@ impl From<HtmlString> for Component {
     }
 }
 
-/// The plain or HTML setting that [`Text::content`] accepts. `Kind` is inferred.
+/// A plain or HTML setting for text and legends. `Kind` is inferred.
 #[derive(Debug)]
 pub struct TextContent<Kind>(pub(super) Content, PhantomData<fn() -> Kind>);
 

@@ -186,6 +186,10 @@ interface SurfaceOwnerValue {
 
 const SurfaceOwnerContext = createContext<SurfaceOwnerValue | null>(null)
 
+// Reopening a serialized editor after access was lost must ask the server
+// to prepare it again, rather than showing the original values.
+const unavailableContent = new WeakSet<SurfaceContent>()
+
 export type SurfaceAnchor = RefObject<Pick<
     SurfaceOwnerValue,
     'open' | 'canOpen'
@@ -320,9 +324,11 @@ export function SurfaceOwner({
             scope,
             ...opening,
             values,
-            content: definition.content
-                ? initializeContent(definition.content, values)
-                : null,
+            content:
+                definition.content &&
+                !unavailableContent.has(definition.content)
+                    ? initializeContent(definition.content, values)
+                    : null,
             restoreFocus: true,
             version: actions ? ++actions.version : 0,
             confirmation: {
@@ -512,6 +518,11 @@ function MountedSurface({
                 }
             },
             isBusy: () => writes.current > 0 || submissions.current > 0,
+            unavailable: () => {
+                const content = latest.current.definition.content
+                if (content) unavailableContent.add(content)
+                parentActivity?.unavailable()
+            },
             dirty: (owner, check) => {
                 if (check) dirties.set(owner, check)
                 else dirties.delete(owner)
@@ -684,7 +695,7 @@ function MountedSurface({
 
     const transport = useMemo<FormTransport>(
         () =>
-            async (request, signal, mode = 'read', repeat) => {
+            async (request, signal, mode = 'read', repeat, unsavedDraft) => {
                 guard()
                 signal?.throwIfAborted()
                 const execution = new AbortController()
@@ -731,10 +742,21 @@ function MountedSurface({
                                             return
                                         }
                                         if (
-                                            applied?.completion &&
-                                            !applied.outcome &&
-                                            !hasValidationErrors(response)
-                                        ) {
+                                            !applied ||
+                                            applied.outcome ||
+                                            hasValidationErrors(response)
+                                        )
+                                            return
+
+                                        // Applying the owner's schema already unmounted the editor.
+                                        const draft = unsavedDraft?.(applied)
+                                        if (draft) {
+                                            latest.current.ownerForm?.recoverDraft(
+                                                draft,
+                                            )
+                                            return
+                                        }
+                                        if (applied.completion) {
                                             invocation.succeeded?.(
                                                 repeat || !!applied.replacement,
                                             )
@@ -836,7 +858,8 @@ function MountedSurface({
                                         feedback={feedback?.message}
                                         submitBlocked={feedback?.blocked}
                                         pending={pending}
-                                        close={() => {
+                                        onOpenChange={(next) => {
+                                            if (next) return true
                                             activity.close()
                                             return false
                                         }}

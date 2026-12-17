@@ -44,6 +44,110 @@ SimpleHeader::make('Welcome back')
 
 <DynamicSetting language="php" methods="heading() logo()" expressions="browser" />
 
+## Grouping fields in a fieldset
+
+Use `Fieldset` to group related components under a legend. It has a border and two columns from 64rem wide by default. You may set a different grid with `columns()`:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Fieldset;
+
+Fieldset::make('Address')
+    ->columns(['default' => 1, 'md' => 2])
+    ->schema([
+        TextInput::make('city'),
+        TextInput::make('country'),
+    ]);
+```
+
+The legend names the group for screen readers. Each field keeps its own label and validation messages. A fieldset may contain fields, read-only entries and nested layouts, and does not submit or save data on its own.
+
+You may replace the legend with `label()`, or remove it with `label(null)`. Keep a meaningful legend when the group needs an accessible name. `columns()` updates only the breakpoints you set, retaining the default two columns at `lg` unless you override it.
+
+<DynamicSetting language="php" methods="label()" expressions="browser" />
+
+### Using HTML in the legend
+
+You may pass an `HtmlString` to `make()` or `label()` for an HTML legend. Filament sanitizes it to inline formatting before rendering:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Fieldset;
+use Illuminate\Support\HtmlString;
+
+Fieldset::make(new HtmlString('<strong>Billing</strong> address'))
+    ->schema([
+        TextInput::make('city'),
+        TextInput::make('country'),
+    ]);
+```
+
+### Hiding the legend
+
+Use `hiddenLabel()` to visually hide the legend while keeping the group's accessible name:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Fieldset;
+
+Fieldset::make('Address')
+    ->hiddenLabel()
+    ->schema([
+        TextInput::make('city'),
+        TextInput::make('country'),
+    ]);
+```
+
+Use `hiddenLabel(false)` to show it again. Removing the legend with `label(null)` also removes its accessible name.
+
+Links in a hidden legend render as text so they cannot receive focus.
+
+<DynamicSetting language="php" methods="hiddenLabel()" expressions="browser" />
+
+### Marking the legend as required
+
+Use `markAsRequired()` to show a required mark beside the legend. The group announces the mark to screen readers; it does not make its child fields required or change their validation:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Fieldset;
+
+Fieldset::make('Address')
+    ->markAsRequired()
+    ->schema([
+        TextInput::make('city')
+            ->required(),
+        TextInput::make('country')
+            ->required(),
+    ]);
+```
+
+Use `markAsRequired(false)` or `markAsRequired(null)` to remove the mark. Child validation rules do not add a group-level mark automatically.
+
+<DynamicSetting language="php" methods="markAsRequired()" expressions="browser" />
+
+### Removing the border from a fieldset
+
+Use `contained(false)` to remove the border without removing the legend or its association with the fields:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Fieldset;
+
+Fieldset::make('Address')
+    ->contained(false)
+    ->schema([
+        TextInput::make('city'),
+        TextInput::make('country'),
+    ]);
+```
+
+Use `contained()` or `contained(true)` to restore the border.
+
+<DynamicSetting language="php" methods="contained()" expressions="browser" />
+
+Like other containers, fieldsets support [state paths](overview#nesting-state), visibility, disabling, [schema callbacks](overview#working-out-components-from-the-forms-state) and [relationships](../forms/persistence#saving-owned-relationships).
+
 ## Grid system
 
 Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `columns()`. With `columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:

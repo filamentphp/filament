@@ -49,6 +49,124 @@ schemas.NewSimpleHeader("Welcome back").
 
 Use `WithoutLogo()` to remove the logo from an existing header.
 
+## Grouping fields in a fieldset
+
+Use `Fieldset` to group related components under a legend. It has a border and two columns from 64rem wide by default. You may set a different grid with `Columns()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewFieldset("Address").
+	Columns(filament.Columns{"default": 1, "md": 2}).
+	Schema([]filament.Component{
+		forms.NewTextInput("city"),
+		forms.NewTextInput("country"),
+	})
+```
+
+The legend names the group for screen readers. Each field keeps its own label and validation messages. A fieldset may contain fields, read-only entries and nested layouts, and does not submit or save data on its own.
+
+You may replace the legend with `Label()`, or remove it with `Label("")`. Keep a meaningful legend when the group needs an accessible name. `Columns()` updates only the breakpoints you set, retaining the default two columns at `lg` unless you override it.
+
+<DynamicSetting language="go" methods="Label()" expressions="browser" />
+
+### Using HTML in the legend
+
+You may pass an `HTMLString` to `NewFieldset()` or `Label()` for an HTML legend. Filament sanitizes it to inline formatting before rendering:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewFieldset(filament.HTMLString("<strong>Billing</strong> address")).
+	Schema([]filament.Component{
+		forms.NewTextInput("city"),
+		forms.NewTextInput("country"),
+	})
+```
+
+### Hiding the legend
+
+Use `HiddenLabel(true)` to visually hide the legend while keeping the group's accessible name:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewFieldset("Address").
+	HiddenLabel(true).
+	Schema([]filament.Component{
+		forms.NewTextInput("city"),
+		forms.NewTextInput("country"),
+	})
+```
+
+Use `HiddenLabel(false)` to show it again. Removing the legend with `Label("")` also removes its accessible name.
+
+Links in a hidden legend render as text so they cannot receive focus.
+
+<DynamicSetting language="go" methods="HiddenLabel()" expressions="browser" />
+
+### Marking the legend as required
+
+Use `MarkAsRequired(true)` to show a required mark beside the legend. The group announces the mark to screen readers; it does not make its child fields required or change their validation:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewFieldset("Address").
+	MarkAsRequired(true).
+	Schema([]filament.Component{
+		forms.NewTextInput("city").
+			Required(true),
+		forms.NewTextInput("country").
+			Required(true),
+	})
+```
+
+Use `MarkAsRequired(false)` to remove the mark. Child validation rules do not add a group-level mark automatically.
+
+<DynamicSetting language="go" methods="MarkAsRequired()" expressions="browser" />
+
+### Removing the border from a fieldset
+
+Use `Contained(false)` to remove the border while keeping the semantic link between the legend and its components:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewFieldset("Address").
+	Contained(false).
+	Columns(1).
+	Schema([]filament.Component{
+		forms.NewTextInput("city"),
+	})
+```
+
+Use `Contained(true)` to restore the border.
+
+<DynamicSetting language="go" methods="Contained()" expressions="browser" />
+
+Like other containers, fieldsets support [state paths](overview#nesting-state), visibility, disabling, [schema callbacks](overview#working-out-components-from-the-forms-state) and [relationships](../forms/persistence#saving-owned-relationships).
+
 ## Grid system
 
 Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `Columns()`. With `Columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:

@@ -1,7 +1,9 @@
 import {
+    builtInRenderers,
     openAction,
     registerComponents,
     Schema,
+    type RadioFieldProps,
     type SchemaComponent,
     useComponentMethod,
     useField,
@@ -117,6 +119,22 @@ function RepresentationField({ name }: { name: string }) {
     return <output aria-label={name}>{JSON.stringify(field.value)}</output>
 }
 
+// A disabled fieldset blocks native controls but not a custom editor.
+function EditableField({ name, label }: { name: string; label: string }) {
+    const field = useField({ name, live: null })
+    return (
+        <div
+            role="textbox"
+            aria-label={label}
+            contentEditable
+            suppressContentEditableWarning
+            onInput={(event) => field.setValue(event.currentTarget.textContent)}
+        >
+            {typeof field.value === 'string' ? field.value : ''}
+        </div>
+    )
+}
+
 function CustomValidationField({
     name,
     disabled,
@@ -178,6 +196,20 @@ function ConditionalLayout({ children }: { children: ReactNode }) {
 }
 
 registerComponents({
+    radio: (props: RadioFieldProps, context) =>
+        builtInRenderers.radio(
+            {
+                ...props,
+                extraAttributes: {
+                    ...props.extraAttributes,
+                    'data-application-radio': true,
+                },
+            },
+            context,
+        ),
+    'editable-field': (props: { name: string; label: string }) => (
+        <EditableField {...props} />
+    ),
     'custom-validation-field': (props: {
         name: string
         disabled?: boolean

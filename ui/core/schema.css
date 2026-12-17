@@ -36,26 +36,27 @@
     }
 
     &[data-columns] {
-        grid-template-columns: repeat(var(--fi-sc-default), minmax(0, 1fr));
+        --grid-columns: var(--fi-sc-default);
+        grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr));
 
         @media (width >= 40rem) {
-            grid-template-columns: repeat(var(--fi-sc-sm), minmax(0, 1fr));
+            --grid-columns: var(--fi-sc-sm);
         }
 
         @media (width >= 48rem) {
-            grid-template-columns: repeat(var(--fi-sc-md), minmax(0, 1fr));
+            --grid-columns: var(--fi-sc-md);
         }
 
         @media (width >= 64rem) {
-            grid-template-columns: repeat(var(--fi-sc-lg), minmax(0, 1fr));
+            --grid-columns: var(--fi-sc-lg);
         }
 
         @media (width >= 80rem) {
-            grid-template-columns: repeat(var(--fi-sc-xl), minmax(0, 1fr));
+            --grid-columns: var(--fi-sc-xl);
         }
 
         @media (width >= 96rem) {
-            grid-template-columns: repeat(var(--fi-sc-2xl), minmax(0, 1fr));
+            --grid-columns: var(--fi-sc-2xl);
         }
     }
 }

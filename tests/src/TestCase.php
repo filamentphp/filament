@@ -260,6 +260,9 @@ abstract class TestCase extends BaseTestCase
         $app['config']->set('database.connections.testing', $app['config']->get('database.connections.sqlite'));
     }
 
+    /**
+     * @param  array<string, mixed>  $configuration
+     */
     protected function ensureDatabaseExists(string $driver, string $databaseName, array $configuration): void
     {
         try {

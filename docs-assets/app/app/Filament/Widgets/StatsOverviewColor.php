@@ -13,6 +13,9 @@ class StatsOverviewColor extends BaseWidget
 
     protected ?string $pollingInterval = null;
 
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [

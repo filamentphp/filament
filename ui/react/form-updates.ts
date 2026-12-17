@@ -14,6 +14,28 @@ import {
     unknownOutcome,
 } from './method-error'
 import { replaceNodes } from './replace-nodes'
+import { reconcileValues } from './schema-values'
+
+type Conflict = NonNullable<MethodResponse['conflict']>
+type Choice = 'draft' | 'saved'
+
+export interface EditReview {
+    reason?: Conflict['reason']
+    fields: (Omit<Conflict['fields'][number], 'token'> & {
+        token?: string
+        choice?: Choice
+    })[]
+    again?: boolean
+    /** A successful refill crossed a newer edit. No server conflict tokens exist yet. */
+    refilled?: boolean
+}
+
+export function needsReview(review?: EditReview): boolean {
+    return (
+        !!review &&
+        (!!review.reason || review.fields.some((field) => !field.choice))
+    )
+}
 
 /** What a form sends with one of its writing methods. */
 export interface WriteRequest {
@@ -34,6 +56,8 @@ export interface WriteRequest {
     updated: string[]
     /** The value of each changed field when the server last saw it. */
     old: Record<string, FormValue>
+    editBaseline?: string
+    resolutions?: Record<string, { token: string; choice: Choice }>
 }
 
 /** A writing method to run: the form's own, or a component's. */
@@ -67,6 +91,7 @@ export function resetFormValues(
 function isSubmitResponse(response: MethodResponse | null) {
     if (!isMethodResponse(response)) return false
     if (
+        Array.isArray(response.conflict?.fields) ||
         response.savedWithoutReload ||
         response.outcome ||
         hasValidationErrors(response)
@@ -110,6 +135,8 @@ export interface FormUpdatesOptions {
     /** The current schema, including identity metadata omitted by partial renders. */
     schema?: () => SchemaComponent[]
     localItems?: LocalItems
+    editBaseline?: string
+    onReview?: (review?: EditReview) => void
     /** Sets values against the returned schema at once, before queued requests read them. */
     setValues: (
         values: Record<string, FormValue>,
@@ -167,7 +194,10 @@ export interface WriteOptions {
  *   was sent, and its render. When a list such as a repeater's loses items,
  *   the values under them go too. A submit's reload drops the values it
  *   doesn't hold, and under a list whose items it changed, such as a
- *   repeater keyed again, takes its values over the user's edits.
+ *   repeater keyed again, takes its values over the user's edits. Protected
+ *   edits instead stop for manual comparison if this would lose later typing.
+ * - The edit baseline belongs to the refill, not to the last hook request.
+ *   A conflict keeps the draft and requires choices for that comparison.
  * - A request that the server refused drops its changes, which would fail
  *   the same way again, and its failure shows until a request succeeds.
  *   One that got no answer keeps them for the next.
@@ -180,6 +210,8 @@ export class FormUpdates {
     private resetVersion = 0
     private readonly destroyed = new AbortController()
     private readonly options: FormUpdatesOptions
+    private editBaseline?: string
+    private review?: EditReview
     // The values the server last saw, which tell what changed since.
     private serverValues: Record<string, FormValue>
     // Undo compares against the new row, but its fields have no server old value yet.
@@ -201,13 +233,146 @@ export class FormUpdates {
     ) {
         this.options = options
         this.serverValues = serverValues
+        this.editBaseline = options.editBaseline
+    }
+
+    get hasReview() {
+        return this.review !== undefined
+    }
+
+    private setReview(review?: EditReview) {
+        this.review = review
+        this.options.onReview?.(review)
+    }
+
+    /** A resolution selects this comparison only, not a future version of the same field. */
+    choose(path: string, choice: Choice) {
+        const review = this.review
+        if (!review || this.destroyed.signal.aborted) return
+        const field = review.fields.find((field) => field.path === path)
+        if (!field || (review.refilled && field[choice] === undefined)) return
+
+        const next = {
+            ...review,
+            fields: review.fields.map((other) =>
+                other === field ? { ...field, choice } : other,
+            ),
+        }
+        this.setReview(next)
+        if (next.refilled) this.applyLocalChoices(next, path)
+    }
+
+    private applyLocalChoices(review: EditReview, preview?: string) {
+        const current = this.options.values()
+        const selected = review.fields.flatMap((field) => {
+            if (preview !== undefined && field.path !== preview) return []
+            const value = field.choice && field[field.choice]
+            if (
+                value === undefined ||
+                sameValue(ownValue(current, field.path), value)
+            )
+                return []
+            return [[field.path, value] as const]
+        })
+        if (!selected.length) return
+        const next = { ...current, ...Object.fromEntries(selected) }
+
+        // Preview independent choices immediately. A conversion may depend on
+        // another choice, so settle those together when the submit runs.
+        const schema = this.options.schema?.() ?? []
+        const { values, changed } = reconcileValues(
+            schema,
+            current,
+            schema,
+            next,
+        )
+        if (preview !== undefined && changed.size) return
+
+        for (const name of changed) {
+            const intended = ownValue(next, name)
+            if (sameValue(ownValue(values, name), intended)) continue
+            const field = review.fields.find((field) => field.path === name)
+            if (
+                !field &&
+                sameValue(ownValue(this.serverValues, name), intended)
+            )
+                continue
+
+            // Only accept a new representation if converting it back in its
+            // original context recovers the whole selection.
+            const source =
+                field?.choice === 'saved' ? this.serverValues : current
+            const restored = reconcileValues(schema, values, schema, {
+                ...source,
+                [name]: values[name],
+            })
+            if (sameValue(ownValue(restored.values, name), intended)) continue
+
+            this.setReview({
+                ...review,
+                fields: review.fields.map((other) =>
+                    !field || field === other
+                        ? { ...other, choice: undefined }
+                        : other,
+                ),
+            })
+            const failure = new FormResponseError(
+                'These choices cannot be saved together. Choose another combination.',
+            )
+            this.options.failed(failure)
+            throw failure
+        }
+
+        this.options.setValues(values, schema)
+        for (const [name] of selected) changed.add(name)
+        for (const name of changed) {
+            if (!sameValue(ownValue(current, name), ownValue(values, name)))
+                this.trackChange(name)
+        }
+    }
+
+    private invalidateChoices(previous: Record<string, FormValue> | string) {
+        const review = this.review
+        if (!review?.fields.length) return
+        const current = this.options.values()
+        const replaced =
+            typeof previous === 'string'
+                ? []
+                : replacedItems(
+                      previous,
+                      current,
+                      this.options.schema?.() ?? [],
+                  )
+        let invalidated = false
+        const fields = review.fields.flatMap((field) => {
+            const { path } = field
+            if (replaced.some((prefix) => path.startsWith(prefix))) {
+                invalidated = true
+                return []
+            }
+            const draft = ownValue(current, path)
+            const changed =
+                typeof previous === 'string'
+                    ? path === previous || path.startsWith(`${previous}.`)
+                    : !sameValue(ownValue(previous, path), draft)
+            if (!changed) return [field]
+            invalidated = true
+            if (!review.refilled || draft === undefined) return []
+            return [{ ...field, choice: undefined, draft }]
+        })
+        if (invalidated) this.setReview({ ...review, fields })
     }
 
     /** Adds `name` to the changes to send and returns their batch for a delayed update. */
     changed(name: string): number {
-        this.changes = [...this.changes.filter((other) => other !== name), name]
+        this.trackChange(name)
+        this.invalidateChoices(name)
 
         return this.batch
+    }
+
+    private trackChange(name: string) {
+        this.changes = [...this.changes.filter((other) => other !== name), name]
     }
 
     /** The field just before the response being applied, for layout effects. */
@@ -376,8 +541,16 @@ export class FormUpdates {
             )
         }
 
-        const sent = this.options.values()
+        const isSubmit = !component && method === 'submit'
+        if (isSubmit && this.review?.refilled && !needsReview(this.review))
+            this.applyLocalChoices(this.review)
+        if (isSubmit && needsReview(this.review))
+            throw new DOMException(
+                'Review the changes before saving.',
+                'AbortError',
+            )
 
+        const sent = this.options.values()
         if (local && component && this.options.localItems) {
             const { edit, schema } = local
             const next = editItems(
@@ -434,7 +607,6 @@ export class FormUpdates {
 
         const updated = this.changes
         const isUpdate = !component && method === 'afterStateUpdated'
-        const isSubmit = !component && method === 'submit'
 
         if (isUpdate && updated.length === 0) {
             // A refusal dropped its changes, so having none left doesn't
@@ -468,12 +640,25 @@ export class FormUpdates {
         signal?.addEventListener('abort', abort, { once: true })
 
         let response: MethodResponse<unknown>
+        const resolutions =
+            isSubmit &&
+            this.review?.fields.flatMap(({ path, token, choice }) =>
+                token !== undefined && choice
+                    ? [[path, { token, choice }] as const]
+                    : [],
+            )
 
         try {
             response = await this.options.send(
                 {
                     ...(component ? { component } : {}),
                     ...(methodArguments ? { arguments: methodArguments } : {}),
+                    ...(this.editBaseline !== undefined
+                        ? { editBaseline: this.editBaseline }
+                        : {}),
+                    ...(resolutions && resolutions.length
+                        ? { resolutions: Object.fromEntries(resolutions) }
+                        : {}),
                     method,
                     state: sent,
                     updated,
@@ -510,7 +695,10 @@ export class FormUpdates {
                 }
                 if (isSubmit || method === 'action') {
                     if (signal?.aborted) onDetached?.(unknownOutcome)
-                    if (isSubmit) this.destroy()
+                    if (isSubmit) {
+                        if (this.review) this.setReview()
+                        this.destroy()
+                    }
                     return unknownOutcome
                 }
             }
@@ -522,16 +710,26 @@ export class FormUpdates {
                 throw error
             }
 
+            if (
+                isSubmit &&
+                this.editBaseline !== undefined &&
+                error instanceof MethodError &&
+                (error.status === 401 || refusedMethod(error)) &&
+                !error.operationRefused
+            ) {
+                this.destroy()
+                this.setReview({ reason: 'unavailable', fields: [] })
+                throw error
+            }
+
             this.options.failed(error)
 
-            // A refusal or a failed hook would fail the same way again, so
-            // the changes sent count as seen, so they don't block the submit.
-            // Without an answer, or when the server is busy or unreachable,
-            // they wait for the next request. A component's method may be
-            // refused for its own reasons, a disabled component or one
-            // that's gone, so its changes wait then too.
+            // A rejected change or failed hook would block every later request.
+            // Refusing the operation itself doesn't reject its pending changes.
             this.showsRefusal =
-                refused(error) && !(component && refusedMethod(error))
+                refused(error) &&
+                !(error instanceof MethodError && error.operationRefused) &&
+                !(component && refusedMethod(error))
 
             // Request and hook limits reject the batch before any hook runs.
             // Retain the draft so reducing the list won't skip its hooks.
@@ -563,21 +761,41 @@ export class FormUpdates {
             )
         }
 
+        // A hook can reveal new fields without changing the original comparisons.
+        if (!response.submitted && response.editBaseline !== undefined)
+            this.editBaseline = response.editBaseline
+
+        if (response.conflict?.reason) {
+            const { reason } = response.conflict
+            if (reason === 'unavailable') this.destroy()
+            this.setReview({ reason, fields: [] })
+            return response
+        }
+
         if (
             response.savedWithoutReload ||
             (isSubmit && blocksResubmission(response))
         ) {
             // A queued write could repeat a create against the old form.
+            if (this.review) this.setReview()
             this.destroy()
             return response
         }
 
-        // A recovery envelope contains no owner render. Keep the editor mounted
-        // so it can report the successful save and prevent a second submission.
+        // Without an owner render, clearing the surface definitions would
+        // remove the editor before it can report a conflict or recovery.
         const applied =
             method === 'applySurface'
                 ? (response.result as MethodResponse | null)
                 : null
+        if (
+            applied?.conflict &&
+            !response.schema &&
+            !response.nodes &&
+            !response.surfaces &&
+            !response.state
+        )
+            return response
         if (applied?.savedWithoutReload) {
             this.serverValues = sent
             this.options.clearFailure()
@@ -585,25 +803,26 @@ export class FormUpdates {
         }
 
         try {
-            // A queued submit can send newer values than the ones visible at click time.
-            if (repeat && response.submitted) {
-                const state = resetFormValues(repeat.state, sent, repeat.retain)
-                response = {
-                    ...response,
-                    submitted: { state, schema: repeat.schema },
-                    surfaces: repeat.surfaces,
-                }
-            }
+            const protectedEdit =
+                this.editBaseline !== undefined ||
+                response.submitted?.editBaseline !== undefined
 
-            // A submit's response holds every value as it loads again, so the
-            // values it doesn't hold go; an update's, only those its hooks
-            // changed.
-            const reloaded = response.submitted?.state
-            const schema = response.submitted?.schema ?? response.schema
+            // Check the proposed reset for lost edits before discarding the
+            // created record's baseline. Existing edits keep the entire refill.
+            const reset =
+                response.submitted && this.editBaseline === undefined
+                    ? repeat
+                    : undefined
+            const reloaded = reset
+                ? resetFormValues(reset.state, sent, reset.retain)
+                : response.submitted?.state
+            const schema =
+                reset?.schema ?? response.submitted?.schema ?? response.schema
+            const currentSchema = this.options.schema?.()
             const returnedSchema =
                 schema ??
-                (this.options.schema
-                    ? replaceNodes(this.options.schema(), response.nodes ?? {})
+                (currentSchema
+                    ? replaceNodes(currentSchema, response.nodes ?? {})
                     : Object.values(response.nodes ?? {}))
 
             const current = this.options.values()
@@ -614,50 +833,134 @@ export class FormUpdates {
                 result: response.result,
             }
 
-            if (reloaded) {
-                this.resetVersion++
-                this.serverValues = reloaded
-                this.options.setValues(
-                    mergeReloadedState(current, sent, reloaded, returnedSchema),
-                    returnedSchema,
-                    response,
-                )
-            } else {
-                const changes = response.state ?? {}
-                const changedNames = Object.keys(changes)
-                this.serverValues = withoutRemovedItems(
-                    mergeReturnedState(sent, sent, changes, returnedSchema),
+            const state = reloaded ?? response.state ?? {}
+            const replaced = replacedItems(sent, state, returnedSchema)
+            const changedNames = reloaded ? [] : Object.keys(state)
+            const server =
+                reloaded ??
+                withoutRemovedItems(
+                    mergeReturnedState(sent, sent, state, replaced),
                     sent,
                     changedNames,
                 )
+            let merged = current
+            if (reloaded) {
+                merged = mergeReloadedState(current, sent, reloaded, replaced)
+            } else if (changedNames.length) {
+                merged = withoutRemovedItems(
+                    mergeReturnedState(current, sent, state, replaced),
+                    current,
+                    changedNames,
+                )
+            }
 
-                if (changedNames.length > 0) {
-                    this.options.setValues(
-                        withoutRemovedItems(
-                            mergeReturnedState(
-                                current,
-                                sent,
-                                changes,
-                                returnedSchema,
-                            ),
-                            current,
-                            changedNames,
-                        ),
-                        returnedSchema,
-                        response,
+            if (
+                current !== sent &&
+                (response.conflict ||
+                    (protectedEdit &&
+                        (reloaded || hasValidationErrors(response))))
+            ) {
+                // Preview the same conversions as `setValues()` before replacing
+                // the editor. A changed field can discard part of a newer value.
+                const { values } = reconcileValues(
+                    currentSchema ?? [],
+                    current,
+                    returnedSchema,
+                    merged,
+                )
+                if (
+                    unsavedEdits(current, sent, values, replaced).length ||
+                    changedUnidentifiedList(
+                        currentSchema ?? returnedSchema,
+                        current,
+                        sent,
+                        server,
                     )
-                } else if (
+                ) {
+                    this.destroy()
+                    const conflict: Conflict = {
+                        reason: 'structure',
+                        fields: [],
+                    }
+                    this.setReview(
+                        reloaded ? { ...conflict, refilled: true } : conflict,
+                    )
+                    return response.conflict
+                        ? { ...response, conflict }
+                        : response
+                }
+            }
+
+            if (reloaded) {
+                const fields: EditReview['fields'] = []
+                if (reset) {
+                    response = {
+                        ...response,
+                        submitted: { state: reloaded, schema: reset.schema },
+                        surfaces: reset.surfaces,
+                    }
+                } else if (protectedEdit) {
+                    for (const { path, draft, saved } of unsavedEdits(
+                        current,
+                        sent,
+                        reloaded,
+                        replaced,
+                    )) {
+                        if (!sameValue(ownValue(sent, path), saved))
+                            fields.push({ path, draft, saved })
+                    }
+                    this.editBaseline = response.submitted?.editBaseline
+                }
+                if (this.review) this.setReview()
+                this.resetVersion++
+                this.serverValues = reloaded
+                this.options.setValues(merged, returnedSchema, response)
+                // Even without conflicts, completing a mounted action would discard
+                // edits made while saving. Only a clean refill can close the form.
+                if (
+                    !reset &&
+                    protectedEdit &&
+                    !sameValue(this.options.values(), reloaded)
+                )
+                    this.setReview({ refilled: true, fields })
+            } else {
+                this.serverValues = server
+
+                if (
+                    changedNames.length ||
                     schema ||
                     response.nodes ||
                     response.surfaces ||
                     this.options.hasSurfaces?.()
                 ) {
-                    this.options.setValues(current, returnedSchema, response)
+                    this.options.setValues(merged, returnedSchema, response)
                 }
+                this.invalidateChoices(current)
             }
 
             this.initialValues.clear()
             this.showsRefusal = false
+            if (response.conflict) {
+                // Hooks ran, but nothing was persisted. The server can omit
+                // accepted choices while asking about the fields that changed.
+                const previous = new Map(
+                    this.review?.fields.map((field) => [field.path, field]),
+                )
+                const fields: EditReview['fields'] =
+                    response.conflict.fields.map((field) => {
+                        const before = previous.get(field.path)
+                        previous.delete(field.path)
+                        return before?.token === field.token
+                            ? { ...field, choice: before.choice }
+                            : field
+                    })
+                for (const { path, token, choice } of previous.values()) {
+                    if (token && choice) fields.push({ path, token, choice })
+                }
+                this.setReview({ fields, again: !!this.review })
+                this.invalidateChoices(this.serverValues)
+                return response
+            }
             this.options.clearFailure()
             if (signal?.aborted && !this.destroyed.signal.aborted)
                 onDetached?.(response)
@@ -688,6 +991,17 @@ export class FormUpdates {
                     result: {
                         result: applied.result,
                         savedWithoutReload: true,
+                    },
+                }
+            // Field choices can't be retried through the aborted owner queue.
+            if (applied?.conflict)
+                return {
+                    result: {
+                        result: null,
+                        conflict: {
+                            fields: [],
+                            reason: applied.conflict.reason ?? 'reload',
+                        },
                     },
                 }
             if (applied?.outcome) return { result: applied }
@@ -768,7 +1082,7 @@ export function refused(error: unknown): boolean {
  * many of them, which would fail every later request the same way, so it
  * drops them as it does an update's.
  */
-function refusedMethod(error: unknown): boolean {
+function refusedMethod(error: unknown): error is MethodError {
     return (
         error instanceof MethodError &&
         (error.status === 403 || error.status === 404)
@@ -813,9 +1127,8 @@ export function mergeReturnedState(
     current: Record<string, FormValue>,
     sent: Record<string, FormValue>,
     returned: Record<string, FormValue>,
-    schema: SchemaComponent[] = [],
+    replaced: string[] = [],
 ): Record<string, FormValue> {
-    const replaced = replacedItems(sent, returned, schema)
     return Object.fromEntries([
         ...Object.entries(current).filter(
             ([name]) => !replaced.some((prefix) => name.startsWith(prefix)),
@@ -840,9 +1153,8 @@ export function mergeReloadedState(
     current: Record<string, FormValue>,
     sent: Record<string, FormValue>,
     reloaded: Record<string, FormValue>,
-    schema: SchemaComponent[] = [],
+    replaced: string[] = [],
 ): Record<string, FormValue> {
-    const replaced = replacedItems(sent, reloaded, schema)
     const changedLists = Object.keys(reloaded).filter(
         (name) =>
             Array.isArray(ownValue(sent, name)) &&
@@ -862,8 +1174,107 @@ export function mergeReloadedState(
     )
 }
 
+// A refill or hook can reuse the same positional keys for different rows.
+// Without record selectors, keep a list changed on both sides intact for review.
+function changedUnidentifiedList(
+    schema: SchemaComponent[],
+    current: Record<string, FormValue>,
+    sent: Record<string, FormValue>,
+    server: Record<string, FormValue>,
+): boolean {
+    const paths = new Set([
+        ...Object.keys(sent),
+        ...Object.keys(current),
+        ...Object.keys(server),
+    ])
+    const changed = (state: Record<string, FormValue>) => {
+        const prefixes = new Set<string>()
+        for (const path of paths) {
+            if (sameValue(ownValue(state, path), ownValue(sent, path))) continue
+            for (
+                let name = path;
+                name && !prefixes.has(name);
+                name = name.substring(0, name.lastIndexOf('.'))
+            ) {
+                prefixes.add(name)
+            }
+        }
+        return prefixes
+    }
+    const edited = changed(current)
+    if (!edited.size) return false
+    const returned = changed(server)
+    const overlaps = (node: SchemaComponent): boolean => {
+        if (node.hidden) return false
+        if (
+            'name' in node.props &&
+            typeof node.props.name === 'string' &&
+            edited.has(node.props.name) &&
+            returned.has(node.props.name) &&
+            node.schema?.some((child) => 'item' in child.props)
+        ) {
+            const { name, itemIdentity } = node.props
+            const items = ownValue(sent, name)
+            if (
+                typeof itemIdentity !== 'string' ||
+                !Array.isArray(items) ||
+                !sameValue(items, ownValue(current, name))
+            )
+                return true
+
+            const unique = (values: Record<string, FormValue>) => {
+                const keys = ownValue(values, name)
+                const selectors = new Map<string | number, string | null>()
+                if (!Array.isArray(keys)) return selectors
+                for (const key of keys) {
+                    if (typeof key !== 'string') continue
+                    const id = ownValue(
+                        values,
+                        `${name}.${key}.${itemIdentity}`,
+                    )
+                    if (typeof id === 'string' || typeof id === 'number')
+                        selectors.set(id, selectors.has(id) ? null : key)
+                }
+                return selectors
+            }
+            const before = unique(sent)
+            const after = unique(server)
+            for (const item of items) {
+                if (typeof item !== 'string') return true
+                if (!edited.has(`${name}.${item}`)) continue
+                const id = ownValue(sent, `${name}.${item}.${itemIdentity}`)
+                if (
+                    (typeof id !== 'string' && typeof id !== 'number') ||
+                    before.get(id) !== item ||
+                    after.get(id) !== item
+                )
+                    return true
+            }
+        }
+        return node.schema?.some(overlaps) ?? false
+    }
+    return schema.some(overlaps)
+}
+
+/** Edits made during a save that the refill didn't confirm for the same record. */
+export function unsavedEdits(
+    current: Record<string, FormValue>,
+    sent: Record<string, FormValue>,
+    reloaded: Record<string, FormValue>,
+    replaced: string[],
+) {
+    if (current === sent) return []
+    return Object.entries(current).flatMap(([path, draft]) => {
+        if (sameValue(ownValue(sent, path), draft)) return []
+        const saved = ownValue(reloaded, path)
+        const moved = replaced.some((prefix) => path.startsWith(prefix))
+        if (!moved && sameValue(saved, draft)) return []
+        return [{ path, draft, saved, moved }]
+    })
+}
+
 /** The item subtree prefixes whose returned record identity differs from `sent`. */
-function replacedItems(
+export function replacedItems(
     sent: Record<string, FormValue>,
     returned: Record<string, FormValue>,
     schema: SchemaComponent[],

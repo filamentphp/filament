@@ -11,10 +11,14 @@ var SelectFilterValues = func(context.Context, any) ([]string, error) { return n
 // override only once. Package filters sets it when imported.
 var ShareSelectFilterOptions = func(ctx context.Context, source, override any) context.Context { return ctx }
 
+// MapExpressionResults replaces every result of a *filament.Expression[T],
+// including inactive branches, after decoding each result as T.
+var MapExpressionResults func(expression any, convert func(any) (any, error)) error
+
 // SiblingRepeaterItemStates returns field's value in each other item of the
 // repeater around it, keyed by the field's state path in that item, which
-// Context.Set takes with a leading "/". Package filament sets it.
-var SiblingRepeaterItemStates func(ctx context.Context, field any) map[string]any
+// Context.Set takes with a leading "/". Hooks skip later edits in the batch.
+var SiblingRepeaterItemStates func(ctx context.Context, field any, skipLaterUpdates bool) map[string]any
 
 // DistinctWhen adds field's distinct rule, which applies while condition, a
 // filament.Prop[bool], holds. Package filament sets it.

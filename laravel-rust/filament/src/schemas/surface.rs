@@ -154,7 +154,7 @@ impl Surfaces {
                     let owner = context.with_arguments(mount);
                     if prepare {
                         return surface
-                            .prepare(&owner, modal.footer_schema())
+                            .prepare(&owner, name, modal.footer_schema())
                             .await
                             .map(Into::into);
                     }
@@ -166,7 +166,7 @@ impl Surfaces {
                         serde_json::from_value(request).map_err(|_| invalid_arguments())?;
                     let request = MethodRequest::from(request);
                     request.require()?;
-                    let mut mounted = owner.mounted();
+                    let mut mounted = owner.mounted(name);
                     let (tree, _) = surface
                         .resolve(&owner, &mut mounted, modal.footer_schema())
                         .await?;
@@ -367,8 +367,13 @@ impl Surface {
         Ok((tree, layout))
     }
 
-    pub(crate) async fn prepare(&self, owner: &Context, footer: Schema) -> laravel::Result<Value> {
-        let mut mounted = owner.mounted();
+    pub(crate) async fn prepare(
+        &self,
+        owner: &Context,
+        name: &str,
+        footer: Schema,
+    ) -> laravel::Result<Value> {
+        let mut mounted = owner.mounted(name);
         let (tree, layout) = self.resolve(owner, &mut mounted, footer).await?;
         let schema = tree
             .render_all(&tree.roots, &mounted, mounted.state())
@@ -495,6 +500,9 @@ struct NestedRequest {
     method: String,
     arguments: Map<String, Value>,
     state: Map<String, Value>,
+    #[serde(rename = "editBaseline")]
+    edit_baseline: Option<Value>,
+    resolutions: Option<Value>,
     #[serde(default)]
     updated: Vec<String>,
     #[serde(default)]
@@ -509,6 +517,8 @@ impl From<NestedRequest> for MethodRequest {
             method: request.method,
             arguments: Some(request.arguments),
             state: Some(request.state),
+            edit_baseline: request.edit_baseline,
+            resolutions: request.resolutions,
             updated: Some(request.updated),
             old: Some(request.old),
         }

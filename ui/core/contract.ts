@@ -124,6 +124,7 @@ export interface Page {
  */
 export interface SchemaComponentProps {
     center: CenterProps
+    fieldset: FieldsetProps
     section: SectionProps
     'simple-header': SimpleHeaderProps
     'empty-state': EmptyStateProps
@@ -147,6 +148,7 @@ export interface SchemaComponentProps {
     'text-input': TextInputFieldProps
     hidden: FieldProps
     checkbox: CheckboxFieldProps
+    radio: RadioFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
     'collection-item': CollectionItemProps
@@ -292,6 +294,8 @@ export interface MethodResponse<Result = unknown> {
     replacement?: ActionReplacement
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
+    /** Without `submitted`, extends the edit baseline to cover previously unknown field paths. */
+    editBaseline?: string
     /**
      * Validation messages from a form submission or action, keyed by field
      * state path or form-relative group key. Unmatched keys appear only in
@@ -300,13 +304,27 @@ export interface MethodResponse<Result = unknown> {
     errors?: Record<string, string | string[]>
     /** Validation messages that cannot be assigned to a specific field. */
     formErrors?: string[]
+    /** Nothing was saved. Only supplied comparisons may be displayed. */
+    conflict?: {
+        fields: {
+            path: string
+            token: string
+            saved?: FormValue
+            draft?: FormValue
+        }[]
+        reason?: 'structure' | 'unavailable' | 'reload'
+    }
     /** The write succeeded, but the form couldn't reload. Stop further writes. */
     savedWithoutReload?: true
     /**
      * From a form's `submit` that succeeded: its values and components as
      * they load again.
      */
-    submitted?: { state: Record<string, FormValue>; schema: SchemaComponent[] }
+    submitted?: {
+        state: Record<string, FormValue>
+        schema: SchemaComponent[]
+        editBaseline?: string
+    }
     /** The form's components, rendered again after the request changed fields. */
     schema?: SchemaComponent[]
     /** Only some of the form's components, rendered again, by key. */
@@ -321,6 +339,18 @@ export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
 /** A child schema centered in the available space. */
 export interface CenterProps {
     maxWidth?: Width | null
+    extraAttributes?: ExtraAttributes
+}
+
+/** A semantic group of related schema components, named by its legend. */
+export interface FieldsetProps {
+    label: TextContent | null
+    /** Draws a border around the group. Defaults to true. */
+    contained?: boolean
+    /** Visually hides the legend while keeping its accessible name. */
+    hiddenLabel?: boolean
+    /** Marks the legend as required without changing child validation. */
+    markedAsRequired?: boolean
     extraAttributes?: ExtraAttributes
 }
 
@@ -539,7 +569,7 @@ export interface ActionProps extends ActionTriggerProps {
     keyBindings?: string[]
     openUrlInNewTab?: boolean
     postToUrl?: boolean
-    /** On successful submission reset to the opening state, retaining these field paths. */
+    /** Reset to the opening state on success, retaining these paths. Forms that already had an `editBaseline` keep the server's refill instead. */
     resetFormAfterSubmit?: string[]
     /** Allow opening this dialog via the action query parameter. */
     openFromUrl?: boolean
@@ -748,6 +778,8 @@ export interface FormProps {
     extraAttributes?: ExtraAttributes
     /** Each field's initial value, by state path, such as `address.city`. */
     state: Record<string, FormValue>
+    /** Opaque proof of the state loaded for editing. Sent on every queued form write, not reads. */
+    editBaseline?: string
     submitActionLabel: string | null
     /** Send named controls only on submit, with the encoded form key in `X-Filament-Form`. */
     submitDirectly?: true
@@ -1011,7 +1043,18 @@ export interface CheckboxFieldProps extends FieldProps {
     inline: boolean
 }
 
-/** One option of a select. */
+/** The `props` of a `radio` component. Its state is one option value or `null`. */
+export interface RadioFieldProps extends FieldProps {
+    options: SelectOption[]
+    /** Supporting text keyed by option value. */
+    descriptions: Record<string, TextContent>
+    inline: boolean
+    cards: boolean
+    columns?: Responsive<ColumnCount>
+    gridDirection?: 'column' | 'row'
+}
+
+/** One option of a select or radio group. */
 export interface SelectOption {
     value: string
     label: TextContent

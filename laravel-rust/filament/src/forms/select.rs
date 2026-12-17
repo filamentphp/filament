@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::item_count::ItemCount;
-use super::rule_shortcut::{scalar_text, sibling_repeater_item_states};
+use super::option_disabling::OptionDisabling;
 use super::{Affixes, BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, to_text};
 use crate::expression::Expression;
 use crate::props::{Prop, Props, non_empty};
@@ -26,7 +26,6 @@ pub use actions::SelectActionCustomizer;
 type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
 type ResolveFn =
     Arc<dyn Fn(Context, Vec<String>) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
-type DisableOptionFn = Arc<dyn Fn(Context, String, String) -> CallbackFuture<bool> + Send + Sync>;
 
 /// An option's literal text or explicitly marked HTML. Pass strings or [`HtmlString`]
 /// directly to [`SelectOption::new`] or as the label in a tuple.
@@ -61,8 +60,8 @@ fn deserialize_html<'de, D: serde::Deserializer<'de>>(
     Ok(HtmlString::new(Label::deserialize(deserializer)?.html))
 }
 
-/// One option of a [`Select`]: the value the form submits and the label the user sees, or a
-/// [group](SelectOption::group) of options under a label.
+/// One option of a [`Select`] or [`Radio`](super::Radio): the value the form submits and the
+/// label the user sees. Selects also accept a [group](SelectOption::group) under a label.
 ///
 /// An option serializes as `{ "value", "label", "disabled"? }` and a group as
 /// `{ "label", "options" }`, and both deserialize from those shapes, such as from an
@@ -233,8 +232,7 @@ pub struct Select {
     pub(super) options: Prop<Vec<SelectOption>>,
     pub(super) search: Option<SearchFn>,
     get_option_labels: Option<ResolveFn>,
-    disable_option: Option<DisableOptionFn>,
-    disables_options_selected_in_sibling_items: bool,
+    disabling: OptionDisabling,
     search_debounce: Prop<Duration>,
     options_limit: Prop<u32>,
     search_labels: Prop<bool>,
@@ -295,8 +293,7 @@ impl Select {
             options: Prop::fixed(Vec::new()),
             search: None,
             get_option_labels: None,
-            disable_option: None,
-            disables_options_selected_in_sibling_items: false,
+            disabling: OptionDisabling::default(),
             search_debounce: Prop::fixed(Duration::from_millis(1000)),
             options_limit: Prop::fixed(50),
             search_labels: Prop::fixed(true),
@@ -499,9 +496,7 @@ impl Select {
         F: Fn(Context, String, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
     {
-        self.disable_option = Some(Arc::new(move |context, value, label| {
-            Box::pin(disable(context, value, label))
-        }));
+        self.disabling.disable_when(disable);
         self
     }
 
@@ -513,25 +508,9 @@ impl Select {
     #[must_use]
     pub fn fix_indistinct_state(mut self, condition: impl Into<Prop<bool>>) -> Self {
         let condition = condition.into();
-        let name = self.field.name.clone();
-        self.field
-            .add_rule_shortcut(super::rule_shortcut::RuleShortcut::distinct_when(
-                condition.clone(),
-            ));
-
-        self.live(condition.clone())
-            .after_state_updated(move |context: Context| {
-                let condition = condition.clone();
-                let name = name.clone();
-
-                async move {
-                    if condition.resolve(&context).await? {
-                        remove_from_sibling_items(&context, &name);
-                    }
-
-                    Ok(())
-                }
-            })
+        self.disabling
+            .fix_indistinct_state(&mut self.field, condition.clone());
+        self.live(condition)
     }
 
     /// Inside a repeater item, disables the options chosen in the same select in the repeater's
@@ -541,7 +520,7 @@ impl Select {
     /// to add or duplicate an item, so every item renders again.
     #[must_use]
     pub fn disable_options_when_selected_in_sibling_repeater_items(mut self) -> Self {
-        self.disables_options_selected_in_sibling_items = true;
+        self.disabling.siblings = true;
 
         self.distinct().live(true)
     }
@@ -603,74 +582,9 @@ impl Select {
     async fn loaded_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
         let options = checked_groups(self.options.resolve(context).await?)?;
 
-        self.apply_option_disabling(context, options).await
-    }
-
-    /// Disables options, including those in groups, with [`Select::disable_option_when`].
-    async fn apply_option_disabling(
-        &self,
-        context: &Context,
-        mut options: Vec<SelectOption>,
-    ) -> laravel::Result<Vec<SelectOption>> {
-        let sibling_values = self.sibling_item_values(context);
-
-        if self.disable_option.is_none() && sibling_values.is_empty() {
-            return Ok(options);
-        }
-
-        for option in &mut options {
-            if let Some(group) = &mut option.options {
-                self.disable_options(context, &sibling_values, group)
-                    .await?;
-            } else {
-                self.disable_options(context, &sibling_values, std::slice::from_mut(option))
-                    .await?;
-            }
-        }
-
-        Ok(options)
-    }
-
-    /// The values chosen in the select in its repeater's other items, except this item's own,
-    /// with [`Select::disable_options_when_selected_in_sibling_repeater_items`].
-    fn sibling_item_values(&self, context: &Context) -> HashSet<String> {
-        if !self.disables_options_selected_in_sibling_items {
-            return HashSet::new();
-        }
-
-        let own = chosen_texts(&context.get(&self.field.name));
-
-        sibling_repeater_item_states(context, &self.field.name)
-            .iter()
-            .flat_map(|(_, sibling)| chosen_texts(sibling))
-            .filter(|value| !own.contains(value))
-            .collect()
-    }
-
-    async fn disable_options(
-        &self,
-        context: &Context,
-        sibling_values: &HashSet<String>,
-        options: &mut [SelectOption],
-    ) -> laravel::Result<()> {
-        for option in options.iter_mut().filter(|option| !option.disabled) {
-            if sibling_values.contains(&option.value) {
-                option.disabled = true;
-            }
-        }
-
-        if let Some(disable) = &self.disable_option {
-            for option in options.iter_mut().filter(|option| !option.disabled) {
-                option.disabled = disable(
-                    context.with_state(context.state().snapshot()),
-                    option.value.clone(),
-                    option.label().to_owned(),
-                )
-                .await?;
-            }
-        }
-
-        Ok(())
+        self.disabling
+            .apply(context, &self.field.name, options)
+            .await
     }
 
     /// The options that may hold `values`, without groups: those the label callback returns for
@@ -712,14 +626,14 @@ impl Select {
             matched.insert(option.value.clone(), option);
         }
 
-        let mut options: Vec<SelectOption> = values
+        let options = values
             .iter()
             .filter_map(|value| matched.remove(*value))
             .collect();
-        self.disable_options(context, &self.sibling_item_values(context), &mut options)
-            .await?;
 
-        Ok(options)
+        self.disabling
+            .apply(context, &self.field.name, options)
+            .await
     }
 
     async fn option_labels(
@@ -823,7 +737,7 @@ impl Field for Select {
     fn supports_local_items(&self) -> bool {
         self.search.is_none()
             && self.get_option_labels.is_none()
-            && self.disable_option.is_none()
+            && self.disabling.is_local()
             && !self.actions.enabled()
             && self.native.is_local()
             && self.loading_placeholder.is_local()
@@ -848,7 +762,7 @@ impl Field for Select {
     }
 
     fn depends_on_sibling_items(&self) -> bool {
-        self.disables_options_selected_in_sibling_items
+        self.disabling.siblings
     }
 
     fn has_fixed_default(&self) -> bool {
@@ -932,7 +846,7 @@ impl Field for Select {
                 props.prop("searchable", &self.searchable, context).await?
             };
 
-            Ok(if self.disable_option.is_some() {
+            Ok(if self.disabling.configured() {
                 props.insert("options", options)
             } else {
                 props.resolved("options", options, &self.options, context)
@@ -1112,7 +1026,8 @@ impl Field for Select {
                             search_using(context.with_state(context.state().snapshot()), search)
                                 .await?;
                         select
-                            .apply_option_disabling(&context, checked_groups(options)?)
+                            .disabling
+                            .apply(&context, &select.field.name, checked_groups(options)?)
                             .await
                     }
                 }),
@@ -1320,47 +1235,4 @@ fn flatten(options: Vec<SelectOption>) -> Vec<SelectOption> {
             None => vec![option],
         })
         .collect()
-}
-
-/// The non-blank texts a select's value holds: its one value, or each value in its list.
-fn chosen_texts(value: &Value) -> Vec<String> {
-    match value {
-        Value::Array(values) => values.iter().filter_map(scalar_text).collect::<Vec<_>>(),
-        value => scalar_text(value).into_iter().collect(),
-    }
-    .into_iter()
-    .filter(|text| !text.trim().is_empty())
-    .collect()
-}
-
-/// Removes the select `name`'s chosen values from the same select in its repeater's other items,
-/// for [`Select::fix_indistinct_state`].
-fn remove_from_sibling_items(context: &Context, name: &str) {
-    let chosen = chosen_texts(&context.get(name));
-
-    if chosen.is_empty() {
-        return;
-    }
-
-    let is_chosen = |value: &Value| scalar_text(value).is_some_and(|text| chosen.contains(&text));
-
-    for (path, sibling) in sibling_repeater_item_states(context, name) {
-        let path = format!("/{path}");
-
-        match sibling {
-            Value::Array(values) => {
-                let remaining: Vec<Value> = values
-                    .iter()
-                    .filter(|value| !is_chosen(value))
-                    .cloned()
-                    .collect();
-
-                if remaining.len() != values.len() {
-                    context.set(&path, remaining);
-                }
-            }
-            sibling if is_chosen(&sibling) => context.set(&path, Value::Null),
-            _ => {}
-        }
-    }
 }

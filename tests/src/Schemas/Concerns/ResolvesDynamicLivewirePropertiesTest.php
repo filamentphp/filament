@@ -25,6 +25,9 @@ class ComputedPropertySchema extends Livewire
             ->components($this->schema);
     }
 
+    /**
+     * @return array<TextInput>
+     */
     public function getSchemaProperty(): array
     {
         return [

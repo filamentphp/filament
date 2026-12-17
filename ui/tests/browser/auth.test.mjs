@@ -376,6 +376,45 @@ test('direct and ordinary forms isolate edits and errors for the same field name
     ])
 })
 
+test('switching a form to direct submission discards an obsolete review on a preserved visit', async (context) => {
+    const contact = form('Save', { email }, [
+        input('email', 'Contact', 'email'),
+    ])
+    delete contact.props.submitDirectly
+    contact.props.editBaseline = 'opening'
+    const next = { ...form('Next', {}, []), key: 'next' }
+    const page = await start(
+        context,
+        account('login', { schema: [contact, next] }),
+    )
+    await page.route('https://filament.test/admin/login', (route) =>
+        route.fulfill({
+            json: {
+                result: null,
+                conflict: { fields: [{ path: 'email', token: 'changed' }] },
+            },
+        }),
+    )
+    await page.getByLabel('Contact').fill('draft@example.com')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByRole('button', { name: 'Back to form' }).click()
+    await expect(
+        page.locator('form').getByRole('button', { name: 'Save' }),
+    ).toBeDisabled()
+
+    const direct = form('Invite', { email }, contact.schema)
+    await visit(
+        page,
+        'button',
+        'Next',
+        loginUrl,
+        account('login', { schema: [direct, next] }),
+        {},
+    )
+    await expect(page.getByRole('button', { name: 'Invite' })).toBeEnabled()
+    await expect(page.getByLabel('Contact')).toHaveValue(email)
+})
+
 for (const failure of ['lost response', 'forbidden refresh']) {
     test(`a direct form blocks only its own submitters after a ${failure}`, async (context) => {
         const options = {

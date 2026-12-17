@@ -91,6 +91,9 @@ class JsFieldFrameworkTest extends Page
         unset($this->data['items'][0]);
     }
 
+    /**
+     * @return array<string, string>
+     */
     public function changeCaption(string $caption): array
     {
         $this->data['caption'] = $caption;

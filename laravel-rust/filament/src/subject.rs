@@ -25,6 +25,7 @@ impl Subject {
         Self(Arc::new(Configuration {
             subject_type: Some(TypeId::of::<M>()),
             resolver_type: None,
+            dynamic: false,
             resolve: None,
         }))
     }
@@ -36,6 +37,7 @@ impl Subject {
         Self(Arc::new(Configuration {
             subject_type: None,
             resolver_type: None,
+            dynamic: false,
             resolve: None,
         }))
     }
@@ -52,11 +54,30 @@ impl Subject {
     {
         let configuration = Arc::make_mut(&mut self.0);
         configuration.resolver_type = Some(TypeId::of::<M>());
+        configuration.dynamic = true;
         configuration.resolve = Some(Arc::new(move |context| {
             let future = resolve(context);
             Box::pin(async move { Ok(Some(Arc::new(future.await?) as Instance)) })
         }));
         self
+    }
+
+    pub(crate) fn resolves_instance(&self) -> bool {
+        self.0.dynamic && self.0.subject_type == self.0.resolver_type
+    }
+
+    pub(crate) async fn refresh(&self, context: &Context) -> laravel::Result<()> {
+        let scope = context.subject.as_ref().expect("bound edit subject");
+        if lock(&scope.instance).revision > 0 {
+            return Ok(());
+        }
+        let resolve = self.0.resolve.as_ref().expect("edit subject resolver");
+        let value = resolve(context.with_subject(None)).await?;
+        let mut current = lock(&scope.instance);
+        current.value = value;
+        current.resolution += 1;
+        context.memo().forget();
+        Ok(())
     }
 
     #[cfg(feature = "database")]
@@ -169,6 +190,7 @@ impl From<Value> for Subject {
         Self(Arc::new(Configuration {
             subject_type: Some(TypeId::of::<Value>()),
             resolver_type: Some(TypeId::of::<Value>()),
+            dynamic: false,
             resolve: Some(Arc::new(move |_| {
                 let instance = Arc::clone(&instance);
                 Box::pin(async move { Ok(Some(instance)) })
@@ -190,6 +212,7 @@ impl fmt::Debug for Subject {
 struct Configuration {
     subject_type: Option<TypeId>,
     resolver_type: Option<TypeId>,
+    dynamic: bool,
     resolve: Option<Resolver>,
 }
 
@@ -273,6 +296,12 @@ impl Context {
     #[must_use]
     pub fn subject_type(&self) -> Option<TypeId> {
         self.subject.as_ref().map(|scope| scope.subject_type)
+    }
+
+    pub(crate) fn has_subject(&self) -> bool {
+        self.subject
+            .as_ref()
+            .is_some_and(|scope| lock(&scope.instance).value.is_some())
     }
 
     /// The nearest resolved instance, or `None` when none is bound. Asking
