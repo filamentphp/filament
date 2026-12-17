@@ -136,8 +136,10 @@ export function FieldWrapper({
         }
     }, [])
 
+    const errors = validationMessages(field.error)
     const root = withInputAttributes(extraFieldWrapperAttributes, {
         ...rootProps,
+        'data-fi-error-for': errors.length ? name : undefined,
         className: [
             'fi-fo-field',
             inlineLabel && 'fi-fo-field-has-inline-label',
@@ -170,7 +172,6 @@ export function FieldWrapper({
         </>
     )
     const hasHint = !!(hint || hintIcon || slots.hintActions)
-    const errors = validationMessages(field.error)
     // The server only allows HTML in messages it wrote, and the browser still sanitizes them.
     const errorMessage = (message: string) =>
         allowHtmlValidationMessages ? (

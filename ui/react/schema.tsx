@@ -549,6 +549,7 @@ export function Schema({
                         <p
                             key={index}
                             className="fi-fo-field-wrp-error-message"
+                            data-fi-error-for={group}
                         >
                             {message}
                         </p>

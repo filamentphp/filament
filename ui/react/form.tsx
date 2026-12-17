@@ -25,7 +25,7 @@ import type {
 } from '../core/contract'
 import { sameValue } from '../core/expression'
 import { validationMessages } from '../core/object'
-import { Action, ButtonScopeContext } from './action'
+import { ButtonScopeContext } from './action'
 import { callMethod, MethodsUrlContext } from './call-method'
 import {
     fieldErrors,
@@ -90,19 +90,19 @@ export function formElements<T extends Element = Element>(
     ) as NodeListOf<T>
 }
 
-/** Reveal invalid fields' disclosure ancestors before trying to focus the first one. */
+/** Reveal inline errors and invalid controls, then focus the first invalid control. */
 export function revealInvalidFields(
     form: HTMLFormElement,
     shouldFocus: () => boolean,
 ) {
-    const invalidFields = formElements<HTMLElement>(
+    const targets = formElements<HTMLElement>(
         form,
-        '[aria-invalid="true"]',
+        '[aria-invalid="true"], [data-fi-error-for]',
     )
     const reveals: Promise<void>[] = []
 
-    for (const invalid of invalidFields) {
-        invalid.dispatchEvent(
+    for (const target of targets) {
+        target.dispatchEvent(
             new CustomEvent('filament:reveal', {
                 bubbles: true,
                 detail: reveals,
@@ -115,7 +115,7 @@ export function revealInvalidFields(
     void Promise.all(reveals).then(() => {
         if (cancelled || !shouldFocus()) return
 
-        for (const invalid of invalidFields) {
+        for (const invalid of targets) {
             if (
                 !Node.prototype.contains.call(form, invalid) ||
                 invalid.getAttribute('aria-invalid') !== 'true'
@@ -257,16 +257,18 @@ function FormContent({
     useFormTarget(componentKey, element)
 
     const htmlMessageFields = useMemo(() => htmlMessageNames(schema), [schema])
-    const [inline, setInline] = useState<Set<string>>()
-    // Direct submissions only summarize errors not already shown beside a field.
+    const [inlineErrors, setInlineErrors] = useState<Set<string>>()
+    // Match rendered fields by name: an HTML message's text can differ from the server's error.
     useLayoutEffect(() => {
         if (!direct || !Object.keys(errors).length) return
-        const displayed = formElements(
+        const displayed = formElements<HTMLElement>(
             element.current!,
-            '.fi-fo-field-wrp-error-message',
+            '[data-fi-error-for]',
         )
-        setInline(
-            new Set(Array.from(displayed, (message) => message.textContent)),
+        setInlineErrors(
+            new Set(
+                Array.from(displayed, (field) => field.dataset.fiErrorFor!),
+            ),
         )
     }, [direct, element, errors, schema, values])
 
@@ -274,10 +276,10 @@ function FormContent({
     for (const message of formErrors)
         messages.set(`false:${message}`, [message, false])
     for (const [name, error] of Object.entries(errors)) {
+        if (direct && inlineErrors?.has(name)) continue
         const html = htmlMessageFields.has(name)
         for (const message of validationMessages(error)) {
-            if (!inline?.has(message))
-                messages.set(`${html}:${message}`, [message, html])
+            messages.set(`${html}:${message}`, [message, html])
         }
     }
     const feedback = (
@@ -308,10 +310,15 @@ function FormContent({
         <ButtonScopeContext.Provider
             value={{ primary: true, className: 'fi-fo-submit' }}
         >
-            <Action
-                componentKey={`${componentKey}.submit`}
-                label={submitActionLabel}
-                submit
+            <Schema
+                unwrapped
+                schema={[
+                    {
+                        type: 'button',
+                        key: `${componentKey}.submit`,
+                        props: { label: submitActionLabel, submit: true },
+                    },
+                ]}
             />
         </ButtonScopeContext.Provider>
     )

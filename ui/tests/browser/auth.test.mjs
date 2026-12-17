@@ -12,8 +12,17 @@ const bundle = await build({
         contents: `
             import { createInertiaApp } from '@inertiajs/react'
             import { createPageResolver } from './react/pages'
+            import { builtInRenderers } from './react/schema'
 
-            void createInertiaApp({ resolve: createPageResolver(), progress: false })
+            const button = Object.assign((props, context) => builtInRenderers.button({
+                ...props,
+                extraAttributes: { ...props.extraAttributes, 'data-rendered-key': context.key },
+            }, context), builtInRenderers.button)
+
+            void createInertiaApp({
+                resolve: createPageResolver(undefined, { components: { button } }),
+                progress: false,
+            })
         `,
     },
     plugins: [
@@ -296,6 +305,13 @@ test('direct and ordinary forms isolate edits and errors for the same field name
     other.schema[0].key = 'join.email'
     const options = { schema: [contact, invite, other] }
     const page = await start(context, account('login', options))
+    await expect(
+        page.locator('form > .fi-sc-actions > .fi-fo-submit'),
+    ).toHaveAttribute('data-rendered-key', 'form.submit')
+    await expect(
+        page.locator('form > .fi-fo-submit').filter({ hasText: 'Invite' }),
+    ).toHaveAttribute('data-rendered-key', 'team.invite.submit')
+
     const requests = []
     const pending = Promise.withResolvers()
     await page.route('https://filament.test/admin/login', async (route) => {
@@ -1077,6 +1093,7 @@ test('a custom account form submits boolean fields and clears renamed passwords'
             form('Continue', { passcode: '', updates: true, terms: false }, [
                 input('passcode', 'Access code', 'password', {
                     revealable: true,
+                    allowHtmlValidationMessages: true,
                 }),
                 {
                     type: 'checkbox',
@@ -1112,13 +1129,16 @@ test('a custom account form submits boolean fields and clears renamed passwords'
         '/admin/register',
         account('register', options, {
             registration: {
-                passcode: ['Invalid code.'],
+                passcode: ['Invalid <strong>code</strong>.'],
                 account: 'Contact your administrator.',
             },
         }),
         { passcode: password, updates: false, terms: true },
     )
     await expect(code).toHaveAccessibleDescription('Invalid code.')
+    await expect(
+        page.locator('.fi-fo-field-wrp-error-message strong'),
+    ).toHaveText('code')
     await expect(page.locator('.fi-fo-actions-error')).toHaveText(
         'Contact your administrator.',
     )
@@ -1357,6 +1377,7 @@ test('account errors reveal collapsed fields without resetting other disclosures
             form('Continue', { email, password: null }, [
                 {
                     ...section(input('email', 'Email address', 'email')),
+                    key: 'form.contact',
                     props: {
                         heading: 'Contact',
                         collapsible: true,
@@ -1389,14 +1410,55 @@ test('account errors reveal collapsed fields without resetting other disclosures
         'button',
         'Continue',
         loginUrl,
-        account('login', options, { email: 'Check your address.' }),
+        account('login', options, {
+            contact: 'Check your contact details.',
+            email: 'Check your address.',
+        }),
         { email, password },
     )
     await expect(address).toHaveAccessibleDescription('Check your address.')
+    await expect(page.getByText('Check your contact details.')).toBeVisible()
+    await expect(page.getByRole('alert')).toBeEmpty()
     await expect(address).toBeFocused()
     await expect(page.getByText('Additional instructions')).toBeVisible()
     await expect(secret).toHaveValue('')
     await expect(secret).toHaveAttribute('type', 'password')
+})
+
+test('a group error reveals its collapsed parent without an invalid control', async (context) => {
+    const contact = {
+        ...section(input('email', 'Email address', 'email')),
+        key: 'form.contact',
+    }
+    const options = {
+        schema: [
+            form('Continue', { email }, [
+                {
+                    ...section(contact),
+                    props: {
+                        heading: 'Account',
+                        collapsible: true,
+                        collapsed: true,
+                    },
+                },
+            ]),
+        ],
+    }
+    const page = await start(context, account('login', options))
+    const accountToggle = page.getByRole('button', { name: 'Account' })
+    await expect(accountToggle).toHaveAttribute('aria-expanded', 'false')
+    await visit(
+        page,
+        'button',
+        'Continue',
+        loginUrl,
+        account('login', options, { contact: 'Check your contact details.' }),
+        { email },
+    )
+    await expect(page.getByText('Check your contact details.')).toBeVisible()
+    await expect(accountToggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByRole('alert')).toBeEmpty()
+    await expect(page.locator('[aria-invalid="true"]')).toHaveCount(0)
 })
 
 test('native account validation reveals collapsed fields and respects a later focus change', async (context) => {
@@ -1458,7 +1520,9 @@ test('the account error summary includes deduplicated registration errors for ex
         schema: [
             form('Register', { code: null, email: '' }, [
                 {
-                    ...input('code', 'Invitation code', 'password'),
+                    ...input('code', 'Invitation code', 'password', {
+                        allowHtmlValidationMessages: true,
+                    }),
                     hiddenWhen: { filled: { state: 'email' } },
                 },
                 input('email', 'Email address', 'email'),
@@ -1476,13 +1540,16 @@ test('the account error summary includes deduplicated registration errors for ex
         'Register',
         '/admin/register',
         account('register', options, {
-            code: ['Enter a code.', 'Enter a code.'],
+            code: ['Enter a <em>code</em>.', 'Enter a <em>code</em>.'],
         }),
         { email },
     )
-    await expect(page.getByRole('alert')).toHaveText('Enter a code.')
+    const summary = page.getByRole('alert')
+    await expect(summary).toHaveText('Enter a code.')
+    await expect(summary.locator('em')).toHaveText('code')
     await page.getByLabel('Email address').clear()
     await expect(code).toHaveValue('')
+    await expect(summary).toBeEmpty()
 })
 
 test('a sibling account action cannot resubmit while an Inertia response is pending', async (context) => {
