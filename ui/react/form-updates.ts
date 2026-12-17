@@ -7,7 +7,12 @@ import type {
 import { sameValue } from '../core/expression'
 import { ownValue } from '../core/object'
 import { editItems, isCollection, type ItemEdit } from './local-items'
-import { MethodError, unconfirmed, unknownOutcome } from './method-error'
+import {
+    isMethodResponse,
+    MethodError,
+    unconfirmed,
+    unknownOutcome,
+} from './method-error'
 import { replaceNodes } from './replace-nodes'
 
 /** What a form sends with one of its writing methods. */
@@ -60,13 +65,20 @@ export function resetFormValues(
 }
 
 function isSubmitResponse(response: MethodResponse | null) {
-    return Boolean(
-        response &&
-        Object.hasOwn(response, 'result') &&
-        (response.submitted ||
-            response.savedWithoutReload ||
-            response.outcome ||
-            hasValidationErrors(response)),
+    if (!isMethodResponse(response)) return false
+    if (
+        response.savedWithoutReload ||
+        response.outcome ||
+        hasValidationErrors(response)
+    )
+        return true
+
+    const { state, schema } = response.submitted ?? {}
+    return (
+        state !== null &&
+        typeof state === 'object' &&
+        !Array.isArray(state) &&
+        Array.isArray(schema)
     )
 }
 
@@ -113,11 +125,8 @@ export interface FormUpdatesOptions {
     ) => Promise<MethodResponse<unknown>>
     /** Reports a failed request. */
     failed: (error: unknown) => void
-    /**
-     * Reports that a request succeeded, or that an update had nothing left
-     * to send, so an earlier failure no longer applies.
-     */
-    succeeded: () => void
+    /** Clears an earlier failure when its advice no longer applies. */
+    clearFailure: () => void
     /** Locks the mounted surface and its ancestors while queued or running. */
     beginWrite?: () => () => void
     hasSurfaces?: () => boolean
@@ -431,7 +440,7 @@ export class FormUpdates {
             // A refusal dropped its changes, so having none left doesn't
             // mean it no longer applies.
             if (!this.showsRefusal) {
-                this.options.succeeded()
+                this.options.clearFailure()
             }
 
             return null
@@ -492,6 +501,8 @@ export class FormUpdates {
             // A modal submit may still be queued in its owner when the
             // control disappears. Only a dispatched write can be uncertain.
             if (unconfirmed(error)) {
+                if (method === 'action' || method === 'applySurface')
+                    this.options.clearFailure()
                 if (method === 'applySurface') {
                     if (signal?.aborted)
                         onDetached?.({ result: unknownOutcome })
@@ -563,11 +574,13 @@ export class FormUpdates {
 
         // A recovery envelope contains no owner render. Keep the editor mounted
         // so it can report the successful save and prevent a second submission.
-        if (
-            method === 'applySurface' &&
-            (response.result as MethodResponse | null)?.savedWithoutReload
-        ) {
+        const applied =
+            method === 'applySurface'
+                ? (response.result as MethodResponse | null)
+                : null
+        if (applied?.savedWithoutReload) {
             this.serverValues = sent
+            this.options.clearFailure()
             return response
         }
 
@@ -645,7 +658,7 @@ export class FormUpdates {
 
             this.initialValues.clear()
             this.showsRefusal = false
-            this.options.succeeded()
+            this.options.clearFailure()
             if (signal?.aborted && !this.destroyed.signal.aborted)
                 onDetached?.(response)
 
@@ -668,6 +681,22 @@ export class FormUpdates {
             // rather than retry against a response the form couldn't apply.
             this.destroyed.abort(failure)
             this.options.failed(failure)
+
+            // The owner couldn't refresh, but the write already has a result.
+            if (applied?.submitted)
+                return {
+                    result: {
+                        result: applied.result,
+                        savedWithoutReload: true,
+                    },
+                }
+            if (applied?.outcome) return { result: applied }
+            if (method === 'action' && !hasValidationErrors(response)) {
+                const { outcome, message } = response
+                return outcome
+                    ? { result: null, outcome, message }
+                    : unknownOutcome
+            }
             throw failure
         } finally {
             this.applying = undefined

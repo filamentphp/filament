@@ -10,9 +10,9 @@ use Illuminate\Validation\ValidationException;
 
 abstract class AuthFormPage extends AuthPage
 {
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return $this->getCardSchema($this->getFormContentComponent());
+        return $schema->components([$this->getCardComponent($this->getFormContentComponent())]);
     }
 
     public function getFormContentComponent(): Form

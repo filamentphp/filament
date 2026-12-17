@@ -772,7 +772,7 @@ abstract class Field extends Component
             ->statePath('')
             ->smallActionTriggers()
             ->schema($components instanceof Closure
-                ? fn (Context $context): Schema => Slot::toContentSchema($this->evaluate($components, $context->forComponent($this)))
+                ? static fn (Context $context, Field $component): Schema => Slot::toContentSchema($component->evaluate($components, $context->forComponent($component)))
                 : Slot::toContentSchema($components));
 
         return $this;

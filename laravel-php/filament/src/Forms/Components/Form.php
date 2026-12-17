@@ -63,6 +63,12 @@ class Form extends Component
         $this->key = $key;
     }
 
+    public function __clone(): void
+    {
+        // The cached action evaluates its label against the original form.
+        $this->configuredSubmitAction = null;
+    }
+
     public static function make(string $key): static
     {
         return app(static::class, ['key' => $key]);

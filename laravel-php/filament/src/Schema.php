@@ -218,6 +218,19 @@ class Schema
     }
 
     /**
+     * @internal
+     *
+     * @param  list<Component | string | Htmlable> | self  $schema
+     */
+    public static function forConfiguration(array | self $schema): self
+    {
+        $schema = static::from($schema);
+        $schema->components = array_map(static fn (Component $component): Component => $component->copyForConfiguration(), $schema->components);
+
+        return $schema;
+    }
+
+    /**
      * @param  list<Component | string | Htmlable> | self  $components
      * @return list<array<string, mixed>>
      */

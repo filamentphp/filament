@@ -20,9 +20,9 @@ class EmailVerificationPrompt extends AuthPage
         return Schema::center('Follow the link we sent to your email address to verify your account.');
     }
 
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return $this->getCardSchema($this->resendNotificationAction());
+        return $schema->components([$this->getCardComponent($this->resendNotificationAction())]);
     }
 
     public function resendNotificationAction(): Action

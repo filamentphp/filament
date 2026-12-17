@@ -10,9 +10,9 @@ use Filament\Width;
 
 class EmailVerificationPrompt extends BaseEmailVerificationPrompt
 {
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()->components([
+        return $schema->components([
             Center::make()
                 ->maxWidth(Width::Medium)
                 ->schema([

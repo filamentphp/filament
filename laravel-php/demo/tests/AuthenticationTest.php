@@ -428,9 +428,9 @@ class ProjectLogin extends Login
     /** @var list<array<string, mixed>> */
     public static array $submissions = [];
 
-    public function getContent(): FilamentSchema
+    public function configureContent(FilamentSchema $schema): FilamentSchema
     {
-        return FilamentSchema::make()->components([
+        return $schema->components([
             Section::make()->key('card')
                 ->hidden(static fn (Request $request): bool => $request->hasHeader('X-Closed'))
                 ->disabled(static function (Request $request): bool {

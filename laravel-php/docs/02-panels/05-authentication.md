@@ -287,7 +287,7 @@ Filament keeps the panel's routes and redirects and skips the built-in success m
 
 Authentication pages use the [simple page](pages#using-a-simple-page) layout. By default, a [centered schema](../schemas/layouts#centering-a-schema) limits the card to `Width::Medium`. You may [change the width across the panel](../../../ui/docs/08-themes.md#changing-the-width-of-authentication-cards) in your theme.
 
-Override `getContent()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. This example puts the header above the card and leaves half the screen for a photo on larger screens:
+Override `configureContent()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. This example puts the header above the card and leaves half the screen for a photo on larger screens:
 
 ```php
 use Filament\Auth\Pages\Login as BaseLogin;
@@ -299,9 +299,9 @@ use Filament\Width;
 
 class Login extends BaseLogin
 {
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()
+        return $schema
             ->columns(2)
             ->gap(false)
             ->components([
@@ -343,7 +343,7 @@ To change only the links or text below the heading, override `getSubheadingSchem
 
 ### Choosing a page to extend
 
-Override `getContent()` on any page. The verification prompt's `resendNotificationAction()` returns the resend action. On the other pages, `getFormContentComponent()` returns a form whose fields you can change with `getForm()`.
+Override `configureContent()` on any page. The verification prompt's `resendNotificationAction()` returns the resend action. On the other pages, `getFormContentComponent()` returns a form whose fields you can change with `getForm()`.
 
 When replacing the password reset fields, include the `token` hidden field from `parent::getForm()`. Laravel checks the token against the email address before changing the password.
 

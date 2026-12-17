@@ -40,6 +40,13 @@ class RecordList
         return app(static::class);
     }
 
+    public function __clone(): void
+    {
+        if (is_array($this->filters)) {
+            $this->filters = array_map(static fn (Filter $filter): Filter => clone $filter, $this->filters);
+        }
+    }
+
     public function modifyQueryUsing(Closure $callback): static
     {
         $this->queryModifiers[] = $callback;

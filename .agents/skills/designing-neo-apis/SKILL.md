@@ -46,6 +46,8 @@ A capability that can't work as it does in Classic still needs a Neo equivalent,
 
 ## Settings
 
+When a Laravel PHP page or resource class defines a builder, keep the fluent setter for instances. Have the overridable `getX()` prepare a fresh builder with its defaults and return the result of `configureX()`. Document the latter as the primary definition, for example `configureContent(Schema $schema): Schema`, even when inference makes the override optional. Reserve `modifyXUsing()` for a callback that adjusts an existing definition, such as `modifyQueryUsing()` on top of `getEloquentQuery()`. Add that hook only when needed. Enforce access and tenant restrictions independently of overridable defaults.
+
 Use the host's full authorization decision as the extension point: Laravel PHP's `Response`, Rust's `Access` or Go's `error` with `*auth.Denial`. Derive boolean checks and enforcement from that decision so callers can retain denial messages and status codes. Keep a policy failure distinct from a denial.
 
 In Laravel Rust, wherever an API accepts a database field name, accept both a string and the model's typed column in the same argument, including in lists. For example, `Attribute::new("name")` and `Attribute::new(Project::name)` must select the same field even when its database column has a different name. Keep unrelated identifiers such as list names and form state paths distinct from database fields.

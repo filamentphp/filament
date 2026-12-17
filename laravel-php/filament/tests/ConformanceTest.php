@@ -152,9 +152,9 @@ class ConformanceLogin extends Login
         ]);
     }
 
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()->columns(2)->components([
+        return $schema->columns(2)->components([
             $this->getHeaderComponent()->heading('Welcome back'),
             Section::make()->schema([
                 Text::make('Sign in to view your projects.'),

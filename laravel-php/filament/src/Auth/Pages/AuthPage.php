@@ -24,21 +24,19 @@ abstract class AuthPage extends SimplePage
         parent::__construct();
     }
 
-    protected function getCardSchema(Component $body): Schema
+    protected function getCardComponent(Component $body): Center
     {
-        return Schema::make()->components([
-            Center::make()
-                ->maxWidth(Width::Medium)
-                ->schema([
-                    Section::make()
-                        ->extraAttributes(['class' => 'fi-simple-page-card'])
-                        ->schema([
-                            $this->getHeaderComponent(),
-                            $body,
-                            $this->getStatusComponent(),
-                        ]),
-                ]),
-        ]);
+        return Center::make()
+            ->maxWidth(Width::Medium)
+            ->schema([
+                Section::make()
+                    ->extraAttributes(['class' => 'fi-simple-page-card'])
+                    ->schema([
+                        $this->getHeaderComponent(),
+                        $body,
+                        $this->getStatusComponent(),
+                    ]),
+            ]);
     }
 
     public function getHeaderComponent(): SimpleHeader

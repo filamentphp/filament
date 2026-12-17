@@ -1,3 +1,5 @@
+import type { MethodResponse } from '../core/contract'
+
 /** A method call the server refused or failed, with its HTTP `status`. */
 export class MethodError extends Error {
     readonly status: number
@@ -6,6 +8,19 @@ export class MethodError extends Error {
         super(message)
         this.status = status
     }
+}
+
+/** An unrecognized outcome must never fall through to implicit success. */
+export function isMethodResponse(
+    response: MethodResponse | null,
+): response is MethodResponse {
+    if (!response || !Object.hasOwn(response, 'result')) return false
+    return (
+        response.outcome === undefined ||
+        ['halt', 'cancel', 'failure', 'partialSuccess', 'unknown'].includes(
+            response.outcome,
+        )
+    )
 }
 
 /** An HTTP error after dispatch cannot always tell us whether a write committed. */

@@ -138,16 +138,16 @@ Filament omits hidden model attributes. Hiding a form field doesn't restrict a r
 
 ## Filtering and sorting a list
 
-Every resource starts with a default list. Override `getList()` to configure it. `Filter` compares an attribute with a scalar value, while `SelectFilter` accepts only keys from its options:
+Filament passes the resource's default list to `configureList()`. Use `Filter` to match a scalar value or `SelectFilter` to accept only keys from a set of options:
 
 ```php
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\RecordList;
 
-public function getList(): RecordList
+public function configureList(RecordList $list): RecordList
 {
-    return RecordList::make()
+    return $list
         ->filters([
             SelectFilter::make('status')
                 ->options(['open' => 'Open', 'closed' => 'Closed']),
@@ -214,7 +214,7 @@ Use `only(null)` to restore the inherited selection or `only([])` to return just
 
 To amend inherited filters, pass a callback to `filters()` that receives `array $filters` and returns the new list. Pass an array to replace them, including `[]` to remove them all.
 
-To offer only named lists, return `null` from `getList()` with a `?RecordList` return type. The resource's query restrictions still apply.
+To offer only named lists, declare `configureList(RecordList $list): ?RecordList` and return `null`. The resource's query restrictions still apply.
 
 ## Defining a resource inline
 
@@ -233,7 +233,9 @@ $projects = Resource::make(Project::class)
 
 Each `modifyQueryUsing()` adds a restriction. Add conditions to the supplied builder, without replacing it or applying limits, offsets or unions. To keep a resource class's existing restrictions, start with `ProjectResource::make()`.
 
-Use `slug('work')` to change the inferred slug or `slug(null)` to restore it. Use `list()` and `lists()` to configure lists on an instance, or `list(null)` to remove the default list. Overridden getters take precedence over instance settings.
+Use `slug('work')` to change the inferred slug or `slug(null)` to restore it.
+
+Use `list()` for the default list and `lists()` for named lists. On a resource class, `configureList()` receives a copy of the list you pass to `list()`. Use `list(null)` to disable the default list and skip `configureList()`.
 
 Use `authorizeResourceUsing()` to further restrict resource access or `authorizeRecordUsing()` to restrict individual lookups. Each callback runs after its policy check passes. Calling the same method again replaces the previous callback, keeping the policy check.
 
