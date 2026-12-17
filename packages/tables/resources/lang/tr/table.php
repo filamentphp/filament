@@ -87,8 +87,8 @@ return [
         'text' => [
 
             'actions' => [
-                'collapse_list' => ':count kayıt az göster',
-                'expand_list' => ':count kayıt daha göster',
+                'collapse_list' => ':count kayıt daha az göster',
+                'expand_list' => ':count kayıt daha fazla göster',
             ],
 
             'more_list_items' => 've :count daha',
@@ -291,7 +291,7 @@ return [
         'actions' => [
 
             'select_all' => [
-                'label' => 'Tüm :count kaydı seç ',
+                'label' => 'Tüm :count kaydı seç',
             ],
 
             'deselect_all' => [
