@@ -13,7 +13,7 @@ class EditComment extends EditRecord
     protected static string $resource = CommentResource::class;
 
     /**
-     * @return DeleteAction[]
+     * @return array<DeleteAction>
      */
     protected function getHeaderActions(): array
     {

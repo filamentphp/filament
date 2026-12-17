@@ -156,7 +156,7 @@ class DateTimePickerBrowserTest extends Page
     }
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

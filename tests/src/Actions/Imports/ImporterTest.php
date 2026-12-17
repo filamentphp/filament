@@ -80,7 +80,7 @@ enum ImporterTestPureStatus
 class EnumTestImporter extends Importer
 {
     /**
-     * @return ImportColumn[]
+     * @return array<ImportColumn>
      */
     public static function getColumns(): array
     {
@@ -101,7 +101,7 @@ class EnumTestImporter extends Importer
 class DynamicEnumTestImporter extends Importer
 {
     /**
-     * @return ImportColumn[]
+     * @return array<ImportColumn>
      */
     public static function getColumns(): array
     {
@@ -120,7 +120,7 @@ class DynamicEnumTestImporter extends Importer
 class BlankEnumTestImporter extends Importer
 {
     /**
-     * @return ImportColumn[]
+     * @return array<ImportColumn>
      */
     public static function getColumns(): array
     {

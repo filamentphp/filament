@@ -11,7 +11,7 @@ use Filament\Support\Enums\Alignment;
 class RepeaterSchema
 {
     /**
-     * @return Group[]
+     * @return array<Group>
      */
     public static function schema(): array
     {

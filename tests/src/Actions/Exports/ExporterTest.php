@@ -14,7 +14,7 @@ uses(TestCase::class);
 class TestPostExporter extends Exporter
 {
     /**
-     * @return ExportColumn[]
+     * @return array<ExportColumn>
      */
     public static function getColumns(): array
     {
@@ -33,7 +33,7 @@ class TestPostExporter extends Exporter
 class TestPostWithHiddenColumnExporter extends Exporter
 {
     /**
-     * @return ExportColumn[]
+     * @return array<ExportColumn>
      */
     public static function getColumns(): array
     {

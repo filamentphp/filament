@@ -17,7 +17,7 @@ class EditTicketMessage extends EditRecord
     protected static string $resource = TicketMessageResource::class;
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

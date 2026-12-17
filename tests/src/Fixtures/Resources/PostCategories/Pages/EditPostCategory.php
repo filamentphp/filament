@@ -14,7 +14,7 @@ class EditPostCategory extends EditRecord
     protected static string $resource = PostCategoryResource::class;
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

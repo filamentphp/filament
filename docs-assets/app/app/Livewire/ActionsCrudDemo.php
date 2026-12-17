@@ -28,7 +28,6 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
-use Illuminate\Contracts\View\Factory;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
 
@@ -87,7 +86,7 @@ class ActionsCrudDemo extends Component implements HasActions, HasSchemas, HasTa
     }
 
     /**
-     * @return Field[]
+     * @return array<Field>
      */
     protected static function getPostForm(): array
     {
@@ -111,7 +110,7 @@ class ActionsCrudDemo extends Component implements HasActions, HasSchemas, HasTa
         ];
     }
 
-    public function render(): Factory | View
+    public function render(): View
     {
         return view('livewire.actions-crud-demo');
     }

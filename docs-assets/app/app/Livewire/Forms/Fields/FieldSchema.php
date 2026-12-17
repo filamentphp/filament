@@ -31,7 +31,7 @@ class FieldSchema
     }
 
     /**
-     * @return Group[]
+     * @return array<Group>
      */
     public static function schema(): array
     {

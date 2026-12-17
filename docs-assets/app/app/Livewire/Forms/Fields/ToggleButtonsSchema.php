@@ -12,7 +12,7 @@ use Filament\Support\Icons\Heroicon;
 class ToggleButtonsSchema
 {
     /**
-     * @return Group[]
+     * @return array<Group>
      */
     public static function schema(): array
     {

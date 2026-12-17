@@ -2,7 +2,6 @@
 
 namespace App\Livewire;
 
-use Illuminate\Contracts\View\Factory;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
@@ -12,7 +11,7 @@ class PaginationDemo extends Component
 {
     public int | string $perPage = 10;
 
-    public function render(): Factory | View
+    public function render(): View
     {
         $items = collect(range(1, 50));
 

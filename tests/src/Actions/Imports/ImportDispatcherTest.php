@@ -270,7 +270,7 @@ class ImportDispatchPage extends Actions
     public bool $canImport = true;
 
     /**
-     * @return ImportAction[]
+     * @return array<ImportAction>
      */
     protected function getHeaderActions(): array
     {
@@ -288,7 +288,7 @@ class DispatchPostImporter extends Importer
     protected static ?string $model = Post::class;
 
     /**
-     * @return ImportColumn[]
+     * @return array<ImportColumn>
      */
     public static function getColumns(): array
     {
@@ -304,7 +304,7 @@ class DispatchPostImporter extends Importer
     }
 
     /**
-     * @return TextInput[]
+     * @return array<TextInput>
      */
     public static function getOptionsFormComponents(): array
     {

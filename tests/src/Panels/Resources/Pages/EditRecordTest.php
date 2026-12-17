@@ -745,7 +745,7 @@ it('renders actions based on policy', function (string $action, string $policyMe
 class EditPostWithPartialSaving extends EditPost
 {
     /**
-     * @var string[]
+     * @var array<string>
      */
     public array $saveEvents = [];
 
@@ -910,7 +910,7 @@ class EditPostWithOwnRolledBackTransaction extends EditPost
 class EditPostWithHaltingAction extends EditPost
 {
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {
@@ -926,7 +926,7 @@ class EditPostWithHaltingAction extends EditPost
 class EditPostWithRolledBackAction extends EditPost
 {
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

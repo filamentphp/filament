@@ -10,7 +10,7 @@ use Filament\Schemas\Components\Group;
 class FileUploadSchema
 {
     /**
-     * @return Group[]
+     * @return array<Group>
      */
     public static function schema(): array
     {

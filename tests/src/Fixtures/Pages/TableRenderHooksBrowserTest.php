@@ -82,7 +82,7 @@ class TableRenderHooksBrowserTest extends Page implements HasTable
     }
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

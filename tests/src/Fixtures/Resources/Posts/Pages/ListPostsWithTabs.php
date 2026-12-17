@@ -14,7 +14,7 @@ class ListPostsWithTabs extends ListRecords
     public bool $shouldExcludeTabQueryWhenResolvingRecord = true;
 
     /**
-     * @return CreateAction[]
+     * @return array<CreateAction>
      */
     protected function getHeaderActions(): array
     {

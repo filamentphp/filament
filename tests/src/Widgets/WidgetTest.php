@@ -582,7 +582,7 @@ class WidgetAuthorizationResourcePage extends ListPosts
     }
 
     /**
-     * @return WidgetConfiguration[]
+     * @return array<WidgetConfiguration>
      */
     protected function getFooterWidgets(): array
     {

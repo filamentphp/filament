@@ -113,7 +113,7 @@ class ManageGeneral extends Page
     }
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getFormActions(): array
     {

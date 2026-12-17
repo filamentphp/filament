@@ -13,7 +13,7 @@ class ViewCompanyTeam extends ViewRecord
     protected static string $resource = CompanyTeamResource::class;
 
     /**
-     * @return EditAction[]
+     * @return array<EditAction>
      */
     protected function getHeaderActions(): array
     {

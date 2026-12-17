@@ -13,7 +13,7 @@ class ViewTicketMessage extends ViewRecord
     protected static string $resource = TicketMessageResource::class;
 
     /**
-     * @return EditAction[]
+     * @return array<EditAction>
      */
     protected function getHeaderActions(): array
     {

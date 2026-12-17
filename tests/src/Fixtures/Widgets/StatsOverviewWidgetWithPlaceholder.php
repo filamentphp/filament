@@ -14,7 +14,7 @@ class StatsOverviewWidgetWithPlaceholder extends StatsOverviewWidget
     protected ?string $pollingInterval = null;
 
     /**
-     * @return Stat[]
+     * @return array<Stat>
      */
     protected function getStats(): array
     {

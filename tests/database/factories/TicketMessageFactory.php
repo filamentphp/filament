@@ -13,7 +13,7 @@ class TicketMessageFactory extends Factory
     protected $model = TicketMessage::class;
 
     /**
-     * @return Factory[]
+     * @return array<string, Factory<Ticket>>
      */
     public function definition(): array
     {

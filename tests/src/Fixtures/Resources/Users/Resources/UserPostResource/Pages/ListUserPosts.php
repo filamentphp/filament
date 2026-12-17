@@ -13,7 +13,7 @@ class ListUserPosts extends ListRecords
     protected static string $resource = UserPostResource::class;
 
     /**
-     * @return CreateAction[]
+     * @return array<CreateAction>
      */
     protected function getHeaderActions(): array
     {

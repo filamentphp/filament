@@ -18,7 +18,7 @@ use Filament\Schemas\Components\Section;
 class GridSchema
 {
     /**
-     * @return Group[]
+     * @return array<Group>
      */
     public static function schema(): array
     {

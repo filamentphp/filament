@@ -316,7 +316,7 @@ class ClusteredResourceRecordPage extends ResourcePage
     }
 
     /**
-     * @return NavigationItem[]
+     * @return array<NavigationItem>
      */
     public function getSubNavigation(): array
     {

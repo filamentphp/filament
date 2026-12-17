@@ -263,7 +263,7 @@ class ReturnTypeAccessTestComponent extends UnexposedTestBaseComponent
     }
 
     /**
-     * @return Schema[]
+     * @return array<Schema>
      */
     public function arraySchema(): array
     {

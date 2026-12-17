@@ -13,7 +13,7 @@ class ViewUserPost extends ViewRecord
     protected static string $resource = UserPostResource::class;
 
     /**
-     * @return EditAction[]
+     * @return array<EditAction>
      */
     protected function getHeaderActions(): array
     {

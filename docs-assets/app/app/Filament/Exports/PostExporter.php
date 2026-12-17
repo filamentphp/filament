@@ -12,7 +12,7 @@ class PostExporter extends Exporter
     protected static ?string $model = Post::class;
 
     /**
-     * @return ExportColumn[]
+     * @return array<ExportColumn>
      */
     public static function getColumns(): array
     {

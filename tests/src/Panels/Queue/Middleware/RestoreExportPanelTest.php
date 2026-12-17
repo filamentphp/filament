@@ -365,7 +365,7 @@ class PanelUserExporter extends Exporter
     }
 
     /**
-     * @return ExportColumn[]
+     * @return array<ExportColumn>
      */
     public static function getColumns(): array
     {

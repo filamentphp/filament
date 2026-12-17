@@ -16,7 +16,7 @@ class Actions extends Page
     protected string $view = 'pages.actions';
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

@@ -45,7 +45,7 @@ class PostResource extends Resource
     }
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     public static function getGlobalSearchResultActions(Model $record): array
     {

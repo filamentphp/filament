@@ -422,7 +422,6 @@ class EmailAuthentication implements HasBeforeChallengeHook, MultiFactorAuthenti
 
     /**
      * @param  Authenticatable&HasEmailAuthentication  $user
-     * @return OneTimeCodeInput[]
      */
     public function getChallengeFormComponents(Authenticatable $user): array
     {

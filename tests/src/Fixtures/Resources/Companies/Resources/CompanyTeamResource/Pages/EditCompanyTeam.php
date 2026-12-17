@@ -14,7 +14,7 @@ class EditCompanyTeam extends EditRecord
     protected static string $resource = CompanyTeamResource::class;
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

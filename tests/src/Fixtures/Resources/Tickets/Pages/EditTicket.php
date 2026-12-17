@@ -19,7 +19,7 @@ class EditTicket extends EditRecord
     protected static string $resource = TicketResource::class;
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

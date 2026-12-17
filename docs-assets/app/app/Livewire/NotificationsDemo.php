@@ -6,7 +6,6 @@ use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Contracts\View\Factory;
 use Illuminate\Contracts\View\View;
 use Illuminate\Notifications\DatabaseNotification;
 use Livewire\Component;
@@ -159,7 +158,7 @@ class NotificationsDemo extends Component
         $this->{$method}();
     }
 
-    public function render(): Factory | View
+    public function render(): View
     {
         return view('livewire.notifications');
     }

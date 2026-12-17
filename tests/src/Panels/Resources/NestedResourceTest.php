@@ -1468,7 +1468,7 @@ class SharedTeamUserResource extends UserResource
     }
 
     /**
-     * @return PageRegistration[]
+     * @return array<string, PageRegistration>
      */
     public static function getPages(): array
     {
@@ -1559,7 +1559,7 @@ class DeepNestedPostResource extends UserPostResource
     }
 
     /**
-     * @return PageRegistration[]
+     * @return array<string, PageRegistration>
      */
     public static function getPages(): array
     {
@@ -1614,7 +1614,7 @@ class FlexibleInverseUserPostResource extends UserPostResource
     }
 
     /**
-     * @return PageRegistration[]
+     * @return array<string, PageRegistration>
      */
     public static function getPages(): array
     {
@@ -1696,7 +1696,7 @@ class NestedTeamUserResource extends Resource
     }
 
     /**
-     * @return PageRegistration[]
+     * @return array<string, PageRegistration>
      */
     public static function getPages(): array
     {
@@ -1743,7 +1743,7 @@ class RouteMiddlewareTeamUserResource extends NestedTeamUserResource
     }
 
     /**
-     * @return PageRegistration[]
+     * @return array<string, PageRegistration>
      */
     public static function getPages(): array
     {

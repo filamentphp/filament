@@ -14,7 +14,7 @@ class EditUserPost extends EditRecord
     protected static string $resource = UserPostResource::class;
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

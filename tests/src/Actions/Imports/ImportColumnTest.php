@@ -711,7 +711,7 @@ class ImportColumnTeamImporter extends Importer
     protected static ?string $model = User::class;
 
     /**
-     * @return ImportColumn[]
+     * @return array<ImportColumn>
      */
     public static function getColumns(): array
     {
@@ -800,7 +800,7 @@ class IntegerLookupImporter extends Importer
     protected static ?string $model = User::class;
 
     /**
-     * @return ImportColumn[]
+     * @return array<ImportColumn>
      */
     public static function getColumns(): array
     {

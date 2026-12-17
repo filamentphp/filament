@@ -13,7 +13,7 @@ class CreatePostHeaderAction extends CreateRecord
     protected static string $resource = PostResource::class;
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

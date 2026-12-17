@@ -15,7 +15,6 @@ use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Contracts\View\Factory;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
 
@@ -103,7 +102,7 @@ class FieldsOverview extends Component implements HasActions, HasSchemas
             ]);
     }
 
-    public function render(): Factory | View
+    public function render(): View
     {
         return view('livewire.forms.overview');
     }

@@ -16,7 +16,7 @@ class ActionPostExporter extends Exporter
     public static array $getterCalls = [];
 
     /**
-     * @return ExportColumn[]
+     * @return array<ExportColumn>
      */
     public static function getColumns(): array
     {
@@ -28,7 +28,7 @@ class ActionPostExporter extends Exporter
     }
 
     /**
-     * @return TextInput[]
+     * @return array<TextInput>
      */
     public static function getOptionsFormComponents(): array
     {

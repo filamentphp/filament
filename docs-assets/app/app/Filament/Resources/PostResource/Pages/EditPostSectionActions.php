@@ -68,7 +68,7 @@ class EditPostSectionActions extends EditRecord
     }
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

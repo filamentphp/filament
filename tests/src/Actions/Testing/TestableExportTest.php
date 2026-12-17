@@ -26,7 +26,7 @@ it('uses the calling subclass and its overridden `getVisibleColumns()` through i
     $exporter = new class(app(Export::class), [], []) extends RowTestExporter
     {
         /**
-         * @return ExportColumn[]
+         * @return array<ExportColumn>
          */
         public static function getVisibleColumns(): array
         {
@@ -59,7 +59,7 @@ it('does not evaluate selection callbacks for an explicit map including `[]`', f
         $exporter = new class(app(Export::class), [], []) extends RowTestExporter
         {
             /**
-             * @return ExportColumn[]
+             * @return array<ExportColumn>
              */
             public static function getColumns(): array
             {
@@ -201,7 +201,7 @@ it('propagates the original exception while resolving the exporter', function ()
 class RowTestExporter extends Exporter
 {
     /**
-     * @return ExportColumn[]
+     * @return array<ExportColumn>
      */
     public static function getColumns(): array
     {

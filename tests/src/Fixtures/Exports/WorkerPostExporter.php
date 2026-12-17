@@ -10,7 +10,7 @@ use RuntimeException;
 class WorkerPostExporter extends ActionPostExporter
 {
     /**
-     * @return ExportColumn[]
+     * @return array<ExportColumn>
      */
     public static function getColumns(): array
     {

@@ -12,7 +12,7 @@ use Phiki\Theme\Theme;
 class CodeSchema
 {
     /**
-     * @return Group[]
+     * @return array<Group>
      */
     public static function schema(): array
     {

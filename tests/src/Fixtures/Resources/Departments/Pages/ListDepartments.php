@@ -13,7 +13,7 @@ class ListDepartments extends ListRecords
     protected static string $resource = DepartmentResource::class;
 
     /**
-     * @return CreateAction[]
+     * @return array<CreateAction>
      */
     protected function getHeaderActions(): array
     {

@@ -13,7 +13,7 @@ class ViewPostCategory extends ViewRecord
     protected static string $resource = PostCategoryResource::class;
 
     /**
-     * @return EditAction[]
+     * @return array<EditAction>
      */
     protected function getHeaderActions(): array
     {

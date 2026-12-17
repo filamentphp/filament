@@ -336,7 +336,7 @@ class TenantUserImporter extends Importer
     protected static ?string $model = User::class;
 
     /**
-     * @return ImportColumn[]
+     * @return array<ImportColumn>
      */
     public static function getColumns(): array
     {

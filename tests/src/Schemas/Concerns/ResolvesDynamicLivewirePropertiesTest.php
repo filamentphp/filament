@@ -26,7 +26,7 @@ class ComputedPropertySchema extends Livewire
     }
 
     /**
-     * @return TextInput[]
+     * @return array<TextInput>
      */
     public function getSchemaProperty(): array
     {

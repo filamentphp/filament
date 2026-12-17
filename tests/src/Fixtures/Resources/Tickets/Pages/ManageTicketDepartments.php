@@ -24,7 +24,7 @@ class ManageTicketDepartments extends ManageRelatedRecords
     protected static string $relationship = 'departments';
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

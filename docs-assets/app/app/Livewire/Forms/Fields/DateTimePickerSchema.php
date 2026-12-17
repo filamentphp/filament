@@ -14,7 +14,7 @@ use Filament\Support\Icons\Heroicon;
 class DateTimePickerSchema
 {
     /**
-     * @return Group[]
+     * @return array<Group>
      */
     public static function schema(): array
     {

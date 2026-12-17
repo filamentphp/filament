@@ -282,7 +282,7 @@ class TestComponentWithMultipleWizardForms extends Livewire
     }
 
     /**
-     * @return Wizard[]
+     * @return array<Wizard>
      */
     protected function getSchemaForForms(): array
     {

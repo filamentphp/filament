@@ -2995,7 +2995,7 @@ class AuthorizationFeedbackUrlActions extends Actions
     public bool $shouldPostToUrl = false;
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {
@@ -3058,7 +3058,7 @@ class RestoredActions extends Actions
     }
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {
@@ -3191,7 +3191,7 @@ class RestoredFormComponentActions extends Component implements HasActions, HasS
 class ReplacedMountedActions extends Actions
 {
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {
@@ -3223,7 +3223,7 @@ class FormLifecycleActions extends Actions
     public array $observedState = [];
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {
@@ -3351,7 +3351,7 @@ class MethodNamedActions extends Actions
     public int $postId;
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

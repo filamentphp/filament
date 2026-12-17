@@ -334,7 +334,7 @@ class ImportActionSubmissionPage extends Actions
     public bool $shouldDetectCsvEncoding = false;
 
     /**
-     * @return ImportAction[]
+     * @return array<ImportAction>
      */
     protected function getHeaderActions(): array
     {
@@ -363,7 +363,7 @@ class SubmissionPostImporter extends Importer
     protected static ?string $model = Post::class;
 
     /**
-     * @return ImportColumn[]
+     * @return array<ImportColumn>
      */
     public static function getColumns(): array
     {
@@ -374,7 +374,7 @@ class SubmissionPostImporter extends Importer
     }
 
     /**
-     * @return TextInput[]
+     * @return array<TextInput>
      */
     public static function getOptionsFormComponents(): array
     {

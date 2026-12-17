@@ -31,7 +31,7 @@ class NonTenantScopedUserResource extends Resource
     }
 
     /**
-     * @return PageRegistration[]
+     * @return array<string, PageRegistration>
      */
     public static function getPages(): array
     {

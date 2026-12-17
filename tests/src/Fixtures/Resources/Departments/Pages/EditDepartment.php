@@ -17,7 +17,7 @@ class EditDepartment extends EditRecord
     protected static string $resource = DepartmentResource::class;
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {

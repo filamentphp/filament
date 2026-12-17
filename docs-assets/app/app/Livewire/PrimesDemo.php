@@ -20,7 +20,6 @@ use Filament\Support\Enums\IconSize;
 use Filament\Support\Enums\TextSize;
 use Filament\Support\Enums\VerticalAlignment;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Contracts\View\Factory;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\HtmlString;
 use Livewire\Component;
@@ -292,7 +291,7 @@ class PrimesDemo extends Component implements HasSchemas
             ]);
     }
 
-    public function render(): Factory | View
+    public function render(): View
     {
         return view('livewire.primes');
     }

@@ -8,7 +8,9 @@ use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\MarkdownEditor;
 use Filament\Forms\Components\TableSelect\Livewire\TableSelectLivewireComponent;
 use Filament\Forms\Components\TextInput;
+use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\ColumnGroup;
+use Filament\Tables\Columns\Layout\Component as ColumnLayoutComponent;
 use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -419,7 +421,7 @@ class TableSelectCapabilityConfiguration
     }
 
     /**
-     * @return TextColumn[]
+     * @return array<Column | ColumnLayoutComponent | ColumnGroup>
      */
     protected static function columns(): array
     {
@@ -437,7 +439,7 @@ class TableSelectCapabilityConfiguration
 class TableSelectStackConfiguration extends TableSelectCapabilityConfiguration
 {
     /**
-     * @return Stack[]
+     * @return array<Stack>
      */
     protected static function columns(): array
     {
@@ -448,7 +450,7 @@ class TableSelectStackConfiguration extends TableSelectCapabilityConfiguration
 class TableSelectGroupConfiguration extends TableSelectCapabilityConfiguration
 {
     /**
-     * @return ColumnGroup[]
+     * @return array<ColumnGroup>
      */
     protected static function columns(): array
     {

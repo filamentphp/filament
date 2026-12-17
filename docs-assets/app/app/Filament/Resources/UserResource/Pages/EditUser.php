@@ -13,7 +13,7 @@ class EditUser extends EditRecord
     protected static string $resource = UserResource::class;
 
     /**
-     * @return DeleteAction[]
+     * @return array<DeleteAction>
      */
     protected function getHeaderActions(): array
     {

@@ -13,7 +13,7 @@ class ViewUser extends ViewRecord
     protected static string $resource = UserResource::class;
 
     /**
-     * @return EditAction[]
+     * @return array<EditAction>
      */
     protected function getHeaderActions(): array
     {

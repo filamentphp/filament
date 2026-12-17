@@ -12,7 +12,6 @@ use Filament\Tests\Fixtures\Resources\Posts\Pages\EditPost;
 use Filament\Tests\Fixtures\Resources\Posts\PostResource;
 use Filament\Tests\Panels\Resources\TestCase;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Gate;
@@ -38,7 +37,7 @@ beforeEach(function (): void {
 });
 
 /**
- * @return array<int, Collection<int, Model>|Model>
+ * @return array{Team, Team, User, Post}
  */
 function tenantScopeHydrationFixture(): array
 {

@@ -64,7 +64,6 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
-use Illuminate\Contracts\View\Factory;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Livewire\Component;
@@ -2728,7 +2727,7 @@ class TablesDemo extends Component implements HasActions, HasSchemas, HasTable
         return $this->{$this->tableConfiguration}($table);
     }
 
-    public function render(): Factory | View
+    public function render(): View
     {
         return view('livewire.tables');
     }

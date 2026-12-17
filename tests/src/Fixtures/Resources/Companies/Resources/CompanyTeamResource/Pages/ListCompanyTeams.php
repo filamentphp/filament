@@ -13,7 +13,7 @@ class ListCompanyTeams extends ListRecords
     protected static string $resource = CompanyTeamResource::class;
 
     /**
-     * @return CreateAction[]
+     * @return array<CreateAction>
      */
     protected function getHeaderActions(): array
     {

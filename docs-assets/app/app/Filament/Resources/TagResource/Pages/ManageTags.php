@@ -13,7 +13,7 @@ class ManageTags extends ManageRecords
     protected static string $resource = TagResource::class;
 
     /**
-     * @return CreateAction[]
+     * @return array<CreateAction>
      */
     protected function getHeaderActions(): array
     {

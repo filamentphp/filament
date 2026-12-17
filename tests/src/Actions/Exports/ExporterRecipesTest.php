@@ -57,7 +57,7 @@ it('opts into `preventFormulaInjection()` for untrusted titles while preserving 
 class RecipePostExporter extends Exporter
 {
     /**
-     * @return ExportColumn[]
+     * @return array<ExportColumn>
      */
     public static function getColumns(): array
     {
@@ -71,7 +71,7 @@ class RecipePostExporter extends Exporter
     }
 
     /**
-     * @return TextInput[]
+     * @return array<TextInput>
      */
     public static function getOptionsFormComponents(): array
     {
@@ -93,7 +93,7 @@ class RecipePostExporter extends Exporter
 class RecipeAuthorExporter extends Exporter
 {
     /**
-     * @return ExportColumn[]
+     * @return array<ExportColumn>
      */
     public static function getColumns(): array
     {

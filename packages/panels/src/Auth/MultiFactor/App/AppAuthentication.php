@@ -15,7 +15,6 @@ use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
 use Filament\Auth\MultiFactor\Concerns\HasCacheStore;
 use Filament\Auth\MultiFactor\Contracts\MultiFactorAuthenticationProvider;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Field;
 use Filament\Forms\Components\OneTimeCodeInput;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Actions;
@@ -411,7 +410,6 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
 
     /**
      * @param  Authenticatable&HasAppAuthentication&HasAppAuthenticationRecovery  $user
-     * @return Field[]
      */
     public function getChallengeFormComponents(Authenticatable $user): array
     {

@@ -13,7 +13,7 @@ class ViewProduct extends ViewRecord
     protected static string $resource = ProductResource::class;
 
     /**
-     * @return EditAction[]
+     * @return array<EditAction>
      */
     protected function getHeaderActions(): array
     {

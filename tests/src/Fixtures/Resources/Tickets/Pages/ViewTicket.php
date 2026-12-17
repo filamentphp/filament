@@ -19,7 +19,7 @@ class ViewTicket extends ViewRecord
     protected static string $resource = TicketResource::class;
 
     /**
-     * @return Action[]
+     * @return array<Action>
      */
     protected function getHeaderActions(): array
     {
