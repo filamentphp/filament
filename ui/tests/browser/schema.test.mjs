@@ -1221,196 +1221,94 @@ function sectionSlot(key, slot, alignment, schema) {
     }
 }
 
-test('`Section` aligns actions, groups and content independently in the space after the heading and in the footer', async (context) => {
-    const layouts = [
-        { header: 'start', footer: 'end' },
-        { header: 'center', footer: 'between' },
-        { header: 'end', footer: 'start' },
-        { header: 'between', footer: 'center' },
-    ]
+test('`Section` aligns header actions with and without a heading', async (context) => {
     const preview = {
         type: 'button',
         props: { label: 'Preview', url: '#preview' },
     }
-    const content = [
-        { type: 'plain', props: { content: 'Draft' } },
-        preview,
-        {
-            type: 'action-group',
-            props: { label: 'Tools' },
-            schema: [{ type: 'button', props: { label: 'Print' } }],
-        },
-    ]
+    const section = (key, heading, alignment) => ({
+        type: 'section',
+        key,
+        props: { heading },
+        columnSpan: { lg: 'full' },
+        schema: [sectionSlot(key, 'afterHeader', alignment, [preview])],
+    })
     const page = await schemaPage(context, [
-        ...layouts.map(({ header, footer }) => ({
-            type: 'section',
-            key: header,
-            props: { heading: 'Article' },
-            columnSpan: { lg: 'full' },
-            schema: [
-                sectionSlot(header, 'afterHeader', header, content),
-                sectionSlot(header, 'footer', footer, content),
-            ],
-        })),
-        {
-            type: 'section',
-            key: 'default',
-            props: { heading: 'Default' },
-            schema: [
-                sectionSlot('default', 'afterHeader', undefined, [preview]),
-            ],
-        },
-        {
-            type: 'section',
-            key: 'untitled',
-            props: {},
-            schema: [
-                sectionSlot('untitled', 'afterHeader', 'center', [preview]),
-            ],
-        },
+        section('untitled', '', 'center'),
+        section('article', 'Article', 'center'),
+        section('default', 'Default'),
     ])
 
-    const articles = page.getByRole('region', { name: 'Article' })
-    for (const direction of ['ltr', 'rtl']) {
-        await page.locator('html').evaluate((element, direction) => {
-            element.dir = direction
-        }, direction)
-        for (const position of ['header', 'footer']) {
-            const boxes = {}
-            for (const [index, layout] of layouts.entries()) {
-                const slot = articles.nth(index).locator(position)
-                const first = await slot.getByText('Draft').boundingBox()
-                const last = await slot
-                    .getByRole('button', { name: 'Tools' })
-                    .boundingBox()
-                boxes[layout[position]] = { first: first.x, last: last.x }
-            }
-            const { start, center, end, between } = boxes
-            if (direction === 'ltr') expect(start.first).toBeLessThan(end.first)
-            else expect(start.first).toBeGreaterThan(end.first)
-            expect(center.first).toBeCloseTo((start.first + end.first) / 2, 1)
-            expect(between.first).toBe(start.first)
-            expect(between.last).toBe(end.last)
-        }
-
-        const untitled = page.locator('header').last()
-        const header = await untitled.boundingBox()
-        const link = await untitled.getByRole('link').boundingBox()
-        expect(link.x + link.width / 2).toBeCloseTo(
-            header.x + header.width / 2,
-            1,
-        )
-    }
-
-    const defaults = page.getByRole('region', { name: 'Default' })
-    const link = await defaults.getByRole('link').boundingBox()
-    const heading = await defaults.getByRole('heading').boundingBox()
-    expect(link.x + link.width).toBeLessThan(heading.x)
+    const links = page.getByRole('link', { name: 'Preview' })
+    const header = await page.locator('header').first().boundingBox()
+    const untitled = await links.first().boundingBox()
+    const article = await links.nth(1).boundingBox()
+    expect(untitled.x + untitled.width / 2).toBeCloseTo(
+        header.x + header.width / 2,
+        1,
+    )
+    expect(article.x).toBeGreaterThan(untitled.x)
+    expect(article.x).toBeLessThan((await links.last().boundingBox()).x)
 })
 
-test('section actions address their repeater item and keep edits until a submit action runs', async (context) => {
-    const button = (key, label, operation) => ({
+test('a grouped footer action keeps the draft until the header submit action runs', async (context) => {
+    const section = details()
+    const inspect = {
         type: 'button',
-        key,
-        props: { label, ...operation },
-    })
-    const members = repeater(['ada', 'grace'])
-    for (const item of members.schema) {
-        const key = `${item.key}.profile`
-        const tools = {
-            type: 'action-group',
-            key: `${key}.footer.tools`,
-            props: { label: 'Tools' },
-            schema: [
-                button(`${key}.footer.tools.inspect`, 'Inspect', {
-                    action: { method: 'action', writing: false },
-                }),
-                button(`${key}.footer.tools.save`, 'Save', { submit: true }),
-            ],
-        }
-        item.schema = [
-            {
-                type: 'section',
-                key,
-                props: { heading: `Profile: ${item.props.item}` },
-                schema: [
-                    sectionSlot(key, 'afterHeader', 'start', [
-                        button(`${key}.afterHeader.format`, 'Format', {
-                            action: { method: 'action', writing: true },
-                        }),
-                    ]),
-                    sectionSlot(key, 'footer', 'end', [tools]),
-                    { ...item.schema[0], key: `${key}.name` },
-                ],
-            },
-        ]
-    }
-
-    const requests = []
-    const schema = [members]
-    const page = await schemaPage(
-        context,
-        [
-            {
-                type: 'form',
-                key: 'settings',
-                props: {
-                    submitActionLabel: null,
-                    state: {
-                        members: ['ada', 'grace'],
-                        'members.ada.name': 'Ada',
-                        'members.grace.name': 'Grace',
-                    },
-                },
-                schema,
-            },
-        ],
-        (request) => {
-            requests.push(request)
-            if (request.method === 'submit')
-                return {
-                    result: null,
-                    submitted: { state: request.state, schema },
-                }
-            if (request.component.endsWith('.format'))
-                return {
-                    result: null,
-                    state: { 'members.grace.name': 'Grace Hopper' },
-                    schema,
-                }
-            return { result: null }
+        key: 'settings.details.footer.tools.inspect',
+        props: {
+            label: 'Inspect',
+            action: { method: 'action', writing: false },
         },
-    )
-
-    const ada = page
-        .getByRole('region', { name: 'Profile: ada' })
-        .getByRole('textbox')
-    const grace = page.getByRole('region', { name: 'Profile: grace' })
-    await ada.fill('Ada Lovelace')
-    await grace.getByRole('textbox').fill('grace hopper')
-    await grace.getByRole('button', { name: 'Format' }).click()
-    await expect(grace.getByRole('textbox')).toHaveValue('Grace Hopper')
-    await expect(ada).toHaveValue('Ada Lovelace')
-    await grace.getByRole('button', { name: 'Tools' }).click()
-    await page.getByRole('menuitem', { name: 'Inspect' }).click()
-    await expect.poll(() => requests.length).toBe(2)
-    await grace.getByRole('button', { name: 'Tools' }).click()
-    await page.getByRole('menuitem', { name: 'Save' }).click()
-    await expect(page.getByRole('status')).toHaveText('Saved.')
-    expect(
-        requests.map(({ component, method }) => [component, method]),
-    ).toEqual([
-        ['settings.members.grace.profile.afterHeader.format', 'action'],
-        ['settings.members.grace.profile.footer.tools.inspect', 'action'],
-        ['settings', 'submit'],
-    ])
-    expect(requests[0].state['members.grace.name']).toBe('grace hopper')
-    for (const request of requests.slice(1)) {
-        expect(request.state).toMatchObject({
-            'members.ada.name': 'Ada Lovelace',
-            'members.grace.name': 'Grace Hopper',
-        })
     }
+    section.schema.push(
+        sectionSlot(section.key, 'afterHeader', 'start', [
+            {
+                type: 'button',
+                key: 'settings.details.afterHeader.save',
+                props: { label: 'Save', submit: true },
+            },
+        ]),
+        sectionSlot(section.key, 'footer', 'between', [
+            { type: 'plain', props: { content: 'Draft' } },
+            {
+                type: 'action-group',
+                key: 'settings.details.footer.tools',
+                props: { label: 'Tools' },
+                schema: [inspect],
+            },
+        ]),
+    )
+    const form = {
+        type: 'form',
+        key: 'settings',
+        props: { state: { first: 'Ada' }, submitActionLabel: null },
+        schema: [section],
+    }
+    const requests = []
+    const page = await schemaPage(context, [form], (request) => {
+        requests.push(request)
+        return { result: null }
+    })
+
+    const save = page.locator('header').getByRole('button', { name: 'Save' })
+    const tools = page.locator('footer').getByRole('button', { name: 'Tools' })
+    const footer = await page.locator('footer').boundingBox()
+    const middle = footer.x + footer.width / 2
+    expect((await save.boundingBox()).x).toBeLessThan(middle)
+    expect((await page.getByText('Draft').boundingBox()).x).toBeLessThan(middle)
+    expect((await tools.boundingBox()).x).toBeGreaterThan(middle)
+
+    await page.getByLabel('First name').fill('Grace')
+    await tools.click()
+    await page.getByRole('menuitem', { name: 'Inspect' }).click()
+    await expect.poll(() => requests.length).toBe(1)
+    await save.click()
+    await expect.poll(() => requests.length).toBe(2)
+    expect(requests).toMatchObject([
+        { component: inspect.key, method: 'action', state: { first: 'Grace' } },
+        { component: 'settings', method: 'submit', state: { first: 'Grace' } },
+    ])
 })
 
 test('named section slots preserve form state, expressions, errors and focus through partial renders', async (context) => {

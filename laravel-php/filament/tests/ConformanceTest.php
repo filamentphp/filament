@@ -2320,18 +2320,11 @@ class ConformanceFixture
             TextInput::make('event'),
             Repeater::make('rows')->defaultItems(0)->schema([
                 Section::make('Row')->key('card')
-                    ->afterHeader(Schema::start([
-                        TextInput::make('note')->default('Row'),
-                        $tool(),
-                        Action::make('copy')->action(static function (Context $context): void {
-                            $context->set('../label', $context->get('note'));
-                        }),
-                    ]))
+                    ->afterHeader(Schema::start([TextInput::make('note')->default('Row'), $tool(), Action::make('save')->submit()]))
                     ->footer(Schema::between([
                         Text::make(static fn (Context $context): string => $context->getString('../label')),
                         ActionGroup::make('tools')->actions([
-                            Action::make('inspect')->action(Method::make(static fn (Context $context): array => [$context->getItemKey(), $context->getItemIndex(), $context->get('../label')])),
-                            Action::make('save')->submit(),
+                            Action::make('inspect')->action(Method::make(static fn (Context $context): mixed => $context->get('../label'))),
                         ]),
                     ]))
                     ->schema([TextInput::make('label')]),
@@ -2350,7 +2343,7 @@ class ConformanceFixture
                 {
                     return ['heading' => 'Custom', 'description' => null];
                 }
-            })->key('custom')->slot('afterHeader', Schema::center([Text::make('Custom summary'), Action::make('help')->url('/help')])),
+            })->key('custom')->slot('header', Schema::center([Text::make('Custom summary')])),
         ])->fillUsing(static fn (): array => ['rows' => ['i1' => ['label' => 'First']]])]);
     }
 

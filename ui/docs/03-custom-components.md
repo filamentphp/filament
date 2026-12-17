@@ -144,8 +144,6 @@ registerComponents({
 })
 ```
 
-If the slot shares a row with a heading, let the slot fill the remaining space so its schema can align the content.
-
 A slot with nothing visible is absent from `slots`. Fields in a slot belong to the enclosing form, so a required field in a slot you don't render can still block submission.
 
 ### Following expressions

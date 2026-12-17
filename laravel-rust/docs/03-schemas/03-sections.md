@@ -195,58 +195,35 @@ Section::new("Contact details")
 You may insert [actions](../actions/overview) and any other schema component (usually [prime components](primes)) into the header of a section by passing them to the `after_header()` method:
 
 ```rust
+use filament::Schema;
 use filament::actions::Action;
 use filament::schemas::{Section, Text};
 
 Section::new("Rate limiting")
     .description("Prevent abuse by limiting the number of requests per period")
-    .after_header(Action::new("test"))
+    .after_header(Schema::between((
+        "60 requests per minute",
+        Action::new("test"),
+    )))
     .schema([Text::new("Requests are limited per API key.")])
 ```
+
+You may [align](../forms/overview#aligning-extra-content) actions, [action groups](../actions/grouping-actions) and other components independently in the header and footer.
 
 ## Inserting actions and other components in the footer of a section
 
 You may insert actions and any other schema component into the footer of a section by passing them to the `footer()` method:
 
 ```rust
+use filament::Schema;
 use filament::actions::Action;
 use filament::schemas::{Section, Text};
 
 Section::new("Rate limiting")
     .description("Prevent abuse by limiting the number of requests per period")
     .schema([Text::new("Requests are limited per API key.")])
-    .footer(Action::new("test"))
+    .footer(Schema::end(Action::new("test")))
 ```
-
-## Aligning header and footer content
-
-Use `Schema::start()`, `Schema::center()`, `Schema::end()` or `Schema::between()` to align actions, [action groups](../actions/grouping-actions) and other components independently in each slot. In the header, the alignment applies to the space after the heading and description:
-
-```rust
-use filament::Schema;
-use filament::actions::{Action, ActionGroup};
-use filament::forms::TextInput;
-use filament::schemas::{Section, Text};
-
-Section::new("Article")
-    .after_header(Schema::between((
-        Text::new("Draft"),
-        ActionGroup::new("tools")
-            .actions([
-                Action::new("preview")
-                    .url("/preview"),
-                Action::new("history")
-                    .url("/history"),
-            ]),
-    )))
-    .schema([TextInput::new("title")])
-    .footer(Schema::end(
-        Action::new("save")
-            .submit(),
-    ))
-```
-
-Only the `save` action submits the enclosing form, since it calls `submit()`.
 
 ## Inserting components above and below the section
 

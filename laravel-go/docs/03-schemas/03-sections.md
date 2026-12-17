@@ -257,13 +257,16 @@ import (
 
 schemas.NewSection("Rate limiting").
 	Description("Prevent abuse by limiting the number of requests per period").
-	AfterHeader([]filament.Component{
+	AfterHeader(filament.Between([]filament.Component{
+		schemas.NewText("60 requests per minute"),
 		actions.NewAction("test"),
-	}).
+	})).
 	Schema([]filament.Component{
 		schemas.NewText("Requests are limited per API key."),
 	})
 ```
+
+You may [align](../forms/overview#aligning-extra-content) actions, [action groups](../actions/grouping-actions) and other components independently in the header and footer.
 
 ## Inserting actions and other components in the footer of a section
 
@@ -281,44 +284,10 @@ schemas.NewSection("Rate limiting").
 	Schema([]filament.Component{
 		schemas.NewText("Requests are limited per API key."),
 	}).
-	Footer([]filament.Component{
-		actions.NewAction("test"),
-	})
-```
-
-## Aligning header and footer content
-
-Use `filament.Start()`, `filament.Center()`, `filament.End()` or `filament.Between()` to align actions, [action groups](../actions/grouping-actions) and other components independently in each slot. In the header, the alignment applies to the space after the heading and description:
-
-```go
-import (
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/actions"
-	"github.com/filamentphp/filament-laravel-go/forms"
-	"github.com/filamentphp/filament-laravel-go/schemas"
-)
-
-schemas.NewSection("Article").
-	AfterHeader(filament.Between([]filament.Component{
-		schemas.NewText("Draft"),
-		actions.NewActionGroup("tools").
-			Actions([]filament.Component{
-				actions.NewAction("preview").
-					URL("/preview"),
-				actions.NewAction("history").
-					URL("/history"),
-			}),
-	})).
-	Schema([]filament.Component{
-		forms.NewTextInput("title"),
-	}).
 	Footer(filament.End([]filament.Component{
-		actions.NewAction("save").
-			Submit(),
+		actions.NewAction("test"),
 	}))
 ```
-
-Only the `save` action submits the enclosing form, since it calls `Submit()`.
 
 ## Inserting components above and below the section
 

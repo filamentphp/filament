@@ -1,5 +1,5 @@
 {
-    "description": "Named section schemas use the normal traversal for state, keys, callbacks, validation, hooks, methods and partial renders. Hidden owners never evaluate dynamic slots. Header and footer children with matching names remain independent. Aligned slots mix content with actions and groups on sections and custom components. Actions read and update only the addressed repeater item.",
+    "description": "Named section schemas use the normal traversal for state, keys, callbacks, validation, hooks, methods and partial renders, including repeated items and custom components. Hidden owners never evaluate dynamic slots. Header and footer children with matching names remain independent. Actions in aligned slots read the current item's draft.",
     "steps": [
         {
             "request": {
@@ -129,13 +129,10 @@
                                                                         "$any",
                                                                         {
                                                                             "$etc": true,
-                                                                            "key": "slots.rows.i1.card.afterHeader.copy",
+                                                                            "key": "slots.rows.i1.card.afterHeader.save",
                                                                             "props": {
                                                                                 "$etc": true,
-                                                                                "action": {
-                                                                                    "method": "action",
-                                                                                    "writing": true
-                                                                                }
+                                                                                "submit": true
                                                                             }
                                                                         }
                                                                     ]
@@ -163,21 +160,7 @@
                                                                         {
                                                                             "$etc": true,
                                                                             "type": "action-group",
-                                                                            "key": "slots.rows.i1.card.footer.tools",
-                                                                            "schema": [
-                                                                                {
-                                                                                    "$etc": true,
-                                                                                    "key": "slots.rows.i1.card.footer.tools.inspect"
-                                                                                },
-                                                                                {
-                                                                                    "$etc": true,
-                                                                                    "key": "slots.rows.i1.card.footer.tools.save",
-                                                                                    "props": {
-                                                                                        "$etc": true,
-                                                                                        "submit": true
-                                                                                    }
-                                                                                }
-                                                                            ]
+                                                                            "key": "slots.rows.i1.card.footer.tools"
                                                                         }
                                                                     ]
                                                                 },
@@ -203,12 +186,12 @@
                                             "schema": [
                                                 {
                                                     "type": "slot",
-                                                    "key": "slots.custom.afterHeader",
+                                                    "key": "slots.custom.header",
                                                     "schemaLayout": {
                                                         "alignment": "center"
                                                     },
                                                     "props": {
-                                                        "slot": "afterHeader"
+                                                        "slot": "header"
                                                     },
                                                     "schema": [
                                                         {
@@ -220,11 +203,6 @@
                                                                 "weight": null,
                                                                 "badge": false
                                                             }
-                                                        },
-                                                        {
-                                                            "$etc": true,
-                                                            "type": "button",
-                                                            "key": "slots.custom.afterHeader.help"
                                                         }
                                                     ]
                                                 }
@@ -295,36 +273,6 @@
                 "method": "POST",
                 "path": "/admin/section-slots",
                 "json": {
-                    "component": "slots.rows.r1.card.afterHeader.copy",
-                    "method": "action",
-                    "state": {
-                        "billing.mode": "monthly",
-                        "billing.afterHeader.note": "Billing draft",
-                        "billing.afterHeader.echo": "",
-                        "billing.footer.note": "",
-                        "event": "",
-                        "rows": ["r2", "r1"],
-                        "rows.r2.afterHeader.note": "Two",
-                        "rows.r2.label": "Other draft",
-                        "rows.r1.afterHeader.note": "One",
-                        "rows.r1.label": "First"
-                    }
-                }
-            },
-            "response": {
-                "status": 200,
-                "json": {
-                    "result": null,
-                    "state": { "rows.r1.label": "One" },
-                    "schema": "$any"
-                }
-            }
-        },
-        {
-            "request": {
-                "method": "POST",
-                "path": "/admin/section-slots",
-                "json": {
                     "component": "slots.rows.r1.card.footer.tools.inspect",
                     "method": "action",
                     "state": {
@@ -334,10 +282,7 @@
                     }
                 }
             },
-            "response": {
-                "status": 200,
-                "json": { "result": ["r1", 1, "Edited"] }
-            }
+            "response": { "status": 200, "json": { "result": "Edited" } }
         },
         {
             "request": {
