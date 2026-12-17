@@ -37,6 +37,8 @@ Give each input the field's full `name`, including any dots in the state path. A
 
 Only the submitted form displays the validation messages Inertia returns. You can include a `hidden` field to submit a value without displaying a control. Always validate hidden values on the server.
 
+If the response is lost or the redirect fails, the submission may already have completed. Filament asks the user to check the result and blocks that form until the page reloads.
+
 Submit actions may set `resetFormAfterSubmit` to an array of field paths to retain while resetting the other fields to their initial values after success. Passwords are never retained. Submit actions with `arguments` require an ordinary form.
 
 ### Resolving Filament's pages

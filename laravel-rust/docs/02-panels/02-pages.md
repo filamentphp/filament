@@ -94,6 +94,8 @@ Page::new("project-preferences")
 
 You may place multiple direct and ordinary forms on the same page. If validation fails, Filament returns the errors without flashing the directly submitted values to the session.
 
+If the response is lost or the redirect fails, the submission may already have completed. Filament asks the user to check the result and blocks that form until the page reloads.
+
 By default, Inertia sends only the first error per field after the redirect. To [show every validation message](../forms/validation#showing-every-validation-message) on a direct form, call `show_all_validation_messages(true)` on the field and return `config.all_errors(true)` from `configure()` in your `HandleInertiaRequests` middleware.
 
 Only page forms support direct submission. Use ordinary forms in mounted surfaces such as modals.
