@@ -75,7 +75,7 @@ type ActionBase[Self any] struct {
 	icon, url                                       Prop[string]
 	color                                           *Prop[Color]
 	handler                                         Method
-	shared                                          bool
+	isRegistered                                    func(*Context) bool
 	submit                                          any
 	close                                           bool
 	parentForm                                      *string
@@ -289,7 +289,7 @@ func (a *ActionBase[Self]) FailureRedirectURL[V textSetting](url V) Self {
 // Action replaces the operation. Use NewWriteMethod for a draft edit, NewMethod
 // for a read. A form requires a write.
 func (a *ActionBase[Self]) Action(handler Method) Self {
-	a.shared = false
+	a.isRegistered = nil
 	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
 
 	return a.self
@@ -423,7 +423,7 @@ func (a *ActionBase[Self]) Methods() map[string]Method {
 		method.call = func(ctx *Context, arguments map[string]any) (any, error) {
 			ctx.mount = arguments
 			// Only a modal form supplies validated input to a shared handler.
-			if a.shared {
+			if a.isRegistered != nil {
 				arguments = map[string]any{}
 			}
 

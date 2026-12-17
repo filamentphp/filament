@@ -153,7 +153,7 @@ Use `rateLimit(5, decaySeconds: 60)` to allow five executions per minute for eac
 
 ### Running code before or after an action
 
-`before()` runs after validation and rate limiting. Use `after()` to extend an action without replacing its handler. It runs whenever the handler returns normally, even if it reports a failure. Both hooks require a server handler set with `action()`.
+`before()` runs after validation and rate limiting. Use `after()` to extend an action without replacing its handler. It runs whenever the handler returns normally, even if it reports a failure. Both hooks require a server handler.
 
 Call `$action->halt()` to stop the action and keep the modal open, or `$action->cancel()` to dismiss it. Neither applies changes to the draft.
 
@@ -348,10 +348,16 @@ class RenameProject
         Gate::forUser($user)->authorize('update', $project);
 
         $data = $validator->make($data, [
-            'name' => ['required', 'string', 'max:80', 'not_regex:/^\s*admin\s*$/i'],
+            'name' => ['required', 'string', 'max:80'],
         ])->validate();
 
-        $project->name = trim($data['name']);
+        $name = trim($data['name']);
+
+        if (strtolower($name) === 'admin') {
+            throw ValidationException::withMessages(['name' => 'Choose another name.']);
+        }
+
+        $project->name = $name;
 
         if (! $project->saveOrFail()) {
             throw ValidationException::withMessages(['name' => 'The project could not be renamed.']);
@@ -379,7 +385,7 @@ You may type-hint the resource model as `Project $project`. If the user and reco
 
 If middleware sets a custom user resolver on the request, use `$user` for the request's caller. Laravel's `#[CurrentUser]` attribute on another parameter reads from the guard.
 
-Pass the configured `$projects` instance to the panel's `resources()` method. Each call to `actions()` replaces the previous registrations and invalidates their handler copies. Give each action a unique, nonblank key.
+You may pass `$projects` to the panel's `resources()` method or use it directly. Each call to `actions()` replaces the previous registrations and invalidates their handler copies. Give each action a unique, nonblank key.
 
 Authorize the write and enforce application rules in `__invoke()`. List filters, `viewAny()`, `view()` and readable attributes apply to reads, and the button's `authorize()` only applies to that interface.
 
@@ -404,7 +410,9 @@ function renameLink(Resource $projects, Project $project): Action
 
 Omit `subject()` when the enclosing schema already supplies the project. Give sibling copies different keys using `key()`.
 
-You may replace `schema()` on the copy. Use `schema(null)` and `fillForm(null)` to clear an inherited form and its prefill. Without a schema, the handler receives an empty array, never the browser arguments.
+You may replace `schema()` on the copy. For this rename, keep the `name` field.
+
+If the handler needs no input, use `schema(null)` and `fillForm(null)` to clear an inherited form and its prefill. Without a schema, the handler receives an empty array, never the browser arguments.
 
 The `after()` hook receives the handler's `$result` to [report an outcome](#reporting-the-outcome-of-an-action), but Filament doesn't send the returned model to the browser.
 
@@ -428,9 +436,45 @@ function renameFromRow(Resource $projects, int $id, array $row): Project
 
 Direct calls don't run panel middleware or check [`canAccessPanel()`](../panels/authentication). In a job, supply the authenticated user and verified organization scope. Enforce permissions that apply to every caller in the handler.
 
-From a form's `submitUsing()` callback, map `$data` in the same way and [map validation errors](#associating-errors-with-inputs) back to the form fields. When calling `run()` yourself in a UI callback, return only what the browser may receive. Use a `void` callback to keep the result on the server.
-
 For ordinary model edits, use [model persistence](../forms/persistence) instead.
+
+### Calling an action from a form
+
+If your form calls the project name `title`, pass it as `name` and [map validation errors](#associating-errors-with-inputs) back to `title`. Use a `void` callback to keep the returned project on the server:
+
+```php
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\Resource;
+use Illuminate\Validation\ValidationException;
+
+function renameForm(Resource $projects, int $id): Form
+{
+    $rename = $projects->getAction('rename');
+
+    return Form::make('edit')
+        ->schema([
+            TextInput::make('title')
+                ->required(),
+        ])
+        ->submitUsing(static function (array $data) use ($rename, $id): void {
+            try {
+                $rename->run($id, ['name' => $data['title']]);
+            } catch (ValidationException $exception) {
+                $errors = $exception->errors();
+
+                if (! isset($errors['name'])) {
+                    throw $exception;
+                }
+
+                $errors['title'] = $errors['name'];
+                unset($errors['name']);
+
+                throw ValidationException::withMessages($errors);
+            }
+        });
+}
+```
 
 ### Registering an action without a record
 
@@ -460,6 +504,8 @@ $panel = Panel::make('staff')
 ```
 
 Call `$panel->getAction('sync')->run()` to get the exit code. For a handler that accepts input, use `run(data: $data)`.
+
+For a panel action, look up the button on the panel that serves the page. A button from another panel can't run the shared handler here.
 
 ## Opening another action after success
 

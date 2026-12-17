@@ -15,7 +15,7 @@ use laravel::rate_limit::{self, Limit};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{ActionHandle, Handler, RegisteredAction};
+use super::{ActionHandle, Actions, Handler, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::context::ActionStop;
 use crate::expression::Operand;
@@ -39,7 +39,7 @@ struct Lifecycle {
 }
 
 impl Lifecycle {
-    fn wrap(self, method: Method, validated: bool, shared: bool) -> Method {
+    fn wrap(self, method: Method, validated: bool, call: Call) -> Method {
         let lifecycle = Arc::new(self);
         Method {
             mode: match method.mode {
@@ -50,14 +50,20 @@ impl Lifecycle {
             function: Arc::new(move |context, arguments| {
                 let lifecycle = Arc::clone(&lifecycle);
                 let method = method.clone();
+                let call = call.clone();
                 Box::pin(async move {
+                    if let Call::Shared(is_registered) = &call
+                        && !is_registered(&context.panel.shared_actions)
+                    {
+                        return Err(laravel::abort(404));
+                    }
                     let mut context = if validated {
                         context
                     } else {
                         context.with_arguments(arguments.clone())
                     };
                     // A shared handler only receives form data, never browser method arguments.
-                    let arguments = if shared && !validated {
+                    let arguments = if matches!(call, Call::Shared(_)) && !validated {
                         Map::new()
                     } else {
                         arguments
@@ -196,15 +202,28 @@ impl From<&str> for ParentForm {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 enum Call {
     Method,
-    Shared,
+    Shared(Arc<dyn Fn(&Actions) -> bool + Send + Sync>),
     Repeater(&'static str),
+}
+
+impl fmt::Debug for Call {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Method => formatter.write_str("Method"),
+            Self::Shared(_) => formatter.write_str("Shared"),
+            Self::Repeater(operation) => {
+                formatter.debug_tuple("Repeater").field(operation).finish()
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 enum Operation {
+    Unbound,
     Call(Method, Call),
     Navigate(Prop<String>),
     Submit(Option<String>),
@@ -341,23 +360,35 @@ impl Action {
 
     /// Attaches a typed handler for application code. This doesn't expose a browser method.
     #[must_use]
-    pub fn handler<S, F: Handler<S>>(self, handler: F) -> ActionHandle<F, S> {
-        ActionHandle::new(self.without_action(), handler)
+    pub fn handler<S, F: Handler<S>>(mut self, handler: F) -> ActionHandle<F, S> {
+        self.operation = Some(Operation::Unbound);
+        ActionHandle::new(self, handler)
     }
 
     /// Attaches a handler whose second argument is a scoped record, not application input.
     #[cfg(feature = "database")]
     #[must_use]
-    pub fn record_handler<A, M: Model, R, F>(self, handler: F) -> ActionHandle<F, ((A, M), (), R)>
+    pub fn record_handler<A, M: Model, R, F>(
+        mut self,
+        handler: F,
+    ) -> ActionHandle<F, ((A, M), (), R)>
     where
         F: AsyncFn(&A, M) -> laravel::Result<R>,
     {
-        ActionHandle::new(self.without_action(), handler)
+        self.operation = Some(Operation::Unbound);
+        ActionHandle::new(self, handler)
     }
 
-    pub(super) fn bind(&self, method: Method) -> Self {
+    pub(super) fn bind(
+        &self,
+        method: Method,
+        is_registered: impl Fn(&Actions) -> bool + Send + Sync + 'static,
+    ) -> Self {
         let mut action = self.clone();
-        action.operation = Some(Operation::Call(method, Call::Shared));
+        action.operation = Some(Operation::Call(
+            method,
+            Call::Shared(Arc::new(is_registered)),
+        ));
         action
     }
 
@@ -709,6 +740,11 @@ impl Action {
         if self.component.key.as_deref().is_none_or(str::is_empty) {
             return Err("an action needs a key");
         }
+        if matches!(self.operation, Some(Operation::Unbound)) {
+            return Err(
+                "bind a shared action with for_subject() or for_user() before placing it in a schema",
+            );
+        }
         if self.reset_form_after_submit.is_some()
             && !matches!(self.operation, Some(Operation::Submit(_)))
         {
@@ -822,7 +858,7 @@ impl Action {
             *method = mem::take(&mut self.lifecycle).wrap(
                 method.clone(),
                 self.schema.is_some(),
-                matches!(call, Call::Shared),
+                call.clone(),
             );
         }
         if let Some(schema) = self.schema.take() {
@@ -905,7 +941,10 @@ impl Action {
 impl<Owner> RegisteredAction<Owner> for Action {
     fn definition(&self) -> Arc<Action> {
         assert!(
-            !matches!(self.operation, Some(Operation::Call(_, Call::Shared))),
+            !matches!(
+                self.operation,
+                Some(Operation::Unbound | Operation::Call(_, Call::Shared(_)))
+            ),
             "register the shared handler, not a bound placement"
         );
         Arc::new(self.clone())
@@ -990,6 +1029,7 @@ impl From<Action> for Component {
                     }
                     props = optional.render(props, &context).await?;
                     Ok(match operation {
+                        Some(Operation::Unbound) => unreachable!("validated before rendering"),
                         Some(Operation::Call(method, call)) => {
                             let mut action =
                                 json!({"method":"action", "writing":method.mode.writes()});

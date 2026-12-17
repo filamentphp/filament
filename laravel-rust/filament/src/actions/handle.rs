@@ -91,20 +91,18 @@ impl<F, A: Authenticatable, Input, R> ActionHandle<F, ((A,), Input, R)> {
         F: for<'a> UiHandler<'a, A, (), Input, Data, R> + Send + Sync + 'static,
     {
         self.require(owner)?;
-        let is_registered = owner.registration(Arc::clone(&self.action));
         let handler = Arc::clone(&self.handler);
-        Ok(self.action.bind(Method::write(move |context, input: Data| {
-            let registered = is_registered(&context.panel.shared_actions);
+        let method = Method::write(move |context, input: Data| {
             let handler = Arc::clone(&handler);
             async move {
-                if !registered {
-                    return Err(laravel::abort(404));
-                }
                 let user = context.request().user::<A>().await?.or_abort(401)?;
                 handler.invoke(&user, (), input).await?;
                 Ok(())
             }
-        })))
+        });
+        Ok(self
+            .action
+            .bind(method, owner.registration(Arc::clone(&self.action))))
     }
 }
 
@@ -164,9 +162,10 @@ impl<F, A: Authenticatable, M: Model, Input, R> ActionHandle<F, ((A, M), Input, 
         F: for<'a> UiHandler<'a, A, (M,), Input, Data, R> + Send + Sync + 'static,
     {
         self.require(resource.as_ref())?;
+        let is_registered = resource.registration(Arc::clone(&self.action));
         let resource = Arc::clone(resource);
         let handler = Arc::clone(&self.handler);
-        Ok(self.action.bind(Method::write(move |context, input: Data| {
+        let method = Method::write(move |context, input: Data| {
             let resource = Arc::clone(&resource);
             let handler = Arc::clone(&handler);
             async move {
@@ -177,7 +176,8 @@ impl<F, A: Authenticatable, M: Model, Input, R> ActionHandle<F, ((A, M), Input, 
                 handler.invoke(&user, (model,), input).await?;
                 Ok(())
             }
-        })))
+        });
+        Ok(self.action.bind(method, is_registered))
     }
 }
 

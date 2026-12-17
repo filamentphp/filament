@@ -199,6 +199,37 @@ it('rejects old copies after replacing or removing a registration', function ():
     expect(fn () => $replacement->run())->toThrow(LogicException::class);
 });
 
+it('keeps a shared button bound to the panel that supplied it', function (): void {
+    $this->actingAs($this->editor);
+    $panel = Panel::make('studio')->actions([Action::make('sync')->action(SyncCatalogue::class)]);
+    $calls = 0;
+    $button = $panel->getAction('sync')->key('quick')->before(static function () use (&$calls): void {
+        $calls++;
+    });
+    $panel->pages([Page::make('settings')->content([$button])])->register();
+    Panel::make('other')->pages([Page::make('settings')->content([$button])])->register();
+
+    $request = ['component' => 'quick', 'method' => 'action'];
+    $this->postJson('/studio/settings', $request)->assertOk();
+    $this->postJson('/other/settings', $request)->assertNotFound();
+    expect($button->run())->toBe(7);
+    $panel->actions([]);
+    $this->postJson('/studio/settings', $request)->assertNotFound();
+    expect($calls)->toBe(1);
+});
+
+it('isolates the registered surface from its original builder and other copies', function (): void {
+    $preview = Modal::make()->key('original');
+    $panel = Panel::make('studio')->actions([Action::make('help')->surface('preview', $preview)]);
+    $preview->key('changed');
+    $first = $panel->getAction('help');
+    $second = $panel->getAction('help');
+    $first->getSurfaces()['preview']->key('first');
+
+    expect($second->getSurfaces()['preview']->getKey())->toBe('original')
+        ->and($panel->getAction('help')->getSurfaces()['preview']->getKey())->toBe('original');
+});
+
 it('maps the same application error to a different form field', function (): void {
     $this->actingAs($this->editor);
     $rename = $this->projects->getAction('rename');

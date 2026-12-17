@@ -3,6 +3,8 @@
 namespace Filament\Actions\Concerns;
 
 use Filament\Actions\Action;
+use Filament\Context;
+use Filament\Panel;
 use Filament\Resources\Resource;
 use LogicException;
 
@@ -23,7 +25,7 @@ trait HasActions
                 throw new LogicException("Invalid or duplicate action name [{$name}].");
             }
 
-            $registered[$name] = clone $action;
+            $registered[$name] = $action->copyForConfiguration();
         }
 
         $this->actions = $registered;
@@ -35,8 +37,12 @@ trait HasActions
     {
         $action = $this->actions[$name] ?? throw new LogicException("Unknown action [{$name}].");
 
-        return (clone $action)->bindRegistration(function () use ($name, $action): void {
-            if (($this->actions[$name] ?? null) !== $action) {
+        return $action->copyForConfiguration()->bindRegistration(function (?Context $context) use ($name, $action): void {
+            $registered = ($this->actions[$name] ?? null) === $action;
+
+            if ($context !== null) {
+                abort_unless($registered && (! $this instanceof Panel || Panel::fromRequest($context->request) === $this), 404);
+            } elseif (! $registered) {
                 throw new LogicException("Action [{$name}] is no longer registered here.");
             }
         }, $this instanceof Resource ? $this : null);

@@ -63,6 +63,26 @@ class Action extends ActionTrigger
 
     protected ?string $repeaterOperation = null;
 
+    /** @internal */
+    public function copyForConfiguration(): static
+    {
+        $copy = parent::copyForConfiguration();
+
+        if ($this->trigger !== null) {
+            $copy->trigger = clone $this->trigger;
+        }
+
+        if ($this->defaultTrigger !== null) {
+            $copy->defaultTrigger = clone $this->defaultTrigger;
+        }
+
+        if ($this->actionSchema instanceof Schema) {
+            $copy->actionSchema = Schema::forConfiguration($this->actionSchema);
+        }
+
+        return $copy;
+    }
+
     public function requiresEnabledOwner(bool $condition = true): static
     {
         $this->requiresEnabledOwner = $condition;
@@ -358,6 +378,8 @@ class Action extends ActionTrigger
 
     public function run(int | string | null $key = null, mixed $data = []): mixed
     {
+        $this->ensureRegistered?->__invoke(null);
+
         return $this->invokeHandler($key, $data, null);
     }
 
@@ -367,7 +389,6 @@ class Action extends ActionTrigger
             throw new LogicException("Action [{$this->key}] needs a handler class to run outside a page.");
         }
 
-        $this->ensureRegistered?->__invoke();
         $user = Context::currentUser() ?? throw new AuthenticationException;
         $handler = app($this->handler);
 

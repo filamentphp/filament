@@ -145,7 +145,7 @@ Pass a trusted cache key and a Laravel `Limit` to `rate_limit()`. Include the au
 
 ### Running code before or after an action
 
-`before()` runs after validation and rate limiting. Use `after()` to extend an action without replacing its handler. It runs whenever the handler returns `Ok`, even if it reports a failure. Both hooks require a server handler set with `action()`.
+`before()` runs after validation and rate limiting. Use `after()` to extend an action without replacing its handler. It runs whenever the handler returns `Ok`, even if it reports a failure. Both hooks require a server handler.
 
 Return `Err(context.halt())` to stop the action and keep the modal open, or `Err(context.cancel())` to dismiss it. Neither applies changes to the draft.
 
@@ -351,7 +351,7 @@ Without an operation, `schema()` displays [read-only content](modals#showing-rea
 
 To reuse a project rename in a modal and an import, pass an async function to `handler()` and register the action on the [resource](../resources/overview). For a button that only opens a dialog, keep the action in the page schema.
 
-Use the existing `User` type configured for your application's Laravel guard. This example shows its verified organization and editor flag alongside a `Project` model:
+Use the `User` type configured for your application's Laravel guard. This example assumes it has a verified `organization_id` and an `editor` flag:
 
 ```rust
 use std::sync::Arc;
@@ -361,21 +361,10 @@ use filament::actions::Action;
 use filament::forms::TextInput;
 use filament::resources::Resource;
 use filament::schemas::Modal;
-use laravel::auth::{Authenticatable, RememberToken};
-use laravel::hash::PasswordHash;
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
 
-use crate::models::Project;
-
-#[derive(Clone, Authenticatable)]
-struct User {
-    id: u64,
-    organization_id: u64,
-    editor: bool,
-    password: Option<PasswordHash>,
-    remember_token: Option<RememberToken>,
-}
+use crate::models::{Project, User};
 
 #[derive(Deserialize)]
 struct Rename {
@@ -429,7 +418,7 @@ let rename_from_row = async |user: &User, id: u64, display_name: String| {
 };
 ```
 
-Keep the typed handle returned by `handler()`. Filament loads a fresh model through the [resource query](../resources/overview#restricting-records) on every call and passes it between the caller and the input.
+Keep the typed handle returned by `handler()`. Another handle with the same name won't match the registration. Filament loads a fresh model through the [resource query](../resources/overview#restricting-records) on every call.
 
 Authorize the write and enforce application rules in the handler. List filters, read policies and readable attributes apply to reads, and the button's `authorize()` only applies to that interface.
 
@@ -441,11 +430,13 @@ Use `rename.for_subject(&projects)?.link()` to place a copy in a schema with a `
 
 You may replace `schema()`, `modal()` or the trigger on each copy. For two copies in the same container, give the second a different key, such as `rename.for_subject(&projects)?.key("quickRename").link()`. This doesn't change the registered name.
 
-Use `without_schema()` to remove the form and `without_fill_form()` to remove its initial values. Remove both when dropping a prefilled form. Without a form, Filament decodes an empty object as input, never the browser arguments.
+For this rename, keep the `name` field. If the handler needs no input, use `without_schema()` and `without_fill_form()` to remove the form and its initial values. Without a form, Filament decodes an empty object as input, never the browser arguments.
 
 Filament doesn't send the returned model to the browser.
 
-For a typed handler, lookup by name copies the settings without binding the handler. For a different caller type or to [report an outcome](#reporting-the-outcome-of-an-action) based on the result, use `projects.action("rename")?.action(Method::write(...))` and call `run()` inside the callback.
+Looking up a typed action by name copies only its settings. Filament rejects that copy in a schema unless you replace the operation. Use `rename.for_subject(&projects)?` to keep the handler.
+
+For a different caller type or to [report an outcome](#reporting-the-outcome-of-an-action) based on the result, use `projects.action("rename")?.action(Method::write(...))` and call `run()` inside the callback.
 
 You may also register an ordinary UI action alongside a typed handler with `actions([&rename, &preview])`. In that case, `projects.action("preview")?` keeps the UI callback.
 
@@ -469,28 +460,28 @@ Register both actions with `actions([&rename, &archive])`. Use `archive.for_subj
 
 ### Registering an action without a record
 
-Omit the model argument to receive the caller and optional input. You may register these actions on a resource or directly on a panel. For example, pass a `sync_catalogue` function that authorizes the user and returns the number of updated products:
+Omit the model argument to receive the caller and optional input. You may register these actions on a resource or directly on a panel. For example, use your application's `async fn sync_catalogue(user: &User) -> laravel::Result<u64>` to authorize the user and return the number of updated products:
 
 ```rust
-use filament::Panel;
+use filament::{Page, Panel};
 use filament::actions::Action;
 
-use crate::models::User;
+use crate::models::{User, sync_catalogue};
 
-async fn sync_products(
-    user: &User,
-    sync_catalogue: impl AsyncFn(&User) -> laravel::Result<u64>,
-) -> laravel::Result<u64> {
-    let sync = Action::new("sync")
-        .handler(sync_catalogue);
-    let panel = Panel::new("staff")
-        .actions([&sync]);
+let sync = Action::new("sync")
+    .handler(sync_catalogue);
+let panel = Panel::new("staff")
+    .actions([&sync]);
 
-    sync.run(&panel, user).await
-}
+let catalogue = || -> laravel::Result<Page> {
+    Ok(Page::new("catalogue")
+        .content([sync.for_user(&panel)?]))
+};
+
+let sync_products = async |user: &User| sync.run(&panel, user).await;
 ```
 
-For a handler that accepts input, use `sync.run(&panel, user, input).await?`. To place a copy in a schema, pass the panel to `sync.for_user(&panel)?` or an `Arc` of the resource to `sync.for_user(&projects)?`. Both use the signed-in user and keep the result on the server.
+For a handler that accepts input, use `sync.run(&panel, user, input).await?`. If you register `sync` on a resource instead, pass an `Arc` of that resource to `sync.for_user(&projects)?`. Both placements use the signed-in user and keep the result on the server.
 
 Each call to `actions()` replaces the previous registration. Use unique, nonblank names. A button bound to a panel handler only runs on panels where that handler is still registered.
 

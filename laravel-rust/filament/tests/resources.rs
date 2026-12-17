@@ -559,7 +559,11 @@ async fn a_panel_cannot_run_a_removed_or_replaced_handler_through_an_existing_bu
     let sync = Action::new("sync").handler(sync_catalogue);
     let other = Action::new("sync").handler(sync_catalogue);
     let panel = Panel::new("studio").actions([&sync]);
-    let button = sync.for_user(&panel).unwrap().key("quick");
+    let button = sync
+        .for_user(&panel)
+        .unwrap()
+        .key("quick")
+        .before(|_| async { Err(laravel::abort(409)) });
     let page = Page::new("settings").content([button]);
     let app = common::app([
         panel.actions([]).pages([page.clone()]),
@@ -617,6 +621,13 @@ async fn panel_and_resource_actions_accept_recordless_handlers_with_or_without_i
     assert!(replaced.actions([]).action("sync").is_err());
 
     let placement = panel.action("sync").unwrap();
+    let invalid = common::app([panel
+        .clone()
+        .pages([Page::new("settings").content([placement.clone()])])]);
+    let error = invalid.boot().await.expect_err("unbound shared action");
+    assert!(error.to_string().contains("for_user()"));
+
+    let placement = placement.action(Method::write(|_, _: Value| async { Ok("custom") }));
     let preview = panel.action("preview").unwrap().key("quickPreview");
     let app = common::app([panel.pages([Page::new("settings").content([placement, preview])])]);
     app.post("/studio/settings")
@@ -627,7 +638,8 @@ async fn panel_and_resource_actions_accept_recordless_handlers_with_or_without_i
     app.post("/studio/settings")
         .json(common::call("sync", "action", json!({}), json!({})))
         .await
-        .assert_status(404);
+        .assert_ok()
+        .assert_json_path("result", "custom");
 }
 
 #[laravel::test]

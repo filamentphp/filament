@@ -144,7 +144,7 @@ Pass Laravel rate limits to `RateLimit()`. Each action has a separate limit per 
 
 ### Running code before or after an action
 
-`Before()` runs after validation and rate limiting. Use `After()` to extend an action without replacing its handler. It runs whenever the handler returns a `nil` error, even if it reports a failure. Both hooks require a server handler set with `Action()`.
+`Before()` runs after validation and rate limiting. Use `After()` to extend an action without replacing its handler. It runs whenever the handler returns a `nil` error, even if it reports a failure. Both hooks require a server handler.
 
 Return `filament.ErrHalt` to stop the action and keep the modal open, or `filament.ErrCancel` to dismiss it. Neither applies changes to the draft.
 
@@ -453,9 +453,11 @@ func renameLink(projects filament.ResourceReader, project *filament.Subject) (*a
 }
 ```
 
-Omit `Subject()` if the surrounding schema already resolves the project. You may replace `Schema()` on the copy or use `WithoutFillForm()` to remove the inherited initial values without changing the fields.
+Omit `Subject()` if the surrounding schema already resolves the project. Give sibling copies different keys using `Key("quickRename")`.
 
-Without a schema, Filament decodes an empty object as input, never the browser arguments. To remove both the schema and its initial values, use `WithoutSchema().WithoutFillForm()`.
+You may replace `Schema()` on the copy or use `WithoutFillForm()` to remove the inherited initial values. For this rename, keep the `name` field.
+
+If the handler needs no input, use `WithoutSchema().WithoutFillForm()` to remove the form and its initial values. Without a schema, Filament decodes an empty object as input, never the browser arguments.
 
 Filament keeps the shared handler's result on the server. To map different inputs or [report an outcome](#reporting-the-outcome-of-an-action) based on the result, replace the copy's operation with `Action(filament.NewWriteMethod(...))` and call `Run()` inside your callback.
 
@@ -463,7 +465,7 @@ The browser receives the callback's return value. Use the returned model on the 
 
 ### Running an action without a page
 
-Keep the action you registered so Go knows its input and result types.
+Call `Run()` on the original typed handler with the resource or panel you registered it on. Another handler with the same name won't match.
 
 For example, after validating an import row, call `project, err := rename.Run(ctx, projects, id, RenameInput{Name: row["display_name"]})`.
 
@@ -500,6 +502,8 @@ func syncProducts(ctx context.Context, syncCatalogue func(context.Context) (int,
 For an operation that accepts input but no record, use `InputHandler()` and call `Run(ctx, panel, input)`.
 
 `Actions()` replaces the named actions without creating routes. Use unique, nonblank names and register the original handler on each panel or resource, not a copy from `actions.Lookup()`.
+
+For a panel action, look up the button on the panel that serves the page. A button from another panel can't run the shared handler here.
 
 To build the list separately, collect the actions in a `[]filament.RegisteredAction` slice and pass it to `panel.Actions(registered...)` or `projects.Actions(registered...)`.
 

@@ -28,12 +28,9 @@ type RegisteredAction interface {
 
 // The registry holds the UI settings. Callers keep the typed handler for Run.
 type registeredAction struct {
-	template actionTemplate
+	template *Action
 	method   Method
-}
-
-type actionTemplate interface {
-	GetKey() string
+	owner    ActionSource
 }
 
 // Actions replaces the resource's named actions without adding routes.
@@ -67,22 +64,34 @@ func registerActions(source ActionSource, actions []RegisteredAction) actionRegi
 // LookupAction returns a fresh UI placement of a resource or panel action.
 func LookupAction(source ActionSource, name string) (*Action, error) {
 	registered := source.action(name)
-	base, ok := registered.template.(*ActionBase[*Action])
-	if !ok {
+	if registered.template == nil {
 		return nil, fmt.Errorf("filament: unknown action %q", name)
 	}
-	action := &Action{ActionBase: *base.snapshot()}
-	action.self, action.owner = action, action
+	action := registered.template.snapshot()
 	if registered.method.call != nil {
 		action.Action(registered.method)
-		action.shared = true
+		action.isRegistered = registered.isRegistered
 	}
 
 	return action, nil
 }
 
-func (a *ActionBase[Self]) registration(ActionSource) registeredAction {
-	if a.shared {
+func (r registeredAction) isRegistered(ctx *Context) bool {
+	if panel, ok := r.owner.(*Panel); ok {
+		request := memoOf(ctx)
+		for request.owner != nil {
+			request = memoOf(request.owner)
+		}
+		if request.panel != panel {
+			return false
+		}
+	}
+
+	return r.owner.action(r.template.GetKey()).template == r.template
+}
+
+func (a *Action) registration(ActionSource) registeredAction {
+	if a.isRegistered != nil {
 		// A UI placement is already bound to another registration's query.
 		panic("filament: register the shared handler, not a copy from actions.Lookup")
 	}
@@ -90,17 +99,26 @@ func (a *ActionBase[Self]) registration(ActionSource) registeredAction {
 	return registeredAction{template: a.snapshot()}
 }
 
-func (a *ActionBase[Self]) snapshot() *ActionBase[Self] {
+func (a *Action) snapshot() *Action {
 	copy := *a
+	copy.self, copy.owner = &copy, &copy
+	copy.trigger = cloneTrigger(a.trigger)
+	copy.defaultTrigger = cloneTrigger(a.defaultTrigger)
 	copy.options = maps.Clone(a.options)
 	copy.surfaces = maps.Clone(a.surfaces)
+	for name, modal := range a.surfaces {
+		settings := *modal
+		settings.options = maps.Clone(modal.options)
+		copy.surfaces[name] = &settings
+	}
 	copy.extraAttributes = slices.Clip(a.extraAttributes)
 
 	return &copy
 }
 
-func checkAction(ctx context.Context, source ActionSource, template actionTemplate) error {
-	if source.action(template.GetKey()).template != template {
+func checkAction(ctx context.Context, source ActionSource, template *Action) error {
+	registered := source.action(template.GetKey())
+	if registered.template != template || registered.owner.action(template.GetKey()).template != template {
 		return fmt.Errorf("filament: this action %q is not registered here", template.GetKey())
 	}
 	// Background jobs may have no guard at all until they call auth.WithUser.
@@ -112,13 +130,13 @@ func checkAction(ctx context.Context, source ActionSource, template actionTempla
 }
 
 type recordHandler[T, Input, Result any] struct {
-	actionTemplate
-	call func(context.Context, *T, Input) (Result, error)
+	template *Action
+	call     func(context.Context, *T, Input) (Result, error)
 }
 
 // Handler attaches a typed operation to a resource action. Run fetches a fresh
 // record in the resource scope. The handler must authorize and validate the write.
-func (a *ActionBase[Self]) Handler[T, Input, Result any](call func(context.Context, *T, Input) (Result, error)) *recordHandler[T, Input, Result] {
+func (a *Action) Handler[T, Input, Result any](call func(context.Context, *T, Input) (Result, error)) *recordHandler[T, Input, Result] {
 	if call == nil {
 		panic("filament: Handler takes a callback, not nil")
 	}
@@ -128,7 +146,7 @@ func (a *ActionBase[Self]) Handler[T, Input, Result any](call func(context.Conte
 
 func (h *recordHandler[T, Input, Result]) Run(ctx context.Context, resource *Resource[T], key any, input Input) (Result, error) {
 	var zero Result
-	if err := checkAction(ctx, resource, h.actionTemplate); err != nil {
+	if err := checkAction(ctx, resource, h.template); err != nil {
 		return zero, err
 	}
 	record, err := resource.findModel(ctx, key)
@@ -142,7 +160,7 @@ func (h *recordHandler[T, Input, Result]) Run(ctx context.Context, resource *Res
 func (h *recordHandler[T, Input, Result]) registration(source ActionSource) registeredAction {
 	resource, ok := source.(*Resource[T])
 	if !ok {
-		panic(fmt.Sprintf("filament: action %q needs a resource for %v", h.GetKey(), reflect.TypeFor[T]()))
+		panic(fmt.Sprintf("filament: action %q needs a resource for %v", h.template.GetKey(), reflect.TypeFor[T]()))
 	}
 	method := NewWriteMethod(func(ctx *Context, input Input) (any, error) {
 		subject, err := ctx.Subject[T]()
@@ -161,7 +179,7 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 		return nil, err
 	})
 
-	return registeredAction{h.actionTemplate, method}
+	return registeredAction{h.template, method, source}
 }
 
 type recordOnlyHandler[T, Result any] struct {
@@ -169,7 +187,7 @@ type recordOnlyHandler[T, Result any] struct {
 }
 
 // RecordHandler attaches an operation that needs a scoped record but no input.
-func (a *ActionBase[Self]) RecordHandler[T, Result any](call func(context.Context, *T) (Result, error)) *recordOnlyHandler[T, Result] {
+func (a *Action) RecordHandler[T, Result any](call func(context.Context, *T) (Result, error)) *recordOnlyHandler[T, Result] {
 	if call == nil {
 		panic("filament: RecordHandler takes a callback, not nil")
 	}
@@ -184,12 +202,12 @@ func (h *recordOnlyHandler[T, Result]) Run(ctx context.Context, resource *Resour
 }
 
 type inputHandler[Input, Result any] struct {
-	actionTemplate
-	call func(context.Context, Input) (Result, error)
+	template *Action
+	call     func(context.Context, Input) (Result, error)
 }
 
 // InputHandler attaches an operation that takes input but no record.
-func (a *ActionBase[Self]) InputHandler[Input, Result any](call func(context.Context, Input) (Result, error)) *inputHandler[Input, Result] {
+func (a *Action) InputHandler[Input, Result any](call func(context.Context, Input) (Result, error)) *inputHandler[Input, Result] {
 	if call == nil {
 		panic("filament: InputHandler takes a callback, not nil")
 	}
@@ -198,7 +216,7 @@ func (a *ActionBase[Self]) InputHandler[Input, Result any](call func(context.Con
 }
 
 func (h *inputHandler[Input, Result]) Run(ctx context.Context, source ActionSource, input Input) (Result, error) {
-	if err := checkAction(ctx, source, h.actionTemplate); err != nil {
+	if err := checkAction(ctx, source, h.template); err != nil {
 		var zero Result
 
 		return zero, err
@@ -214,7 +232,7 @@ func (h *inputHandler[Input, Result]) registration(source ActionSource) register
 		return nil, err
 	})
 
-	return registeredAction{h.actionTemplate, method}
+	return registeredAction{h.template, method, source}
 }
 
 type panelHandler[Result any] struct {
@@ -222,7 +240,7 @@ type panelHandler[Result any] struct {
 }
 
 // PanelHandler attaches an operation that takes no record or input.
-func (a *ActionBase[Self]) PanelHandler[Result any](call func(context.Context) (Result, error)) *panelHandler[Result] {
+func (a *Action) PanelHandler[Result any](call func(context.Context) (Result, error)) *panelHandler[Result] {
 	if call == nil {
 		panic("filament: PanelHandler takes a callback, not nil")
 	}

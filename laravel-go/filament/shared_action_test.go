@@ -131,11 +131,13 @@ func TestSharedActionRunsAgainstAFreshScopedModelIndependentlyOfReadsAndUI(t *te
 
 func TestSharedActionPlacementsValidateIndependentlyAndKeepTheModelOffTheWire(t *testing.T) {
 	example := sharedActionExample(t)
+	modal := schemas.NewModal().Heading("Rename project")
 	rename := actions.NewAction("rename").
 		Schema([]filament.Component{forms.NewTextInput("name").Required(true).MaxLength(80)}).
-		Modal(schemas.NewModal().Heading("Rename project")).
+		Modal(modal).
 		Handler(renameProject)
 	projects := scopedProjects().Actions(rename)
+	modal.Heading("Changed after registration")
 	panel := filament.NewPanel("studio").Resources(projects)
 	resource, err := panel.Resource("projects")
 	if err != nil {
@@ -299,8 +301,9 @@ func TestSharedActionBindingsNeverUseOpeningArgumentsAsSubmittedInput(t *testing
 		InputHandler(syncCatalogue)
 	registered := []filament.RegisteredAction{direct, form}
 	panel := filament.NewPanel("admin").Actions(registered...)
+	type wrappedPanel struct{ *filament.Panel }
 	lookup := func(name string) *actions.Action {
-		action, err := actions.Lookup(panel, name)
+		action, err := actions.Lookup(wrappedPanel{panel}, name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -315,16 +318,29 @@ func TestSharedActionBindingsNeverUseOpeningArgumentsAsSubmittedInput(t *testing
 
 		return nil, err
 	}))
-	client := newClient(t, panel.Pages(filament.NewPage("edit").Content([]filament.Component{
-		lookup("direct"), lookup("sync").WithoutSchema().WithoutFillForm(), custom,
+	calls := 0
+	button := lookup("direct").Before(func(*filament.Context) error {
+		calls++
+
+		return nil
+	})
+	other := filament.NewPanel("other").Pages(filament.NewPage("edit").Content([]filament.Component{button}))
+	client := newClient(t, other, panel.Pages(filament.NewPage("edit").Content([]filament.Component{
+		button, lookup("sync").WithoutSchema().WithoutFillForm(), custom,
 		lookup("sync").Key("form").WithoutFillForm(),
 	}))).ActingAs(&projectUser{ID: 10})
+	client.PostJSON("/other/edit", call("direct", "action", nil, nil)).AssertNotFound()
 	client.PostJSON(methodsURL, call("form", "action", map[string]any{"name": "Ignored"}, nil)).AssertNotFound()
 	for _, key := range []string{"direct", "sync", "custom"} {
 		response := client.PostJSON(methodsURL, call(key, "action", map[string]any{"title": " Imported "}, nil)).AssertOK().AssertJSONPath("result", nil)
 		if key == "custom" {
 			response.AssertJSONPath("outcome", "partialSuccess").AssertJSONPath("message", "More to sync.")
 		}
+	}
+	panel.Actions()
+	client.PostJSON(methodsURL, call("direct", "action", nil, nil)).AssertNotFound()
+	if calls != 1 {
+		t.Fatalf("got %d calls to Before, want 1", calls)
 	}
 	assertJSONEqual(t, received, []map[string]string{{}, {}, {"name": "Imported"}})
 }

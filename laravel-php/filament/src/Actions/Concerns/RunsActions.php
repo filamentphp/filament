@@ -157,6 +157,10 @@ trait RunsActions
      */
     protected function execute(Context $context, array $arguments, array $data = []): mixed
     {
+        if ($this->handler !== null) {
+            $this->ensureRegistered?->__invoke($context);
+        }
+
         if ($this->validatesParentForm && $context->getParentData() === null) {
             throw new LogicException('validateParentForm() requires a writing action inside a form.');
         }
