@@ -27,16 +27,18 @@ type Table struct {
 	records          func(*Context, ListOptions) (*pagination.Paginator[Record], error)
 	paginatedRecords bool
 	recordURL        func(*Context, Record) (string, error)
+	emptyState       func(*Context, *EmptyState) (Component, error)
 	emptyHeading     *Prop[string]
 }
 
 // NewTable starts a table without a data source.
 func NewTable() *Table {
 	table := &Table{}
-	table.ComponentBase = NewLeafComponentBase(table, "a table")
+	table.ComponentBase = NewLeafComponentBase(table, "a table", "emptyState")
 	table.ComponentBase.Key("table")
+	table.fieldRestriction = errors.New("filament: a table's empty state cannot contain fields bound to the surrounding form")
 
-	return table
+	return table.WithoutEmptyState()
 }
 
 // Key overrides the resource slug or the standalone key "table".
@@ -156,7 +158,38 @@ func (t *Table) RecordURL[V string | func(ctx *Context, record Record) (string, 
 	return t
 }
 
-// EmptyStateHeading replaces "No records" when no records match.
+// EmptyState takes a [Component] or a func(*Context, *EmptyState) (Component, error)
+// that customizes the default empty state or returns a replacement.
+func (t *Table) EmptyState(state any) *Table {
+	// Go doesn't allow an interface with methods such as Component in a union.
+	switch value := state.(type) {
+	case Component:
+		if nilResourceDefinition(value) {
+			panic("filament: EmptyState takes a component, not nil")
+		}
+		t.emptyState = func(*Context, *EmptyState) (Component, error) { return value, nil }
+
+		return t.Slot("emptyState", []Component{value})
+	case func(*Context, *EmptyState) (Component, error):
+		if value == nil {
+			panic("filament: EmptyState takes a callback, not nil")
+		}
+		t.emptyState = value
+
+		return t.Slot("emptyState", t.emptyStateSchema)
+	default:
+		panic("filament: EmptyState takes a Component or a func(*Context, *EmptyState) (Component, error)")
+	}
+}
+
+// WithoutEmptyState removes the customization, restoring the resource or table default.
+func (t *Table) WithoutEmptyState() *Table {
+	t.emptyState = nil
+
+	return t.Slot("emptyState", t.emptyStateSchema)
+}
+
+// EmptyStateHeading replaces "No records" in the default empty state.
 func (t *Table) EmptyStateHeading[V string | func(*Context) (string, error)](heading V) *Table {
 	t.emptyHeading = new(NewProp[string](heading))
 
@@ -187,10 +220,18 @@ func (t *Table) Node() Node { return Node{Type: "table"} }
 
 // Render loads the first page with the configured defaults.
 func (t *Table) Render(ctx *Context) (Node, error) {
-	props, err := t.read(ctx, tableArguments{}, false)
+	props, err := t.read(ctx, tableArguments{}, renderTable)
 
 	return Node{Type: "table", Props: props}, err
 }
+
+type tableRead uint8
+
+const (
+	renderTable tableRead = iota
+	getRecords
+	openRecord
+)
 
 type tableArguments struct {
 	Filters   map[string]any `json:"filters,omitempty"`
@@ -205,12 +246,49 @@ type tableArguments struct {
 func (t *Table) Methods() map[string]Method {
 	return map[string]Method{
 		"getRecords": NewMethod(func(ctx *Context, arguments tableArguments) (any, error) {
-			return t.read(ctx, arguments, false)
+			return t.read(ctx, arguments, getRecords)
 		}),
 		"openRecord": NewMethod(func(ctx *Context, arguments tableArguments) (any, error) {
-			return t.read(ctx, arguments, true)
+			return t.read(ctx, arguments, openRecord)
 		}),
 	}
+}
+
+func (t *Table) emptyStateSchema(ctx *Context) ([]Component, error) {
+	if t.statePath != "" {
+		// The slot is inside StatePath, but both callbacks belong to the table.
+		ctx.where.container, _ = relativeScope(ctx.where.container, nil, "../")
+	}
+	configure, heading := t.emptyState, t.emptyHeading
+	if t.resource != "" {
+		resource, err := memoOf(ctx).panel.Resource(t.resource)
+		if err != nil {
+			return nil, err
+		}
+		if defaults := resource.resourceTable(); defaults != nil {
+			if configure == nil {
+				configure = defaults.emptyState
+			}
+			heading = cmp.Or(heading, defaults.emptyHeading)
+		}
+	}
+
+	state := NewEmptyState("No records").Icon("tables::empty-state").IconColor(ColorGray).Contained(false)
+	if heading != nil {
+		state.Heading(func(*Context) (string, error) { return heading.Resolve(ctx) })
+	}
+	if configure == nil {
+		return []Component{state}, nil
+	}
+	component, err := configure(ctx.Clone(), state)
+	if err != nil {
+		return nil, err
+	}
+	if nilResourceDefinition(component) {
+		component = state
+	}
+
+	return []Component{component}, nil
 }
 
 func (t *Table) bindings(yield func(*Attribute) bool) {
@@ -252,7 +330,7 @@ func (a tableArguments) options() (ListOptions, error) {
 	return options, nil
 }
 
-func (t Table) read(ctx *Context, arguments tableArguments, opening bool) (any, error) {
+func (t Table) read(ctx *Context, arguments tableArguments, operation tableRead) (any, error) {
 	var resource ResourceReader
 	if t.resource != "" {
 		var err error
@@ -267,13 +345,12 @@ func (t Table) read(ctx *Context, arguments tableArguments, opening bool) (any, 
 			if t.recordURL == nil {
 				t.recordURL = defaults.recordURL
 			}
-			t.emptyHeading = cmp.Or(t.emptyHeading, defaults.emptyHeading)
 		}
 	}
 	if len(t.columns) == 0 {
 		return nil, errors.New("filament: a table needs columns")
 	}
-	if opening && (t.recordURL == nil || arguments.Key == "") {
+	if operation == openRecord && (t.recordURL == nil || arguments.Key == "") {
 		return nil, web.Errorf(http.StatusNotFound, "Not found")
 	}
 	request, err := arguments.options()
@@ -281,7 +358,7 @@ func (t Table) read(ctx *Context, arguments tableArguments, opening bool) (any, 
 		return nil, wire.InvalidArguments("arguments", "The table selection is invalid.")
 	}
 	request.List = t.list
-	page, selection, err := t.load(ctx, resource, request, !opening)
+	page, selection, err := t.load(ctx, resource, request, operation != openRecord)
 	if field, invalid := errors.AsType[InvalidSelection](err); invalid {
 		return nil, wire.InvalidArguments("arguments."+string(field), "The table selection is invalid.")
 	}
@@ -305,7 +382,7 @@ func (t Table) read(ctx *Context, arguments tableArguments, opening bool) (any, 
 		}
 		identities[index], seen[key] = key, true
 	}
-	if opening {
+	if operation == openRecord {
 		index := slices.Index(identities, arguments.Key)
 		if index < 0 {
 			return nil, web.Errorf(http.StatusNotFound, "Not found")
@@ -328,7 +405,18 @@ func (t Table) read(ctx *Context, arguments tableArguments, opening bool) (any, 
 		return url, err
 	}
 
-	return t.props(ctx, request, selection, rows, identities, page.Total())
+	props, err := t.props(ctx, request, selection, rows, identities, page.Total())
+	if err != nil {
+		return nil, err
+	}
+	if operation == getRecords && len(rows) == 0 {
+		// The draft may have changed since the table's schema last rendered.
+		resolved := ctx.where.tree
+		children := resolved.entries[resolved.indexOf(ctx.where.key)].children
+		props["emptyState"], err = resolved.renderAll(ctx, children, ctx.State)
+	}
+
+	return props, err
 }
 
 func (t *Table) load(ctx *Context, resource ResourceReader, request ListOptions, controls bool) (*pagination.Paginator[Record], *resolvedList, error) {
@@ -360,14 +448,6 @@ func (t *Table) load(ctx *Context, resource ResourceReader, request ListOptions,
 }
 
 func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList, rows []Record, identities []string, total int) (map[string]any, error) {
-	heading := "No records"
-	var err error
-	if t.emptyHeading != nil {
-		heading, err = t.emptyHeading.Resolve(ctx)
-		if err != nil {
-			return nil, err
-		}
-	}
 	state := NewFormState(request.Filters)
 	controls, err := resolveTree(NewSchema(selection.controls...), nil, resolveMode{live: true, ctx: ctx.Context, state: state})
 	if err != nil {
@@ -409,6 +489,6 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 		"sort": wire.TextOrNull(request.Sort), "direction": cmp.Or(request.Direction, "asc"),
 		"page": selection.options.Page, "perPage": selection.options.PerPage,
 		"paginationPageOptions": selection.sizes, "total": total,
-		"emptyStateHeading": heading, "hasRecordUrl": t.recordURL != nil,
+		"hasRecordUrl": t.recordURL != nil,
 	}, nil
 }

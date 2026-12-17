@@ -21,6 +21,7 @@ type componentSettings struct {
 	columnSpan            wireColumnSpan
 	schema                Prop[*Schema]
 	childLayout           schemaLayoutOverrides
+	fieldRestriction      error
 	slots                 []*slot
 	slotLabel             *Prop[string]
 	extraAttributes       []Prop[map[string]string]

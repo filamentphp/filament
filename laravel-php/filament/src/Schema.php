@@ -254,9 +254,17 @@ class Schema
      * @param  list<Component>  $components
      * @param  array<string, true>  $keys
      */
-    protected static function validateComponents(array $components, string $parentKey, array &$keys, bool $displayOnly = false, bool $direct = false, bool $allowsUpdates = true, bool $requiresReadOnly = false): void
+    protected static function validateComponents(array $components, string $parentKey, array &$keys, bool $displayOnly = false, bool $direct = false, bool $allowsUpdates = true, bool $requiresReadOnly = false, bool $allowsFields = true, bool $insideForm = false): void
     {
         foreach ($components as $component) {
+            if (! $allowsFields && $component instanceof Field) {
+                throw new LogicException('This slot cannot contain fields bound to the surrounding form.');
+            }
+
+            if (! $allowsFields && $insideForm && $component instanceof Form) {
+                throw new LogicException('This slot cannot nest a form inside another form.');
+            }
+
             DisplayItems::validateComponent($component, $displayOnly);
             $component->validate();
             $component->getUpload()?->validate();
@@ -281,18 +289,19 @@ class Schema
                 Form::validateDirectComponent($component, $key);
             }
 
-            static::validateComponents($component->getSlots(), $key, $keys, $displayOnly, $direct, $allowed, $readOnly);
+            $childFields = $allowsFields && (! $component instanceof Slot || $component->allowsFields);
+            static::validateComponents($component->getSlots(), $key, $keys, $displayOnly, $direct, $allowed, $readOnly, $childFields, $insideForm);
 
             if ($component instanceof HasDisplayItems) {
                 // Each item gets its own key namespace, even when its owner has no key.
                 $itemKeys = [];
                 static::validateComponents($component->getSchema()->getComponents(), '', $itemKeys, displayOnly: true, allowsUpdates: false);
             } elseif ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
-                static::validateComponents($schema->getComponents(), $key . '.*', $keys, allowsUpdates: false);
+                static::validateComponents($schema->getComponents(), $key . '.*', $keys, allowsUpdates: false, insideForm: $insideForm);
             } elseif ($component instanceof Form) {
-                static::validateComponents($component->getSchemaWithActions()->getComponents(), $key, $keys, $displayOnly, $component->shouldSubmitDirectly(), allowsUpdates: false);
+                static::validateComponents($component->getSchemaWithActions()->getComponents(), $key, $keys, $displayOnly, $component->shouldSubmitDirectly(), allowsUpdates: false, insideForm: true);
             } else {
-                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $displayOnly, $direct, $allowed, $readOnly);
+                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $displayOnly, $direct, $allowed, $readOnly, $childFields, $insideForm);
             }
         }
     }

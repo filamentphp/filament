@@ -10,6 +10,7 @@ use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
 use filament::infolists::TextEntry;
 use filament::schemas::{Breakpoint, Component, CustomComponent, EmptyState, Section, Span, Text};
+use filament::tables::{Table, TextColumn};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
@@ -235,6 +236,36 @@ async fn section_slot_removers_drop_only_their_own_slot() {
         .boot()
         .await
         .expect("the removed after-label slot no longer fails startup");
+}
+
+#[laravel::test]
+async fn a_fixed_table_empty_state_cannot_bind_nested_fields_to_the_surrounding_form() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async { Ok(Vec::new()) })
+        .empty_state(Section::new("Details").schema([TextInput::new("note").hidden(true)]));
+    let form = Form::new("settings").schema([table]);
+    let error =
+        boot_error(Panel::new("admin").pages([Page::new("settings").content([form])])).await;
+    assert!(
+        error.contains("field [note] cannot bind to the surrounding form"),
+        "{error}"
+    );
+}
+
+#[laravel::test]
+async fn a_fixed_table_empty_state_cannot_nest_an_inline_form() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async { Ok(Vec::new()) })
+        .empty_state(Section::new("Details").schema([Form::new("create")]));
+    let form = Form::new("settings").schema([table]);
+    let error =
+        boot_error(Panel::new("admin").pages([Page::new("settings").content([form])])).await;
+    assert!(
+        error.contains("cannot nest a form inside another form"),
+        "{error}"
+    );
 }
 
 #[test]

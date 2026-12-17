@@ -100,6 +100,43 @@ tables.NewTable().
 
 <DynamicSetting language="go" methods="Label() EmptyStateHeading()" expressions="none" />
 
+## Customizing the empty state
+
+Use `EmptyState()` to customize the [empty state](../schemas/empty-states) shown when the table has no records. The callback receives `*filament.Context` and the table's default `EmptyState`, including the heading set by `EmptyStateHeading()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Resource("projects").
+	EmptyState(func(ctx *filament.Context, emptyState *schemas.EmptyState) (filament.Component, error) {
+		return emptyState.
+			Heading("No matching projects").
+			Description("Try changing the filters."), nil
+	})
+```
+
+To replace the empty state, return another schema component from the callback or pass it directly:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Resource("projects").
+	EmptyState(schemas.NewText("No matching projects."))
+```
+
+If the table is inside a form, use an action with a modal form to collect input. The empty state can't contain a nested form or fields bound to the surrounding form.
+
+Use `WithoutEmptyState()` to remove a customization and restore the resource or table default.
+
 ## Formatting a column
 
 `FormatStateUsing()` changes the displayed value without changing the attribute or sort order:

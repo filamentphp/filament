@@ -44,6 +44,7 @@ import {
     type WriteOptions,
 } from './form-updates'
 import { withAttributes } from './input-attributes'
+import { replaceNodes } from './replace-nodes'
 import { Schema } from './schema'
 import {
     fieldNames,
@@ -137,6 +138,7 @@ export function revealInvalidFields(
 interface FormContextValue {
     /** Changes when a successful submission reloads the form's input. */
     resetVersion: number
+    beginSlotRead: () => (slot?: SchemaComponent) => void
     componentKey: string
     submitting: boolean
     uploading: boolean
@@ -453,6 +455,7 @@ export function Form({
     const currentValues = useCallback(() => latestValues.current, [])
     const baseline = useRef(state)
     const latestSchema = useRef(initialSchema)
+    const slotReads = useRef(new Set<Record<string, SchemaComponent>[]>())
     const names = useMemo(() => fieldNames(schema), [schema])
     const shown = useMemo(() => shownValues(values, names), [values, names])
     const blocked =
@@ -522,6 +525,10 @@ export function Form({
                     flushSync(() => {
                         // Reconcile first. If it fails, the editor must stay mounted to show the outcome.
                         setValues(next, schema)
+                        if (response?.nodes) {
+                            for (const patches of slotReads.current)
+                                patches.push(response.nodes)
+                        }
                         if (response) {
                             latestSurfaces.current = response.surfaces
                             setSurfaces(response.surfaces)
@@ -733,6 +740,23 @@ export function Form({
             value={{
                 ...fields,
                 resetVersion,
+                beginSlotRead: () => {
+                    // A partial render may target a child that only appears in the incoming slot.
+                    const patches: Record<string, SchemaComponent>[] = []
+                    slotReads.current.add(patches)
+                    return (slot) => {
+                        slotReads.current.delete(patches)
+                        if (!slot?.key) return
+                        let content = [slot]
+                        for (const nodes of patches)
+                            content = replaceNodes(content, nodes)
+                        latestSchema.current = replaceNodes(
+                            latestSchema.current,
+                            { [slot.key]: content[0] },
+                        )
+                        setSchema(latestSchema.current)
+                    }
+                },
                 currentValues,
                 uploading,
                 beginUpload: () => {

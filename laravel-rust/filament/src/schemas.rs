@@ -719,6 +719,10 @@ pub struct CustomComponent {
     /// Shared, so the attributes few components set don't grow every component.
     pub(crate) extra_attributes: Arc<Vec<Prop<BTreeMap<String, Value>>>>,
     pub(crate) methods: BTreeMap<String, Method>,
+    /// The result key under which a read method needs the current child schema.
+    pub(crate) method_schema: Option<MethodSchema>,
+    /// The placement that prevents descendants from binding fields to the surrounding form.
+    pub(crate) field_restriction: Option<&'static str>,
     pub(crate) surfaces: Surfaces,
     pub(crate) uses_item_context: bool,
     pub(crate) is_action: bool,
@@ -838,6 +842,8 @@ impl CustomComponent {
             id: None,
             extra_attributes: Arc::default(),
             methods: BTreeMap::new(),
+            method_schema: None,
+            field_restriction: None,
             surfaces: Surfaces::default(),
             uses_item_context: false,
             is_action: false,
@@ -1493,6 +1499,8 @@ pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Props> + Send +
 
 pub(crate) type MethodFn =
     Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<MethodResponse> + Send + Sync>;
+
+type MethodSchema = fn(&str, &Value) -> Option<&'static str>;
 
 pub(crate) struct MethodResponse {
     pub(crate) result: Value,

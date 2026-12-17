@@ -1235,8 +1235,10 @@ impl Form {
 
             if !method.mode.writes() {
                 let at = index.map_or_else(|| tree.root(context), |index| tree.at(context, index));
-                let response = method
+                let mut response = method
                     .call(at.with_state(state.snapshot()), arguments)
+                    .await?;
+                tree.render_method_schema(index, &name, &mut response.result, context, &state)
                     .await?;
                 return Ok(Some(response.into()));
             }

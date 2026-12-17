@@ -3,8 +3,11 @@
 namespace App\Filament;
 
 use DateTimeInterface;
+use Filament\Actions\Action;
+use Filament\Heroicon;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\EmptyState;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -22,7 +25,11 @@ class ProjectResource extends Resource
         return $table->columns([
             TextColumn::make('name')->sortable(),
             TextColumn::make('updated_at')->label('Last updated')->formatStateUsing(static fn (DateTimeInterface $state): string => $state->format('M j, Y')),
-        ])->defaultSort('name')->emptyStateHeading('No saved project yet');
+        ])->defaultSort('name')->emptyState(static fn (EmptyState $emptyState): EmptyState => $emptyState
+            ->heading('No saved project yet')
+            ->icon(Heroicon::OutlinedFolderOpen)
+            ->description('Save a project to see it here.')
+            ->footer(Action::make('createProject')->icon(Heroicon::Plus)->url('/admin/projects')));
     }
 
     public function getLists(): array

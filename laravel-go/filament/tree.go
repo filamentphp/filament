@@ -213,6 +213,8 @@ type resolveMode struct {
 	ctx        context.Context
 	state      *FormState
 	entryScope entryScope
+	// Descendants inherit this restriction until another form owns their state.
+	fieldRestriction error
 	// Only the persistent form and mapped relationships change the owner.
 	// A plain layout can override or clear its callbacks' subject independently.
 	owner *subjectScope
@@ -377,6 +379,20 @@ func (t *tree) push(entry entry) int {
 	return index
 }
 
+// Startup walks into forms; live form trees already have root keys.
+func (t *tree) inForm(parent int) bool {
+	if len(t.rootKeys) > 0 {
+		return true
+	}
+	for ancestor := parent; ancestor >= 0; ancestor = t.entries[ancestor].parent {
+		if t.entries[ancestor].form() != nil {
+			return true
+		}
+	}
+
+	return false
+}
+
 func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inherited resolveMode, slots ...*slot) error {
 	body := inherited
 	// A dynamic body doesn't build its owner's independently declared slots.
@@ -442,15 +458,8 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				return fmt.Errorf("filament: a %q component: %s", here.kind(), problems[0])
 			}
 		}
-		if action, ok := component.(actionComponent); ok && action.validatesParent() && len(t.rootKeys) == 0 {
-			// Startup walks into forms; live form trees already have root keys.
-			ancestor := parent
-			for ancestor >= 0 && t.entries[ancestor].form() == nil {
-				ancestor = t.entries[ancestor].parent
-			}
-			if ancestor < 0 {
-				return errors.New("filament: ValidateParentForm requires a surrounding form")
-			}
+		if action, ok := component.(actionComponent); ok && action.validatesParent() && !t.inForm(parent) {
+			return errors.New("filament: ValidateParentForm requires a surrounding form")
 		}
 		surfaces, err := surfacesOf(component)
 		if err != nil {
@@ -489,6 +498,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		}
 		var relationship *relationshipSetting
 		if field, ok := component.(Field); ok {
+			if mode.fieldRestriction != nil {
+				return mode.fieldRestriction
+			}
 			relationship = field.base().relationship
 			if mode.live && field.SimpleItem() != "" && (relationship != nil || field.ItemIdentity() != "") {
 				return errors.New("filament: a simple collection cannot have item identity, which needs items that are maps")
@@ -553,6 +565,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 		switch component := component.(type) {
 		case formComponent:
+			if mode.fieldRestriction != nil && t.inForm(parent) {
+				return errors.New("filament: a form cannot be nested inside another form")
+			}
 			form := component.formBase()
 			if form.submitDirectly && !mode.page {
 				return errors.New("filament: only page forms can use SubmitDirectly")
@@ -575,6 +590,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				mode.page = false
 				mode.direct = form.submitDirectly
 				mode.entryScope = entryScope{}
+				mode.fieldRestriction = nil
 				if err := t.walk(form.schemaWithActions(), innerKeys, nil, index, mode); err != nil {
 					return err
 				}
@@ -750,6 +766,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			index := t.push(here)
 
 			children, _ := settings.schema.Value()
+			mode.fieldRestriction = cmp.Or(settings.fieldRestriction, mode.fieldRestriction)
 			childMode := mode
 			if _, display := component.(DisplayItemComponent); display {
 				if !mode.live && !here.dynamic {

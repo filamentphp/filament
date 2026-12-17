@@ -7,7 +7,7 @@ mod text_column;
 pub use column::{Column, ColumnState, IntoColumns};
 #[cfg(feature = "database")]
 pub use laravel::db::Direction;
-pub use table::{ListOptions, Records, Table};
+pub use table::{EmptyStateContent, ListOptions, Records, Table};
 pub use text_column::TextColumn;
 
 /// The order requested from a standalone table's record provider.

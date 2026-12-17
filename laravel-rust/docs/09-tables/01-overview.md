@@ -96,6 +96,42 @@ fn projects<A>() -> Table<A> {
 
 <DynamicSetting language="rust" methods="label() empty_state_heading()" expressions="server" />
 
+## Customizing the empty state
+
+Use `empty_state()` to customize the [empty state](../schemas/empty-states) shown when the table has no records. The callback receives `Context` and the table's default `EmptyState`, including the heading set by `empty_state_heading()`:
+
+```rust
+use filament::schemas::EmptyState;
+use filament::tables::Table;
+
+use crate::models::{Project, User};
+
+Table::new()
+    .resource::<Project, User>("projects")
+    .empty_state(|_, empty_state: EmptyState| async move {
+        Ok(empty_state
+            .heading("No matching projects")
+            .description("Try changing the filters."))
+    })
+```
+
+To replace the empty state, return another schema component from the callback or pass it directly:
+
+```rust
+use filament::schemas::Text;
+use filament::tables::Table;
+
+use crate::models::{Project, User};
+
+Table::new()
+    .resource::<Project, User>("projects")
+    .empty_state(Text::new("No matching projects."))
+```
+
+If the table is inside a form, use an action with a modal form to collect input. The empty state can't contain a nested form or fields bound to the surrounding form.
+
+Use `without_empty_state()` to remove a customization and restore the resource or table default.
+
 ## Formatting a column
 
 Use `format_state_using()` to change the displayed value without changing the underlying attribute, sort order or filters:

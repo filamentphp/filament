@@ -21,6 +21,7 @@ use LogicException;
 use ReflectionMethod;
 use ReflectionProperty;
 use stdClass;
+use WeakMap;
 
 class Resource
 {
@@ -278,6 +279,21 @@ class Resource
         return $table;
     }
 
+    /** @internal */
+    public function getTableForMount(Table $mount): Table
+    {
+        $attributes = request()->attributes;
+        $tables = $attributes->get('filament.mountedTables');
+
+        if (! $tables instanceof WeakMap) {
+            $attributes->set('filament.mountedTables', $tables = new WeakMap);
+        }
+
+        $table = $tables[$mount] ?? null;
+
+        return $table instanceof Table ? $table : ($tables[$mount] = $this->getTable());
+    }
+
     public function list(?RecordList $list): static
     {
         $this->list = $list;
@@ -526,7 +542,7 @@ class Resource
         $this->authorizeViewAny();
 
         $previous = $this->readingTable;
-        $table = $this->readingTable = $this->getTable();
+        $table = $this->readingTable = $mount === null ? $this->getTable() : $this->getTableForMount($mount);
 
         try {
             $definition = $this->resolveList($list);

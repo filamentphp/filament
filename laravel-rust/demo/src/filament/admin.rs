@@ -1,7 +1,9 @@
 mod pages;
 
+use filament::actions::Action;
 use filament::navigation::NavigationGroup;
 use filament::resources::{RecordList, Resource};
+use filament::schemas::EmptyState;
 use filament::tables::{Table, TextColumn};
 use filament::{Heroicon, Panel};
 use laravel::session::Session;
@@ -52,7 +54,17 @@ fn projects() -> Resource<Project, Session> {
             Table::new()
                 .columns([TextColumn::new(Project::name).sortable(true)])
                 .default_sort(Project::name)
-                .empty_state_heading("No saved project yet"),
+                .empty_state(|_, empty_state: EmptyState| async move {
+                    Ok(empty_state
+                        .heading("No saved project yet")
+                        .icon(Heroicon::OutlinedFolderOpen)
+                        .description("Save a project to see it here.")
+                        .footer(
+                            Action::new("create-project")
+                                .icon(Heroicon::Plus)
+                                .url("/admin/projects"),
+                        ))
+                }),
         )
         .lists([(
             "saved",

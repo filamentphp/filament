@@ -5,13 +5,141 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::forms::{Form, TextInput};
+use filament::actions::Action;
+use filament::forms::{Form, Hidden, TextInput};
 use filament::resources::Record;
 use filament::resources::filters::SelectFilter;
+use filament::schemas::{EmptyState, Method, Section, Text};
 use filament::tables::{Column, Direction, Table, TextColumn};
 use filament::{Context, Page, Panel};
 use laravel::pagination::Paginator;
 use laravel::testing::prelude::*;
+use serde::de::IgnoredAny;
+
+#[laravel::test]
+async fn the_table_empty_state_refreshes_with_the_draft_and_its_action_has_its_own_form() {
+    let loads = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&loads);
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(move |_, _| {
+            counter.fetch_add(1, Ordering::Relaxed);
+            async { Ok(Vec::new()) }
+        })
+        .empty_state(|_, empty_state: EmptyState| async move {
+            Ok(empty_state.footer(
+                Action::new("create")
+                    .schema([TextInput::new("name").default("Oak")])
+                    .action(Method::write(|_, _: IgnoredAny| async { Ok(()) })),
+            ))
+        })
+        .empty_state_heading(|context: Context| async move {
+            Ok(format!(
+                "No {} projects",
+                context.get_string("status").unwrap_or_default()
+            ))
+        });
+    let app = common::form_app(
+        Form::new("settings").schema((TextInput::new("status").default("active"), table)),
+    );
+    app.get(common::PAGE)
+        .await
+        .assert_inertia()
+        .missing("page.schema.0.schema.1.props.emptyState")
+        .equals(
+            "page.schema.0.schema.1.schema.0.schema.0.props.heading",
+            "No active projects",
+        );
+    app.post(common::PAGE)
+        .json(common::call(
+            "settings.table",
+            "getRecords",
+            json!({}),
+            json!({"status":"archived"}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.emptyState.0.type", "slot")
+        .assert_json_path("result.emptyState.0.key", "settings.table.emptyState")
+        .assert_json_path("result.emptyState.0.props.slot", "emptyState")
+        .assert_json_path(
+            "result.emptyState.0.schema.0.props.heading",
+            "No archived projects",
+        )
+        .assert_json_path(
+            "result.emptyState.0.schema.0.schema.0.schema.0.key",
+            "settings.table.emptyState.footer.create",
+        );
+    app.post(common::PAGE)
+        .json(common::call(
+            "settings.table.emptyState.footer.create",
+            "prepareSurface",
+            json!({"surface":"modal"}),
+            json!({"status":"archived"}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.schema.0.props.state.name", "Oak");
+    assert_eq!(loads.load(Ordering::Relaxed), 2);
+}
+
+#[laravel::test]
+async fn a_dynamic_table_empty_state_cannot_bind_nested_fields_to_the_surrounding_form() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async { Ok(Vec::new()) })
+        .empty_state(|_, empty_state: EmptyState| async move {
+            Ok(empty_state.footer(Section::new("Details").schema([Hidden::new("note")])))
+        });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    app.get(common::PAGE).await.assert_status(500);
+}
+
+#[laravel::test]
+async fn a_dynamic_table_empty_state_allows_an_inline_form_only_outside_another_form() {
+    let table = || {
+        Table::new()
+            .columns([TextColumn::new("name")])
+            .records(|_, _| async { Ok(Vec::new()) })
+            .empty_state(|_, _: EmptyState| async {
+                Ok(Form::new("create").schema([TextInput::new("name").default("Oak")]))
+            })
+    };
+    let app = common::app([Panel::new("admin").pages([
+        Page::new("projects").content([table()]),
+        Page::new("settings").content([Form::new("settings").schema([table()])]),
+    ])]);
+    app.get("/admin/projects")
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.0.props.state.name", "Oak");
+    app.get(common::PAGE).await.assert_status(500);
+}
+
+#[laravel::test]
+async fn replacing_the_table_empty_state_skips_the_default_heading_and_the_previous_setting() {
+    let table = || {
+        Table::new()
+            .columns([TextColumn::new("name")])
+            .records(|_, _| async { Ok(Vec::new()) })
+            .empty_state_heading(|_: Context| async { Err(laravel::Error::msg("unused heading")) })
+    };
+    let tables = [
+        table()
+            .empty_state(|_, _: EmptyState| async { Ok(Text::new("Old")) })
+            .empty_state(Text::new("Fixed")),
+        table()
+            .key("custom")
+            .empty_state(Text::new("Old"))
+            .empty_state(|_, _: EmptyState| async { Ok(Text::new("Dynamic")) }),
+    ];
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content(tables)])]);
+    app.get(common::PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.0.props.content", "Fixed")
+        .equals("page.schema.1.schema.0.schema.0.props.content", "Dynamic");
+}
 
 #[laravel::test]
 async fn a_standalone_table_supplies_the_validated_selection_and_keeps_its_local_filter_state() {
@@ -73,6 +201,7 @@ async fn a_standalone_table_supplies_the_validated_selection_and_keeps_its_local
         .await
         .assert_ok()
         .assert_json_path("result.total", 3)
+        .assert_dont_see("emptyState")
         .assert_json_path("result.records.0.key", "9007199254740993")
         .assert_json_path(
             "result.records.0.cells.1.props",

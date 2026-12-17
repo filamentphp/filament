@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::fmt;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use laravel::OrAbort;
@@ -27,8 +28,8 @@ use crate::resources::{
     IntoDefaultSort, IntoItems, InvalidSelection, ListLayers, Record, RecordList, ResolvedList,
     Rule, invalid_selection,
 };
-use crate::schemas::{Component, CustomComponent};
-use crate::{Context, Schema, tree};
+use crate::schemas::{Component, CustomComponent, EmptyState};
+use crate::{Color, Context, Schema, tree};
 
 /// The effective filters, ordering and page to load from a standalone source.
 #[derive(Debug)]
@@ -70,7 +71,59 @@ impl From<Paginator<Record<String>>> for Records {
 type Load = Box<dyn Fn(Context, ListOptions) -> CallbackFuture<Records> + Send + Sync>;
 type RecordUrl = Box<dyn Fn(Context, Record<String>) -> CallbackFuture<String> + Send + Sync>;
 #[cfg(feature = "database")]
-type Binding = for<'a> fn(&'a Table, &'a Context, &'a str, Arguments) -> BoxFuture<'a, Value>;
+type LoadResource = for<'a> fn(&'a Table, &'a Context, &'a str, Arguments) -> BoxFuture<'a, Value>;
+
+#[cfg(feature = "database")]
+struct Binding {
+    slug: String,
+    load: LoadResource,
+    empty_state: for<'a> fn(&'a Context, &str) -> laravel::Result<Option<&'a EmptyStateSettings>>,
+}
+
+#[derive(Default)]
+struct EmptyStateSettings {
+    heading: Option<Prop<String>>,
+    content: Option<Content>,
+}
+
+enum Content {
+    Fixed(Component),
+    Using(Box<dyn Fn(Context, EmptyState) -> CallbackFuture<Component> + Send + Sync>),
+}
+
+/// A component or a callback that customizes the table's default [`EmptyState`]. `Kind` is inferred.
+pub struct EmptyStateContent<Kind>(Content, PhantomData<fn() -> Kind>);
+
+impl<Kind> fmt::Debug for EmptyStateContent<Kind> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("EmptyStateContent")
+            .finish_non_exhaustive()
+    }
+}
+
+impl<C: Into<Component>> From<C> for EmptyStateContent<()> {
+    fn from(component: C) -> Self {
+        Self(Content::Fixed(component.into()), PhantomData)
+    }
+}
+
+impl<F, Fut, C> From<F> for EmptyStateContent<(Fut, C)>
+where
+    F: Fn(Context, EmptyState) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<C>> + Send + 'static,
+    C: Into<Component>,
+{
+    fn from(configure: F) -> Self {
+        Self(
+            Content::Using(Box::new(move |context, default| {
+                let future = configure(context, default);
+                Box::pin(async move { future.await.map(Into::into) })
+            })),
+            PhantomData,
+        )
+    }
+}
 
 /// A schema component or a resource's table definition for callers of type `A`.
 pub struct Table<A = Context> {
@@ -80,11 +133,11 @@ pub struct Table<A = Context> {
     #[cfg(feature = "database")]
     pub(crate) attributes: Attributes<A>,
     #[cfg(feature = "database")]
-    resource: Option<(String, Binding)>,
+    resource: Option<Binding>,
     list: Option<String>,
     records: Option<Load>,
     url: Option<RecordUrl>,
-    heading: Option<Prop<String>>,
+    empty_state: EmptyStateSettings,
 }
 
 impl<A> Table<A> {
@@ -102,7 +155,7 @@ impl<A> Table<A> {
             list: None,
             records: None,
             url: None,
-            heading: None,
+            empty_state: EmptyStateSettings::default(),
         }
     }
 
@@ -205,10 +258,25 @@ impl<A> Table<A> {
         self
     }
 
-    /// Replaces the default "No records" message.
+    /// Replaces the empty state with a component, or customizes it with an async callback
+    /// receiving the [`Context`] and default [`EmptyState`] and returning a component.
+    #[must_use]
+    pub fn empty_state<Kind>(mut self, content: impl Into<EmptyStateContent<Kind>>) -> Self {
+        self.empty_state.content = Some(content.into().0);
+        self
+    }
+
+    /// Restores the inherited or default empty state without changing its heading.
+    #[must_use]
+    pub fn without_empty_state(mut self) -> Self {
+        self.empty_state.content = None;
+        self
+    }
+
+    /// Replaces the default empty state's "No records" heading.
     #[must_use]
     pub fn empty_state_heading(mut self, heading: impl Into<Prop<String>>) -> Self {
-        self.heading = Some(heading.into());
+        self.empty_state.heading = Some(heading.into());
         self
     }
 
@@ -245,31 +313,45 @@ impl Table {
     #[cfg(feature = "database")]
     #[must_use]
     pub fn resource<M: Model + Serialize, U: Authenticatable>(
-        mut self,
+        self,
         slug: impl Into<String>,
     ) -> Self {
-        self.resource = Some((slug.into(), |table, context, slug, arguments| {
+        self.bind::<M, U>(slug, |table, context, slug, arguments| {
             Box::pin(async move {
                 let user = request_user::<U>(context.request()).await?;
                 table.load::<M, U>(context, slug, arguments, &user).await
             })
-        }));
-        self
+        })
     }
 
     /// Uses a resource with access verified by middleware on each request.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn resource_from_extension<M: Model + Serialize, A: Send + Sync + 'static>(
-        mut self,
+        self,
         slug: impl Into<String>,
     ) -> Self {
-        self.resource = Some((slug.into(), |table, context, slug, arguments| {
+        self.bind::<M, A>(slug, |table, context, slug, arguments| {
             Box::pin(async move {
                 let access = request_extension::<A>(context.request())?;
                 table.load::<M, A>(context, slug, arguments, access).await
             })
-        }));
+        })
+    }
+
+    #[cfg(feature = "database")]
+    fn bind<M: Model, A: 'static>(mut self, slug: impl Into<String>, load: LoadResource) -> Self {
+        self.resource = Some(Binding {
+            slug: slug.into(),
+            load,
+            empty_state: |context, slug| {
+                Ok(context
+                    .panel
+                    .resource::<M, A>(slug)?
+                    .table_definition()
+                    .map(|table| &table.empty_state))
+            },
+        });
         self
     }
 
@@ -281,10 +363,54 @@ impl Table {
         self
     }
 
+    async fn resolve_empty_state(&self, context: &Context) -> laravel::Result<Component> {
+        #[cfg(feature = "database")]
+        let defaults = match &self.resource {
+            Some(binding) => (binding.empty_state)(context, &binding.slug)?,
+            None => None,
+        };
+        #[cfg(not(feature = "database"))]
+        let defaults: Option<&EmptyStateSettings> = None;
+        let empty_state = self
+            .empty_state
+            .content
+            .as_ref()
+            .or_else(|| defaults?.content.as_ref());
+        if let Some(Content::Fixed(component)) = empty_state {
+            return Ok(component.clone());
+        }
+
+        let heading = self
+            .empty_state
+            .heading
+            .as_ref()
+            .or_else(|| defaults?.heading.as_ref());
+        let default = match heading {
+            None => EmptyState::new("No records"),
+            Some(heading) => {
+                let heading = heading.clone();
+                let scope = context.scope();
+                EmptyState::new(move |context: Context| {
+                    let heading = heading.clone();
+                    let context = scope(&context);
+                    async move { heading.resolve(&context).await }
+                })
+            }
+        }
+        .icon("tables::empty-state")
+        .icon_color(Color::Gray)
+        .contained(false);
+
+        if let Some(Content::Using(configure)) = empty_state {
+            return configure(context.clone(), default).await;
+        }
+        Ok(default.into())
+    }
+
     async fn read(&self, context: &Context, arguments: Arguments) -> laravel::Result<Value> {
         #[cfg(feature = "database")]
-        if let Some((slug, load)) = &self.resource {
-            return load(self, context, slug, arguments).await;
+        if let Some(binding) = &self.resource {
+            return (binding.load)(self, context, &binding.slug, arguments).await;
         }
         let load = self
             .records
@@ -462,7 +588,7 @@ impl<A> fmt::Debug for Table<A> {
 impl From<Table> for Component {
     fn from(table: Table) -> Self {
         #[cfg(feature = "database")]
-        let resource = table.resource.as_ref().map(|(slug, _)| slug.as_str());
+        let resource = table.resource.as_ref().map(|binding| binding.slug.as_str());
         #[cfg(not(feature = "database"))]
         let resource: Option<&str> = None;
         if resource.is_some() {
@@ -480,7 +606,21 @@ impl From<Table> for Component {
         component
             .key
             .get_or_insert_with(|| resource.unwrap_or("table").to_owned());
+        component.field_restriction = Some("a table empty state");
+        component.method_schema = Some(|method, result| {
+            (method == "getRecords" && result["records"].as_array().is_some_and(Vec::is_empty))
+                .then_some("emptyState")
+        });
         let table = Arc::new(table);
+        component = if let Some(Content::Fixed(content)) = &table.empty_state.content {
+            component.slot("emptyState", [content.clone()])
+        } else {
+            let table = Arc::clone(&table);
+            component.slot("emptyState", move |context: Context| {
+                let table = Arc::clone(&table);
+                async move { Ok([table.resolve_empty_state(&context).await?]) }
+            })
+        };
         let initial = Arc::clone(&table);
         component = component.props(move |context: Context| {
             let table = Arc::clone(&initial);
@@ -584,7 +724,6 @@ impl Default for Arguments {
 struct Display<'a> {
     cells: Vec<&'a Cell>,
     url: Option<&'a RecordUrl>,
-    heading: Option<&'a Prop<String>>,
 }
 
 impl<'a> Display<'a> {
@@ -601,10 +740,6 @@ impl<'a> Display<'a> {
         Self {
             cells,
             url: page.url.as_ref().or_else(|| definition?.url.as_ref()),
-            heading: page
-                .heading
-                .as_ref()
-                .or_else(|| definition?.heading.as_ref()),
         }
     }
 
@@ -661,15 +796,11 @@ impl<'a> Display<'a> {
         let controls = tree
             .render_all(&tree.roots, &filters, filters.state())
             .await?;
-        let heading = match self.heading {
-            Some(heading) => heading.resolve(context).await?,
-            None => "No records".to_owned(),
-        };
         Ok(json!({
             "columns": columns, "records": rows, "filters": controls,
             "sort": arguments.sort, "direction": arguments.direction,
             "page": arguments.page, "perPage": list.size, "paginationPageOptions": list.sizes.as_ref(),
-            "total": total, "emptyStateHeading": heading, "hasRecordUrl": self.url.is_some(),
+            "total": total, "hasRecordUrl": self.url.is_some(),
         }))
     }
 }

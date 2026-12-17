@@ -37,9 +37,27 @@
                                         "perPage": 10,
                                         "paginationPageOptions": [],
                                         "total": 1,
-                                        "emptyStateHeading": "No records",
                                         "hasRecordUrl": true
-                                    }
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "slot",
+                                            "key": "recent.emptyState",
+                                            "props": { "slot": "emptyState" },
+                                            "schema": [
+                                                {
+                                                    "type": "empty-state",
+                                                    "props": {
+                                                        "heading": "No records",
+                                                        "description": null,
+                                                        "icon": "tables::empty-state",
+                                                        "iconColor": "gray",
+                                                        "contained": false
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
                                 }
                             ]
                         }

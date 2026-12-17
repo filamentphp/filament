@@ -135,7 +135,12 @@ export const builtInRenderers: {
         ) => <RepeatableItem schema={schema}>{children}</RepeatableItem>,
         { hideWhenEmpty: true, scopesIds: true },
     ),
-    table: (props, { key }) => <Table initial={props} componentKey={key} />,
+    table: Object.assign(
+        ((props, { key, schema }) => (
+            <Table initial={props} componentKey={key} schema={schema} />
+        )) satisfies ComponentRenderer<SchemaComponentProps['table']>,
+        { ownsSlots: true },
+    ),
     'text-column': (props) => <TextColumn {...props} />,
     'unordered-list': Object.assign(
         (

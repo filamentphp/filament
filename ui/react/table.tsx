@@ -14,7 +14,7 @@ import {
     PopoverTitle,
     PopoverTrigger,
 } from '@ui-sdk/react/popover'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 
 import type {
     FieldProps,
@@ -32,7 +32,7 @@ import { hasValidationErrors } from './form-updates'
 import { Icon } from './icon'
 import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
-import { Schema } from './schema'
+import { Schema, useSchemaVisibility } from './schema'
 import { fieldNames, shownValues } from './schema-values'
 import { flattenOptions, plainLabel, Select } from './select'
 
@@ -322,11 +322,15 @@ function TablePagination({
 export function Table({
     componentKey,
     initial,
+    schema,
 }: {
     componentKey: string
     initial: TableProps
+    schema: SchemaComponent[]
 }) {
     const { read } = useComponentMethod(componentKey)
+    const form = useContext(FormContext)
+    const isVisible = useSchemaVisibility()
     const [loaded, setLoaded] = useState<TableProps | null>(null)
     const [filters, setFilters] = useState(emptyFilters)
     const [status, setStatus] = useState('')
@@ -334,6 +338,7 @@ export function Table({
     const request = useRef<AbortController | null>(null)
     const loading = !!status
     const table = loaded ?? initial
+    const emptyState = form ? schema : (table.emptyState ?? schema)
 
     // Scoping IDs in a repeater copies the props, but only a new server
     // render replaces the initial records array.
@@ -347,7 +352,7 @@ export function Table({
             request.current?.abort()
             request.current = null
         }
-    }, [componentKey, initial.records])
+    }, [componentKey, initial.records, form?.resetVersion])
 
     const { page, perPage, sort, direction, columns, records } = table
     const selection = { filters, sort, direction, page, perPage }
@@ -357,6 +362,9 @@ export function Table({
         const controller = new AbortController()
         request.current = controller
         const { signal } = controller
+        const finishSlotRead =
+            key === undefined ? form?.beginSlotRead() : undefined
+        let slot: SchemaComponent | undefined
         setStatus(key === undefined ? 'Loading records…' : 'Opening record…')
         setError('')
 
@@ -371,7 +379,9 @@ export function Table({
                 throw new Error()
 
             if (key === undefined) {
-                setLoaded(result as TableProps)
+                const page = result as TableProps
+                slot = page.emptyState?.[0]
+                setLoaded(page)
                 setFilters(next.filters)
             } else {
                 if (typeof result !== 'string' || !isSafeUrl(result))
@@ -386,6 +396,7 @@ export function Table({
                         : 'Could not open this record. Try again.',
                 )
         } finally {
+            finishSlotRead?.(slot)
             if (!signal.aborted) {
                 request.current = null
                 setStatus('')
@@ -481,6 +492,7 @@ export function Table({
             <div className="fi-ta-ctn">
                 {table.filters.length > 0 && (
                     <TableFilters
+                        key={form?.resetVersion}
                         componentKey={componentKey}
                         initial={initial.filters}
                         schema={table.filters}
@@ -505,16 +517,15 @@ export function Table({
                         <tbody className="fi-ta-records">{rows}</tbody>
                     </table>
                 </div>
-                {!records.length && (
-                    <div className="fi-ta-empty-state" role="status">
-                        <div className="fi-ta-empty-state-icon-bg">
-                            <Icon alias="tables::empty-state" size="lg" />
+                {!records.length &&
+                    emptyState.some(
+                        (slot) =>
+                            isVisible(slot) && slot.schema?.some(isVisible),
+                    ) && (
+                        <div className="fi-ta-empty-state" role="status">
+                            <Schema schema={emptyState} unwrapped />
                         </div>
-                        <p className="fi-ta-empty-state-heading">
-                            {table.emptyStateHeading}
-                        </p>
-                    </div>
-                )}
+                    )}
                 {table.paginationPageOptions.length > 0 &&
                     (table.total > 0 || page > 1) && (
                         <TablePagination

@@ -107,9 +107,11 @@ func TestAResourceTableInASharedActionModalUsesThePanelAndCurrentCaller(t *testi
 	refresh := call("sync", "readSurface", map[string]any{
 		"surface": "modal", "key": "modal", "request": call("projects", "getRecords", map[string]any{}, map[string]any{}),
 	}, nil)
-	member.PostJSON(methodsURL, refresh).AssertOK().AssertJSONPath("result.result.total", 1)
+	member.PostJSON(methodsURL, refresh).AssertOK().AssertJSONPath("result.result.total", 1).
+		AssertJSONMissingPath("result.result.emptyState")
 	client.ActingAs(&projectUser{ID: 11, OrganizationID: 8}).PostJSON(methodsURL, refresh).
-		AssertOK().AssertJSONPath("result.result.total", 0)
+		AssertOK().AssertJSONPath("result.result.total", 0).
+		AssertJSONPath("result.result.emptyState.0.key", "projects.emptyState")
 }
 
 func TestTableControlsAndRowsShareAnAuthorizedListResolutionEvenOnEmptyPages(t *testing.T) {
@@ -175,6 +177,8 @@ func TestTableControlsAndRowsShareAnAuthorizedListResolutionEvenOnEmptyPages(t *
 	}
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.key", "projects").
 		AssertProp("page.schema.0.props.total", 1).
+		AssertPropMissing("page.schema.0.props.emptyStateHeading").
+		AssertProp("page.schema.0.schema.0.schema.0.props.heading", "No matching projects").
 		AssertProp("page.schema.0.props.records.0.cells.0.props.state", "OAK").
 		AssertProp("page.schema.0.props.records.0.cells.1.type", "status-column").
 		AssertProp("page.schema.0.props.records.0.cells.2.props.state", "Oak: 2")
@@ -186,7 +190,8 @@ func TestTableControlsAndRowsShareAnAuthorizedListResolutionEvenOnEmptyPages(t *
 		AssertJSONPath("result.filters.0.props.name", "stage").AssertJSONPath("result.filters.0.props.options.0.label", "In progress").
 		AssertJSONPath("result.filters.0.props.options.1.label", "Finished").AssertJSONPath("result.filters.1.type", "text-input").
 		AssertJSONPath("result.paginationPageOptions", []int{2, 5}).AssertJSONPath("result.perPage", 5).
-		AssertJSONPath("result.emptyStateHeading", "No matching projects")
+		AssertJSONPath("result.emptyState.0.schema.0.props.heading", "No matching projects").
+		AssertJSONMissingPath("result.emptyStateHeading")
 	if attributes != 2 || sizes != 2 || sorts != 2 || choices != 2 || restrictions != 2 {
 		t.Fatalf("got %d attribute, %d size, %d sort, %d option and %d scope calls, want two each", attributes, sizes, sorts, choices, restrictions)
 	}
@@ -195,6 +200,121 @@ func TestTableControlsAndRowsShareAnAuthorizedListResolutionEvenOnEmptyPages(t *
 		{"filters": map[string]any{"cost": "1"}}, {"filters": map[string]any{"stage": "unknown"}},
 	} {
 		client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil)).AssertStatus(422)
+	}
+}
+
+func TestTableMountsOverrideTheEmptyStateAndItsHeadingIndependently(t *testing.T) {
+	projects := filament.NewResource[project]().Table(tables.NewTable().
+		Columns(tables.NewTextColumn("name")).
+		EmptyStateHeading("No projects").
+		EmptyState(func(_ *filament.Context, state *schemas.EmptyState) (filament.Component, error) {
+			return state.Description("Try changing the filters."), nil
+		}))
+	page := filament.NewPage("edit").Content(filament.NewSchema(
+		tables.NewTable().Resource("projects").Key("active").
+			EmptyState(schemas.NewText("Unused")).WithoutEmptyState().
+			EmptyStateHeading(func(*filament.Context) (string, error) { return "No active projects", nil }),
+		tables.NewTable().Resource("projects").Key("recent").
+			EmptyState(func(_ *filament.Context, state *schemas.EmptyState) (filament.Component, error) {
+				return state.Footer("Create a project."), nil
+			}),
+	))
+	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(page))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.schema.0.props.heading", "No active projects").
+		AssertProp("page.schema.0.schema.0.schema.0.props.description", "Try changing the filters.").
+		AssertProp("page.schema.1.schema.0.schema.0.props.heading", "No projects").
+		AssertProp("page.schema.1.schema.0.schema.0.props.description", nil).
+		AssertProp("page.schema.1.schema.0.schema.0.schema.0.key", "recent.emptyState.footer")
+}
+
+func TestTableEmptyStateReplacementsSkipTheDefaultHeadingAndEarlierSettings(t *testing.T) {
+	table := func(key string) *tables.Table {
+		return tables.NewTable().Key(key).Columns(tables.NewTextColumn("name")).
+			Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil }).
+			EmptyStateHeading(func(*filament.Context) (string, error) {
+				return "", errors.New("unused heading evaluated")
+			})
+	}
+	client := newPage(t,
+		table("fixed").EmptyState(func(*filament.Context, *schemas.EmptyState) (filament.Component, error) {
+			return nil, errors.New("replaced callback evaluated")
+		}).EmptyState(schemas.NewText("No projects yet.")),
+		table("dynamic").EmptyState(schemas.NewText("Old")).EmptyState(func(*filament.Context, *schemas.EmptyState) (filament.Component, error) {
+			return schemas.NewText("No matches."), nil
+		}),
+	)
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.schema.0.props.content", "No projects yet.").
+		AssertProp("page.schema.1.schema.0.schema.0.props.content", "No matches.")
+}
+
+func TestTableReadsRefreshTheEmptyStateFromTheDraftAndKeepItsModalFormIndependent(t *testing.T) {
+	var loads, headings int
+	create := actions.NewAction("create").Schema([]filament.Component{forms.NewTextInput("name")}).
+		Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (bool, error) { return true, nil }))
+	table := tables.NewTable().Key("projects").StatePath("projects").Columns(tables.NewTextColumn("name")).
+		Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+			loads++
+
+			return nil, nil
+		}).
+		EmptyStateHeading(func(ctx *filament.Context) (string, error) {
+			headings++
+
+			return "No matches for " + ctx.String("team"), nil
+		}).
+		EmptyState(func(ctx *filament.Context, state *schemas.EmptyState) (filament.Component, error) {
+			return state.Description(ctx.String("team")).Footer([]filament.Component{create}), nil
+		})
+	client := newPage(t, forms.NewForm("edit").Schema([]filament.Component{forms.NewTextInput("team").Default("Oak"), table}))
+	client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.schema.1.props.emptyState").
+		AssertProp("page.schema.0.schema.1.schema.0.schema.0.props.heading", "No matches for Oak").
+		AssertProp("page.schema.0.schema.1.schema.0.schema.0.props.description", "Oak")
+	draft := map[string]any{"team": "Ash"}
+	client.PostJSON(methodsURL, call("edit.projects", "getRecords", map[string]any{}, draft)).AssertOK().
+		AssertJSONPath("result.emptyState.0.type", "slot").AssertJSONPath("result.emptyState.0.key", "edit.projects.emptyState").
+		AssertJSONPath("result.emptyState.0.props.slot", "emptyState").
+		AssertJSONPath("result.emptyState.0.schema.0.props.heading", "No matches for Ash").
+		AssertJSONPath("result.emptyState.0.schema.0.props.description", "Ash").
+		AssertJSONPath("result.emptyState.0.schema.0.schema.0.schema.0.key", "edit.projects.emptyState.footer.create")
+	client.PostJSON(methodsURL, call("edit.projects.emptyState.footer.create", "prepareSurface", map[string]any{"surface": "modal"}, draft)).
+		AssertOK().AssertJSONPath("result.schema.0.schema.0.key", "form.name")
+	if loads != 2 || headings != 2 {
+		t.Fatalf("got %d record loads and %d heading calls, want two each", loads, headings)
+	}
+}
+
+func TestTableEmptyStatesRejectFieldsAndInlineFormsInsideASurroundingForm(t *testing.T) {
+	table := func() *tables.Table {
+		return tables.NewTable().Columns(tables.NewTextColumn("name")).
+			Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+				return []filament.Record{{Key: 1}}, nil
+			})
+	}
+	inner := forms.NewForm("create").Schema(filament.NewSchema(forms.NewTextInput("name")))
+	newPage(t, table().EmptyState(inner)).Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.schema.0.schema.0.key", "table.emptyState.create.name")
+	for _, test := range []struct {
+		name      string
+		component filament.Component
+		problem   string
+	}{
+		{"field", forms.NewTextInput("note").Hidden(true), "empty state cannot contain fields"},
+		{"form", inner, "a form cannot be nested"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			section := schemas.NewSection("Details").Schema(filament.NewSchema(test.component))
+			fixed := forms.NewForm("edit").Schema(filament.NewSchema(table().EmptyState(section)))
+			page := filament.NewPage("edit").Content(filament.NewSchema(fixed))
+			if err := startupError(filament.NewPanel("admin").Pages(page)); err == nil || !strings.Contains(err.Error(), test.problem) {
+				t.Fatalf("got %v, want a startup error containing %q", err, test.problem)
+			}
+			dynamic := table().EmptyState(func(_ *filament.Context, state *schemas.EmptyState) (filament.Component, error) {
+				return state.Footer([]filament.Component{section}), nil
+			})
+			newPage(t, forms.NewForm("edit").Schema(filament.NewSchema(dynamic))).Get(editPage).AssertInternalServerError()
+		})
 	}
 }
 

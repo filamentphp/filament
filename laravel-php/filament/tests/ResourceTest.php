@@ -14,6 +14,7 @@ use Filament\Resources\InvalidSelection;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -286,6 +287,39 @@ it('narrows API reads by target before loading options and falls back only for a
 
     $projects->list(RecordList::make()->only(['name']));
     expect(static fn () => $projects->paginateForApi($api))->toThrow(InvalidArgumentException::class, 'Invalid default sort.');
+});
+
+it('inherits the resource empty state and lets each mounted table replace it', function (): void {
+    $projects = new class(Project::class) extends Resource
+    {
+        public int $calls = 0;
+
+        public function configureTable(Table $table): Table
+        {
+            $this->calls++;
+
+            return $table;
+        }
+    };
+    $projects->table(Table::make()
+        ->columns([TextColumn::make('name')])
+        ->emptyStateHeading('No projects')
+        ->emptyState(static fn (EmptyState $default): EmptyState => $default->description('Create a project.')));
+
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([
+        Table::make()->resource('projects')->emptyStateHeading('No matches'),
+        Table::make()->resource('projects')->key('fixed')->emptyState(Text::make('Try again.')),
+        Table::make()->resource('projects')->key('dynamic')->emptyState(static fn (Table $table): Text => Text::make($table->getKey())),
+        Table::make()->resource('projects')->key('original')->emptyState(Text::make('Unused'))->emptyState(null),
+    ])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.heading', 'No matches')
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.description', 'Create a project.')
+        ->assertJsonPath('props.page.schema.1.schema.0.schema.0.props.content', 'Try again.')
+        ->assertJsonPath('props.page.schema.2.schema.0.schema.0.props.content', 'dynamic')
+        ->assertJsonPath('props.page.schema.3.schema.0.schema.0.props.heading', 'No projects');
+    expect($projects->calls)->toBe(4);
 });
 
 it('mounts a named list, shares its controls and rechecks the selected key on every open', function (): void {

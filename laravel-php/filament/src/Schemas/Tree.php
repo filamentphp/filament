@@ -164,6 +164,12 @@ class Tree
             $component->validate();
             $component->getUpload()?->validate();
 
+            if (($component instanceof Field || ($this->root !== '' && $component instanceof Form)) && array_any($ancestors, static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Slot && ! $ancestor->component->allowsFields)) {
+                throw new LogicException($component instanceof Form
+                    ? 'This slot cannot nest a form inside another form.'
+                    : 'This slot cannot contain fields bound to the surrounding form.');
+            }
+
             if ($component instanceof Field && $component->getSimpleItem() !== null && $component->getItemIdentity() !== null) {
                 throw new LogicException('A simple collection cannot have item identity, which needs items that are arrays.');
             }

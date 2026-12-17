@@ -3,6 +3,7 @@
 namespace Filament\Tables;
 
 use Closure;
+use Filament\Color;
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
@@ -16,7 +17,9 @@ use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Method;
+use Filament\Schemas\Slot;
 use Filament\Tables\Columns\Column;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Validation\ValidationException;
@@ -39,6 +42,8 @@ class Table extends Component
 
     protected bool $isPaginated = false;
 
+    protected Component | Closure | null $emptyState = null;
+
     protected string | Closure | null $emptyStateHeading = null;
 
     protected string | Closure | null $recordUrl = null;
@@ -50,6 +55,10 @@ class Table extends Component
 
     public function __clone(): void
     {
+        if ($this->emptyState instanceof Component) {
+            $this->emptyState = $this->emptyState->copyForConfiguration();
+        }
+
         if ($this->tableColumns !== null) {
             $this->tableColumns = array_map(static fn (Column $column): Column => clone $column, $this->tableColumns);
         }
@@ -153,6 +162,48 @@ class Table extends Component
         return $this;
     }
 
+    public function emptyState(Component | Closure | null $emptyState): static
+    {
+        $this->emptyState = $emptyState;
+
+        return $this;
+    }
+
+    public function getSlots(): array
+    {
+        $slot = app(Slot::class, ['name' => 'emptyState', 'owner' => $this, 'allowsFields' => false]);
+
+        return [$slot->schema($this->emptyState instanceof Component
+            ? [$this->emptyState]
+            : fn (Context $context): array => [$this->getEmptyState($context->forComponent($this))])];
+    }
+
+    public function getEmptyState(Context $context): Component
+    {
+        $defaults = $this->resource === null ? null : Panel::fromRequest($context->request)->getResource($this->resource)->getTableForMount($this);
+        $emptyState = $this->emptyState ?? $defaults?->emptyState;
+
+        if ($emptyState instanceof Component) {
+            return $emptyState;
+        }
+
+        $heading = $this->emptyStateHeading ?? $defaults?->emptyStateHeading;
+        $default = EmptyState::make($heading instanceof Closure
+            ? fn (Context $context) => $this->evaluate($heading, $context->forComponent($this)) ?? 'No records'
+            : ($heading ?? 'No records'))
+            ->icon('tables::empty-state')
+            ->iconColor(Color::Gray)
+            ->contained(false);
+
+        $component = $this->evaluate($emptyState, $context, ['emptyState' => $default]) ?? $default;
+
+        if (! $component instanceof Component) {
+            throw new LogicException('The table empty state callback must return a schema component or null.');
+        }
+
+        return $component;
+    }
+
     public function emptyStateHeading(string | Closure | null $heading): static
     {
         $this->emptyStateHeading = $heading;
@@ -203,7 +254,15 @@ class Table extends Component
     public function getMethods(): array
     {
         return [...parent::getMethods(),
-            'getRecords' => Method::make(fn (Context $context, array $arguments): array => $this->read($context, $arguments)),
+            'getRecords' => Method::make(function (Context $context, array $arguments): array {
+                $result = $this->read($context, $arguments);
+
+                if ($result['records'] === []) {
+                    $result['emptyState'] = $context->renderChildren();
+                }
+
+                return $result;
+            }),
             'openRecord' => Method::make(fn (Context $context, array $arguments): string => $this->read($context, $arguments, true)),
         ];
     }
@@ -308,7 +367,6 @@ class Table extends Component
             'sort' => $sort, 'direction' => $direction, 'page' => $page, 'perPage' => $selection->perPage,
             'paginationPageOptions' => (($resource === null) && ! $this->isPaginated) ? [] : $selection->pageOptions,
             'total' => $total,
-            'emptyStateHeading' => $context->evaluate($this->emptyStateHeading ?? $defaults?->emptyStateHeading, $this) ?? 'No records',
             'hasRecordUrl' => $url !== null,
         ];
     }

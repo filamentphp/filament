@@ -14,7 +14,7 @@ use filament::resources::filters::{Filter, SelectFilter};
 use filament::resources::{
     Attribute, AttributeGroup, AttributeName, Record, RecordList, RegisteredResource, Resource,
 };
-use filament::schemas::{Method, Modal, Text};
+use filament::schemas::{EmptyState, Method, Modal, Text};
 use filament::tables::{Column, Table, TextColumn};
 use filament::{Context, Page, Panel, Subject};
 use laravel::OrAbort;
@@ -797,6 +797,8 @@ async fn a_bound_table_resolves_its_named_list_once_and_rechecks_access_when_ope
             .await
             .assert_ok()
             .assert_json_path("result.records", json!([]))
+            .assert_json_path("result.emptyState.0.key", "projects.emptyState")
+            .assert_json_path("result.emptyState.0.schema.0.props.heading", "No records")
             .assert_json_path("result.total", 4)
             .assert_json_path("result.filters.0.props.options.0.label", "Open")
             .assert_json_path("result.columns.0.sortable", true)
@@ -824,6 +826,53 @@ async fn a_bound_table_resolves_its_named_list_once_and_rechecks_access_when_ope
     })
     .await
     .expect("resource table");
+}
+
+#[laravel::test]
+async fn a_mounted_table_overrides_the_resource_empty_state_and_heading_independently() {
+    let projects = Resource::<Project, User>::new(Project::query).table(
+        Table::new()
+            .columns([TextColumn::new(Project::name)])
+            .empty_state_heading("No projects")
+            .empty_state(|_, empty_state: EmptyState| async move {
+                Ok(empty_state.description("Create a project."))
+            }),
+    );
+    let table = || Table::new().resource::<Project, User>("projects");
+    let panel = Panel::new("admin")
+        .resources([projects])
+        .pages([Page::new("settings").content([
+            table()
+                .empty_state_heading("No active projects")
+                .empty_state(Text::new("Replaced"))
+                .without_empty_state(),
+            table()
+                .key("recent")
+                .empty_state(|_, empty_state: EmptyState| async move {
+                    Ok(empty_state.description("Try changing the filters."))
+                }),
+        ])]);
+    let app = table_app(panel);
+    app.get(common::PAGE)
+        .acting_as(&member(1, 7))
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.schema.0.props.heading",
+            "No active projects",
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.0.props.description",
+            "Create a project.",
+        )
+        .equals(
+            "page.schema.1.schema.0.schema.0.props.heading",
+            "No projects",
+        )
+        .equals(
+            "page.schema.1.schema.0.schema.0.props.description",
+            "Try changing the filters.",
+        );
 }
 
 #[laravel::test]

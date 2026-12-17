@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::future::Future;
+use std::iter;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -82,6 +83,8 @@ pub(crate) struct Entry {
     pub(crate) dynamic: bool,
     /// Whether an enclosing schema callback can replace this component.
     from_dynamic_schema: bool,
+    /// A restriction inherited by descendants until a new form starts.
+    field_restriction: Option<&'static str>,
     /// Whether this collection or one around it could opt into submission while hidden.
     pub(crate) may_submit_when_hidden: bool,
     // Construction lacks settled item paths, so final withholding evaluates
@@ -118,6 +121,7 @@ impl Entry {
             schema_layout: SchemaLayout::default(),
             dynamic: false,
             from_dynamic_schema: false,
+            field_restriction: None,
             may_submit_when_hidden: false,
             hidden_by_closure: None,
         }
@@ -1037,6 +1041,24 @@ impl Tree {
         Ok(nodes)
     }
 
+    pub(crate) async fn render_method_schema(
+        &self,
+        index: Option<usize>,
+        method: &str,
+        result: &mut Value,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<()> {
+        if let Some(entry) = index.map(|index| &self.entries[index])
+            && let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+            && let Some(key) = node.method_schema.and_then(|schema| schema(method, result))
+        {
+            result[key] =
+                serde_json::to_value(self.render_all(&entry.children, context, state).await?)?;
+        }
+        Ok(())
+    }
+
     /// Returns `None` if a target disappeared or its owner cannot be patched by key.
     pub(crate) async fn render_keys(
         &self,
@@ -1724,7 +1746,7 @@ fn walk<'f>(
                 None => position.to_string(),
             };
 
-            check_component(component, children.defaults.display_only, mode)?;
+            check_component(component, children, entries, parent, mode)?;
 
             #[cfg(feature = "database")]
             check_relationship(entries, component, parent)?;
@@ -1815,9 +1837,33 @@ fn walk<'f>(
 
 fn check_component(
     component: &Component,
-    display_only: bool,
+    children: &Children<'_>,
+    entries: &[Entry],
+    parent: Option<usize>,
     mode: Mode<'_>,
 ) -> laravel::Result<()> {
+    let display_only = children.defaults.display_only;
+    if let Some(placement) = parent.and_then(|parent| entries[parent].field_restriction) {
+        if let Inner::Field(field) = &*component.0 {
+            return Err(laravel::Error::msg(format!(
+                "field [{}] cannot bind to the surrounding form from {placement}",
+                field.name()
+            )));
+        }
+        if let Inner::Form(_) = &*component.0 {
+            // Startup enters forms, but a request resolves each form's tree separately.
+            let nested = match mode {
+                Mode::Static => iter::successors(parent, |index| entries[*index].parent)
+                    .any(|index| entries[index].form().is_some()),
+                Mode::Live { context, .. } => context.form_key.is_some(),
+            };
+            if nested {
+                return Err(laravel::Error::msg(format!(
+                    "{placement} cannot nest a form inside another form"
+                )));
+            }
+        }
+    }
     let id = match &*component.0 {
         Inner::Node(node) => node.id.as_deref(),
         Inner::Field(field) => field.base().wrapper.id.as_ref(),
@@ -1938,12 +1984,17 @@ async fn walk_node(
     let inner_state = state_path.map_or_else(|| state.to_vec(), |path| with(state, path));
     let absolute = key.map(|_| inner_keys.join("."));
     let path = state_path.map(|_| inner_state.join("."));
+    let field_restriction = node.field_restriction.or_else(|| {
+        here.parent
+            .and_then(|parent| entries[parent].field_restriction)
+    });
     let index = push(
         entries,
         Entry {
             key: absolute,
             path,
             dynamic: node.schema.value().is_none(),
+            field_restriction,
             ..here
         },
     );

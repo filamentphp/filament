@@ -5,6 +5,8 @@ import (
 	"context"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
@@ -60,8 +62,18 @@ func projects() *filament.Resource[models.Project] {
 			selection, _ := ctx.Value(projectSelectionKey{}).(projectSelection)
 			return query.WhereEq("owner", selection.owner)
 		}).
-		Table(tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true)).
-			DefaultSort("name").EmptyStateHeading("No saved project yet")).
+		Table(tables.NewTable().
+			Columns(tables.NewTextColumn("name").Sortable(true)).
+			DefaultSort("name").
+			EmptyState(func(ctx *filament.Context, emptyState *schemas.EmptyState) (filament.Component, error) {
+				return emptyState.
+					Heading("No saved project yet").
+					Icon(filament.HeroiconOutlinedFolderOpen).
+					Description("Save a project to see it here.").
+					Footer([]filament.Component{
+						actions.NewAction("create-project").Icon(filament.HeroiconPlus).URL("/admin/projects"),
+					}), nil
+			})).
 		Lists(map[string]*filament.RecordList{
 			"saved": filament.NewRecordList().ModifyQueryUsing(func(ctx context.Context, query *model.Builder[models.Project]) *model.Builder[models.Project] {
 				selection, _ := ctx.Value(projectSelectionKey{}).(projectSelection)

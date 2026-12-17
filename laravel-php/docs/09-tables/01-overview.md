@@ -99,6 +99,36 @@ Table::make()
 
 <DynamicSetting language="php" methods="label() emptyStateHeading()" expressions="none" />
 
+## Customizing the empty state
+
+Use `emptyState()` to customize the [empty state](../schemas/empty-states) shown when the table has no records. The callback receives the table's default `EmptyState`, including the heading set by `emptyStateHeading()`:
+
+```php
+use Filament\Schemas\Components\EmptyState;
+use Filament\Tables\Table;
+
+Table::make()
+    ->resource('projects')
+    ->emptyState(static fn (EmptyState $emptyState): EmptyState => $emptyState
+        ->heading('No matching projects')
+        ->description('Try changing the filters.'));
+```
+
+To replace the empty state, return another schema component from the callback or pass it directly:
+
+```php
+use Filament\Schemas\Components\Text;
+use Filament\Tables\Table;
+
+Table::make()
+    ->resource('projects')
+    ->emptyState(Text::make('No matching projects.'));
+```
+
+If the table is inside a form, use an action with a modal form to collect input. The empty state can't contain a nested form or fields bound to the surrounding form.
+
+Use `emptyState(null)` to remove a customization and restore the resource or table default.
+
 ## Formatting a column
 
 `formatStateUsing()` changes the displayed value without changing the underlying attribute, filters or sort order:

@@ -47,10 +47,62 @@ const table = {
         sort: null,
         direction: 'asc',
         total: 3,
-        emptyStateHeading: 'No matching projects',
         hasRecordUrl: true,
     },
+    schema: [
+        {
+            type: 'slot',
+            key: 'settings.projects.emptyState',
+            props: { slot: 'emptyState' },
+            schema: [
+                {
+                    type: 'empty-state',
+                    props: {
+                        heading: 'No matching projects',
+                        description: 'Try changing the filters.',
+                        icon: 'tables::empty-state',
+                        iconColor: 'gray',
+                        contained: false,
+                    },
+                },
+            ],
+        },
+    ],
 }
+
+test('an initially empty table accepts a replacement component without adding another card', async (context) => {
+    const empty = (key, component) => ({
+        ...table,
+        key,
+        props: { ...table.props, records: [], total: 0, filters: [] },
+        schema: [{ ...table.schema[0], schema: [component] }],
+    })
+    const message = {
+        type: 'empty-state',
+        props: { heading: 'No tasks', description: null },
+    }
+    const page = await schemaPage(context, [
+        empty('tasks', message),
+        empty('projects', {
+            type: 'plain',
+            props: { content: 'All caught up' },
+        }),
+        message,
+    ])
+
+    await expect(page.locator('.fi-ta .fi-empty-state')).toHaveCSS(
+        'outline-style',
+        'none',
+    )
+    await expect(page.locator('.fi-empty-state').last()).toHaveCSS(
+        'outline-style',
+        'solid',
+    )
+    await expect(page.locator('.fi-ta-empty-state').last()).toHaveText(
+        'All caught up',
+    )
+    await expect(page.getByRole('heading', { name: 'No tasks' })).toHaveCount(2)
+})
 
 test('table filters use local fields, apply explicitly and stay out of the enclosing form', async (context) => {
     const calls = []
@@ -79,9 +131,11 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
             calls.push(request)
             if (request.method === 'submit')
                 return { result: null, savedWithoutReload: true }
+            const emptyState = structuredClone(table.schema)
+            emptyState[0].schema[0].props.heading = `No matches for ${request.state.name}`
             return {
                 result: request.arguments.filters.name
-                    ? { ...table.props, records: [], total: 0 }
+                    ? { ...table.props, records: [], total: 0, emptyState }
                     : table.props,
             }
         },
@@ -91,6 +145,7 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
     const name = page.getByRole('textbox', { name: 'Project name' })
     const filters = page.getByRole('button', { name: 'Filters', exact: true })
     const apply = page.getByRole('button', { name: 'Apply' })
+    await page.getByLabel('Team name').fill('Design')
     await filters.press('Enter')
     await expect(status).toBeFocused()
     await checkAccessibility(page)
@@ -99,14 +154,17 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
     await status.selectOption('closed')
     await name.fill('0')
     await name.press('Enter')
-    await expect(page.getByLabel('Team name')).toHaveValue('Team')
+    await expect(page.getByLabel('Team name')).toHaveValue('Design')
     expect(
         await page.locator('form').evaluate((form) => [...new FormData(form)]),
-    ).toEqual([['name', 'Team']])
+    ).toEqual([['name', 'Design']])
     expect(calls).toEqual([])
 
     await apply.click()
-    await expect(page.getByText('No matching projects')).toBeVisible()
+    const empty = page.getByRole('region', { name: 'No matches for Design' })
+    await expect(empty).toHaveAccessibleDescription('Try changing the filters.')
+    await expect(empty.locator('svg')).toBeVisible()
+    await checkAccessibility(page)
     await expect(filters).toBeFocused()
     await expect(page.getByRole('navigation')).toHaveCount(0)
     await expect(
@@ -116,7 +174,7 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
         form: 'settings',
         component: 'settings.projects',
         method: 'getRecords',
-        state: { name: 'Team' },
+        state: { name: 'Design' },
         arguments: {
             filters: { name: '0', status: 'closed' },
             page: 1,
@@ -130,6 +188,7 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
     await name.clear()
     await apply.click()
     await expect(page.getByText('Oak')).toBeVisible()
+    await expect(empty).toHaveCount(0)
     expect(calls[1].arguments.filters).toEqual({})
 
     await filters.click()
@@ -149,9 +208,124 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
     await expect.poll(() => calls.length).toBe(5)
     expect(calls[4]).toMatchObject({
         method: 'submit',
-        state: { name: 'Team' },
-        updated: [],
+        state: { name: 'Design' },
+        updated: ['name'],
     })
+})
+
+test('partial renders update the current empty state until a repeat submission resets the table', async (context) => {
+    const key = 'settings.projects.emptyState'
+    const help = (content) => ({
+        type: 'text',
+        key: `${key}.help`,
+        props: { content },
+    })
+    const slot = (content, footer = []) => ({
+        type: 'slot',
+        key,
+        props: { slot: 'emptyState' },
+        schema: [{ type: 'text', props: { content } }, ...footer],
+    })
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: { state: { team: '' } },
+                schema: [
+                    {
+                        type: 'text-input',
+                        key: 'settings.team',
+                        props: {
+                            name: 'team',
+                            label: 'Team',
+                            type: 'text',
+                            live: { onBlur: true },
+                        },
+                    },
+                    {
+                        ...table,
+                        key: 'settings.projects',
+                        schema: [slot('Initial')],
+                    },
+                    {
+                        type: 'text',
+                        key: 'settings.note',
+                        props: { content: 'Ready' },
+                    },
+                    {
+                        type: 'button',
+                        key: 'settings.repeat',
+                        props: {
+                            label: 'Save and repeat',
+                            submit: true,
+                            resetFormAfterSubmit: [],
+                        },
+                    },
+                ],
+            },
+        ],
+        ({ method, state }) => {
+            if (method === 'submit')
+                return { result: null, submitted: { state, schema: [] } }
+            return {
+                result: null,
+                nodes:
+                    state.team === 'Design'
+                        ? { [key]: slot('No design projects') }
+                        : {
+                              [`${key}.help`]: help('Updated'),
+                              'settings.note': {
+                                  type: 'text',
+                                  key: 'settings.note',
+                                  props: { content: 'Marketing selected' },
+                              },
+                          },
+            }
+        },
+    )
+    const pending = Promise.withResolvers()
+    await page.route(
+        'http://filament.test/',
+        (route) => pending.resolve(route),
+        { times: 1 },
+    )
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    await filters.click()
+    const status = page.getByRole('combobox', { name: 'Status' })
+    await status.selectOption('closed')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    const route = await pending.promise
+    const team = page.getByLabel('Team', { exact: true })
+    await team.fill('Marketing')
+    await team.press('Tab')
+    await expect(page.getByText('Marketing selected')).toBeVisible()
+    await route.fulfill({
+        json: {
+            result: {
+                ...table.props,
+                records: [],
+                total: 0,
+                emptyState: [
+                    slot('No matches', [help('Try different filters')]),
+                ],
+            },
+        },
+    })
+    await expect(page.getByText('Updated')).toBeVisible()
+    await expect(page.getByText('No matches')).toBeVisible()
+    await team.fill('Design')
+    await team.press('Tab')
+    await expect(page.getByText('No design projects')).toBeVisible()
+    await filters.click()
+    await expect(status).toHaveValue('closed')
+    await status.press('Escape')
+    await page.getByRole('button', { name: 'Save and repeat' }).click()
+    await expect(team).toHaveValue('')
+    await expect(page.getByText('Oak')).toBeVisible()
+    await filters.click()
+    await expect(status).toHaveValue('')
 })
 
 test('a repeated table keeps its scoped attributes, selection and pending read across sibling edits', async (context) => {

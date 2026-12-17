@@ -727,7 +727,8 @@ export interface TableProps {
     /** An empty list disables pagination. */
     paginationPageOptions: number[]
     total: number
-    emptyStateHeading: string
+    /** On an empty `getRecords` response, the slot rendered against the current form state. */
+    emptyState?: SchemaComponent[]
     hasRecordUrl: boolean
 }
 

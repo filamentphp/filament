@@ -3371,8 +3371,12 @@
                 "total": {
                     "type": "number"
                 },
-                "emptyStateHeading": {
-                    "type": "string"
+                "emptyState": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "On an empty `getRecords` response, the slot rendered against the current form state."
                 },
                 "hasRecordUrl": {
                     "type": "boolean"
@@ -3388,7 +3392,6 @@
                 "perPage",
                 "paginationPageOptions",
                 "total",
-                "emptyStateHeading",
                 "hasRecordUrl"
             ],
             "additionalProperties": false,

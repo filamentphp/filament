@@ -538,9 +538,17 @@ impl Page {
         if method.mode.writes() {
             called = called.writing();
         }
-        let response = method
+        let mut response = method
             .call(called.clone(), request.arguments.unwrap_or_default())
             .await?;
+        tree.render_method_schema(
+            Some(index),
+            &request.method,
+            &mut response.result,
+            context,
+            empty,
+        )
+        .await?;
         if method.mode != MethodMode::Apply || response.result.get("submitted").is_some() {
             let _ = called.publish_subject();
         }
