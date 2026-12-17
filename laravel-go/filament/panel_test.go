@@ -53,7 +53,14 @@ func TestADirectFormKeepsThePageQueryAndLeavesSiblingMethodsAlone(t *testing.T) 
 
 			return nil
 		})
-	client := newClient(t, filament.NewPanel("admin").Pages(
+	parse := web.MiddlewareFunc(func(request *web.Request, next web.Next) *web.Response {
+		if err := request.ParseInput(); err != nil {
+			return web.Fail(err)
+		}
+
+		return next(request)
+	})
+	client := newClient(t, filament.NewPanel("admin").Middleware(parse).Pages(
 		filament.NewPage("join").Content(filament.NewSchema(form, forms.NewForm("settings").SubmitDirectly(true).SubmitDirectly(false))),
 		filament.NewSimplePage("welcome"),
 	)).WithoutRedirects()
@@ -64,6 +71,8 @@ func TestADirectFormKeepsThePageQueryAndLeavesSiblingMethodsAlone(t *testing.T) 
 		AssertProp("page.schema.0.props.submitDirectly", true).AssertPropMissing("page.schema.1.props.submitDirectly").
 		AssertPropMissing("page.submitUrl").AssertPropMissing("page.simple").AssertPropMissing("panel.actions")
 	direct := client.WithHeader("X-Filament-Form", "invitation%20%2B%20caf%C3%A9")
+	large := strings.Repeat("x", 260<<10)
+	direct.Upload(path, url.Values{"code": {large}, "other": {large}}).AssertStatus(http.StatusRequestEntityTooLarge)
 	direct.Post(path, url.Values{"code": {"no"}}).AssertInvalid("code").AssertSessionMissingInput("code")
 	client.PostJSON(path, call("invitation + café", "submit", nil, map[string]any{"code": "nested"})).AssertNotFound()
 	client.PostJSON(path, call("settings", "submit", nil, nil)).AssertOK()

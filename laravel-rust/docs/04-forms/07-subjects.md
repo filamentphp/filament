@@ -132,6 +132,89 @@ Form::new("contact")
     .submit_using(|_, contact: ContactData| save_contact(contact))
 ```
 
+## Protecting manual edits
+
+Use `protect_against_conflicts(true)` to [review conflicting edits](persistence#resolving-concurrent-edits) when saving through `submit_using()`. Resolve and authorize the latest subject on each request. Give it a stable, nonblank `subject_key()` that distinguishes accounts and records, without including the version.
+
+<DynamicSetting language="rust" methods="subject_key()" expressions="none" />
+
+In this example, `find_for_edit()` authorizes the requested project. `update_if_version()` checks access and updates the project only if its version still matches, incrementing it in the same atomic write:
+
+```rust
+use std::sync::Arc;
+
+use filament::forms::{Form, TextInput};
+use filament::persistence::EditConflict;
+use filament::{Context, Subject};
+use laravel::OrAbort;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Deserialize, Serialize)]
+struct ProjectData {
+    headline: String,
+    summary: String,
+}
+
+struct Project {
+    account_id: u64,
+    id: u64,
+    version: u64,
+    data: ProjectData,
+}
+
+trait ProjectService: Send + Sync + 'static {
+    fn find_for_edit(&self, context: Context) -> impl Future<Output = laravel::Result<Project>> + Send;
+    fn update_if_version(&self, id: u64, version: u64, data: ProjectData)
+        -> impl Future<Output = laravel::Result<bool>> + Send;
+}
+
+fn edit_project(projects: Arc<impl ProjectService>) -> Form {
+    let read = Arc::clone(&projects);
+
+    Form::new("project")
+        .subject(Subject::of::<Project>()
+            .resolve_using(move |context| {
+                let projects = Arc::clone(&read);
+                async move { projects.find_for_edit(context).await }
+            }))
+        .subject_key(|context: Context| async move {
+            let project = context.subject::<Project>()?.or_abort(404)?;
+            Ok(format!("projects.{}.{}", project.account_id, project.id))
+        })
+        .fill_using(|context| async move {
+            Ok(context.subject::<Project>()?.or_abort(404)?.data.clone())
+        })
+        .protect_against_conflicts(true)
+        .schema([
+            TextInput::new("headline")
+                .required(true),
+            TextInput::new("summary")
+                .required(true),
+        ])
+        .submit_using(move |context, data: ProjectData| {
+            let projects = Arc::clone(&projects);
+            async move {
+                let project = context.subject::<Project>()?.or_abort(404)?;
+                if !projects.update_if_version(project.id, project.version, data).await? {
+                    return Err(EditConflict.into());
+                }
+
+                Ok(())
+            }
+        })
+}
+```
+
+Filament compares the values from `fill_using()` and passes the validated, merged data to `submit_using()` with the subject it just compared. Your service must check that subject's version atomically with the write.
+
+Return `EditConflict` only when the service rejects a stale version without saving anything. Filament reloads the subject and compares the draft again without retrying the write. A timeout doesn't tell you whether the write succeeded.
+
+After saving, Filament resolves the subject again unless you call `replace_subject()` with the saved object. If its key changes, Filament reports the save but won't switch the editor to a different subject.
+
+Return the full editable values from `fill_using()`. If a draft field is missing from the original or latest form, Filament stops the save. Filament compares a manual repeater as one ordered list. If both users change it differently, they must reconcile it manually.
+
+Manual conflict protection doesn't require the `database` feature or real-time updates. You can't combine it with `submit_directly(true)`. Use `without_subject_key()` to remove a key after turning protection off.
+
 ## Inheriting and overriding context
 
 Components inherit the nearest subject around them, and each form starts with its own. Calling `subject()` on a component replaces the inherited subject for it and the components inside it, and `without_subject()` clears it. Callbacks may read the subject around that one with `context.parent_subject::<Post>()?`.

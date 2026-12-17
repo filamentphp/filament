@@ -334,6 +334,8 @@ export function flattenOptions(entries: SelectEntry[]): SelectOption[] {
 
 // One choice per value, using the first enabled label as the server does.
 // A group keeps its place and holds only the choices that first appear in it.
+export function distinctOptions(entries: SelectOption[]): SelectOption[]
+export function distinctOptions(entries: SelectEntry[]): SelectEntry[]
 export function distinctOptions(entries: SelectEntry[]): SelectEntry[] {
     const choices = new Map<string, SelectOption>()
 
@@ -430,10 +432,6 @@ export function SelectField({
             ? []
             : null
     const flatOptions = flattenOptions(options)
-    const optionValues = JSON.stringify(
-        flatOptions.map((option) => option.value),
-    )
-    const renderedOptions = useRef<string | SelectEntry[]>(optionValues)
 
     // The browser can change these settings without a live field, but only
     // the server can supply a newly available Create or Edit action.
@@ -460,39 +458,14 @@ export function SelectField({
         }
     }, [multiple, maxItems, eligible, value, managesOptions])
 
-    // When the form renders again with other options, drop chosen values that
-    // they don't include, as the user's own change, so the server hears of it.
-    // Initial remote options aren't exhaustive, and a disabled field keeps its value.
-    useLayoutEffect(() => {
-        // An older response can't invalidate a choice the user made after send.
-        // Skip only this list, so even identical values in the next response get checked.
-        if (form?.applyingChange(name)?.edited) {
-            renderedOptions.current = options
-        }
-
-        if (
-            options === renderedOptions.current ||
-            optionValues === renderedOptions.current ||
-            searchesServer ||
-            props.disabled
-        ) {
-            return
-        }
-
-        renderedOptions.current = optionValues
-        const chosen = [value]
-            .flat()
-            .filter((value): value is string => value !== null)
-        const kept = chosen.filter((value) =>
-            flatOptions.some((option) => option.value === value),
-        )
-
-        if (kept.length === chosen.length) {
-            return
-        }
-
-        field.commit(props.multiple ? kept : (kept[0] ?? null))
-    }, [options, optionValues, searchesServer, props.disabled])
+    useReconcileOptions({
+        name,
+        options,
+        flatOptions,
+        value,
+        commit: field.commit,
+        disabled: props.disabled || searchesServer,
+    })
 
     return (
         <Select
@@ -517,4 +490,48 @@ export function SelectField({
             error={field.error}
         />
     )
+}
+
+// Treat choices removed by a different list of options as an edit. The initial
+// list may be incomplete, and disabled fields and remote searches keep their value.
+export function useReconcileOptions({
+    name,
+    options,
+    flatOptions,
+    value,
+    commit,
+    disabled,
+}: {
+    name: string
+    options: SelectEntry[]
+    flatOptions: SelectOption[]
+    value: string | string[] | null
+    commit: (value: FormValue) => void
+    disabled: boolean
+}) {
+    const form = useContext(FormContext)
+    const optionValues = JSON.stringify(
+        flatOptions.map((option) => option.value),
+    )
+    const renderedOptions = useRef<string | SelectEntry[]>(optionValues)
+    useLayoutEffect(() => {
+        // An older response can't invalidate a choice the user made after send.
+        // Skip only this list, so even identical values in the next response get checked.
+        if (form?.applyingChange(name)?.edited)
+            renderedOptions.current = options
+        if (
+            options === renderedOptions.current ||
+            optionValues === renderedOptions.current ||
+            disabled
+        )
+            return
+
+        renderedOptions.current = optionValues
+        const chosen = value === null ? [] : [value].flat()
+        const kept = chosen.filter((value) =>
+            flatOptions.some((option) => option.value === value),
+        )
+        if (kept.length !== chosen.length)
+            commit(Array.isArray(value) ? kept : null)
+    }, [options, optionValues, disabled])
 }

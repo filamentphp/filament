@@ -33,21 +33,22 @@ use std::time::Duration;
 use filament::actions::{Action, ActionGroup};
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
-    BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, InputType,
-    Repeater, ResolvedField, Select, SelectOption, TextInput,
+    BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
+    InputType, Radio, Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Center, Component, CustomComponent, HeadingLevel, Method, Section, Span,
-    TableColumn, Text, UnorderedList,
+    Breakpoint, Center, Component, CustomComponent, EmptyState, HeadingLevel, Method, Section,
+    Span, TableColumn, Text, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, Heroicon, HtmlString, IconPosition,
-    IconSize, Page, Panel, Schema, TextSize, Upload, Width,
+    IconSize, Page, Panel, Realtime, Schema, Subject, TextSize, Upload, Width,
 };
 use laravel::http::client::Attachment;
+use laravel::model::model;
 use laravel::storage;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -57,6 +58,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use user::User;
+
+#[model]
+#[derive(Default)]
+struct Post {
+    id: u64,
+}
 
 /// The fixture panel, also built by `laravel-php/filament/tests/ConformanceTest.php` and
 /// `laravel-go/filament/conformance_test.go`. Its form fills
@@ -205,12 +212,116 @@ fn fixture() -> Panel {
         entries::repeatable(),
         form_settings(),
         subjects::page(),
+        Page::new("hidden-fields").content([recording(
+            "form",
+            vec![
+                Hidden::new("source")
+                    .default("  web  ")
+                    .required(true)
+                    .rules([Rule::min_length(3)])
+                    .fill_using(|_, value: Value| async move {
+                        Ok(json!(
+                            value.as_str().unwrap_or_default().trim().to_uppercase()
+                        ))
+                    })
+                    .submit_using(|_, value: Value| async move {
+                        Ok(json!(value.as_str().unwrap_or_default().to_lowercase()))
+                    })
+                    .live(true)
+                    .after_state_updated(|context: Context| async move {
+                        context.set(
+                            "seen",
+                            format!(
+                                "{}:{}",
+                                context.old().as_str().unwrap_or_default(),
+                                context.get_string("source").unwrap_or_default()
+                            ),
+                        );
+                        Ok(())
+                    })
+                    .into(),
+                Hidden::new("seen").default("").into(),
+                TextInput::new("private")
+                    .hidden(true)
+                    .default("server-only")
+                    .into(),
+                Section::new("Metadata")
+                    .state_path("meta")
+                    .schema([Hidden::new("code").default("draft").required(true)])
+                    .into(),
+                Repeater::new("rows")
+                    .default_items(0)
+                    .schema([Hidden::new("code")
+                        .default("fallback")
+                        .required(true)
+                        .fill_using(|_, value: Value| async move {
+                            Ok(json!(
+                                value.as_str().unwrap_or_default().trim().to_uppercase()
+                            ))
+                        })
+                        .submit_using(|_, value: Value| async move {
+                            Ok(json!(value.as_str().unwrap_or_default().to_lowercase()))
+                        })])
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async { Ok(json!({"rows": [{"code": "  row  "}]})) })]),
+        Page::new("record-updates").content((
+            Section::new("Summary")
+                .key("summary")
+                .subject(Subject::of::<Post>().resolve_using(|_| async {
+                    Ok(Post {
+                        id: 7,
+                        ..Default::default()
+                    })
+                }))
+                .realtime(|context: Context| async move {
+                    Ok(context.subject::<Post>()?.is_some_and(|post| post.id == 7))
+                })
+                .schema([Text::new("Published")]),
+            CustomComponent::new(
+                "text",
+                json!({
+                    "content": "Static", "color": "gray",
+                    "size": null, "weight": null, "badge": false
+                }),
+            )
+            .key("static")
+            .method("refreshSubject", |_, _: IgnoredAny| async { Ok("custom") })
+            .realtime(true)
+            .realtime(false),
+        )),
+        Page::new("shipment").content([Text::new(|context: Context| async move {
+            let shipment = context.subject::<Value>()?.expect("shipment");
+            Ok(shipment["status"].as_str().expect("status").to_owned())
+        })
+        .key("status")
+        .subject(json!({"id": 7, "status": "In transit"}))
+        .subject_key(|context: Context| async move {
+            let shipment = context.subject::<Value>()?.expect("shipment");
+            Ok(format!("shipments.{}", shipment["id"]))
+        })
+        .realtime(true)]),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
+        persistence::manual_edit(),
         item_defaults(),
         record_items(),
         Page::new("text-colors").content([text_colors()]),
         Page::new("custom-colors").content([custom_colors()]),
+        Page::new("radio").content([Form::new("settings").schema([
+            Radio::new("status")
+                .options([
+                    ("draft", "Draft"),
+                    ("published", "Published"),
+                    ("archived", "Archived"),
+                ])
+                .descriptions([("draft", "Not visible")])
+                .disable_option_when(|_, value, _| async move { Ok(value == "archived") })
+                .cards(true)
+                .required(true),
+            Radio::new("notify").boolean().inline(true),
+        ])]),
         checkboxes(),
         selects(),
         select_actions(),
@@ -269,6 +380,7 @@ fn fixture() -> Panel {
         section_collapse(),
         unordered_list(),
         text_presentation(),
+        empty_states(),
         Page::new("repeater-simple-invalid").content([Form::new("form").schema([Section::new(
             "Dynamic",
         )
@@ -2478,6 +2590,43 @@ fn sections() -> Page {
                 .aside(|context: Context| async move {
                     Ok(context.get_string("layout").as_deref() == Some("aside"))
                 }),
+        )),
+    ))
+}
+
+fn empty_states() -> Page {
+    Page::new("empty-states").content((
+        EmptyState::new("No results").footer("Old").without_footer(),
+        EmptyState::new("Members")
+            .key("members")
+            .heading(HtmlString::new("No <strong>members</strong> yet"))
+            .heading_level(HeadingLevel::H3)
+            .description(|_: Context| async { Ok(HtmlString::new("Invite a <em>teammate</em>.")) })
+            .icon(Heroicon::OutlinedUsers)
+            .icon_color(Color::Indigo)
+            .icon_size(IconSize::Medium)
+            .compact(true)
+            .contained(false)
+            .footer(|_| async {
+                Ok((
+                    CustomComponent::new("help", ()),
+                    Action::new("invite")
+                        .action(Method::write(|_, _: IgnoredAny| async { Ok("Invited") })),
+                    Action::new("import")
+                        .authorize(false)
+                        .action(Method::write(|_, _: IgnoredAny| async { Ok("Imported") })),
+                ))
+            }),
+        Form::new("search").schema((
+            TextInput::new("query").default("Ada"),
+            EmptyState::new(when(state("query").is_filled(), "No matches", "No users"))
+                .description(|context: Context| async move {
+                    Ok(format!(
+                        "Search: {}",
+                        context.get("query").as_str().unwrap_or_default()
+                    ))
+                })
+                .compact(state("query").is_filled()),
         )),
     ))
 }
@@ -4734,6 +4883,22 @@ fn navigation() -> Panel {
         ])
 }
 
+fn replace_edit_tokens(data: &mut Value, baseline: &Value, details: &Value, comparison: &Value) {
+    let token = match data["editBaseline"].as_str() {
+        Some("$editBaseline") => Some(baseline),
+        Some("$detailsBaseline") => Some(details),
+        _ => None,
+    };
+    if let Some(token) = token {
+        assert!(token.is_string(), "previous edit baseline");
+        data["editBaseline"] = token.clone();
+    }
+    if data["resolutions"]["headline"]["token"] == "$comparison" {
+        assert!(comparison.is_string(), "previous comparison");
+        data["resolutions"]["headline"]["token"] = comparison.clone();
+    }
+}
+
 fn projects() -> Panel<User> {
     Panel::new("projects")
         .brand_name("Projects")
@@ -4777,6 +4942,10 @@ fn projects() -> Panel<User> {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "each case shares its app, edit tokens, subscription and uploads across steps"
+)]
 async fn every_conformance_case_passes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
     let schema: Value = serde_json::from_str(
@@ -4798,17 +4967,29 @@ async fn every_conformance_case_passes() {
             .to_string();
         let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
-        let app = user::configure([fixture(), navigation()])
-            .with_providers(|providers| {
-                providers.add(
-                    Panel::new("staff")
-                        .brand_name("Staff")
-                        .login::<User>()
-                        .can_access_panel(true),
-                );
-                providers.add(projects());
-            })
-            .create();
+        let builder = user::configure([fixture(), navigation()]).with_providers(|providers| {
+            providers.add(
+                Panel::new("staff")
+                    .brand_name("Staff")
+                    .login::<User>()
+                    .can_access_panel(true),
+            );
+            providers.add(projects());
+            providers.add(
+                Realtime::new()
+                    .observe::<Post>()
+                    .scope_using(|_| async { Ok("reader".to_owned()) }),
+            );
+        });
+        let app = if name.starts_with("cases/persistence/") {
+            let app = builder.with_migrations(persistence::migrations()).create();
+            app.scope(persistence::seed)
+                .await
+                .expect("persistence fixture");
+            app
+        } else {
+            builder.create()
+        };
         let steps = case["steps"].as_array_mut().expect("steps");
         if steps
             .iter()
@@ -4820,8 +5001,19 @@ async fn every_conformance_case_passes() {
         }
 
         let mut uploaded: Option<Value> = None;
+        let mut realtime_scope: Option<Value> = None;
+        let mut baseline = Value::Null;
+        let mut details_baseline = Value::Null;
+        let mut comparison = Value::Null;
         for (index, step) in steps.iter_mut().enumerate() {
             let mut want = expected(&step["response"]);
+            if let Some(data) = step["request"].get_mut("json") {
+                replace_edit_tokens(data, &baseline, &details_baseline, &comparison);
+                if data["arguments"]["scope"] == "$realtimeScope" {
+                    data["arguments"]["scope"] =
+                        realtime_scope.clone().expect("real-time subscription");
+                }
+            }
             for message in [&mut step["request"], &mut want] {
                 if message["json"]["reference"] == "$upload" {
                     message["json"]["reference"] = uploaded.clone().expect("previous upload");
@@ -4842,6 +5034,38 @@ async fn every_conformance_case_passes() {
                     problems.join("\n  ")
                 );
                 break;
+            }
+            if matches!(
+                step["request"]["path"].as_str(),
+                Some("/admin/persistence" | "/admin/manual-edit")
+            ) && want["status"] == 200
+            {
+                let body = response.json();
+                if step["request"]["method"] == "GET" {
+                    let index = usize::from(step["request"]["path"] == "/admin/persistence");
+                    baseline =
+                        body["props"]["page"]["schema"][index]["props"]["editBaseline"].clone();
+                    details_baseline =
+                        body["props"]["page"]["schema"][2]["props"]["editBaseline"].clone();
+                } else if step["request"]["json"]["component"] == "details"
+                    && let Some(extended) = body.get("editBaseline")
+                {
+                    details_baseline = extended.clone();
+                }
+                if let Some(token) = body["conflict"]["fields"][0].get("token") {
+                    comparison = token.clone();
+                }
+            }
+            if step["request"]["method"] == "GET"
+                && matches!(
+                    step["request"]["path"].as_str(),
+                    Some("/admin/record-updates" | "/admin/shipment")
+                )
+            {
+                realtime_scope = response
+                    .json()
+                    .pointer("/props/page/schema/0/realtime/scope")
+                    .cloned();
             }
             if step["request"].get("file").is_some() && want["status"] == 201 {
                 let body: Value = serde_json::from_str(&response.text()).expect("upload JSON");

@@ -94,6 +94,9 @@ func actionRateLimitPath(ctx *Context) []string {
 }
 
 func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any, error) {
+	if a.isRegistered != nil && !a.isRegistered(ctx) {
+		return nil, web.Errorf(http.StatusNotFound, "Not found")
+	}
 	if len(a.limits) > 0 {
 		request := ctx.Request()
 		identity := "ip:" + request.IP()

@@ -22,6 +22,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use self::auth::{Accounts, PanelAccess};
+use crate::actions::{Action, Actions, RegisteredAction};
 use crate::navigation::NavigationGroup;
 use crate::page::{Page, PageProps, filled};
 #[cfg(feature = "database")]
@@ -37,8 +38,8 @@ const DEFAULT_THEME: &str = "node_modules/@filament-hq/ui/core/theme.css";
 /// The frontend component that renders every panel page.
 const PAGE_COMPONENT: &str = "node_modules/@filament-hq/ui/react/pages/page.tsx";
 
-/// The largest body, in bytes, of a request that calls a component's method.
-const MAX_METHOD_BODY: usize = 512 * 1024;
+/// The baseline should not reduce the space available for the form's values.
+pub(crate) const MAX_METHOD_BODY: usize = 512 * 1024;
 
 /// How many levels deep the body of a request that calls a component's method may nest: the
 /// body's object is the first level, and each list or object inside it opens another, so a
@@ -78,7 +79,7 @@ pub struct Public;
 /// list of every mistake, such as two fields of a form with the same name.
 #[derive(Clone, Debug)]
 pub struct Panel<User = Public> {
-    settings: Settings,
+    pub(crate) settings: Settings,
     accounts: Option<Accounts<User>>,
 }
 
@@ -102,6 +103,7 @@ impl Panel {
                 resources: Vec::new(),
                 navigation_groups: Vec::new(),
                 actions: OnceLock::new(),
+                shared_actions: Actions::default(),
             },
             accounts: None,
         }
@@ -182,6 +184,24 @@ impl<User> Panel<User> {
         self
     }
 
+    /// Replaces the panel's shared actions without adding routes.
+    ///
+    /// # Panics
+    /// Panics for blank or duplicate names.
+    #[must_use]
+    pub fn actions<const N: usize>(mut self, actions: [&dyn RegisteredAction<Self>; N]) -> Self {
+        self.settings.shared_actions = Actions::new(actions);
+        self
+    }
+
+    /// Copies the action's UI settings for a placement.
+    ///
+    /// # Errors
+    /// Returns an error if the name is not registered.
+    pub fn action(&self, name: &str) -> laravel::Result<Action> {
+        self.settings.shared_actions.get(name)
+    }
+
     /// Adds resources to this panel without adding pages or routes.
     ///
     /// # Panics
@@ -257,6 +277,7 @@ pub(crate) struct Settings {
     resources: Vec<RegisteredResource>,
     navigation_groups: Vec<NavigationGroup>,
     actions: OnceLock<Schema>,
+    pub(crate) shared_actions: Actions,
 }
 
 impl Settings {
@@ -645,6 +666,45 @@ async fn dispatch(
 
     let input = request.parse()?;
     limit_body(&input)?;
+    if request.content().is_none() {
+        limit_multipart_text(&input)?;
+    } else if let Some(content) = request
+        .content()
+        .filter(|body| body.len() > MAX_METHOD_BODY)
+    {
+        let mut size = content.len();
+        if form.is_none() && default_form.is_none() && is_json(request) {
+            let mut target = &input;
+            loop {
+                if let Some(Value::String(baseline)) = target.get("editBaseline") {
+                    size = size.saturating_sub(baseline.len());
+                    if let Some(Value::Object(choices)) = target.get("resolutions") {
+                        for choice in choices.values() {
+                            if let Some(token) = choice["token"].as_str() {
+                                size = size.saturating_sub(token.len());
+                            }
+                        }
+                    }
+                }
+                if !matches!(
+                    target.get("method").and_then(Value::as_str),
+                    Some("surface" | "readSurface" | "applySurface")
+                ) {
+                    break;
+                }
+                let Some(nested) = target
+                    .get("arguments")
+                    .and_then(|arguments| arguments["request"].as_object())
+                else {
+                    break;
+                };
+                target = nested;
+            }
+        }
+        if size > MAX_METHOD_BODY {
+            return Err(laravel::abort_with(413, TOO_LARGE));
+        }
+    }
     let fallback = default_form.filter(|_| {
         !input.contains_key("component") || !input.contains_key("method") || !is_json(request)
     });
@@ -692,9 +752,24 @@ fn method_middleware(page: &Arc<Page>, panel: &Arc<Settings>) -> MiddlewareGroup
         .saturating_add(FORM_OVERHEAD)
         .saturating_add(MAX_METHOD_BODY);
     MiddlewareGroup::new()
-        .with(LimitBody::bytes(MAX_METHOD_BODY))
+        .with(LimitBody::bytes(2 * MAX_METHOD_BODY))
         .with(LimitUploads::bytes(upload_limit))
         .with(throttle)
+}
+
+// Multipart files stream to disk. Only text fields share the in-memory budget.
+pub(crate) fn limit_multipart_text(input: &Map<String, Value>) -> laravel::Result<()> {
+    let mut remaining = MAX_METHOD_BODY;
+    let mut pending: Vec<_> = input.values().collect();
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::String(text) => remaining = remaining.checked_sub(text.len()).or_abort(413)?,
+            Value::Array(items) => pending.extend(items),
+            Value::Object(fields) => pending.extend(fields.values()),
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn is_json(request: &Request) -> bool {
@@ -800,6 +875,9 @@ pub(crate) struct MethodRequest {
     pub(crate) arguments: Option<Map<String, Value>>,
     /// The values of the form around the component, as the browser has them.
     pub(crate) state: Option<Map<String, Value>>,
+    #[serde(rename = "editBaseline")]
+    pub(crate) edit_baseline: Option<Value>,
+    pub(crate) resolutions: Option<Value>,
     /// For a form's `afterStateUpdated` and `submit`, the state paths of the fields the user
     /// changed since the browser's last request, in the order of their last change, whose hooks
     /// run. Other methods ignore it.

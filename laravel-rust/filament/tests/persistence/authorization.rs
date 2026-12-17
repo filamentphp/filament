@@ -280,8 +280,7 @@ async fn root_denials_protect_all_descendant_writes_despite_permissive_custom_ch
             "Original summary"
         );
         app.post(METHODS)
-            .json(common::submit_to(
-                "edit",
+            .json(common::submit_to("edit",
                 json!({
                     "title": "Allowed", "notes": ["existing"], "notes.existing._record": note.id,
                     "notes.existing.body": "Allowed", "details.summary": "Allowed"

@@ -8,6 +8,7 @@ use App\Filament\Auth\Register;
 use App\Filament\Billing;
 use App\Filament\Contact;
 use App\Filament\Dashboard;
+use App\Filament\EmptyStates;
 use App\Filament\FileUploads;
 use App\Filament\Posts;
 use App\Filament\Projects;
@@ -16,7 +17,9 @@ use App\Filament\Sections;
 use App\Filament\Settings;
 use App\Filament\Site;
 use App\Filament\Teams;
+use App\Models\Project;
 use App\Models\User;
+use Filament\Facades\FilamentRealtime;
 use Filament\Heroicon;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
@@ -27,6 +30,10 @@ class FilamentServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        if (config('app.shared_project')) {
+            FilamentRealtime::observe(Project::class);
+        }
+
         Panel::make('admin')
             ->brandName('Admin')
             ->login(Login::class)
@@ -36,6 +43,7 @@ class FilamentServiceProvider extends ServiceProvider
             ->pages([
                 Dashboard::make()->navigationIcon(Heroicon::OutlinedHome)->activeNavigationIcon(Heroicon::Home)->subheading('Your workspace at a glance.'),
                 Sections::class,
+                EmptyStates::class,
                 Contact::class,
                 Publishing::class,
                 Teams::class,

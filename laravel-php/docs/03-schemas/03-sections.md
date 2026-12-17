@@ -225,16 +225,22 @@ You may insert [actions](../actions/overview) and any other schema component (us
 
 ```php
 use Filament\Actions\Action;
+use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 
 Section::make('Rate limiting')
     ->description('Prevent abuse by limiting the number of requests per period')
-    ->afterHeader(Action::make('test'))
+    ->afterHeader(Schema::between([
+        '60 requests per minute',
+        Action::make('test'),
+    ]))
     ->schema([
         Text::make('Requests are limited per API key.'),
     ]);
 ```
+
+You may [align](../forms/overview#aligning-extra-content) actions, [action groups](../actions/grouping-actions) and other components independently in the header and footer.
 
 ## Inserting actions and other components in the footer of a section
 
@@ -242,6 +248,7 @@ You may insert actions and any other schema component into the footer of a secti
 
 ```php
 use Filament\Actions\Action;
+use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 
@@ -250,7 +257,7 @@ Section::make('Rate limiting')
     ->schema([
         Text::make('Requests are limited per API key.'),
     ])
-    ->footer(Action::make('test'));
+    ->footer(Schema::end(Action::make('test')));
 ```
 
 ## Inserting components above and below the section

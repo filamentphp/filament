@@ -124,6 +124,9 @@ class SchemaDiscoveryComponent extends Livewire
         ]);
     }
 
+    /**
+     * @return array<string, string>
+     */
     #[Computed]
     public function summary(): array
     {

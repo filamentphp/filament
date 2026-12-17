@@ -136,6 +136,12 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// field is hidden, unless an `Expression` hides it.
     fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props>;
 
+    /// Whether an edit conflict may show the two browser values. Opaque by default.
+    #[doc(hidden)]
+    fn shows_conflict_values<'a>(&'a self, _: &'a Context) -> BoxFuture<'a, bool> {
+        Box::pin(async { Ok(false) })
+    }
+
     /// Whether the browser can reuse this field's rendering across collection items.
     /// Opt in only when rendering (including slots and item settings) needs no application
     /// callbacks or server data, and all changing settings use browser expressions.
@@ -197,12 +203,18 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Box::pin(async { Ok(value) })
     }
 
-    /// The cleaned value converted to the one additional rules and the submit handler receive,
+    /// The cleaned value converted to the one additional rules receive,
     /// such as empty text to `null`. Unchanged by default. When validating one repeater item,
     /// `distinct()` also converts sibling values without validating them or running `submit_using()`.
     fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         let _ = context;
         Box::pin(async { Ok(value) })
+    }
+
+    /// Converts a validated scalar field's value before `submit_using()`. Unchanged by
+    /// default. Use this when validation needs the option value rather than its stored type.
+    fn submit_value(&self, value: Value) -> Value {
+        value
     }
 
     /// The validation message for `value`, after `strip_characters()` and `trim()`, or `None` when it's
@@ -1343,6 +1355,7 @@ impl dyn Field {
             key,
             hidden: true,
             hidden_when: None,
+            realtime: None,
             items_from: None,
             props: Map::new(),
             surfaces: Map::new(),

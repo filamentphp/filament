@@ -29,13 +29,15 @@ type persistedArticle struct {
 	Subtitle *string           `json:"subtitle"`
 	Owner    string            `json:"owner"`
 	Details  *persistedDetails `json:"details,omitzero" model:"has_one,foreign_key=article_id"`
+	Note     *persistedNote    `json:"note,omitzero" model:"has_one,foreign_key=article_id"`
 	Notes    []persistedNote   `json:"notes,omitzero" model:"has_many,foreign_key=article_id"`
 }
 
 type persistedDetails struct {
-	ID        int64  `json:"id"`
-	ArticleID int64  `json:"article_id"`
-	Summary   string `json:"summary"`
+	ID        int64   `json:"id"`
+	ArticleID int64   `json:"article_id"`
+	Summary   string  `json:"summary"`
+	Title     *string `json:"title"`
 }
 
 type persistedNote struct {
@@ -47,15 +49,23 @@ type persistedNote struct {
 }
 
 type persistedAnnotation struct {
-	ID      int64  `json:"id"`
-	NoteID  int64  `json:"note_id"`
-	Content string `json:"content"`
+	ID          int64                 `json:"id"`
+	NoteID      int64                 `json:"note_id"`
+	Content     string                `json:"content"`
+	Attachments []persistedAttachment `json:"attachments,omitzero" model:"has_many,foreign_key=annotation_id"`
+}
+
+type persistedAttachment struct {
+	ID           int64  `json:"id"`
+	AnnotationID int64  `json:"annotation_id"`
+	Name         string `json:"name"`
 }
 
 func (persistedArticle) TableName() string    { return "persisted_articles" }
 func (persistedDetails) TableName() string    { return "persisted_details" }
 func (persistedNote) TableName() string       { return "persisted_notes" }
 func (persistedAnnotation) TableName() string { return "persisted_annotations" }
+func (persistedAttachment) TableName() string { return "persisted_attachments" }
 
 // MySQL and MariaDB commit DDL, so create tables before the test transaction.
 // Every app in this test binary needs the same migrations for `RefreshDatabase`.
@@ -71,6 +81,7 @@ var persistenceMigrations = []db.Migration{{Name: "2026_12_08_000000_create_pers
 				columns.ForeignID("article_id").References("persisted_articles", "id")
 				if table == "persisted_details" {
 					columns.String("summary")
+					columns.String("title").Nullable()
 				} else {
 					columns.String("body")
 					columns.Integer("position").Default(0)
@@ -81,10 +92,18 @@ var persistenceMigrations = []db.Migration{{Name: "2026_12_08_000000_create_pers
 		}
 	}
 
-	return schema.Create(ctx, "persisted_annotations", func(columns *schema.Blueprint) {
+	if err := schema.Create(ctx, "persisted_annotations", func(columns *schema.Blueprint) {
 		columns.ID()
 		columns.ForeignID("note_id").References("persisted_notes", "id")
 		columns.String("content")
+	}); err != nil {
+		return err
+	}
+
+	return schema.Create(ctx, "persisted_attachments", func(columns *schema.Blueprint) {
+		columns.ID()
+		columns.ForeignID("annotation_id").References("persisted_annotations", "id")
+		columns.String("name")
 	})
 }}}
 
@@ -116,7 +135,7 @@ func TestPersistenceLoadsAndWritesFieldsInRootAndRelatedSectionSlots(t *testing.
 	}
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.state", map[string]any{"afterHeader.headline": "Original", "footer.details.afterHeader.summary": "Original summary"})
-	assertSubmitted(t, submit(client, map[string]any{"afterHeader.headline": "Changed", "footer.details.afterHeader.summary": "Changed summary"}))
+	assertSubmitted(t, submitEdit(client, map[string]any{"afterHeader.headline": "Changed", "footer.details.afterHeader.summary": "Changed summary"}))
 	client.AssertDatabaseHas("persisted_articles", db.Values{"id": selected, "title": "Changed", "owner": "Trusted"}).
 		AssertDatabaseHas("persisted_details", db.Values{"article_id": selected, "summary": "Changed summary"})
 }
@@ -169,11 +188,11 @@ func TestPersistenceLoadsAndSavesRepeaterSlotFieldsOnTheParentRecord(t *testing.
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", state)
 	state["title"], state["subtitle"], state["notes.0.position"] = "Changed", "New summary", 3
 	state["notes.0.annotation.content"] = "Updated annotation"
-	assertSubmitted(t, submit(client, state))
+	assertSubmitted(t, submitEdit(client, state))
 	client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Changed", "subtitle": "New summary", "owner": "Editor"}).
 		AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Note", "position": 3}).
 		AssertDatabaseHas("persisted_annotations", db.Values{"note_id": note.ID, "content": "Updated annotation"})
-	assertSubmitted(t, submit(client, map[string]any{"title": "Changed", "subtitle": "New summary", "notes": []string{}}))
+	assertSubmitted(t, submitEdit(client, map[string]any{"title": "Changed", "subtitle": "New summary", "notes": []string{}}))
 	client.AssertDatabaseCount("persisted_notes", 0).AssertDatabaseCount("persisted_annotations", 0)
 }
 
@@ -215,7 +234,7 @@ func TestPersistenceLoadsFixedHiddenSlotsWithoutResolvingDynamicSlotsAcrossRelat
 		t.Fatal(err)
 	}
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{})
-	assertSubmitted(t, submit(client, map[string]any{"afterHeader.headline": "Forged title", "details.afterHeader.summary": "Forged summary"}))
+	assertSubmitted(t, submitEdit(client, map[string]any{"afterHeader.headline": "Forged title", "details.afterHeader.summary": "Forged summary"}))
 	if witnesses == 0 {
 		t.Error("the loading witness did not run")
 	}
@@ -427,12 +446,12 @@ func TestPersistenceClonesOwnedItemsAndTheirChildrenThroughAuthorizedCreates(t *
 
 			state = holding(state, changes)
 			state["title"] = "Saved"
-			submit(client, state).AssertStatus(http.StatusForbidden)
+			submitEdit(client, state).AssertStatus(http.StatusForbidden)
 			client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Original"}).
 				AssertDatabaseCount("persisted_notes", 2).AssertDatabaseCount("persisted_annotations", 1)
 
 			deny = false
-			assertSubmitted(t, submit(client, state))
+			assertSubmitted(t, submitEdit(client, state))
 			created, err := model.Related[conditionalNote](&article, "notes").Where("body", "=", "First copy").First(ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -515,23 +534,23 @@ func TestPersistenceRetainsRelatedRowOrderAndRollsItBackOnDenial(t *testing.T) {
 			if fmt.Sprint(state["notes.0._record"]) != fmt.Sprint(second.ID) || fmt.Sprint(state["notes.2._record"]) != fmt.Sprint(first.ID) {
 				t.Fatalf("unexpected loaded order: %+v", state)
 			}
-			assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": map[string]any{
+			assertSubmitted(t, submitEdit(client, map[string]any{
 				"title": "Saved", "notes": []string{"second", "new", "first"},
 				"notes.first._record": first.ID, "notes.first.body": "First edited", "notes.first.position": "99",
 				"notes.new.body": "New", "notes.new.position": "88",
 				"notes.second._record": second.ID, "notes.second.body": "Second", "notes.second.position": "77",
-			}}))
+			}))
 			client.AssertDatabaseMissing("persisted_notes", db.Values{"id": removed.ID})
 			state = client.Get(editPage).AssertOK().Prop[map[string]any]("page.schema.0.props.state")
 			if state["notes.0.body"] != "First edited" || state["notes.1.body"] != "New" || state["notes.2.body"] != "Second" {
 				t.Fatalf("unexpected reloaded order: %+v", state)
 			}
 			denyDelete = true
-			client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": map[string]any{
+			submitEdit(client, map[string]any{
 				"title": "Must roll back", "notes": []string{"second", "first"},
 				"notes.second._record": second.ID, "notes.second.body": "Second", "notes.second.position": "66",
 				"notes.first._record": first.ID, "notes.first.body": "First", "notes.first.position": "55",
-			}}).AssertStatus(http.StatusForbidden)
+			}).AssertStatus(http.StatusForbidden)
 			client.AssertDatabaseHas("persisted_articles", db.Values{"id": selected, "title": "Saved"})
 			records, err := model.Related[persistedNote](&article, "notes").OrderBy("position").Get(ctx)
 			if err != nil {
@@ -811,7 +830,7 @@ func TestPersistenceInfersAttributesThroughCustomComponentsAndFillsUnsubmittedFi
 	}
 	selected = record.ID
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{"content.title": "Original", "owner": "Protected"})
-	assertSubmitted(t, submit(client, map[string]any{"content.title": "Updated", "owner": "Forged", "id": 900, "content.arbitrary": "forged"}))
+	assertSubmitted(t, submitEdit(client, map[string]any{"content.title": "Updated", "owner": "Forged", "id": 900, "content.arbitrary": "forged"}))
 	client.AssertDatabaseCount("persisted_articles", 1).AssertDatabaseHas("persisted_articles", db.Values{"id": selected, "title": "Updated", "owner": "Protected"})
 }
 
@@ -914,7 +933,7 @@ func TestPersistenceScopesCustomRelationshipDescendantsAndSnapshotsEachItem(t *t
 		AssertProp("page.schema.0.schema.0.props.itemIdentity", "_record").
 		AssertProp("page.schema.0.schema.0.schema.0.type", "collection-item").
 		AssertProp("page.schema.0.schema.0.schema.0.props", map[string]any{"item": "0"})
-	assertSubmitted(t, submit(client, map[string]any{
+	assertSubmitted(t, submitEdit(client, map[string]any{
 		"notes": []string{"existing", "new"}, "notes.existing._record": note.ID,
 		"notes.existing.body": "Existing", "notes.existing.driver": "shown", "notes.existing.annotation.content": "Owned",
 		"notes.new.body": "New", "notes.new.driver": "hidden", "notes.new.annotation.content": "Undeclared",
@@ -992,10 +1011,10 @@ func TestRevealedFieldsFillFromTheirRecordsBeforeDefaultsOnLiveUpdatesAndDirectS
 	}
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{"show": ""})
 	state := map[string]any{"show": "yes"}
-	client.PostJSON(methodsURL, update("show", state)).AssertOK().AssertJSONPath("state", map[string]any{
+	reveal := revealEdit(client, "show", state).AssertJSONPath("state", map[string]any{
 		"headline": "Stored", "subtitle": nil, "owner": "By Editor", "details.summary": "Summary",
 	})
-	assertSubmitted(t, submitWith(client, state, "show"))
+	assertSubmitted(t, submitRevealed(client, reveal, state, "show"))
 	client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Stored", "subtitle": nil}).
 		AssertDatabaseHas("persisted_details", db.Values{"id": details.ID, "summary": "Summary"})
 }
@@ -1003,7 +1022,10 @@ func TestRevealedFieldsFillFromTheirRecordsBeforeDefaultsOnLiveUpdatesAndDirectS
 func TestAHookReopeningFieldsKeepsBrowserEditsUnlessItWritesThem(t *testing.T) {
 	subtitle := "Original"
 	article := persistedArticle{Title: "Stored", Subtitle: &subtitle, Owner: "Editor"}
-	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) { return &article, nil })).Persistence(filament.NewModelPersistence[persistedArticle]().
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+		record, err := model.Find[persistedArticle](ctx, article.ID)
+		return &record, err
+	})).Persistence(filament.NewModelPersistence[persistedArticle]().
 		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
 		forms.NewTextInput("show").Live(true).Submitted(false),
 		forms.NewTextInput("trigger").Live(true).Submitted(false).AfterStateUpdated(func(ctx *filament.Context) error {
@@ -1027,11 +1049,11 @@ func TestAHookReopeningFieldsKeepsBrowserEditsUnlessItWritesThem(t *testing.T) {
 	}
 	state := map[string]any{"show": "no", "trigger": "open", "title": "Edited", "subtitle": nil}
 	client.PostJSON(methodsURL, update("show", state)).AssertOK().AssertJSONMissingPath("state")
-	client.PostJSON(methodsURL, update("trigger", state)).AssertOK().AssertJSONPath("state", map[string]any{"show": "yes"})
-	assertSubmitted(t, submitWith(client, state, "trigger"))
+	reveal := revealEdit(client, "trigger", state).AssertJSONPath("state", map[string]any{"show": "yes"})
+	assertSubmitted(t, submitRevealed(client, reveal, state, "trigger"))
 	client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Edited", "subtitle": nil})
 	state["trigger"] = "replace"
-	assertSubmitted(t, submitWith(client, state, "trigger"))
+	assertSubmitted(t, submitRevealed(client, revealEdit(client, "trigger", state), state, "trigger"))
 	client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "From hook", "subtitle": nil})
 }
 
@@ -1107,7 +1129,7 @@ func TestRevealedItemFieldsUseTheSelectedRecordAndDefaultOnlyForNewRows(t *testi
 	state["show"] = "no"
 	state["notes.0.body"] = "Edited"
 	client.PostJSON(methodsURL, update("show", state)).AssertOK().AssertJSONMissingPath("state")
-	assertSubmitted(t, submitWith(client, state, "trigger"))
+	assertSubmitted(t, submitEdit(client, state, "trigger"))
 	client.AssertDatabaseHas("persisted_notes", db.Values{"id": second.ID, "body": "Edited"}).
 		AssertDatabaseHas("persisted_notes", db.Values{"id": first.ID, "body": "First"}).
 		AssertDatabaseHas("persisted_notes", db.Values{"body": "New"})
@@ -1206,7 +1228,7 @@ func TestPersistenceKeepsRootHelpersAndBrowserKeyScopesForRelatedSchemas(t *test
 			if driverFills != 2 {
 				t.Fatalf("got %d normal driver fills, want 2", driverFills)
 			}
-			assertSubmitted(t, submit(client, map[string]any{
+			assertSubmitted(t, submitEdit(client, map[string]any{
 				"mode": "shown", "notes": []string{"second-key", "first-key"},
 				"notes.second-key._record": notes[1].ID, "notes.second-key.driver": "shown", "notes.second-key.body": "Second edited", "notes.second-key.annotation.content": "Second annotation",
 				"notes.first-key._record": notes[0].ID, "notes.first-key.driver": "shown", "notes.first-key.body": "First edited", "notes.first-key.annotation.content": "First annotation",
@@ -1217,12 +1239,12 @@ func TestPersistenceKeepsRootHelpersAndBrowserKeyScopesForRelatedSchemas(t *test
 				AssertDatabaseHas("persisted_annotations", db.Values{"note_id": notes[1].ID, "content": "Second annotation"})
 			for _, note := range notes {
 				deniedNote = note.ID
-				submit(client, map[string]any{"mode": "shown", "notes": []string{}}).AssertStatus(http.StatusForbidden)
+				submitEdit(client, map[string]any{"mode": "shown", "notes": []string{}}).AssertStatus(http.StatusForbidden)
 				client.AssertDatabaseCount("persisted_notes", 2).AssertDatabaseCount("persisted_annotations", 2)
 			}
 			deniedNote = 0
 			deleteChecks = 0
-			assertSubmitted(t, submit(client, map[string]any{"mode": "shown", "notes": []string{}}))
+			assertSubmitted(t, submitEdit(client, map[string]any{"mode": "shown", "notes": []string{}}))
 			client.AssertDatabaseCount("persisted_notes", 0).AssertDatabaseCount("persisted_annotations", 0)
 			if deleteChecks != 2 {
 				t.Fatalf("got %d descendant delete checks, want 2", deleteChecks)
@@ -1323,7 +1345,7 @@ func TestPersistenceRejectsASubmissionThatDropsAProtectedItemOrReordersPastReord
 		}
 		state["notes"] = keys
 
-		return client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": state})
+		return submitEdit(client, state)
 	}
 	bodies := func() []string {
 		records, err := model.Related[persistedNote](&article, "notes").OrderBy("position").Get(ctx)
@@ -1398,6 +1420,8 @@ func TestPersistenceBoundsProtectedHelperFillsWhenSubmittingUnchangedState(t *te
 			state[fmt.Sprintf("notes.%s-%d.annotation.content", kind, index)] = fmt.Sprintf("%s %d", kind, index)
 		}
 	}
+	client.Get(editPage).AssertOK()
+	fills = 0
 	assertSubmitted(t, submit(client, state))
 	client.AssertDatabaseCount("persisted_notes", 4).AssertDatabaseCount("persisted_annotations", 4)
 	for _, content := range []string{"existing 0", "existing 1", "new 0", "new 1"} {
@@ -1512,7 +1536,7 @@ func TestPersistenceMatchesTransformedRowsByRecordSelectorBeforeUsingDefaults(t 
 				state["notes.original-new.kind"] = "alt"
 				state["notes.original-new.note"] = "Original new"
 			}
-			assertSubmitted(t, submit(client, state))
+			assertSubmitted(t, submitEdit(client, state))
 			client.AssertDatabaseHas("persisted_notes", db.Values{"id": note.ID, "body": "Updated"}).AssertDatabaseHas("persisted_notes", db.Values{"body": "Plain"})
 			if prepend {
 				client.AssertDatabaseCount("persisted_notes", 2)
@@ -1690,7 +1714,7 @@ func TestAHasOneRelationshipLayoutDefaultsItsStatePathToTheRelationshipsName(t *
 				AssertProp("page.schema.1.props.state", map[string]any{"title": "Launch", "extra.summary": "Original"}).
 				AssertProp("page.schema.2.props.state", map[string]any{"title": "Launch", "extra.summary": "Original"})
 
-			assertSubmitted(t, submit(client, map[string]any{"title": "Launch", "details.summary": "Edited"}))
+			assertSubmitted(t, submitEdit(client, map[string]any{"title": "Launch", "details.summary": "Edited"}))
 			client.AssertDatabaseCount("persisted_details", 1).AssertDatabaseHas("persisted_details", db.Values{"article_id": record.ID, "summary": "Edited"})
 		})
 	}
@@ -1726,7 +1750,7 @@ func TestFilteredSiblingRepeatersOnlyDeleteOriginallyMatchingRecords(t *testing.
 			if err := model.Create(ctx, &persistedNote{ArticleID: article.ID, Body: "Removed"}); err != nil {
 				t.Fatal(err)
 			}
-			assertSubmitted(t, submit(client, map[string]any{
+			assertSubmitted(t, submitEdit(client, map[string]any{
 				"drafts": []string{"old", "new"}, "drafts.old._record": draft.ID,
 				"drafts.old.body": "Moved", "drafts.new.body": "New", "published": []string{},
 			}))
@@ -1806,7 +1830,7 @@ func TestRelatedHooksAndEarlierWritesRollBackWithoutAfterSave(t *testing.T) {
 		{"later write", http.StatusForbidden, []string{"update", "create"}},
 	} {
 		failure, events = test.failure, nil
-		submit(client, state).AssertStatus(test.status)
+		submitEdit(client, state).AssertStatus(test.status)
 		if diff := gocmp.Diff(test.events, events); diff != "" {
 			t.Fatalf("hooks before %s failure differ (-want +got):\n%s", failure, diff)
 		}
@@ -1815,7 +1839,7 @@ func TestRelatedHooksAndEarlierWritesRollBackWithoutAfterSave(t *testing.T) {
 			AssertDatabaseHas("persisted_notes", db.Values{"id": removed.ID, "body": "Remove"})
 	}
 	failure, events = "", nil
-	assertSubmitted(t, submit(client, state))
+	assertSubmitted(t, submitEdit(client, state))
 	if diff := gocmp.Diff([]string{"update", "create", "delete", "save"}, events); diff != "" {
 		t.Fatalf("hooks on success differ (-want +got):\n%s", diff)
 	}
@@ -1905,7 +1929,7 @@ func TestPersistenceRunsRelationshipDataQueryAndRecordHooksForARepeaterAndASecti
 	assertJSONEqual(t, []any{state["notes"], state["notes.0._record"], state["notes.0.body"], state["notes.1._record"], state["notes.1.body"]},
 		[]any{[]any{"0", "1"}, records["removed"].ID, "REMOVED", records["first"].ID, "FIRST"})
 
-	submit(client, map[string]any{
+	submitEdit(client, map[string]any{
 		"title": "Forged", "details.summary": "Forged", "notes": []string{"forged"}, "notes.forged._record": records["skipped"].ID, "notes.forged.body": "Stolen",
 	}).AssertStatus(http.StatusNotFound).AssertJSONPath("message", "db: no row in persisted_notes matched the query")
 	client.AssertDatabaseHas("persisted_notes", db.Values{"id": records["skipped"].ID, "body": "skipped"}).
@@ -1914,7 +1938,7 @@ func TestPersistenceRunsRelationshipDataQueryAndRecordHooksForARepeaterAndASecti
 	assertJSONEqual(t, events, []string{"created Forged"})
 	events = nil
 
-	assertSubmitted(t, submit(client, map[string]any{
+	assertSubmitted(t, submitEdit(client, map[string]any{
 		"title": "Saved", "details.summary": " Summary ", "notes": []string{"first", "new"},
 		"notes.first._record": records["first"].ID, "notes.first.body": "First", "notes.new.body": "Second",
 	}))

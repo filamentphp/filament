@@ -185,6 +185,22 @@ For a standalone control, use `Select` with `value` and `onValueChange`, or `def
 
 Pass the backend's option `label` and selected `optionLabels` through unchanged. Filament renders strings literally, sanitizes HTML without interactive links, and uses the accompanying plain text for filtering and accessible names. Keep both search results and selected labels restricted to records the user may see.
 
+## Reusing a radio group
+
+Use `builtInRenderers.radio` for a field that sends `RadioFieldProps`. Pass a flat list of `options` and a `descriptions` object keyed by option value. The field holds a string or `null`.
+
+For example, to show an existing radio field as cards in your own schema:
+
+```tsx
+import { builtInRenderers, type ComponentRenderer, type RadioFieldProps } from '@filament-hq/ui/react'
+
+export const plans: ComponentRenderer<RadioFieldProps> = (props, context) => (
+    builtInRenderers.radio({ ...props, cards: true }, context)
+)
+```
+
+The [conflict review modal](#reviewing-concurrent-edits) uses the registered `radio` renderer too. If you replace it, keep each option's description visible and bind the choice with `useField()`. The review stores choices separately from the draft.
+
 ## Sending changes to the server
 
 On pages that [submit a form directly](pages-and-schemas#submitting-a-form-directly), edits stay local until submission. Give your input the field's full `name` so the browser includes it in the form.
@@ -195,6 +211,24 @@ Call `setValue()` as the user types, `commit()` when they choose a value, and `b
 - `commit()` sends at once, or after `live.debounce` when it's set, even with `live.onBlur`.
 
 Live updates, writing methods and submissions run one at a time, in order, and each sends the whole form's current values.
+
+### Reviewing concurrent edits
+
+Use `useField()` for edits and give each field a descriptive `label`. When the backend supplies `FormProps.editBaseline`, Filament sends this opaque value with every queued form write: live updates, writing methods and submissions, including inside a modal. Read requests don't include it. Only form submissions include `resolutions`.
+
+When a hook reveals a new field, the server can return an extended `MethodResponse.editBaseline` alongside the field's initial value in `state`. Filament uses the extension on the next write without replacing the original values of existing fields or clearing unrelated choices. If the response omits the extension, Filament keeps the current baseline.
+
+After a successful edit, Filament uses `submitted.state` and `submitted.schema` with the new `submitted.editBaseline`, even if the action sets `resetFormAfterSubmit`. When the form starts without a baseline, `resetFormAfterSubmit` restores the opening form without the new record's baseline so you can create another record.
+
+A `MethodResponse` with `conflict` means nothing was saved, even though the request returned HTTP 200:
+
+- For field conflicts, Filament asks the user which values to keep in a review modal. Closing it keeps the draft and choices. Editing a field resets its choice. Filament shows the original value only when the server supplies both `draft` and `saved` for comparison. Don't display a custom field's raw state in place of a withheld comparison. The next submission sends `resolutions` by field state path, each with the comparison's `token` and a `choice` of `draft` or `saved`. The server checks each choice again.
+- If `conflict.reason` is `structure` or `reload`, field choices can't resolve the conflict. Filament keeps the draft visible but prevents resubmission. The user can open the latest version in a new tab, compare the two and reapply their changes there.
+- If `conflict.reason` is `unavailable`, Filament removes the affected form and cancels its queued requests.
+
+If the parent form removes a modal editor during a conflict or while the user is still typing after submitting, Filament shows the unsaved draft for copying unless access was revoked. The draft only lasts until the user discards it or leaves the page.
+
+When submitting a form with `editBaseline`, Filament treats HTTP 401, 403 and 404 as an unavailable record. If the record remains readable but the server denies an operation, such as deleting a related record, return `X-Filament-Edit-Refusal: operation`. In that case, and for submissions without `editBaseline`, Filament shows the refusal and keeps the draft.
 
 ## Converting values when props change
 

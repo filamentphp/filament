@@ -385,10 +385,18 @@ func collect(resolved *tree, from *FormState, except string) *FormState {
 // have the same keys each time the form fills.
 func (f *formSettings) initialState(ctx context.Context, key string) (*FormState, error) {
 	var source fieldSource
+	var loaded map[relatedKey]any
 	if f.persistence != nil {
 		if err := f.persistence.read(newContext(ctx, nil)); err != nil {
 			return nil, err
 		}
+		bound := newContext(ctx, nil)
+		loaded, _ = ctx.Value(editFillKey{}).(map[relatedKey]any)
+		if loaded == nil {
+			loaded = map[relatedKey]any{}
+			bound.Context = context.WithValue(bound.Context, editFillKey{}, loaded)
+		}
+		ctx = bound
 	} else {
 		filled, err := f.filledValues(ctx, key)
 		if err != nil {
@@ -407,7 +415,10 @@ func (f *formSettings) initialState(ctx context.Context, key string) (*FormState
 		return nil, err
 	}
 
-	return collect(resolved, values, ""), nil
+	filled := collect(resolved, values, "")
+	filled.loaded = loaded
+
+	return filled, nil
 }
 
 // keyedItems returns a repeater's filled value, or one a callback set, as
@@ -492,7 +503,7 @@ func (i Items) withEdits(edits Items, identity string) Items {
 		selector, supplied := edit.Values[identity]
 		if !retained {
 			i = append(i, Item{Key: edit.Key, Values: map[string]any{identity: selector}})
-		} else if supplied && fmt.Sprint(selector) != fmt.Sprint(i[index].Values[identity]) {
+		} else if supplied && !sameSelector(selector, i[index].Values[identity]) {
 			i[index].Values = map[string]any{identity: selector}
 		}
 	}
@@ -574,6 +585,10 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 		// repeater's items are placed before their fields'.
 		converted := false
 		nextProjected := NewFormState(nil)
+		var filledHelpers map[string]bool
+		if browser && f.persistence != nil && initial == nil {
+			filledHelpers = map[string]bool{}
+		}
 		resolved, err := f.fillMissing(ctx, key, values, false, total, func(field *formField, path string) (any, bool, error) {
 			if at, isLocked := lockedAt[path]; isLocked {
 				// Defaults must read this pass's earlier fields, including
@@ -591,7 +606,13 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 				return cloneValue(at.value), true, nil
 			}
 
-			return source(field, path)
+			value, supplied, err := source(field, path)
+			if filledHelpers != nil && !supplied && field.ItemSchema() == nil {
+				submitted, fixed := field.submitted.Value()
+				filledHelpers[path] = fixed && !submitted
+			}
+
+			return value, supplied, err
 		}, func(here *Context, field *formField, path string, value any) (any, error) {
 			at, isLocked := lockedAt[path]
 			if !isLocked || at.defaulted {
@@ -684,6 +705,12 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 			}
 		}
 
+		// Omitted helpers already went through the server's fill and browser
+		// conversion. Only repeat their defaults if restoration changed a source.
+		if filledHelpers != nil && !slices.ContainsFunc(now, func(path string) bool { return !filledHelpers[path] }) && restored.sameValues(values) {
+			return collect(resolved, values, ""), nil
+		}
+
 		current, err := f.tree(ctx, key, restored)
 		if err != nil {
 			return nil, err
@@ -771,7 +798,7 @@ func (f *formSettings) initialValue(ctx context.Context, key string, resolved *t
 			items, _ := value.(Items)
 			matched := ""
 			for _, item := range items {
-				if fmt.Sprint(item.Values[identity]) == fmt.Sprint(selector) {
+				if sameSelector(item.Values[identity], selector) {
 					matched = item.Key
 					break
 				}

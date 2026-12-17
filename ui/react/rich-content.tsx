@@ -23,31 +23,6 @@ const blockTags = [
     'u',
 ]
 
-const subscribe = () => () => {}
-
-/** Renders plain text during hydration, then sanitized inline HTML when provided. */
-export function InlineContent({
-    content,
-    links = true,
-}: {
-    content: TextContent
-    links?: boolean
-}) {
-    const plain = typeof content === 'string' ? content : content.plain
-    const source = useSyncExternalStore(
-        subscribe,
-        () => (typeof content === 'string' ? null : content.html),
-        () => null,
-    )
-    const html = useMemo(
-        () =>
-            source && sanitizeRichContent(source, { inline: true, links }).html,
-        [source, links],
-    )
-
-    return html ? <span dangerouslySetInnerHTML={{ __html: html }} /> : plain
-}
-
 /** Converts Markdown first, then filters the result before rendering it or reading its text. */
 export function sanitizeRichContent(
     source: string,
@@ -102,4 +77,30 @@ export function sanitizeRichContent(
     }
 
     return { html, plain: body.textContent.replace(/\s+/g, ' ').trim() }
+}
+
+const subscribe = () => () => {}
+
+export function useInlineContent(content: TextContent | null, links = true) {
+    const plain = typeof content === 'string' ? content : (content?.plain ?? '')
+    // Keep the server's plain text until React has hydrated it.
+    const source = useSyncExternalStore(
+        subscribe,
+        () => (typeof content === 'string' ? null : content?.html),
+        () => null,
+    )
+    const html = useMemo(
+        () =>
+            source && sanitizeRichContent(source, { inline: true, links }).html,
+        [source, links],
+    )
+
+    return {
+        plain,
+        label: html ? (
+            <span dangerouslySetInnerHTML={{ __html: html }} />
+        ) : (
+            plain
+        ),
+    }
 }

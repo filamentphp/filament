@@ -44,9 +44,10 @@ class MethodController
             return $upload->respond($page->call($context, $upload));
         }
 
-        abort_if(strlen($request->getContent()) > self::MAX_BODY_BYTES, 413, 'The POST data is too large.');
-
         $form = $request->headers->get('X-Filament-Form');
+        $bytes = strlen($request->getContent());
+        $method = $form === null && $defaultForm === null && $request->isJson();
+        abort_if($bytes > self::MAX_BODY_BYTES * ($method ? 2 : 1), 413, 'The POST data is too large.');
 
         if ($form !== null) {
             return $this->submitDirectly($context, $page, rawurldecode($form));
@@ -80,10 +81,34 @@ class MethodController
                 $fail("The {$attribute} field must not be greater than 1024 bytes.");
             }
         };
+        $targets = [];
         $target = $body;
-        $depth = 0;
 
-        while (true) {
+        while ($target instanceof stdClass) {
+            $targets[] = $target;
+
+            if (is_string($target->editBaseline ?? null)) {
+                $bytes -= strlen($target->editBaseline);
+
+                foreach ((array) ($target->resolutions ?? []) as $resolution) {
+                    if ($resolution instanceof stdClass && is_string($resolution->token ?? null)) {
+                        $bytes -= strlen($resolution->token);
+                    }
+                }
+            }
+
+            $arguments = $target->arguments ?? null;
+
+            if (! $arguments instanceof stdClass || ! in_array($target->method ?? null, ['surface', 'readSurface', 'applySurface'], true)) {
+                break;
+            }
+
+            $target = $arguments->request ?? null;
+        }
+
+        abort_if($bytes > self::MAX_BODY_BYTES, 413, 'The POST data is too large.');
+
+        foreach ($targets as $depth => $target) {
             $data = get_object_vars($target);
             Validator::make($data, [
                 'component' => ['required', 'string', $maxBytes],
@@ -108,13 +133,6 @@ class MethodController
             if (isset($arguments->mount) && ! $arguments->mount instanceof stdClass) {
                 throw ValidationException::withMessages(['mount' => 'The mount field must be an object.']);
             }
-
-            if ($data['method'] === 'prepareSurface' || ! ($arguments->request ?? null) instanceof stdClass) {
-                break;
-            }
-
-            $target = $arguments->request;
-            $depth++;
         }
 
         $decoded['arguments'] ??= [];

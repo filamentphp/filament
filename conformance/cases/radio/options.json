@@ -1,0 +1,151 @@
+{
+    "description": "Radio choices use string keys, keep descriptions and disabled options on cards, and distinguish a negative boolean choice from no choice.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/radio",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "settings",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "status": null,
+                                            "notify": null
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "radio",
+                                            "key": "settings.status",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "status",
+                                                "required": true,
+                                                "options": [
+                                                    {
+                                                        "value": "draft",
+                                                        "label": "Draft"
+                                                    },
+                                                    {
+                                                        "value": "published",
+                                                        "label": "Published"
+                                                    },
+                                                    {
+                                                        "value": "archived",
+                                                        "label": "Archived",
+                                                        "disabled": true
+                                                    }
+                                                ],
+                                                "descriptions": {
+                                                    "draft": "Not visible"
+                                                },
+                                                "cards": true,
+                                                "inline": false
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "radio",
+                                            "key": "settings.notify",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "1",
+                                                        "label": "Yes"
+                                                    },
+                                                    {
+                                                        "value": "0",
+                                                        "label": "No"
+                                                    }
+                                                ],
+                                                "descriptions": {},
+                                                "cards": false,
+                                                "inline": true
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/radio",
+                "json": {
+                    "component": "settings",
+                    "method": "submit",
+                    "state": { "status": "archived", "notify": "other" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "status": "The selected status is invalid.",
+                        "notify": "The selected notify is invalid."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/radio",
+                "json": {
+                    "component": "settings",
+                    "method": "submit",
+                    "state": { "status": null, "notify": null }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "status": "The status field is required." }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/radio",
+                "json": {
+                    "component": "settings",
+                    "method": "submit",
+                    "state": { "status": "draft", "notify": "0" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "state": { "status": null, "notify": null }
+                    }
+                }
+            }
+        }
+    ]
+}

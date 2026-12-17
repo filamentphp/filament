@@ -214,14 +214,15 @@ async fn late_database_and_custom_save_failures_roll_back_the_whole_tree_and_all
                 "notes.keep._record": tree.notes[0].0.id, "notes.keep.body": "Updated", "notes.keep.annotation.content": "Updated",
                 "notes.new.body": "Created", "notes.new.annotation.content": "Created"
             });
-            let response = app.post(METHODS).json(common::submit_to("edit", state.clone())).await;
+            let request = common::submit_to("edit", state);
+            let response = app.post(METHODS).json(request.clone()).await;
             response.assert_status(500);
             assert!(response.json().get("submitted").is_none());
             assert_eq!(after_save.load(Ordering::SeqCst), 0);
             assert_tree(&tree).await;
             assert_counts(1, 2).await;
             failing.store(false, Ordering::SeqCst);
-            app.post(METHODS).json(common::submit_to("edit", state)).await.assert_submitted();
+            app.post(METHODS).json(request).await.assert_submitted();
             assert_eq!(after_save.load(Ordering::SeqCst), 1);
             assert_counts(1, 2).await;
             let article = Article::find_or_fail(tree.article.id).await.expect("updated article");

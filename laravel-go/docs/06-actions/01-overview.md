@@ -144,7 +144,7 @@ Pass Laravel rate limits to `RateLimit()`. Each action has a separate limit per 
 
 ### Running code before or after an action
 
-`Before()` runs after validation and rate limiting. Use `After()` to extend an action without replacing its handler. It runs whenever the handler returns a `nil` error, even if it reports a failure. Both hooks require a server handler set with `Action()`.
+`Before()` runs after validation and rate limiting. Use `After()` to extend an action without replacing its handler. It runs whenever the handler returns a `nil` error, even if it reports a failure. Both hooks require a server handler.
 
 Return `filament.ErrHalt` to stop the action and keep the modal open, or `filament.ErrCancel` to dismiss it. Neither applies changes to the draft.
 
@@ -330,6 +330,39 @@ actions.NewAction("editTitle").
 
 A `Schema()` callback reads the surrounding draft when the modal opens and again when it submits. `ctx.Get()` and `ctx.Set()` in the handler read and write that draft. To [preview fields](../infolists/overview#showing-entries-alongside-fields) in the editor, pass a schema with `FromState(true)` to `Schema()`.
 
+### Comparing choices in a modal
+
+Use [radio cards](../forms/radio#displaying-options-as-cards) to compare two options. This action changes only the project's visibility in the surrounding draft. Canceling leaves the draft untouched.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+actions.NewAction("chooseVisibility").
+	Modal(schemas.NewModal().SubmitActionLabel("Apply")).
+	Schema([]filament.Component{
+		forms.NewRadio("visibility").
+			Options([][2]string{{"team", "Team"}, {"company", "Company"}}).
+			Descriptions(map[string]string{
+				"team":    "Only project members can read the brief.",
+				"company": "Everyone in your company can read the brief.",
+			}).
+			Cards(true).
+			Required(true),
+	}).
+	Action(filament.NewWriteMethod(func(ctx *filament.Context, data struct {
+		Visibility string `json:"visibility"`
+	}) (bool, error) {
+		ctx.Set("visibility", data.Visibility)
+
+		return true, nil
+	}))
+```
+
 ### Filling the form on the server
 
 Pass a callback to `FillForm()` to apply the form's normal fill transformations instead of [copying browser values](modals#initializing-from-the-current-owner-draft):
@@ -361,6 +394,151 @@ Keep the callback read-only since it may run again on later requests. Authorize 
 If the handler adds repeater items, check the parent's item limit **before writing to the database**. Filament checks the limit after the transaction ends, so retrying a rejected edit could repeat the write.
 
 Without an operation, `Schema()` displays [read-only content](modals#showing-read-only-content). For multiple forms or persistence, [define the forms on the modal](modals#editing-an-isolated-draft-in-a-modal) instead of combining the two schemas.
+
+## Sharing an action across interfaces
+
+To reuse a project rename in a modal and an import, attach the operation with `Handler()` and register the action on the [resource](../resources/overview). For a button that only opens a dialog, keep the action in the page schema.
+
+```go
+import (
+	"context"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/web"
+
+	"app/models"
+)
+
+type Project struct {
+	ID      int64
+	OwnerID int64
+	Name    string
+	Locked  bool
+}
+
+type RenameInput struct {
+	Name string `json:"name"`
+}
+
+func renameProject(ctx context.Context, project *Project, input RenameInput) (*Project, error) {
+	user := auth.User[models.User](ctx)
+	if err := auth.Allow(user.ID == project.OwnerID && !project.Locked); err != nil {
+		return nil, err
+	}
+
+	name := strings.TrimSpace(input.Name)
+	if name == "" || utf8.RuneCountInString(name) > 80 || strings.EqualFold(name, "admin") {
+		var invalid validation.Errors
+		invalid.Add("name", "Choose another name.")
+
+		return nil, &web.InputError{Fields: invalid}
+	}
+	project.Name = name
+
+	return project, model.Save(ctx, project)
+}
+
+var rename = actions.NewAction("rename").
+	Schema([]filament.Component{
+		forms.NewTextInput("name").
+			Required(true).
+			MaxLength(80),
+	}).
+	Handler(renameProject)
+
+var projects = filament.NewResource[Project]().
+	ModifyQueryUsing(func(ctx context.Context, query *model.Builder[Project]) *model.Builder[Project] {
+		return query.WhereEq("owner_id", auth.User[models.User](ctx).ID)
+	}).
+	Actions(rename)
+```
+
+Filament requires an authenticated caller and loads a fresh model through the [resource query](../resources/overview#restricting-records) on every call. Authorize the write and enforce application rules in the handler: list filters, read permissions, readable attributes and the button's `AuthorizeUsing()` don't authorize the write.
+
+### Placing a shared action in a schema
+
+Use `actions.Lookup()` to customize a copy. The action takes its record key from the saved [subject](../forms/subjects), the signed-in user from the request and its input from the validated modal form:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+func renameLink(projects filament.ResourceReader, project *filament.Subject) (*actions.Action, error) {
+	rename, err := actions.Lookup(projects, "rename")
+	if err != nil {
+		return nil, err
+	}
+
+	return rename.Subject(project).
+		Link().
+		Modal(schemas.NewModal().
+			Heading("Rename project")), nil
+}
+```
+
+Omit `Subject()` if the surrounding schema already resolves the project. Give sibling copies different keys using `Key("quickRename")`.
+
+You may replace `Schema()` on the copy or use `WithoutFillForm()` to remove the inherited initial values. For this rename, keep the `name` field.
+
+If the handler needs no input, use `WithoutSchema().WithoutFillForm()` to remove the form and its initial values. Without a schema, Filament decodes an empty object as input, never the browser arguments.
+
+Filament keeps the shared handler's result on the server. To map different inputs or [report an outcome](#reporting-the-outcome-of-an-action) based on the result, replace the copy's operation with `Action(filament.NewWriteMethod(...))` and call `Run()` inside your callback.
+
+The browser receives the callback's return value. Use the returned model on the server and return only what the browser should receive, such as `return nil, err` for no data.
+
+### Running an action without a page
+
+Call `Run()` on the original typed handler with the resource or panel you registered it on. Another handler with the same name won't match.
+
+For example, after validating an import row, call `project, err := rename.Run(ctx, projects, id, RenameInput{Name: row["display_name"]})`.
+
+`Run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. In a job, supply the same [verified scope](../resources/overview#reading-records-outside-a-request) and use `ctx = auth.WithUser(ctx, &user)` with a trusted user.
+
+Direct calls don't run panel middleware or check [`CanAccessPanel()`](../panels/authentication). Enforce permissions that apply to every caller in the handler.
+
+For a handler that needs a record but no input, use `RecordHandler()` and call `Run(ctx, projects, id)`.
+
+From a form's `SubmitUsing()` callback, map the submitted data in the same way and [map validation errors](#associating-errors-with-inputs) back to the form fields. For ordinary model edits, use [model persistence](../forms/persistence) instead.
+
+### Registering an action without a record
+
+Use `ContextHandler()` when the operation takes only the caller's context. You may register it on a panel or resource. For example, pass your application's `syncCatalogue` function, which authorizes the caller and returns the number of items it synced:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+)
+
+func syncProducts(ctx context.Context, syncCatalogue func(context.Context) (int, error)) (int, error) {
+	sync := actions.NewAction("sync").
+		ContextHandler(syncCatalogue)
+	panel := filament.NewPanel("staff").
+		Actions(sync)
+
+	return sync.Run(ctx, panel)
+}
+```
+
+For an operation that accepts input but no record, use `InputHandler()` and call `Run(ctx, panel, input)`.
+
+`Actions()` replaces the named actions without creating routes. Use unique, nonblank names and register the original handler on each panel or resource, not a copy from `actions.Lookup()`.
+
+For a panel action, look up the button on the panel that serves the page. A button from another panel can't run the shared handler here.
+
+To build the list separately, collect the actions in a `[]filament.RegisteredAction` slice and pass it to `panel.Actions(registered...)` or `projects.Actions(registered...)`.
 
 ## Opening another action after success
 

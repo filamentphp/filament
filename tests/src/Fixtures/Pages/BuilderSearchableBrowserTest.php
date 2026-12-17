@@ -44,6 +44,9 @@ class BuilderSearchableBrowserTest extends Page
         $this->form->fill();
     }
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [

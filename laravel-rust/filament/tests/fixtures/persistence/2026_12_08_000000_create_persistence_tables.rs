@@ -35,5 +35,13 @@ pub async fn migrate(connection: &AnyConnection) -> laravel::Result<()> {
             table.foreign_id("note_id").references("persisted_notes");
             table.string("content");
         })
+        .await?;
+    connection
+        .schema()
+        .create("persisted_attachments", |table| {
+            table.id();
+            table.foreign_id("annotation_id").references("persisted_annotations");
+            table.string("name");
+        })
         .await
 }

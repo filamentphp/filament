@@ -38,7 +38,7 @@ func NewText[V TextContent](content V) *Text {
 // either from ctx each time the text renders. The browser follows a string
 // [Expression] as the user changes the form. An empty string clears it.
 func (t *Text) Content[V TextContent](content V) *Text {
-	t.content = textContentProp(content)
+	t.content = TextContentProp(content)
 
 	return t
 }
@@ -204,7 +204,8 @@ func (t *Text) Render(ctx *Context) (Node, error) {
 	return Node{Type: "text", Props: props}, nil
 }
 
-func textContentProp[V TextContent](content V) interface{ hasCallback() bool } {
+// TextContentProp returns a plain text or HTML prop, preserving the callback's return type.
+func TextContentProp[V TextContent](content V) interface{ hasCallback() bool } {
 	switch any(content).(type) {
 	case HTMLString, func(*Context) (HTMLString, error):
 		return NewProp[HTMLString](content)

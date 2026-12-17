@@ -8,6 +8,7 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
@@ -433,6 +434,92 @@ describe('validation', function (): void {
             ->assertHasFormErrors(['value']);
     });
 
+    it('counts `step()` from the minimum value', function (int | float $value, bool $isValid): void {
+        $component = livewire(TestComponentWithStepSliderOffsetMinimum::class)
+            ->fillForm(['value' => $value])
+            ->call('save');
+
+        $isValid ? $component->assertHasNoFormErrors() : $component->assertHasFormErrors(['value']);
+    })->with([
+        'first step' => [1, true],
+        'third step' => [5, true],
+        'last step' => [9, true],
+        'multiple of the step but not a step' => [2, false],
+        'between two steps' => [4.5, false],
+    ]);
+
+    it('counts `step()` from the minimum value when multiple', function (array $value, bool $isValid): void {
+        $component = livewire(TestComponentWithStepSliderOffsetMinimumMultiple::class)
+            ->fillForm(['value' => $value])
+            ->call('save');
+
+        $isValid ? $component->assertHasNoFormErrors() : $component->assertHasFormErrors(['value.1']);
+    })->with([
+        'on steps' => [[1, 7], true],
+        'off steps' => [[1, 6], false],
+    ]);
+
+    it('validates minimum-relative steps without changing padding or nonlinear rules', function (array $configuration, int | float $value, ?float $expectedState, bool $isMultiple): void {
+        $schema = Schema::make(Livewire::make()->data(['value' => $isMultiple ? [$value] : $value]))
+            ->statePath('data')
+            ->components([
+                Slider::make('value')
+                    ->range($configuration['min'], $configuration['max'])
+                    ->step($configuration['step'])
+                    ->rangePadding($configuration['padding'] ?? null)
+                    ->nonLinearPoints($configuration['points'] ?? null),
+            ]);
+
+        if ($expectedState === null) {
+            expect(fn () => $schema->getState())->toThrow(ValidationException::class);
+
+            return;
+        }
+
+        expect($schema->getState()['value'])->toBe($isMultiple ? [$expectedState] : $expectedState);
+    })->with([
+        'fractional origin and integer step' => [['min' => 0.5, 'max' => 4.5, 'step' => 1], 1.5, 1.5],
+        'integer outside fractional steps' => [['min' => 0.5, 'max' => 4.5, 'step' => 1], 2, null],
+        'original maximum remains selectable' => [['min' => 3, 'max' => 10, 'step' => 2], 10, 10],
+        'negative origin' => [['min' => -3, 'max' => 4, 'step' => 2], -1, -1],
+        'fractional step' => [['min' => 0.15, 'max' => 1.35, 'step' => 0.2], 0.55, 0.55],
+        'fractional off-step value' => [['min' => 0.15, 'max' => 1.35, 'step' => 0.2], 0.4, null],
+        'numeric string step' => [['min' => 0.15, 'max' => 1.35, 'step' => '0.2'], 0.55, 0.55],
+        'padding retains original origin' => [['min' => 3, 'max' => 15, 'step' => 2, 'padding' => [1, 2]], 5, 5],
+        'padded minimum is not an origin' => [['min' => 3, 'max' => 15, 'step' => 2, 'padding' => [1, 2]], 4, null],
+        'padding excludes original maximum' => [['min' => 3, 'max' => 15, 'step' => 2, 'padding' => [1, 2]], 15, null],
+        'nonlinear sections retain validation' => [['min' => 3, 'max' => 15, 'step' => 2, 'points' => ['50%' => [8, 3]]], 14, 14],
+        'nonlinear global rule still rejects' => [['min' => 3, 'max' => 15, 'step' => 2, 'points' => ['50%' => [8, 3]]], 11, null],
+    ])->with([false, true]);
+
+    it('preserves named step failures and custom messages', function (int $step, string $rule, string $messageSource, bool $isMultiple): void {
+        $owner = ($messageSource === 'owner') ? TestComponentWithStepSliderMessages::make() : Livewire::make();
+        $attribute = $isMultiple ? 'data.value.0' : 'data.value';
+        $field = Slider::make('value')->range(0.5, 10.5)->step($step);
+
+        if ($messageSource === 'field') {
+            $field->validationMessages([$rule => 'Choose an offered value.']);
+        } elseif ($messageSource === 'translation') {
+            app('translator')->addLines([
+                'validation.custom.' . ($isMultiple ? 'data.value.*' : 'data.value') . ".{$rule}" => 'Choose an offered value.',
+            ], 'en');
+        } elseif ($messageSource === 'replacer') {
+            Validator::replacer($rule, static fn (): string => 'Choose an offered value.');
+        }
+
+        $schema = Schema::make($owner->data(['value' => $isMultiple ? [1.75] : 1.75]))
+            ->statePath('data')
+            ->components([$field]);
+
+        try {
+            $schema->getState();
+            $this->fail('Expected step validation to fail.');
+        } catch (ValidationException $exception) {
+            expect($exception->errors()[$attribute])->toBe(['Choose an offered value.'])
+                ->and($exception->validator->failed()[$attribute])->toHaveKey(($step === 1) ? 'Integer' : 'MultipleOf');
+        }
+    })->with([[1, 'integer'], [2, 'multiple_of']])->with(['field', 'owner', 'translation', 'replacer'])->with([false, true]);
+
     it('rejects values below min with padding', function (): void {
         livewire(TestComponentWithPaddedSlider::class)
             ->fillForm(['value' => 5])
@@ -612,6 +699,18 @@ describe('rendering', function (): void {
 });
 
 describe('browser interactions', function (): void {
+    it('saves keyboard-selected steps and the original maximum', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        visit('/slider-browser-test')
+            ->keys('[role="slider"]', 'ArrowRight')
+            ->click('Save')
+            ->assertSeeIn('[data-testid="saved-slider-value"]', '5')
+            ->keys('[role="slider"]', 'End')
+            ->click('Save')
+            ->assertSeeIn('[data-testid="saved-slider-value"]', '10');
+    });
+
     it('can render `Slider` in the browser', function (): void {
         $this->actingAs(User::factory()->create());
 
@@ -664,6 +763,57 @@ class TestComponentWithStepSliderDecimal extends Livewire
     {
         $this->form->getState();
     }
+}
+
+class TestComponentWithStepSliderOffsetMinimum extends Livewire
+{
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Slider::make('value')
+                    ->minValue(1)
+                    ->maxValue(9)
+                    ->step(2),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+}
+
+class TestComponentWithStepSliderOffsetMinimumMultiple extends Livewire
+{
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Slider::make('value')
+                    ->minValue(1)
+                    ->maxValue(9)
+                    ->step(2)
+                    ->default([1, 9]),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+}
+
+class TestComponentWithStepSliderMessages extends Livewire
+{
+    protected $messages = [
+        'data.value.integer' => 'Choose an offered value.',
+        'data.value.multiple_of' => 'Choose an offered value.',
+        'data.value.*.integer' => 'Choose an offered value.',
+        'data.value.*.multiple_of' => 'Choose an offered value.',
+    ];
 }
 
 class TestComponentWithPaddedSlider extends Livewire

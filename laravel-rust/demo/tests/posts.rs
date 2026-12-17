@@ -24,6 +24,7 @@ async fn creating_a_post_replaces_its_subject_and_reauthorizes_it_on_the_next_re
     created
         .assert_ok()
         .assert_json_missing_path("errors")
+        .assert_json_missing_path("submitted.editBaseline")
         .assert_json_path("submitted.state.headline", "First post");
     let mut post = Post::query().first().await.expect("query").expect("post");
     assert_eq!(post.title, "First post");
@@ -106,16 +107,15 @@ async fn only_the_server_selected_owned_post_can_be_edited(app: Application) {
         .await
         .expect("foreign");
     let selection = json!({ "post_editor": { user.id.to_string(): owned.id } });
-    app.get("/app/posts")
+    let opened = app
+        .get("/app/posts")
         .acting_as(&user)
         .with_session(selection.clone())
-        .await
-        .assert_ok()
-        .assert_inertia()
-        .equals(
-            "page.schema.0.schema.0.props.state.headline",
-            owned.title.clone(),
-        );
+        .await;
+    opened.assert_ok().assert_inertia().equals(
+        "page.schema.0.schema.0.props.state.headline",
+        owned.title.clone(),
+    );
     app.post("/app/posts").acting_as(&user).with_session(selection)
         .json(json!({ "component": "post", "method": "submit", "state": { "headline": "Owned update", "body": null, "id": foreign.id } }))
         .await.assert_ok().assert_json_missing_path("errors");

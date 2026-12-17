@@ -23,7 +23,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::forms::CallbackFuture;
-use crate::panel::{MAX_ADDRESS_BYTES, Settings, limit_body};
+use crate::panel::{
+    MAX_ADDRESS_BYTES, MAX_METHOD_BODY, Settings, limit_body, limit_multipart_text,
+};
 use crate::props::Prop;
 use crate::schemas::{Component, Inner};
 use crate::{Context, Page};
@@ -574,6 +576,7 @@ impl Operation {
         request: &mut Request,
     ) -> laravel::Result<(Self, Map<String, Value>)> {
         if action == "upload" {
+            limit_multipart_text(&request.parse()?)?;
             let input = request
                 .validate::<Multipart>()
                 .await
@@ -619,8 +622,12 @@ impl Operation {
         };
         // Use method input semantics for the component and state, but never let
         // `TrimStrings` turn a reference or ticket into a different identifier.
-        let mut body: Map<String, Value> = serde_json::from_slice(request.content().or_abort(422)?)
-            .map_err(|_| laravel::abort(422))?;
+        let content = request.content().or_abort(422)?;
+        if content.len() > MAX_METHOD_BODY {
+            return Err(laravel::abort(413));
+        }
+        let mut body: Map<String, Value> =
+            serde_json::from_slice(content).map_err(|_| laravel::abort(422))?;
         let mut parsed: Map<String, Value> = request.parse()?;
         for key in ["component", "form", "state"] {
             body.remove(key);

@@ -17,3 +17,127 @@
 .fi-fo-actions-error {
     @apply text-fi-tight text-fi-danger m-0 min-w-0 wrap-anywhere;
 }
+
+.fi-fo-review {
+    @apply p-fi-section rounded-fi-surface bg-fi-surface text-fi-text min-w-0 wrap-anywhere;
+
+    container: fi-fo-review / inline-size;
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-surface-shadow);
+
+    & h2 {
+        @apply text-fi-title m-0 text-balance;
+
+        font-weight: var(--font-weight-semibold, 600);
+        letter-spacing: var(--fi-letter-spacing-title);
+    }
+
+    & p {
+        @apply text-fi-tight text-fi-muted m-0 mt-1 text-pretty;
+    }
+}
+
+.fi-fo-review-header {
+    @apply grid items-start gap-3;
+
+    grid-template-columns: auto minmax(0, 1fr) auto;
+
+    & .fi-icon {
+        @apply text-fi-muted;
+    }
+
+    @container fi-fo-review (width < 32rem) {
+        grid-template-columns: auto minmax(0, 1fr);
+
+        & :is(.fi-badge, .fi-btn) {
+            @apply col-start-2 justify-self-start;
+        }
+    }
+}
+
+.fi-modal:has(> .fi-fo-review-fields) {
+    @apply gap-0;
+
+    grid-template-rows: auto minmax(0, 1fr) auto;
+
+    & > .fi-modal-header .fi-modal-description {
+        grid-column: 1 / -1;
+        unicode-bidi: plaintext;
+
+        [dir='rtl'] & {
+            @apply text-right;
+        }
+    }
+
+    & > .fi-fo-review-fields {
+        @apply p-fi-section -mx-fi-section overflow-y-auto;
+    }
+
+    @media (width < 40rem) {
+        width: 100vw;
+        max-width: 100vw;
+        height: 100dvh;
+        max-height: 100dvh;
+        border-radius: 0;
+
+        & > .fi-modal-header .fi-modal-header-content {
+            @apply grid-cols-1;
+        }
+
+        & > .fi-modal-header .fi-modal-header-after-ctn {
+            grid-area: 1 / 1;
+        }
+    }
+
+    /* On short screens, allow the header to scroll away before it covers the choices. */
+    @media (height < 26rem) {
+        grid-template-rows: auto 1fr auto;
+
+        & > .fi-modal-header {
+            position: static;
+        }
+
+        & > .fi-fo-review-fields {
+            overflow: visible;
+        }
+    }
+}
+
+.fi-fo-review-fields {
+    @apply min-h-0 min-w-0 wrap-anywhere;
+
+    & .fi-fo-radio-label-text > span {
+        @apply text-fi-caption text-fi-label;
+    }
+
+    & .fi-fo-radio-label-description {
+        @apply text-fi-text;
+
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    & .fi-fo-field-label-ctn {
+        @apply items-baseline gap-y-0.5;
+
+        & .fi-fo-field-label {
+            @apply text-fi-text;
+
+            font-weight: var(--font-weight-semibold, 600);
+        }
+
+        & .fi-fo-field-wrp-hint {
+            @apply ms-0 min-w-0;
+        }
+
+        & .fi-fo-field-wrp-hint-content {
+            @apply text-fi-muted text-fi-tight whitespace-pre-wrap;
+        }
+    }
+}
+
+.fi-fo-review-fields > .fi-sc > .fi-sc-item + .fi-sc-item,
+.fi-fo-review > .fi-fo-field {
+    @apply mt-fi-group pt-fi-group;
+
+    border-top: var(--fi-border-width) solid var(--fi-divider-color);
+}

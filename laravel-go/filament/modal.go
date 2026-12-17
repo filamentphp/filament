@@ -405,7 +405,7 @@ func (m *modalSettings) definition(ctx *Context, name string) (modalDefinition, 
 		lazy = *m.lazy
 	}
 	if !lazy {
-		definition.Content, err = m.prepare(ctx, nil)
+		definition.Content, err = m.prepare(ctx, name, nil)
 	}
 
 	return definition, err

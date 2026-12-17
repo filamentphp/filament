@@ -197,14 +197,16 @@ func (p *Page) submitForm(ctx context.Context, key string, input map[string]any)
 // methodResponse is what a component's method sends back, as
 // `MethodResponse` in `ui/core/contract.ts` types it.
 type methodResponse struct {
-	Outcome     string                     `json:"outcome,omitempty"`
-	Message     string                     `json:"message,omitempty"`
-	Replacement *actionReplacement         `json:"replacement,omitempty"`
-	Surfaces    map[string]modalDefinition `json:"surfaces,omitempty"`
-	Completion  *completion                `json:"completion,omitempty"`
-	Result      any                        `json:"result"`
-	State       map[string]any             `json:"state,omitempty"`
+	Outcome      string                     `json:"outcome,omitempty"`
+	Message      string                     `json:"message,omitempty"`
+	Replacement  *actionReplacement         `json:"replacement,omitempty"`
+	Surfaces     map[string]modalDefinition `json:"surfaces,omitempty"`
+	Completion   *completion                `json:"completion,omitempty"`
+	Result       any                        `json:"result"`
+	State        map[string]any             `json:"state,omitempty"`
+	EditBaseline string                     `json:"editBaseline,omitempty"`
 	*submissionErrors
+	Conflict  *editConflict       `json:"conflict,omitempty"`
 	Submitted *submittedForm      `json:"submitted,omitempty"`
 	Schema    []wireNode          `json:"schema,omitzero"`
 	Nodes     map[string]wireNode `json:"nodes,omitempty"`
@@ -237,8 +239,9 @@ func (r *methodResponse) setResult(result any, method string) {
 // submittedForm is a form after a submit succeeded: its values and
 // components as they load again.
 type submittedForm struct {
-	State  map[string]any `json:"state"`
-	Schema []wireNode     `json:"schema"`
+	State        map[string]any `json:"state"`
+	Schema       []wireNode     `json:"schema"`
+	EditBaseline string         `json:"editBaseline,omitempty"`
 }
 
 // requestTarget selects the page component or the one form whose state may
@@ -279,6 +282,10 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 	resolved, err := p.tree(ctx, NewFormState(nil))
 	if err != nil {
 		return response, true, err
+	}
+
+	if request.Method == "filament:authorizeRealtime" || request.Method == "filament:refreshSubject" {
+		return resolved.callRealtime(ctx, request)
 	}
 
 	return resolved.dispatch(ctx, request, nil)

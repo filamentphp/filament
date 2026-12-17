@@ -12,8 +12,9 @@ import (
 // values. A submit that succeeded forgets it, since the handler may change
 // what the callbacks find.
 type memo struct {
-	owner *Context
-	fills map[string]*FormState
+	owner       *Context
+	surfacePath []string
+	fills       map[string]*FormState
 	// filling loads each form's filled values, which uploads trust.
 	filling  map[string]func() (*FormState, error)
 	trees    map[string]*tree

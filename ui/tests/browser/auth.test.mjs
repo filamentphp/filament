@@ -376,6 +376,45 @@ test('direct and ordinary forms isolate edits and errors for the same field name
     ])
 })
 
+test('switching a form to direct submission discards an obsolete review on a preserved visit', async (context) => {
+    const contact = form('Save', { email }, [
+        input('email', 'Contact', 'email'),
+    ])
+    delete contact.props.submitDirectly
+    contact.props.editBaseline = 'opening'
+    const next = { ...form('Next', {}, []), key: 'next' }
+    const page = await start(
+        context,
+        account('login', { schema: [contact, next] }),
+    )
+    await page.route('https://filament.test/admin/login', (route) =>
+        route.fulfill({
+            json: {
+                result: null,
+                conflict: { fields: [{ path: 'email', token: 'changed' }] },
+            },
+        }),
+    )
+    await page.getByLabel('Contact').fill('draft@example.com')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByRole('button', { name: 'Back to form' }).click()
+    await expect(
+        page.locator('form').getByRole('button', { name: 'Save' }),
+    ).toBeDisabled()
+
+    const direct = form('Invite', { email }, contact.schema)
+    await visit(
+        page,
+        'button',
+        'Next',
+        loginUrl,
+        account('login', { schema: [direct, next] }),
+        {},
+    )
+    await expect(page.getByRole('button', { name: 'Invite' })).toBeEnabled()
+    await expect(page.getByLabel('Contact')).toHaveValue(email)
+})
+
 for (const failure of ['lost response', 'forbidden refresh']) {
     test(`a direct form blocks only its own submitters after a ${failure}`, async (context) => {
         const options = {
@@ -514,7 +553,13 @@ test('an ordinary page posts autofilled controls and hidden fields without sendi
                                 live: { onBlur: false, debounce: 1 },
                             }),
                             input('source', 'Source', 'text'),
-                            hidden('queue'),
+                            {
+                                ...hidden('queue'),
+                                props: {
+                                    name: 'queue',
+                                    live: { onBlur: false, debounce: 1 },
+                                },
+                            },
                             {
                                 type: 'select',
                                 key: 'form.region',
@@ -553,6 +598,12 @@ test('an ordinary page posts autofilled controls and hidden fields without sendi
     const contact = page.getByLabel('Contact email')
     await contact.fill('initial@example.com')
     await contact.blur()
+    const queue = page.locator('input[type=hidden][name=queue]')
+    await queue.evaluate((input) => {
+        input.value = 'support'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await expect(queue).toHaveValue('support')
     await contact.evaluate((control, address) => {
         Object.getOwnPropertyDescriptor(
             HTMLInputElement.prototype,
@@ -563,11 +614,14 @@ test('an ordinary page posts autofilled controls and hidden fields without sendi
     await expect(page.getByText('Choose a region')).toBeVisible()
     const increase = page.getByRole('button', { name: 'Increase quantity' })
     await expect(increase).toBeVisible()
+    await queue.evaluate((input) => {
+        input.value = 'priority'
+    })
     support.props.errors = { 'contact.email': 'Use a work address.' }
     await visit(page, 'button', 'Send request', '/admin/tickets', support, {
         'contact.email': email,
         source: 'other',
-        queue: 'billing',
+        queue: 'priority',
         region: null,
         quantity: null,
     })

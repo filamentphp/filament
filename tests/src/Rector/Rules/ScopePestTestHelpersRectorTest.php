@@ -6,7 +6,7 @@ use Iterator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Rector\Testing\PHPUnit\AbstractRectorTestCase;
 
-class ScopePestTestHelpersRectorTest extends AbstractRectorTestCase
+final class ScopePestTestHelpersRectorTest extends AbstractRectorTestCase
 {
     #[DataProvider('provideData')]
     public function test(string $filePath): void

@@ -26,7 +26,7 @@ func NewFieldset[V TextContent](label V) *Fieldset {
 // Label replaces the legend with plain text, HTML, a callback or a string expression.
 // An empty label removes the legend.
 func (f *Fieldset) Label[V TextContent](label V) *Fieldset {
-	f.label = textContentProp(label)
+	f.label = TextContentProp(label)
 
 	return f
 }

@@ -4,6 +4,7 @@ namespace Filament\Tests\Panels\Livewire;
 
 use Filament\Auth\Pages\Register;
 use Filament\Facades\Filament;
+use Filament\FilamentManager;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\IdentifyTenant;
 use Filament\Http\Middleware\SetUpPanel;
@@ -21,6 +22,7 @@ use Livewire\Component;
 use Livewire\Drawer\Utils;
 use Livewire\Livewire;
 use Livewire\Mechanisms\HandleComponents\Checksum;
+use LogicException;
 
 uses(TestCase::class);
 
@@ -156,6 +158,76 @@ it('allows the original panel route and restores its tenant on an update', funct
 
     expect($updatedSnapshot['memo']['filamentPanel'])->toBe($snapshot['memo']['filamentPanel'])
         ->and($updatedSnapshot['memo']['filamentTenant'])->toBe($snapshot['memo']['filamentTenant']);
+});
+
+it('allows panel updates when HTTP requests run in a console runtime', function (string $panelId, string $host): void {
+    Route::middleware("panel:{$panelId}")
+        ->get('/console-runtime-probe', fn (): string => Blade::render('<livewire:panel-route-probe />'));
+
+    $response = $this
+        ->get("https://{$host}/console-runtime-probe")
+        ->assertSuccessful();
+
+    $snapshot = Utils::extractAttributeDataFromHtml($response->getContent(), 'wire:snapshot');
+
+    expect(app()->runningInConsole())->toBeTrue();
+
+    $this->withSession(['_token' => 'console-runtime-token'])
+        ->withHeader('X-CSRF-TOKEN', 'console-runtime-token');
+
+    $environment = app('env');
+    app()->instance('env', 'local');
+
+    try {
+        updatePanelRoute($this, $snapshot, $host)->assertSuccessful();
+        updatePanelRoute($this, $snapshot, 'other.example.test')->assertNotFound();
+
+        foreach (["http://{$host}", "https://{$host}:8443"] as $origin) {
+            $this->postJson($origin . Livewire::getUpdateUri(), [
+                'components' => [[
+                    'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR),
+                    'updates' => [],
+                    'calls' => [['method' => 'record', 'params' => [], 'path' => '']],
+                ]],
+            ])->assertNotFound();
+        }
+
+        expect(PanelRouteProbe::$calls)->toBe(1);
+    } finally {
+        app()->instance('env', $environment);
+    }
+})->with([
+    'no configured domains' => ['admin', 'app.example.test'],
+    'single domain' => ['single-domain', 'example3.com'],
+    'first domain' => ['multi-domain', 'example.com'],
+    'second domain' => ['multi-domain', 'example2.com'],
+]);
+
+it('does not recover from custom domain resolution failures in console runtimes', function (): void {
+    app()->instance('filament', app(RejectingDomainFilamentManager::class));
+    Filament::clearResolvedInstance('filament');
+
+    Route::middleware('panel:admin')
+        ->get('/rejected-domain-probe', fn (): string => Blade::render('<livewire:panel-route-probe />'));
+
+    $response = $this->get('https://app.example.test/rejected-domain-probe')->assertSuccessful();
+    $snapshot = Utils::extractAttributeDataFromHtml($response->getContent(), 'wire:snapshot');
+
+    $this->withSession(['_token' => 'console-runtime-token'])
+        ->withHeader('X-CSRF-TOKEN', 'console-runtime-token')
+        ->withoutExceptionHandling();
+
+    $environment = app('env');
+    app()->instance('env', 'local');
+
+    try {
+        expect(fn () => updatePanelRoute($this, $snapshot, 'app.example.test'))
+            ->toThrow(LogicException::class, 'Application domain rejected.');
+
+        expect(PanelRouteProbe::$calls)->toBe(0);
+    } finally {
+        app()->instance('env', $environment);
+    }
 });
 
 it('rejects replay when an unprotected route matches on another host', function (): void {
@@ -971,6 +1043,14 @@ it('allows non-panel Livewire updates on the original host', function (): void {
 
     expect(PanelRouteProbe::$calls)->toBe(1);
 });
+
+class RejectingDomainFilamentManager extends FilamentManager
+{
+    public function getCurrentDomain(?string $testingDomain = null): string
+    {
+        throw new LogicException('Application domain rejected.');
+    }
+}
 
 class PanelRouteProbe extends Component
 {

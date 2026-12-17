@@ -1,7 +1,9 @@
 import {
+    builtInRenderers,
     openAction,
     registerComponents,
     Schema,
+    type RadioFieldProps,
     type SchemaComponent,
     useComponentMethod,
     useField,
@@ -117,6 +119,41 @@ function RepresentationField({ name }: { name: string }) {
     return <output aria-label={name}>{JSON.stringify(field.value)}</output>
 }
 
+// A disabled fieldset blocks native controls but not a custom editor.
+function EditableField({ name, label }: { name: string; label: string }) {
+    const field = useField({ name, live: null })
+    return (
+        <div
+            role="textbox"
+            aria-label={label}
+            contentEditable
+            suppressContentEditableWarning
+            onInput={(event) => field.setValue(event.currentTarget.textContent)}
+        >
+            {typeof field.value === 'string' ? field.value : ''}
+        </div>
+    )
+}
+
+function CustomValidationField({
+    name,
+    disabled,
+}: {
+    name: string
+    disabled?: boolean
+}) {
+    const field = useField({ name, live: null })
+    return (
+        <input
+            aria-label="Custom member name"
+            aria-invalid={field.error ? true : undefined}
+            disabled={disabled}
+            value={typeof field.value === 'string' ? field.value : ''}
+            onChange={(event) => field.setValue(event.target.value)}
+        />
+    )
+}
+
 function CustomAction({ componentKey }: { componentKey: string }) {
     const { write } = useComponentMethod(componentKey)
     const [controller] = useState(() => new AbortController())
@@ -159,6 +196,24 @@ function ConditionalLayout({ children }: { children: ReactNode }) {
 }
 
 registerComponents({
+    radio: (props: RadioFieldProps, context) =>
+        builtInRenderers.radio(
+            {
+                ...props,
+                extraAttributes: {
+                    ...props.extraAttributes,
+                    'data-application-radio': true,
+                },
+            },
+            context,
+        ),
+    'editable-field': (props: { name: string; label: string }) => (
+        <EditableField {...props} />
+    ),
+    'custom-validation-field': (props: {
+        name: string
+        disabled?: boolean
+    }) => <CustomValidationField {...props} />,
     'custom-action': (_props, { key }) => <CustomAction componentKey={key} />,
     conditional: (_props, { children }) => (
         <ConditionalLayout>{children}</ConditionalLayout>

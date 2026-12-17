@@ -18,6 +18,9 @@ class UnsavedChangesAlertBrowserTest extends Page
 
     protected static bool $shouldRegisterNavigation = false;
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [

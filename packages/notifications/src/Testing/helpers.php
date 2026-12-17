@@ -5,11 +5,10 @@ declare(strict_types=1);
 namespace Filament\Notifications\Testing;
 
 use Filament\Notifications\Notification;
+use Pest\PendingCalls\TestCall;
+use Pest\Support\HigherOrderTapProxy;
 
-/**
- * @return TestCall | TestCase | mixed
- */
-function assertNotified(Notification | string | null $notification = null)
+function assertNotified(Notification | string | null $notification = null): HigherOrderTapProxy | TestCall
 {
     Notification::assertNotified($notification);
 

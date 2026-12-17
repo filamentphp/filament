@@ -26,6 +26,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.laravel.com/auth"
+	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -35,6 +36,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/realtime"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
@@ -558,6 +560,30 @@ func conformanceFixture() *filament.Panel {
 		conformanceCombinations(),
 		subjectConformancePage(),
 		selectDefaultsConformancePage(),
+		filament.NewPage("hidden-fields").Content([]filament.Component{recordingConformanceForm("form",
+			forms.NewHidden("source").Default("  web  ").Required(true).Rules([]validation.Rule{rule.Min(3)}).
+				FillUsing(func(_ *filament.Context, value any) (any, error) {
+					return strings.ToUpper(strings.TrimSpace(value.(string))), nil
+				}).
+				SubmitUsing(func(_ *filament.Context, value any) (any, error) { return strings.ToLower(value.(string)), nil }).
+				Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("seen", ctx.Old.(string)+":"+ctx.String("source"))
+
+				return nil
+			}),
+			forms.NewHidden("seen").Default(""),
+			forms.NewTextInput("private").Hidden(true).Default("server-only"),
+			schemas.NewSection("Metadata").StatePath("meta").Schema([]filament.Component{forms.NewHidden("code").Default("draft").Required(true)}),
+			forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
+				forms.NewHidden("code").Default("fallback").Required(true).
+					FillUsing(func(_ *filament.Context, value any) (any, error) {
+						return strings.ToUpper(strings.TrimSpace(value.(string))), nil
+					}).
+					SubmitUsing(func(_ *filament.Context, value any) (any, error) { return strings.ToLower(value.(string)), nil }),
+			}),
+		).FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"rows": []any{map[string]any{"code": "  row  "}}}, nil
+		})}),
 		filament.NewPage("file-upload").Content([]filament.Component{acceptingConformanceForm("files",
 			forms.NewFileUpload("cover").Upload(policy).Required(true),
 			forms.NewFileUpload("photos").Upload(policy).Multiple(true).WithFileNames(true).
@@ -579,6 +605,14 @@ func conformanceFixture() *filament.Panel {
 			acceptingConformanceForm("files.archive", forms.NewFileUpload("documents").Upload(policy)),
 		}),
 		persistenceConformancePage(),
+		manualEditConformancePage(),
+		filament.NewPage("radio").Content([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{
+			forms.NewRadio("status").Options([][2]string{{"draft", "Draft"}, {"published", "Published"}, {"archived", "Archived"}}).
+				Descriptions(map[string]string{"draft": "Not visible"}).
+				DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "archived", nil }).
+				Cards(true).Required(true),
+			forms.NewRadio("notify").Boolean().Inline(true),
+		})}),
 		conformanceSelects(),
 		conformanceSelectActions(),
 		conformanceSelectLabels(),
@@ -591,6 +625,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceSectionCollapse(),
 		conformanceUnorderedList(),
 		conformanceTextPresentation(),
+		conformanceEmptyStates(),
 		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
@@ -924,10 +959,49 @@ func conformanceFixture() *filament.Panel {
 		conformanceRegressionsPage(),
 		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
 		filament.NewPage("validation-shortcuts").Content([]filament.Component{conformanceValidationShortcuts()}),
+		filament.NewPage("record-updates").Content([]filament.Component{
+			schemas.NewSection("Summary").Key("summary").
+				Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {
+					return &persistedArticle{ID: 7}, nil
+				})).
+				Realtime(func(ctx *filament.Context) (bool, error) {
+					article, err := ctx.Subject[persistedArticle]()
+
+					return article != nil && article.ID == 7, err
+				}).Schema([]filament.Component{schemas.NewText("Published")}),
+			&staticRecordText{schemas.NewText("Static").Key("static").Realtime(true).Realtime(false)},
+		}),
+		filament.NewPage("shipment").Content([]filament.Component{
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
+				shipment, err := ctx.Subject[map[string]any]()
+				if err != nil {
+					return "", err
+				}
+
+				return (*shipment)["status"].(string), nil
+			}).Key("status").
+				Subject(filament.NewMapSubject(map[string]any{"id": 7, "status": "In transit"})).
+				SubjectKey(func(ctx *filament.Context) (string, error) {
+					shipment, err := ctx.Subject[map[string]any]()
+					if err != nil {
+						return "", err
+					}
+
+					return fmt.Sprintf("shipments.%v", (*shipment)["id"]), nil
+				}).Realtime(true),
+		}),
 		filament.NewPage("numbers").Title("Numbers").Content([]filament.Component{conformanceNumbers()}),
 		filament.NewPage("text-colors").Content([]filament.Component{conformanceTextColors()}),
 		filament.NewPage("custom-colors").Content([]filament.Component{conformanceCustomColors()}),
 	)
+}
+
+type staticRecordText struct{ *schemas.Text }
+
+func (*staticRecordText) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"refreshSubject": filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "custom", nil }),
+	}
 }
 
 func conformanceCustomColors() *forms.Form {
@@ -2049,6 +2123,31 @@ func conformanceSections() *filament.Page {
 	})
 }
 
+func conformanceEmptyStates() *filament.Page {
+	return filament.NewPage("empty-states").Content([]filament.Component{
+		schemas.NewEmptyState("No results").Footer("Old").WithoutFooter(),
+		schemas.NewEmptyState("Members").Key("members").
+			Heading(filament.HTMLString("No <strong>members</strong> yet")).HeadingLevel(schemas.HeadingLevelH3).
+			Description(func(*filament.Context) (filament.HTMLString, error) { return "Invite a <em>teammate</em>.", nil }).
+			Icon(filament.HeroiconOutlinedUsers).IconColor(filament.ColorIndigo).IconSize(filament.IconSizeMedium).
+			Compact(true).Contained(false).
+			Footer(func(*filament.Context) ([]filament.Component, error) {
+				return []filament.Component{
+					newConformanceNode("help", "", nil),
+					actions.NewAction("invite").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) { return "Invited", nil })),
+					actions.NewAction("import").AuthorizeUsing(func(*filament.Context) error { return auth.Allow(false) }).
+						Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) { return "Imported", nil })),
+				}, nil
+			}),
+		forms.NewForm("search").Schema([]filament.Component{
+			forms.NewTextInput("query").Default("Ada"),
+			schemas.NewEmptyState(filament.When(filament.State("query").IsFilled(), "No matches", "No users")).
+				Description(func(ctx *filament.Context) (string, error) { return "Search: " + ctx.String("query"), nil }).
+				Compact(filament.State("query").IsFilled()),
+		}),
+	})
+}
+
 func conformanceTextPresentation() *filament.Page {
 	return filament.NewPage("text-presentation").Content([]filament.Component{
 		schemas.NewText("28o.-AK%D").FontFamily(filament.FontFamilyMono).Tooltip("Your secret recovery code").
@@ -2969,8 +3068,14 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					)),
 				).Columns(2))
 			})
-			client := newApp(t, true, conformanceFixture(), navigationConformancePanel(), staff, projects).WithoutRedirects()
-			var uploaded string
+			updates := realtime.New().Observe[persistedArticle]().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
+			client := newApp(t, true, conformanceFixture(), navigationConformancePanel(), staff, projects, updates).WithoutRedirects()
+			var uploaded, realtimeScope, editBaseline, detailsBaseline, comparison string
+			if strings.HasPrefix(filepath.ToSlash(name), "cases/persistence/") {
+				if err := model.Create(client.Context(), &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			for index, step := range testCase.Steps {
 				expected := step.Response
@@ -2988,15 +3093,60 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					body[key] = uploaded
 				}
 				requestBody, _ := step.Request["json"].(map[string]any)
+				switch requestBody["editBaseline"] {
+				case "$editBaseline":
+					if editBaseline == "" {
+						t.Fatal("no previous edit form")
+					}
+					requestBody["editBaseline"] = editBaseline
+				case "$detailsBaseline":
+					if detailsBaseline == "" {
+						t.Fatal("no previous details form")
+					}
+					requestBody["editBaseline"] = detailsBaseline
+				}
+				resolutions, _ := requestBody["resolutions"].(map[string]any)
+				for _, resolution := range resolutions {
+					choice, _ := resolution.(map[string]any)
+					if choice["token"] == "$comparison" {
+						if comparison == "" {
+							t.Fatal("no previous comparison")
+						}
+						choice["token"] = comparison
+					}
+				}
 				responseBody, _ := expected["json"].(map[string]any)
 				state, _ := requestBody["state"].(map[string]any)
 				replaceUpload(requestBody, "reference")
 				replaceUpload(responseBody, "reference")
 				replaceUpload(state, "cover")
+				arguments, _ := requestBody["arguments"].(map[string]any)
+				if arguments["scope"] == "$realtimeScope" {
+					if realtimeScope == "" {
+						t.Fatal("no previous real-time subscription")
+					}
+					arguments["scope"] = realtimeScope
+				}
 				response := client.Do(conformanceRequest(t, step.Request))
 
 				if problems := checkConformance(step.Request, expected, response, contract); len(problems) > 0 {
 					t.Fatalf("step %d:\n  %s", index+1, strings.Join(problems, "\n  "))
+				}
+				if path := step.Request["path"]; (path == "/admin/persistence" || path == "/admin/manual-edit") && response.Status == http.StatusOK {
+					if step.Request["method"] == http.MethodGet && path == "/admin/manual-edit" {
+						editBaseline = response.Prop[string]("page.schema.0.props.editBaseline")
+					} else if step.Request["method"] == http.MethodGet {
+						editBaseline = response.Prop[string]("page.schema.1.props.editBaseline")
+						detailsBaseline = response.Prop[string]("page.schema.2.props.editBaseline")
+					} else if extended, ok := response.JSON[map[string]any]()["editBaseline"].(string); ok && requestBody["component"] == "details" {
+						detailsBaseline = extended
+					}
+					if conflict := response.JSON[methodConflict]().Conflict; len(conflict.Fields) > 0 {
+						comparison = conflict.Fields[0]["token"].(string)
+					}
+				}
+				if step.Request["method"] == http.MethodGet && (step.Request["path"] == "/admin/record-updates" || step.Request["path"] == "/admin/shipment") {
+					realtimeScope = response.Prop[string]("page.schema.0.realtime.scope")
 				}
 				headers, _ := step.Request["headers"].(map[string]any)
 				if headers["X-Filament-Upload"] != nil && response.Status == http.StatusCreated {

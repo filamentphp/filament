@@ -131,6 +131,7 @@ impl DisplayItems {
                 key: Some(keys.join(".")),
                 hidden: false,
                 hidden_when: None,
+                realtime: None,
                 items_from: None,
                 props: Map::new(),
                 expressions: Map::new(),

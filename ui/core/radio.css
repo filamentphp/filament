@@ -1,0 +1,114 @@
+.fi-fo-radio {
+    @apply gap-x-fi-group gap-y-fi-field text-fi-tight grid min-w-0 wrap-anywhere;
+
+    font-weight: var(--font-weight-medium, 500);
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
+
+    &.fi-inline {
+        @apply flex flex-wrap;
+    }
+
+    &.fi-grid-direction-col {
+        grid-auto-flow: column;
+        grid-template-rows: repeat(
+            round(up, var(--option-count, 1) / var(--grid-columns), 1),
+            auto
+        );
+    }
+
+    &.fi-fo-radio-cards:not([data-columns]) {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    }
+
+    & .fi-fo-radio-label {
+        @apply gap-fi-control-inline flex min-w-0 cursor-pointer items-start;
+
+        min-height: var(--fi-control-min-height);
+
+        &:has([data-disabled]) {
+            @apply cursor-not-allowed opacity-60;
+        }
+    }
+
+    & :where(.fi-fo-radio-label-description) {
+        @apply text-fi-label block whitespace-pre-wrap;
+
+        font-weight: var(--font-weight-normal, 400);
+    }
+
+    &:not(.fi-fo-radio-cards) {
+        @apply gap-y-0;
+
+        & .fi-fo-radio-label {
+            @apply items-center;
+        }
+
+        & .fi-radio-input:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            box-shadow: 0 0 0 var(--fi-focus-halo-width)
+                var(--fi-focus-halo-color);
+        }
+    }
+
+    &.fi-fo-radio-cards .fi-fo-radio-label {
+        @apply rounded-fi px-fi-control-inline py-fi-control-inline;
+
+        outline: var(--fi-border-width) solid var(--fi-control-ring-color);
+        box-shadow: var(--fi-control-shadow);
+        transition:
+            background-color var(--fi-motion-duration) var(--fi-motion-easing),
+            outline-color var(--fi-motion-duration) var(--fi-motion-easing),
+            box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
+
+        &:where(:hover:not(:has([data-disabled]))) {
+            @apply bg-fi-hover;
+
+            outline-color: var(--fi-control-hover-ring-color);
+        }
+
+        &:has([data-checked]) {
+            outline-color: var(--fi-selected-indicator-color);
+            background-color: color-mix(
+                in oklab,
+                var(--fi-selected-indicator-color) 6%,
+                transparent
+            );
+        }
+
+        &:has(:focus-visible) {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            box-shadow:
+                var(--fi-control-shadow),
+                0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+        }
+
+        &:has(.fi-invalid) {
+            outline-color: var(--fi-danger-ring-color);
+        }
+
+        & .fi-fo-radio-label-text > span:has(+ .fi-fo-radio-label-description) {
+            @apply mb-1 block;
+        }
+    }
+
+    & .fi-radio-input {
+        @apply text-fi-muted grid size-4 shrink-0 cursor-[inherit] place-items-center rounded-full bg-transparent p-0 outline-none;
+
+        border: var(--fi-border-width) solid currentColor;
+
+        &[data-checked] {
+            color: var(--fi-selected-indicator-color);
+        }
+
+        &.fi-invalid {
+            color: var(--fi-danger-ring-color);
+        }
+
+        & > * {
+            @apply size-2 rounded-full bg-current;
+        }
+    }
+}

@@ -145,7 +145,7 @@ Pass a trusted cache key and a Laravel `Limit` to `rate_limit()`. Include the au
 
 ### Running code before or after an action
 
-`before()` runs after validation and rate limiting. Use `after()` to extend an action without replacing its handler. It runs whenever the handler returns `Ok`, even if it reports a failure. Both hooks require a server handler set with `action()`.
+`before()` runs after validation and rate limiting. Use `after()` to extend an action without replacing its handler. It runs whenever the handler returns `Ok`, even if it reports a failure. Both hooks require a server handler.
 
 Return `Err(context.halt())` to stop the action and keep the modal open, or `Err(context.cancel())` to dismiss it. Neither applies changes to the draft.
 
@@ -311,6 +311,37 @@ Action::new("editTitle")
 
 <DynamicSetting language="rust" methods="schema()" expressions="none" />
 
+### Comparing choices in a modal
+
+Use [radio cards](../forms/radio#displaying-options-as-cards) to compare two options. This action changes only the project's visibility in the surrounding draft. Canceling leaves the draft untouched.
+
+```rust
+use filament::actions::Action;
+use filament::forms::Radio;
+use filament::schemas::{Method, Modal};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Choice {
+    visibility: String,
+}
+
+Action::new("chooseVisibility")
+    .modal(Modal::new().submit_action_label("Apply"))
+    .schema([Radio::new("visibility")
+        .options([("team", "Team"), ("company", "Company")])
+        .descriptions([
+            ("team", "Only project members can read the brief."),
+            ("company", "Everyone in your company can read the brief."),
+        ])
+        .cards(true)
+        .required(true)])
+    .action(Method::write(|context, data: Choice| async move {
+        context.set("visibility", data.visibility);
+        Ok(())
+    }))
+```
+
 ### Filling the form on the server
 
 Pass a callback to `fill_form()` to apply the form's normal fill transformations instead of [copying browser values](modals#initializing-from-the-current-owner-draft):
@@ -346,6 +377,144 @@ Keep the callback read-only since it may run again on later requests. Authorize 
 If the handler adds repeater items, check the parent's item limit **before writing to the database**. Filament checks the limit after the transaction ends, so retrying a rejected edit could repeat the write.
 
 Without an operation, `schema()` displays [read-only content](modals#showing-read-only-content). For multiple forms or persistence, [define the forms on the modal](modals#editing-an-isolated-draft-in-a-modal) instead of combining the two schemas.
+
+## Sharing an action across interfaces
+
+To reuse a project rename in a modal and an import, pass an async function to `handler()` and register the action on the [resource](../resources/overview). For a button that only opens a dialog, keep the action in the page schema.
+
+Use the `User` type configured for your application's Laravel guard. This example assumes it has a verified `organization_id` and an `editor` flag:
+
+```rust
+use std::sync::Arc;
+
+use filament::Subject;
+use filament::actions::Action;
+use filament::forms::TextInput;
+use filament::resources::Resource;
+use filament::schemas::Modal;
+use laravel::validation::InvalidInput;
+use serde::Deserialize;
+
+use crate::models::{Project, User};
+
+#[derive(Deserialize)]
+struct Rename {
+    name: String,
+}
+
+async fn rename_project(
+    user: &User,
+    mut project: Project,
+    input: Rename,
+) -> laravel::Result<Project> {
+    if !user.editor {
+        return Err(laravel::abort(403));
+    }
+
+    let name = input.name.trim();
+    if name.is_empty() || name.chars().count() > 80 || name.eq_ignore_ascii_case("admin") {
+        return Err(InvalidInput::new()
+            .with("name", "Choose another name.")
+            .into());
+    }
+
+    project.update().name(name).await?;
+    Ok(project)
+}
+
+let rename = Action::new("rename")
+    .schema([TextInput::new("name")
+        .required(true)
+        .max_length(80)])
+    .handler(rename_project);
+
+let projects = Arc::new(Resource::new(Project::query)
+    .modify_query_using(|user: &User, query| {
+        query.filter(Project::organization_id.eq(user.organization_id))
+    })
+    .actions([&rename]));
+
+let rename_link = |subject: Subject| -> laravel::Result<Action> {
+    Ok(rename.for_subject(&projects)?
+        .subject(subject)
+        .link()
+        .modal(Modal::new()
+            .heading("Rename project")))
+};
+
+let rename_from_row = async |user: &User, id: u64, display_name: String| {
+    let input = Rename { name: display_name };
+
+    rename.run(&projects, user, id, input).await
+};
+```
+
+Keep the typed handle returned by `handler()`. Another handle with the same name won't match the registration. Filament loads a fresh model through the [resource query](../resources/overview#restricting-records) on every call.
+
+Authorize the write and enforce application rules in the handler. List filters, read policies and readable attributes apply to reads, and the button's `authorize()` only applies to that interface.
+
+### Placing a shared action in a schema
+
+Use `rename.for_subject(&projects)?.link()` to place a copy in a schema with a `Project` [subject](../forms/subjects). The copy takes the record key from the subject, the signed-in user from the request and its input from the validated modal form.
+
+`for_subject()` requires an `Arc` of the registered resource and an `Authenticatable` caller. You may pass the same `Arc` to `Panel::resources()`.
+
+You may replace `schema()`, `modal()` or the trigger on each copy. For two copies in the same container, give the second a different key, such as `rename.for_subject(&projects)?.key("quickRename").link()`. This doesn't change the registered name.
+
+For this rename, keep the `name` field. If the handler needs no input, use `without_schema()` and `without_fill_form()` to remove the form and its initial values. Without a form, Filament decodes an empty object as input, never the browser arguments.
+
+Filament doesn't send the returned model to the browser.
+
+Looking up a typed action by name copies only its settings. Filament rejects that copy in a schema unless you replace the operation. Use `rename.for_subject(&projects)?` to keep the handler.
+
+For a different caller type or to [report an outcome](#reporting-the-outcome-of-an-action) based on the result, use `projects.action("rename")?.action(Method::write(...))` and call `run()` inside the callback.
+
+You may also register an ordinary UI action alongside a typed handler with `actions([&rename, &preview])`. In that case, `projects.action("preview")?` keeps the UI callback.
+
+`Method::write()` sends its return value to the browser. Return `Ok(())` instead of returning a private result.
+
+### Running an action without a page
+
+After validating an import row, pass the resource, verified caller, record key and mapped input to `run()`, as in `rename_from_row` above. In a job, verify the caller's access when the job runs.
+
+`run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. Registration doesn't create a route.
+
+Direct calls don't run panel middleware or check [`can_access_panel()`](../panels/authentication). Enforce permissions that apply to every caller in the handler.
+
+From a form's `submit_using()` callback, map the validated data in the same way and [map validation errors](#associating-errors-with-inputs) back to the form fields. For ordinary model edits, use [model persistence](../forms/persistence) instead.
+
+### Running a record action without input
+
+Use `Action::new("archive").record_handler(archive_project)` for a function taking `(&User, Project)`. With `handler()`, the second argument of a two-argument function is application input, not a model loaded by key.
+
+Register both actions with `actions([&rename, &archive])`. Use `archive.for_subject(&projects)?` in a schema or `archive.run(&projects, &user, id).await?` without a page.
+
+### Registering an action without a record
+
+Omit the model argument to receive the caller and optional input. You may register these actions on a resource or directly on a panel. For example, use your application's `async fn sync_catalogue(user: &User) -> laravel::Result<u64>` to authorize the user and return the number of updated products:
+
+```rust
+use filament::{Page, Panel};
+use filament::actions::Action;
+
+use crate::models::{User, sync_catalogue};
+
+let sync = Action::new("sync")
+    .handler(sync_catalogue);
+let panel = Panel::new("staff")
+    .actions([&sync]);
+
+let catalogue = || -> laravel::Result<Page> {
+    Ok(Page::new("catalogue")
+        .content([sync.for_user(&panel)?]))
+};
+
+let sync_products = async |user: &User| sync.run(&panel, user).await;
+```
+
+For a handler that accepts input, use `sync.run(&panel, user, input).await?`. If you register `sync` on a resource instead, pass an `Arc` of that resource to `sync.for_user(&projects)?`. Both placements use the signed-in user and keep the result on the server.
+
+Each call to `actions()` replaces the previous registration. Use unique, nonblank names. A button bound to a panel handler only runs on panels where that handler is still registered.
 
 ## Opening another action after success
 

@@ -1,6 +1,7 @@
 //! Opt-in form persistence. Enable the `database` feature and a Laravel database
 //! driver to use native model mappings. Data-only forms need neither.
 
+pub(crate) mod edit;
 #[cfg(feature = "database")]
 pub(crate) mod model;
 
@@ -13,6 +14,7 @@ use crate::forms::CallbackFuture;
 use crate::tree::Tree;
 use crate::{Context, Schema, Subject};
 
+pub use edit::EditConflict;
 #[cfg(feature = "database")]
 pub use model::{ModelPersistence, Operation, OrderColumn};
 
@@ -32,6 +34,10 @@ pub(crate) struct PersistentForm {
     /// The subject of a form without its own `subject()`: the model's type, for creating.
     pub subject: Subject,
     pub model: std::any::TypeId,
+    #[cfg(feature = "database")]
+    pub connection: Option<&'static str>,
+    #[cfg(feature = "database")]
+    pub lock: Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>,
     /// Checks the bound root record and authorizes reading it.
     pub authorize_read: Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>,
     pub check: Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>,

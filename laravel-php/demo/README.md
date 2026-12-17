@@ -23,6 +23,14 @@ All three panels share one session. Only administrators can open `/admin`. The `
 
 Sign out and open `/account/register` to try [registration](../docs/02-panels/05-authentication.md). Open the verification link from `storage/logs/laravel.log` in the same browser. To try password reset, sign out and request a link at `/account/login`.
 
+## Trying real-time updates
+
+Create a test project at `/admin/projects`. Set `FILAMENT_DEMO_SHARED_PROJECT_ID` to the ID next to “Editing project” to share **that project's name with all administrators**. Only the original session can edit it.
+
+Configure `BROADCAST_CONNECTION=reverb`, `REVERB_APP_ID`, `REVERB_APP_KEY`, `REVERB_APP_SECRET`, `REVERB_HOST`, `REVERB_PORT` and `REVERB_SCHEME` in `.env` for publishing. Run `php artisan reverb:start` or use an existing Reverb server. Set `VITE_REVERB_APP_KEY="${REVERB_APP_KEY}"` and point the [browser connection options](../../ui/docs/02-pages-and-schemas.md#receiving-real-time-updates) at a reachable WebSocket endpoint (`wss` on HTTPS pages).
+
+Rebuild the frontend and restart the demo. Sign in as an administrator in a second browser session and open the page in both windows. Change the name and click **Save project** in the original session. **Shared project** should update in the other window without reloading. Remove `FILAMENT_DEMO_SHARED_PROJECT_ID` and restart to stop sharing.
+
 ## Trying direct uploads to private S3
 
 The **File uploads** page at `/admin/file-uploads` uses private local storage by default. To send PDFs directly to private S3, set `FILAMENT_DEMO_S3=true` in `.env`. Set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_BUCKET` and `AWS_DEFAULT_REGION`. For path-style S3-compatible storage, set `AWS_ENDPOINT` to an endpoint both the app and the browser can reach, and `AWS_USE_PATH_STYLE_ENDPOINT=true`. Configure the bucket's [CORS, permissions and lifecycle rules](../docs/04-forms/11-upload-policies.md#uploading-directly-to-s3). Never expose server credentials to the frontend.

@@ -2,6 +2,7 @@
 
 namespace Filament\Forms\Components;
 
+use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Concerns\CanBeAccepted;
@@ -17,6 +18,9 @@ class Checkbox extends Field
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
     protected mixed $default = false;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $isInline = true;
 
     public function getType(): string
     {

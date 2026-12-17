@@ -50,7 +50,7 @@ import {
     type OperationScope,
     OperationScopeContext,
 } from './operation-scope'
-import { SurfaceActivityContext } from './surface-context'
+import { type ModalActions, SurfaceActivityContext } from './surface-context'
 import { useSurface } from './use-surface'
 
 interface ButtonScope {
@@ -60,6 +60,7 @@ interface ButtonScope {
     /** A drag handle invokes its action on drop instead of on click. */
     drop?: Ref<(items: string[]) => void>
     modalLabels?: ModalProps
+    modalActions?: ModalActions
     footerForm?: string
     defaultFooter?: boolean
     submitBlocked?: boolean
@@ -174,6 +175,7 @@ export function Action({
     const surfaces = useSurface(componentKey)
     const targets = useContext(FormTargetsContext)
     const activity = useContext(SurfaceActivityContext)
+    const modal = scope.modalActions ?? activity
     const form = useContext(FormContext)
     const enclosingForm = useFieldState()
     const methods = useComponentMethod(action?.component ?? componentKey)
@@ -208,7 +210,9 @@ export function Action({
 
     const formKey =
         submit === true
-            ? (enclosingForm?.componentKey ?? activity?.applyForm)
+            ? scope.modalActions
+                ? scope.modalActions.applyForm
+                : (enclosingForm?.componentKey ?? activity?.applyForm)
             : submit
     const primary =
         (scope.modalLabels || scope.footerForm) && address === 'footer.submit'
@@ -229,7 +233,10 @@ export function Action({
         blocked ||
         operation.busy ||
         pending ||
-        Boolean(formKey && targets?.getBlock(formKey))
+        Boolean(
+            formKey &&
+            (targets?.reviewing.has(formKey) || targets?.getBlock(formKey)),
+        )
     const modalText =
         modalLabel && scope.modalLabels?.[`${modalLabel}ActionLabel`]
     const text = (modalText ?? label).trim()
@@ -297,8 +304,12 @@ export function Action({
     const execute = async (
         signal?: AbortSignal,
         confirmation?: OperationOptions['confirmation'],
-        supplied = defaults,
+        opening = defaults,
+        submitArguments?: Record<string, unknown>,
     ) => {
+        const supplied = submitArguments
+            ? { ...opening, ...submitArguments }
+            : opening
         // A refreshed schema can move the trigger while its dialog stays mounted.
         const current = (queued: boolean) =>
             signal && dialogs && componentKey
@@ -357,11 +368,11 @@ export function Action({
             const invoke = async (): Promise<MethodResponse> => {
                 if (submit) {
                     if (formKey == null) {
-                        if (!activity)
+                        if (!modal)
                             throw new Error(
                                 'This button must be inside a surface.',
                             )
-                        await activity.submit(supplied)
+                        await modal.submit(supplied)
                         return { result: null }
                     }
                     const target = targets?.forms.get(formKey)
@@ -369,10 +380,34 @@ export function Action({
                         throw new Error(
                             `The form \`${formKey}\` is not mounted.`,
                         )
+                    const confirmedBy = document.activeElement
+                    const reopen = (trigger: HTMLElement) => {
+                        if (!signal || signal.aborted)
+                            return opener.current(trigger, opening)
+
+                        // `closeAfterSubmit(false)` kept this confirmation open under the review.
+                        if (confirmedBy instanceof HTMLElement)
+                            confirmedBy.focus()
+                        return true
+                    }
+
                     submitters.set(target, {
                         arguments: supplied,
                         resetFormAfterSubmit,
-                        trigger: confirmation?.trigger ?? group?.trigger(),
+                        trigger,
+                        // Re-enter the same action, including any confirmation. A menu
+                        // item has no persistent trigger, so let the user reopen it.
+                        retry:
+                            group || hiddenTrigger
+                                ? undefined
+                                : {
+                                      label: accessibleText,
+                                      target: () =>
+                                          canExecute(identity, false)
+                                              ? element.current
+                                              : null,
+                                      reopen: surface ? reopen : undefined,
+                                  },
                     })
                     try {
                         // Named controls can shadow the form's own methods.
@@ -384,9 +419,9 @@ export function Action({
                 }
 
                 if (close) {
-                    if (!activity)
+                    if (!modal)
                         throw new Error('This button must be inside a surface.')
-                    if (!activity.close())
+                    if (!modal.close())
                         throw new Error(
                             'Wait for the current change to finish.',
                         )
@@ -597,10 +632,12 @@ export function Action({
                 action:
                     action || safeUrl || submit || close
                         ? (signal, confirmation, submitArguments) =>
-                              execute(signal, confirmation, {
-                                  ...supplied,
-                                  ...submitArguments,
-                              })
+                              execute(
+                                  signal,
+                                  confirmation,
+                                  supplied,
+                                  submitArguments,
+                              )
                         : undefined,
             })
         } catch (failure) {

@@ -1,0 +1,327 @@
+use std::collections::BTreeMap;
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use laravel::OrAbort;
+use laravel::auth::Authenticatable;
+#[cfg(feature = "database")]
+use laravel::model::Model;
+use serde::de::{DeserializeOwned, IgnoredAny};
+
+use super::Action;
+use crate::Panel;
+#[cfg(feature = "database")]
+use crate::resources::Resource;
+use crate::schemas::Method;
+
+/// The handler's signature determines where its action can be registered.
+pub trait Handler<S> {}
+
+impl<F, A, R> Handler<((A,), (), R)> for F where F: AsyncFn(&A) -> laravel::Result<R> {}
+
+impl<F, A, I, R> Handler<((A,), (I,), R)> for F where F: AsyncFn(&A, I) -> laravel::Result<R> {}
+
+#[cfg(feature = "database")]
+impl<F, A, M: Model, I, R> Handler<((A, M), (I,), R)> for F where
+    F: AsyncFn(&A, M, I) -> laravel::Result<R>
+{
+}
+
+/// The typed entry point returned by [`Action::handler`].
+#[derive(Debug)]
+pub struct ActionHandle<F, S> {
+    action: Arc<Action>,
+    handler: Arc<F>,
+    signature: PhantomData<fn() -> S>,
+}
+
+impl<F, S> ActionHandle<F, S> {
+    pub(super) fn new(action: Action, handler: F) -> Self {
+        Self {
+            action: Arc::new(action),
+            handler: Arc::new(handler),
+            signature: PhantomData,
+        }
+    }
+}
+
+impl<F, A, R> ActionHandle<F, ((A,), (), R)>
+where
+    F: AsyncFn(&A) -> laravel::Result<R>,
+{
+    /// Runs the registered handler without invoking UI hooks.
+    ///
+    /// # Errors
+    /// Returns registration and handler errors.
+    pub async fn run<Owner>(&self, owner: &Owner, access: &A) -> laravel::Result<R>
+    where
+        Owner: HasActions<(A,)>,
+    {
+        self.require(owner)?;
+        (self.handler)(access).await
+    }
+}
+
+impl<F, A, I, R> ActionHandle<F, ((A,), (I,), R)>
+where
+    F: AsyncFn(&A, I) -> laravel::Result<R>,
+{
+    /// Runs the registered handler with application input, without UI validation or hooks.
+    ///
+    /// # Errors
+    /// Returns registration and handler errors.
+    pub async fn run<Owner>(&self, owner: &Owner, access: &A, input: I) -> laravel::Result<R>
+    where
+        Owner: HasActions<(A,)>,
+    {
+        self.require(owner)?;
+        (self.handler)(access, input).await
+    }
+}
+
+impl<F, A: Authenticatable, Input, R> ActionHandle<F, ((A,), Input, R)> {
+    /// Binds a copy to a panel or shared resource and the signed-in user.
+    ///
+    /// # Errors
+    /// Returns an error if the handle isn't registered here.
+    pub fn for_user<Owner, Data>(&self, owner: &Owner) -> laravel::Result<Action>
+    where
+        Owner: UserActionSource<A>,
+        Data: DeserializeOwned + Send + 'static,
+        F: for<'a> UiHandler<'a, A, (), Input, Data, R> + Send + Sync + 'static,
+    {
+        self.require(owner)?;
+        let handler = Arc::clone(&self.handler);
+        let method = Method::write(move |context, input: Data| {
+            let handler = Arc::clone(&handler);
+            async move {
+                let user = context.request().user::<A>().await?.or_abort(401)?;
+                handler.invoke(&user, (), input).await?;
+                Ok(())
+            }
+        });
+        Ok(self
+            .action
+            .bind(method, owner.registration(Arc::clone(&self.action))))
+    }
+}
+
+#[cfg(feature = "database")]
+impl<F, A, M: Model, R> ActionHandle<F, ((A, M), (), R)>
+where
+    F: AsyncFn(&A, M) -> laravel::Result<R>,
+{
+    /// Loads a fresh scoped model and runs the handler without additional input.
+    ///
+    /// # Errors
+    /// Returns registration, lookup and handler errors.
+    pub async fn run(
+        &self,
+        resource: &Resource<M, A>,
+        access: &A,
+        key: M::Key,
+    ) -> laravel::Result<R> {
+        self.require(resource)?;
+        let model = resource.action_record(access, key).await?;
+        (self.handler)(access, model).await
+    }
+}
+
+#[cfg(feature = "database")]
+impl<F, A, M: Model, I, R> ActionHandle<F, ((A, M), (I,), R)>
+where
+    F: AsyncFn(&A, M, I) -> laravel::Result<R>,
+{
+    /// Loads a fresh scoped model. The handler authorizes the write and validates business rules.
+    ///
+    /// # Errors
+    /// Returns registration, lookup and handler errors.
+    pub async fn run(
+        &self,
+        resource: &Resource<M, A>,
+        access: &A,
+        key: M::Key,
+        input: I,
+    ) -> laravel::Result<R> {
+        self.require(resource)?;
+        let model = resource.action_record(access, key).await?;
+        (self.handler)(access, model, input).await
+    }
+}
+
+#[cfg(feature = "database")]
+impl<F, A: Authenticatable, M: Model, Input, R> ActionHandle<F, ((A, M), Input, R)> {
+    /// Binds a copy to the signed-in user, current subject's key and validated form input.
+    /// The handler's native result stays on the server.
+    ///
+    /// # Errors
+    /// Returns an error if the handle isn't registered here.
+    pub fn for_subject<Data>(&self, resource: &Arc<Resource<M, A>>) -> laravel::Result<Action>
+    where
+        Data: DeserializeOwned + Send + 'static,
+        F: for<'a> UiHandler<'a, A, (M,), Input, Data, R> + Send + Sync + 'static,
+    {
+        self.require(resource.as_ref())?;
+        let is_registered = resource.registration(Arc::clone(&self.action));
+        let resource = Arc::clone(resource);
+        let handler = Arc::clone(&self.handler);
+        let method = Method::write(move |context, input: Data| {
+            let resource = Arc::clone(&resource);
+            let handler = Arc::clone(&handler);
+            async move {
+                let user = context.request().user::<A>().await?.or_abort(401)?;
+                let subject = context.subject::<M>()?.or_abort(404)?;
+                let key = M::META.key.get(&subject).clone();
+                let model = resource.action_record(&user, key).await?;
+                handler.invoke(&user, (model,), input).await?;
+                Ok(())
+            }
+        });
+        Ok(self.action.bind(method, is_registered))
+    }
+}
+
+// Like Laravel's policy methods, a UI handler must return a Send future for every user lifetime.
+#[doc(hidden)]
+pub trait UiHandler<'a, A: 'a, Record, Input, Data, R> {
+    type Future: Future<Output = laravel::Result<R>> + Send;
+    fn invoke(&self, user: &'a A, record: Record, input: Data) -> Self::Future;
+}
+
+macro_rules! ui_handler {
+    ([$($model:ident $record:ident)?], [$($input:ident $value:ident)?], $parameter:pat_param, $data:ty) => {
+        impl<'a, A: 'a, $($model,)? $($input,)? R, F, Fut>
+            UiHandler<'a, A, ($($model,)?), ($($input,)?), $data, R> for F
+        where
+            F: Fn(&'a A, $($model,)? $($input,)?) -> Fut,
+            Fut: Future<Output = laravel::Result<R>> + Send,
+        {
+            type Future = Fut;
+            fn invoke(&self, user: &'a A, ($($record,)?): ($($model,)?), $parameter: $data) -> Fut {
+                self(user, $($record,)? $($value,)?)
+            }
+        }
+    };
+}
+
+ui_handler!([], [], _, IgnoredAny);
+ui_handler!([], [I data], data, I);
+#[cfg(feature = "database")]
+ui_handler!([M model], [], _, IgnoredAny);
+#[cfg(feature = "database")]
+ui_handler!([M model], [I data], data, I);
+
+/// A shared action compatible with a particular panel or resource.
+pub trait RegisteredAction<Owner> {
+    #[doc(hidden)]
+    fn definition(&self) -> Arc<Action>;
+}
+
+impl<F, Target, Input, R, Owner: HasActions<Target>> RegisteredAction<Owner>
+    for ActionHandle<F, (Target, Input, R)>
+{
+    fn definition(&self) -> Arc<Action> {
+        Arc::clone(&self.action)
+    }
+}
+
+impl<F, Target, Input, R> ActionHandle<F, (Target, Input, R)> {
+    fn require(&self, owner: &impl HasActions<Target>) -> laravel::Result<()> {
+        if !owner.actions().contains(&self.action) {
+            let name = self.action.name();
+            return Err(laravel::Error::msg(format!(
+                "action [{name}] is not registered here"
+            )));
+        }
+        Ok(())
+    }
+}
+
+pub trait HasActions<Target> {
+    fn actions(&self) -> &Actions;
+}
+
+impl<Target, Owner: HasActions<Target>> HasActions<Target> for Arc<Owner> {
+    fn actions(&self) -> &Actions {
+        self.as_ref().actions()
+    }
+}
+
+impl<A, User> HasActions<(A,)> for Panel<User> {
+    fn actions(&self) -> &Actions {
+        &self.settings.shared_actions
+    }
+}
+
+#[cfg(feature = "database")]
+impl<A, M: Model> HasActions<(A,)> for Resource<M, A> {
+    fn actions(&self) -> &Actions {
+        &self.actions
+    }
+}
+
+#[cfg(feature = "database")]
+impl<A, M: Model> HasActions<(A, M)> for Resource<M, A> {
+    fn actions(&self) -> &Actions {
+        &self.actions
+    }
+}
+
+pub trait UserActionSource<A>: HasActions<(A,)> {
+    fn registration(
+        &self,
+        action: Arc<Action>,
+    ) -> impl Fn(&Actions) -> bool + Send + Sync + 'static;
+}
+
+impl<A, User> UserActionSource<A> for Panel<User> {
+    fn registration(
+        &self,
+        action: Arc<Action>,
+    ) -> impl Fn(&Actions) -> bool + Send + Sync + 'static {
+        move |actions| actions.contains(&action)
+    }
+}
+
+#[cfg(feature = "database")]
+impl<A: 'static, M: Model> UserActionSource<A> for Arc<Resource<M, A>> {
+    fn registration(
+        &self,
+        action: Arc<Action>,
+    ) -> impl Fn(&Actions) -> bool + Send + Sync + 'static {
+        let resource = Arc::clone(self);
+        move |_| resource.actions.contains(&action)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Actions(BTreeMap<String, Arc<Action>>);
+
+impl Actions {
+    pub(crate) fn new<Owner, const N: usize>(handles: [&dyn RegisteredAction<Owner>; N]) -> Self {
+        let mut actions = BTreeMap::new();
+        for handle in handles {
+            let action = handle.definition();
+            let name = action.name().to_owned();
+            assert!(!name.trim().is_empty(), "an action needs a name");
+            assert!(
+                actions.insert(name.clone(), action).is_none(),
+                "duplicate action [{name}]"
+            );
+        }
+        Self(actions)
+    }
+
+    fn contains(&self, action: &Arc<Action>) -> bool {
+        self.0
+            .get(action.name())
+            .is_some_and(|registered| Arc::ptr_eq(registered, action))
+    }
+
+    pub(crate) fn get(&self, name: &str) -> laravel::Result<Action> {
+        self.0
+            .get(name)
+            .map(|action| (**action).clone())
+            .ok_or_else(|| laravel::Error::msg(format!("unknown action [{name}]")))
+    }
+}

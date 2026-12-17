@@ -256,6 +256,18 @@ impl Page {
             }
             if let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
             {
+                if node.realtime.is_some()
+                    && (filesystems.is_none()
+                        || !entry
+                            .key
+                            .as_deref()
+                            .and_then(|key| tree.index_of(key))
+                            .is_some_and(|index| tree.realtime_target(index)))
+                {
+                    problems.push(
+                        ": real-time updates require a keyed, read-only page component".to_owned(),
+                    );
+                }
                 for problem in node.validate().err().unwrap_or_default() {
                     problems.push(match &entry.key {
                         Some(key) => format!(", component \"{key}\": {problem}"),
@@ -398,6 +410,37 @@ impl Page {
         request: MethodRequest,
     ) -> laravel::Result<Option<Value>> {
         let tree = self.tree(context).await?;
+        if matches!(
+            request.method.as_str(),
+            "filament:authorizeRealtime" | "filament:refreshSubject"
+        ) {
+            let Some(index) = tree.index_of(&request.component) else {
+                return Ok(None);
+            };
+            if request.form.is_some()
+                || !tree.usable(index, context, context.state(), false).await?
+            {
+                return Ok(None);
+            }
+            let Some(updates) = tree.subscription(index, &tree.at(context, index)).await? else {
+                return Ok(None);
+            };
+            let arguments = request.arguments.unwrap_or_default();
+            if arguments.get("scope").and_then(Value::as_str) != Some(&updates.scope) {
+                return Ok(None);
+            }
+
+            let result = if request.method == "filament:refreshSubject" {
+                serde_json::to_value(
+                    tree.render_node(index, context, context.state(), Some(updates))
+                        .await?,
+                )?
+            } else {
+                updates.authorize(arguments.get("socketId"))?
+            };
+            return Ok(Some(json!({ "result": result })));
+        }
+
         let error = match Self::dispatch(&tree, context, request, Dispatch::Page).await {
             Ok(response) => return Ok(response),
             Err(error) => error,

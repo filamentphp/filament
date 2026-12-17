@@ -327,7 +327,10 @@ it('distinguishes the authenticated user from the user being edited', function (
     ])])->register();
 
     $action = ['component' => 'person.inspect', 'method' => 'action', 'state' => ['name' => 'Casey']];
-    $submit = fn (string $name) => $this->postJson('/staff/people', ['component' => 'person', 'method' => 'submit', 'state' => ['name' => $name]]);
+    $baseline = fn () => data_get($this->get('/staff/people')->assertOk()->viewData('page'), 'props.page.schema.0.props.editBaseline');
+    $submit = fn (string $name, ?string $editBaseline = null) => $this->postJson('/staff/people', [
+        'component' => 'person', 'method' => 'submit', 'state' => ['name' => $name], 'editBaseline' => $editBaseline,
+    ]);
     $submit('Guest')->assertUnauthorized();
 
     if ($panelLogin) {
@@ -337,13 +340,12 @@ it('distinguishes the authenticated user from the user being edited', function (
     }
 
     $this->postJson('/staff/people', $action)->assertOk()->assertJsonPath('result', [$editor->id, $person->id]);
-    $submit('Sky')->assertOk();
+    $submit('Sky', $baseline())->assertOk()->assertJsonPath('submitted.state.name', 'Sky');
     expect($person->fresh()->name)->toBe('Sky')->and($editor->fresh()->name)->toBe('Asha');
 
     $this->actingAs($reader);
-    $this->get('/staff/people')->assertOk();
     $this->postJson('/staff/people', $action)->assertNotFound();
-    $submit('Denied')->assertForbidden();
+    $submit('Denied', $baseline())->assertForbidden();
     expect($person->fresh()->name)->toBe('Sky');
 })->with(['panel login' => true, 'application middleware' => false]);
 

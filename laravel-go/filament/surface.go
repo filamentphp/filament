@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/web"
@@ -167,7 +168,25 @@ func footerSlot(name string, schema *Schema) *slot {
 	return child.Key(name).Schema(schema)
 }
 
-func (m *modalSettings) mount(ctx *Context, mount map[string]any) (*Context, *tree, schemaLayout, error) {
+// A form owns the root of its tree. Inside it, browser item keys aren't part
+// of the definition of the component that owns a surface.
+func (w where) surfaceOwnerKey() string {
+	key := w.key
+	if key == "" {
+		return strings.Join(w.tree.rootKeys, ".")
+	}
+	for index := w.tree.indexOf(key); index >= 0; index = w.tree.entries[index].parent {
+		entry := &w.tree.entries[index]
+		if entry.item != "" {
+			end := len(entry.key)
+			key = key[:end-len(entry.item)] + "*" + key[end:]
+		}
+	}
+
+	return key
+}
+
+func (m *modalSettings) mount(ctx *Context, name string, mount map[string]any) (*Context, *tree, schemaLayout, error) {
 	owner := *ctx
 	owner.mount = mount
 	schema, err := m.schema.Resolve(&owner)
@@ -175,8 +194,10 @@ func (m *modalSettings) mount(ctx *Context, mount map[string]any) (*Context, *tr
 		return nil, nil, schemaLayout{}, err
 	}
 	local := newContext(withMemo(ctx.Context), nil)
-	memoOf(local).request = ctx.Request()
-	memoOf(local).owner = ctx
+	memo := memoOf(local)
+	memo.request = ctx.Request()
+	memo.owner = ctx
+	memo.surfacePath = append(slices.Clip(memoOf(ctx).surfacePath), ctx.where.surfaceOwnerKey(), name)
 	local.mount = mount
 	resolved, err := m.resolve(schema, &owner, resolveMode{live: true, ctx: local, state: local.State})
 	if err != nil {
@@ -195,8 +216,8 @@ func (m *modalSettings) mount(ctx *Context, mount map[string]any) (*Context, *tr
 	return local, resolved, schema.wireLayout(), nil
 }
 
-func (m *modalSettings) prepare(ctx *Context, mount map[string]any) (*surfaceContent, error) {
-	local, resolved, layout, err := m.mount(ctx, mount)
+func (m *modalSettings) prepare(ctx *Context, name string, mount map[string]any) (*surfaceContent, error) {
+	local, resolved, layout, err := m.mount(ctx, name, mount)
 	if err != nil {
 		return nil, err
 	}
@@ -297,13 +318,13 @@ func (s surfaceSet) method(method string) (Method, bool) {
 			mount = map[string]any{}
 		}
 		if method == "prepareSurface" {
-			return modal.prepare(ctx, mount)
+			return modal.prepare(ctx, name, mount)
 		}
 		request, err := nestedRequest(arguments["request"])
 		if err != nil {
 			return nil, err
 		}
-		local, resolved, _, err := modal.mount(ctx, mount)
+		local, resolved, _, err := modal.mount(ctx, name, mount)
 		if err != nil {
 			return nil, err
 		}
@@ -339,6 +360,8 @@ func nestedRequest(value any) (*methodRequest, error) {
 		return nil, badSurfaceArguments()
 	}
 	request := &methodRequest{Component: component, Method: method, State: state, Arguments: arguments}
+	request.EditBaseline, _ = input["editBaseline"].(string)
+	request.Resolutions, _ = input["resolutions"].(map[string]any)
 	if raw, exists := input["old"]; exists {
 		old, ok := raw.(map[string]any)
 		if !ok {

@@ -6,7 +6,7 @@ import { useComponentColor } from './colors'
 import { Icon } from './icon'
 import { EntryValue } from './infolists/entry'
 import { withAttributes } from './input-attributes'
-import { InlineContent } from './rich-content'
+import { useInlineContent } from './rich-content'
 
 const knownSizes: string[] = ['xs', 'sm', 'md', 'lg', 'xl']
 const knownWeights: string[] = [
@@ -65,12 +65,11 @@ export function Text({
 }: TextProps) {
     // A browser expression can restore the default after the initial render.
     color ??= 'gray'
-    content ??= ''
     const semantic = semanticColors.includes(color)
     const reference = useComponentColor(badge ? null : color, textColors, {
         themeDefault: semantic,
     })
-    const plain = typeof content === 'string' ? content : content.plain
+    const { plain, label } = useInlineContent(content, !copyable && !badge)
     const hasText = !!plain.trim()
     const { copy, feedback } = useClipboard({
         disabled: !copyable || !hasText,
@@ -78,9 +77,6 @@ export function Text({
     })
     const semanticColor = semantic ? color : 'gray'
     weight = weight !== null && knownWeights.includes(weight) ? weight : null
-    const label = (
-        <InlineContent content={content} links={!copyable && !badge} />
-    )
     const iconNode = icon && <Icon name={icon} size={iconSize ?? 'sm'} />
     const displayed = badge ? (
         <Badge color={color}>

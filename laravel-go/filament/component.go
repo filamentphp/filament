@@ -28,7 +28,9 @@ type componentSettings struct {
 	afterUpdatedSet       bool
 	hidden                Prop[bool]
 	disabled              Prop[bool]
+	realtime              Prop[bool]
 	subject               subjectSetting
+	subjectKey            *Prop[string]
 	relationship          *relationshipSetting
 	relationshipBinding   relationshipBinding
 	relationshipCondition Prop[bool]
@@ -43,8 +45,9 @@ type componentSettings struct {
 type ComponentBase[Self any] struct {
 	componentSettings
 
-	self Self
-	leaf string
+	self      Self
+	leaf      string
+	leafSlots []string
 }
 
 // NewComponentBase returns the base of the component self.
@@ -64,10 +67,11 @@ func (c *ComponentBase[Self]) WithoutSurface(name string) Self {
 	return c.self
 }
 
-// NewLeafComponentBase rejects child schemas, slots and child layout on a component that renders no children.
-func NewLeafComponentBase[Self any](self Self, kind string) ComponentBase[Self] {
+// NewLeafComponentBase rejects child schemas and child layout. Only the named slots are allowed.
+func NewLeafComponentBase[Self any](self Self, kind string, allowedSlots ...string) ComponentBase[Self] {
 	base := NewComponentBase(self)
 	base.leaf = kind
+	base.leafSlots = allowedSlots
 
 	return base
 }
@@ -84,6 +88,29 @@ func (c *ComponentBase[Self]) Subject(subject *Subject) Self {
 // children.
 func (c *ComponentBase[Self]) WithoutSubject() Self {
 	c.subject = subjectSetting{set: true}
+
+	return c.self
+}
+
+// SubjectKey identifies the resolved subject for real-time updates instead of
+// using its model identity. The key must be unique across the application.
+func (c *ComponentBase[Self]) SubjectKey[V string | func(ctx *Context) (string, error)](key V) Self {
+	c.subjectKey = new(NewProp[string](key))
+
+	return c.self
+}
+
+// WithoutSubjectKey restores automatic identification of an observed model.
+func (c *ComponentBase[Self]) WithoutSubjectKey() Self {
+	c.subjectKey = nil
+
+	return c.self
+}
+
+// Realtime refreshes this keyed, read-only page component when its subject
+// changes. The subject resolver must authorize each read.
+func (c *ComponentBase[Self]) Realtime[V bool | func(ctx *Context) (bool, error)](condition V) Self {
+	c.realtime = NewProp[bool](condition)
 
 	return c.self
 }
@@ -455,7 +482,8 @@ func (c *ComponentBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error)
 func (c *ComponentBase[Self]) componentBase() *componentSettings {
 	if c.leaf != "" {
 		children, fixed := c.schema.Value()
-		if !fixed || len(c.slots) > 0 || c.childLayout != (schemaLayoutOverrides{}) ||
+		if !fixed || c.childLayout != (schemaLayoutOverrides{}) ||
+			slices.ContainsFunc(c.slots, func(child *slot) bool { return !slices.Contains(c.leafSlots, child.name) }) ||
 			(children != nil && (len(children.components) > 0 || len(children.layout.Columns) > 0 || !children.layout.IsZero())) {
 			panic("filament: " + c.leaf + " cannot contain a schema")
 		}

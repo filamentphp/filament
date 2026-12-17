@@ -22,6 +22,7 @@
         "./components.css": "./core/components.css",
         "./pages": "./react/pages.ts",
         "./react": "./react/index.ts",
+        "./reverb": "./react/reverb.ts",
         "./theme.css": "./core/theme.css"
     },
     "peerDependencies": {
@@ -40,6 +41,7 @@
         "@types/react-dom": "19.3.0",
         "axe-core": "4.14.1",
         "heroicons": "2.2.0",
+        "pusher-js": "^8.6.0",
         "stylelint": "18.2.0",
         "typescript": "7.0.2",
         "vite-plus": "1.8.0"

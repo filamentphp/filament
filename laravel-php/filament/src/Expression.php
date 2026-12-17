@@ -4,6 +4,7 @@ namespace Filament;
 
 use Closure;
 use Filament\Expression\Operand;
+use Illuminate\Contracts\Support\Htmlable;
 use InvalidArgumentException;
 
 /**
@@ -29,6 +30,11 @@ class Expression extends Operand
     {
         if ($value instanceof Operand) {
             throw new InvalidArgumentException('Expression results must be literal JSON values, not operands or expressions.');
+        }
+
+        // Preserve rich text in value-to-text maps before JSON turns `HtmlString` into an empty object.
+        if (is_array($value)) {
+            $value = array_map(static fn (mixed $item): mixed => $item instanceof Htmlable ? Html::content($item) : $item, $value);
         }
 
         return new Operand('value', literal: self::normalize($value));

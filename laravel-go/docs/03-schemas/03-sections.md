@@ -257,13 +257,16 @@ import (
 
 schemas.NewSection("Rate limiting").
 	Description("Prevent abuse by limiting the number of requests per period").
-	AfterHeader([]filament.Component{
+	AfterHeader(filament.Between([]filament.Component{
+		schemas.NewText("60 requests per minute"),
 		actions.NewAction("test"),
-	}).
+	})).
 	Schema([]filament.Component{
 		schemas.NewText("Requests are limited per API key."),
 	})
 ```
+
+You may [align](../forms/overview#aligning-extra-content) actions, [action groups](../actions/grouping-actions) and other components independently in the header and footer.
 
 ## Inserting actions and other components in the footer of a section
 
@@ -281,9 +284,9 @@ schemas.NewSection("Rate limiting").
 	Schema([]filament.Component{
 		schemas.NewText("Requests are limited per API key."),
 	}).
-	Footer([]filament.Component{
+	Footer(filament.End([]filament.Component{
 		actions.NewAction("test"),
-	})
+	}))
 ```
 
 ## Inserting components above and below the section

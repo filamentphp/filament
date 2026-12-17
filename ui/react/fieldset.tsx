@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 import type { FieldsetProps } from '../core/contract'
 import { withAttributes } from './input-attributes'
-import { InlineContent } from './rich-content'
+import { useInlineContent } from './rich-content'
 
 export function Fieldset({
     label,
@@ -12,6 +12,8 @@ export function Fieldset({
     extraAttributes,
     children,
 }: FieldsetProps & { children?: ReactNode }) {
+    const { label: legend } = useInlineContent(label, !hiddenLabel)
+
     return (
         <fieldset
             {...withAttributes(extraAttributes, {
@@ -26,7 +28,7 @@ export function Fieldset({
         >
             {label && (
                 <legend>
-                    <InlineContent content={label} links={!hiddenLabel} />
+                    {legend}
                     {markedAsRequired && (
                         <>
                             <sup

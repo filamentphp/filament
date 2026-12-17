@@ -2,6 +2,7 @@ import { createContext } from 'react'
 
 import type { FormValue, MethodResponse } from '../core/contract'
 import { xsrfToken } from '../core/xsrf'
+import type { WriteRequest } from './form-updates'
 import { isMethodResponse, MethodError } from './method-error'
 
 /** The page's `methodsUrl`, which runs its components' methods. */
@@ -16,7 +17,7 @@ export const MethodsUrlContext = createContext<string | null>(null)
  */
 export async function callMethod<Result>(
     methodsUrl: string | null,
-    body: {
+    body: Pick<WriteRequest, 'editBaseline' | 'resolutions'> & {
         component: string
         form?: string
         method: string
@@ -28,6 +29,7 @@ export async function callMethod<Result>(
         old?: Record<string, FormValue>
     },
     signal?: AbortSignal,
+    redirect: RequestRedirect = 'follow',
 ): Promise<MethodResponse<Result>> {
     if (methodsUrl === null) {
         throw new Error('Filament components with methods must be on a page.')
@@ -40,6 +42,7 @@ export async function callMethod<Result>(
     const response = await fetch(methodsUrl, {
         method: 'POST',
         signal,
+        redirect,
         headers: {
             Accept: 'application/json',
             'Content-Type': 'application/json',
@@ -54,6 +57,13 @@ export async function callMethod<Result>(
         throw new MethodError(
             `Filament couldn't run the method \`${body.method}\`: ${response.status}`,
             response.status,
+            {
+                operationRefused:
+                    response.headers
+                        .get('X-Filament-Edit-Refusal')
+                        ?.toLowerCase() === 'operation',
+                redirected: response.type === 'opaqueredirect',
+            },
         )
     }
 

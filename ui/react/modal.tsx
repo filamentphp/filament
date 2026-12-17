@@ -29,7 +29,7 @@ import type { ModalProps } from '../core/contract'
 import { Icon, hasIcon } from './icon'
 
 export const modalFieldSelector =
-    ':is(input:not([type="hidden"]), textarea, select, [role="combobox"]):not(:disabled, [aria-disabled="true"])'
+    ':is(input:not([type="hidden"]), textarea, select, [role="combobox"], [role="radio"][tabindex="0"]):not(:disabled, [aria-disabled="true"], [aria-hidden="true"])'
 
 function AlertRoot({
     closeOnOutsidePress,

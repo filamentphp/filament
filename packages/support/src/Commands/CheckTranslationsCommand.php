@@ -164,7 +164,7 @@ class CheckTranslationsCommand extends Command implements PromptsForMissingInput
                         }
                     })
                     ->filter(static fn ($keys): bool => count($keys['missing']) || count($keys['removed']))
-                    ->each(function ($keys, string $file): void {
+                    ->each(function (array $keys, string $file): void {
                         table(
                             [$file, ''],
                             [

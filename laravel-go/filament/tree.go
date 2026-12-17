@@ -560,6 +560,18 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			if form.submitDirectly && form.persistence != nil {
 				return errors.New("filament: use SubmitUsing instead of model persistence when submitting a form directly")
 			}
+			if form.protectAgainstConflicts && form.persistence == nil {
+				if form.submitDirectly {
+					return errors.New("filament: ProtectAgainstConflicts cannot be combined with SubmitDirectly")
+				}
+				subject := form.subject.value
+				if subject == nil || subject.resolve == nil || subject.fixed || form.subjectKey == nil || form.fillUsing == nil || form.submitUsing == nil {
+					return errors.New("filament: ProtectAgainstConflicts requires model persistence or a subject with ResolveUsing, SubjectKey, FillUsing and SubmitUsing")
+				}
+				if key, fixed := form.subjectKey.Value(); fixed && strings.TrimSpace(key) == "" {
+					return errors.New("filament: SubjectKey must not be blank")
+				}
+			}
 			if len(surfaces) > 0 && form.key == "" {
 				return errors.New("filament: a surface owner needs a key")
 			}
@@ -1418,6 +1430,9 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 					condition, err = local.relationshipCondition.resolve(relationship.source, state)
 					if err != nil {
 						return nil, err
+					}
+					if edit := editing(ctx); !condition && edit != nil && edit.changedChildren[t.editSingularPath(index, state, relationship.name)] != "" {
+						return nil, errEditStructure
 					}
 				}
 				local.relationshipCondition = fixed(condition)

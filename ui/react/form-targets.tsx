@@ -20,6 +20,11 @@ export interface Submitter extends Pick<
     'arguments' | 'resetFormAfterSubmit'
 > {
     trigger?: HTMLElement | null
+    retry?: {
+        label: string
+        target: () => HTMLElement | null
+        reopen?: (trigger: HTMLElement) => boolean
+    }
 }
 
 // `requestSubmit()` dispatches synchronously, even for a footer outside the form.
@@ -53,6 +58,8 @@ interface Targets {
         replace: (transition: Transition) => void
     }
     forms: Map<string, HTMLFormElement>
+    reviewing: Set<string>
+    setReviewing: (key: string, active: boolean) => void
     submitActions: Map<string, HTMLElement>
     schema?: SchemaComponent[]
     directPending: boolean
@@ -183,6 +190,18 @@ export function FormTargets({
     }, [actions, transition])
 
     const [forms] = useState(() => new Map<string, HTMLFormElement>())
+    // A review belongs to the current draft and ends when the form unmounts.
+    const [reviewing, updateReviews] = useState(() => new Set<string>())
+    const [setReviewing] = useState(() => (key: string, active: boolean) => {
+        updateReviews((current) => {
+            if (current.has(key) === active) return current
+            const next = new Set(current)
+            if (active) next.add(key)
+            else next.delete(key)
+            return next
+        })
+    })
+
     const [submitActions] = useState(() => new Map<string, HTMLElement>())
     const [directPending, setDirectPending] = useState(false)
     // Remounting a form or action doesn't make the last write safe to repeat.
@@ -195,6 +214,8 @@ export function FormTargets({
         return {
             actions,
             forms,
+            reviewing,
+            setReviewing,
             submitActions,
             schema,
             directPending,
@@ -211,6 +232,8 @@ export function FormTargets({
     }, [
         actions,
         forms,
+        reviewing,
+        setReviewing,
         submitActions,
         directPending,
         blocks,

@@ -12,6 +12,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Forms\Items;
+use Filament\Realtime;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Contracts\HasDisplayItems;
@@ -94,7 +95,7 @@ class Tree
      * @param  list<Component | string | Htmlable> | Schema  $components
      * @param  array<string, bool> | null  $templateFields  Scalar paths a preview may reference, including fields omitted from the example.
      */
-    public function __construct(array | Schema $components, Context $context, FormState $state, string $root = '', protected bool $isDisabled = false, protected int $maxItemsForProcessing = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null, protected ?array $templateFields = null)
+    public function __construct(array | Schema $components, Context $context, FormState $state, protected string $root = '', protected bool $isDisabled = false, protected int $maxItemsForProcessing = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null, protected ?array $templateFields = null)
     {
         $schema = Schema::from($components);
         $container = $entryFields === null ? '' : $context->getContainer();
@@ -243,7 +244,7 @@ class Tree
                         if ($relationship['mapping'] === null) {
                             throw new LogicException('A relationship requires a parent model.');
                         }
-                        $child->subjectBinding($relationship['mapping']->relatedSubject($relationship['name'], $item . '._record'));
+                        $child->subjectBinding($relationship['mapping']->relatedSubject($relationship['name'], $item . '._record', $entry));
                     }
                     $children[] = $child;
                 }
@@ -292,6 +293,35 @@ class Tree
     public function fields(): array
     {
         return array_values(array_filter($this->entries, static fn (ResolvedComponent $entry): bool => $entry->component instanceof Field));
+    }
+
+    public function stateForComparison(FormState $state): FormState
+    {
+        if ($this->persistenceOwner !== null || $this->maxItemsForProcessingByPath === []) {
+            return $state;
+        }
+
+        // Strip browser keys from the inside out, while nested paths still address their original rows.
+        $values = clone $state;
+
+        foreach (array_reverse($this->getCollectionPaths()) as $path) {
+            $values->set($path, array_values(Items::keyed($values->get($path))));
+        }
+
+        return $values;
+    }
+
+    /** @return iterable<ResolvedComponent> */
+    public function fieldsForComparison(): iterable
+    {
+        foreach ($this->fields() as $entry) {
+            // Manual lists have no trusted row identity. Compare the list once, never its children by position.
+            if ($this->persistenceOwner === null && array_any($entry->getStateAncestors(), static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Item)) {
+                continue;
+            }
+
+            yield $entry;
+        }
     }
 
     /** @return iterable<ResolvedComponent> */
@@ -493,11 +523,34 @@ class Tree
         return $nodes;
     }
 
+    /** @return array{channel: string, scope: string} | null */
+    public function realtimeSubscription(ResolvedComponent $entry, Context $here): ?array
+    {
+        if (! $entry->component->hasRealtimeConfiguration()) {
+            return null;
+        }
+
+        if (! filled($entry->component->getKey()) || $this->root !== '' || $here->getAncestorDrafts() !== []
+            || ! array_all($entry->ancestors, static fn (ResolvedComponent $parent): bool => $parent->component->allowsRealtime())
+            || ! $this->isReadOnly($entry)) {
+            throw new LogicException('Real-time updates require a keyed, read-only page component.');
+        }
+
+        return $entry->component->isRealtime($here) ? app(Realtime::class)->subscription($here, $entry) : null;
+    }
+
+    protected function isReadOnly(ResolvedComponent $entry): bool
+    {
+        return $entry->component->allowsRealtime()
+            && array_all($this->children[$entry->location] ?? [], fn (ResolvedComponent $child): bool => $this->isReadOnly($child));
+    }
+
     /**
      * @param  array<string, list<string>>  $formFill
+     * @param  array{channel: string, scope: string} | null  $updates
      * @return array<string, mixed>
      */
-    public function renderNode(ResolvedComponent $entry, Context $context, FormState $state, array $formFill = []): array
+    public function renderNode(ResolvedComponent $entry, Context $context, FormState $state, array $formFill = [], ?array $updates = null): array
     {
         $component = $entry->component;
         $node = ['type' => $component->getType()];
@@ -511,6 +564,10 @@ class Tree
         }
 
         $here = $entry->context($context, $state);
+
+        if ($component->hasRealtimeConfiguration() && ! $entry->isHidden($context, $state) && ($updates ??= $this->realtimeSubscription($entry, $here))) {
+            $node['realtime'] = $updates;
+        }
 
         if ($hidden = $component->getHiddenExpression()) {
             $node['hiddenWhen'] = $hidden->toArray($entry->container);

@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react'
 import {
     createContext,
     type FormHTMLAttributes,
+    type ReactNode,
     type RefObject,
     useCallback,
     useContext,
@@ -26,24 +27,33 @@ import type {
 import { sameValue } from '../core/expression'
 import { validationMessages } from '../core/object'
 import { ButtonScopeContext } from './action'
+import { Button } from './button'
 import { callMethod, MethodsUrlContext } from './call-method'
 import {
     fieldErrors,
     revealInvalidControl,
     submittedValues,
 } from './direct-submit'
+import { DisabledFieldsetContext } from './disclosure'
 import { FormFooter } from './footer-action'
+import { FormReview } from './form-review'
 import {
     blocksResubmission,
+    type EditReview,
     failureMessage,
     FormUpdates,
     hasValidationErrors,
     mergeReloadedState,
+    needsReview,
     outcomeMessage,
+    replacedItems,
     resetFormValues,
+    unsavedEdits,
     type WriteOptions,
 } from './form-updates'
 import { withAttributes } from './input-attributes'
+import { Modal } from './modal'
+import { OperationScopeContext } from './operation-scope'
 import { Schema } from './schema'
 import {
     fieldNames,
@@ -53,7 +63,9 @@ import {
 } from './schema-values'
 import {
     firstSubmitAction,
+    FormTargets,
     FormTargetsContext,
+    type Submitter,
     submitters,
     useFormTarget,
 } from './form-targets'
@@ -64,11 +76,55 @@ import {
     SurfaceActivityContext,
 } from './surface-context'
 
+interface DetachedDraft {
+    componentKey: string
+    state: Record<string, FormValue>
+    schema: SchemaComponent[]
+    saved: boolean
+}
+
+// Keep the rendered representation, including masking and visibility.
+// A disabled fieldset prevents keyboard copying but not content editing.
+function readOnlyDraft(container: HTMLDivElement) {
+    const lockControls = () => {
+        for (const control of container.querySelectorAll<HTMLElement>(
+            'input, textarea, select, button, [contenteditable]',
+        )) {
+            if (
+                control instanceof HTMLTextAreaElement ||
+                (control instanceof HTMLInputElement &&
+                    ['text', 'email', 'url', 'tel', 'search'].includes(
+                        control.type,
+                    ))
+            ) {
+                if (!control.readOnly) control.readOnly = true
+            } else if (control.isContentEditable) {
+                control.contentEditable = 'false'
+                control.tabIndex = 0
+                control.setAttribute('aria-readonly', 'true')
+            } else if (control.matches(':enabled')) {
+                control.setAttribute('disabled', '')
+            }
+        }
+    }
+
+    lockControls()
+    // Custom fields may mount their inputs asynchronously.
+    const observer = new MutationObserver(lockControls)
+    observer.observe(container, {
+        childList: true,
+        subtree: true,
+        attributeFilter: ['contenteditable', 'disabled', 'readonly', 'type'],
+    })
+    return () => observer.disconnect()
+}
+
 export type FormTransport = (
     request: Parameters<typeof callMethod>[1],
     signal?: AbortSignal,
     mode?: 'read' | 'isolated' | 'write',
     repeat?: boolean,
+    unsavedDraft?: (response: MethodResponse) => DetachedDraft | undefined,
 ) => Promise<MethodResponse<unknown>>
 
 export interface FormWriteOptions extends WriteOptions {
@@ -143,6 +199,7 @@ interface FormContextValue {
     beginUpload: () => (() => void) | undefined
     /** Includes edits made before React has rendered them. */
     currentValues: () => Record<string, FormValue>
+    recoverDraft: (draft: DetachedDraft) => void
     values: Record<string, FormValue>
     /**
      * The values that expressions read: those of the fields the form
@@ -230,6 +287,7 @@ interface FormContentProps
             'onInvalidCapture' | 'onInputCapture' | 'onSubmit'
         > {
     element: RefObject<HTMLFormElement | null>
+    children?: ReactNode
     submitAction?: SchemaComponent[]
     direct?: string
     status?: string
@@ -239,6 +297,7 @@ interface FormContentProps
 
 function FormContent({
     element,
+    children,
     extraAttributes,
     schema,
     layout,
@@ -353,6 +412,7 @@ function FormContent({
             />
             {direct && feedback}
             <Schema schema={schema} layout={layout} />
+            {children}
             {direct ? (
                 submit
             ) : (
@@ -376,18 +436,23 @@ export function Form({
     submitDirectly,
     extraAttributes,
     state,
+    editBaseline,
     localItems,
     submitActionLabel,
     schema: initialSchema,
     layout,
     surfaces: initialSurfaces,
-}: SchemaFormProps) {
+    detached,
+}: SchemaFormProps & { detached?: boolean }) {
     const methodsUrl = useContext(MethodsUrlContext)
     const inheritedTransport = useContext(MethodTransportContext)
     const activity = useContext(SurfaceActivityContext)
-    const { getBlock, block, directPending, setDirectPending } =
+    const { getBlock, block, directPending, setDirectPending, setReviewing } =
         useContext(FormTargetsContext)!
-    const submissionBlock = getBlock(componentKey)
+    const [draft, recoverDraft] = useState<DetachedDraft>()
+    const submissionBlock = detached
+        ? { message: undefined }
+        : getBlock(componentKey)
     const send = useMemo<FormTransport>(
         () =>
             inheritedTransport ??
@@ -413,6 +478,11 @@ export function Form({
     const submitting = useRef(false)
     const [uploading, setUploading] = useState(false)
     const [failure, setFailure] = useState<string | null>(null)
+    const [review, setReview] = useState<EditReview>()
+    const [reviewOpen, setReviewOpen] = useState(false)
+    const [retry, setRetry] = useState<Submitter['retry']>()
+    const unavailable = review?.reason === 'unavailable'
+    const reviewing = needsReview(review)
     const [updatedSchema, setSchema] = useState(initialSchema)
     const schema = submitDirectly ? initialSchema : updatedSchema
     const { body, footer, submitAction } = useMemo(() => {
@@ -500,6 +570,10 @@ export function Form({
     const updates = useRef<FormUpdates | null>(null)
 
     useEffect(() => {
+        if (unavailable) {
+            activity?.unavailable()
+            return
+        }
         activity?.dirty(
             baseline,
             () => !sameValue(latestValues.current, baseline.current),
@@ -507,15 +581,29 @@ export function Form({
         return () => {
             activity?.dirty(baseline, null)
         }
-    }, [activity, componentKey])
+    }, [activity, componentKey, unavailable])
 
     useEffect(() => {
-        if (submitDirectly || submissionBlock) return
+        if (!reviewing) return
+        setReviewing(componentKey, true)
+        return () => setReviewing(componentKey, false)
+    }, [componentKey, setReviewing, reviewing])
+
+    useEffect(() => {
+        if (unavailable || submitDirectly || submissionBlock) return
         const created = new FormUpdates(
             {
                 values: () => latestValues.current,
                 schema: () => latestSchema.current,
                 localItems,
+                editBaseline,
+                onReview: (next) => {
+                    setReview(next)
+                    if (!next || next.reason) {
+                        setRetry(undefined)
+                        setReviewOpen(false)
+                    }
+                },
                 // Apply field corrections, such as clearing removed options,
                 // before a queued submit reads the values.
                 setValues: (next, schema, response, removedItem) =>
@@ -528,6 +616,15 @@ export function Form({
                         }
                         if (response?.submitted)
                             setResetVersion((version) => version + 1)
+                        else if (
+                            response?.editBaseline !== undefined &&
+                            response.state
+                        )
+                            // Only newly revealed paths get an original value.
+                            baseline.current = {
+                                ...response.state,
+                                ...baseline.current,
+                            }
                         if (removedItem) {
                             setErrors((errors) =>
                                 Object.fromEntries(
@@ -543,16 +640,49 @@ export function Form({
                 send: (request, signal, repeat) =>
                     send(
                         {
+                            ...request,
                             component: request.component ?? componentKey,
-                            method: request.method,
                             arguments: request.arguments ?? {},
-                            state: request.state,
-                            updated: request.updated,
-                            old: request.old,
                         },
                         signal,
                         'write',
                         repeat,
+                        ({ submitted, conflict }) => {
+                            const state = latestValues.current
+                            if (submitted) {
+                                if (
+                                    request.editBaseline === undefined &&
+                                    submitted.editBaseline === undefined
+                                )
+                                    return
+                                const sent = request.state
+                                const replaced = replacedItems(
+                                    sent,
+                                    submitted.state,
+                                    submitted.schema,
+                                )
+                                if (
+                                    !unsavedEdits(
+                                        state,
+                                        sent,
+                                        submitted.state,
+                                        replaced,
+                                    ).length
+                                )
+                                    return
+                            } else if (
+                                !conflict ||
+                                conflict.reason === 'unavailable'
+                            )
+                                return
+
+                            return {
+                                componentKey,
+                                state,
+                                schema: latestSchema.current,
+                                saved: !!submitted,
+                            }
+                        },
                     ),
                 failed: (error) => setFailure(failureMessage(error)),
                 clearFailure: () => setFailure(null),
@@ -567,7 +697,7 @@ export function Form({
             updates.current = null
             created.destroy()
         }
-    }, [send, componentKey, submissionBlock, submitDirectly])
+    }, [send, componentKey, submissionBlock, submitDirectly, unavailable])
 
     useEffect(() => {
         if (status !== 'saved') {
@@ -579,6 +709,13 @@ export function Form({
         return () => clearTimeout(timer)
     }, [status])
 
+    const ownsFocus = (request = pendingFocus.current) => {
+        if (!request || pendingFocus.current !== request || !element.current)
+            return false
+        const active = element.current.ownerDocument.activeElement
+        return active === request.focused || active === request.trigger
+    }
+
     useEffect(() => {
         const request = revealsInvalidFields.current
         revealsInvalidFields.current = null
@@ -587,13 +724,7 @@ export function Form({
         const form = element.current
         if (!form) return
 
-        return revealInvalidFields(
-            form,
-            () =>
-                pendingFocus.current === request &&
-                (form.ownerDocument.activeElement === request.focused ||
-                    form.ownerDocument.activeElement === request.trigger),
-        )
+        return revealInvalidFields(form, () => ownsFocus(request))
     }, [errors])
 
     const passwordNames = useRef(new Set<string>())
@@ -615,6 +746,7 @@ export function Form({
         shownValues: shown,
         errors,
         setValue: (name, value) => {
+            if (detached) return
             setValues(
                 { ...latestValues.current, [name]: value },
                 submitDirectly ? schema : latestSchema.current,
@@ -728,12 +860,29 @@ export function Form({
         )
     }
 
+    if (unavailable) {
+        return (
+            <div className="fi-fo" role="alert">
+                <div className="fi-fo-review">
+                    <h2>Record unavailable</h2>
+                    <p>
+                        <bdi>
+                            You can no longer view or save this record. Nothing
+                            was saved.
+                        </bdi>
+                    </p>
+                </div>
+            </div>
+        )
+    }
+
     return (
         <FormContext.Provider
             value={{
                 ...fields,
                 resetVersion,
                 currentValues,
+                recoverDraft,
                 uploading,
                 beginUpload: () => {
                     if (submitting.current || submissionBlock) return
@@ -794,8 +943,15 @@ export function Form({
                     methodArguments: Record<string, unknown>,
                     signal: AbortSignal,
                     mode: 'read' | 'isolated' = 'read',
-                ) =>
-                    send(
+                ) => {
+                    if (detached)
+                        return Promise.reject(
+                            new DOMException(
+                                'The editor has closed.',
+                                'AbortError',
+                            ),
+                        )
+                    return send(
                         {
                             component: key,
                             method,
@@ -804,7 +960,8 @@ export function Form({
                         },
                         signal,
                         mode,
-                    ),
+                    )
+                },
             }}
         >
             <SurfaceOwner
@@ -835,6 +992,7 @@ export function Form({
 
                         if (
                             submitting.current ||
+                            reviewing ||
                             submissionBlock ||
                             uploads.current ||
                             !pending
@@ -876,7 +1034,13 @@ export function Form({
                                     setErrors(response.errors ?? {})
                                     setFormErrors(response.formErrors ?? [])
 
-                                    if (response.outcome) {
+                                    if (response.conflict) {
+                                        setFailure(null)
+                                        setStatus('idle')
+                                        if (response.conflict.reason) return
+                                        setRetry(submitter?.retry)
+                                        setReviewOpen(ownsFocus(focus))
+                                    } else if (response.outcome) {
                                         const message = outcomeMessage(response)
                                         if (stop) block(componentKey, message!)
                                         else setFailure(message)
@@ -899,6 +1063,10 @@ export function Form({
                                         if (response.submitted) {
                                             baseline.current =
                                                 response.submitted.state
+                                            if (pending.hasReview) {
+                                                setStatus('idle')
+                                                return
+                                            }
                                             activity?.completed(
                                                 componentKey,
                                                 response as SurfaceResponse,
@@ -915,11 +1083,96 @@ export function Form({
                             )
                             .finally(releaseSubmit)
                     }}
-                />
-                {footer && !footer.hidden && footer.schema && (
+                >
+                    {review && (
+                        <FormReview
+                            review={review}
+                            schema={body}
+                            values={shown}
+                            original={baseline.current}
+                            disabled={blocked || uploading}
+                            canFocus={ownsFocus}
+                            open={reviewOpen}
+                            onOpenChange={setReviewOpen}
+                            retryLabel={retry?.label}
+                            onRetry={() => {
+                                const target = retry?.target()
+                                if (target) {
+                                    target.focus()
+                                    if (!retry?.reopen) return target.click()
+                                    if (retry.reopen(target)) return
+                                }
+                                setRetry(undefined)
+                                setFailure(
+                                    'The original action is no longer available. Choose an action on the form.',
+                                )
+                            }}
+                            choose={(path, choice) =>
+                                updates.current?.choose(path, choice)
+                            }
+                        />
+                    )}
+                </FormContent>
+                {!detached && footer && !footer.hidden && footer.schema && (
                     <FormFooter form={componentKey} actions={footer.schema} />
                 )}
             </SurfaceOwner>
+            {draft && (
+                <Modal
+                    open
+                    heading={
+                        draft.saved
+                            ? 'You made more changes while saving'
+                            : 'This record changed'
+                    }
+                    description={`${draft.saved ? 'Your earlier changes were saved.' : 'Nothing was saved.'} This editor is no longer available. Copy your latest edits before discarding the draft.`}
+                    closeByEscaping={false}
+                    closeByClickingAway={false}
+                    closeButton={false}
+                    width="4xl"
+                >
+                    <FormTargets active={false}>
+                        <OperationScopeContext.Provider
+                            value={{ disabled: true }}
+                        >
+                            <div
+                                className="fi-surface-content"
+                                ref={readOnlyDraft}
+                                onKeyDownCapture={(event) => {
+                                    const target = event.target
+                                    if (
+                                        (event.ctrlKey || event.metaKey) &&
+                                        event.key.toLowerCase() === 'a' &&
+                                        target instanceof HTMLElement &&
+                                        target.contentEditable === 'false'
+                                    ) {
+                                        event.preventDefault()
+                                        window
+                                            .getSelection()
+                                            ?.selectAllChildren(target)
+                                    }
+                                }}
+                            >
+                                <DisabledFieldsetContext.Provider value={true}>
+                                    <Form
+                                        {...draft}
+                                        detached
+                                        submitActionLabel={null}
+                                    />
+                                </DisabledFieldsetContext.Provider>
+                            </div>
+                        </OperationScopeContext.Provider>
+                    </FormTargets>
+                    <div className="fi-modal-footer">
+                        <Button
+                            color="danger"
+                            onClick={() => recoverDraft(undefined)}
+                        >
+                            Discard draft
+                        </Button>
+                    </div>
+                </Modal>
+            )}
         </FormContext.Provider>
     )
 }

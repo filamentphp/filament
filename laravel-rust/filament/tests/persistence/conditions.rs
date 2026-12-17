@@ -10,7 +10,7 @@ use filament::{Context, Page, Panel, Subject};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use super::{Annotation, Article, Details, Note, common, mapping, migrations};
+use super::{Annotation, Article, Details, Note, common, edit, mapping, migrations};
 use common::{METHODS, PAGE, Submission};
 
 #[laravel::test]
@@ -434,6 +434,7 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
                 async move { Article::find_or_fail(selected).await }
             }))
             .persistence(mapping())
+            .protect_against_conflicts(true)
             .schema((
                 TextInput::new(Article::title),
                 Section::new("Featured note")
@@ -502,12 +503,12 @@ async fn false_singular_conditions_recursively_authorize_deletion_and_roll_back_
             checking_annotation.store(deny_child, Ordering::SeqCst);
             let response = app
                 .post(METHODS)
-                .json(common::submit(json!({
+                .json(edit(&app).await(json!({
                     "title": "Updated", "featured.body": "Ignored", "featured.annotation.content": "Ignored"
                 })))
                 .await;
             if deny_parent || deny_child {
-                response.assert_status(403);
+                response.assert_status(403).assert_header("x-filament-edit-refusal", "operation");
                 assert_eq!(
                     Article::find_or_fail(article.id).await.expect("article").title,
                     "Original"
@@ -540,6 +541,7 @@ async fn deleting_a_nested_singular_record_resolves_its_schema_beside_its_own_si
                     .resolve_using(|_| async { Article::query().first_or_fail().await }),
             )
             .persistence(mapping())
+            .protect_against_conflicts(true)
             .schema([Section::new("Editor").state_path("editor").schema((
                 TextInput::new("mode").submitted(false),
                 Section::new("Featured note")
@@ -581,13 +583,20 @@ async fn deleting_a_nested_singular_record_resolves_its_schema_beside_its_own_si
             .await
             .expect("annotation");
 
+        let mut submit = edit(&app).await(json!({
+            "editor.mode": "annotated", "editor.featured.body": "Ignored",
+            "editor.featured.annotation.content": "Ignored"
+        }));
         app.post(METHODS)
-            .json(common::submit(json!({
-                "editor.mode": "annotated", "editor.featured.body": "Ignored",
-                "editor.featured.annotation.content": "Ignored"
-            })))
+            .json(submit.clone())
             .await
-            .assert_submitted();
+            .assert_ok()
+            .assert_json_path("conflict.reason", "structure");
+        let mut update = common::update("editor.mode", &json!({"editor.mode":"annotated"}));
+        update["editBaseline"] = submit["editBaseline"].clone();
+        let revealed = app.post(METHODS).json(update).await.assert_ok().json();
+        submit["editBaseline"] = revealed["editBaseline"].clone();
+        app.post(METHODS).json(submit).await.assert_submitted();
         assert_eq!(Note::query().count().await.expect("notes"), 0);
         assert_eq!(Annotation::query().count().await.expect("annotations"), 0);
     })

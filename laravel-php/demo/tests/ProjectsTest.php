@@ -3,10 +3,84 @@
 use App\Models\Project;
 use App\Models\ProjectBrief;
 use App\Models\Task;
+use App\Models\User;
+use Filament\Facades\FilamentRealtime;
+
+it('rechecks the signed-in administrator on shared project joins and refreshes', function (): void {
+    $shared = Project::forceCreate(['name' => 'Shared plan', 'owner' => 'other']);
+    config([
+        'app.shared_project' => $shared->id,
+        'broadcasting.default' => 'reverb',
+        'broadcasting.connections.reverb' => ['driver' => 'reverb', 'app_id' => 'test', 'key' => 'test-key', 'secret' => 'test-secret'],
+    ]);
+    FilamentRealtime::observe(Project::class);
+
+    $admin = User::sole();
+    $page = $this->get('/admin/projects')->assertOk()->viewData('page');
+    $request = [
+        'component' => 'summary',
+        'arguments' => ['scope' => $page['props']['page']['schema'][0]['realtime']['scope'], 'socketId' => '12.34'],
+    ];
+    $refresh = ['method' => 'filament:refreshSubject', ...$request];
+    $join = ['method' => 'filament:authorizeRealtime', ...$request];
+    $this->postJson('/admin/projects', $join)->assertOk()->assertJsonStructure(['result' => ['auth']]);
+    $this->postJson('/admin/projects', $refresh)->assertOk()->assertJsonPath('result.schema.0.props.content', 'Shared plan');
+
+    $this->post('/admin/logout')->assertRedirect('/admin/login');
+    $this->postJson('/admin/projects', $join)->assertUnauthorized();
+    $this->postJson('/admin/projects', $refresh)->assertUnauthorized();
+
+    $other = $admin->replicate();
+    $other->email = 'other@example.com';
+    $other->saveOrFail();
+    $this->actingAs($other);
+    $this->get('/admin/projects')->assertOk();
+    $this->postJson('/admin/projects', $join)->assertNotFound();
+    $this->postJson('/admin/projects', $refresh)->assertNotFound();
+
+    $admin->is_admin = false;
+    $admin->saveOrFail();
+    $this->actingAs($admin);
+    $this->postJson('/admin/projects', $join)->assertForbidden();
+    $this->postJson('/admin/projects', $refresh)->assertForbidden();
+});
+
+it('can still save a private draft after the shared project disappears', function (): void {
+    $shared = new Project;
+    $shared->forceFill(['name' => 'Shared plan', 'owner' => 'other'])->saveOrFail();
+    config(['app.shared_project' => $shared->id]);
+    FilamentRealtime::observe(Project::class);
+
+    $page = $this->get('/admin/projects')->assertOk()->viewData('page');
+    $summary = $this->get('/admin/projects', ['X-Inertia' => 'true', 'X-Inertia-Version' => $page['version']])
+        ->assertOk()->json('props.page.schema.0');
+    expect($summary['schema'][0]['props']['content'])->toBe('Shared plan');
+    $shared->delete();
+    $this->postJson('/admin/projects', [
+        'component' => 'summary', 'method' => 'filament:refreshSubject', 'arguments' => ['scope' => $summary['realtime']['scope']],
+    ])->assertNotFound();
+    $this->postJson('/admin/projects', [
+        'component' => 'project', 'method' => 'submit', 'state' => ['name' => 'Private draft', 'tasks' => []],
+    ])->assertOk()->assertJsonMissingPath('errors');
+    expect(Project::sole()->name)->toBe('Private draft');
+});
+
+function loadProjectForm(): array
+{
+    $page = test()->get('/admin/projects')->assertOk();
+
+    return test()->get('/admin/projects', ['X-Inertia' => 'true', 'X-Inertia-Version' => $page->viewData('page')['version']])
+        ->assertOk()->json('props.page.schema.0.schema.0.props');
+}
+
+function projectEdit(array $form): array
+{
+    return ['component' => 'project', 'method' => 'submit', 'editBaseline' => $form['editBaseline']];
+}
 
 it('creates a project with owned tasks and continues editing through a server session', function (): void {
     $this->withSession(['project-owner' => 'visitor']);
-    $this->postJson('/admin/projects', ['component' => 'project', 'method' => 'submit', 'state' => [
+    $created = $this->postJson('/admin/projects', ['component' => 'project', 'method' => 'submit', 'state' => [
         'name' => 'Release checklist', 'owner' => 'forged', 'tasks' => ['new'], 'tasks.new.name' => 'Review the changelog',
     ]])->assertOk()->assertJsonMissingPath('errors')->assertJsonPath('submitted.state.name', 'Release checklist');
     $project = Project::sole();
@@ -14,49 +88,61 @@ it('creates a project with owned tasks and continues editing through a server se
     expect($project->owner)->toBe('visitor')->and($task->project_id)->toBe($project->id);
     expect(session('project-id'))->toBe($project->id);
 
-    $this->postJson('/admin/projects', ['component' => 'project', 'method' => 'submit', 'state' => [
+    // A concurrent refresh can save the session as it was before the first save.
+    session()->forget('project-id');
+    $this->postJson('/admin/projects', [...projectEdit($created->json('submitted')), 'state' => [
         'name' => 'Release preparation', 'id' => 999, 'tasks' => ['new', 'retained'],
         'tasks.retained._record' => $task->id, 'tasks.retained.name' => 'Approve the changelog', 'tasks.new.name' => 'Publish release notes',
     ]])->assertOk()->assertJsonMissingPath('errors');
     expect(Project::count())->toBe(1)->and($project->fresh()->name)->toBe('Release preparation')
         ->and($task->fresh()->name)->toBe('Approve the changelog')->and(Task::count())->toBe(2);
-    $page = $this->get('/admin/projects')->assertOk();
-    $response = $this->get('/admin/projects', ['X-Inertia' => 'true', 'X-Inertia-Version' => $page->viewData('page')['version']])->assertOk();
-    $state = $response->json('props.page.schema.0.schema.0.props.state');
+    $form = loadProjectForm();
+    $state = $form['state'];
     expect($state['tasks.0.name'])->toBe('Publish release notes')
         ->and($state['tasks.1._record'])->toBe($task->id)->and($state['tasks.1.name'])->toBe('Approve the changelog');
 
-    $this->postJson('/admin/projects', ['component' => 'project', 'method' => 'submit', 'state' => ['name' => 'Release preparation', 'tasks' => []]])->assertOk();
+    $this->postJson('/admin/projects', [...projectEdit($form), 'state' => ['name' => 'Release preparation', 'tasks' => []]])->assertOk();
     expect(Task::count())->toBe(0);
 });
 
 it('loads and persists an optional brief while rolling back a denied conditional deletion', function (): void {
     $this->withSession(['project-owner' => 'visitor']);
-    $submit = fn (string $name, string $summary) => $this->postJson('/admin/projects', [
-        'component' => 'project', 'method' => 'submit', 'state' => ['name' => $name, 'tasks' => [], 'brief.summary' => $summary],
-    ]);
-    $submit('Release checklist', '')->assertOk()->assertJsonMissingPath('errors');
+    $state = ['name' => 'Release checklist', 'tasks' => [], 'brief.summary' => ''];
+    $created = $this->postJson('/admin/projects', ['component' => 'project', 'method' => 'submit', 'state' => $state])
+        ->assertOk()->assertJsonMissingPath('errors');
     $project = Project::sole();
     expect(ProjectBrief::count())->toBe(0);
-    $submit('Release checklist', 'Coordinate the December launch')->assertOk()->assertJsonMissingPath('errors');
+    $submit = fn (array $form, string $summary, string $name = 'Release checklist') => $this->postJson('/admin/projects', [
+        ...projectEdit($form), 'state' => ['name' => $name, 'tasks' => [], 'brief.summary' => $summary],
+    ]);
+    $submit($created->json('submitted'), 'Coordinate the December launch')->assertOk()->assertJsonMissingPath('errors');
     $brief = ProjectBrief::sole();
     expect($brief->getAttribute('project_id'))->toBe($project->id)->and($brief->summary)->toBe('Coordinate the December launch');
 
-    $page = $this->get('/admin/projects')->assertOk();
-    $loaded = $this->get('/admin/projects', ['X-Inertia' => 'true', 'X-Inertia-Version' => $page->viewData('page')['version']])
-        ->assertOk()->json('props.page.schema.0.schema.0.props.state');
-    expect($loaded['brief.summary'])->toBe('Coordinate the December launch');
-    $submit('Release checklist', 'Coordinate the January launch')->assertOk()->assertJsonMissingPath('errors');
+    $loaded = loadProjectForm();
+    expect($loaded['state']['brief.summary'])->toBe('Coordinate the December launch');
+    $saved = $submit($loaded, 'Coordinate the January launch')->assertOk()->assertJsonMissingPath('errors')->json('submitted');
     expect(ProjectBrief::count())->toBe(1)->and($brief->fresh()->summary)->toBe('Coordinate the January launch');
 
     $brief->is_locked = true;
     $brief->saveOrFail();
-    $submit('Must roll back', '')->assertForbidden();
+    $submit($saved, '', 'Must roll back')->assertOk()->assertJsonPath('conflict.reason', 'structure');
+    $submit(loadProjectForm(), '', 'Must roll back')->assertForbidden()->assertHeader('X-Filament-Edit-Refusal', 'operation');
     expect($project->fresh()->name)->toBe('Release checklist')->and($brief->fresh()->summary)->toBe('Coordinate the January launch');
     $brief->is_locked = false;
     $brief->saveOrFail();
-    $submit('Release checklist', '')->assertOk()->assertJsonMissingPath('errors');
+    $submit(loadProjectForm(), '')->assertOk()->assertJsonStructure(['submitted']);
     expect(ProjectBrief::count())->toBe(0)->and(Project::count())->toBe(1);
+});
+
+it('does not guess which project to edit when the session lost its selection', function (): void {
+    Project::forceCreate(['owner' => 'visitor', 'name' => 'First']);
+    Project::forceCreate(['owner' => 'visitor', 'name' => 'Second']);
+    $this->withSession(['project-owner' => 'visitor']);
+    $this->postJson('/admin/projects', ['component' => 'project', 'method' => 'submit', 'state' => [
+        'name' => 'Changed', 'tasks' => [],
+    ]])->assertNotFound();
+    expect(Project::orderBy('id')->pluck('name')->all())->toBe(['First', 'Second']);
 });
 
 it('rejects foreign task selectors and revoked project ownership without partial writes', function (): void {
@@ -68,13 +154,14 @@ it('rejects foreign task selectors and revoked project ownership without partial
     $task->name = 'Foreign';
     $other->tasks()->save($task);
     $this->withSession(['project-owner' => 'visitor', 'project-id' => $project->id]);
-    $this->postJson('/admin/projects', ['component' => 'project', 'method' => 'submit', 'state' => [
+    $submit = projectEdit(loadProjectForm());
+    $this->postJson('/admin/projects', [...$submit, 'state' => [
         'name' => 'Must roll back', 'tasks' => ['foreign'], 'tasks.foreign._record' => $task->id, 'tasks.foreign.name' => 'Forged',
     ]])->assertNotFound();
     expect($project->fresh()->name)->toBe('Mine')->and($task->fresh()->name)->toBe('Foreign');
     $project->owner = 'revoked';
     $project->saveOrFail();
     $this->get('/admin/projects')->assertNotFound();
-    $this->postJson('/admin/projects', ['component' => 'project', 'method' => 'submit', 'state' => ['name' => 'Revoked', 'tasks' => []]])->assertNotFound();
+    $this->postJson('/admin/projects', [...$submit, 'state' => ['name' => 'Revoked', 'tasks' => []]])->assertNotFound();
     expect($project->fresh()->name)->toBe('Mine');
 });

@@ -6,12 +6,37 @@ use filament::{Context, Page, Subject};
 
 use crate::models::{Project, ProjectBrief, Task};
 
-pub fn page() -> Page {
-    Page::new("projects").title("Projects").content([
+pub fn page(shared_project_id: Option<u64>) -> Page {
+    let mut sections = Vec::new();
+    if let Some(id) = shared_project_id {
+        sections.push(
+            Section::new("")
+                .contained(false)
+                .schema(move |_| async move {
+                    let Some(project) = Project::query().use_write_connection().find(id).await?
+                    else {
+                        return Ok(Vec::new());
+                    };
+                    let name = project.name.clone();
+                    Ok(vec![
+                        Section::new("Shared project")
+                            .key("summary")
+                            .subject(Subject::of::<Project>().resolve_using(move |_| {
+                                let project = project.clone();
+                                async move { Ok(project) }
+                            }))
+                            .realtime(true)
+                            .schema([Text::new(name)]),
+                    ])
+                }),
+        );
+    }
+    sections.push(
         Section::new("Your project")
             .description("Create a project and its tasks. Changes are saved to the database for this browser session.")
             .schema(project_form),
-    ])
+    );
+    Page::new("projects").title("Projects").content(sections)
 }
 
 async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
@@ -42,8 +67,23 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
             Ok(())
         });
 
+    let selected = match session.get::<u64>("project-id") {
+        Some(id) => Some(id),
+        None => {
+            let ids = Project::query()
+                .filter(Project::owner.eq(owner.clone()))
+                .limit(2)
+                .pluck(Project::id)
+                .await?;
+            match ids.as_slice() {
+                [] => None,
+                [id] => Some(*id),
+                _ => return Err(laravel::abort(404)),
+            }
+        }
+    };
     let mut subject = Subject::of::<Project>();
-    if let Some(selected) = session.get::<u64>("project-id") {
+    if let Some(selected) = selected {
         subject = subject.resolve_using(move |_: Context| {
             let owner = owner.clone();
             async move {
@@ -60,6 +100,7 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
         Form::new("project")
             .subject(subject)
             .persistence(persistence)
+            .protect_against_conflicts(true)
             .submit_action_label("Save project")
             .schema((
                 TextInput::new(Project::name)

@@ -177,6 +177,8 @@ Arguments that don't fit the type fail with a `422`. Each field is required unle
 
 A reading method may run alongside the form's other requests, so it only reads the form's state.
 
+Filament reserves `filament:authorizeRealtime` and `filament:refreshSubject` for [real-time updates](realtime).
+
 ### Changing the form's state from a method
 
 Use `write_method()` to change the form's state. For example, add this template picker to a form with a `site_name` field and register its [React renderer](../../../ui/docs/03-custom-components.md#changing-the-forms-state-from-a-method):
