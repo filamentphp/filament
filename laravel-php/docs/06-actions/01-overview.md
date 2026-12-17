@@ -373,7 +373,7 @@ $projects = ProjectResource::make()
 
 Filament resolves the handler through Laravel's container and passes the authenticated user first. Type-hint an Eloquent model as the second argument to load a fresh record through the [resource query](../resources/overview#restricting-records) on every call.
 
-Pass the configured `$projects` instance to the panel's `resources()` method. Each call to `actions()` replaces the previous registrations. Give each action a unique, nonblank key.
+Pass the configured `$projects` instance to the panel's `resources()` method. Each call to `actions()` replaces the previous registrations and invalidates their handler copies. Give each action a unique, nonblank key.
 
 Authorize the write and enforce application rules in `handle()`. List filters, `viewAny()`, `view()` and readable attributes apply to reads, and the button's `authorize()` only applies to that interface.
 

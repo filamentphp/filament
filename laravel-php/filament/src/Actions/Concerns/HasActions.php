@@ -33,9 +33,13 @@ trait HasActions
 
     public function getAction(string $name): Action
     {
-        $action = clone ($this->actions[$name] ?? throw new LogicException("Unknown action [{$name}]."));
+        $action = $this->actions[$name] ?? throw new LogicException("Unknown action [{$name}].");
 
-        return $action->bindRecordResolver($this->getActionRecordResolver());
+        return (clone $action)->bindRegistration(function () use ($name, $action): void {
+            if (($this->actions[$name] ?? null) !== $action) {
+                throw new LogicException("Action [{$name}] is no longer registered here.");
+            }
+        }, $this->getActionRecordResolver());
     }
 
     protected function getActionRecordResolver(): ?Closure

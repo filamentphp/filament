@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
@@ -43,6 +44,16 @@ class VerifyOrganization
         $organization = $request->integer('organization');
         abort_unless(in_array($organization, $actor->memberships, true), 403);
         $actor->organization = $organization;
+
+        return $next($request);
+    }
+}
+
+class ResolvePanelUser
+{
+    public function handle(Request $request, Closure $next)
+    {
+        $request->setUserResolver(static fn (): ?User => $request->is('*/guest') ? null : new User(7, true));
 
         return $next($request);
     }
@@ -117,6 +128,38 @@ it('runs against a fresh scoped record independently of reads and UI hooks', fun
     DB::table('projects')->update(['organization' => 8]);
     expect(fn () => $rename->run(42, ['name' => 'Moved']))->toThrow(ModelNotFoundException::class)
         ->and(DB::table('projects')->value('name'))->toBe($this->case['saved']);
+});
+
+it('uses the panel request user for both the handler and its query, including direct calls', function (): void {
+    $this->actingAs(new User(8, false));
+    Gate::define('rename', static fn (User $user): bool => $user->editor);
+    $rename = $this->projects->getAction('rename');
+    $sync = Action::make('sync')->action(SyncCatalogue::class);
+    $direct = Action::make('direct')->authorize('rename')->action(static fn () => $rename->run(42, ['name' => 'Direct'])->name);
+    Panel::make('studio')->middleware([ResolvePanelUser::class])->pages([
+        Page::make('projects')->content([$direct, $sync]),
+        Page::make('guest')->content([$sync]),
+    ])->register();
+
+    $this->postJson('/studio/projects', ['component' => 'direct', 'method' => 'action'])
+        ->assertOk()->assertJsonPath('result', 'Direct');
+    $this->postJson('/studio/guest', ['component' => 'sync', 'method' => 'action'])->assertUnauthorized();
+});
+
+it('rejects old copies after replacing or removing a registration', function (): void {
+    $this->actingAs($this->editor);
+    $sync = Action::make('sync')->action(SyncCatalogue::class);
+    $panel = Panel::make('studio')->actions([$sync]);
+    $copy = $panel->getAction('sync')->key('quick');
+    expect($copy->run())->toBe(7);
+
+    $panel->actions([$sync]);
+    $replacement = $panel->getAction('sync');
+    expect(fn () => $copy->run())->toThrow(LogicException::class)
+        ->and($replacement->run())->toBe(7);
+
+    $panel->actions([]);
+    expect(fn () => $replacement->run())->toThrow(LogicException::class);
 });
 
 it('maps the same application error to a different form field', function (): void {

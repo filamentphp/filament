@@ -17,7 +17,6 @@ use Filament\Schemas\Method;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Reflector;
 use LogicException;
 use ReflectionMethod;
@@ -56,6 +55,8 @@ class Action extends ActionTrigger
 
     /** @var class-string | null */
     protected ?string $handler = null;
+
+    protected ?Closure $ensureRegistered = null;
 
     protected ?Closure $recordResolver = null;
 
@@ -345,9 +346,10 @@ class Action extends ActionTrigger
     }
 
     /** @internal */
-    public function bindRecordResolver(?Closure $resolver): static
+    public function bindRegistration(Closure $ensureRegistered, ?Closure $recordResolver): static
     {
-        $this->recordResolver = $resolver;
+        $this->ensureRegistered = $ensureRegistered;
+        $this->recordResolver = $recordResolver;
 
         return $this;
     }
@@ -363,7 +365,8 @@ class Action extends ActionTrigger
             throw new LogicException("Action [{$this->key}] needs a handler class to run outside a page.");
         }
 
-        $user = Auth::userResolver()(null) ?? throw new AuthenticationException;
+        $this->ensureRegistered?->__invoke();
+        $user = Context::currentUser() ?? throw new AuthenticationException;
         $handler = app($this->handler);
         $method = method_exists($handler, 'handle') ? new ReflectionMethod($handler, 'handle') : null;
 

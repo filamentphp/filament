@@ -48,7 +48,7 @@ trait RunsActions
     public function isAuthorized(Context $context): bool
     {
         if (is_string($this->authorization)) {
-            return Gate::allows($this->authorization, $context->getSubject() ?? $context->getSubjectType() ?? []);
+            return Gate::forUser(Context::currentUser())->allows($this->authorization, $context->getSubject() ?? $context->getSubjectType() ?? []);
         }
 
         $response = $this->evaluate($this->authorization, $context);

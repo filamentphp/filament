@@ -4,6 +4,7 @@ namespace Filament\Resources;
 
 use Closure;
 use Filament\Actions\Concerns\HasActions;
+use Filament\Context;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
@@ -12,7 +13,6 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -142,7 +142,7 @@ class Resource
 
     private function authorizationResponse(string $ability, ?Closure $callback, ?Model $record = null): Response
     {
-        $user = Auth::userResolver()(null);
+        $user = Context::currentUser();
         $gate = Gate::forUser($user);
         $subject = $record ?? $this->getModel();
         $policy = $gate->getPolicyFor($subject);
