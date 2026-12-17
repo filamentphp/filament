@@ -21,9 +21,9 @@ class Posts extends Page
         return 'Post editor';
     }
 
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()->components([
+        return $schema->components([
             Section::make('Your post')->schema(static function (Request $request): array {
                 $userId = Auth::id();
                 $continuation = 'post_editor.' . $userId;

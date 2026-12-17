@@ -38,7 +38,7 @@ trait HasEntrySlots
         }
 
         return $this->entrySlot($name, $components instanceof Closure
-            ? fn (Context $context): Schema => Slot::toContentSchema($this->evaluate($components, $context))
+            ? static fn (Context $context, Component $component): Schema => Slot::toContentSchema($component->evaluate($components, $context))
             : Slot::toContentSchema($components));
     }
 

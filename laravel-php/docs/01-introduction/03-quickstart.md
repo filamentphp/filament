@@ -8,7 +8,7 @@ This guide builds a settings page with a form that loads the site's name and sup
 
 ## Building the settings page
 
-Create `app/Filament/Pages/Settings.php`. Return a [schema](../schemas/overview) containing the settings form from `getContent()`:
+Create `app/Filament/Pages/Settings.php`. In `configureContent()`, add the settings form to the page's [schema](../schemas/overview):
 
 ```php
 namespace App\Filament\Pages;
@@ -21,9 +21,9 @@ use Illuminate\Support\Facades\Cache;
 
 class Settings extends Page
 {
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()
+        return $schema
             ->components([
                 Form::make('settings')
                     ->fillUsing(static fn (): array => Cache::get('site.settings', []))

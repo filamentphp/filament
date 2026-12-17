@@ -22,9 +22,9 @@ class Sections extends Page
         return 'Sections';
     }
 
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()->components([
+        return $schema->components([
             Section::make('General')
                 ->description('Your workspace details.')
                 ->schema([Text::make('Standard sections keep their familiar card presentation.')]),
