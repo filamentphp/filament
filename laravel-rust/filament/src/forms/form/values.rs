@@ -38,6 +38,10 @@ impl Input<'_> {
                 && get_path(&state.snapshot(), path).is_some())
     }
 
+    pub(super) fn implicit(&self, path: &str) -> bool {
+        matches!(self.last_write(path), Some(StateWrite::Implicit(_)))
+    }
+
     /// A hook can reveal a mapping or rebuild a row with only its selector.
     /// Keep browser edits unless the hook supplied its own value.
     fn reopens(
@@ -63,7 +67,7 @@ impl Input<'_> {
         if field.base().has_relationship() {
             // A hidden helper may have placed a default at this path. A partial
             // write also creates a list, but doesn't replace the browser's rows.
-            if !matches!(self.last_write(path), Some(StateWrite::Implicit(_)))
+            if !self.implicit(path)
                 && before
                     .fields_at(path)
                     .any(|(_, field)| field.base().has_relationship())
@@ -144,9 +148,7 @@ impl Input<'_> {
             Self::State { state, .. } => {
                 // When the parent changed, the browser's list belongs to the old
                 // owner. Load the new owner's rows before applying child writes.
-                if field.base().has_relationship()
-                    && matches!(self.last_write(path), Some(StateWrite::Implicit(_)))
-                {
+                if field.base().has_relationship() && self.implicit(path) {
                     return None;
                 }
                 let value = get_path(&state.snapshot(), path)?.clone();
@@ -999,7 +1001,7 @@ pub(super) fn inside(path: &str, outer: &str) -> bool {
 }
 
 /// Whether a path is one of the roots or a descendant of one.
-fn within(path: &str, roots: &HashSet<String>) -> bool {
+pub(crate) fn within(path: &str, roots: &HashSet<String>) -> bool {
     roots.contains(path)
         || path
             .match_indices('.')

@@ -38,6 +38,7 @@ import { DisabledFieldsetContext } from './disclosure'
 import { FormFooter } from './footer-action'
 import { FormReview } from './form-review'
 import {
+    advanceBaseline,
     blocksResubmission,
     type EditReview,
     failureMessage,
@@ -54,6 +55,7 @@ import {
 import { withAttributes } from './input-attributes'
 import { Modal } from './modal'
 import { OperationScopeContext } from './operation-scope'
+import { subscribeToForm } from './realtime'
 import { replaceNodes } from './replace-nodes'
 import { Schema } from './schema'
 import {
@@ -201,6 +203,7 @@ interface FormContextValue {
     beginUpload: () => (() => void) | undefined
     /** Includes edits made before React has rendered them. */
     currentValues: () => Record<string, FormValue>
+    childDrafts: Set<() => boolean>
     recoverDraft: (draft: DetachedDraft) => void
     values: Record<string, FormValue>
     /**
@@ -439,6 +442,7 @@ export function Form({
     extraAttributes,
     state,
     editBaseline,
+    realtime,
     localItems,
     submitActionLabel,
     schema: initialSchema,
@@ -449,8 +453,14 @@ export function Form({
     const methodsUrl = useContext(MethodsUrlContext)
     const inheritedTransport = useContext(MethodTransportContext)
     const activity = useContext(SurfaceActivityContext)
-    const { getBlock, block, directPending, setDirectPending, setReviewing } =
-        useContext(FormTargetsContext)!
+    const {
+        getBlock,
+        block,
+        directPending,
+        setDirectPending,
+        setReviewing,
+        refreshers,
+    } = useContext(FormTargetsContext)!
     const [draft, recoverDraft] = useState<DetachedDraft>()
     const submissionBlock = detached
         ? { message: undefined }
@@ -480,6 +490,9 @@ export function Form({
     const submitting = useRef(false)
     const [uploading, setUploading] = useState(false)
     const [failure, setFailure] = useState<string | null>(null)
+    const [subscription, setSubscription] = useState(realtime)
+    const [stale, setStale] = useState<{ only?: string[]; scope?: string }>()
+    const [offline, setOffline] = useState(false)
     const [review, setReview] = useState<EditReview>()
     const [reviewOpen, setReviewOpen] = useState(false)
     const [retry, setRetry] = useState<Submitter['retry']>()
@@ -524,6 +537,7 @@ export function Form({
     const latestValues = useRef(state)
     const currentValues = useCallback(() => latestValues.current, [])
     const baseline = useRef(state)
+    const [childDrafts] = useState(() => new Set<() => boolean>())
     const latestSchema = useRef(initialSchema)
     const slotReads = useRef(new Set<Record<string, SchemaComponent>[]>())
     const names = useMemo(() => fieldNames(schema), [schema])
@@ -600,6 +614,42 @@ export function Form({
                 schema: () => latestSchema.current,
                 localItems,
                 editBaseline,
+                onStale: (request) =>
+                    setStale((previous) => {
+                        if (!previous || !request.only) return request
+                        if (!previous.only) return previous
+                        return {
+                            only: [
+                                ...new Set([...previous.only, ...request.only]),
+                            ],
+                        }
+                    }),
+                baseline: () => baseline.current,
+                hasChildDraft: () =>
+                    uploads.current > 0 ||
+                    [...childDrafts].some((dirty) => dirty()),
+                onRefreshed: (sent, returned, only) => {
+                    baseline.current = advanceBaseline(
+                        baseline.current,
+                        sent,
+                        returned,
+                    )
+                    setStale((previous) => {
+                        if (!only) return undefined
+                        if (!previous?.only) return previous
+                        const remaining = previous.only.filter(
+                            (path) =>
+                                !only.some(
+                                    (root) =>
+                                        path === root ||
+                                        path.startsWith(`${root}.`),
+                                ),
+                        )
+                        return remaining.length
+                            ? { only: remaining }
+                            : undefined
+                    })
+                },
                 onReview: (next) => {
                     setReview(next)
                     if (!next || next.reason) {
@@ -621,9 +671,11 @@ export function Form({
                             latestSurfaces.current = response.surfaces
                             setSurfaces(response.surfaces)
                         }
-                        if (response?.submitted)
+                        if (response?.submitted) {
                             setResetVersion((version) => version + 1)
-                        else if (
+                            setSubscription(response.submitted.realtime)
+                            setStale(undefined)
+                        } else if (
                             response?.editBaseline !== undefined &&
                             response.state
                         )
@@ -652,7 +704,9 @@ export function Form({
                             arguments: request.arguments ?? {},
                         },
                         signal,
-                        'write',
+                        request.method === 'filament:refreshForm'
+                            ? 'read'
+                            : 'write',
                         repeat,
                         ({ submitted, conflict }) => {
                             const state = latestValues.current
@@ -699,12 +753,46 @@ export function Form({
             latestValues.current,
         )
         updates.current = created
+        refreshers.set(componentKey, (only) => created.refresh(only))
 
         return () => {
+            refreshers.delete(componentKey)
             updates.current = null
             created.destroy()
         }
-    }, [send, componentKey, submissionBlock, submitDirectly, unavailable])
+    }, [
+        send,
+        componentKey,
+        submissionBlock,
+        submitDirectly,
+        unavailable,
+        refreshers,
+    ])
+
+    const { channel, scope } = subscription ?? {}
+    useEffect(() => {
+        const editor = updates.current
+        if (!channel || !scope || !editor) return
+        return subscribeToForm(
+            { channel, scope },
+            async (socketId, signal) =>
+                (
+                    await send(
+                        {
+                            component: componentKey,
+                            method: 'filament:authorizeForm',
+                            arguments: { scope, socketId },
+                            state: {},
+                        },
+                        signal,
+                        'read',
+                    )
+                ).result,
+            (signal) => editor.refresh(undefined, scope, signal),
+            () => editor.unavailable(),
+            setOffline,
+        )
+    }, [channel, scope, send, componentKey, submissionBlock, unavailable])
 
     useEffect(() => {
         if (status !== 'saved') {
@@ -873,10 +961,7 @@ export function Form({
                 <div className="fi-fo-review">
                     <h2>Record unavailable</h2>
                     <p>
-                        <bdi>
-                            You can no longer view or save this record. Nothing
-                            was saved.
-                        </bdi>
+                        <bdi>You can no longer view or save this record.</bdi>
                     </p>
                 </div>
             </div>
@@ -906,6 +991,7 @@ export function Form({
                     }
                 },
                 currentValues,
+                childDrafts,
                 recoverDraft,
                 uploading,
                 beginUpload: () => {
@@ -1108,6 +1194,34 @@ export function Form({
                             .finally(releaseSubmit)
                     }}
                 >
+                    {!submissionBlock &&
+                        (stale || (subscription && offline)) && (
+                            <div className="fi-sc-actions">
+                                <p
+                                    className="fi-fo-actions-message"
+                                    role="status"
+                                >
+                                    {stale
+                                        ? 'This form may be out of date.'
+                                        : 'Live updates paused.'}
+                                </p>
+                                <Button
+                                    type="button"
+                                    color="gray"
+                                    variant="outlined"
+                                    size="sm"
+                                    disabled={blocked}
+                                    onClick={async () => {
+                                        await updates.current?.refresh(
+                                            stale?.only,
+                                            stale ? stale.scope : scope,
+                                        )
+                                    }}
+                                >
+                                    {stale ? 'Try again' : 'Refresh now'}
+                                </Button>
+                            </div>
+                        )}
                     {review && (
                         <FormReview
                             review={review}

@@ -14,6 +14,7 @@ import (
 type memo struct {
 	owner       *Context
 	surfacePath []string
+	formTargets *tree
 	fills       map[string]*FormState
 	// filling loads each form's filled values, which uploads trust.
 	filling  map[string]func() (*FormState, error)

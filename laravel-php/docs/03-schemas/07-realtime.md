@@ -4,9 +4,11 @@ title: Real-time updates
 
 ## Introduction
 
-Use `realtime()` to refresh a read-only component when another user changes its [subject](../forms/subjects).
+Use `realtime()` to refresh a read-only component or an [edit form](#refreshing-an-edit-form) when another user changes its [subject](../forms/subjects).
 
 Configure [Laravel broadcasting](https://laravel.com/docs/broadcasting) with Reverb or Pusher Channels and [connect your frontend](../../../ui/docs/02-pages-and-schemas.md#receiving-real-time-updates). Filament authorizes private channels and sends the signals directly, so you don't need custom channel routes or a queue worker.
+
+## Refreshing a read-only component
 
 Give the component a [key](overview#setting-component-keys) and resolve an existing record on every request:
 
@@ -42,6 +44,40 @@ Pass `false` to turn updates off. If a callback returns `false`, the component w
 You may refresh a whole repeatable entry, but not an individual item. Keep the component outside modals. The component, its children and its ancestors must be read-only, without forms, fields, actions, modal definitions, uploads or write methods.
 
 Refreshing a summary leaves a separate form's draft alone and doesn't check for conflicting saves. Filament resolves the page schema for every request, so if other summaries or forms must keep working after a record disappears, omit or hide its summary instead of failing the page with `findOrFail()`.
+
+## Refreshing an edit form
+
+Enable [conflict protection](../forms/persistence#resolving-concurrent-edits) and call `realtime()` on the form itself, including when [editing in a modal](../actions/modals#editing-an-isolated-draft-in-a-modal):
+
+```php
+use App\Models\Post;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Persistence\ModelPersistence;
+use Filament\Persistence\Operation;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+
+Form::make('post')
+    ->subject(static fn (Request $request): Post => Post::onWriteConnection()->findOrFail($request->integer('post')))
+    ->persistence(
+        ModelPersistence::make()
+            ->authorizeUsing(static fn (Operation $operation, Post $subject) => Gate::authorize(
+                $operation === Operation::Read ? 'view' : 'update',
+                $subject,
+            )),
+    )
+    ->protectAgainstConflicts()
+    ->realtime()
+    ->schema([
+        TextInput::make('title'),
+        TextInput::make('summary'),
+    ]);
+```
+
+If you edit the summary while someone else changes the title, the title updates without replacing your draft. If you both edit the title, Filament keeps your version for review when you save, even if you missed every signal.
+
+For [manual edits](../forms/subjects#protecting-manual-edits), call `realtime()` on the form and [broadcast its subject key](#refreshing-data-from-an-api) after the service saves the change. To refresh without broadcasting, use a [refresh action](../actions/overview#refreshing-a-form).
 
 ## Observing model changes
 
@@ -137,4 +173,6 @@ The resource returns a `Record` containing only readable attributes. Give it an 
 
 ## Recovering missed updates
 
-Filament refreshes the component when it joins or rejoins the channel and when the tab becomes visible. It retries temporary failures in the background up to three times. A missed signal can leave the component out of date until the next refresh.
+Filament checks access and refreshes when joining or rejoining the channel and when the tab becomes visible. If the record disappears or you lose access, Filament removes the editor on the next check.
+
+Filament retries temporary failures up to three times for read-only components. Edit forms keep the draft and offer **Try again** after a failed refresh or **Refresh now** while disconnected.

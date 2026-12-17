@@ -10,7 +10,12 @@ interface Subscription {
 }
 
 interface Client {
-    connection: { socket_id: string; state: string }
+    connection: {
+        socket_id: string
+        state: string
+        bind?(event: string, listener: () => void): void
+        unbind?(event: string, listener: () => void): void
+    }
     subscribe(name: string): Subscription
     unsubscribe(name: string): void
     connect(): void
@@ -177,9 +182,91 @@ export function subscribeToSubject(
         pending = false
     }
 
+    return listen(
+        channel,
+        controller,
+        {
+            authorize: (socketId) =>
+                read<Grant>('filament:authorizeRealtime', socketId),
+            unavailable: (sequence) => {
+                replace(null, sequence)
+                rejoinIfAvailable(sequence)
+            },
+        },
+        refresh,
+        () => generation++,
+    )
+}
+
+export function subscribeToForm(
+    { channel }: RealtimeSubscription,
+    grant: (socketId: string, signal: AbortSignal) => Promise<unknown>,
+    refresh: (signal: AbortSignal) => Promise<boolean>,
+    unavailable: () => void,
+    offline: (disconnected: boolean) => void,
+) {
+    const controller = new AbortController()
+    const { signal } = controller
+    let pending = false
+    let dirty = false
+    let connected = false
+
+    async function changed() {
+        if (pending) {
+            dirty = true
+            return
+        }
+        pending = true
+        do {
+            dirty = false
+            await refresh(signal)
+        } while (dirty && !signal.aborted)
+        pending = false
+        // Rejoining restores delivery, but we still need to check for missed changes.
+        if (connected && !signal.aborted) offline(false)
+    }
+
+    return listen(
+        channel,
+        controller,
+        {
+            async authorize(socketId) {
+                const sequence = ++readSequence
+                try {
+                    const result = await grant(
+                        socketId,
+                        AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+                    )
+                    return { result: result as Grant, sequence }
+                } catch (error) {
+                    if (denied(error)) return { result: null, sequence }
+                    throw error
+                }
+            },
+            unavailable,
+        },
+        changed,
+        () => {
+            connected = true
+        },
+        () => {
+            connected = false
+            offline(true)
+        },
+    )
+}
+
+function listen(
+    channel: string,
+    controller: AbortController,
+    member: Listener,
+    refresh: () => Promise<void>,
+    joined: () => void,
+    disconnected?: () => void,
+) {
     function ready() {
         rejectedSockets.delete(subscription)
-        generation++
+        joined()
         void refresh()
     }
 
@@ -190,6 +277,7 @@ export function subscribeToSubject(
     }
     const socket = client
     function rejected() {
+        disconnected?.()
         // Pusher keeps a broker-rejected join pending until the socket reconnects.
         if (socket && subscription.subscriptionPending)
             rejectedSockets.set(subscription, socket.connection.socket_id)
@@ -217,22 +305,22 @@ export function subscribeToSubject(
         signal: controller.signal,
     })
     if (!socket) {
+        disconnected?.()
         void refresh()
         return () => controller.abort()
     }
 
     const members = listeners.get(channel) ?? new Set<Listener>()
     listeners.set(channel, members)
-    const member: Listener = {
-        authorize: (socketId) =>
-            read<Grant>('filament:authorizeRealtime', socketId),
-        unavailable: (sequence) => {
-            replace(null, sequence)
-            rejoinIfAvailable(sequence)
-        },
-    }
     members.add(member)
     const subscription = socket.subscribe(channel)
+    const events = ['unavailable', 'disconnected', 'failed', 'connecting']
+    if (disconnected) {
+        for (const event of events)
+            socket.connection.bind?.(event, disconnected)
+        if (['unavailable', 'failed'].includes(socket.connection.state))
+            disconnected()
+    }
     subscription.bind('pusher:subscription_succeeded', ready)
     subscription.bind('pusher:subscription_error', rejected)
     subscription.bind('filament.subject.changed', refresh)
@@ -241,6 +329,10 @@ export function subscribeToSubject(
 
     return () => {
         controller.abort()
+        if (disconnected) {
+            for (const event of events)
+                socket.connection.unbind?.(event, disconnected)
+        }
         subscription.unbind('pusher:subscription_succeeded', ready)
         subscription.unbind('pusher:subscription_error', rejected)
         subscription.unbind('filament.subject.changed', refresh)

@@ -393,11 +393,63 @@ func TestARecordSignalFailureIsReportedWithoutFailingTheSave(t *testing.T) {
 	client.AssertReported(failure).AssertDatabaseHas("persisted_articles", db.Values{"title": "Committed"})
 }
 
-func TestRecordJoinsAndRefreshesRecheckAccessAndTheOriginalScope(t *testing.T) {
+func configureReverb(t *testing.T) {
+	t.Helper()
 	t.Setenv("BROADCAST_CONNECTION", "reverb")
 	t.Setenv("REVERB_APP_ID", "test")
 	t.Setenv("REVERB_APP_KEY", "test-key")
 	t.Setenv("REVERB_APP_SECRET", "test-secret")
+}
+
+func TestFormJoinsAndRefreshesRecheckTheProtectedRecordAndScope(t *testing.T) {
+	configureReverb(t)
+	article := persistedArticle{Title: "Original"}
+	allowed, enabled := true, true
+	editor := forms.NewForm("editor").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+		record, err := model.Find[persistedArticle](ctx, article.ID)
+
+		return &record, err
+	})).Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error {
+		return auth.Allow(allowed)
+	})).ProtectAgainstConflicts(true).Realtime(false).Realtime(func(*filament.Context) (bool, error) {
+		return enabled, nil
+	}).Schema(filament.NewSchema(forms.NewTextInput("title")))
+	page := filament.NewPage("edit").Content(filament.NewSchema(editor))
+	client := newClient(t, realtime.New().Observe[persistedArticle](), filament.NewPanel("admin").Pages(page))
+	broadcasts := broadcasttest.New(client)
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	reader := client.ActingAs(&subjectUser{ID: "one"})
+	form := reader.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.realtime")
+	updates := form.Prop[map[string]string]("page.schema.0.props.realtime")
+	channel := broadcasts.Broadcasts()[0].Channels[0]
+	grant, err := broadcast.From(client.Context()).Authorize("12.34", channel, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arguments := map[string]any{"scope": updates["scope"], "socketId": "12.34"}
+	join := call("editor", "filament:authorizeForm", arguments, nil)
+	read := call("editor", "filament:refreshForm", arguments, form.Prop[map[string]any]("page.schema.0.props.state"))
+	read["editBaseline"] = form.Prop[string]("page.schema.0.props.editBaseline")
+	reader.PostJSON(editPage, join).AssertOK().AssertJSONPath("result.auth", grant.Auth)
+	if err := model.Update(client.Context(), &article, db.Values{"title": "Current"}); err != nil {
+		t.Fatal(err)
+	}
+	reader.PostJSON(editPage, read).AssertOK().AssertJSONPath("state.title", "Current")
+	for _, request := range []map[string]any{join, read} {
+		client.ActingAs(&subjectUser{ID: "two"}).PostJSON(editPage, request).AssertNotFound()
+		reader = client.ActingAs(&subjectUser{ID: "one"})
+		enabled = false
+		reader.PostJSON(editPage, request).AssertNotFound()
+		enabled, allowed = true, false
+		reader.PostJSON(editPage, request).AssertForbidden()
+		allowed = true
+	}
+}
+
+func TestRecordJoinsAndRefreshesRecheckAccessAndTheOriginalScope(t *testing.T) {
+	configureReverb(t)
 	var selected int64
 	visible, allowed, enabled := true, true, true
 	tenant := "north"

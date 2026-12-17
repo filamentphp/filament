@@ -17,7 +17,7 @@ use serde_json::{Map, Number, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::Context;
-use crate::forms::{Form, FormState, join};
+use crate::forms::{Form, FormState, join, new_item_key, within};
 #[cfg(feature = "database")]
 use crate::schemas::Inner;
 use crate::tree::{Tree, lock};
@@ -35,18 +35,15 @@ impl fmt::Display for EditConflict {
 
 impl std::error::Error for EditConflict {}
 
-#[cfg(feature = "database")]
 #[derive(Debug)]
 pub(crate) struct StructureConflict;
 
-#[cfg(feature = "database")]
 impl fmt::Display for StructureConflict {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("the relationship changed during this edit")
     }
 }
 
-#[cfg(feature = "database")]
 impl std::error::Error for StructureConflict {}
 
 /// Only fingerprints go into the encrypted baseline. The native rows stay in this
@@ -61,6 +58,8 @@ pub(crate) struct EditSnapshot {
     loaded: Mutex<HashMap<String, Box<dyn Any + Send + Sync>>>,
     storage: Mutex<Storage>,
     original: Option<Arc<Baseline>>,
+    sent: HashSet<String>,
+    submitted_lists: HashMap<String, String>,
     preserved: Mutex<HashSet<String>>,
     adopted: Mutex<HashSet<String>>,
     blocked_collections: OnceLock<HashSet<String>>,
@@ -70,10 +69,15 @@ pub(crate) struct EditSnapshot {
 }
 
 impl EditSnapshot {
-    pub(crate) fn open(proof: &Value, submitting: bool) -> Self {
+    pub(crate) fn open(
+        proof: &Value,
+        submitting: bool,
+        input: &Map<String, Value>,
+        pending: &[String],
+    ) -> Self {
         #[cfg(not(feature = "database"))]
         let _ = submitting;
-        Self {
+        let mut snapshot = Self {
             #[cfg(feature = "database")]
             submitting,
             original: proof
@@ -81,7 +85,113 @@ impl EditSnapshot {
                 .and_then(|proof| crypt::decrypt(proof).ok())
                 .map(Arc::new),
             ..Self::default()
+        };
+        if let Some(original) = &snapshot.original
+            && !original.manual_lists.is_empty()
+        {
+            snapshot.sent.extend(input.keys().cloned());
+            for path in original.manual_lists.keys() {
+                if !pending.iter().any(|name| in_list(path, name)) {
+                    snapshot
+                        .submitted_lists
+                        .insert(path.clone(), list_hash(path, input));
+                }
+            }
         }
+        snapshot
+    }
+
+    fn pristine_lists(
+        &self,
+        tree: &Tree,
+        state: &FormState,
+        local: &Entries<'_>,
+    ) -> HashSet<String> {
+        if self.submitted_lists.is_empty() {
+            return HashSet::new();
+        }
+        // An intermediate write can reveal saved children absent from the original
+        // visible hash. Accept a full match too, but never if projection lost edits.
+        let original = self.original.as_deref().expect("protected list");
+        let mut projected = Form::flat(tree, state);
+        projected.retain(|path, _| self.sent.contains(path));
+        self.submitted_lists
+            .keys()
+            .filter(|&path| {
+                let submitted = &self.submitted_lists[path];
+                (submitted == &original.manual_lists[path].visible
+                    || local
+                        .get(path)
+                        .is_some_and(|entry| entry.fingerprint == original.fields[path]))
+                    && *submitted == list_hash(path, &projected)
+            })
+            .cloned()
+            .collect()
+    }
+
+    // A write can publish the projection even if validation fails or a refresh
+    // follows it. Check omissions both before and after hooks and handlers.
+    pub(crate) async fn restore_manual(
+        &self,
+        form: &Form,
+        context: &Context,
+        (tree, state): (&Tree, &FormState),
+        input: &mut Map<String, Value>,
+        pending: &[String],
+        written: &HashSet<String>,
+    ) -> laravel::Result<bool> {
+        let Some(original) = &self.original else {
+            return Ok(false);
+        };
+        let displayed = Form::browser_flat(tree, context, state).await?;
+        let mut missing: HashSet<_> = original
+            .fields
+            .keys()
+            .filter(|path| !input.contains_key(*path) && displayed.contains_key(*path))
+            .cloned()
+            .collect();
+        for (path, list) in &original.manual_lists {
+            if list.incomplete(tree, &displayed, |name| input.contains_key(name)) {
+                missing.insert(path.clone());
+            }
+        }
+        if missing.is_empty() {
+            return Ok(false);
+        }
+        let local = entries(tree, state)?;
+        let pristine = self.pristine_lists(tree, state, &local);
+        if missing
+            .iter()
+            .any(|path| original.manual_lists.contains_key(path) && !pristine.contains(path))
+            || pending
+                .iter()
+                .chain(written)
+                .any(|path| within(path, &missing))
+            || original.scope != scope(context).await?
+            || !form.bind_edit_subject(context, self).await?
+        {
+            return Err(StructureConflict.into());
+        }
+        let key = context.form_key.as_deref().expect("edit form");
+        let fresh = FormState::new(form.filled(context, key).await?);
+        let current = form.tree(context, key, &fresh).await?;
+        let saved = entries(&current, &fresh)?;
+        for path in &missing {
+            let (Some(now), Some(entry)) = (saved.get(path), local.get(path)) else {
+                return Err(StructureConflict.into());
+            };
+            let before = &original.fields[path];
+            if before.0 != now.fingerprint.0
+                || before.0 != entry.fingerprint.0
+                || current.fields_at(path).count() != 1
+                || tree.fields_at(path).count() != 1
+                || (original.manual_lists.contains_key(path) && before != &now.fingerprint)
+            {
+                return Err(StructureConflict.into());
+            }
+        }
+        overlay_manual(input, &current, &fresh, &missing);
+        Ok(true)
     }
 
     pub(crate) async fn different_actor(&self, context: &Context) -> laravel::Result<bool> {
@@ -426,22 +536,224 @@ impl EditSnapshot {
         context: &Context,
         state: &FormState,
         tree: &Tree,
+        displayed: &Map<String, Value>,
     ) -> laravel::Result<String> {
         let scope = scope(context).await?;
+        let mut baseline = self.capture(scope, entries(tree, state)?);
+        if !tree.persistent && tree.has_collections() {
+            for path in baseline.fields.keys() {
+                if let Some(list) = ManualList::capture(path, tree, displayed) {
+                    baseline.manual_lists.insert(path.clone(), list);
+                }
+            }
+        }
+        crypt::encrypt(baseline)
+    }
+
+    fn capture(&self, scope: EditScope, entries: Entries<'_>) -> Baseline {
         let mut fields = HashMap::new();
         let mut collections = HashMap::new();
-        for (path, entry) in entries(tree, state)? {
+        for (path, entry) in entries {
             if let Some(rows) = entry.rows {
                 collections.insert(path.clone(), rows.into_iter().map(|(id, _)| id).collect());
             }
             fields.insert(path, entry.fingerprint);
         }
-        crypt::encrypt(Baseline {
+        Baseline {
             scope,
             storage: lock(&self.storage).clone(),
             fields,
             collections,
-        })
+            manual_lists: HashMap::new(),
+        }
+    }
+
+    pub(crate) async fn refresh(
+        &self,
+        context: &Context,
+        (current, fresh): (&Tree, &FormState),
+        (tree, draft): (&Tree, &FormState),
+        sent: &mut Map<String, Value>,
+        only: Option<&HashSet<String>>,
+        pending: &[String],
+    ) -> laravel::Result<Refresh> {
+        let Some(original) = self.original.as_deref() else {
+            return Err(laravel::abort(404));
+        };
+        let scope = scope(context).await?;
+        let storage = lock(&self.storage);
+        if original.scope != scope
+            || original.storage.records[""].identity != storage.records[""].identity
+        {
+            return Err(laravel::abort(404));
+        }
+        let saved = entries(current, fresh)?;
+        let local = entries(tree, draft)?;
+        let lists = self.pristine_lists(tree, draft, &local);
+        let (dirty, dirty_parents) = original.dirty_paths(&local, &saved, pending, &lists);
+        let selected = |name: &str| only.is_none_or(|paths| within(name, paths));
+        let pristine =
+            |name: &str| selected(name) && !dirty.contains(name) && !dirty_parents.contains(name);
+        let mut baseline = original.clone();
+        let mut manual = HashMap::new();
+        if !tree.persistent {
+            // Projection can default a field omitted while hidden. Use the original
+            // input to distinguish that from a draft, including an explicit null.
+            for (path, entry) in saved {
+                let missing = !sent.contains_key(&path) && !pending.contains(&path);
+                if (missing && !dirty_parents.contains(entry.path))
+                    || (local.contains_key(&path) && pristine(entry.path))
+                {
+                    manual.insert(path, entry.fingerprint);
+                }
+            }
+            overlay_manual(sent, current, fresh, &manual.keys().cloned().collect());
+            return Ok(Refresh { baseline, manual });
+        }
+
+        // Adopt a pristine relationship's deletion evidence as well as its fields,
+        // even when membership hasn't changed since the previous read.
+        #[cfg(feature = "database")]
+        let mut copies =
+            storage.refresh_singulars(&original.storage, current, fresh, tree, draft, pristine)?;
+        #[cfg(not(feature = "database"))]
+        let mut copies: Vec<(String, String)> = Vec::new();
+        let mut roots: HashSet<_> = copies.iter().map(|(path, _)| path.clone()).collect();
+        let mut fields: Vec<_> = local.iter().collect();
+        fields.sort_unstable_by_key(|(_, entry)| entry.index);
+        for (path, entry) in fields {
+            let Some(now) = saved.get(path) else { continue };
+            let name = entry.path;
+            // Individual children may move only within a record-backed collection.
+            if within(path, &roots)
+                || tree.ancestors(entry.index).into_iter().any(|index| {
+                    tree.entries[index].field().is_some_and(|field| {
+                        field.item_schema().is_some() && !field.base().has_relationship()
+                    })
+                })
+            {
+                continue;
+            }
+            let owner = record_path(tree, draft, entry.index)?;
+            if !storage.same_owner(&original.storage, &owner) {
+                continue;
+            }
+            if tree.entries[entry.index]
+                .field()
+                .is_some_and(|field| field.item_schema().is_some())
+            {
+                if pristine(name) {
+                    roots.insert(path.clone());
+                    copies.push((path.clone(), name.to_owned()));
+                } else if let Some(rows) = &entry.rows
+                    && entry.fingerprint.0 == now.fingerprint.0
+                {
+                    for (id, key) in rows {
+                        let row = join(name, key);
+                        if pristine(&row)
+                            && storage.records.contains_key(id)
+                            && storage.same_owner(&original.storage, id)
+                        {
+                            roots.insert(id.clone());
+                            copies.push((id.clone(), row));
+                        }
+                    }
+                }
+                continue;
+            }
+            if dirty.contains(name) || !selected(name) {
+                continue;
+            }
+            draft.set(name, fresh.get(now.path));
+            baseline.adopt_field(path.clone(), now.fingerprint.clone(), &storage);
+        }
+        if !roots.is_empty() {
+            let aligned = storage.align_rows(&original.storage, &local, &saved, fresh);
+            for (path, name) in copies {
+                if path
+                    .rsplit_once('.')
+                    .is_none_or(|(parent, _)| !within(parent, &roots))
+                {
+                    draft.set(&name, aligned.get(&name));
+                }
+            }
+            drop(storage);
+            baseline.replace_subtrees(&roots, self.capture(scope, saved));
+        }
+        Ok(Refresh { baseline, manual })
+    }
+
+    pub(crate) fn finish_refresh(
+        &self,
+        Refresh {
+            mut baseline,
+            manual,
+        }: Refresh,
+        fresh: (&Tree, &FormState),
+        before: &Tree,
+        after: (&Tree, &FormState),
+        displayed: &Map<String, Value>,
+    ) -> laravel::Result<String> {
+        let (tree, state) = after;
+        if !tree.persistent {
+            // A refreshed driver may hide a candidate or reveal it again. Only
+            // advance the comparison for saved values the editor actually sees.
+            for (path, entry) in entries(tree, state)? {
+                if displayed.contains_key(entry.path)
+                    && manual.get(&path) == Some(&entry.fingerprint)
+                {
+                    if let Some(list) = ManualList::capture(&path, tree, displayed) {
+                        baseline.manual_lists.insert(path.clone(), list);
+                    }
+                    baseline.fields.insert(path, entry.fingerprint);
+                } else if baseline.manual_lists.get(&path).is_some_and(|list| {
+                    list.incomplete(tree, displayed, |name| self.sent.contains(name))
+                }) {
+                    return Err(StructureConflict.into());
+                }
+            }
+            return crypt::encrypt(baseline);
+        }
+
+        let original = self.original.as_deref().expect("refreshed edit");
+        // A lossy fill can conceal a concurrent storage change. Even when we
+        // adopted a whole record, a later save must still detect that change.
+        for (path, attributes) in &mut baseline.storage.attributes {
+            if baseline.fields.get(path) == original.fields.get(path)
+                && let Some(previous) = original.storage.attributes.get(path)
+                && previous.keys().eq(attributes.keys())
+            {
+                attributes.clone_from(previous);
+            }
+        }
+
+        // Only extend the comparison for a field actually revealed by this read.
+        // Matching the displayed value alone never establishes row membership.
+        if tree
+            .fields()
+            .any(|(_, _, path)| before.fields_at(path).next().is_none())
+        {
+            let saved = entries(fresh.0, fresh.1)?;
+            let storage = lock(&self.storage);
+            for (path, entry) in entries(tree, state)? {
+                if before.fields_at(entry.path).next().is_some()
+                    || !displayed.contains_key(entry.path)
+                    || baseline.fields.contains_key(&path)
+                    || original.fields.contains_key(&path)
+                    || entry.rows.is_some()
+                    || entry.ambiguous
+                    || !saved
+                        .get(&path)
+                        .is_some_and(|now| !now.ambiguous && entry.fingerprint == now.fingerprint)
+                    || !storage
+                        .same_owner(&baseline.storage, &record_path(tree, state, entry.index)?)
+                {
+                    continue;
+                }
+                baseline.adopt_field(path, entry.fingerprint, &storage);
+            }
+        }
+        crypt::encrypt(baseline)
     }
 
     #[expect(
@@ -777,6 +1089,92 @@ struct Storage {
 }
 
 impl Storage {
+    #[cfg(feature = "database")]
+    fn refresh_singulars(
+        &self,
+        original: &Self,
+        current: &Tree,
+        fresh: &FormState,
+        tree: &Tree,
+        draft: &FormState,
+        pristine: impl Fn(&str) -> bool,
+    ) -> laravel::Result<Vec<(String, String)>> {
+        let mut copies = Vec::new();
+        if !tree.persistent || self.singular.is_empty() {
+            return Ok(copies);
+        }
+        let saved = singulars(current, fresh)?;
+        for (path, (name, binding)) in singulars(tree, draft)? {
+            if pristine(name)
+                && saved
+                    .get(&path)
+                    .is_some_and(|(_, target)| &binding == target)
+                && original.singular.contains_key(&binding)
+                && self.singular.contains_key(&binding)
+                && self
+                    .parents
+                    .get(&binding)
+                    .is_some_and(|parent| self.same_owner(original, parent))
+            {
+                copies.push((path, name.to_owned()));
+            }
+        }
+        Ok(copies)
+    }
+
+    // Re-key nested lists before their parents, while their paths still use the
+    // fill's keys. A replaced ancestor also breaks the identity of every child.
+    fn align_rows(
+        &self,
+        original: &Self,
+        local: &Entries<'_>,
+        saved: &Entries<'_>,
+        fresh: &FormState,
+    ) -> FormState {
+        let aligned = FormState::new(fresh.snapshot());
+        let mut collections = saved
+            .iter()
+            .filter_map(|(path, entry)| {
+                Some((entry, entry.rows.as_ref()?, local.get(path)?.rows.as_ref()?))
+            })
+            .collect::<Vec<_>>();
+        collections.sort_unstable_by_key(|(entry, _, _)| entry.index);
+        for (entry, current, mine) in collections.into_iter().rev() {
+            let keys: HashMap<_, _> = mine.iter().map(|(id, key)| (id, key)).collect();
+            let used: HashSet<_> = mine.iter().map(|(_, key)| key.as_str()).collect();
+            let latest = aligned.get(entry.path);
+            let mut rows = Map::new();
+            for (id, key) in current {
+                let target = if let Some(previous) = keys.get(id)
+                    && self.same_owner(original, id)
+                {
+                    (*previous).clone()
+                } else {
+                    new_item_key(|key| used.contains(key) || rows.contains_key(key))
+                };
+                rows.insert(target, latest[key].clone());
+            }
+            aligned.set(entry.path, Value::Object(rows));
+        }
+        aligned
+    }
+
+    fn same_owner<'a>(&'a self, original: &Self, mut owner: &'a str) -> bool {
+        while !owner.is_empty() {
+            if original.parents.get(owner) != self.parents.get(owner)
+                || original.records.get(owner).map(|record| &record.identity)
+                    != self.records.get(owner).map(|record| &record.identity)
+            {
+                return false;
+            }
+            let Some(parent) = self.parents.get(owner) else {
+                break;
+            };
+            owner = parent;
+        }
+        true
+    }
+
     fn owns<'a>(&'a self, root: &str, mut path: &'a str) -> bool {
         while !path.is_empty() {
             if path == root {
@@ -812,15 +1210,86 @@ struct EditScope {
     target: String,
 }
 
+pub(crate) struct Refresh {
+    baseline: Baseline,
+    manual: HashMap<String, Fingerprint>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Baseline {
     scope: EditScope,
     storage: Storage,
     fields: HashMap<String, Fingerprint>,
     collections: HashMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    manual_lists: HashMap<String, ManualList>,
 }
 
 impl Baseline {
+    fn adopt_field(&mut self, path: String, fingerprint: Fingerprint, storage: &Storage) {
+        if let Some(attributes) = storage.attributes.get(&path) {
+            self.storage
+                .attributes
+                .insert(path.clone(), attributes.clone());
+        }
+        self.fields.insert(path, fingerprint);
+    }
+
+    fn dirty_paths<'a>(
+        &self,
+        local: &Entries<'a>,
+        saved: &Entries<'_>,
+        pending: &'a [String],
+        pristine_lists: &HashSet<String>,
+    ) -> (HashSet<&'a str>, HashSet<&'a str>) {
+        let mut dirty: HashSet<_> = pending.iter().map(String::as_str).collect();
+        for (path, entry) in local {
+            let changed = if self.manual_lists.contains_key(path) {
+                !pristine_lists.contains(path) || self.fields[path].0 != entry.fingerprint.0
+            } else {
+                self.fields.get(path) != Some(&entry.fingerprint)
+            };
+            if changed
+                || entry.ambiguous
+                || saved
+                    .get(path)
+                    .is_some_and(|now| now.ambiguous || entry.fingerprint.0 != now.fingerprint.0)
+            {
+                dirty.insert(entry.path);
+            }
+        }
+        let mut parents = HashSet::new();
+        for mut path in dirty.iter().copied() {
+            while let Some((parent, _)) = path.rsplit_once('.') {
+                parents.insert(parent);
+                path = parent;
+            }
+        }
+        (dirty, parents)
+    }
+
+    fn replace_subtrees(&mut self, roots: &HashSet<String>, fresh: Self) {
+        let replaced = |path: &str| within(path, roots);
+        replace_paths(&mut self.fields, fresh.fields, replaced);
+        replace_paths(&mut self.collections, fresh.collections, replaced);
+        replace_paths(
+            &mut self.storage.attributes,
+            fresh.storage.attributes,
+            replaced,
+        );
+        replace_paths(&mut self.storage.records, fresh.storage.records, replaced);
+        replace_paths(&mut self.storage.parents, fresh.storage.parents, replaced);
+        replace_paths(&mut self.storage.singular, fresh.storage.singular, replaced);
+        self.storage.unverified.retain(|path| !replaced(path));
+        self.storage.unverified.extend(
+            fresh
+                .storage
+                .unverified
+                .into_iter()
+                .filter(|path| replaced(path)),
+        );
+    }
+
     fn changed(&self, storage: &Storage, root: &str) -> bool {
         // A browser prefix can be shared by unrelated owners. Follow both
         // relationship trees so a hidden descendant still protects its parent.
@@ -932,7 +1401,133 @@ impl Baseline {
     }
 }
 
+#[cfg(feature = "database")]
+fn singulars<'a>(
+    tree: &'a Tree,
+    state: &FormState,
+) -> laravel::Result<HashMap<String, (&'a str, String)>> {
+    let mut singulars = HashMap::new();
+    for (index, entry) in tree.entries.iter().enumerate() {
+        let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+        else {
+            continue;
+        };
+        let Some(name) = entry.path.as_deref() else {
+            continue;
+        };
+        if node.relationship.is_none()
+            || tree.fields().any(|(field, _, path)| {
+                (name == path
+                    || path
+                        .strip_prefix(name)
+                        .is_some_and(|rest| rest.starts_with('.')))
+                    && !tree.ancestors(field).contains(&index)
+            })
+        {
+            continue;
+        }
+        singulars.insert(
+            canonical(tree, state, index, name)?,
+            (name, record_path(tree, state, index)?),
+        );
+    }
+    Ok(singulars)
+}
+
+fn replace_paths<T>(
+    original: &mut HashMap<String, T>,
+    fresh: HashMap<String, T>,
+    replaced: impl Fn(&str) -> bool,
+) {
+    original.retain(|path, _| !replaced(path));
+    original.extend(fresh.into_iter().filter(|(path, _)| replaced(path)));
+}
+
 type Entries<'a> = HashMap<String, Entry<'a>>;
+
+fn overlay_manual(
+    input: &mut Map<String, Value>,
+    tree: &Tree,
+    fresh: &FormState,
+    paths: &HashSet<String>,
+) {
+    if paths.is_empty() {
+        return;
+    }
+    // A replaced list must not inherit children of the editor's previous rows.
+    input.retain(|path, _| !within(path, paths));
+    input.extend(
+        Form::flat(tree, fresh)
+            .into_iter()
+            .filter(|(path, _)| within(path, paths)),
+    );
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct ManualList {
+    visible: String,
+    items: HashSet<String>,
+}
+
+impl ManualList {
+    fn capture(path: &str, tree: &Tree, displayed: &Map<String, Value>) -> Option<Self> {
+        if !tree
+            .fields_at(path)
+            .any(|(_, field)| field.item_schema().is_some())
+        {
+            return None;
+        }
+        let items = tree
+            .entries
+            .iter()
+            .filter(|entry| entry.item.is_some())
+            .filter_map(|entry| entry.path.as_ref())
+            .filter(|item| in_list(path, item))
+            .cloned()
+            .collect();
+        Some(Self {
+            visible: list_hash(path, displayed),
+            items,
+        })
+    }
+
+    fn incomplete(
+        &self,
+        tree: &Tree,
+        displayed: &Map<String, Value>,
+        supplied: impl Fn(&str) -> bool,
+    ) -> bool {
+        // Browser keys only distinguish new rows, where defaults are intentional.
+        // They cannot bind an existing draft to an individual saved row.
+        tree.state_fields().any(|(index, _, path)| {
+            displayed.contains_key(path)
+                && !supplied(path)
+                && tree
+                    .ancestors(index)
+                    .into_iter()
+                    .map(|ancestor| &tree.entries[ancestor])
+                    .find(|entry| entry.item.is_some())
+                    .and_then(|entry| entry.path.as_ref())
+                    .is_some_and(|item| self.items.contains(item))
+        })
+    }
+}
+
+fn in_list(root: &str, path: &str) -> bool {
+    path == root
+        || path
+            .strip_prefix(root)
+            .is_some_and(|suffix| suffix.starts_with('.'))
+}
+
+fn list_hash(root: &str, values: &Map<String, Value>) -> String {
+    hash(
+        &values
+            .iter()
+            .filter(|(path, _)| in_list(root, path))
+            .collect::<BTreeMap<_, _>>(),
+    )
+}
 
 struct Entry<'a> {
     path: &'a str,

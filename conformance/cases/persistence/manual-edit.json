@@ -84,6 +84,51 @@
                 "path": "/admin/manual-edit",
                 "json": {
                     "component": "project",
+                    "method": "filament:refreshForm",
+                    "editBaseline": "$editBaseline",
+                    "state": { "headline": "Original", "summary": "Initial" },
+                    "arguments": { "only": ["summary"] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "headline": "Original", "summary": "Revised" },
+                    "editBaseline": "$any",
+                    "schema": "$any",
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/manual-edit",
+                "json": {
+                    "component": "project",
+                    "method": "filament:refreshForm",
+                    "editBaseline": "$editBaseline",
+                    "state": { "headline": null, "summary": "Initial" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": { "headline": null, "summary": "Revised" },
+                    "editBaseline": "$any",
+                    "schema": "$any",
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/manual-edit",
+                "json": {
+                    "component": "project",
                     "method": "submit",
                     "editBaseline": "$editBaseline",
                     "state": { "headline": "Draft", "summary": "Initial" }

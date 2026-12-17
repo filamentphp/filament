@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::actions::Action;
-use filament::forms::Form;
+use filament::forms::{Form, TextInput};
+use filament::persistence::ModelPersistence;
 use filament::realtime;
 use filament::schemas::{Component, CustomComponent, Section, Text};
 use filament::tables::{Table, TextColumn};
@@ -302,6 +303,84 @@ fn article_summary() -> CustomComponent {
                 .await
         }),
     )
+}
+
+#[laravel::test]
+async fn joining_and_refreshing_a_form_recheck_the_reader_and_the_record() -> laravel::Result<()> {
+    let form = Form::new("edit")
+        .subject(
+            Subject::of::<Article>()
+                .resolve_using(|_| async { Article::query().first_or_fail().await }),
+        )
+        .persistence(
+            ModelPersistence::<Article>::new().authorize_using(|context, _| async move {
+                if context.request().header("x-denied").is_some() {
+                    return Err(laravel::abort(403));
+                }
+                Ok(())
+            }),
+        )
+        .protect_against_conflicts(true)
+        .realtime(|context: Context| async move { Ok(context.request().header("x-off").is_none()) })
+        .schema([TextInput::new(Article::title)]);
+    let app = configure([Page::new("settings").content([form])]).create();
+    app.scope(async || {
+        let _broadcasts = broadcast::fake();
+        let mut article = create!(Article {
+            title: "First",
+            owner: "Ada"
+        })
+        .await?;
+        let viewer = User(1);
+        let page = app
+            .get(PAGE)
+            .acting_as(&viewer)
+            .await
+            .assert_ok()
+            .assert_inertia();
+        page.missing("page.schema.0.realtime");
+        let props = page.prop("page.schema.0.props").expect("edit props");
+        let read = |method: &str| {
+            let mut request = common::call(
+                "edit",
+                method,
+                json!({
+                    "scope":props["realtime"]["scope"], "socketId":"41.2"
+                }),
+                props["state"].clone(),
+            );
+            if method == "filament:refreshForm" {
+                request["editBaseline"] = props["editBaseline"].clone();
+            }
+            app.post(PAGE).json(request)
+        };
+        read("filament:authorizeForm")
+            .acting_as(&viewer)
+            .await
+            .assert_ok()
+            .assert_json_path_where("result.auth", |auth: String| auth.starts_with("key:"));
+        update!(article { title: "Changed" }).await?;
+        read("filament:refreshForm")
+            .acting_as(&viewer)
+            .await
+            .assert_ok()
+            .assert_json_path("state.title", "Changed");
+        for method in ["filament:authorizeForm", "filament:refreshForm"] {
+            read(method).acting_as(&User(2)).await.assert_status(404);
+            read(method)
+                .acting_as(&viewer)
+                .header("x-off", "1")
+                .await
+                .assert_status(404);
+            read(method)
+                .acting_as(&viewer)
+                .header("x-denied", "1")
+                .await
+                .assert_status(403);
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[laravel::test]

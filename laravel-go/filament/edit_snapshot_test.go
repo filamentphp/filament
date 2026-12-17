@@ -81,6 +81,7 @@ func TestConflictProtectionRequiresPersistenceOrAManualEditor(t *testing.T) {
 		want string
 	}{
 		{forms.NewForm("form").ProtectAgainstConflicts(true), "ProtectAgainstConflicts requires model persistence"},
+		{configured().ProtectAgainstConflicts(false).Realtime(true), "real-time forms require ProtectAgainstConflicts"},
 		{configured().Subject(filament.NewSubject[manualProject]()), "ResolveUsing"},
 		{configured().Subject(filament.NewMapSubject(map[string]any{})), "ResolveUsing"},
 		{configured().WithoutSubjectKey(), "SubjectKey"},
@@ -94,6 +95,299 @@ func TestConflictProtectionRequiresPersistenceOrAManualEditor(t *testing.T) {
 			t.Fatalf("got %v, want error containing %q", err, test.want)
 		}
 	}
+}
+
+func TestRefreshingAManualEditorPreservesPendingChangesWithoutRunningHooksOrSaving(t *testing.T) {
+	project := manualProject{ID: "one", Headline: "Original", Summary: "Initial"}
+	editor := manualEditor(&project).AfterStateUpdated(func(*filament.Context) error {
+		t.Error("unexpected hook")
+
+		return nil
+	}).SubmitUsing(func(*filament.Context, manualProject) error {
+		t.Error("unexpected save")
+
+		return nil
+	})
+	client := newPage(t, editor)
+	page := client.Get(editPage).AssertOK()
+	project.Headline, project.Summary = "Current", "Published"
+	read := call("form", "filament:refreshForm", nil, page.Prop[map[string]any]("page.schema.0.props.state"))
+	client.PostJSON(methodsURL, read).AssertStatus(422)
+	read["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	read["updated"] = []string{"headline"}
+	response := client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("state.headline", "Original").AssertJSONPath("state.summary", "Published").
+		AssertJSONMissingPath("submitted").AssertJSONMissingPath("errors")
+	submitRevealed(client, response, map[string]any{"headline": "Draft", "summary": "Revised"}).AssertOK().
+		AssertJSONCount("conflict.fields", 1).AssertJSONPath("conflict.fields.0.path", "headline")
+	read["arguments"] = map[string]any{"only": []any{false}}
+	client.PostJSON(methodsURL, read).AssertStatus(422)
+	read["arguments"] = nil
+	project.ID = "two"
+	client.PostJSON(methodsURL, read).AssertNotFound()
+}
+
+func TestRefreshingAHiddenManualFieldDistinguishesOmissionFromAnExplicitClear(t *testing.T) {
+	project := manualProject{ID: "one", Headline: "Draft", Summary: "First"}
+	editor := manualEditor(&project).Schema(filament.NewSchema(forms.NewTextInput("headline"),
+		forms.NewTextInput("summary").Hidden(func(ctx *filament.Context) (bool, error) {
+			record, err := ctx.Subject[manualProject]()
+
+			return record.Headline == "Draft", err
+		}))).SubmitUsing(func(*filament.Context, manualProject) error { return nil })
+	client := newPage(t, editor)
+	page := client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.state.summary")
+	project.Headline, project.Summary = "Published", "Second"
+	state := page.Prop[map[string]any]("page.schema.0.props.state")
+	read := call("form", "filament:refreshForm", nil, state)
+	read["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	write := update("headline", state)
+	write["editBaseline"] = read["editBaseline"]
+	client.PostJSON(methodsURL, write).AssertOK().AssertJSONPath("state.summary", "Second")
+	response := client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("state.summary", "Second")
+	assertSubmitted(t, submitRevealed(client, response, map[string]any{"headline": "Published", "summary": "Edited"}))
+	state["summary"] = nil
+	client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("state.summary", nil)
+}
+
+func TestManualWritesRestoreChainedRevealsBeforeRunningHooks(t *testing.T) {
+	project := manualProject{ID: "one", Headline: "Published"}
+	fills := 0
+	var seen string
+	dynamic := true
+	editor := manualEditor(&project).FillUsing(func(*filament.Context) (map[string]any, error) {
+		fills++
+
+		return map[string]any{"headline": project.Headline, "summary": "First", "company": "Acme"}, nil
+	}).Schema(filament.NewSchema(
+		forms.NewTextInput("headline").AfterStateUpdated(func(ctx *filament.Context) error {
+			seen = ctx.String("company")
+
+			return nil
+		}),
+		schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if !dynamic {
+				return []filament.Component{forms.NewTextInput("summary").Hidden(func(*filament.Context) (bool, error) {
+					return project.Headline == "Draft", nil
+				})}, nil
+			}
+			if ctx.String("headline") == "Published" {
+				return []filament.Component{forms.NewTextInput("summary")}, nil
+			}
+
+			return nil, nil
+		}),
+		schemas.NewSection("Company").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("summary") == "First" {
+				return []filament.Component{forms.NewTextInput("company").Default("Default")}, nil
+			}
+
+			return nil, nil
+		}),
+	)).SubmitUsing(func(*filament.Context, map[string]any) error { return nil })
+	client := newPage(t, editor)
+	page := client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.company", "Acme")
+	project.Headline = "Draft"
+	read := call("form", "filament:refreshForm", nil, page.Prop[map[string]any]("page.schema.0.props.state"))
+	read["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	hidden := client.PostJSON(methodsURL, read).AssertOK().AssertJSONMissingPath("state.summary").AssertJSONMissingPath("state.company")
+	project.Headline, fills = "Published", 0
+	write := update("headline", map[string]any{"headline": project.Headline})
+	write["editBaseline"] = hidden.JSON[map[string]any]()["editBaseline"]
+	client.PostJSON(methodsURL, write).AssertOK().AssertJSONPath("state.summary", "First").AssertJSONPath("state.company", "Acme")
+	if fills != 1 || seen != "Acme" {
+		t.Fatalf("got %d fills and %q in the hook, want one fill and Acme", fills, seen)
+	}
+
+	dynamic, project.Headline = false, "Draft"
+	hidden = client.PostJSON(methodsURL, read).AssertOK().AssertJSONMissingPath("state.summary").AssertJSONPath("state.company", "Acme")
+	project.Headline = "Published"
+	write["editBaseline"] = hidden.JSON[map[string]any]()["editBaseline"]
+	for _, company := range []string{"Acme", "Draft"} {
+		write["state"] = map[string]any{"headline": project.Headline, "company": company}
+		client.PostJSON(methodsURL, write).AssertOK().AssertJSONPath("state.summary", "First").AssertJSONMissingPath("state.company")
+		if seen != company {
+			t.Fatalf("hook got %q, want %q", seen, company)
+		}
+		read["state"], read["editBaseline"] = write["state"], write["editBaseline"]
+		read["arguments"] = map[string]any{"only": []string{"summary"}}
+		client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("state.company", company)
+	}
+}
+
+func TestManualActionsReplaySuppliedFieldsDroppedByANonLiveDriver(t *testing.T) {
+	editor := manualEditor(&manualProject{ID: "one"}).FillUsing(func(*filament.Context) (map[string]any, error) {
+		return map[string]any{"headline": "Published", "summary": "First", "authors": []map[string]any{{"name": "Ada"}, {"name": "Lin"}}}, nil
+	}).Schema(filament.NewSchema(
+		forms.NewTextInput("headline"),
+		schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("headline") != "Published" {
+				return nil, nil
+			}
+
+			return []filament.Component{forms.NewTextInput("summary").Default("Default"),
+				forms.NewRepeater("authors").DefaultItems(0).Schema(filament.NewSchema(forms.NewTextInput("name")))}, nil
+		}),
+		actions.NewAction("publish").Action(filament.NewWriteMethod(func(ctx *filament.Context, arguments struct {
+			Mode string `json:"mode"`
+		}) (any, error) {
+			ctx.Set("headline", "Published")
+			switch arguments.Mode {
+			case "edit":
+				ctx.Set("authors.0.name", "Editor")
+			case "replace":
+				ctx.Set("authors", filament.Items{{Key: "new", Values: map[string]any{"name": "New"}}})
+			case "clear":
+				ctx.Set("summary", nil)
+				ctx.Set("authors", filament.Items{})
+			}
+
+			return nil, nil
+		})),
+	)).SubmitUsing(func(*filament.Context, map[string]any) error { return nil })
+	client := newPage(t, editor)
+	state := map[string]any{"headline": "Draft", "summary": "Mine", "authors": []string{"1", "0"}, "authors.0.name": "Ada", "authors.1.name": "Grace"}
+	request := call("form.publish", "action", nil, state)
+	request["editBaseline"] = client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	for mode, delta := range map[string]map[string]any{
+		"keep":    {"headline": "Published"},
+		"edit":    {"headline": "Published", "authors.0.name": "Editor"},
+		"replace": {"headline": "Published", "authors": []string{"new"}, "authors.new.name": "New"},
+		"clear":   {"headline": "Published", "summary": nil, "authors": []string{}},
+	} {
+		request["arguments"] = map[string]any{"mode": mode}
+		response := client.PostJSON(methodsURL, request).AssertOK()
+		assertJSONEqual(t, response.JSON[map[string]any]()["state"], delta)
+	}
+}
+
+func TestManualWritesRestoreFieldsRevealedByHandlersWithoutReplacingExplicitWrites(t *testing.T) {
+	project := manualProject{ID: "one", Headline: "Published", Summary: "First"}
+	var submitted map[string]any
+	publish := func(ctx *filament.Context) error {
+		ctx.Set("headline", "Published")
+		if ctx.String("notes") != "Unavailable" {
+			project.Headline = "Published"
+		}
+		switch ctx.String("notes") {
+		case "Clear":
+			ctx.Set("summary", nil)
+		case "Edit":
+			ctx.Set("summary", "Default")
+		}
+
+		return nil
+	}
+	editor := manualEditor(&project).Schema(filament.NewSchema(
+		forms.NewTextInput("headline"), forms.NewTextInput("notes").AfterStateUpdated(publish),
+		schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("headline") == "Published" {
+				return []filament.Component{forms.NewTextInput("summary").Default("Default")}, nil
+			}
+
+			return nil, nil
+		}),
+		actions.NewAction("publish").Refresh().Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			return nil, publish(ctx)
+		})),
+	)).SubmitUsing(func(_ *filament.Context, data map[string]any) error {
+		submitted = data
+
+		return nil
+	})
+	client := newPage(t, editor)
+	page := client.Get(editPage).AssertOK()
+	project.Headline = "Draft"
+	read := call("form", "filament:refreshForm", nil, page.Prop[map[string]any]("page.schema.0.props.state"))
+	read["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	hidden := client.PostJSON(methodsURL, read).AssertOK().AssertJSONMissingPath("state.summary").JSON[map[string]any]()
+	state := hidden["state"].(map[string]any)
+	for _, write := range []map[string]any{call("form.publish", "action", nil, state), update("notes", state)} {
+		write["editBaseline"] = hidden["editBaseline"]
+		for _, test := range []struct {
+			notes string
+			want  any
+		}{{"Mine", "First"}, {"Clear", nil}, {"Edit", "Default"}, {"Unavailable", nil}} {
+			project.Headline, state["notes"] = "Draft", test.notes
+			response := client.PostJSON(methodsURL, write).AssertOK()
+			if test.notes == "Unavailable" {
+				response.AssertJSONPath("conflict.reason", "structure").AssertJSONMissingPath("state")
+
+				continue
+			}
+			response.AssertJSONPath("state.summary", test.want)
+			read["state"] = map[string]any{"headline": "Published", "notes": test.notes, "summary": test.want}
+			read["editBaseline"] = hidden["editBaseline"]
+			refreshed := client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("state.summary", test.want)
+			assertSubmitted(t, submitRevealed(client, refreshed, refreshed.JSON[map[string]any]()["state"].(map[string]any)))
+			if submitted["summary"] != test.want {
+				t.Fatalf("saved %v, want %v", submitted["summary"], test.want)
+			}
+		}
+	}
+}
+
+func TestRefreshingAManualDriverDisplaysAndComparesTheNewlyVisibleFill(t *testing.T) {
+	project := manualProject{ID: "one", Headline: "closed", Summary: "Initial"}
+	editor := manualEditor(&project).Schema(filament.NewSchema(forms.NewTextInput("headline"),
+		schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("headline") != "open" {
+				return nil, nil
+			}
+
+			return []filament.Component{forms.NewTextInput("summary")}, nil
+		}))).SubmitUsing(func(_ *filament.Context, data manualProject) error {
+		project.Summary = data.Summary
+
+		return nil
+	})
+	client := newPage(t, editor)
+	page := client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.state.summary")
+	project.Headline, project.Summary = "open", "Published"
+	read := call("form", "filament:refreshForm", nil, page.Prop[map[string]any]("page.schema.0.props.state"))
+	read["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	response := client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("state.summary", "Published")
+	for _, headline := range []string{"closed", "open"} {
+		project.Headline = headline
+		previous := response.JSON[map[string]any]()
+		read["state"], read["editBaseline"] = previous["state"], previous["editBaseline"]
+		response = client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("state.headline", headline)
+		if headline == "closed" {
+			response.AssertJSONMissingPath("state.summary")
+			project.Summary = "Revised"
+		}
+	}
+	response.AssertJSONPath("state.summary", "Revised")
+	assertSubmitted(t, submitRevealed(client, response, map[string]any{"headline": "open", "summary": "Edited"}))
+	if project.Summary != "Edited" {
+		t.Fatalf("got %q, want Edited", project.Summary)
+	}
+}
+
+func TestRefreshingAModalPrimaryEditorUsesTheReadBoundary(t *testing.T) {
+	project := manualProject{ID: "one", Headline: "Original"}
+	modal := schemas.NewModal().Schema(func(*filament.Context) ([]filament.Component, error) {
+		return []filament.Component{
+			actions.NewAction("reload").Refresh(),
+			manualEditor(&project).SubmitUsing(func(*filament.Context, manualProject) error { return nil }),
+		}, nil
+	}).ApplyUsing("form", func(*filament.Context, manualProject, any) (any, error) { return nil, nil }).
+		FooterActions([]filament.Component{actions.NewActionGroup("tools").Actions(filament.NewSchema(actions.NewAction("refresh").Refresh()))})
+	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(actions.NewAction("open").Modal(modal))))
+	arguments := map[string]any{"surface": "modal", "key": "modal"}
+	prepared := client.PostJSON(methodsURL, call("form.open", "prepareSurface", arguments, nil)).AssertOK().
+		AssertJSONPath("result.schema.0.props.refreshForm.form", true).
+		AssertJSONPath("result.schema.1.schema.2.schema.0.schema.0.props.refreshForm.form", true).JSON[struct {
+		Result struct {
+			Schema []struct {
+				Props map[string]any `json:"props"`
+			} `json:"schema"`
+		} `json:"result"`
+	}]()
+	props := prepared.Result.Schema[1].Props
+	project.Headline = "Current"
+	arguments["request"] = map[string]any{"component": "form", "method": "filament:refreshForm", "arguments": map[string]any{}, "state": props["state"], "editBaseline": props["editBaseline"]}
+	client.PostJSON(methodsURL, call("form.open", "readSurface", arguments, nil)).AssertOK().
+		AssertJSONPath("result.state.headline", "Current").AssertJSONMissingPath("result.completion").AssertJSONMissingPath("result.errors")
 }
 
 func TestManualEditsCheckTheResolvedKeyAndValidateTheMergedValuesBeforeSaving(t *testing.T) {
@@ -243,6 +537,97 @@ func TestManualEditsRefuseConcurrentChangesToDifferentRowsOfTheSameCollection(t 
 	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure").AssertJSONMissingPath("submitted")
 }
 
+func TestManualListsNeverWriteAProjectedDefaultForANewlyVisibleChild(t *testing.T) {
+	project := manualProject{ID: "one", Headline: "Draft"}
+	authors := []map[string]any{{"name": "Ada", "role": "Writer"}}
+	var submitted map[string]any
+	role := forms.NewTextInput("role").Default("Default").Visible(func(ctx *filament.Context) (bool, error) {
+		current, err := ctx.Subject[manualProject]()
+
+		return current.Headline == "Published", err
+	})
+	action := actions.NewAction("review").Refresh().Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+		previous := ctx.String("authors.0.role")
+		if ctx.String("notes") == "Promote" {
+			ctx.Set("authors.0.role", "Editor")
+		}
+
+		return previous, nil
+	}))
+	editor := manualEditor(&project).FillUsing(func(*filament.Context) (map[string]any, error) {
+		return map[string]any{"authors": authors}, nil
+	}).Schema(filament.NewSchema(
+		forms.NewTextInput("notes").Required(true),
+		forms.NewRepeater("authors").Schema(filament.NewSchema(forms.NewTextInput("name"), role)),
+		action,
+	)).SubmitUsing(func(_ *filament.Context, data map[string]any) error {
+		submitted = data
+
+		return nil
+	})
+	client := newPage(t, editor)
+	page := client.Get(editPage).AssertOK()
+	state := page.Prop[map[string]any]("page.schema.0.props.state")
+	if _, sent := state["authors.0.role"]; sent {
+		t.Fatal("unexpected role in hidden state")
+	}
+	project.Headline = "Published"
+	request := call("form", "submit", nil, state)
+	request["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	invalid := client.PostJSON(methodsURL, request)
+	assertErrors(t, invalid, "notes")
+	assertJSONEqual(t, invalid.JSON[map[string]any]()["state"], map[string]any{"authors.0.role": "Writer"})
+	write := call("form.review", "action", nil, state)
+	write["editBaseline"] = request["editBaseline"]
+	for notes, want := range map[string]string{"Review": "Writer", "Promote": "Editor"} {
+		state["notes"] = notes
+		response := client.PostJSON(methodsURL, write).AssertOK().AssertJSONPath("result", "Writer")
+		assertJSONEqual(t, response.JSON[map[string]any]()["state"], map[string]any{"authors.0.role": want})
+		state["authors.0.role"] = want
+		read := call("form", "filament:refreshForm", nil, state)
+		read["editBaseline"] = request["editBaseline"]
+		previous := client.PostJSON(methodsURL, read).AssertOK().JSON[map[string]any]()
+		read["editBaseline"], read["state"] = previous["editBaseline"], previous["state"]
+		authors[0]["name"] = "Grace"
+		latest := client.PostJSON(methodsURL, read).AssertOK().JSON[map[string]any]()["state"].(map[string]any)
+		name := "Grace"
+		if want == "Editor" {
+			name = "Ada"
+		}
+		if latest["authors.0.name"] != name || latest["authors.0.role"] != want {
+			t.Fatalf("got %v, want %s and %s", latest, name, want)
+		}
+		authors[0]["name"] = "Ada"
+		delete(state, "authors.0.role")
+	}
+	authors[0]["role"] = "Lead"
+	client.PostJSON(methodsURL, write).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	authors[0]["role"] = "Writer"
+	state["notes"] = "Mine"
+	for _, method := range []string{"submit", "filament:refreshForm"} {
+		request["method"] = method
+		state["authors.0.name"] = "Grace"
+		client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure")
+		state["authors.0.name"] = "Ada"
+		request["updated"] = []string{"authors.0.name"}
+		client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure")
+		request["updated"] = []string{"notes"}
+		response := client.PostJSON(methodsURL, request).AssertOK()
+		if method == "filament:refreshForm" {
+			refreshed := response.JSON[map[string]any]()["state"].(map[string]any)
+			if refreshed["authors.0.role"] != "Writer" {
+				t.Fatalf("got %v, want Writer", refreshed["authors.0.role"])
+			}
+			response = submitRevealed(client, response, refreshed)
+		}
+		assertSubmitted(t, response)
+		assertJSONEqual(t, submitted, map[string]any{"notes": "Mine", "authors": authors})
+	}
+	state["authors"], state["authors.0.role"], state["authors.new.name"] = []string{"0", "new"}, "Writer", "Grace"
+	assertSubmitted(t, submitEdit(client, state))
+	assertJSONEqual(t, submitted["authors"], []map[string]any{authors[0], {"name": "Grace", "role": "Default"}})
+}
+
 func TestManualEditsCompareNestedListsByOrderedValuesWithoutDiscardingObjectKeys(t *testing.T) {
 	metadata := map[string]any{"0": "value"}
 	rows := []map[string]any{
@@ -352,6 +737,31 @@ func TestEditBaselineHasRoomWithoutIncreasingTheFormDataLimit(t *testing.T) {
 	assertSubmitted(t, client.PostJSON(methodsURL, request))
 	state["owner"] = strings.Repeat("x", 512<<10)
 	submitEdit(client, state).AssertStatus(413)
+}
+
+func TestRefreshingADriverComparesNewAttributesAndRestoresProtectedFieldsOutsideOnly(t *testing.T) {
+	article := persistedArticle{Title: "closed", Subtitle: new("Initial"), Owner: "First"}
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
+		forms.NewTextInput("title"), forms.NewTextInput("owner").Disabled(true), forms.NewTextInput("id").Hidden(true).Submitted(false),
+		schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("title") != "open" {
+				return nil, nil
+			}
+
+			return []filament.Component{forms.NewTextInput("subtitle")}, nil
+		})))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	page := client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.state.subtitle")
+	if err := model.Update(client.Context(), &article, db.Values{"title": "open", "subtitle": "Published", "owner": "Current"}); err != nil {
+		t.Fatal(err)
+	}
+	read := call("form", "filament:refreshForm", map[string]any{"only": []string{"title"}}, map[string]any{"title": "closed", "owner": "Stale", "id": "Forged"})
+	read["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	response := client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("state.subtitle", "Published").AssertJSONPath("state.owner", "Current").AssertJSONMissingPath("state.id")
+	assertSubmitted(t, submitRevealed(client, response, map[string]any{"title": "open", "subtitle": "Edited"}))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "subtitle": "Edited", "owner": "Current"})
 }
 
 func TestConcurrentEditsExtendOnlyNewFieldsWhenALiveDriverRevealsMappedAttributes(t *testing.T) {
@@ -799,6 +1209,39 @@ func TestConcurrentEditsKeepRawAttributesAndSingularBindingsRevealedByDefaults(t
 		AssertDatabaseCount("persisted_annotations", len(tree.annotations)).AssertDatabaseHas("persisted_annotations", db.Values{"id": tree.annotations[0].ID, "content": "Edited"})
 }
 
+func TestRepeatedRefreshesKeepStorageChangesThatLossyFillsHide(t *testing.T) {
+	upper := func(_ *filament.Context, value any) (string, error) { return strings.ToUpper(value.(string)), nil }
+	article := persistedArticle{Title: "Example"}
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
+		forms.NewTextInput("title").FillUsing(upper), forms.NewTextInput("subtitle"),
+		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema(filament.NewSchema(forms.NewTextInput("body").FillUsing(upper)))))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	note := persistedNote{Body: "Example"}
+	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+		t.Fatal(err)
+	}
+	page := client.Get(editPage).AssertOK()
+	if err := model.Update(client.Context(), &article, db.Values{"title": "example"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Update(client.Context(), &note, db.Values{"body": "example"}); err != nil {
+		t.Fatal(err)
+	}
+	state := page.Prop[map[string]any]("page.schema.0.props.state")
+	read := call("form", "filament:refreshForm", nil, state)
+	read["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	for range 2 {
+		response := client.PostJSON(methodsURL, read).AssertOK().AssertJSONFragment(map[string]any{"title": "EXAMPLE", "notes.0.body": "EXAMPLE"})
+		read["editBaseline"] = response.JSON[map[string]any]()["editBaseline"]
+	}
+	state["subtitle"] = "Edited"
+	read["method"] = "submit"
+	assertSubmitted(t, client.PostJSON(methodsURL, read))
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "example", "subtitle": "Edited"}).AssertDatabaseHas("persisted_notes", db.Values{"body": "example"})
+}
+
 func TestConcurrentEditsKeepStoredValuesThroughLossyFillsAndWithholdPasswords(t *testing.T) {
 	article := persistedArticle{Title: "Example", Owner: "private"}
 	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
@@ -980,6 +1423,99 @@ func TestConcurrentEditsDeleteOnlyTheActiveRelationshipAfterHidingASharedPath(t 
 	assertSubmitted(t, submitRevealed(client, reveal, closed))
 	client.AssertDatabaseCount("persisted_annotations", 0).AssertDatabaseHas("persisted_details", db.Values{"title": "Changed while hidden"})
 	submitRevealed(client, reveal, closed).AssertOK().AssertJSONPath("conflict.reason", "structure")
+}
+
+func TestRefreshingPristineRelationshipsAdoptsTheirLatestMembershipAndDeletionChecks(t *testing.T) {
+	article := persistedArticle{Title: "Original"}
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
+		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema(filament.NewSchema(forms.NewTextInput("body"))),
+		schemas.NewSection("Details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").Schema(filament.NewSchema(forms.NewTextInput("summary")))))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	note := persistedNote{Body: "Original"}
+	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+		t.Fatal(err)
+	}
+	page := client.Get(editPage).AssertOK()
+	if err := model.Update(client.Context(), &note, db.Values{"body": "Published"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.CreateRelated(client.Context(), &article, "details", &persistedDetails{Summary: "New"}); err != nil {
+		t.Fatal(err)
+	}
+	read := call("form", "filament:refreshForm", nil, page.Prop[map[string]any]("page.schema.0.props.state"))
+	read["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	response := client.PostJSON(methodsURL, read).AssertOK().AssertJSONFragment(map[string]any{"notes.0.body": "Published", "details.summary": "New"})
+	assertSubmitted(t, submitRevealed(client, response, map[string]any{"notes": []string{}, "details.summary": "Revised"}))
+	client.AssertDatabaseCount("persisted_notes", 0).AssertDatabaseHas("persisted_details", db.Values{"summary": "Revised"})
+}
+
+func TestRefreshingOwnedRowsKeepsKeysAcrossReorderingAndAdoptsPristineSiblings(t *testing.T) {
+	article := persistedArticle{Title: "Original"}
+	client := newPage(t, articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](),
+		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").OrderColumn("position").Schema(filament.NewSchema(forms.NewTextInput("body")))))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	first, second := persistedNote{Body: "First", Position: 1}, persistedNote{Body: "Second", Position: 2}
+	for _, note := range []*persistedNote{&first, &second} {
+		if err := model.CreateRelated(client.Context(), &article, "notes", note); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := client.Get(editPage).AssertOK()
+	if err := model.Update(client.Context(), &first, db.Values{"position": 3}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.CreateRelated(client.Context(), &article, "notes", &persistedNote{Body: "Added", Position: 1}); err != nil {
+		t.Fatal(err)
+	}
+	read := call("form", "filament:refreshForm", nil, page.Prop[map[string]any]("page.schema.0.props.state"))
+	read["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	reordered := client.PostJSON(methodsURL, read).AssertOK().AssertJSONCount("state.notes", 3).
+		AssertJSONPath("state.notes.1", "1").AssertJSONPath("state.notes.2", "0").JSON[struct {
+		State        map[string]any `json:"state"`
+		EditBaseline string         `json:"editBaseline"`
+	}]()
+	reordered.State["notes.1.body"] = "Draft"
+	if err := model.Update(client.Context(), &first, db.Values{"body": "Published"}); err != nil {
+		t.Fatal(err)
+	}
+	read["state"], read["editBaseline"] = reordered.State, reordered.EditBaseline
+	response := client.PostJSON(methodsURL, read).AssertOK().AssertJSONFragment(map[string]any{"notes.0.body": "Published", "notes.1.body": "Draft"})
+	assertSubmitted(t, submitRevealed(client, response, map[string]any{"notes": []string{"1"}, "notes.1._record": second.ID, "notes.1.body": "Draft"}))
+	client.AssertDatabaseCount("persisted_notes", 1).AssertDatabaseHas("persisted_notes", db.Values{"id": second.ID, "body": "Draft"})
+}
+
+func TestRefreshingMovedRowsPreservesDraftRemovalsAndSameFieldConflicts(t *testing.T) {
+	var selected int64
+	client := newPage(t, articleEditor(&selected, filament.NewModelPersistence[persistedArticle](), forms.NewTextInput("title"),
+		forms.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema(filament.NewSchema(forms.NewTextInput("body")))))
+	tree := seedRecoveryTree(client.Context(), t, "Original")
+	selected = tree.article.ID
+	third := persistedNote{Body: "Third"}
+	if err := model.CreateRelated(client.Context(), &tree.article, "notes", &third); err != nil {
+		t.Fatal(err)
+	}
+	page := client.Get(editPage).AssertOK()
+	if err := model.Update(client.Context(), &tree.notes[0], db.Values{"body": "Published"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Update(client.Context(), &third, db.Values{"body": "Remote"}); err != nil {
+		t.Fatal(err)
+	}
+	draft := map[string]any{
+		"title": "Original", "notes": []string{"last", "first"}, "notes.first._record": tree.notes[0].ID,
+		"notes.first.body": "Original", "notes.last._record": third.ID, "notes.last.body": "Mine",
+	}
+	read := call("form", "filament:refreshForm", map[string]any{"only": []string{"notes"}}, draft)
+	read["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	response := client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("state.notes", []string{"last", "first"}).
+		AssertJSONFragment(map[string]any{"notes.first.body": "Published", "notes.last.body": "Mine"})
+	draft["notes.first.body"] = "Revised"
+	submitRevealed(client, response, draft).AssertOK().AssertJSONCount("conflict.fields", 1).AssertJSONPath("conflict.fields.0.path", "notes.last.body")
+	client.AssertDatabaseCount("persisted_notes", 3).AssertDatabaseHas("persisted_notes", db.Values{"id": third.ID, "body": "Remote"})
 }
 
 func TestConcurrentEditsMatchRowsAcrossReorderingAndAdditionsAndRejectDestructiveClears(t *testing.T) {

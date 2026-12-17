@@ -69,6 +69,59 @@ Use trusted URLs and authorize the destination route. Protect the route against 
 
 <DynamicSetting language="rust" methods="label() icon() color() url() hidden() disabled()" expressions="browser" />
 
+## Refreshing a form
+
+Use `refresh()` inside an edit form with [conflict protection](../forms/persistence#resolving-concurrent-edits) to load the latest values without submitting the form. Filament keeps the user's unsaved edits.
+
+```rust
+use filament::actions::Action;
+
+Action::new("refresh")
+    .refresh()
+```
+
+`refresh()` uses the enclosing form or the [primary modal form](modals#editing-an-isolated-draft-in-a-modal) selected with `apply_using()`. Otherwise, pass the form's full key on the current page or modal to `refresh_form()`, including any layout prefix:
+
+```rust
+use filament::actions::Action;
+
+Action::new("refreshContact")
+    .refresh_form("details.editor")
+    .refresh_form_only(["email", "phone"])
+```
+
+`refresh_form_only()` selects state paths relative to the form, including their descendants. An empty list selects none.
+
+Use `refresh_form_only()` alone to target the same form as `refresh()`, or call it after `refresh_form()` for a named form. Calling either `refresh()` or `refresh_form()` again resets the selection to all untouched fields.
+
+The selection applies to editable fields. Filament still restores disabled and server-hidden fields from trusted values.
+
+### Refreshing after a server action
+
+Combine a refresh with a [server action](#running-a-server-action) to refresh only after the handler succeeds. This action normalizes the saved post title without replacing a title you've edited in the draft:
+
+```rust
+use filament::actions::Action;
+use filament::persistence::Operation;
+use filament::schemas::Method;
+use laravel::OrAbort;
+use serde::de::IgnoredAny;
+
+use crate::models::{Post, authorize_post};
+
+Action::new("normalizeTitle")
+    .action(Method::write(|context, _: IgnoredAny| async move {
+        authorize_post(context.clone(), Operation::Update).await?;
+        let mut post = (*context.subject::<Post>()?.or_abort(404)?).clone();
+        let title = post.title.split_whitespace().collect::<Vec<_>>().join(" ");
+        post.update().title(title).await?;
+        Ok(())
+    }))
+    .refresh_form_only(["title"])
+```
+
+If the refresh fails, **Try again** retries only the refresh, not the action. You can't combine a refresh with `submit()`, `submit_form()`, `close()` or `url()`.
+
 ## Running a server action
 
 Use `action()` with `Method::write()` to update a draft without submitting the surrounding form. For example, place this action inside a form with a `title` field:
@@ -88,7 +141,7 @@ Action::new("resetTitle")
 
 Filament runs pending field hooks before a writing action. Use `Method::new()` for a read-only operation instead.
 
-`action()`, `url()`, `submit()` and `close()` replace one another. Use `without_action()` to clear the operation.
+`action()`, `url()`, `submit()` and `close()` replace one another. Use `without_action()` to clear the operation and any form refresh.
 
 ### Passing arguments
 

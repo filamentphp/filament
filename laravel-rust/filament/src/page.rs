@@ -176,6 +176,7 @@ impl Page {
 
     async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
         let tree = tree::root(&self.schema, context).await?;
+        tree.validate_refresh_targets(Some(context), None)?;
         if let Some(problem) = tree
             .entries
             .iter()
@@ -210,6 +211,7 @@ impl Page {
     /// `schema()` callback returns aren't checked.
     pub(crate) async fn problems(&self, filesystems: &Filesystems) -> laravel::Result<Vec<String>> {
         let tree = tree::resolve(&self.schema, &[], &[], Mode::Static).await?;
+        tree.validate_refresh_targets(None, None)?;
         Self::tree_problems(&tree, Some(filesystems)).await
     }
 

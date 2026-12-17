@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::actions::Action;
+use filament::expression::state;
 use filament::forms::{
     BoxFuture, Field, FieldBase, FieldName, Form, Repeater, ResolvedField, Select, SelectOption,
     TextInput,
@@ -290,6 +291,282 @@ async fn conflict_protection_only_requires_a_baseline_once_the_record_exists() {
         );
     })
     .await;
+}
+
+#[laravel::test]
+async fn refreshing_moved_rows_keeps_local_deletions_and_conflicting_edits() -> laravel::Result<()>
+{
+    let form = Form::new("settings")
+        .subject(
+            Subject::of::<Article>()
+                .resolve_using(|_| async { Article::query().first_or_fail().await }),
+        )
+        .persistence(mapping())
+        .protect_against_conflicts(true)
+        .schema((
+            TextInput::new(Article::title),
+            Repeater::new("notes")
+                .relationship(Article::notes)
+                .order_column(Note::position)
+                .schema([TextInput::new(Note::body)]),
+        ));
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        let mut article = Article::create().title("Original").owner("server").await?;
+        let mut first = article.notes().create().body("First").position(1).await?;
+        article.notes().create().body("Second").position(2).await?;
+        let mut third = article.notes().create().body("Third").position(3).await?;
+        let mut refresh = edit(&app).await(json!({
+            "title":"Original", "notes":["third","first"],
+            "notes.third._record":third.id, "notes.third.body":"Mine",
+            "notes.first._record":first.id, "notes.first.body":"First"
+        }));
+        refresh["method"] = json!("filament:refreshForm");
+        article.update().title("Renamed").await?;
+        first.update().body("Published").await?;
+        third.update().body("Remote").await?;
+
+        let read = app.post(METHODS).json(refresh).await.assert_ok().json();
+        assert_eq!(
+            read["state"],
+            json!({
+                "title":"Renamed", "notes":["third","first"],
+                "notes.third._record":third.id, "notes.third.body":"Mine",
+                "notes.first._record":first.id, "notes.first.body":"Published"
+            })
+        );
+        let mut draft = read["state"].clone();
+        draft["title"] = json!("Edited");
+        draft["notes.first.body"] = json!("Edited too");
+        let response = app
+            .post(METHODS)
+            .json(submit_revealed(&read, draft))
+            .await
+            .assert_ok()
+            .json();
+        let fields = response["conflict"]["fields"].as_array().expect("conflict");
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0]["path"], "notes.third.body");
+        assert_eq!(article.notes().count().await?, 3);
+        assert_eq!(Article::find_or_fail(article.id).await?.title, "Renamed");
+        // The untouched first row's deletion proof advanced independently of
+        // the conflicting third row and the locally removed second row.
+        app.post(METHODS)
+            .json(submit_revealed(
+                &read,
+                json!({
+                    "title":"Renamed", "notes":["third"],
+                    "notes.third._record":third.id, "notes.third.body":"Remote"
+                }),
+            ))
+            .await
+            .assert_submitted();
+        assert_eq!(article.notes().count().await?, 1);
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn refresh_preserves_item_keys_when_another_editor_reorders_and_adds_rows()
+-> laravel::Result<()> {
+    let form = Form::new("settings")
+        .subject(
+            Subject::of::<Article>()
+                .resolve_using(|_| async { Article::query().first_or_fail().await }),
+        )
+        .persistence(mapping())
+        .protect_against_conflicts(true)
+        .schema([Repeater::new("notes")
+            .relationship(Article::notes)
+            .order_column(Note::position)
+            .schema([TextInput::new(Note::body)])]);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        let article = Article::create().title("Original").owner("server").await?;
+        let mut first = article.notes().create().body("First").position(1).await?;
+        let second = article.notes().create().body("Second").position(2).await?;
+        let mut refresh = edit(&app).await(json!({
+            "notes":["0","second"], "notes.0._record":first.id, "notes.0.body":"First",
+            "notes.second._record":second.id, "notes.second.body":"Second"
+        }));
+        refresh["method"] = json!("filament:refreshForm");
+        first.update().position(3).await?;
+        let added = article.notes().create().body("Added").position(1).await?;
+        let read = app.post(METHODS).json(refresh).await.assert_ok().json();
+        let state = &read["state"];
+        let key = state["notes"][0].as_str().expect("new item key");
+        assert_ne!(key, "0");
+        assert_ne!(key, "second");
+        assert_eq!(state["notes"], json!([key, "second", "0"]));
+        assert_eq!(state[format!("notes.{key}._record")], added.id);
+        assert_eq!(state["notes.second._record"], second.id);
+        assert_eq!(state["notes.0._record"], first.id);
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn refreshing_whole_relationships_allows_deleting_the_adopted_versions() -> laravel::Result<()>
+{
+    let form = Form::new("settings")
+        .subject(
+            Subject::of::<Article>()
+                .resolve_using(|_| async { Article::query().first_or_fail().await }),
+        )
+        .persistence(mapping())
+        .protect_against_conflicts(true)
+        .schema((
+            Repeater::new("notes")
+                .relationship(Article::notes)
+                .schema([TextInput::new(Note::body)]),
+            Section::new("Details")
+                .state_path("brief")
+                .relationship(Article::details)
+                .relationship_condition(state("brief.summary").is_filled())
+                .schema([TextInput::new(Details::summary)]),
+        ));
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        let article = Article::create().title("Original").owner("server").await?;
+        let mut note = article.notes().create().body("First").await?;
+        let response = app.get(PAGE).await;
+        let page = response.assert_ok().assert_inertia();
+        let props = page.prop("page.schema.0.props").expect("edit form");
+        let mut refresh = common::call(
+            "settings",
+            "filament:refreshForm",
+            json!({}),
+            props["state"].clone(),
+        );
+        refresh["editBaseline"] = props["editBaseline"].clone();
+        note.update().body("Latest").await?;
+        Details::create()
+            .article_id(article.id)
+            .summary("Added")
+            .await?;
+        let read = app.post(METHODS).json(refresh).await.assert_ok().json();
+        assert_eq!(read["state"]["notes.0.body"], "Latest");
+        assert_eq!(read["state"]["brief.summary"], "Added");
+        app.post(METHODS)
+            .json(submit_revealed(
+                &read,
+                json!({"notes":[],"brief.summary":""}),
+            ))
+            .await
+            .assert_submitted();
+        assert_eq!(article.notes().count().await?, 0);
+        assert!(Details::query().first().await?.is_none());
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn repeated_refreshes_keep_raw_changes_hidden_by_a_lossy_fill() -> laravel::Result<()> {
+    let uppercase = |_: Context, value: Value| async move {
+        Ok(json!(value.as_str().expect("text").to_uppercase()))
+    };
+    let form = Form::new("settings")
+        .subject(
+            Subject::of::<Article>()
+                .resolve_using(|_| async { Article::query().first_or_fail().await }),
+        )
+        .persistence(mapping())
+        .protect_against_conflicts(true)
+        .schema((
+            TextInput::new(Article::title).fill_using(uppercase),
+            Section::new("Details")
+                .relationship(Article::details)
+                .schema([
+                    TextInput::new(Details::summary).fill_using(uppercase),
+                    TextInput::new(Details::subtitle),
+                ]),
+        ));
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        let mut article = Article::create().title("Example").owner("server").await?;
+        let mut details = Details::create()
+            .article_id(article.id)
+            .summary("Original")
+            .await?;
+        let mut request = edit(&app).await(json!({
+            "title":"EXAMPLE", "details.summary":"ORIGINAL", "details.subtitle":null
+        }));
+        article.update().title("example").await?;
+        details.update().summary("original").await?;
+        for _ in 0..2 {
+            request["method"] = json!("filament:refreshForm");
+            let read = app.post(METHODS).json(request).await.assert_ok().json();
+            assert_eq!(read["state"]["title"], "EXAMPLE");
+            assert_eq!(read["state"]["details.summary"], "ORIGINAL");
+            request = submit_revealed(&read, read["state"].clone());
+        }
+        request["state"]["details.subtitle"] = json!("Edited");
+        app.post(METHODS).json(request).await.assert_submitted();
+        assert_eq!(Article::find_or_fail(article.id).await?.title, "example");
+        let details = Details::find_or_fail(details.id).await?;
+        assert_eq!(details.summary, "original");
+        assert_eq!(details.subtitle.as_deref(), Some("Edited"));
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn refreshing_a_driver_compares_the_newly_displayed_attribute() -> laravel::Result<()> {
+    let form = Form::new("settings")
+        .subject(
+            Subject::of::<Article>()
+                .resolve_using(|_| async { Article::query().first_or_fail().await }),
+        )
+        .persistence(ModelPersistence::<Article>::new().authorize_using(|_, _| async { Ok(()) }))
+        .protect_against_conflicts(true)
+        .schema((
+            TextInput::new(Article::title),
+            Section::new("Details").schema(|context: Context| async move {
+                Ok(if context.get("title") == "Published" {
+                    vec![TextInput::new(Article::owner)]
+                } else {
+                    Vec::new()
+                })
+            }),
+        ));
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        let mut article = Article::create().title("Original").owner("Ada").await?;
+        let mut request = edit(&app).await(json!({"title":"Original"}));
+        request["method"] = json!("filament:refreshForm");
+        article.update().title("Published").owner("Grace").await?;
+        let read = app.post(METHODS).json(request).await.assert_ok().json();
+        assert_eq!(read["state"], json!({"title":"Published","owner":"Grace"}));
+        app.post(METHODS)
+            .json(submit_revealed(
+                &read,
+                json!({"title":"Published","owner":"Edited"}),
+            ))
+            .await
+            .assert_submitted();
+        assert_eq!(Article::find_or_fail(article.id).await?.owner, "Edited");
+        Ok(())
+    })
+    .await
 }
 
 #[laravel::test]

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
@@ -45,10 +46,12 @@ func Projects(shared int) []filament.Component {
 
 	return append(content, schemas.NewSection("Your project").
 		Description("Create a project and its tasks. Changes are saved to the database for this browser session.").
-		Schema(projectForm))
+		Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			return projectForm(ctx, shared)
+		}))
 }
 
-func projectForm(ctx *filament.Context) ([]filament.Component, error) {
+func projectForm(ctx *filament.Context, shared int) ([]filament.Component, error) {
 	session := ctx.Request().Session()
 	owner, ok := session.Get("project-owner").(string)
 	if !ok {
@@ -90,7 +93,7 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 	subject := filament.NewSubject[models.Project]()
 	if selected != nil {
 		subject.ResolveUsing(func(ctx *filament.Context) (*models.Project, error) {
-			project, err := model.Query[models.Project]().Where("owner", "=", owner).Find(ctx, selected)
+			project, err := model.Query[models.Project]().Where("owner", "=", owner).Find(db.Writer(ctx), selected)
 			if err != nil {
 				return nil, err
 			}
@@ -100,7 +103,12 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 	}
 
 	return []filament.Component{
-		forms.NewForm("project").Subject(subject).Persistence(persistence).ProtectAgainstConflicts(true).SubmitActionLabel("Save project").Schema([]filament.Component{
+		forms.NewForm("project").Subject(subject).Persistence(persistence).ProtectAgainstConflicts(true).
+			Realtime(func(ctx *filament.Context) (bool, error) {
+				project, err := ctx.Subject[models.Project]()
+
+				return shared > 0 && project != nil && project.ID == int64(shared), err
+			}).SubmitAction(false).Schema([]filament.Component{
 			forms.NewTextInput("name").Label("Project name").Required(true).MaxLength(100),
 			forms.NewRepeater("tasks").
 				Relationship[models.Project, models.Task]("Tasks").OrderColumn("position").
@@ -118,6 +126,15 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 				}
 
 				return fmt.Sprintf("Editing project %d", project.ID), nil
+			}),
+			actions.NewActionGroup("actions").WithoutDropdown().Actions([]filament.Component{
+				actions.NewAction("save").Label("Save project").Submit(),
+				actions.NewAction("refresh").Label("Refresh").Icon(filament.HeroiconArrowPath).Color(filament.ColorGray).
+					Hidden(func(ctx *filament.Context) (bool, error) {
+						project, err := ctx.Subject[models.Project]()
+
+						return project == nil, err
+					}).Refresh(),
 			}),
 		}),
 	}, nil

@@ -631,10 +631,13 @@ function MountedSurface({
         if (controller.current.signal.aborted)
             controller.current = new AbortController()
         const lifetime = controller.current
-        parentActivity?.dirty(activity, () =>
-            [...dirties.values()].some((check) => check()),
-        )
+        const dirty = () =>
+            !lifetime.signal.aborted &&
+            [...dirties.values()].some((check) => check())
+        parentActivity?.dirty(activity, dirty)
+        ownerForm?.childDrafts.add(dirty)
         return () => {
+            ownerForm?.childDrafts.delete(dirty)
             parentActivity?.dirty(activity, null)
             lifetime.abort()
         }

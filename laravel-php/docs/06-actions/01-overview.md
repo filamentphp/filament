@@ -69,6 +69,52 @@ Use trusted URLs and authorize the destination route. Include a `csrf-token` met
 
 <DynamicSetting language="php" methods="label() icon() color() url() hidden() disabled()" expressions="browser" />
 
+## Refreshing a form
+
+Use `refreshForm()` inside an edit form with [conflict protection](../forms/persistence#resolving-concurrent-edits) to load the latest values without submitting the form. Filament keeps the user's unsaved edits.
+
+```php
+use Filament\Actions\Action;
+
+Action::make('refresh')
+    ->refreshForm();
+```
+
+Without a key, Filament uses the enclosing form or the [primary modal form](modals#editing-an-isolated-draft-in-a-modal) selected with `applyUsing()`. Otherwise, pass the form's full key on the current page or modal, including any layout prefix:
+
+```php
+use Filament\Actions\Action;
+
+Action::make('refreshContact')
+    ->refreshForm('details.editor', only: ['email', 'phone']);
+```
+
+`only` selects state paths relative to the form, including their descendants. Omit it to refresh all untouched fields or pass `only: []` to refresh none.
+
+The selection applies to editable fields. Filament still restores disabled and server-hidden fields from trusted values.
+
+### Refreshing after a server action
+
+Combine `refreshForm()` with a [server action](#running-a-server-action) to refresh only after the handler succeeds. This action normalizes the saved project name without replacing a name you've edited in the draft:
+
+```php
+use App\Models\Project;
+use Filament\Actions\Action;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+
+Action::make('normalizeName')
+    ->action(static function (Project $subject): void {
+        Gate::authorize('update', $subject);
+
+        $subject->name = Str::squish($subject->name);
+        $subject->saveOrFail();
+    })
+    ->refreshForm(only: ['name']);
+```
+
+If the refresh fails, **Try again** retries only the refresh, not the action. You can't combine `refreshForm()` with `submit()`, `close()` or `url()`.
+
 ## Running a server action
 
 Use `action()` with a closure to update a draft without submitting the surrounding form. For example, place this action inside a form with a `title` field:
@@ -85,7 +131,7 @@ Action::make('reset-title')
 
 Filament runs pending field hooks before a writing action. Use `Method::make()` for a read-only operation instead.
 
-`action()`, `url()`, `submit()` and `close()` replace one another. Use `action(null)` to clear the operation.
+`action()`, `url()`, `submit()` and `close()` replace one another. Use `action(null)` to clear the operation and any form refresh.
 
 ### Reading a field's value from an action
 

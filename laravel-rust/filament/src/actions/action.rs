@@ -23,7 +23,7 @@ use crate::forms::Form;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
-    Responsive, ResultSerializationError, Schema, Span, Triggers,
+    RefreshForm, Responsive, ResultSerializationError, Schema, Span, Triggers,
 };
 use crate::tree::lock;
 use crate::{Color, Context};
@@ -626,10 +626,11 @@ impl Action {
         self
     }
 
-    /// Clears the operation, whichever of `action()`, `url()`, `submit()` or `close()` set it.
+    /// Clears the operation and any form refresh configured on it.
     #[must_use]
     pub fn without_action(mut self) -> Self {
         self.operation = None;
+        self.component.action_node().refresh_form = None;
         self
     }
 
@@ -650,6 +651,36 @@ impl Action {
     #[must_use]
     pub fn submit_form(mut self, key: impl Into<String>) -> Self {
         self.operation = Some(Operation::Submit(Some(key.into())));
+        self
+    }
+
+    /// Refreshes the enclosing or primary modal form without submitting it. With an
+    /// `action()` handler, refreshes only after it succeeds. Unsaved edits are kept.
+    #[must_use]
+    pub fn refresh(mut self) -> Self {
+        self.component.action_node().refresh_form = Some(RefreshForm::default());
+        self
+    }
+
+    /// Refreshes the protected edit form with this exact local key.
+    #[must_use]
+    pub fn refresh_form(mut self, key: impl Into<String>) -> Self {
+        self.component.action_node().refresh_form = Some(RefreshForm {
+            form: Some(key.into()),
+            only: None,
+        });
+        self
+    }
+
+    /// Limits the refresh to these state paths and their children. Without an explicit
+    /// target, uses the enclosing form or the modal's primary form.
+    #[must_use]
+    pub fn refresh_form_only(mut self, paths: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.component
+            .action_node()
+            .refresh_form
+            .get_or_insert_default()
+            .only = Some(paths.into_iter().map(Into::into).collect());
         self
     }
 
@@ -785,6 +816,31 @@ impl Action {
     fn configure(&mut self) -> Result<Props, &'static str> {
         self.validate()?;
         let validate_parent = self.lifecycle.validate_parent;
+        let mut props = Props::new();
+        if let Some(refresh) = &self.component.action_node().refresh_form {
+            if matches!(
+                self.operation,
+                Some(Operation::Submit(_) | Operation::Close | Operation::Navigate(_))
+            ) {
+                return Err(
+                    "refresh() and refresh_form() cannot be combined with submit(), close() or url()",
+                );
+            }
+            if self.schema.is_some()
+                && !matches!(&self.operation, Some(Operation::Call(method, _)) if method.mode.writes())
+            {
+                return Err("refresh_form() with an action schema requires a writing action");
+            }
+            let mut target =
+                json!({"form": refresh.form.as_deref().map_or(Value::Bool(true), Value::from)});
+            if let Some(paths) = &refresh.only {
+                if paths.iter().any(|path| path.trim().is_empty()) {
+                    return Err("refresh_form_only() requires non-empty state paths");
+                }
+                target["only"] = json!(paths);
+            }
+            props = props.insert("refreshForm", target);
+        }
         self.configure_operation()?;
         if matches!(
             self.operation,
@@ -793,7 +849,6 @@ impl Action {
             self.component.action_node().parent_form = None;
         }
 
-        let mut props = Props::new();
         if validate_parent {
             props = props.insert("validateParentForm", true);
         }
@@ -911,7 +966,7 @@ impl Action {
         {
             self.component.surfaces.modal();
         }
-        if let Some(operation) = &self.operation {
+        if self.operation.is_some() || self.component.action_node().refresh_form.is_some() {
             if self.component.surfaces.has_modal() {
                 let modal = self.component.surfaces.modal();
                 if modal.surface.has_body() {
@@ -926,7 +981,7 @@ impl Action {
             } else {
                 self.requires_confirmation = None;
             }
-            if let Operation::Call(method, _) = operation {
+            if let Some(Operation::Call(method, _)) = &self.operation {
                 self.component
                     .methods
                     .insert("action".to_owned(), method.clone());

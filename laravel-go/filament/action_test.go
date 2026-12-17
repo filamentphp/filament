@@ -48,6 +48,13 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 			panic("startup evaluated dynamic affix actions")
 		}).SuffixAction(actions.NewActionGroup("tools").Actions([]filament.Component{actions.NewAction("edit"), actions.NewAction("edit")})), `more than one component has the key "email.@suffixActions.tools.edit"`},
 		{actions.NewAction("edit").ResetFormAfterSubmit(), "requires a submit"},
+		{actions.NewAction("edit").Refresh().Submit(), "RefreshForm cannot be combined"},
+		{actions.NewAction("edit").Close().Refresh(), "RefreshForm cannot be combined"},
+		{actions.NewAction("edit").URL("/").RefreshForm("editor"), "RefreshForm cannot be combined"},
+		{actions.NewAction("edit").Refresh(" "), "nonempty state paths"},
+		{actions.NewAction("edit").Refresh(), "requires a local form key"},
+		{actions.NewAction("edit").RefreshForm("missing"), "must address a local form"},
+		{forms.NewForm("editor").Schema(filament.NewSchema(actions.NewAction("edit").Refresh())), "requires ProtectAgainstConflicts"},
 		{actions.NewAction("edit").Before(hook).Modal(schemas.NewModal().Schema(dynamic)), "require an action handler"},
 		{actions.NewAction("edit").Action(handler).After(hook).URL("/admin"), "require an action handler"},
 		{actions.NewAction("edit").Submit().Before(hook), "require an action handler"},
@@ -105,6 +112,40 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 			t.Errorf("got %v, want error containing %q", err, test.want)
 		}
 	}
+}
+
+func TestRefreshActionsTargetLocalEditorsAndOnlyExposeConfiguredHandlers(t *testing.T) {
+	project := manualProject{ID: "one"}
+	handler := filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) { return "updated", nil })
+	client := newPage(t,
+		actions.NewAction("publish").RefreshForm("details.form", "headline", "summary").Action(handler),
+		schemas.NewSection("Details").Key("details").Schema(func(*filament.Context) ([]filament.Component, error) {
+			return []filament.Component{manualEditor(&project).SubmitUsing(func(*filament.Context, manualProject) error { return nil }).Schema(filament.NewSchema(
+				actions.NewAction("refresh").RefreshForm("missing", "summary").Refresh().RequiresConfirmation(true),
+				actions.NewAction("normalize").Action(handler).Refresh("headline"),
+				actions.NewAction("none").Refresh([]string{}...),
+				actions.NewAction("cleared").Action(handler).RefreshForm("missing", "summary").WithoutAction(),
+			))}, nil
+		}),
+	)
+	const editor = "page.schema.1.schema.0.schema."
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.refreshForm.form", "details.form").
+		AssertProp("page.schema.0.props.refreshForm.only", []string{"headline", "summary"}).
+		AssertProp(editor+"0.props.refreshForm.form", true).AssertPropMissing(editor+"0.props.refreshForm.only").
+		AssertProp(editor+"0.surfaces.modal.action", true).AssertProp(editor+"1.props.refreshForm.only", []string{"headline"}).
+		AssertProp(editor+"1.props.action.writing", true).AssertProp(editor+"2.props.refreshForm.only", []string{}).
+		AssertPropMissing(editor+"3.props.refreshForm").AssertPropMissing(editor+"3.props.action")
+	client.PostJSON(methodsURL, call("details.form.refresh", "action", nil, nil)).AssertNotFound()
+	client.PostJSON(methodsURL, call("publish", "action", nil, nil)).AssertOK().AssertJSONPath("result", "updated")
+}
+
+func TestRefreshActionsCannotTargetAnEditorOutsideTheirModal(t *testing.T) {
+	modal := schemas.NewModal().Schema(func(*filament.Context) ([]filament.Component, error) {
+		return []filament.Component{forms.NewForm("other").Schema(filament.NewSchema(actions.NewAction("refresh").RefreshForm("form")))}, nil
+	})
+	client := newPage(t, manualEditor(&manualProject{ID: "one"}).SubmitUsing(func(*filament.Context, manualProject) error { return nil }), actions.NewAction("open").Modal(modal))
+	client.PostJSON(methodsURL, call("open", "prepareSurface", map[string]any{"surface": "modal"}, nil)).
+		AssertInternalServerError().AssertErrorWhere(func(err error) bool { return strings.Contains(err.Error(), "must address a local form") })
 }
 
 func TestActionGroupsNestKeysAndPreserveOptionalSettings(t *testing.T) {

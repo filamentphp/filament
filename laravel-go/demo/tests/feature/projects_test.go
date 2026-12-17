@@ -30,23 +30,33 @@ func TestSharingOneProjectNameKeepsProjectEditorsAndRefreshScopesSeparate(t *tes
 	reader := client.NewBrowser().ActingAs(&admin)
 	path := "/admin/projects"
 	subscription := reader.Get(path).AssertOK().AssertProp("page.schema.0.schema.0.props.content", "Release").
+		AssertProp("page.schema.1.schema.0.schema.4.schema.1.hidden", true).AssertPropMissing("page.schema.1.schema.0.props.realtime").
 		Prop[map[string]string]("page.schema.0.realtime")
 	read := map[string]any{"method": "filament:refreshSubject", "component": "summary", "arguments": map[string]any{"scope": subscription["scope"]}}
 	owner.PostJSON(path, read).AssertNotFound()
 	reader.PostJSON(path, projectSubmission(map[string]any{"name": "Private", "id": project.ID, "owner": project.Owner, "tasks": []string{}})).AssertOK()
 	client.AssertDatabaseCount("projects", 2).AssertDatabaseHas("projects", db.Values{"id": project.ID, "name": "Release"})
-	ownerPage := owner.Get(path).AssertOK().AssertProp("page.schema.0.schema.0.props.content", "Release").AssertDontSee("Private")
+	ownerPage := owner.Get(path).AssertOK().AssertProp("page.schema.0.schema.0.props.content", "Release").AssertDontSee("Private").
+		AssertProp("page.schema.1.schema.0.props.realtime.channel", subscription["channel"]).
+		AssertProp("page.schema.1.schema.0.schema.4.schema.1.props.refreshForm.form", true)
 
 	broadcasts := broadcasttest.New(client)
 	update := projectSubmission(map[string]any{"name": "Launch", "tasks": []string{}})
 	update["editBaseline"] = ownerPage.Prop[string]("page.schema.1.schema.0.props.editBaseline")
-	owner.PostJSON(path, update).AssertOK()
+	owner.PostJSON(path, update).AssertOK().AssertJSONPath("submitted.realtime.channel", subscription["channel"])
+	refresh := map[string]any{
+		"component": "project", "method": "filament:refreshForm", "editBaseline": update["editBaseline"],
+		"arguments": map[string]any{"scope": ownerPage.Prop[string]("page.schema.1.schema.0.props.realtime.scope")},
+		"state":     map[string]any{"name": "Release", "tasks": []string{}, "brief.summary": "Draft"},
+	}
+	owner.PostJSON(path, refresh).AssertOK().AssertJSONPath("state.name", "Launch").AssertJSONFragment(map[string]any{"brief.summary": "Draft"})
+	reader.PostJSON(path, refresh).AssertNotFound()
 	messages := broadcasts.Broadcasts()
 	if len(messages) != 1 || messages[0].Channels[0].String() != subscription["channel"] {
 		t.Fatal("expected a signal for the shared project")
 	}
 	reader.PostJSON(path, read).AssertOK().AssertJSONPath("result.schema.0.props.content", "Launch").AssertJSONCount("result.schema", 1)
-	readerPage := reader.Get(path).AssertProp("page.schema.1.schema.0.props.state.name", "Private")
+	readerPage := reader.Get(path).AssertProp("page.schema.1.schema.0.props.state.name", "Private").AssertPropMissing("page.schema.1.schema.0.props.realtime")
 
 	if err := model.Delete(client.Context(), &project); err != nil {
 		t.Fatal(err)

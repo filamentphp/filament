@@ -204,7 +204,7 @@ impl Surface {
             .is_none_or(|schema| !schema.components.is_empty())
     }
 
-    fn footer_target<'a>(&'a self, node: &'a CustomComponent) -> Option<&'a String> {
+    pub(crate) fn footer_target<'a>(&'a self, node: &'a CustomComponent) -> Option<&'a String> {
         match node.parent_form() {
             Some(ParentForm::Inherit(true)) => self.apply.as_ref().map(|(key, _)| key),
             Some(ParentForm::Named(key)) => Some(key),
@@ -280,6 +280,13 @@ impl Surface {
         Arc::make_mut(&mut schema.components).push(footer.into());
         let mut tree = tree::resolve(&schema, &[], &[], mode).await?;
         self.validate_tree(&tree)?;
+        tree.validate_refresh_targets(
+            match mode {
+                Mode::Static => None,
+                Mode::Live { context, .. } => Some(context),
+            },
+            Some(self),
+        )?;
 
         for (key, children) in bound {
             let index = tree.index_of(&key);

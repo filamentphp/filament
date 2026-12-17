@@ -212,9 +212,35 @@ Call `setValue()` as the user types, `commit()` when they choose a value, and `b
 
 Live updates, writing methods and submissions run one at a time, in order, and each sends the whole form's current values.
 
+### Refreshing untouched fields
+
+Use `useField()` for edits, including explicit clears. Don't reset local input on every render.
+
+To refresh a field from a custom component inside a conflict-protected form, render an `Action` with `refreshForm`:
+
+```tsx
+import { Action, registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    'refresh-phone': (_, { key }) => (
+        <Action
+            componentKey={key}
+            label="Refresh phone number"
+            refreshForm={{ form: true, only: ['phone'] }}
+        />
+    ),
+})
+```
+
+Use `form: true` for the enclosing form or pass a form key such as `form: 'contact'`. Omit `only` to refresh all untouched fields.
+
+An action with `refreshForm` or a form with `realtime` uses the same queue as the form's writes. Filament keeps pending edits for the next write.
+
+`filament:refreshForm` sends the draft, pending paths and `editBaseline` without running pending update hooks. A successful refresh returns `state`, `schema` and a new `editBaseline`.
+
 ### Reviewing concurrent edits
 
-Use `useField()` for edits and give each field a descriptive `label`. When the backend supplies `FormProps.editBaseline`, Filament sends this opaque value with every queued form write: live updates, writing methods and submissions, including inside a modal. Read requests don't include it. Only form submissions include `resolutions`.
+Give each field a descriptive `label`. When the backend supplies `FormProps.editBaseline`, Filament sends this opaque value with every queued form write and draft refresh, including inside a modal. Only form submissions include `resolutions`.
 
 When a hook reveals a new field, the server can return an extended `MethodResponse.editBaseline` alongside the field's initial value in `state`. Filament uses the extension on the next write without replacing the original values of existing fields or clearing unrelated choices. If the response omits the extension, Filament keeps the current baseline.
 

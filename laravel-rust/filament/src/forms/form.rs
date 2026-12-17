@@ -13,8 +13,8 @@ use std::sync::Arc;
 use laravel::db;
 use laravel::str::Str;
 use laravel::validation::{InvalidInput, Rule, Rules, ValidationError};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::file_upload::RULES_CONTAINER_KEY;
@@ -29,11 +29,10 @@ use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
 use crate::persistence::ModelPersistence;
-#[cfg(feature = "database")]
-use crate::persistence::edit::StructureConflict;
-use crate::persistence::edit::{EditSnapshot, conflict};
+use crate::persistence::edit::{EditSnapshot, StructureConflict, conflict};
 use crate::persistence::{EditConflict, PersistentForm};
 use crate::props::{Prop, attributes, non_empty};
+use crate::realtime::{Realtime, Subscription};
 use crate::schemas::{
     Breakpoint, Component, CustomComponent, DefaultAction, Dispatch, FooterAction, Inner, Method,
     MethodMode, MethodResponse, Modal, Node, Responsive, ResultSerializationError, Span, Surfaces,
@@ -44,7 +43,7 @@ use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};
 use values::{Input, inside};
 
-pub(crate) use values::{RESOLVE_LIMIT, keyed_items};
+pub(crate) use values::{RESOLVE_LIMIT, keyed_items, within};
 
 type FillUsingFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
 type SubmitUsingFn =
@@ -84,8 +83,9 @@ pub struct Form {
     submit_using: Option<SubmitUsingFn>,
     subject: Option<Subject>,
     subject_key: Option<Arc<Prop<String>>>,
+    realtime: Option<Arc<Prop<bool>>>,
     pub(crate) persistence: Option<PersistentForm>,
-    protects_against_conflicts: bool,
+    pub(crate) protects_against_conflicts: bool,
     pub(crate) hidden: Prop<bool>,
     pub(crate) disabled: Prop<bool>,
     pub(crate) id: Option<Box<Prop<String>>>,
@@ -113,6 +113,7 @@ impl Form {
             submit_using: None,
             subject: None,
             subject_key: None,
+            realtime: None,
             persistence: None,
             protects_against_conflicts: false,
             hidden: Prop::fixed(false),
@@ -276,7 +277,41 @@ impl Form {
         self
     }
 
+    /// Refreshes untouched values of a protected edit when its subject changes.
+    /// Pass a boolean or a server callback. A fixed `false` removes the configuration.
+    #[must_use]
+    pub fn realtime(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        self.realtime = (condition.value() != Some(&false)).then(|| Arc::new(condition));
+        self
+    }
+
+    async fn subscription(
+        &self,
+        context: &Context,
+        key: &str,
+    ) -> laravel::Result<Option<Subscription>> {
+        if let Some(condition) = &self.realtime
+            && condition.resolve(context).await?
+        {
+            return Realtime::subscription(context, key, "form", self.subject_key.as_deref())
+                .await
+                .map(Some);
+        }
+        Ok(None)
+    }
+
     pub(crate) fn check_conflict_protection(&self) -> laravel::Result<()> {
+        if self.realtime.as_deref().is_some_and(Prop::is_expression) {
+            return Err(laravel::Error::msg(
+                "realtime() does not accept an expression",
+            ));
+        }
+        if self.realtime.is_some() && !self.protects_against_conflicts {
+            return Err(laravel::Error::msg(
+                "real-time forms require protect_against_conflicts()",
+            ));
+        }
         if self.subject_key.as_deref().is_some_and(Prop::is_expression) {
             return Err(laravel::Error::msg(
                 "subject_key() does not accept an expression",
@@ -303,7 +338,7 @@ impl Form {
         Ok(())
     }
 
-    async fn bind_edit_subject(
+    pub(crate) async fn bind_edit_subject(
         &self,
         context: &Context,
         snapshot: &EditSnapshot,
@@ -568,6 +603,7 @@ impl Form {
         if let Some(problem) = self.direct_component_problem(&tree) {
             return Err(laravel::Error::msg(format!("form \"{key}\": {problem}")));
         }
+        tree.validate_refresh_targets(Some(context), None)?;
         context.memo().keep_tree(key, Arc::clone(&tree));
 
         Ok(tree)
@@ -577,7 +613,7 @@ impl Form {
         &self,
         context: &Context,
         key: &str,
-    ) -> laravel::Result<(FormState, Arc<Tree>, Option<String>)> {
+    ) -> laravel::Result<(FormState, Arc<Tree>, Map<String, Value>, Option<String>)> {
         let context = &{
             let mut filling = context.clone();
             filling.edit = (self.protects_against_conflicts && context.has_subject()).then(|| {
@@ -599,18 +635,19 @@ impl Form {
         };
         let state = self.initial_state(context, key).await?;
         let tree = self.tree(context, key, &state).await?;
+        let displayed = Self::browser_flat(&tree, context, &state).await?;
         if let Some(snapshot) = &context.edit {
-            let proof = snapshot.seal(context, &state, &tree).await?;
-            return Ok((state, tree, Some(proof)));
+            let proof = snapshot.seal(context, &state, &tree, &displayed).await?;
+            return Ok((state, tree, displayed, Some(proof)));
         }
-        Ok((state, tree, None))
+        Ok((state, tree, displayed, None))
     }
 
     /// The form as the frontend receives it, with its initial values.
     pub(crate) async fn render(&self, context: &Context, key: &str) -> laravel::Result<Node> {
         let bound = self.bound(context, key).await?;
         let context = &bound;
-        let (state, tree, proof) = self.refill(context, key).await?;
+        let (state, tree, displayed, proof) = self.refill(context, key).await?;
 
         if let Some(paths) = context.fill_paths.get(key) {
             for path in paths {
@@ -635,10 +672,7 @@ impl Form {
         let root = tree.root(context).sharing(&state);
         let surfaces = self.surfaces.render(&root).await?;
         let mut props = Map::from_iter([
-            (
-                "state".to_owned(),
-                Value::Object(Self::browser_flat(&tree, context, &state).await?),
-            ),
+            ("state".to_owned(), Value::Object(displayed)),
             (
                 "submitActionLabel".to_owned(),
                 non_empty(self.submit_action_label.resolve(&root).await?).into(),
@@ -646,6 +680,9 @@ impl Form {
         ]);
         if let Some(proof) = proof {
             props.insert("editBaseline".to_owned(), proof.into());
+            if let Some(subscription) = self.subscription(context, key).await? {
+                props.insert("realtime".to_owned(), json!(subscription));
+            }
         }
         if self.submits_directly {
             props.insert("submitDirectly".to_owned(), Value::Bool(true));
@@ -1339,10 +1376,6 @@ impl Form {
     /// form's submit handler and returns `submitted` with the form's state and schema as they load
     /// again. A disabled component's writing method, before or after the hooks, and the form's
     /// own methods when a component around the form disables it, fail with a `403`.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "reads, hooks and submissions share one request and response"
-    )]
     pub(crate) async fn call(
         &self,
         context: &Context,
@@ -1351,6 +1384,34 @@ impl Form {
         dispatch: Dispatch<'_>,
     ) -> laravel::Result<Option<Value>> {
         let bound = self.bound(context, key).await?;
+        match self.call_bound(bound, key, request, dispatch).await {
+            Err(error) if error.is::<StructureConflict>() => Ok(Some(
+                json!({"result":null,"conflict":conflict("structure")}),
+            )),
+            result => result,
+        }
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "reads, hooks and submissions share one request and response"
+    )]
+    async fn call_bound(
+        &self,
+        bound: Context,
+        key: &str,
+        request: MethodRequest,
+        dispatch: Dispatch<'_>,
+    ) -> laravel::Result<Option<Value>> {
+        if request.component == key
+            && matches!(
+                request.method.as_str(),
+                "filament:authorizeForm" | "filament:refreshForm"
+            )
+        {
+            dispatch.check(MethodMode::Read)?;
+            return Box::pin(self.read_edit(bound, key, request)).await;
+        }
         let MethodRequest {
             component,
             form: _,
@@ -1374,7 +1435,12 @@ impl Form {
             if let Some(proof) = &edit_baseline
                 && bound.has_subject()
             {
-                let edit = EditSnapshot::open(proof, name == SUBMIT && component == key);
+                let edit = EditSnapshot::open(
+                    proof,
+                    name == SUBMIT && component == key,
+                    &input,
+                    updated.as_deref().unwrap_or_default(),
+                );
                 if edit.different_actor(&bound).await? {
                     return Ok(Some(
                         json!({"result":null,"conflict":conflict("unavailable")}),
@@ -1387,15 +1453,7 @@ impl Form {
             }
             bound
         };
-        let (bound, state, mut tree) = match self.resolve_bound(bound, key, &input).await {
-            #[cfg(feature = "database")]
-            Err(error) if error.is::<StructureConflict>() => {
-                return Ok(Some(
-                    json!({"result":null,"conflict":conflict("structure")}),
-                ));
-            }
-            result => result?,
-        };
+        let (bound, state, mut tree) = self.resolve_bound(bound, key, &input).await?;
         let context = &bound;
 
         let mut submit = None;
@@ -1466,16 +1524,41 @@ impl Form {
             })
         };
 
+        let mut manual =
+            (self.persistence.is_none() && context.edit.is_some()).then(|| ManualInput {
+                values: input.clone(),
+                pending: &updated,
+                written: HashSet::new(),
+            });
+        if let Some(manual) = &mut manual {
+            (tree, _) = self
+                .restore_manual(context, key, (tree, state), manual, None)
+                .await?;
+        }
+
         let old = old.unwrap_or_default();
-        let ran = self
-            .run_changes(context, key, &mut tree, &updated, &old, write)
-            .await?;
+        let ran = Box::pin(self.run_changes(
+            context,
+            key,
+            &mut tree,
+            (&updated, &old),
+            write,
+            manual.as_mut(),
+        ))
+        .await?;
         let Some((mut response, mut render, written, convert_all)) = ran else {
             return Ok(None);
         };
 
         let after = self
-            .state_after_changes(context, key, &tree, &input, &written, convert_all)
+            .state_after_changes(
+                context,
+                key,
+                &tree,
+                &input,
+                (&written, convert_all),
+                manual.as_mut(),
+            )
             .await?;
         let changes = self.changed_state(context, key, &input, &after).await?;
 
@@ -1513,6 +1596,98 @@ impl Form {
         self.render_into(&mut response, render, context, key, &held)
             .await?;
 
+        Ok(Some(response))
+    }
+
+    async fn read_edit(
+        &self,
+        mut context: Context,
+        key: &str,
+        request: MethodRequest,
+    ) -> laravel::Result<Option<Value>> {
+        if !self.protects_against_conflicts || !context.has_subject() {
+            return Ok(None);
+        }
+        let arguments = request.arguments.unwrap_or_default();
+        let joining = request.method == "filament:authorizeForm";
+        if joining || arguments.contains_key("scope") {
+            let Some(subscription) = self.subscription(&context, key).await? else {
+                return Ok(None);
+            };
+            if arguments.get("scope").and_then(Value::as_str) != Some(&subscription.scope) {
+                return Ok(None);
+            }
+            if joining {
+                return Ok(Some(
+                    json!({"result": subscription.authorize(arguments.get("socketId"))?}),
+                ));
+            }
+        }
+
+        let proof = request.edit_baseline.ok_or_else(|| laravel::abort(422))?;
+        let mut input = request.state.unwrap_or_default();
+        let pending = request.updated.as_deref().unwrap_or_default();
+        let snapshot = Arc::new(EditSnapshot::open(&proof, true, &input, pending));
+        if snapshot.different_actor(&context).await? {
+            return Ok(Some(
+                json!({"result":null,"conflict":conflict("unavailable")}),
+            ));
+        }
+        if !self.bind_edit_subject(&context, &snapshot).await? {
+            return Ok(None);
+        }
+        context.edit = Some(Arc::clone(&snapshot));
+        let only = arguments
+            .get("only")
+            .filter(|value| !value.is_null())
+            .map(|paths| HashSet::<String>::deserialize(paths).map_err(|_| laravel::abort(422)))
+            .transpose()?;
+        if only.iter().flatten().any(|path| path.trim().is_empty()) {
+            return Err(laravel::abort(422));
+        }
+        let fresh = self.initial_state(&context, key).await?;
+        let current = self.tree(&context, key, &fresh).await?;
+        context.memo().keep_fill(key, fresh.snapshot());
+        let (context, draft, tree) = self.resolve_bound(context, key, &input).await?;
+        let refresh = snapshot
+            .refresh(
+                &context,
+                (&current, &fresh),
+                (&tree, &draft),
+                &mut input,
+                only.as_ref(),
+                pending,
+            )
+            .await?;
+        let source = if tree.persistent {
+            Input::State {
+                state: &draft,
+                writes: &[],
+                before: &tree,
+                sent: &input,
+            }
+        } else {
+            Input::Flat(&input)
+        };
+        let state = self.submitted_state(&context, key, source, false).await?;
+        let settled = self.tree(&context, key, &state).await?;
+        let displayed = Self::browser_flat(&settled, &context, &state).await?;
+        let proof = snapshot.finish_refresh(
+            refresh,
+            (&current, &fresh),
+            &tree,
+            (&settled, &state),
+            &displayed,
+        )?;
+        let mut response = json!({
+            "result": null,
+            "editBaseline": proof,
+            "state": displayed,
+            "schema": settled.render_all(&settled.roots, &context, &state).await?,
+            "surfaces": {},
+        });
+        self.render_surfaces(&mut response, &settled, &context, &state)
+            .await?;
         Ok(Some(response))
     }
 
@@ -1565,7 +1740,7 @@ impl Form {
 
     fn changing(&self, context: &Context, tree: &Tree) -> Context {
         let called = context.with_state(Arc::clone(&tree.values));
-        if self.persistence.is_some() {
+        if self.persistence.is_some() || context.edit.is_some() {
             called.state().track_writes();
         }
         called
@@ -1582,9 +1757,9 @@ impl Form {
         context: &Context,
         key: &str,
         tree: &mut Arc<Tree>,
-        updated: &[String],
-        old: &Map<String, Value>,
+        (updated, old): (&[String], &Map<String, Value>),
         write: Option<Write<'_>>,
+        manual: Option<&mut ManualInput<'_>>,
     ) -> laravel::Result<Option<(Value, Render, FormState, bool)>> {
         let mut called = self.changing(context, tree);
         // A field changed more than once counts in the place of its last change.
@@ -1614,7 +1789,14 @@ impl Form {
 
                 // Settle defaults and protected values as on submit, before rechecking the action.
                 let settled = self
-                    .state_after_changes(context, key, tree, write.input, called.state(), false)
+                    .state_after_changes(
+                        context,
+                        key,
+                        tree,
+                        write.input,
+                        (called.state(), false),
+                        manual,
+                    )
                     .await?;
                 *tree = self.tree(context, key, &settled).await?;
                 called = self.changing(context, tree);
@@ -1773,14 +1955,80 @@ impl Form {
         Ok(total > self.max_items_for_processing.resolve(context).await?)
     }
 
+    // A driver can reveal another omitted field, or an edit dropped by the
+    // previous projection. Rebuild from browser values and actual writes only.
+    async fn restore_manual(
+        &self,
+        context: &Context,
+        key: &str,
+        (mut tree, mut state): (Arc<Tree>, FormState),
+        manual: &mut ManualInput<'_>,
+        source: Option<Input<'_>>,
+    ) -> laravel::Result<(Arc<Tree>, FormState)> {
+        let snapshot = context.edit.as_ref().expect("protected manual edit");
+        for _ in 0..RESOLVE_LIMIT {
+            let mut reproject = false;
+            if let Some(source @ Input::State { state: held, .. }) = source {
+                for (_, field, path) in tree.fields() {
+                    if source.wrote(path) {
+                        manual.written.insert(path.to_owned());
+                        manual
+                            .values
+                            .insert(path.to_owned(), field.flat(held.get(path)));
+                    } else if field.item_schema().is_some() && source.implicit(path) {
+                        // A child write doesn't replace the browser's membership or order.
+                        // Don't silently drop a write to a row the editor removed, either.
+                        if let Some(rows) = manual.values.get(path) {
+                            let keys: HashSet<_> = item_keys(rows).collect();
+                            if item_keys(&held.get(path)).any(|key| !keys.contains(&key)) {
+                                return Err(StructureConflict.into());
+                            }
+                        }
+                    } else if get_path(&held.snapshot(), path).is_some() {
+                        continue;
+                    }
+                    if let Some(value) = manual.values.get(path)
+                        && field.flat(state.get(path)) != *value
+                        && !tree.path_from_server(path, context, &state).await?
+                    {
+                        reproject = true;
+                    }
+                }
+            }
+            if tree
+                .fields()
+                .any(|(_, _, path)| !manual.values.contains_key(path))
+            {
+                reproject |= snapshot
+                    .restore_manual(
+                        self,
+                        context,
+                        (&tree, &state),
+                        &mut manual.values,
+                        manual.pending,
+                        &manual.written,
+                    )
+                    .await?;
+            }
+            if !reproject {
+                return Ok((tree, state));
+            }
+            state = self
+                .submitted_state(context, key, Input::Flat(&manual.values), source.is_none())
+                .await?;
+            tree = self.tree(context, key, &state).await?;
+        }
+        Err(StructureConflict.into())
+    }
+
     async fn state_after_changes(
         &self,
         context: &Context,
         key: &str,
         before: &Tree,
         input: &Map<String, Value>,
-        written: &FormState,
-        convert_all: bool,
+        (written, convert_all): (&FormState, bool),
+        manual: Option<&mut ManualInput<'_>>,
     ) -> laravel::Result<FormState> {
         let (held, writes) = written.finish_writes();
 
@@ -1841,6 +2089,12 @@ impl Form {
             }
 
             if !converted {
+                if let Some(manual) = manual {
+                    let (_, after) = self
+                        .restore_manual(context, key, (tree, after), manual, Some(source))
+                        .await?;
+                    return Ok(after);
+                }
                 return Ok(after);
             }
         }
@@ -2079,9 +2333,11 @@ impl Form {
             response["completion"] = json!({"close":close});
         }
         // Mounted editors need the new baseline and selectors before another save.
-        let (reloaded, tree, proof) =
+        let (reloaded, tree, displayed, proof) =
             if close.is_some() && self.persistence.is_none() && !self.protects_against_conflicts {
-                (after.clone(), self.tree(context, key, after).await?, None)
+                let tree = self.tree(context, key, after).await?;
+                let displayed = Self::browser_flat(&tree, context, after).await?;
+                (after.clone(), tree, displayed, None)
             } else {
                 context.memo().forget();
                 if self.protects_against_conflicts && self.persistence.is_none() {
@@ -2096,11 +2352,14 @@ impl Form {
         self.render_surfaces(response, &tree, context, &reloaded)
             .await?;
         response["submitted"] = json!({
-            "state": Self::browser_flat(&tree, context, &reloaded).await?,
+            "state": displayed,
             "schema": tree.render_all(&tree.roots, context, &reloaded).await?,
         });
         if let Some(proof) = proof {
             response["submitted"]["editBaseline"] = proof.into();
+            if let Some(subscription) = self.subscription(context, key).await? {
+                response["submitted"]["realtime"] = json!(subscription);
+            }
         }
         Ok(true)
     }
@@ -2397,6 +2656,12 @@ fn handler_path(path: &str, lists: &HashMap<&str, SubmittedList<'_>>) -> Option<
         }
     }
     Some(browser)
+}
+
+struct ManualInput<'a> {
+    values: Map<String, Value>,
+    pending: &'a [String],
+    written: HashSet<String>,
 }
 
 /// A writing method that a request calls: the absolute key of its component, the method and the

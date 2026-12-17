@@ -126,6 +126,7 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 		footer.components[index] = reference.Key(action.componentBase().key)
 	}
 	body.components = append(body.components, footerSlot("footer", footer))
+	mode.modal = m
 	resolved, err := resolveTree(body, nil, mode)
 	if err != nil {
 		return nil, err
@@ -135,7 +136,7 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 		index := resolved.indexOf(key)
 		if index < 0 && !mode.live && (m.schema.dynamic() || resolved.mayBeDynamic(key)) {
 			// Check the fixed actions at startup without calling a dynamic body.
-			index = resolved.push(entry{component: NewForm(key), key: key, parent: -1})
+			index = resolved.push(entry{component: NewForm(key), key: key, parent: -1, fromDynamicSchema: true})
 		}
 		if index < 0 || resolved.entries[index].form() == nil {
 			return nil, fmt.Errorf("filament: ParentForm must address a local form: %q", key)
@@ -155,6 +156,9 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 	}
 	if !mode.live && len(bound) > 0 {
 		resolved.index()
+		if err := resolved.checkRefreshTargets(resolved, mode); err != nil {
+			return nil, err
+		}
 	}
 
 	return resolved, nil

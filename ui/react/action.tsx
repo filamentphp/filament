@@ -160,6 +160,7 @@ export function Action({
     requiresConfirmation = true,
     validateParentForm,
     submit,
+    refreshForm,
     close,
 }: ActionProps & { componentKey: string; surfaceKey?: string }) {
     const surface = requiresConfirmation ? configuredSurface : null
@@ -208,12 +209,13 @@ export function Action({
         appendTo ? undefined : form?.resetVersion,
     ])
 
-    const formKey =
-        submit === true
-            ? scope.modalActions
-                ? scope.modalActions.applyForm
-                : (enclosingForm?.componentKey ?? activity?.applyForm)
-            : submit
+    const implicitForm = scope.modalActions
+        ? scope.modalActions.applyForm
+        : (enclosingForm?.componentKey ?? activity?.applyForm)
+    const formKey = submit === true ? implicitForm : submit
+    const refreshKey =
+        refreshForm?.form === true ? implicitForm : refreshForm?.form
+    const targetKey = formKey ?? refreshKey
     const primary =
         (scope.modalLabels || scope.footerForm) && address === 'footer.submit'
     const saving =
@@ -225,8 +227,8 @@ export function Action({
         operation.disabled ||
         !!targets?.getBlock(address) ||
         (submit && !formKey && scope.submitBlocked) ||
-        (formKey &&
-            formKey === enclosingForm?.componentKey &&
+        (targetKey &&
+            targetKey === enclosingForm?.componentKey &&
             (enclosingForm.submitting || form?.uploading)) ||
         (validateParentForm && form?.uploading)
     const unavailable =
@@ -234,8 +236,8 @@ export function Action({
         operation.busy ||
         pending ||
         Boolean(
-            formKey &&
-            (targets?.reviewing.has(formKey) || targets?.getBlock(formKey)),
+            targetKey &&
+            (targets?.reviewing.has(targetKey) || targets?.getBlock(targetKey)),
         )
     const modalText =
         modalLabel && scope.modalLabels?.[`${modalLabel}ActionLabel`]
@@ -259,8 +261,35 @@ export function Action({
         description: accessibleText,
         layer: activity ? element : undefined,
     })
-    const succeeded = (skipRedirect: boolean) => {
+    const bindRefresh = () => {
+        if (!refreshForm) return
+        const refresh = refreshKey && targets?.refreshers.get(refreshKey)
+        if (!refresh) throw new Error('The form to refresh is not mounted.')
+
+        // A pending write or an open dialog can outlive the target draft.
+        const current = () => targets?.refreshers.get(refreshKey) === refresh
+        return {
+            current,
+            run: async () => {
+                if (!current()) throw new Error('The form to refresh changed.')
+                return refresh(refreshForm.only)
+            },
+        }
+    }
+    const succeeded = async (
+        skipRedirect: boolean,
+        refresh?: ReturnType<typeof bindRefresh>,
+    ) => {
         if (successNotificationTitle) notify?.success(successNotificationTitle)
+        if (refresh) {
+            try {
+                await refresh.run()
+            } catch {
+                notify?.error(
+                    "The action succeeded, but the form couldn't refresh. Reload the page to see the changes.",
+                )
+            }
+        }
         const redirect = navigationUrl(successRedirectUrl)
         if (redirect && !skipRedirect) window.location.assign(redirect)
     }
@@ -282,6 +311,8 @@ export function Action({
         cancelParentActionsOnClose,
         submit,
         formKey,
+        refreshForm,
+        refreshKey,
         close,
         action?.method,
         action?.component,
@@ -306,6 +337,7 @@ export function Action({
         confirmation?: OperationOptions['confirmation'],
         opening = defaults,
         submitArguments?: Record<string, unknown>,
+        refresh?: ReturnType<typeof bindRefresh>,
     ) => {
         const supplied = submitArguments
             ? { ...opening, ...submitArguments }
@@ -329,7 +361,7 @@ export function Action({
             element.current ??
             undefined
         const cancelParents =
-            action && cancelParentActions
+            (action || refreshForm) && cancelParentActions
                 ? activity?.cancellation(cancelParentActions)
                 : undefined
         const transition = (replacement?: ActionReplacement) => {
@@ -365,6 +397,9 @@ export function Action({
         let invalid = false
 
         try {
+            refresh ??= bindRefresh()
+            if (refresh && !refresh.current())
+                throw new Error('The form to refresh changed.')
             const invoke = async (): Promise<MethodResponse> => {
                 if (submit) {
                     if (formKey == null) {
@@ -428,7 +463,11 @@ export function Action({
                     return { result: null }
                 }
 
-                if (!action) return { result: null }
+                if (!action) {
+                    if (refresh && !(await refresh.run()))
+                        return { result: null, outcome: 'halt' }
+                    return { result: null }
+                }
                 const methodArguments = invocationArguments(
                     { ...action.arguments, ...supplied },
                     operation.arguments,
@@ -445,7 +484,10 @@ export function Action({
                                 appendTo,
                                 canStart: () => {
                                     if (appendTo) watchDialog()
-                                    return current(true)
+                                    return (
+                                        current(true) &&
+                                        (!refresh || refresh.current())
+                                    )
                                 },
                                 isCurrent: operation.isCurrent,
                                 onDetached: () => {
@@ -477,6 +519,7 @@ export function Action({
                       )
                     : await invoke()
             if (!detached) executionSignal.throwIfAborted()
+            if (response.conflict) return 'halt'
             if (hasValidationErrors(response)) {
                 if (!signal || detached) return
                 invalid = true
@@ -501,7 +544,11 @@ export function Action({
                     { postToUrl, openUrlInNewTab },
                     scope.inertia,
                 )
-            if (action) succeeded(!!response.replacement)
+            if (action || refresh)
+                await succeeded(
+                    !!response.replacement,
+                    action ? refresh : undefined,
+                )
             if (signal && !detached) return response.replacement
             if (
                 response.replacement ||
@@ -617,6 +664,7 @@ export function Action({
                     })
                 return true
             }
+            const refresh = bindRefresh()
             return surfaces.open(surface, supplied, {
                 source: address,
                 trigger: trigger ?? group?.trigger() ?? undefined,
@@ -625,18 +673,21 @@ export function Action({
                 cancelParentActions,
                 cancelParentActionsOnClose,
                 canStart: () =>
-                    dialogs?.get(address)?.canApply() ??
-                    !latest.current.blocked,
-                succeeded,
+                    (!refresh || refresh.current()) &&
+                    (dialogs?.get(address)?.canApply() ??
+                        !latest.current.blocked),
+                succeeded: (skipRedirect) =>
+                    void succeeded(skipRedirect, refresh),
                 failed: () => failed(false),
                 action:
-                    action || safeUrl || submit || close
+                    action || safeUrl || submit || refresh || close
                         ? (signal, confirmation, submitArguments) =>
                               execute(
                                   signal,
                                   confirmation,
                                   supplied,
                                   submitArguments,
+                                  refresh,
                               )
                         : undefined,
             })

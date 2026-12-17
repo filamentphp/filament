@@ -211,7 +211,11 @@ Return `EditConflict` only when the service rejects a stale version without savi
 
 After saving, Filament resolves the subject again unless you call `replace_subject()` with the saved object. If its key changes, Filament reports the save but won't switch the editor to a different subject.
 
-Return the full editable values from `fill_using()`. If a draft field is missing from the original or latest form, Filament stops the save. Filament compares a manual repeater as one ordered list. If both users change it differently, they must reconcile it manually.
+Return the full editable values from `fill_using()`. If a draft field is missing from the original or latest form, Filament stops the save.
+
+A [refresh action](../actions/overview#refreshing-a-form) or [real-time update](../schemas/realtime#refreshing-an-edit-form) resolves the subject again and calls `fill_using()` without calling `submit_using()`.
+
+Filament refreshes and compares a manual repeater as one ordered list. If both users change it differently, or a hidden field appears in an existing row while the user edits the list, Filament stops the save so the user can reconcile the changes.
 
 Manual conflict protection doesn't require the `database` feature or real-time updates. You can't combine it with `submit_directly(true)`. Use `without_subject_key()` to remove a key after turning protection off.
 

@@ -396,6 +396,79 @@ it('checks nested edits by record identity across a reorder and rejects a destru
     expect($post->fresh()->title)->toBe('Original')->and($reply->fresh()->body)->toBe('Another edit');
 });
 
+it('adopts an untouched relationship before comparing an intentional deletion', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $comment = $post->comments()->create(['body' => 'First']);
+    registerPersistenceForm(persistenceForm(postMapping(), comments: postMapping(), metadata: postMapping(), subject: static fn (): PersistedPost => $post->fresh()));
+    $form = loadPersistenceForm();
+    $post->metadata()->create(['summary' => 'New brief']);
+    $comment->update(['body' => 'Published']);
+
+    $read = $this->postJson('/admin/persistence', [...persistenceEdit($form), 'method' => 'filament:refreshForm', 'state' => [...$form['state'], 'headline' => 'Mine']])->assertOk()->json();
+    expect($read['state'])->toMatchArray(['headline' => 'Mine', 'metadata.summary' => 'New brief', 'comments.0.body' => 'Published']);
+    $this->postJson('/admin/persistence', [...persistenceEdit($read), 'state' => ['headline' => 'Mine', 'metadata.summary' => 'Revised', 'comments' => []]])
+        ->assertOk()->assertJsonPath('submitted.state.headline', 'Mine');
+    expect($post->metadata()->sole()->summary)->toBe('Revised')->and($comment->fresh())->toBeNull();
+});
+
+it('keeps browser keys across a reorder and compares a refreshed row independently of a dirty sibling', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $first = $post->comments()->create(['body' => 'First', 'position' => 1]);
+    $second = $post->comments()->create(['body' => 'Second', 'position' => 2]);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        Repeater::make('comments')->relationship()->orderColumn('position')->schema([TextInput::make('body')]),
+    ]));
+    $form = loadPersistenceForm();
+    $second->update(['position' => 0]);
+    $read = $this->postJson('/admin/persistence', [...persistenceEdit($form), 'method' => 'filament:refreshForm', 'state' => $form['state']])
+        ->assertOk()->assertJsonPath('state.comments', ['1', '0'])->json();
+    expect($read['state']['comments.1.body'])->toBe('Second');
+
+    $second->update(['body' => 'Published']);
+    $read = $this->postJson('/admin/persistence', [...persistenceEdit($read), 'method' => 'filament:refreshForm', 'state' => [...$read['state'], 'comments.0.body' => 'Mine']])->assertOk()->json();
+    expect($read['state'])->toMatchArray(['comments.0.body' => 'Mine', 'comments.1.body' => 'Published']);
+    $this->postJson('/admin/persistence', [...persistenceEdit($read), 'state' => [...$read['state'], 'comments' => ['0']]])
+        ->assertOk()->assertJsonPath('submitted.state.comments', ['0']);
+    expect($first->fresh()->body)->toBe('Mine')->and($second->fresh())->toBeNull();
+});
+
+it('refreshes by record identity without restoring removed draft rows or acknowledging local changes', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $first = $post->comments()->create(['body' => 'First']);
+    $post->comments()->create(['body' => 'Second']);
+    $third = $post->comments()->create(['body' => 'Third']);
+    registerPersistenceForm(persistenceForm(postMapping(), comments: postMapping(), subject: static fn (): PersistedPost => $post->fresh()));
+    $form = loadPersistenceForm();
+    $first->update(['body' => 'Published']);
+    $third->update(['body' => 'Remote']);
+    $post->update(['title' => 'Renamed']);
+    $draft = [...$form['state'], 'comments' => ['2', '0'], 'comments.2.body' => 'Mine'];
+    $read = $this->postJson('/admin/persistence', [...persistenceEdit($form), 'method' => 'filament:refreshForm', 'state' => $draft])
+        ->assertOk()->assertJsonPath('state.headline', 'Renamed')->assertJsonPath('state.comments', ['2', '0'])->json();
+    expect($read['state'])->toMatchArray(['comments.0.body' => 'Published', 'comments.2.body' => 'Mine'])->not->toHaveKey('comments.1.body');
+    $this->postJson('/admin/persistence', [...persistenceEdit($read), 'state' => [...$read['state'], 'headline' => 'Edited']])
+        ->assertOk()->assertJsonPath('conflict.fields.0.path', 'comments.2.body')->assertJsonCount(1, 'conflict.fields');
+    expect($post->fresh()->title)->toBe('Renamed')->and($post->comments()->count())->toBe(3);
+});
+
+it('refreshes a persistent modal through its read boundary', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    registerPersistenceForm(Form::make('owner')->schema([
+        Action::make('edit')->modal(Modal::make()->closeAfterSubmit(false)->schema([
+            Form::make('editor')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->protectAgainstConflicts()->schema([TextInput::make('title')]),
+        ])),
+    ]));
+    $form = preparePersistenceEditor();
+    $post->update(['title' => 'Current']);
+    $this->postJson('/admin/persistence', [
+        'component' => 'owner.edit', 'method' => 'readSurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'editor', 'method' => 'filament:refreshForm', 'arguments' => (object) [], 'editBaseline' => $form['editBaseline'], 'state' => $form['state'],
+        ]],
+    ])->assertOk()->assertJsonPath('result.state.title', 'Current');
+});
+
 it('preserves a draft when a related record was deleted while editing it', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $comment = $post->comments()->create(['body' => 'First']);
@@ -570,7 +643,7 @@ it('rejects a save mutation that drops a changed descendant', function (bool $si
     expect($reply->fresh()->body)->toBe('Updated reply');
 })->with([false, true]);
 
-it('preserves a changed storage value when the filled text is lossy', function (bool $custom): void {
+it('preserves a changed storage value when the filled text is lossy', function (bool $custom, int $refreshes): void {
     $post = PersistedPost::create(['title' => 'Example', 'subtitle' => 'Original']);
     $mapping = postMapping()->mutateDataBeforeFillUsing(static fn (array $data): array => [...$data, 'title' => strtoupper($data['title'])]);
 
@@ -586,15 +659,46 @@ it('preserves a changed storage value when the filled text is lossy', function (
             return $subject;
         });
     }
-    registerPersistenceForm(Form::make('form')->subject($post)->persistence($mapping)->schema([
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence($mapping)->schema([
         TextInput::make('title'), TextInput::make('subtitle'),
     ]));
     $form = loadPersistenceForm();
     $post->newQuery()->update(['title' => 'example']);
+
+    for ($iteration = 0; $iteration < $refreshes; $iteration++) {
+        $form = $this->postJson('/admin/persistence', [...persistenceEdit($form), 'method' => 'filament:refreshForm', 'state' => $form['state']])
+            ->assertOk()->assertJsonPath('state.title', 'EXAMPLE')->json();
+    }
+
     $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'subtitle' => 'My edit']])
         ->assertOk()->assertJsonPath('submitted.state.subtitle', 'My edit');
     expect($post->fresh()->title)->toBe('example');
-})->with([false, true]);
+})->with([false, true])->with([0, 1, 2]);
+
+it('compares a field revealed by a refreshed driver against its first visible value', function (): void {
+    $post = PersistedPost::create(['title' => 'Original', 'subtitle' => 'Overview']);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        Section::make('Details')->schema(static fn (Get $get): array => $get('title') === 'Published' ? [TextInput::make('subtitle')] : []),
+    ]));
+    $form = loadPersistenceForm();
+    $post->update(['title' => 'Published', 'subtitle' => 'New details']);
+    $read = $this->postJson('/admin/persistence', [...persistenceEdit($form), 'method' => 'filament:refreshForm', 'state' => $form['state']])
+        ->assertOk()->assertJsonPath('state.subtitle', 'New details')->json();
+    $this->postJson('/admin/persistence', [...persistenceEdit($read), 'state' => [...$read['state'], 'subtitle' => 'My edit']])
+        ->assertOk()->assertJsonPath('submitted.state.subtitle', 'My edit');
+});
+
+it('restores disabled values from the server even when no editable paths are selected', function (): void {
+    $post = PersistedPost::create(['title' => 'Original', 'subtitle' => 'Overview']);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('title'), TextInput::make('subtitle')->disabled(),
+    ]));
+    $form = loadPersistenceForm();
+    $post->update(['title' => 'Published', 'subtitle' => 'New details']);
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'method' => 'filament:refreshForm', 'arguments' => ['only' => []], 'state' => $form['state']])
+        ->assertOk()->assertJsonPath('state.title', 'Original')->assertJsonPath('state.subtitle', 'New details');
+});
 
 it('extends the baseline on first reveal without accepting intervening edits to other fields', function (): void {
     $post = PersistedPost::create(['title' => 'Original', 'subtitle' => 'Overview']);
@@ -1061,6 +1165,26 @@ it('checks both owners when a related field shares the same path and column', fu
     $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => ['details.body' => 'Mine']])
         ->assertOk()->assertJsonPath('conflict.reason', 'structure');
     expect($comment->fresh()->body)->toBe('Theirs')->and($reply->fresh()->body)->toBe('Original');
+});
+
+it('does not accept a skipped field when a refreshed relationship shares its layout path', function (): void {
+    $post = PersistedPost::create(['title' => 'Original', 'owner' => 'Original']);
+    $metadata = $post->metadata()->create(['summary' => 'First']);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        Section::make('Post')->key('post')->statePath('details')->schema([
+            TextInput::make('name')->attribute('title'),
+            TextInput::make('name')->attribute('owner')->key('owner')->submitted(false),
+        ]),
+        Section::make('Metadata')->key('metadata')->statePath('details')->relationship('metadata')->schema([TextInput::make('summary')]),
+    ]));
+    $form = loadPersistenceForm();
+    $post->update(['title' => 'Published', 'owner' => 'Published']);
+    $metadata->update(['summary' => 'Second']);
+    $read = $this->postJson('/admin/persistence', [...persistenceEdit($form), 'method' => 'filament:refreshForm', 'state' => $form['state']])->assertOk()->json();
+    expect($read['state'])->toMatchArray(['details.name' => 'Original', 'details.summary' => 'Second']);
+    $this->postJson('/admin/persistence', [...persistenceEdit($read), 'state' => [...$read['state'], 'details.summary' => 'Mine']])
+        ->assertOk()->assertJsonPath('conflict.reason', 'structure');
+    expect($post->fresh()->title)->toBe('Published');
 });
 
 it('keeps fields in their owning model when a layout shares a relationship state path', function (bool $submitSummary): void {

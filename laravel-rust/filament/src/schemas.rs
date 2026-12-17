@@ -755,11 +755,18 @@ pub struct CustomComponent {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ActionNode {
     pub(crate) parent_form: Option<ParentForm>,
+    pub(crate) refresh_form: Option<RefreshForm>,
     /// Whether disabling the owner also blocks reads such as opening the action's form.
     pub(crate) requires_enabled_owner: bool,
     /// For an action group, whether it draws its actions in a dropdown menu, as it does unless
     /// it's a button group or has no dropdown.
     pub(crate) menu: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RefreshForm {
+    pub(crate) form: Option<String>,
+    pub(crate) only: Option<Vec<String>>,
 }
 
 impl CustomComponent {

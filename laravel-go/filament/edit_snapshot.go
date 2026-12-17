@@ -17,6 +17,8 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
 	"go.laravel.com/db"
+
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // ErrEditConflict tells a protected form that SubmitUsing's conditional write
@@ -43,6 +45,12 @@ type editProof struct {
 	Parents       map[string]string
 	Fields        map[string]editValue
 	Relationships map[string][]string
+	ManualLists   map[string]manualListProof `json:"lists,omitempty"`
+}
+
+type manualListProof struct {
+	Visible string
+	Rows    map[string]bool
 }
 
 type editValue struct {
@@ -153,6 +161,53 @@ func manualEditValue(value any) any {
 	}
 
 	return value
+}
+
+func manualListFingerprint(path string, state map[string]any) string {
+	values := map[string]any{}
+	for name, value := range state {
+		if name == path || strings.HasPrefix(name, path+".") {
+			values[name] = value
+		}
+	}
+
+	return fingerprint(values)
+}
+
+func (p *editProof) rememberManualList(path string, resolved *tree, visible map[string]any) {
+	if p.ManualLists == nil {
+		p.ManualLists = map[string]manualListProof{}
+	}
+	rows := map[string]bool{}
+	for _, child := range resolved.entries {
+		if child.item != "" && strings.HasPrefix(child.path, path+".") {
+			rows[fingerprint(child.path)] = true
+		}
+	}
+	p.ManualLists[path] = manualListProof{Visible: manualListFingerprint(path, visible), Rows: rows}
+}
+
+// A newly visible child can receive a default absent from the browser's
+// draft. A manual list has no record identities: refill it as a whole only
+// if the original visible values, order and keys are still intact.
+func (p manualListProof) missingChild(path string, resolved *tree, visible, submitted map[string]any) bool {
+	if _, sent := submitted[path]; !sent {
+		return false
+	}
+	for name := range visible {
+		if _, supplied := submitted[name]; supplied || !strings.HasPrefix(name, path+".") {
+			continue
+		}
+		// Intentionally added rows still receive their defaults.
+		for _, index := range resolved.fieldsAt(name) {
+			row := resolved.parentRepeater(index)
+			if p.Rows[fingerprint(join(row.path, row.itemKey))] {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func (p *ModelPersistence[T]) editIdentity(ctx *Context, record *T) (string, error) {
@@ -459,19 +514,31 @@ entries:
 	return snapshot, nil
 }
 
-func (f *formSettings) editBaseline(ctx *Context, key string, state *FormState, resolved *tree, original *editProof) (string, error) {
+func (f *formSettings) editBaseline(ctx *Context, key string, state *FormState, resolved *tree, visible map[string]any, original *editProof) (string, *realtimeSubscription, error) {
 	if !f.protectAgainstConflicts || ctx.subjectInstance() == nil {
-		return "", nil
+		return "", nil, nil
 	}
 	snapshot, err := f.captureEdit(ctx, key, state, resolved, false)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if f.persistence == nil && original != nil && snapshot.Identities[""] != original.Identities[""] {
-		return "", errors.New("filament: the reloaded subject does not match the saved subject")
+	if f.persistence == nil {
+		if original != nil && snapshot.Identities[""] != original.Identities[""] {
+			return "", nil, errors.New("filament: the reloaded subject does not match the saved subject")
+		}
+		for path, index := range snapshot.indexes {
+			if resolved.entries[index].itemSchema() != nil {
+				snapshot.rememberManualList(path, resolved, visible)
+			}
+		}
 	}
+	updates, err := subscription(ctx, key, "form", f.realtime, f.subjectKey)
+	if err != nil {
+		return "", nil, err
+	}
+	baseline, err := crypt.Encrypt(ctx, snapshot.editProof)
 
-	return crypt.Encrypt(ctx, snapshot.editProof)
+	return baseline, updates, err
 }
 
 func extendProof[T any](original, revealed map[string]T) {
@@ -715,8 +782,7 @@ func (f *formSettings) submitEdit(ctx *Context, key string, draft *FormState, or
 	return nil
 }
 
-func (f *formSettings) reconcileEdit(ctx *Context, key string, draft *FormState, request *methodRequest, response *methodResponse) (*FormState, error) {
-	original := editing(ctx).original
+func (f *formSettings) freshEdit(ctx *Context, key string) (*editSnapshot, error) {
 	current, err := f.filled(ctx, key)
 	if err != nil {
 		return nil, err
@@ -725,7 +791,414 @@ func (f *formSettings) reconcileEdit(ctx *Context, key string, draft *FormState,
 	if err != nil {
 		return nil, err
 	}
-	fresh, err := f.captureEdit(ctx, key, current, resolved, false)
+
+	return f.captureEdit(ctx, key, current, resolved, false)
+}
+
+func editSource(merged *FormState) fieldSource {
+	return func(field *formField, path string) (any, bool, error) {
+		value, found := getPath(merged, path)
+		if found && field.ItemSchema() != nil {
+			value = field.itemSkeleton(value)
+		}
+
+		return value, found, nil
+	}
+}
+
+// A projected state can drop a supplied field until its driver is restored.
+// Rebuild from the original input, replacing only whole adopted paths.
+func (f *formSettings) restoreManualInput(ctx *Context, key string, request *methodRequest, fresh *FormState, restored map[string]bool) (*FormState, error) {
+	input, fill := f.submittedSource(request.State, true), editSource(fresh)
+
+	return f.restoreState(ctx, key, true, func(field *formField, path string) (any, bool, error) {
+		if insidePaths(path, restored) {
+			return fill(field, path)
+		}
+
+		return input(field, path)
+	})
+}
+
+// A write can send a delta before a refresh, or instead of a successful
+// submission. Restore omitted values before and after handlers so a
+// projected default never becomes an explicit browser edit.
+func (f *formSettings) restoreManualDraft(ctx *Context, key string, state *FormState, resolved *tree, original *editProof, request *methodRequest, afterWrite bool) (*FormState, *tree, error) {
+	var fresh *editSnapshot
+	restored := map[string]bool{}
+	// Each restored driver can reveal more fields. Fill once and only ever
+	// restore each original path once, even if the schema changes again.
+	for {
+		visible, err := flat(ctx, resolved, state)
+		if err != nil {
+			return nil, nil, err
+		}
+		missing := map[string]bool{}
+		for path := range original.Fields {
+			if _, shown := visible[path]; !shown || restored[path] {
+				continue
+			}
+			if _, sent := request.State[path]; !sent {
+				missing[path] = true
+
+				continue
+			}
+			list, collection := original.ManualLists[path]
+			if !collection || !list.missingChild(path, resolved, visible, request.State) {
+				continue
+			}
+			projected := map[string]any{}
+			for name, value := range visible {
+				if _, supplied := request.State[name]; supplied && (name == path || strings.HasPrefix(name, path+".")) {
+					projected[name] = value
+				}
+			}
+			if manualListFingerprint(path, request.State) != list.Visible || fingerprint(projected) != list.Visible {
+				return nil, nil, errEditStructure
+			}
+			missing[path] = true
+		}
+		if len(missing) == 0 {
+			return state, resolved, nil
+		}
+		if slices.ContainsFunc(request.Updated, func(path string) bool { return insidePaths(path, missing) }) {
+			return nil, nil, errEditStructure
+		}
+		if fresh == nil {
+			if afterWrite && ctx.subject.revision == 0 {
+				if err := f.refreshEditSubject(ctx, key); err != nil {
+					return nil, nil, err
+				}
+				if ctx.subjectInstance() == nil {
+					return nil, nil, errEditStructure
+				}
+			}
+			fresh, err = f.freshEdit(ctx, key)
+			if err != nil {
+				return nil, nil, err
+			}
+			if original.Scope != fresh.Scope || original.Identities[""] != fresh.Identities[""] {
+				return nil, nil, errEditStructure
+			}
+		}
+		local, err := f.captureEdit(ctx, key, state, resolved, true)
+		if err != nil {
+			return nil, nil, err
+		}
+		for path := range missing {
+			before, now := original.Fields[path], fresh.Fields[path]
+			_, collection := original.ManualLists[path]
+			if before.Multiple || before.Definition != now.Definition || before.Definition != local.Fields[path].Definition ||
+				len(resolved.fieldsAt(path)) != 1 || len(fresh.tree.fieldsAt(path)) != 1 || collection && before != now {
+				return nil, nil, errEditStructure
+			}
+			restored[path] = true
+		}
+		state, err = f.restoreManualInput(ctx, key, request, fresh.state, restored)
+		if err != nil {
+			return nil, nil, err
+		}
+		resolved, err = f.tree(ctx, key, state)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+}
+
+func (f *formSettings) refreshEdit(ctx *Context, key string, draft *FormState, resolved *tree, original *editProof, request *methodRequest) (response methodResponse, ok bool, err error) {
+	var only map[string]bool
+	if paths := request.Arguments["only"]; paths != nil {
+		list, valid := paths.([]any)
+		if !valid {
+			return response, true, wire.InvalidArguments("only", "Expected a list of state paths.")
+		}
+		only = make(map[string]bool, len(list))
+		for _, value := range list {
+			path, valid := value.(string)
+			if !valid || strings.TrimSpace(path) == "" {
+				return response, true, wire.InvalidArguments("only", "Expected a list of state paths.")
+			}
+			only[path] = true
+		}
+	}
+	fresh, err := f.freshEdit(ctx, key)
+	if err != nil {
+		return response, true, err
+	}
+	if original.Scope != fresh.Scope || original.Identities[""] != fresh.Identities[""] {
+		return response, false, nil
+	}
+	local, err := f.captureEdit(ctx, key, draft, resolved, true)
+	if err != nil {
+		return response, true, err
+	}
+	// A lossy fill can hide a storage change. Even when adopting a whole
+	// relationship, keep that change detectable by the next save.
+	for path, now := range fresh.Fields {
+		if before, known := original.Fields[path]; known && before.Definition == now.Definition && before.Filled == now.Filled {
+			now.Stored = before.Stored
+			fresh.Fields[path] = now
+		}
+	}
+	var projected map[string]any
+	if len(original.ManualLists) > 0 {
+		projected, err = flat(ctx, resolved, draft)
+		if err != nil {
+			return response, true, err
+		}
+	}
+	merged, adopted, replaced := fresh.refresh(original, local, only, request, projected)
+	var state *FormState
+	// An omitted manual value may have been hidden on the last render. Its
+	// projected default isn't a draft. An explicit null is still an edit.
+	if f.persistence == nil {
+		extendProof(adopted, replaced)
+		for path := range fresh.Fields {
+			if _, sent := request.State[path]; !sent && !slices.Contains(request.Updated, path) {
+				adopted[path] = true
+			}
+		}
+		state, err = f.restoreManualInput(ctx, key, request, fresh.state, adopted)
+	} else {
+		state, err = f.restoreState(ctx, key, false, editSource(merged))
+	}
+	if err != nil {
+		return response, true, err
+	}
+	current, err := f.tree(ctx, key, state)
+	if err != nil {
+		return response, true, err
+	}
+	if response.State, err = flat(ctx, current, state); err != nil {
+		return response, true, err
+	}
+	for path, proof := range original.ManualLists {
+		if !replaced[path] && proof.missingChild(path, current, response.State, request.State) {
+			return response, true, errEditStructure
+		}
+	}
+	// A refreshed driver may reveal a field. Certify only its actual fill,
+	// never another row, an unseen relationship or a browser-supplied value.
+	shown, err := f.captureEdit(ctx, key, state, current, true)
+	if err != nil {
+		return response, true, err
+	}
+	displayed := map[string]bool{}
+	for path, field := range shown.Fields {
+		index := shown.indexes[path]
+		entry := &current.entries[index]
+		if _, visible := response.State[entry.path]; !visible {
+			continue
+		}
+		for parent, found := path, true; found; parent, _, found = strings.CutLast(parent, ".") {
+			if replaced[parent] {
+				displayed[parent] = true
+
+				break
+			}
+		}
+		_, sent := request.State[entry.path]
+		if !adopted[path] && !replaced[path] && (sent || slices.Contains(request.Updated, entry.path)) {
+			continue
+		}
+		now := fresh.Fields[path]
+		if shown.items[path] == nil && !field.Multiple && field.Definition == now.Definition && field.Filled == now.Filled && fresh.sameOwners(original, current.editOwner(index, state)) {
+			original.Fields[path] = now
+			if f.persistence == nil && entry.itemSchema() != nil {
+				original.rememberManualList(path, current, response.State)
+			}
+		}
+	}
+	if len(displayed) > 0 {
+		replaceProof(original.Fields, fresh.Fields, displayed)
+		replaceProof(original.Identities, fresh.Identities, displayed)
+		replaceProof(original.Records, fresh.Records, displayed)
+		replaceProof(original.Parents, fresh.Parents, displayed)
+		replaceProof(original.Relationships, fresh.Relationships, displayed)
+	}
+	if response.Schema, err = current.renderRoots(ctx, state); err != nil {
+		return response, true, err
+	}
+	if response.Surfaces, err = f.surfaces.render(at(ctx, where{tree: current}, state)); err != nil {
+		return response, true, err
+	}
+	response.EditBaseline, err = crypt.Encrypt(ctx, *original)
+
+	return response, true, err
+}
+
+// Only advance comparisons for values the editor adopts. Pending hooks still
+// own their inputs, even when those values match the previous fill again.
+func (s *editSnapshot) refresh(original *editProof, local *editSnapshot, only map[string]bool, request *methodRequest, projected map[string]any) (*FormState, map[string]bool, map[string]bool) {
+	dirty := map[string]bool{}
+	for _, path := range request.Updated {
+		dirty[path] = true
+	}
+	// Laravel's ConvertEmptyStrings middleware turns an untouched blank
+	// input into null. Clearing a previously nonempty value is still an edit.
+	empty, null := fingerprint(""), fingerprint(nil)
+	for path, mine := range local.Fields {
+		before := original.Fields[path]
+		unchanged := mine.Filled == before.Filled || before.Filled == empty && mine.Filled == null
+		if proof, manual := original.ManualLists[path]; manual {
+			// An earlier action can reveal more of the same saved list. Don't
+			// rely on its full hash if projection discarded any submitted edits.
+			submitted := manualListFingerprint(path, request.State)
+			unchanged = submitted == proof.Visible || mine.Filled == before.Filled && submitted == manualListFingerprint(path, projected)
+		}
+		if mine.Multiple || s.Fields[path].Multiple || !unchanged || mine.Definition != before.Definition {
+			dirty[local.tree.entries[local.indexes[path]].path] = true
+		}
+	}
+	dirtyParents := map[string]bool{}
+	for path := range dirty {
+		for strings.Contains(path, ".") {
+			path = path[:strings.LastIndexByte(path, '.')]
+			dirtyParents[path] = true
+		}
+	}
+
+	// Two independent singular relationships can share a browser path. In
+	// that case only individual fields with unchanged owners can be adopted.
+	bindings := map[string]string{}
+	for _, proof := range []*editProof{original, &s.editProof} {
+		for binding := range proof.Relationships {
+			path, _, _ := strings.Cut(binding, ".#")
+			if previous, known := bindings[path]; known && previous != binding {
+				bindings[path] = ""
+			} else {
+				bindings[path] = binding
+			}
+		}
+	}
+
+	adopted, replaced := map[string]bool{}, map[string]bool{}
+	merged := copyState(local.state)
+fields:
+	for index := range local.tree.entries {
+		entry := &local.tree.entries[index]
+		if entry.path == "" || dirty[entry.path] || only != nil && !insidePaths(entry.path, only) {
+			continue
+		}
+		// A list without record identities is a single value. A mapped row
+		// can move without losing its own comparison or adopting other rows.
+		for parent := local.tree.stateParent(index); parent >= 0; parent = local.tree.stateParent(parent) {
+			ancestor := &local.tree.entries[parent]
+			if ancestor.itemSchema() != nil && ancestor.field.relationship == nil {
+				continue fields
+			}
+		}
+		if entry.item != "" {
+			collection := local.tree.editPath(entry.parent, local.state)
+			selector := local.state.Get(join(entry.path, local.tree.entries[entry.parent].field.ItemIdentity()))
+			path := editItem(collection, selector)
+			item, found := s.items[collection][path]
+			if !found || selector == nil || dirtyParents[entry.path] || insidePaths(path, replaced) || !s.sameOwners(original, path) {
+				continue
+			}
+			values := item.Clone(entry.item).Values
+			s.refreshKeys(original, local, path, values)
+			merged.Set(entry.path, values)
+			replaced[path] = true
+
+			continue
+		}
+		settings := settingsOf(entry.component)
+		if entry.field == nil && (settings == nil || settings.relationship == nil) {
+			continue
+		}
+		path := local.tree.editPath(index, local.state)
+		if insidePaths(path, replaced) {
+			continue
+		}
+		binding := path
+		if entry.field == nil {
+			binding = local.tree.editSingularPath(index, local.state, settings.relationship.name)
+			if _, known := original.Relationships[binding]; !known || bindings[path] != binding {
+				continue
+			}
+		} else if now := s.Fields[path]; now.Definition == "" || local.Fields[path].Definition != now.Definition {
+			continue
+		}
+		current, present := s.indexes[binding]
+		if !present || local.indexes[binding] != index || !s.sameOwners(original, s.tree.editOwner(current, s.state)) {
+			continue
+		}
+		value := s.state.Get(s.tree.entries[current].path)
+		if entry.field == nil || entry.itemSchema() != nil {
+			if dirtyParents[entry.path] {
+				continue
+			}
+			// Even an unchanged list of keys can contain newer records. A later
+			// deletion must compare against the whole subtree just adopted.
+			s.refreshKeys(original, local, path, value)
+			replaced[path] = true
+		} else {
+			adopted[path] = true
+		}
+		merged.Set(entry.path, value)
+	}
+
+	return merged, adopted, replaced
+}
+
+func (s *editSnapshot) sameOwners(original *editProof, owner string) bool {
+	for ; owner != ""; owner = s.Parents[owner] {
+		if original.Identities[owner] != s.Identities[owner] || original.Parents[owner] != s.Parents[owner] {
+			return false
+		}
+	}
+
+	return true
+}
+
+// A fresh fill numbers rows by position. Preserve the browser's keys instead,
+// including in nested collections, so a move never transfers UI state.
+func (s *editSnapshot) refreshKeys(original *editProof, local *editSnapshot, path string, value any) {
+	switch value := value.(type) {
+	case map[string]any:
+		for name, child := range value {
+			s.refreshKeys(original, local, join(path, name), child)
+		}
+	case Items:
+		if s.items[path] == nil {
+			return
+		}
+		identity := s.tree.entries[s.indexes[path]].field.ItemIdentity()
+		taken := map[string]bool{}
+		for _, item := range local.items[path] {
+			taken[item.Key] = true
+		}
+		for index := range value {
+			item := &value[index]
+			row := editItem(path, item.Values[identity])
+			if previous, exists := local.items[path][row]; exists && s.sameOwners(original, row) {
+				item.Key = previous.Key
+			} else {
+				item.Key = newItemKey(func(key string) bool { return taken[key] })
+				taken[item.Key] = true
+			}
+			s.refreshKeys(original, local, row, item.Values)
+		}
+	}
+}
+
+func replaceProof[T any](original, fresh map[string]T, replaced map[string]bool) {
+	for path := range original {
+		if insidePaths(path, replaced) {
+			delete(original, path)
+		}
+	}
+	for path, value := range fresh {
+		if insidePaths(path, replaced) {
+			original[path] = value
+		}
+	}
+}
+
+func (f *formSettings) reconcileEdit(ctx *Context, key string, draft *FormState, request *methodRequest, response *methodResponse) (*FormState, error) {
+	original := editing(ctx).original
+	fresh, err := f.freshEdit(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -766,14 +1239,7 @@ func (f *formSettings) reconcileEdit(ctx *Context, key string, draft *FormState,
 	}
 	candidate := merged
 	if !merged.sameValues(draft) {
-		candidate, err = f.restoreState(ctx, key, false, func(field *formField, path string) (any, bool, error) {
-			value, found := getPath(merged, path)
-			if found && field.ItemSchema() != nil {
-				value = field.itemSkeleton(value)
-			}
-
-			return value, found, nil
-		})
+		candidate, err = f.restoreState(ctx, key, false, editSource(merged))
 		if err != nil {
 			return nil, err
 		}

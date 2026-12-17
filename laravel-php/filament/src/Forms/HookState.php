@@ -96,12 +96,18 @@ class HookState extends FormState
         return true;
     }
 
-    public function isRevealedRelationship(string $path, bool $wasWritten): bool
+    public function isRevealedCollection(string $path, bool $wasWritten, bool $isRelationship): bool
     {
         // Writing one item creates its container in state without replacing the retained list.
-        return ($this->writes[$path] ?? null) === false
-            || (array_all($this->fields[$path] ?? [], static fn (ResolvedComponent $entry): bool => $entry->isAttributeCollection())
-                && (! $wasWritten || ! $this->has($path)));
+        if (($this->writes[$path] ?? null) === false) {
+            return true;
+        }
+
+        if ($wasWritten && $this->has($path)) {
+            return false;
+        }
+
+        return ! isset($this->fields[$path]) || ($isRelationship && array_all($this->fields[$path], static fn (ResolvedComponent $entry): bool => $entry->isAttributeCollection()));
     }
 
     /**

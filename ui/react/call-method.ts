@@ -29,7 +29,13 @@ export async function callMethod<Result>(
         old?: Record<string, FormValue>
     },
     signal?: AbortSignal,
-    redirect: RequestRedirect = 'follow',
+    redirect: RequestRedirect = [
+        'filament:authorizeForm',
+        'filament:refreshForm',
+        'readSurface',
+    ].includes(body.method)
+        ? 'manual'
+        : 'follow',
 ): Promise<MethodResponse<Result>> {
     if (methodsUrl === null) {
         throw new Error('Filament components with methods must be on a page.')

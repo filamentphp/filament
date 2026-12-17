@@ -58,6 +58,7 @@ interface Targets {
         replace: (transition: Transition) => void
     }
     forms: Map<string, HTMLFormElement>
+    refreshers: Map<string, (only?: string[]) => Promise<boolean>>
     reviewing: Set<string>
     setReviewing: (key: string, active: boolean) => void
     submitActions: Map<string, HTMLElement>
@@ -190,6 +191,7 @@ export function FormTargets({
     }, [actions, transition])
 
     const [forms] = useState(() => new Map<string, HTMLFormElement>())
+    const [refreshers] = useState<Targets['refreshers']>(() => new Map())
     // A review belongs to the current draft and ends when the form unmounts.
     const [reviewing, updateReviews] = useState(() => new Set<string>())
     const [setReviewing] = useState(() => (key: string, active: boolean) => {
@@ -214,6 +216,7 @@ export function FormTargets({
         return {
             actions,
             forms,
+            refreshers,
             reviewing,
             setReviewing,
             submitActions,
@@ -232,6 +235,7 @@ export function FormTargets({
     }, [
         actions,
         forms,
+        refreshers,
         reviewing,
         setReviewing,
         submitActions,

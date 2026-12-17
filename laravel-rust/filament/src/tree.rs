@@ -10,7 +10,7 @@ use std::fmt;
 use std::future::Future;
 use std::iter;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use serde_json::{Map, Value, json};
 
@@ -25,7 +25,8 @@ use crate::infolists::EntryScope;
 use crate::props::{Prop, Props, attributes};
 use crate::realtime::{Realtime, Subscription};
 use crate::schemas::{
-    Component, CustomComponent, Inner, Method, MethodMode, Node, NodeProps, SchemaLayout, Surfaces,
+    Component, CustomComponent, Inner, Method, MethodMode, Node, NodeProps, SchemaLayout, Surface,
+    Surfaces,
 };
 use crate::subject::{Scope, Subjects};
 use crate::upload::UploadTarget;
@@ -613,6 +614,73 @@ impl Tree {
             }
         }
         Ok(max)
+    }
+
+    pub(crate) fn validate_refresh_targets(
+        &self,
+        context: Option<&Context>,
+        surface: Option<&Surface>,
+    ) -> laravel::Result<()> {
+        // Live walks enter each form separately. A mounted surface has its own memo,
+        // so even a dynamic action cannot address a form behind the modal.
+        let collect = || {
+            self.entries
+                .iter()
+                .filter_map(|entry| {
+                    let form = entry.form()?;
+                    Some((entry.key.clone()?, form.protects_against_conflicts))
+                })
+                .collect::<HashMap<_, _>>()
+        };
+        let forms = match context {
+            Some(context) => context.memo().forms.get_or_init(collect),
+            None => &collect(),
+        };
+        for (index, entry) in self.entries.iter().enumerate() {
+            let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+            else {
+                continue;
+            };
+            let Some(refresh) = node
+                .action
+                .as_ref()
+                .and_then(|action| action.refresh_form.as_ref())
+            else {
+                continue;
+            };
+            let key = refresh.form.as_deref()
+                .or_else(|| context.and_then(|context| context.form_key.as_deref()))
+                .or_else(|| self.with_ancestors(index).into_iter().find_map(|index| {
+                    let ancestor = &self.entries[index];
+                    match &*ancestor.component.as_ref()?.0 {
+                        Inner::Form(_) => ancestor.key.as_deref(),
+                        Inner::Node(node) if Some(ancestor.parent?) == self.index_of("footer") => {
+                            surface?.footer_target(node).map(String::as_str)
+                        }
+                        _ => None,
+                    }
+                }))
+                .or_else(|| surface?.apply.as_ref().map(|(key, _)| key.as_str()))
+                .filter(|key| !key.trim().is_empty())
+                .ok_or_else(|| laravel::Error::msg("refresh_form() requires a local key, an enclosing form or a primary modal form"))?;
+            match forms.get(key) {
+                Some(true) => (),
+                Some(false) => {
+                    return Err(laravel::Error::msg(format!(
+                        "refresh_form() requires protect_against_conflicts() on form `{key}`"
+                    )));
+                }
+                None if context.is_none()
+                    && (surface.is_some_and(|surface| surface.schema.value().is_none())
+                        || self.may_be_dynamic(key)) => {}
+                None => {
+                    return Err(laravel::Error::msg(format!(
+                        "refresh_form() must address a local form `{key}`"
+                    )));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Whether a component with the absolute key `key` may be among those that a
@@ -1212,9 +1280,14 @@ impl Tree {
         if !condition.resolve(at).await? {
             return Ok(None);
         }
-        Realtime::subscription(at, entry, node.subject_key.as_deref())
-            .await
-            .map(Some)
+        Realtime::subscription(
+            at,
+            entry.key.as_deref().expect("real-time target"),
+            entry.kind(),
+            node.subject_key.as_deref(),
+        )
+        .await
+        .map(Some)
     }
 
     /// The entry `index` as the frontend receives it, with the values `state`.
@@ -2335,6 +2408,7 @@ async fn walk_items(
 #[derive(Default)]
 pub(crate) struct Memo {
     pub(crate) subjects: Subjects,
+    forms: OnceLock<HashMap<String, bool>>,
     fills: Mutex<HashMap<String, Arc<Map<String, Value>>>>,
     trees: Mutex<HashMap<String, Arc<Tree>>>,
 }

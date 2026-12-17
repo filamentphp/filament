@@ -28,22 +28,32 @@ func (t *tree) callRealtime(ctx context.Context, request *methodRequest) (respon
 		return response, false, err
 	}
 	updates, err := t.subscription(t.contextFor(ctx, index, state), index)
-	scope, _ := request.Arguments["scope"].(string)
-	if err != nil || updates == nil || !hmac.Equal([]byte(scope), []byte(updates.Scope)) {
+	if err != nil || !updates.matches(request) {
 		return response, false, err
 	}
 
 	if request.Method == "filament:refreshSubject" {
 		response.Result, err = t.render(ctx, index, state, updates)
 	} else {
-		socket, _ := request.Arguments["socketId"].(string)
-		if len(socket) > 128 || broadcast.ValidateSocket(socket) != nil {
-			return response, true, auth.Allow(false)
-		}
-		response.Result, err = broadcast.From(ctx).Authorize(socket, updates.Channel, nil)
+		response.Result, err = updates.authorize(ctx, request)
 	}
 
 	return response, true, err
+}
+
+func (s *realtimeSubscription) matches(request *methodRequest) bool {
+	scope, _ := request.Arguments["scope"].(string)
+
+	return s != nil && hmac.Equal([]byte(scope), []byte(s.Scope))
+}
+
+func (s *realtimeSubscription) authorize(ctx context.Context, request *methodRequest) (any, error) {
+	socket, _ := request.Arguments["socketId"].(string)
+	if len(socket) > 128 || broadcast.ValidateSocket(socket) != nil {
+		return nil, auth.Allow(false)
+	}
+
+	return broadcast.From(ctx).Authorize(socket, s.Channel, nil)
 }
 
 func (c *componentSettings) hasRealtimeConfiguration() bool {
@@ -61,11 +71,15 @@ func (t *tree) subscription(ctx *Context, index int) (*realtimeSubscription, err
 	if !settings.hasRealtimeConfiguration() {
 		return nil, nil
 	}
-	memo := memoOf(ctx)
-	if memo.owner != nil || !t.realtimeTarget(index) {
+	if memoOf(ctx).owner != nil || !t.realtimeTarget(index) {
 		return nil, errors.New("filament: real-time updates require a keyed, read-only page component")
 	}
-	enabled, err := settings.realtime.Resolve(ctx)
+
+	return subscription(ctx, entry.key, entry.kind(), settings.realtime, settings.subjectKey)
+}
+
+func subscription(ctx *Context, key, kind string, realtime Prop[bool], subjectKey *Prop[string]) (*realtimeSubscription, error) {
+	enabled, err := realtime.Resolve(ctx)
 	if err != nil || !enabled {
 		return nil, err
 	}
@@ -74,8 +88,8 @@ func (t *tree) subscription(ctx *Context, index int) (*realtimeSubscription, err
 	if subject == nil {
 		return nil, errors.New("filament: real-time updates require a resolved subject")
 	}
-	if settings.subjectKey != nil {
-		subject, err = settings.subjectKey.Resolve(ctx)
+	if subjectKey != nil {
+		subject, err = subjectKey.Resolve(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +111,14 @@ func (t *tree) subscription(ctx *Context, index int) (*realtimeSubscription, err
 	if err != nil {
 		return nil, err
 	}
-	binding, err := subjects.Digest(ctx, "viewer", viewer, scope, memo.panel.id, ctx.Request().FullURL(), entry.key, entry.kind(), channel.String())
+	memo := memoOf(ctx)
+	if memo.owner != nil {
+		key = fingerprint(with(memo.surfacePath, key))
+		for memo.owner != nil {
+			memo = memoOf(memo.owner)
+		}
+	}
+	binding, err := subjects.Digest(ctx, "viewer", viewer, scope, memo.panel.id, ctx.Request().FullURL(), key, kind, channel.String())
 	if err != nil {
 		return nil, err
 	}

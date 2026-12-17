@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import { expect } from 'playwright/test'
 
+import {
+    modalButton,
+    repeater,
+    surfaceContent,
+    surfaceField,
+} from './fixtures/repeater.mjs'
 import { checkAccessibility, schemaPage } from './schema-page.mjs'
 
 const summary = (content) => ({
@@ -73,6 +79,358 @@ function setup(page) {
         }
     })
 }
+
+test('a live editor keeps focus, pending clears and conflict protection through a failed read and reconnect', async (context) => {
+    const schema = ['name', 'brief'].map((name) => ({
+        type: 'text-input',
+        key: `project.${name}`,
+        props: {
+            name,
+            label: name === 'name' ? 'Project' : 'Brief',
+            type: 'text',
+        },
+    }))
+    const form = {
+        type: 'form',
+        key: 'project',
+        schema,
+        props: {
+            realtime: { channel: 'private-project', scope: 'editor' },
+            state: { name: 'Original', brief: 'First' },
+            editBaseline: 'opening',
+            submitActionLabel: 'Save',
+        },
+    }
+    let name = 'Current'
+    let submitted
+    const page = await schemaPage(
+        context,
+        [form],
+        (request) => {
+            if (request.method === 'filament:authorizeForm')
+                return { result: { auth: request.arguments.scope } }
+            if (request.method === 'filament:refreshForm')
+                return {
+                    result: null,
+                    schema,
+                    editBaseline: name,
+                    state: { ...request.state, name },
+                }
+            submitted = request
+            return { result: null, errors: { brief: 'Review your summary.' } }
+        },
+        setup,
+    )
+    const project = page.getByLabel('Project')
+    const brief = page.getByLabel('Brief')
+    await page.waitForFunction(() => window.grant?.auth === 'editor')
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await expect(project).toHaveValue('Current')
+    await brief.clear()
+    name = 'Published'
+    await page.evaluate(() => window.signal('filament.subject.changed'))
+    await expect(project).toHaveValue('Published')
+    await expect(brief).toBeFocused()
+    await expect(brief).toHaveValue('')
+    await page.route(
+        'http://filament.test/',
+        (route) => route.fulfill({ status: 503 }),
+        { times: 1 },
+    )
+    await page.evaluate(() => window.signal('filament.subject.changed'))
+    await expect(page.getByText('This form may be out of date.')).toBeVisible()
+    await checkAccessibility(page)
+    name = 'Latest'
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(project).toHaveValue('Latest')
+    await page.evaluate(() => window.signal('disconnected'))
+    const paused = page.getByText('Live updates paused.')
+    await expect(paused).toBeVisible()
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    await page.route(
+        'http://filament.test/',
+        async (route) => {
+            await release.promise
+            await route.fallback()
+        },
+        { times: 1 },
+    )
+    name = 'Reconnected'
+    const reading = page.waitForRequest('http://filament.test/')
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await reading
+    await expect(paused).toBeVisible()
+    release.resolve()
+    await expect(project).toHaveValue('Reconnected')
+    await expect(paused).toBeHidden()
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect
+        .poll(() => submitted)
+        .toMatchObject({
+            method: 'submit',
+            editBaseline: 'Reconnected',
+            updated: ['brief'],
+            old: { brief: 'First' },
+            state: { name: 'Reconnected', brief: '' },
+        })
+    await page.route('http://filament.test/', (route) =>
+        route.fulfill({ status: 403 }),
+    )
+    await page.evaluate(() => window.join('56.78'))
+    await expect(page.getByText('Record unavailable')).toBeVisible()
+    await expect(brief).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0)
+})
+
+for (const removed of [false, true]) {
+    test(`a live refresh ${removed ? 'removes' : 'updates'} a saved value first revealed by validation`, async (context) => {
+        const authors = repeater(['0'], { name: 'authors' })
+        const revealed = structuredClone(authors)
+        revealed.schema[0].schema.push({
+            type: 'text-input',
+            key: 'settings.authors.0.role',
+            props: { name: 'authors.0.role', label: 'Role', type: 'text' },
+        })
+        const page = await schemaPage(
+            context,
+            [
+                {
+                    type: 'form',
+                    key: 'settings',
+                    schema: [authors],
+                    props: {
+                        realtime: {
+                            channel: 'private-project',
+                            scope: 'editor',
+                        },
+                        state: { authors: ['0'], 'authors.0.name': 'Ada' },
+                        editBaseline: 'opening',
+                        submitActionLabel: 'Save',
+                    },
+                },
+            ],
+            (request) => {
+                if (request.method === 'filament:authorizeForm')
+                    return { result: { auth: request.arguments.scope } }
+                if (request.method === 'submit')
+                    return {
+                        result: null,
+                        schema: [revealed],
+                        errors: { 'authors.0.name': 'Check the name.' },
+                        state: { 'authors.0.role': 'Writer' },
+                    }
+                if (removed)
+                    return {
+                        result: null,
+                        schema: [repeater([], { name: 'authors' })],
+                        editBaseline: 'latest',
+                        state: { authors: [] },
+                    }
+                return {
+                    result: null,
+                    schema: [revealed],
+                    editBaseline: 'latest',
+                    state: { ...request.state, 'authors.0.role': 'Editor' },
+                }
+            },
+            setup,
+        )
+        await page.waitForFunction(() => window.grant?.auth === 'editor')
+        await page.getByRole('button', { name: 'Save' }).click()
+        const role = page.getByLabel('Role')
+        await expect(role).toHaveValue('Writer')
+        await page.evaluate(() =>
+            window.signal('pusher:subscription_succeeded'),
+        )
+        if (removed) {
+            await expect(role).toHaveCount(0)
+            await expect(page.getByLabel('Member name')).toHaveCount(0)
+            return
+        }
+        await expect(role).toHaveValue('Editor')
+        await expect(
+            page.getByLabel('Member name'),
+        ).toHaveAccessibleDescription('Check the name.')
+    })
+}
+
+test('two refreshes cannot turn a new row into a saved row and truncate its selections', async (context) => {
+    const schema = (multiple) => {
+        const members = repeater(['new'])
+        members.schema[0].schema = [
+            {
+                type: 'select',
+                key: 'settings.members.new.roles',
+                props: {
+                    name: 'members.new.roles',
+                    label: 'Roles',
+                    multiple,
+                    options: [
+                        { value: 'a', label: 'Author' },
+                        { value: 'b', label: 'Editor' },
+                    ],
+                },
+            },
+        ]
+        return [members]
+    }
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                schema: [repeater([])],
+                props: {
+                    realtime: { channel: 'private-project', scope: 'editor' },
+                    state: { members: [] },
+                    editBaseline: 'opening',
+                    submitActionLabel: 'Save',
+                },
+            },
+        ],
+        (request) => {
+            if (request.method === 'filament:authorizeForm')
+                return { result: { auth: request.arguments.scope } }
+            if (request.method === 'add')
+                return {
+                    result: true,
+                    schema: schema(true),
+                    state: {
+                        members: ['new'],
+                        'members.new.roles': ['a', 'b'],
+                    },
+                }
+            const first = request.editBaseline === 'opening'
+            return {
+                result: null,
+                schema: schema(first),
+                editBaseline: first ? 'first' : 'second',
+                state: request.state,
+            }
+        },
+        setup,
+    )
+    await page.waitForFunction(() => window.grant?.auth === 'editor')
+    await page.getByRole('button', { name: 'Add member' }).click()
+    const selections = page.getByRole('button', { name: /^Remove / })
+    await expect(selections).toHaveCount(2)
+    const first = page.waitForResponse('http://filament.test/')
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await first
+    await page.evaluate(() => window.signal('filament.subject.changed'))
+    await expect(page.getByText('This form may be out of date.')).toBeVisible()
+    await expect(selections).toHaveCount(2)
+})
+
+test('a changed option list cannot clear a choice made during refresh before a queued submit', async (context) => {
+    const draft = { value: 'draft', label: 'Draft' }
+    const status = (options) => ({
+        type: 'radio',
+        key: 'project.status',
+        props: { name: 'status', label: 'Status', options, descriptions: {} },
+    })
+    let submitted
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'project',
+                props: {
+                    realtime: { channel: 'private-project', scope: 'editor' },
+                    state: { status: 'draft' },
+                    editBaseline: 'opening',
+                    submitActionLabel: 'Save',
+                },
+                schema: [status([draft, { value: 'public', label: 'Public' }])],
+            },
+        ],
+        (request) => {
+            if (request.method === 'filament:authorizeForm')
+                return { result: { auth: 'editor' } }
+            submitted = request
+            return { result: null, outcome: 'halt' }
+        },
+        setup,
+    )
+    await page.waitForFunction(() => window.grant?.auth === 'editor')
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    await page.route(
+        'http://filament.test/',
+        async (route) => {
+            await release.promise
+            await route.fulfill({
+                json: {
+                    result: null,
+                    schema: [status([draft])],
+                    state: { status: 'draft' },
+                    editBaseline: 'latest',
+                },
+            })
+        },
+        { times: 1 },
+    )
+    const sent = page.waitForRequest('http://filament.test/')
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await sent
+    await page.getByRole('radio', { name: 'Public' }).click()
+    await page.getByRole('button', { name: 'Save' }).click()
+    release.resolve()
+    await expect
+        .poll(() => submitted)
+        .toMatchObject({
+            method: 'submit',
+            state: { status: 'public' },
+            updated: ['status'],
+            old: { status: 'draft' },
+        })
+})
+
+test('a live parent waits for a dirty modal before removing its trigger', async (context) => {
+    const edit = modalButton('project.edit')
+    edit.surfaces.modal.content = surfaceContent({ name: 'First' }, [
+        surfaceField(),
+    ])
+    const form = {
+        type: 'form',
+        key: 'project',
+        schema: [edit],
+        props: {
+            realtime: { channel: 'private-project', scope: 'editor' },
+            state: {},
+            editBaseline: 'opening',
+            submitActionLabel: null,
+        },
+    }
+    const page = await schemaPage(
+        context,
+        [form],
+        (request) =>
+            request.method === 'filament:authorizeForm'
+                ? { result: { auth: 'editor' } }
+                : {
+                      result: null,
+                      state: {},
+                      schema: [],
+                      editBaseline: 'latest',
+                  },
+        setup,
+    )
+    await page.waitForFunction(() => window.grant?.auth === 'editor')
+    const trigger = page.getByRole('button', { name: 'Edit' })
+    await trigger.click()
+    const field = page.getByRole('dialog').getByRole('textbox')
+    await field.fill('My draft')
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await expect(page.getByText('This form may be out of date.')).toBeAttached()
+    await expect(field).toHaveValue('My draft')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(trigger).toHaveCount(0)
+})
 
 test('without a client, the summary refreshes on mount and on return to the tab', async (context) => {
     let content = 'Mounted'

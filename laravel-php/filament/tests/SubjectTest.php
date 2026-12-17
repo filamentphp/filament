@@ -4,6 +4,8 @@ use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
+use Filament\Forms\Set;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -232,6 +234,200 @@ it('compares the original manual draft again after `EditConflict` without replay
     $this->postJson('/admin/subject', $submit)->assertOk()->assertJsonStructure(['submitted' => ['editBaseline']])
         ->assertJsonPath('submitted.state', ['title' => 'DRAFT', 'summary' => 'Third']);
     expect($writes[1])->toBe([3, ['title' => 'Draft', 'summary' => 'Third']])->and($reads)->toBe(1);
+});
+
+it('fills a newly visible manual field on refresh and checks later changes on save', function (): void {
+    $article = (object) ['title' => 'Original', 'summary' => 'First'];
+    Panel::make('admin')->pages([Page::make('subject')->content([
+        Form::make('edit')->subject(static fn (): stdClass => clone $article)->subjectKey('articles.7')
+            ->fillUsing(static fn (stdClass $subject): array => (array) $subject)
+            ->protectAgainstConflicts()
+            ->schema([
+                TextInput::make('title'),
+                Section::make('Details')->schema(static fn (Get $get): array => $get('title') === 'Published' ? [TextInput::make('summary')] : []),
+            ])
+            ->submitUsing(static function (): void {
+                throw new LogicException('The conflict must be resolved before saving.');
+            }),
+    ])])->register();
+
+    $form = $this->get('/admin/subject', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props');
+    $article->title = 'Published';
+    $read = $this->postJson('/admin/subject', ['component' => 'edit', 'method' => 'filament:refreshForm', 'editBaseline' => $form['editBaseline'], 'state' => $form['state']])
+        ->assertOk()->assertJsonPath('state.summary', 'First')->json();
+    $article->summary = 'Second';
+    $this->postJson('/admin/subject', ['component' => 'edit', 'method' => 'submit', 'editBaseline' => $read['editBaseline'], 'state' => [...$read['state'], 'summary' => 'Draft']])
+        ->assertOk()->assertJsonPath('conflict.fields.0.saved', 'Second');
+});
+
+it('restores a manual field from `fillUsing()` when it reappears after a refresh', function (bool $dynamic, string $method): void {
+    $article = (object) ['title' => 'Published', 'summary' => 'First', 'company' => 'Acme'];
+    Panel::make('admin')->pages([Page::make('subject')->content([
+        Form::make('edit')->subject(static fn (): stdClass => clone $article)->subjectKey('articles.7')
+            ->fillUsing(static fn (stdClass $subject): array => (array) $subject)
+            ->protectAgainstConflicts()
+            ->schema([
+                TextInput::make('title'),
+                $dynamic
+                    ? Section::make('Details')->schema(static fn (Get $get): array => $get('title') === 'Published' ? [TextInput::make('summary')] : [])
+                    : TextInput::make('summary')->visible(static fn (stdClass $subject): bool => $subject->title === 'Published'),
+                Section::make('Company')->schema(static fn (Get $get): array => $get('summary') === 'First' ? [TextInput::make('company')->default('Default')] : []),
+                TextInput::make('notes')->methods([
+                    'publish' => Method::write(static fn (Set $set) => $set('title', 'Published')),
+                    'clear' => Method::write(static function (Set $set): void {
+                        $set('title', 'Published');
+                        $set('company', null);
+                    }),
+                ]),
+            ])
+            ->submitUsing(static function (array $data) use ($article): void {
+                $article->summary = $data['summary'];
+                $article->company = $data['company'];
+            }),
+    ])])->register();
+
+    $form = $this->get('/admin/subject', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props');
+    $article->title = 'Draft';
+    $read = $this->postJson('/admin/subject', ['component' => 'edit', 'method' => 'filament:refreshForm', 'editBaseline' => $form['editBaseline'], 'state' => $form['state']])
+        ->assertOk()->assertJsonMissingPath('state.summary')->json();
+    $article->title = 'Published';
+
+    if ($method === 'afterStateUpdated') {
+        $read['state']['title'] = 'Published';
+    }
+
+    $expected = $method === 'clear' ? null : 'Acme';
+
+    if (! $dynamic && $method === 'filament:refreshForm') {
+        $read['state']['company'] = $expected = 'My draft';
+    }
+
+    $response = $this->postJson('/admin/subject', [
+        'component' => in_array($method, ['publish', 'clear'], true) ? 'edit.notes' : 'edit', 'method' => $method,
+        'arguments' => $method === 'filament:refreshForm' ? ['only' => ['title', 'summary']] : (object) [],
+        'editBaseline' => $read['editBaseline'], 'state' => $read['state'],
+    ])->assertOk()->assertJsonPath('state.summary', 'First')->json();
+    $read['state'] = $response['state'] + $read['state'];
+    $read['editBaseline'] = $response['editBaseline'] ?? $read['editBaseline'];
+    expect($read['state']['company'])->toBe($expected);
+    $this->postJson('/admin/subject', ['component' => 'edit', 'method' => 'submit', 'editBaseline' => $read['editBaseline'], 'state' => [...$read['state'], 'notes' => 'Mine']])
+        ->assertOk()->assertJsonStructure(['submitted']);
+    expect($article->summary)->toBe('First')->and($article->company)->toBe($expected);
+})->with([false, true])->with(['filament:refreshForm', 'afterStateUpdated', 'publish', 'clear']);
+
+it('does not write a default when a manual repeater reveals a child', function (bool $edited, string $operation): void {
+    $article = (object) ['published' => false, 'authors' => [['name' => 'Ada', 'role' => 'Writer']]];
+    Panel::make('admin')->pages([Page::make('subject')->content([
+        Form::make('edit')->subject(static fn (): stdClass => clone $article)->subjectKey('articles.7')
+            ->fillUsing(static fn (stdClass $subject): array => (array) $subject)
+            ->protectAgainstConflicts()
+            ->schema([
+                TextInput::make('notes')->required()->methods(['publish' => Method::write(static fn () => null)]),
+                Repeater::make('authors')->schema([
+                    TextInput::make('name'),
+                    TextInput::make('role')->default('Default')->visible(static fn (): bool => $article->published),
+                ]),
+            ])
+            ->submitUsing(static function (array $data) use ($article): void {
+                $article->authors = $data['authors'];
+            }),
+    ])])->register();
+    $form = $this->get('/admin/subject', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props');
+    expect($form['state'])->not->toHaveKey('authors.0.role');
+    $article->published = true;
+
+    if ($edited) {
+        $form['state']['authors.0.name'] = 'Grace';
+    }
+
+    if ($operation === 'replaced') {
+        array_unshift($article->authors, ['name' => 'Lin', 'role' => 'Editor']);
+        $this->postJson('/admin/subject', [
+            'component' => 'edit.notes', 'method' => 'publish', 'editBaseline' => $form['editBaseline'], 'state' => $form['state'],
+        ])->assertOk()->assertJsonPath('conflict.reason', 'structure');
+
+        return;
+    }
+
+    if (in_array($operation, ['publish', 'validate'], true)) {
+        $response = $this->postJson('/admin/subject', [
+            'component' => $operation === 'publish' ? 'edit.notes' : 'edit',
+            'method' => $operation === 'publish' ? 'publish' : 'submit',
+            'editBaseline' => $form['editBaseline'], 'state' => $form['state'],
+        ])->assertOk();
+
+        if ($edited) {
+            $response->assertJsonPath('conflict.reason', 'structure');
+        } else {
+            if ($operation === 'validate') {
+                $response->assertJsonStructure(['errors' => ['notes']]);
+            }
+            $form['state'] = $response->json('state') + $form['state'];
+            expect($form['state']['authors.0.role'])->toBe('Writer');
+        }
+    }
+
+    if (in_array($operation, ['refresh', 'publish', 'validate'], true)) {
+        $read = $this->postJson('/admin/subject', ['component' => 'edit', 'method' => 'filament:refreshForm', 'editBaseline' => $form['editBaseline'], 'state' => $form['state']])->assertOk();
+
+        if ($edited) {
+            $read->assertJsonPath('conflict.reason', 'structure');
+        } else {
+            $form = $read->json();
+            expect($form['state']['authors.0.role'])->toBe('Writer');
+        }
+    }
+
+    if (! $edited && in_array($operation, ['publish', 'validate'], true)) {
+        $article->authors[0]['name'] = 'Grace';
+        $form = $this->postJson('/admin/subject', ['component' => 'edit', 'method' => 'filament:refreshForm', 'editBaseline' => $form['editBaseline'], 'state' => $form['state']])
+            ->assertOk()->json();
+        expect($form['state']['authors.0.name'])->toBe('Grace');
+    }
+
+    $expected = $article->authors;
+    $save = $this->postJson('/admin/subject', ['component' => 'edit', 'method' => 'submit', 'editBaseline' => $form['editBaseline'], 'state' => [...$form['state'], 'notes' => 'Mine']])->assertOk();
+
+    if ($edited) {
+        $save->assertJsonPath('conflict.reason', 'structure');
+    } else {
+        $save->assertJsonStructure(['submitted']);
+    }
+    expect($article->authors)->toBe($expected);
+})->with([false, true])->with(['submit', 'refresh', 'publish', 'validate', 'replaced']);
+
+it('retains supplied manual rows when a handler restores their schema', function (): void {
+    $article = (object) ['title' => 'Published', 'authors' => [['name' => 'Ada'], ['name' => 'Lin']]];
+    Panel::make('admin')->pages([Page::make('subject')->content([
+        Form::make('edit')->subject(static fn (): stdClass => clone $article)->subjectKey('articles.7')
+            ->fillUsing(static fn (stdClass $subject): array => (array) $subject)
+            ->protectAgainstConflicts()
+            ->schema([
+                TextInput::make('title')->methods(['publish' => Method::write(static function (Set $set): void {
+                    $set('title', 'Published');
+                    $set('authors.0.name', 'Alex');
+                })]),
+                Section::make('Details')->schema(static fn (Get $get): array => $get('title') === 'Published' ? [
+                    Repeater::make('authors')->defaultItems(0)->schema([TextInput::make('name')]),
+                ] : []),
+            ])
+            ->submitUsing(static function (array $data) use ($article): void {
+                $article->authors = $data['authors'];
+            }),
+    ])])->register();
+
+    $form = $this->get('/admin/subject', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props');
+    $publish = ['component' => 'edit.title', 'method' => 'publish', 'editBaseline' => $form['editBaseline']];
+    $state = ['title' => 'Draft', 'authors' => ['1'], 'authors.1.name' => 'Grace'];
+    $this->postJson('/admin/subject', $publish + ['state' => $state])->assertOk()->assertJsonPath('conflict.reason', 'structure');
+
+    $state = [...$form['state'], ...$state, 'authors' => ['1', '0']];
+    $response = $this->postJson('/admin/subject', $publish + ['state' => $state])->assertOk()->json();
+    $state = $response['state'] + $state;
+    expect($state['authors'])->toBe(['1', '0'])->and($state['authors.0.name'])->toBe('Alex')->and($state['authors.1.name'])->toBe('Grace');
+    $this->postJson('/admin/subject', ['component' => 'edit', 'method' => 'submit', 'editBaseline' => $form['editBaseline'], 'state' => $state])
+        ->assertOk()->assertJsonStructure(['submitted']);
+    expect($article->authors)->toBe([['name' => 'Grace'], ['name' => 'Alex']]);
 });
 
 it('adopts a newer manual repeater as a whole unless the draft also changed the list', function (): void {

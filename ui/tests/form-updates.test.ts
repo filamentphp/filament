@@ -337,6 +337,58 @@ function harness(
 // `setImmediate()`, which tests that mock `setTimeout()` leave alone.
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 
+for (const remote of ['Remote', 'Draft']) {
+    test(`typing Draft during a refresh returning ${remote} keeps its pending hook until submit`, async () => {
+        const form = harness(
+            { name: 'First', brief: 'Opening' },
+            [],
+            undefined,
+            'opening',
+        )
+        form.set('name', 'Saved')
+        const save = form.updates.submit()
+        await tick()
+        form.requests[0].resolve({
+            result: null,
+            submitted: {
+                schema: [],
+                state: form.values(),
+                editBaseline: 'saved',
+            },
+        })
+        await save
+        const refresh = form.updates.refresh()
+        await tick()
+        assert.deepEqual(form.requests[1].request.updated, [])
+        form.set('name', 'Draft')
+        const submit = form.updates.submit()
+        form.requests[1].resolve({
+            result: null,
+            state: { name: remote, brief: 'Revised' },
+            schema: [],
+            editBaseline: 'unseen',
+        })
+        await tick()
+        assert.equal(form.requests[2].request.method, 'filament:refreshForm')
+        assert.equal(form.requests[2].request.editBaseline, 'saved')
+        assert.deepEqual(form.requests[2].request.updated, ['name'])
+        form.requests[2].resolve({
+            result: null,
+            state: { name: 'Draft', brief: 'Revised' },
+            schema: [],
+            editBaseline: 'merged',
+        })
+        await refresh
+        await tick()
+        const { request, resolve } = form.requests[3]
+        assert.equal(request.editBaseline, 'merged')
+        assert.deepEqual(request.state, { name: 'Draft', brief: 'Revised' })
+        assert.deepEqual(request.old, { name: 'Saved' })
+        resolve({ result: null, errors: { name: 'Required' } })
+        await submit
+    })
+}
+
 test('`FormUpdates` sends the changes in the order of their last change, with their old values', async () => {
     const form = harness({ title: 'Old', slug: 'old', notes: '' })
 
@@ -1940,6 +1992,30 @@ function registerTestSelect(context: TestContext) {
         components.delete('test-select')
     })
 }
+
+test('a refresh that would truncate a dirty selection keeps both the draft and its original comparison', async (context) => {
+    registerTestSelect(context)
+    const schema = (multiple: boolean) => [
+        { type: 'test-select', props: { name: 'tags', multiple } },
+    ]
+    const form = harness({ tags: ['a'] }, schema(true), undefined, 'opening')
+    form.set('tags', ['a', 'b'])
+    const refresh = form.updates.refresh()
+    await tick()
+    form.requests[0].resolve({
+        result: null,
+        state: form.values(),
+        schema: schema(false),
+        editBaseline: 'unseen',
+    })
+    assert.equal(await refresh, false)
+    assert.deepEqual(form.values(), { tags: ['a', 'b'] })
+    const submit = form.updates.submit()
+    await tick()
+    assert.equal(form.requests[1].request.editBaseline, 'opening')
+    form.requests[1].resolve({ result: null, errors: { tags: 'Required' } })
+    await submit
+})
 
 test('a protected refill keeps the draft if `convertValue()` would drop a later selection', async (context) => {
     registerTestSelect(context)

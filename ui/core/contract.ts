@@ -294,7 +294,7 @@ export interface MethodResponse<Result = unknown> {
     replacement?: ActionReplacement
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
-    /** Without `submitted`, extends the edit baseline to cover previously unknown field paths. */
+    /** Extends the comparison for newly revealed paths or replaces it after a form refresh. */
     editBaseline?: string
     /**
      * Validation messages from a form submission or action, keyed by field
@@ -324,6 +324,7 @@ export interface MethodResponse<Result = unknown> {
         state: Record<string, FormValue>
         schema: SchemaComponent[]
         editBaseline?: string
+        realtime?: RealtimeSubscription
     }
     /** The form's components, rendered again after the request changed fields. */
     schema?: SchemaComponent[]
@@ -609,6 +610,8 @@ export interface ActionProps extends ActionTriggerProps {
     validateParentForm?: boolean
     /** A local form key, or true for the enclosing form, primary form or opening operation, in that order. */
     submit?: string | true | null
+    /** Refresh the local form on its own or after the action succeeds. True selects the enclosing or primary form. */
+    refreshForm?: { form: string | true; only?: string[] }
     close?: boolean
 }
 
@@ -778,8 +781,10 @@ export interface FormProps {
     extraAttributes?: ExtraAttributes
     /** Each field's initial value, by state path, such as `address.city`. */
     state: Record<string, FormValue>
-    /** Opaque proof of the state loaded for editing. Sent on every queued form write, not reads. */
+    /** Opaque proof of the state loaded for editing. Sent on queued writes and draft refreshes. */
     editBaseline?: string
+    /** The form owns its subscription so a refresh cannot replace the editor. */
+    realtime?: RealtimeSubscription
     submitActionLabel: string | null
     /** Send named controls only on submit, with the encoded form key in `X-Filament-Form`. */
     submitDirectly?: true

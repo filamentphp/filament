@@ -7,6 +7,7 @@ use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
+use Filament\Forms\HookState;
 use Filament\Forms\Items;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
@@ -21,7 +22,8 @@ use stdClass;
  * @internal
  *
  * @phpstan-type Scope array{actor: string, target: string}
- * @phpstan-type Baseline array{scope: Scope, identities: array<string, string>, records: array<string, string>, parents: array<string, string>, relationships: array<string, list<string>>, fields: array<string, string>, attributes: array<string, string>, definitions: array<string, string>}
+ * @phpstan-type ManualList array{visible: string, rows: array<string, true>}
+ * @phpstan-type Baseline array{scope: Scope, identities: array<string, string>, records: array<string, string>, parents: array<string, string>, relationships: array<string, list<string>>, fields: array<string, string>, attributes: array<string, string>, definitions: array<string, string>, visibleLists: array<string, ManualList>}
  */
 class EditSnapshot
 {
@@ -596,15 +598,189 @@ class EditSnapshot
         $this->parents = $original['parents'] + $this->parents;
         $this->relationships = $original['relationships'] + $this->relationships;
 
-        return $this->seal();
+        return $this->seal($tree);
     }
 
-    public function seal(): string
+    /** @param array<string, mixed> $visible */
+    public function seal(Tree $tree, array $visible = []): string
     {
+        $visibleLists = [];
+
+        if (! isset($this->raw[''])) {
+            foreach ($this->entries as $path => $entry) {
+                if ($entry->isCollectionField() && isset($visible[$path])) {
+                    $visibleLists[$path] = self::manualList($tree, $visible, $entry);
+                }
+            }
+        }
+
         return Crypt::encryptString(json_encode([
             'scope' => $this->scope, 'identities' => $this->identities, 'records' => $this->records, 'parents' => $this->parents,
             'relationships' => $this->relationships, 'fields' => $this->fields, 'attributes' => $this->attributes, 'definitions' => $this->definitions,
+            'visibleLists' => $visibleLists,
         ], JSON_THROW_ON_ERROR));
+    }
+
+    /** @param array<string, mixed> $values */
+    private static function listHash(array $values, string $path): string
+    {
+        $list = array_filter($values, static fn (string $name): bool => $name === $path || str_starts_with($name, $path . '.'), ARRAY_FILTER_USE_KEY);
+        ksort($list);
+
+        return self::fieldHash($list);
+    }
+
+    /**
+     * @param  array<string, mixed>  $visible
+     * @return ManualList
+     */
+    private static function manualList(Tree $tree, array $visible, ResolvedComponent $entry): array
+    {
+        $rows = [];
+
+        foreach ($tree->entries as $child) {
+            if ($child->component instanceof Item && in_array($entry, $child->getStateAncestors(), true)) {
+                $rows[$child->path] = true;
+            }
+        }
+
+        return ['visible' => self::listHash($visible, $entry->path), 'rows' => $rows];
+    }
+
+    /**
+     * A projected default for a newly visible child isn't an edit. Without record identities
+     * we can only restore the entire list, and only if the visible draft hasn't changed.
+     *
+     * @param  array<string, mixed>  $visible
+     * @param  array<string, true>  $adopted
+     * @return array<string, true>
+     */
+    private function revealedLists(Tree $tree, array $visible, array $adopted = []): array
+    {
+        $revealed = [];
+
+        foreach ($tree->fields() as $entry) {
+            if (array_key_exists($entry->path, $this->submitted) || ! array_key_exists($entry->path, $visible)) {
+                continue;
+            }
+
+            $ancestors = array_reverse($entry->getStateAncestors());
+            $row = array_find($ancestors, static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Item);
+
+            if ($row === null) {
+                continue;
+            }
+
+            foreach ($this->original['visibleLists'] ?? [] as $path => $list) {
+                if (isset($adopted[$path]) || isset($revealed[$path]) || ! isset($list['rows'][$row->path])) {
+                    continue;
+                }
+
+                if (self::listHash($this->submitted, (string) $path) !== $list['visible'] || self::listHash(array_intersect_key($visible, $this->submitted), (string) $path) !== $list['visible']) {
+                    throw new EditConflict;
+                }
+
+                $revealed[$path] = true;
+            }
+        }
+
+        return $revealed;
+    }
+
+    /**
+     * An action or validation response can publish the projection before a refresh runs.
+     * Restore missing values before hooks so their own writes still win.
+     *
+     * @param  list<string>  $pending
+     * @param  array<string, true>  $restored
+     * @return array<string, true>
+     */
+    public function missingManualValues(Context $context, Tree $tree, FormState $draft, array $pending, array $restored, ?HookState $written = null): array
+    {
+        if ($this->original === null) {
+            return [];
+        }
+
+        $visible = $tree->flat($context, $draft);
+        $missing = array_diff_key($visible, $this->submitted, $restored);
+
+        if ($written !== null) {
+            foreach ($missing as $path => $_) {
+                if ($written->wasWritten($path, [])) {
+                    unset($missing[$path], $visible[$path]);
+                }
+            }
+        }
+
+        if ($missing === []) {
+            return [];
+        }
+
+        $missing = array_fill_keys(array_keys(array_intersect_key($missing, $this->original['fields'])), true);
+
+        if ($this->original['visibleLists'] !== []) {
+            $missing += $this->revealedLists($tree, $visible, $restored);
+        }
+
+        if (array_any($pending, static fn (string $path): bool => self::includesPath($missing, $path))) {
+            throw new EditConflict;
+        }
+
+        $seen = [];
+
+        foreach ($tree->fieldsForComparison() as $entry) {
+            if (! isset($missing[$entry->path])) {
+                continue;
+            }
+
+            if ($written !== null && $entry->isCollectionField() && $written->writtenItems($entry->path, Items::keyed($draft->get($entry->path))) !== []) {
+                throw new EditConflict;
+            }
+
+            if (isset($seen[$entry->path]) || self::definition($entry, null) !== $this->original['definitions'][$entry->path]) {
+                throw new EditConflict;
+            }
+
+            $seen[$entry->path] = true;
+        }
+
+        return $missing;
+    }
+
+    /**
+     * @param  array<string, mixed>  $fresh
+     * @param  array<string, true>  $missing
+     * @return array<string, mixed>
+     */
+    public function restoreManualValues(array $fresh, array $missing): array
+    {
+        if ($this->original === null || ! $this->matchesOriginalSubject($this)) {
+            throw new EditConflict;
+        }
+
+        foreach ($missing as $path => $_) {
+            if (($this->definitions[$path] ?? null) !== $this->original['definitions'][$path] || count($this->siblings[$path]) !== 1) {
+                throw new EditConflict;
+            }
+
+            // A write cannot retarget a row by position if someone else changed the list.
+            if (isset($this->original['visibleLists'][$path]) && $this->fields[$path] !== $this->original['fields'][$path]) {
+                throw new EditConflict;
+            }
+        }
+
+        return $this->manualInput($fresh, $missing);
+    }
+
+    /**
+     * @param  array<string, mixed>  $fresh
+     * @param  array<string, true>  $paths
+     * @return array<string, mixed>
+     */
+    public function manualInput(array $fresh, array $paths): array
+    {
+        return array_filter($fresh, static fn (string $path): bool => self::includesPath($paths, $path), ARRAY_FILTER_USE_KEY)
+            + array_filter($this->submitted, static fn (string $path): bool => ! self::includesPath($paths, $path), ARRAY_FILTER_USE_KEY);
     }
 
     /** @param array<string, mixed> $submitted */
@@ -635,6 +811,289 @@ class EditSnapshot
     public function matchesOriginalSubject(self $current): bool
     {
         return ($this->original['scope'] ?? null) === $current->scope && ($this->original['identities'][''] ?? null) === $current->identities[''];
+    }
+
+    /**
+     * Advance only the comparisons whose saved values the editor actually adopts.
+     *
+     * @param  Closure(FormState): Tree  $rebuild
+     * @param  Closure(array<string, true>): FormState  $projectManual
+     * @param  array<string, true>|null  $only
+     * @param  list<string>  $pending
+     * @return array{string, FormState}
+     */
+    public function refresh(Context $context, FormState $fresh, FormState $draft, Closure $rebuild, Closure $projectManual, ?array $only, array $pending): array
+    {
+        $original = $this->original;
+
+        if ($original === null || ! $this->matchesOriginalSubject($this)) {
+            abort(404);
+        }
+
+        // A lossy fill can hide a storage change, including inside a refreshed relationship.
+        foreach ($original['attributes'] as $path => $attribute) {
+            if (isset($this->attributes[$path]) && $this->fields[$path] === $original['fields'][$path] && $this->definitions[$path] === $original['definitions'][$path]) {
+                $this->attributes[$path] = $attribute;
+            }
+        }
+
+        $local = new self($context, '');
+        $localTree = $rebuild($draft);
+        $local->capture($context, $draft, $localTree);
+        $dirty = array_fill_keys($pending, true);
+
+        foreach ($local->entries as $path => $entry) {
+            $changed = $local->fields[$path] !== ($original['fields'][$path] ?? null);
+
+            if (isset($original['visibleLists'][$path])) {
+                // A write may have exposed another saved child since the browser first received this list.
+                $sent = self::listHash($this->submitted, $entry->path);
+                $changed = $sent !== $original['visibleLists'][$path]['visible']
+                    && ($changed || $sent !== self::listHash($localVisible ??= $localTree->flat($context, $draft), $entry->path));
+            }
+
+            if (isset($this->ambiguous[$path]) || $changed || $local->definitions[$path] !== ($original['definitions'][$path] ?? null)) {
+                $dirty[$entry->path] = true;
+            }
+        }
+
+        // Record-backed children can move independently. Without a stable identity a list is one value.
+        $dirtyParents = [];
+
+        foreach (array_keys($dirty) as $name) {
+            while (($separator = strrpos((string) $name, '.')) !== false) {
+                $name = substr((string) $name, 0, $separator);
+                $dirtyParents[$name] = true;
+            }
+        }
+
+        $adopted = [];
+
+        if (! isset($this->raw[''])) {
+            // Seed every missing value before resolving chained dynamic schemas.
+            foreach ($this->entries as $path => $entry) {
+                $name = $entry->path;
+
+                if (in_array($name, $pending, true) || isset($dirtyParents[$name])) {
+                    continue;
+                }
+
+                if (array_key_exists($name, $this->submitted) && (! isset($local->entries[$path]) || isset($dirty[$name]) || ($only !== null && ! self::includesPath($only, $name)))) {
+                    continue;
+                }
+
+                $adopted[$path] = true;
+            }
+
+            $draft = $projectManual($adopted);
+            $tree = $rebuild($draft);
+            $visible = $tree->flat($context, $draft);
+
+            if ($original['visibleLists'] !== [] && $this->revealedLists($tree, $visible, $adopted) !== []) {
+                throw new EditConflict;
+            }
+
+            foreach ($tree->fieldsForComparison() as $entry) {
+                $path = $entry->path;
+
+                if (! isset($adopted[$path]) || ! array_key_exists($path, $visible) || self::definition($entry, null) !== $this->definitions[$path]) {
+                    continue;
+                }
+
+                $original['fields'][$path] = $this->fields[$path];
+                $original['definitions'][$path] = $this->definitions[$path];
+
+                if ($entry->isCollectionField()) {
+                    $original['visibleLists'][$path] = self::manualList($tree, $visible, $entry);
+                }
+            }
+
+            return [Crypt::encryptString(json_encode($original, JSON_THROW_ON_ERROR)), $draft];
+        }
+
+        $replaced = [];
+
+        foreach ($local->entries as $path => $entry) {
+            $name = $entry->path;
+            $current = $this->entries[$path] ?? null;
+
+            if ($current === null || isset($dirty[$name]) || $local->definitions[$path] !== $this->definitions[$path] || ($only !== null && ! self::includesPath($only, $name))) {
+                continue;
+            }
+
+            foreach ($entry->getStateAncestors() as $ancestor) {
+                if ($ancestor->isCollectionField() && (isset($replaced[$ancestor->path]) || $ancestor->component->getRelationship() === null)) {
+                    continue 2;
+                }
+
+                if ($ancestor->component instanceof Item) {
+                    [$collection] = self::relationshipOwner($ancestor, $draft);
+                    $selector = $draft->get($ancestor->path . '._record');
+
+                    if ($collection === null || $selector === null) {
+                        continue 2;
+                    }
+
+                    $identity = self::item($collection, $selector);
+                } elseif (! $ancestor->isCollectionField() && ($identity = self::relationshipBinding($ancestor, $draft)) !== null) {
+                    if ($ancestor->path !== '' && ! isset($dirtyParents[$ancestor->path]) && ! isset($dirty[$ancestor->path]) && ($only === null || self::includesPath($only, $ancestor->path)) && $local->ownsSubtree($ancestor)) {
+                        $adopted[self::canonical($ancestor, $draft)] = true;
+
+                        continue;
+                    }
+                } else {
+                    continue;
+                }
+
+                if (($original['identities'][$identity] ?? null) !== ($this->identities[$identity] ?? null)) {
+                    continue 2;
+                }
+
+                if ($ancestor->component instanceof Item && ! isset($dirtyParents[$ancestor->path]) && ! isset($dirty[$ancestor->path]) && ($only === null || self::includesPath($only, $ancestor->path))) {
+                    $adopted[$identity] = true;
+                }
+            }
+
+            $value = $fresh->get($current->path);
+
+            if ($entry->isCollectionField()) {
+                if (isset($dirtyParents[$name])) {
+                    continue;
+                }
+
+                $adopted[$path] = true;
+                $replaced[$name] = true;
+                $value = $this->refreshKeys($local, $path, $value);
+            }
+
+            $draft->set($name, $value);
+            $original['fields'][$path] = $this->fields[$path];
+
+            if (isset($this->attributes[$path])) {
+                $original['attributes'][$path] = $this->attributes[$path];
+            }
+        }
+
+        // A refreshed driver or subject can reveal a field again after it disappeared.
+        $missing = array_diff_key($this->entries, $local->entries);
+
+        if ($missing !== []) {
+            foreach ($rebuild($draft)->fieldsForComparison() as $entry) {
+                $path = self::canonical($entry, $draft);
+
+                if (! isset($missing[$path]) || in_array($entry->path, $pending, true) || isset($dirtyParents[$entry->path]) || self::includesPath($adopted, $path)) {
+                    continue;
+                }
+
+                if (! $entry->isFromDynamicSchema() || array_key_exists($entry->path, $this->submitted)) {
+                    continue;
+                }
+
+                if (isset($this->items[$path]) || self::definition($entry, null) !== ($this->definitions[$path] ?? null) || $entry->isServerHidden($context, $draft)) {
+                    continue;
+                }
+
+                [$owner] = self::relationshipOwner($entry, $draft);
+
+                if ($owner === null || ! isset($original['identities'][$owner]) || $original['identities'][$owner] !== ($this->identities[$owner] ?? null)) {
+                    continue;
+                }
+
+                $draft->set($entry->path, $fresh->get($this->entries[$path]->path));
+                $original['fields'][$path] = $this->fields[$path];
+                $original['definitions'][$path] = $this->definitions[$path];
+
+                if (isset($this->attributes[$path])) {
+                    $original['attributes'][$path] = $this->attributes[$path];
+                }
+            }
+        }
+
+        // Deletion compares a whole record, including its descendants, not just individual fields.
+        if ($adopted !== []) {
+            foreach (['fields', 'definitions', 'attributes', 'identities', 'records', 'parents', 'relationships'] as $group) {
+                $original[$group] = self::replaceSubtrees($original[$group], $this->{$group}, $adopted);
+            }
+        }
+
+        return [Crypt::encryptString(json_encode($original, JSON_THROW_ON_ERROR)), $draft];
+    }
+
+    private function ownsSubtree(ResolvedComponent $relationship): bool
+    {
+        foreach ($this->siblings as $entries) {
+            foreach ($entries as $entry) {
+                if (($entry->path === $relationship->path || str_starts_with($entry->path, $relationship->path . '.')) && ! in_array($relationship, $entry->getStateAncestors(), true)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    // A fresh fill numbers rows by position. Keep browser state attached to the same record after a move.
+    private function refreshKeys(self $local, string $path, mixed $value): mixed
+    {
+        if (isset($this->items[$path])) {
+            $saved = Items::keyed($value);
+            $taken = array_flip($local->items[$path] ?? []);
+            $rows = [];
+
+            foreach ($this->items[$path] as $identity => $index) {
+                $key = ($this->original['identities'][$identity] ?? null) === ($this->identities[$identity] ?? null) ? ($local->items[$path][$identity] ?? null) : null;
+                $rows[$key ?? Items::newKey($taken + $rows)] = $this->refreshKeys($local, $identity, $saved[$index]);
+            }
+
+            return $rows;
+        }
+
+        if (is_array($value)) {
+            foreach ($value as $name => $child) {
+                $value[$name] = $this->refreshKeys($local, $path . '.' . $name, $child);
+            }
+        }
+
+        return $value;
+    }
+
+    /** @param array<string, true> $paths */
+    private static function includesPath(array $paths, string $path): bool
+    {
+        while (! isset($paths[$path])) {
+            $separator = strrpos($path, '.');
+
+            if ($separator === false) {
+                return false;
+            }
+
+            $path = substr($path, 0, $separator);
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, string | list<string>>  $before
+     * @param  array<string, string | list<string>>  $after
+     * @param  array<string, true>  $adopted
+     * @return array<string, string | list<string>>
+     */
+    private static function replaceSubtrees(array $before, array $after, array $adopted): array
+    {
+        foreach ($before + $after as $key => $_) {
+            if (! self::includesPath($adopted, (string) $key)) {
+                continue;
+            }
+
+            unset($before[$key]);
+
+            if (isset($after[$key])) {
+                $before[$key] = $after[$key];
+            }
+        }
+
+        return $before;
     }
 
     public function hadItem(ResolvedComponent $collection, FormState $state, string $selector, string | int $identifier): bool
