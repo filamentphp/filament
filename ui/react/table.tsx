@@ -8,15 +8,23 @@ import {
     PaginationNext,
     PaginationPrevious,
 } from '@ui-sdk/react/pagination'
+import {
+    Popover,
+    PopoverContent,
+    PopoverTitle,
+    PopoverTrigger,
+} from '@ui-sdk/react/popover'
 import { useLayoutEffect, useRef, useState } from 'react'
 
 import type {
     FieldProps,
     FormValue,
     SchemaComponent,
+    SelectFieldProps,
     TableProps,
     TextColumnProps,
 } from '../core/contract'
+import { ownValue } from '../core/object'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
 import { FormContext, LocalFieldContext } from './form'
@@ -26,7 +34,7 @@ import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
 import { Schema } from './schema'
 import { fieldNames, shownValues } from './schema-values'
-import { Select } from './select'
+import { flattenOptions, plainLabel, Select } from './select'
 
 export function TextColumn({ state }: TextColumnProps) {
     return (
@@ -61,73 +69,145 @@ function TableFilters({
     componentKey,
     initial,
     schema,
+    applied,
     loading,
     apply,
 }: {
     componentKey: string
     initial: SchemaComponent[]
     schema: SchemaComponent[]
+    applied: Filters
     loading: boolean
     apply: (filters: Filters) => void
 }) {
+    const [open, setOpen] = useState(false)
+    const trigger = useRef<HTMLButtonElement>(null)
     const [values, setValues] = useState(emptyFilters)
     const shown = shownValues(values, fieldNames(schema))
 
     useLayoutEffect(() => setValues(emptyFilters), [initial])
 
-    function applyFilters() {
-        const filters = Object.entries(shown).filter(
-            ([, value]) => value !== null && value !== '',
+    function applyFilters(filters: Filters) {
+        setOpen(false)
+        apply(
+            Object.fromEntries(
+                Object.entries(filters).filter(
+                    ([, value]) => value !== null && value !== '',
+                ),
+            ),
         )
-        apply(Object.fromEntries(filters))
     }
 
     return (
-        <fieldset
-            className="fi-ta-filters"
-            aria-label={`Filters for ${componentKey}`}
-        >
-            <FormContext.Provider value={null}>
-                <LocalFieldContext.Provider
-                    value={{
-                        componentKey,
-                        submitting: loading,
-                        values,
-                        shownValues: shown,
-                        errors: {},
-                        setValue(name, value) {
-                            setValues((current) => ({
-                                ...current,
-                                [name]: value,
-                            }))
-                            return undefined
-                        },
-                    }}
-                >
-                    <Schema schema={schema.map(filterField)} />
-                </LocalFieldContext.Provider>
-            </FormContext.Provider>
-            <div className="fi-ta-filters-actions-ctn">
-                <Button
+        <div className="fi-ta-header-toolbar">
+            {Object.keys(applied).length > 0 && (
+                <div className="fi-ta-filter-indicators">
+                    {schema.map((field) => {
+                        if (field.hidden) return null
+                        const { name, label, options } =
+                            field.props as FieldProps &
+                                Partial<SelectFieldProps>
+                        const value = ownValue(applied, name)
+                        if (typeof value !== 'string') return null
+                        const option =
+                            options &&
+                            flattenOptions(options).find(
+                                (option) => option.value === value,
+                            )
+                        const text = `${label}: ${option ? plainLabel(option.label) : value}`
+
+                        return (
+                            <Button
+                                key={name}
+                                variant="badge"
+                                aria-label={`Remove filter ${text}`}
+                                disabled={loading}
+                                onClick={() => {
+                                    const next = { ...applied }
+                                    delete next[name]
+                                    setValues((draft) => ({
+                                        ...draft,
+                                        [name]: null,
+                                    }))
+                                    trigger.current?.focus()
+                                    apply(next)
+                                }}
+                            >
+                                <bdi>{text}</bdi>
+                                <Icon
+                                    alias="badge.delete-button"
+                                    size="sm"
+                                    fallback="×"
+                                />
+                            </Button>
+                        )
+                    })}
+                </div>
+            )}
+            <Popover open={open} onOpenChange={setOpen}>
+                <PopoverTrigger
+                    ref={trigger}
                     disabled={loading}
                     focusableWhenDisabled
-                    onClick={applyFilters}
+                    render={<Button color="gray" />}
                 >
-                    Apply
-                </Button>
-                <Button
-                    color="gray"
-                    disabled={loading}
-                    focusableWhenDisabled
-                    onClick={() => {
-                        setValues(emptyFilters)
-                        apply(emptyFilters)
-                    }}
+                    <Icon alias="tables::actions.filter" size="sm" />
+                    Filters
+                </PopoverTrigger>
+                <PopoverContent
+                    className="fi-ta-filters-dropdown"
+                    align="end"
+                    sideOffset={8}
+                    collisionPadding={12}
                 >
-                    Reset
-                </Button>
-            </div>
-        </fieldset>
+                    <div className="fi-ta-filters">
+                        <PopoverTitle className="fi-ta-filters-heading">
+                            Filters
+                        </PopoverTitle>
+                        <FormContext.Provider value={null}>
+                            <LocalFieldContext.Provider
+                                value={{
+                                    componentKey,
+                                    submitting: loading,
+                                    values,
+                                    shownValues: shown,
+                                    errors: {},
+                                    setValue(name, value) {
+                                        setValues((current) => ({
+                                            ...current,
+                                            [name]: value,
+                                        }))
+                                        return undefined
+                                    },
+                                }}
+                            >
+                                <Schema schema={schema.map(filterField)} />
+                            </LocalFieldContext.Provider>
+                        </FormContext.Provider>
+                        <div className="fi-ta-filters-actions-ctn">
+                            <Button
+                                color="gray"
+                                disabled={loading}
+                                focusableWhenDisabled
+                                onClick={() => {
+                                    setValues(emptyFilters)
+                                    applyFilters(emptyFilters)
+                                }}
+                            >
+                                Reset
+                            </Button>
+                            <Button
+                                disabled={loading}
+                                focusableWhenDisabled
+                                onClick={() => applyFilters(shown)}
+                            >
+                                Apply filters
+                            </Button>
+                        </div>
+                    </div>
+                </PopoverContent>
+            </Popover>
+        </div>
     )
 }
 
@@ -166,7 +246,8 @@ function TablePagination({
                     <Select
                         label="Per page"
                         name="perPage"
-                        wrapper={{ inlineLabel: true }}
+                        wrapper={{ hiddenLabel: true }}
+                        prefix="Per page"
                         extraInputAttributes={{ form: '' }}
                         selectablePlaceholder={false}
                         disabled={loading}
@@ -186,9 +267,21 @@ function TablePagination({
                     {({ items }) => (
                         <>
                             <PaginationItem className="fi-pagination-item">
-                                <PaginationPrevious className="fi-pagination-item-btn">
-                                    Previous
+                                <PaginationPrevious
+                                    className="fi-pagination-item-btn"
+                                    aria-label="Previous"
+                                >
+                                    <Icon
+                                        alias="pagination.previous-button"
+                                        size="sm"
+                                        fallback="‹"
+                                    />
                                 </PaginationPrevious>
+                            </PaginationItem>
+                            <PaginationItem className="fi-pagination-page-count">
+                                <bdi dir="ltr">
+                                    {page} / {pageCount}
+                                </bdi>
                             </PaginationItem>
                             {items.map((item) => (
                                 <PaginationItem
@@ -206,8 +299,15 @@ function TablePagination({
                                 </PaginationItem>
                             ))}
                             <PaginationItem className="fi-pagination-item">
-                                <PaginationNext className="fi-pagination-item-btn">
-                                    Next
+                                <PaginationNext
+                                    className="fi-pagination-item-btn"
+                                    aria-label="Next"
+                                >
+                                    <Icon
+                                        alias="pagination.next-button"
+                                        size="sm"
+                                        fallback="›"
+                                    />
                                 </PaginationNext>
                             </PaginationItem>
                         </>
@@ -383,6 +483,7 @@ export function Table({
                         componentKey={componentKey}
                         initial={initial.filters}
                         schema={table.filters}
+                        applied={filters}
                         loading={loading}
                         apply={(filters) => load({ filters })}
                     />
@@ -405,19 +506,23 @@ export function Table({
                 </div>
                 {!records.length && (
                     <div className="fi-ta-empty-state" role="status">
+                        <div className="fi-ta-empty-state-icon-bg">
+                            <Icon alias="tables::empty-state" size="lg" />
+                        </div>
                         <p className="fi-ta-empty-state-heading">
                             {table.emptyStateHeading}
                         </p>
                     </div>
                 )}
-                {table.paginationPageOptions.length > 0 && (
-                    <TablePagination
-                        componentKey={componentKey}
-                        table={table}
-                        loading={loading}
-                        load={load}
-                    />
-                )}
+                {table.paginationPageOptions.length > 0 &&
+                    (table.total > 0 || page > 1) && (
+                        <TablePagination
+                            componentKey={componentKey}
+                            table={table}
+                            loading={loading}
+                            load={load}
+                        />
+                    )}
             </div>
         </div>
     )

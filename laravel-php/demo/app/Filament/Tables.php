@@ -16,11 +16,17 @@ use Illuminate\Pagination\LengthAwarePaginator;
 class Tables extends Page
 {
     private const array PROJECTS = [
-        'p1' => ['name' => 'Oak', 'status' => 'open'],
-        'p2' => ['name' => 'Ash', 'status' => 'closed'],
-        'p3' => ['name' => 'Elm', 'status' => 'open'],
-        'p4' => ['name' => 'Fir', 'status' => 'closed'],
-        'p7' => ['name' => 'Oak', 'status' => 'open'],
+        'p1' => ['name' => 'Account migration', 'status' => 'open', 'team' => 'Platform'],
+        'p2' => ['name' => 'Brand guidelines', 'status' => 'closed', 'team' => 'Design'],
+        'p3' => ['name' => 'Customer portal', 'status' => 'open', 'team' => 'Product'],
+        'p4' => ['name' => 'Design system', 'status' => 'open', 'team' => 'Design'],
+        'p5' => ['name' => 'Email templates', 'status' => 'closed', 'team' => 'Marketing'],
+        'p6' => ['name' => 'Help centre', 'status' => 'open', 'team' => 'Support'],
+        'p7' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Product'],
+        'p8' => ['name' => 'Partner directory', 'status' => 'closed', 'team' => 'Marketing'],
+        'p9' => ['name' => 'Release notes', 'status' => 'open', 'team' => 'Product'],
+        'p10' => ['name' => 'Usage reports', 'status' => 'closed', 'team' => 'Platform'],
+        'p11' => ['name' => 'Website refresh', 'status' => 'open', 'team' => 'Design'],
     ];
 
     public function getTitle(): string
@@ -37,10 +43,11 @@ class Tables extends Page
                 return $project === null ? 'Select a project to open it.' : 'Selected project: ' . $project['name'];
             }),
             Table::make()->key('recent')
-                ->columns([TextColumn::make('name')->sortable(), StatusColumn::make('status')])
+                ->columns([TextColumn::make('name')->sortable(), StatusColumn::make('status'), TextColumn::make('team')])
                 ->filters([SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])])
                 ->defaultSort('name')
-                ->paginated([2, 5])
+                ->paginated([5, 10, 25])
+                ->defaultPaginationPageOption(5)
                 ->records(static function (array $filters, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator {
                     $projects = collect(self::PROJECTS);
 
@@ -57,7 +64,7 @@ class Tables extends Page
                     return new LengthAwarePaginator($projects->forPage($page, $recordsPerPage), $projects->count(), $recordsPerPage, $page);
                 })
                 ->recordUrl(static fn (Record $record): string => '/admin/tables?project=' . $record->key),
-            Section::make('Your saved project')->schema([
+            Section::make('Your saved project')->contained(false)->schema([
                 Table::make()->resource('projects')->list('saved'),
             ]),
         ]);

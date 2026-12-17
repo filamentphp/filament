@@ -75,6 +75,8 @@ The bound column names also supply the list's default `only()` selection. Callin
 
 `Filter` displays a text input and `SelectFilter` displays a select. The controls keep their state separate from a surrounding form. Configure [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) on the resource, not the page.
 
+Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+
 With inferred attributes, `sortable(true)` allows sorting by a bound column. With explicit attributes, the attribute must allow sorting. Use `sortable(false)` on a column to disable sorting in the table without changing that attribute's permissions for other readers.
 
 ## Customizing headings

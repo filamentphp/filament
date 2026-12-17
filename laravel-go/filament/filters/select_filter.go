@@ -103,7 +103,7 @@ func (f *SelectFilter) ForTable(ctx context.Context) (context.Context, filament.
 		ctx = context.WithValue(ctx, selectOptionsKey{f}, resolved)
 	}
 
-	return ctx, forms.NewSelect(f.name).Options(resolved.choices), nil
+	return ctx, forms.NewSelect(f.name).Placeholder("All").Options(resolved.choices), nil
 }
 
 // Clone returns a copy for a list to customize.

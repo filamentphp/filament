@@ -375,7 +375,7 @@ class Table extends Component
 
         foreach ($selection->filters as $filter) {
             $fields[] = $filter instanceof SelectFilter
-                ? Select::make($filter->getName())->options($filter->getOptions())
+                ? Select::make($filter->getName())->placeholder('All')->options($filter->getOptions())
                 : TextInput::make($filter->getName());
         }
 

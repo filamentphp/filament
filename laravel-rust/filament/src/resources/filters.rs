@@ -145,6 +145,7 @@ impl<A> Filter<A> {
         let name = self.name();
         Ok(if let Some(options) = self.options(access)? {
             Select::new(name)
+                .placeholder("All")
                 .options(
                     options
                         .iter()

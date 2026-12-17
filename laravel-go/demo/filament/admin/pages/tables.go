@@ -26,14 +26,20 @@ func newStatusColumn(name string) *statusColumn {
 	return column
 }
 
-type tableProject struct{ key, name, status string }
+type tableProject struct{ key, name, status, team string }
 
 var projects = []tableProject{
-	{"p1", "Oak", "open"},
-	{"p2", "Ash", "closed"},
-	{"p3", "Elm", "open"},
-	{"p4", "Fir", "closed"},
-	{"p7", "Oak", "open"},
+	{"p1", "Account migration", "open", "Platform"},
+	{"p2", "Brand guidelines", "closed", "Design"},
+	{"p3", "Customer portal", "open", "Product"},
+	{"p4", "Design system", "open", "Design"},
+	{"p5", "Email templates", "closed", "Marketing"},
+	{"p6", "Help centre", "open", "Support"},
+	{"p7", "Mobile checkout", "open", "Product"},
+	{"p8", "Partner directory", "closed", "Marketing"},
+	{"p9", "Release notes", "open", "Product"},
+	{"p10", "Usage reports", "closed", "Platform"},
+	{"p11", "Website refresh", "open", "Design"},
 }
 
 func Tables() *filament.Page {
@@ -49,17 +55,18 @@ func Tables() *filament.Page {
 			return "Select a project to open it.", nil
 		}),
 		tables.NewTable().Key("recent").
-			Columns(tables.NewTextColumn("name").Sortable(true), newStatusColumn("status")).
+			Columns(tables.NewTextColumn("name").Sortable(true), newStatusColumn("status"), tables.NewTextColumn("team")).
 			Filters([]filament.ListFilter{
 				filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
 			}).
 			DefaultSort("name").
-			Paginated(2, 5).
+			Paginated(5, 10, 25).
+			DefaultPaginationPageOption(5).
 			Records(loadProjects).
 			RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
 				return "/admin/tables?project=" + url.QueryEscape(record.Key.(string)), nil
 			}),
-		schemas.NewSection("Your saved project").Schema([]filament.Component{
+		schemas.NewSection("Your saved project").Contained(false).Schema([]filament.Component{
 			tables.NewTable().Resource("projects").List("saved"),
 		}),
 	))
@@ -82,7 +89,7 @@ func loadProjects(_ *filament.Context, options filament.ListOptions) (*paginatio
 	end := min(len(matches), start+options.PerPage)
 	var rows []filament.Record
 	for _, project := range matches[start:end] {
-		rows = append(rows, filament.Record{Key: project.key, Attributes: map[string]any{"name": project.name, "status": project.status}})
+		rows = append(rows, filament.Record{Key: project.key, Attributes: map[string]any{"name": project.name, "status": project.status, "team": project.team}})
 	}
 
 	return pagination.New(rows, len(matches), page), nil

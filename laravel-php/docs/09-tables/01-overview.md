@@ -77,6 +77,8 @@ On a resource instance, `table()` supplies the table that `configureTable()` rec
 
 `filters()` displays a select for `SelectFilter` and a text input for `Filter`. The controls keep their state separate from a surrounding form. Configure [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) on the resource, not the page.
 
+Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+
 `sortable()` makes an inferred attribute sortable. If you declare attributes explicitly, mark the attribute as sortable instead. Use `sortable(false)` on the column to hide sorting in the table.
 
 ## Customizing headings

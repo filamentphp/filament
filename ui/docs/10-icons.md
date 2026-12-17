@@ -203,10 +203,14 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.text-input.actions.hide-password` | `heroicon-m-eye-slash` | Button to hide the password in a text input |
 | `forms::components.text-input.actions.show-password` | `heroicon-m-eye` | Button to show the password in a text input |
 | `modal.close-button` | `heroicon-m-x-mark` | Button to close a modal |
+| `pagination.next-button` | `heroicon-m-chevron-right` | Button to go to the next page |
+| `pagination.previous-button` | `heroicon-m-chevron-left` | Button to go to the previous page |
 | `panels::topbar.group.toggle-button` | `heroicon-m-chevron-down` | Button to open a navigation group in the topbar |
 | `section.collapse-button` | `heroicon-m-chevron-down` | Button to collapse a section |
+| `tables::actions.filter` | `heroicon-m-funnel` | Button to open table filters |
+| `tables::empty-state` | `heroicon-o-inbox` | Empty table |
 | `tables::header-cell.sort-asc-button` | `heroicon-m-chevron-up` | Table column sorted in ascending order |
-| `tables::header-cell.sort-button` | `heroicon-m-chevron-down` | Sortable table column with no active sort |
+| `tables::header-cell.sort-button` | `heroicon-m-chevron-up-down` | Sortable table column with no active sort |
 | `tables::header-cell.sort-desc-button` | `heroicon-m-chevron-down` | Table column sorted in descending order |
 
 ## Bundling icons

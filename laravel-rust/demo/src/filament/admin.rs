@@ -52,7 +52,7 @@ fn projects() -> Resource<Project, Session> {
             Table::new()
                 .columns([TextColumn::new(Project::name).sortable(true)])
                 .default_sort(Project::name)
-                .empty_state_heading("Save a project on the Projects page to see it here."),
+                .empty_state_heading("No saved project yet"),
         )
         .lists([(
             "saved",

@@ -59,10 +59,14 @@ export const iconAliases = {
         'heroicon-m-eye-slash',
     'forms::components.text-input.actions.show-password': 'heroicon-m-eye',
     'modal.close-button': 'heroicon-m-x-mark',
+    'pagination.next-button': 'heroicon-m-chevron-right',
+    'pagination.previous-button': 'heroicon-m-chevron-left',
     'panels::topbar.group.toggle-button': 'heroicon-m-chevron-down',
     'section.collapse-button': 'heroicon-m-chevron-down',
+    'tables::actions.filter': 'heroicon-m-funnel',
+    'tables::empty-state': 'heroicon-o-inbox',
     'tables::header-cell.sort-asc-button': 'heroicon-m-chevron-up',
-    'tables::header-cell.sort-button': 'heroicon-m-chevron-down',
+    'tables::header-cell.sort-button': 'heroicon-m-chevron-up-down',
     'tables::header-cell.sort-desc-button': 'heroicon-m-chevron-down',
 } as const satisfies Record<string, string>
 

@@ -8,12 +8,18 @@ use laravel::session::Session;
 
 use crate::models::Project;
 
-const PROJECTS: [(&str, &str, &str); 5] = [
-    ("p1", "Oak", "open"),
-    ("p2", "Ash", "closed"),
-    ("p3", "Elm", "open"),
-    ("p4", "Fir", "closed"),
-    ("p7", "Oak", "open"),
+const PROJECTS: [(&str, &str, &str, &str); 11] = [
+    ("p1", "Account migration", "open", "Platform"),
+    ("p2", "Brand guidelines", "closed", "Design"),
+    ("p3", "Customer portal", "open", "Product"),
+    ("p4", "Design system", "open", "Design"),
+    ("p5", "Email templates", "closed", "Marketing"),
+    ("p6", "Help centre", "open", "Support"),
+    ("p7", "Mobile checkout", "open", "Product"),
+    ("p8", "Partner directory", "closed", "Marketing"),
+    ("p9", "Release notes", "open", "Product"),
+    ("p10", "Usage reports", "closed", "Platform"),
+    ("p11", "Website refresh", "open", "Design"),
 ];
 
 #[laravel::query]
@@ -41,10 +47,10 @@ pub fn page() -> Page {
             let selected = context.request().query::<Selection>().await?.project;
             Ok(PROJECTS
                 .iter()
-                .find(|(key, _, _)| Some(*key) == selected.as_deref())
+                .find(|(key, ..)| Some(*key) == selected.as_deref())
                 .map_or_else(
                     || "Select a project to open it.".to_owned(),
-                    |(_, name, _)| format!("Selected project: {name}"),
+                    |(_, name, ..)| format!("Selected project: {name}"),
                 ))
         }),
         Table::new()
@@ -52,19 +58,23 @@ pub fn page() -> Page {
             .columns((
                 TextColumn::new("name").sortable(true),
                 StatusColumn::new("status"),
+                TextColumn::new("team"),
             ))
             .filters([SelectFilter::new("status")
                 .options([("open", "Open"), ("closed", "Closed")])
                 .into()])
             .default_sort("name")
-            .paginated([2, 5])
+            .paginated([5, 10, 25])
+            .default_pagination_page_option(5)
             .records(load_projects)
             .record_url(
                 |_, record| async move { Ok(format!("/admin/tables?project={}", record.key)) },
             ),
-        Section::new("Your saved project").schema([Table::new()
-            .resource_from_extension::<Project, Session>("projects")
-            .list("saved")]),
+        Section::new("Your saved project")
+            .contained(false)
+            .schema([Table::new()
+                .resource_from_extension::<Project, Session>("projects")
+                .list("saved")]),
     ))
 }
 
@@ -74,14 +84,14 @@ async fn load_projects(
 ) -> laravel::Result<Paginator<Record<String>>> {
     let mut projects = PROJECTS
         .into_iter()
-        .filter(|(_, _, status)| {
+        .filter(|(_, _, status, _)| {
             options
                 .filters
                 .get("status")
                 .is_none_or(|value| value == status)
         })
         .collect::<Vec<_>>();
-    projects.sort_by_key(|(key, name, _)| (*name, *key));
+    projects.sort_by_key(|(key, name, ..)| (*name, *key));
     if matches!(options.direction, Direction::Desc) {
         projects.reverse();
     }
@@ -90,11 +100,12 @@ async fn load_projects(
         .into_iter()
         .skip(((options.page - 1) * options.per_page) as usize)
         .take(options.per_page as usize)
-        .map(|(key, name, status)| Record {
+        .map(|(key, name, status, team)| Record {
             key: key.to_owned(),
             attributes: [
                 ("name".to_owned(), name.into()),
                 ("status".to_owned(), status.into()),
+                ("team".to_owned(), team.into()),
             ]
             .into_iter()
             .collect(),

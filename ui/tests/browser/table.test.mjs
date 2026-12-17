@@ -87,9 +87,13 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
         },
     )
 
-    const status = page.getByLabel('Status')
-    const name = page.getByLabel('Project name')
+    const status = page.getByRole('combobox', { name: 'Status' })
+    const name = page.getByRole('textbox', { name: 'Project name' })
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
     const apply = page.getByRole('button', { name: 'Apply' })
+    await filters.press('Enter')
+    await expect(status).toBeFocused()
+    await checkAccessibility(page)
     await expect(page.locator('form')).toHaveCount(1)
     await expect(name).toHaveValue('')
     await status.selectOption('closed')
@@ -103,6 +107,11 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
 
     await apply.click()
     await expect(page.getByText('No matching projects')).toBeVisible()
+    await expect(filters).toBeFocused()
+    await expect(page.getByRole('navigation')).toHaveCount(0)
+    await expect(
+        page.getByRole('button', { name: 'Remove filter Project name: 0' }),
+    ).toBeVisible()
     expect(calls[0]).toEqual({
         form: 'settings',
         component: 'settings.projects',
@@ -116,20 +125,26 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
             direction: 'asc',
         },
     })
+    await filters.click()
     await status.selectOption('')
     await name.clear()
     await apply.click()
     await expect(page.getByText('Oak')).toBeVisible()
     expect(calls[1].arguments.filters).toEqual({})
 
+    await filters.click()
     await status.selectOption('open')
     await apply.click()
     await expect.poll(() => calls.length).toBe(3)
     expect(calls[2].arguments.filters).toEqual({ status: 'open' })
+    await filters.click()
     await page.getByRole('button', { name: 'Reset' }).click()
-    await expect(status).toHaveValue('')
     await expect.poll(() => calls.length).toBe(4)
     expect(calls[3].arguments.filters).toEqual({})
+    await filters.click()
+    await expect(status).toHaveValue('')
+    await status.press('Escape')
+    await expect(filters).toBeFocused()
     await page.getByRole('button', { name: 'Save' }).click()
     await expect.poll(() => calls.length).toBe(5)
     expect(calls[4]).toMatchObject({
@@ -178,7 +193,9 @@ test('a repeated table keeps its scoped attributes, selection and pending read a
     const id = await root.getAttribute('id')
     expect(id).toMatch(/^projects-.+/)
 
-    const status = page.getByLabel('Status')
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    await filters.click()
+    const status = page.getByRole('combobox', { name: 'Status' })
     await status.selectOption('closed')
     await page.getByRole('button', { name: 'Apply' }).click()
     await expect(page.getByText('Elm')).toBeVisible()
@@ -212,10 +229,13 @@ test('a repeated table keeps its scoped attributes, selection and pending read a
     })
     await expect(page.getByText('Fir')).toBeVisible()
     await expect(root).toHaveAttribute('id', id)
+    await filters.click()
     await expect(status).toHaveValue('closed')
+    await status.press('Escape')
 
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Oak')).toBeVisible()
+    await filters.click()
     await expect(status).toHaveValue('')
 })
 
@@ -247,7 +267,9 @@ test('refreshing a realtime summary preserves a sibling table’s page and draft
     await expect(page.getByText('Mounted')).toBeVisible()
     await page.getByRole('button', { name: 'Next' }).click()
     await expect(page.getByText('Elm')).toBeVisible()
-    await page.getByLabel('Project name').fill('Oak')
+    await page.getByRole('button', { name: 'Filters', exact: true }).click()
+    const name = page.getByLabel('Project name')
+    await name.fill('Oak')
 
     content = 'Updated'
     await page.evaluate(() =>
@@ -255,7 +277,9 @@ test('refreshing a realtime summary preserves a sibling table’s page and draft
     )
     await expect(page.getByText('Updated')).toBeVisible()
     await expect(page.getByText('Elm')).toBeVisible()
-    await expect(page.getByLabel('Project name')).toHaveValue('Oak')
+    await expect(name).toHaveValue('Oak')
+    await expect(name).toBeFocused()
+    await name.press('Escape')
     await page.getByRole('button', { name: 'Next' }).click()
     await expect.poll(() => reads).toEqual([2, 3])
 })
@@ -291,9 +315,18 @@ test('sorting, pagination and opening a record use the displayed selection, not 
     await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled()
     await checkAccessibility(page)
 
-    await page.getByLabel('Status').selectOption('open')
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    await filters.click()
+    const status = page.getByRole('combobox', { name: 'Status' })
+    await status.selectOption('open')
     await page.getByRole('button', { name: 'Apply' }).click()
-    await page.getByLabel('Status').selectOption('closed')
+    await filters.click()
+    await status.selectOption('closed')
+    await page.keyboard.press('Escape')
+    await expect(filters).toBeFocused()
+    await expect(
+        page.getByRole('button', { name: 'Remove filter Status: Open' }),
+    ).toBeVisible()
     await page.getByRole('button', { name: 'Next' }).click()
     await expect(page.getByText('Elm')).toBeVisible()
     await sort.press('Enter')
@@ -335,6 +368,38 @@ test('sorting, pagination and opening a record use the displayed selection, not 
     })
 })
 
+test('removing a filter keeps other applied filters separate from draft edits', async (context) => {
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [table],
+        ({ arguments: selection }) => {
+            calls.push(selection.filters)
+            return { result: table.props }
+        },
+    )
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const name = page.getByRole('textbox', { name: 'Project name' })
+    const status = page.getByRole('combobox', { name: 'Status' })
+    await filters.click()
+    await status.selectOption('open')
+    await name.fill('Oak')
+    await page.getByRole('button', { name: 'Apply filters' }).click()
+    await filters.click()
+    await name.fill('Elm')
+    await name.press('Escape')
+    const remove = page.getByRole('button', {
+        name: 'Remove filter Status: Open',
+    })
+    await remove.press('Enter')
+    await expect(remove).toHaveCount(0)
+    await expect(filters).toBeFocused()
+    expect(calls).toEqual([{ status: 'open', name: 'Oak' }, { name: 'Oak' }])
+    await filters.click()
+    await expect(status).toHaveValue('')
+    await expect(name).toHaveValue('Elm')
+})
+
 test('a failed read keeps the last page usable and unsafe record URLs never navigate', async (context) => {
     const page = await schemaPage(context, [table], (request) => {
         if (request.method === 'openRecord')
@@ -359,7 +424,7 @@ test('a failed read keeps the last page usable and unsafe record URLs never navi
     await next.click()
     await expect(page.getByText('Loading records…')).toBeVisible()
     await expect(next).toBeDisabled()
-    await expect(page.getByRole('button', { name: 'Apply' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Filters' })).toBeDisabled()
     await (await pending.promise).fulfill({ status: 422 })
     await expect(page.getByRole('alert')).toContainText(
         'Could not load records',
@@ -419,6 +484,7 @@ test('independent tables fit narrow RTL pages and expose only the controls the s
         '0',
         '',
     ])
+    await tables.last().getByRole('button', { name: 'Filters' }).click()
     await tables.last().getByRole('combobox', { name: 'Status' }).click()
     await page
         .getByRole('listbox')
@@ -427,6 +493,8 @@ test('independent tables fit narrow RTL pages and expose only the controls the s
     await expect(
         tables.last().getByRole('combobox', { name: 'Status' }),
     ).toHaveText('Closed')
+    await page.keyboard.press('Escape')
+    await tables.first().getByRole('button', { name: 'Filters' }).click()
     await expect(tables.first().getByLabel('Status')).toHaveValue('')
     expect(
         await page.locator('form').evaluate((form) => [...new FormData(form)]),

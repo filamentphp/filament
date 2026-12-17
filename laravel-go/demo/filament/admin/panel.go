@@ -61,7 +61,7 @@ func projects() *filament.Resource[models.Project] {
 			return query.WhereEq("owner", selection.owner)
 		}).
 		Table(tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true)).
-			DefaultSort("name").EmptyStateHeading("Save a project on the Projects page to see it here.")).
+			DefaultSort("name").EmptyStateHeading("No saved project yet")).
 		Lists(map[string]*filament.RecordList{
 			"saved": filament.NewRecordList().ModifyQueryUsing(func(ctx context.Context, query *model.Builder[models.Project]) *model.Builder[models.Project] {
 				selection, _ := ctx.Value(projectSelectionKey{}).(projectSelection)

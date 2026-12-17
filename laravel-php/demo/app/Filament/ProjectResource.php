@@ -22,7 +22,7 @@ class ProjectResource extends Resource
         return $table->columns([
             TextColumn::make('name')->sortable(),
             TextColumn::make('updated_at')->label('Last updated')->formatStateUsing(static fn (DateTimeInterface $state): string => $state->format('M j, Y')),
-        ])->defaultSort('name')->emptyStateHeading('Save a project on the Projects page to see it here.');
+        ])->defaultSort('name')->emptyStateHeading('No saved project yet');
     }
 
     public function getLists(): array
