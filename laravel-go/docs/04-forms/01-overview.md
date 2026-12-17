@@ -244,7 +244,7 @@ forms.NewTextInput("site_name").
 	Default("Acme Inc.")
 ```
 
-Text inputs and selects take a typed value, such as a `string`, and other fields take any value their state holds. A [repeater](repeater#setting-default-items) takes its starting items, and custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
+Text inputs take a `string`, [checkboxes](checkbox) take a `bool`, and selects take a `string` or `[]string`. A [repeater](repeater#setting-default-items) takes its starting items, and custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
 ## Disabling a field
 

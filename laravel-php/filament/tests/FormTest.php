@@ -3,6 +3,7 @@
 use Filament\Actions\Action;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
@@ -1070,12 +1071,17 @@ it('runs hooks in last-change order, bubbles once inside out and isolates config
                 return 'Preview';
             }),
             Text::make(static fn (Context $context): string => $context->get('log'))->key('preview'),
+            Checkbox::make('lead')->fixIndistinctState(static function (Set $set): bool {
+                $set('log', 'discarded');
+
+                return true;
+            }),
         ]),
     ])])->register();
 
     $this->postJson('/admin/settings', [
-        'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['a', 'b', 'a'],
-        'old' => ['a' => 23], 'state' => ['log' => '', 'a' => 'new', 'b' => 'new'],
+        'component' => 'profile', 'method' => 'afterStateUpdated', 'updated' => ['a', 'b', 'a', 'lead'],
+        'old' => ['a' => 23], 'state' => ['log' => '', 'a' => 'new', 'b' => 'new', 'lead' => true],
     ])->assertOk()->assertJsonPath('state.log', 'b a:23 inner outer ')->assertJsonPath('schema.3.props.content', 'b a:23 inner outer ');
 });
 

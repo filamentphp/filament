@@ -721,9 +721,13 @@ impl Form {
                 let resolved = field.for_validation(&at, state, resolved).await?;
 
                 if let Some(message) = field.validate_value(&at, &value, state, &resolved).await? {
-                    invalid
-                        .fields
-                        .insert(path.to_owned(), Value::String(message));
+                    let shows_all = &field.base().show_all_validation_messages;
+                    let error = if shows_all.resolve_in(&at, state).await? {
+                        Value::Array(vec![Value::String(message)])
+                    } else {
+                        Value::String(message)
+                    };
+                    invalid.fields.insert(path.to_owned(), error);
                     continue;
                 }
 

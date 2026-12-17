@@ -935,6 +935,8 @@ pub struct ResolvedField {
     pub(crate) path: String,
     pub(crate) label: String,
     pub(crate) helper_text: String,
+    /// Whether the wrapper keeps the label inline while rendering, independent of browser state.
+    pub(crate) fixed_inline_label: bool,
     pub(crate) required: bool,
     pub(crate) disabled: bool,
     pub(crate) hidden: bool,
@@ -1083,6 +1085,7 @@ impl dyn Field {
             path: path.to_owned(),
             label: base.label.resolve_in(context, state).await?,
             helper_text: base.helper_text.resolve_in(context, state).await?,
+            fixed_inline_label: false,
             required: base.required.resolve_in(context, state).await?,
             disabled: inherited.disabled || own.disabled,
             hidden: inherited.hidden || own.hidden,
@@ -1327,11 +1330,11 @@ impl dyn Field {
         context: &Context,
         state: &FormState,
         key: Option<String>,
-        resolution: &Resolution,
+        resolution: Resolution,
     ) -> laravel::Result<Node> {
         let base = self.base();
         let Resolution {
-            field: resolved,
+            field: mut resolved,
             inherited,
             own,
         } = resolution;
@@ -1352,10 +1355,6 @@ impl dyn Field {
         if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
             return Ok(node);
         }
-
-        let mut props = self
-            .props(&context.with_state(state.snapshot()), resolved)
-            .await?;
 
         // Whether the user can't change the field whatever they do in the form, which the
         // browser can't follow.
@@ -1407,6 +1406,11 @@ impl dyn Field {
         }
 
         shared = base.wrapper_props(shared, context, state).await?;
+        resolved.fixed_inline_label = shared.values.get("inlineLabel") == Some(&Value::Bool(true))
+            && !shared.expressions.contains_key("inlineLabel");
+        let mut props = self
+            .props(&context.with_state(state.snapshot()), &resolved)
+            .await?;
 
         let allow_html = &base.allow_html_validation_messages;
         if allow_html.resolve_in(context, state).await? {
@@ -1415,7 +1419,7 @@ impl dyn Field {
 
         // A field is disabled while any component around it is, so its expression is any of
         // theirs.
-        if let Some(expression) = inherited.disabled_expression(own) {
+        if let Some(expression) = inherited.disabled_expression(&own) {
             shared.expressions.insert("disabled".to_owned(), expression);
         }
 

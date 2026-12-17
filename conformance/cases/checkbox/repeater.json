@@ -1,5 +1,5 @@
 {
-    "description": "Inside a repeater, `fixIndistinctState()` makes the checkbox live, and checking it unchecks the same box in the other items. It also makes the box distinct, so two checked items fail on submit while one checked item passes.",
+    "description": "The last `fixIndistinctState()` call controls live updates, sibling changes and distinct validation without moving it after `declined()`. When two members become lead in one request, the last selection wins before the next hook reads it. Any number of members may be active.",
     "steps": [
         {
             "request": {
@@ -9,7 +9,9 @@
                     "component": "checkboxes",
                     "method": "afterStateUpdated",
                     "updated": [
-                        "members.b.lead"
+                        "members.a.lead",
+                        "members.b.lead",
+                        "members.b.active"
                     ],
                     "state": {
                         "terms": true,
@@ -20,14 +22,13 @@
                         "strict": false,
                         "consent": false,
                         "locked": true,
-                        "members": [
-                            "a",
-                            "b",
-                            "c"
-                        ],
+                        "members": ["a", "b", "c"],
                         "members.a.lead": true,
                         "members.b.lead": true,
-                        "members.c.lead": false
+                        "members.c.lead": false,
+                        "members.a.active": true,
+                        "members.b.active": true,
+                        "members.c.active": false
                     }
                 }
             },
@@ -36,8 +37,49 @@
                 "json": {
                     "$etc": true,
                     "state": {
+                        "strict": true,
                         "members.a.lead": false
-                    }
+                    },
+                    "schema": [
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "live": {
+                                                    "onBlur": false,
+                                                    "debounce": null
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "live": null
+                                            }
+                                        }
+                                    ]
+                                },
+                                "$any",
+                                "$any"
+                            ]
+                        },
+                        "$any"
+                    ]
                 }
             }
         },
@@ -57,14 +99,13 @@
                         "strict": false,
                         "consent": false,
                         "locked": true,
-                        "members": [
-                            "a",
-                            "b",
-                            "c"
-                        ],
+                        "members": ["a", "b", "c"],
                         "members.a.lead": true,
                         "members.b.lead": true,
-                        "members.c.lead": false
+                        "members.c.lead": false,
+                        "members.a.active": false,
+                        "members.b.active": true,
+                        "members.c.active": false
                     }
                 }
             },
@@ -95,14 +136,13 @@
                         "strict": false,
                         "consent": false,
                         "locked": true,
-                        "members": [
-                            "a",
-                            "b",
-                            "c"
-                        ],
+                        "members": ["a", "b", "c"],
                         "members.a.lead": false,
                         "members.b.lead": true,
-                        "members.c.lead": false
+                        "members.c.lead": false,
+                        "members.a.active": true,
+                        "members.b.active": true,
+                        "members.c.active": false
                     }
                 }
             },

@@ -54,6 +54,7 @@ test('a `checkbox` updates a `simple-header` and sends booleans through a regula
                         props: {
                             name: 'weekly',
                             label: 'Weekly summary',
+                            inline: true,
                             helperText: 'Delivered by email.',
                             extraInputAttributes: { id: 'summary' },
                             live: { onBlur: false, debounce: null },

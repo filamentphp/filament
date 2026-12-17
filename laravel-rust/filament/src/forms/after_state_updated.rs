@@ -39,6 +39,17 @@ impl AfterStateUpdated {
         })
     }
 
+    /// Replacing a setting keeps its hook in order and doesn't restore a cleared hook.
+    pub(super) fn replace(&mut self, previous: &Self, hook: &Self) {
+        if let Some(index) = self
+            .0
+            .iter()
+            .position(|item| Arc::ptr_eq(item, &previous.0[0]))
+        {
+            Arc::make_mut(&mut self.0)[index] = Arc::clone(&hook.0[0]);
+        }
+    }
+
     pub(crate) fn run(&self, context: Context) -> CallbackFuture<()> {
         let hooks = Arc::clone(&self.0);
 

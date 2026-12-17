@@ -838,8 +838,11 @@ class Form extends Component
         }
 
         $bubbled = [];
+        $laterUpdates = $hooked > 0 ? array_fill_keys($updated, true) : [];
 
         foreach ($hooked > 0 ? $updated : [] as $path) {
+            unset($laterUpdates[$path]);
+
             // Resolve again only after a hook changed the values, as a hook may attach hooks to later paths.
             foreach ($this->resolved($context, $state, $key, $memo)[2][$path] ?? [] as $field) {
                 // A collection and its children can change together. Run its hook once during bubbling.
@@ -851,7 +854,10 @@ class Form extends Component
                     /** @var Field $component */
                     $component = $field->component;
                     $old = isset($request['old'][$path]) ? $component->toBrowser($field->context($context, $state), $request['old'][$path]) : null;
-                    $component->callAfterStateUpdated($field->context($context, $state, true, $old));
+                    $here = $field->context($context, $state, true, $old);
+                    $here->laterUpdates = $laterUpdates;
+                    $component->callAfterStateUpdated($here);
+                    unset($here);
                     $bubbled["direct:{$field->key}:{$field->path}"] = true;
                 }
             }

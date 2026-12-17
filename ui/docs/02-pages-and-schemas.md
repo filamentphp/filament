@@ -21,7 +21,7 @@ The `center` component centers its child schema in the available space and accep
 
 ### Rendering authentication pages
 
-The Inertia page `filament/Auth` receives `panel` with empty navigation and `authPage` of type `AuthPage`. It renders `title`, `schema` and optional `schemaLayout`. A `simple-header` displays its `heading`, optional `logo` text and a child schema for the subheading. A `checkbox` binds a boolean value using `FieldProps`.
+The Inertia page `filament/Auth` receives `panel` with empty navigation and `authPage` of type `AuthPage`. It renders `title`, `schema` and optional `schemaLayout`. A `simple-header` displays its `heading`, optional `logo` text and a child schema for the subheading. A `checkbox` binds a boolean value using `CheckboxFieldProps`.
 
 On these pages, [`useField()`](custom-fields#binding-a-field-to-its-state) keeps changes local. Live updates and component methods aren't available.
 

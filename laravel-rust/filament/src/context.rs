@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -200,6 +200,7 @@ pub struct Context {
     pub(crate) fill_paths: Arc<HashMap<String, BTreeSet<String>>>,
     state: FormState,
     old: Value,
+    pub(crate) later_updates: Option<Arc<HashSet<String>>>,
     item: Option<(String, usize)>,
     pub(crate) parent_repeater: Option<Arc<ParentRepeater>>,
     pub(crate) item_state: Option<ItemStateResolver>,
@@ -249,6 +250,7 @@ impl Context {
             fill_paths: Arc::default(),
             state: FormState::default(),
             old: Value::Null,
+            later_updates: None,
             item: None,
             parent_repeater: None,
             item_state: None,

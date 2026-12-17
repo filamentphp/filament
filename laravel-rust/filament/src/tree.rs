@@ -1191,7 +1191,7 @@ impl Tree {
                 Inner::Field(field) => {
                     let resolution = self.resolve_field(index, context, state).await?;
                     let mut node = field
-                        .render(&at, state, entry.key.clone(), &resolution)
+                        .render(&at, state, entry.key.clone(), resolution)
                         .await?;
 
                     if !node.hidden {

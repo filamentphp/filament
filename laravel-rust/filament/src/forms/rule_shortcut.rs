@@ -25,6 +25,7 @@ use laravel_http::http::identity::Identify;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+use super::field::FieldRules;
 use super::{CallbackFuture, FieldBase, ResolvedField, get_path, relative};
 use crate::Context;
 use crate::props::Prop;
@@ -179,12 +180,41 @@ impl RuleShortcut {
         }
     }
 
+    /// Replace just this declaration, even if a later `one_of()` moved its position.
+    pub(super) fn replace(&self, field: &mut FieldBase, replacement: Self) {
+        for rules in &mut field.rules {
+            if let FieldRules::Shortcut(shortcut) = rules
+                && Arc::ptr_eq(&shortcut.build, &self.build)
+            {
+                *shortcut = replacement;
+                return;
+            }
+        }
+    }
+
     /// A shortcut for one fixed rule.
     #[must_use]
     pub fn rule(name: &'static str, rule: Rule) -> Self {
         Self::new(name, Vec::new(), move |_, _| {
             let rule = rule.clone();
             async move { Ok(vec![rule]) }
+        })
+    }
+
+    pub(super) fn rule_when(
+        name: &'static str,
+        build: fn() -> Rule,
+        condition: Prop<bool>,
+    ) -> Self {
+        Self::new(name, Vec::new(), move |context, _| {
+            let condition = condition.clone();
+            async move {
+                Ok(if condition.resolve(&context).await? {
+                    vec![build()]
+                } else {
+                    Vec::new()
+                })
+            }
         })
     }
 

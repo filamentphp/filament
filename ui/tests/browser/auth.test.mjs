@@ -118,7 +118,11 @@ function account(
                 ? {
                       type: 'checkbox',
                       key: 'form.remember',
-                      props: { name: 'remember', label: 'Remember me' },
+                      props: {
+                          name: 'remember',
+                          label: 'Remember me',
+                          inline: true,
+                      },
                   }
                 : input(
                       'password_confirmation',
@@ -577,12 +581,20 @@ test('a custom account form submits boolean fields and clears renamed passwords'
                 {
                     type: 'checkbox',
                     key: 'form.updates',
-                    props: { name: 'updates', label: 'Email updates' },
+                    props: {
+                        name: 'updates',
+                        label: 'Email updates',
+                        inline: true,
+                    },
                 },
                 {
                     type: 'checkbox',
                     key: 'form.terms',
-                    props: { name: 'terms', label: 'Accept terms' },
+                    props: {
+                        name: 'terms',
+                        label: 'Accept terms',
+                        inline: false,
+                    },
                 },
             ]),
         ],

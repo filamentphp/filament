@@ -3,6 +3,7 @@
 namespace Filament\Forms\Components;
 
 use Filament\Context;
+use Filament\Expression;
 use Filament\Forms\Components\Concerns\CanBeAccepted;
 use Filament\Forms\Components\Concerns\CanBeInline;
 use Filament\Forms\Components\Concerns\HasBooleanState;
@@ -29,9 +30,11 @@ class Checkbox extends Field
 
     public function getProps(Context $context): array
     {
-        return [
-            ...parent::getProps($context),
-            'inline' => $this->isInline($context),
-        ];
+        $props = parent::getProps($context);
+        $props['inline'] = ($props['inlineLabel'] ?? false) && ! ($this->isLabelInline instanceof Expression)
+            ? false
+            : $this->isInline($context);
+
+        return $props;
     }
 }

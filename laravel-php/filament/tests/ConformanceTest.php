@@ -1344,17 +1344,27 @@ class ConformanceFixture
 
     protected static function checkboxesPage(): Page
     {
+        $strict = Expression::state('strict')->isTrue();
+
         return Page::make('checkboxes')->content([static::recordingForm('checkboxes', [
-            Checkbox::make('terms')->accepted(),
-            Checkbox::make('newsletter'),
-            Checkbox::make('minor')->declined(),
-            Checkbox::make('confirmed')->required(),
-            Checkbox::make('stacked')->inline(false),
+            Checkbox::make('terms')->in(['1'])->same('locked')->accepted()->showAllValidationMessages()
+                ->validationMessages(['accepted' => 'Accept the :attribute to continue.']),
+            Checkbox::make('newsletter')->accepted()->accepted(false),
+            Checkbox::make('minor')->declined()->declined(static fn (Get $get): bool => $get('strict') === true)
+                ->showAllValidationMessages(),
+            Checkbox::make('confirmed')->required()->showAllValidationMessages(),
+            Checkbox::make('stacked')->inline($strict)->inline(false),
             Checkbox::make('strict'),
-            Checkbox::make('consent')->accepted(Expression::state('strict')->isTrue())->inline(Expression::state('strict')->isTrue()),
-            Checkbox::make('locked')->default(Expression::value(true)->isTrue())->disabled(),
+            Checkbox::make('consent')->accepted()->same('strict')->accepted($strict)->inline($strict),
+            Checkbox::make('locked')->default(Expression::value(true)->isTrue())->disabled()
+                ->inlineLabel(static fn (): bool => true)
+                ->inline(static fn (): bool => throw new LogicException('An inline label overrides the checkbox layout.')),
             Repeater::make('members')->defaultItems(0)->schema([
-                Checkbox::make('lead')->fixIndistinctState(),
+                Checkbox::make('lead')->fixIndistinctState(false)->declined(Expression::state('active')->is(false))->fixIndistinctState()
+                    ->afterStateUpdated(static function (Context $context): void {
+                        $context->set('/strict', $context->get('/members.a.lead') === false);
+                    }),
+                Checkbox::make('active')->fixIndistinctState()->fixIndistinctState(false),
             ]),
         ], ['terms' => 'true', 'newsletter' => 1, 'minor' => '0', 'confirmed' => null, 'stacked' => '1'])]);
     }

@@ -4,13 +4,15 @@ title: Checkbox
 
 ## Introduction
 
-The checkbox allows you to interact with a boolean value. It holds `true` or `false`, starts unchecked, and submits `false` when unchecked, which decodes as a `bool`:
+A checkbox starts unchecked. It submits `true` when checked and `false` when unchecked:
 
 ```rust
 use filament::forms::Checkbox;
 
 Checkbox::new("is_admin")
 ```
+
+Use a `bool` in your submission type:
 
 ```rust
 use serde::Deserialize;
@@ -21,13 +23,13 @@ struct Settings {
 }
 ```
 
-A loaded value checks the box unless it's blank, `false`, `0` or `"0"`, so `1`, `"1"` and `"true"` check it, and `null`, an empty string or an empty list leaves it unchecked.
+When filling the form, blank values, `false`, `0` and `"0"` leave the box unchecked. Other values, including the string `"false"`, check it.
 
 See [forms](overview) for filling, submitting, visibility, labels and callbacks.
 
 ## Setting a default value
 
-You may check the box by default with the `default()` method:
+You may check the box with `default(true)` when the form has no value for the field:
 
 ```rust
 use filament::forms::Checkbox;
@@ -55,7 +57,7 @@ Checkbox::new("is_admin")
 
 ## Checkbox validation
 
-As well as the rules on the [validation](validation) page, a checkbox has rules for whether it must be checked. Because `false` is a value, `required(true)` accepts an unchecked box.
+An unchecked box has a value, `false`, so [`required(true)`](validation) accepts it. Use `accepted(true)` to require `true` or `declined(true)` to require `false`.
 
 ### Accepted validation
 
@@ -68,7 +70,7 @@ Checkbox::new("terms_of_service")
     .accepted(true)
 ```
 
-You may pass a condition to apply the rule only sometimes:
+You may pass a condition to apply the rule only to business accounts:
 
 ```rust
 use filament::expression::state;
@@ -82,7 +84,7 @@ Checkbox::new("terms_of_service")
 
 ### Declined validation
 
-You may require the box to be unchecked with the `declined()` method:
+You may require the box to be unchecked with `declined(true)`. Like `accepted()`, it takes a condition:
 
 ```rust
 use filament::forms::Checkbox;
@@ -95,13 +97,16 @@ Checkbox::new("is_under_18")
 
 ## Allowing one checked item in a repeater
 
-Inside a [repeater](repeater), `fix_indistinct_state()` unchecks the box in the other items when the user checks it in one. It also makes the checkbox `distinct()` and `live()`:
+Inside a [repeater](repeater), `fix_indistinct_state(true)` unchecks the box in the other items when the user checks it in one. It also makes the checkbox [`distinct()`](repeater#distinct-state-validation) and `live(true)`:
 
 ```rust
 use filament::forms::{Checkbox, Repeater};
 
 Repeater::new("members")
-    .schema([Checkbox::new("is_owner").fix_indistinct_state(true)])
+    .schema([
+        Checkbox::new("is_owner")
+            .fix_indistinct_state(true),
+    ])
 ```
 
 <DynamicSetting language="rust" methods="fix_indistinct_state()" expressions="none" />

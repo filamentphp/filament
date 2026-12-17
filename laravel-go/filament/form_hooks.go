@@ -20,7 +20,7 @@ type hookIdentity struct {
 func (f *formSettings) runHooks(ctx *Context, key string, updated []string, old map[string]any, direct map[hookIdentity]bool) error {
 	var resolved *tree
 
-	for _, path := range updated {
+	for position, path := range updated {
 		// Only a hook can change the schema while these paths are processed.
 		if resolved == nil {
 			var err error
@@ -50,6 +50,7 @@ func (f *formSettings) runHooks(ctx *Context, key string, updated []string, old 
 
 			if hook := field.afterUpdated; hook != nil {
 				here := resolved.contextFor(ctx, index, ctx.State)
+				here.laterUpdates = updated[position+1:]
 
 				// Without an old value, a hook gets nil, even for a multiple
 				// select.

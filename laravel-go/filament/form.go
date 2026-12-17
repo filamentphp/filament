@@ -613,7 +613,11 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			}
 
 			if message != "" {
-				invalid[entry.path] = message
+				if fieldResolved.showAll {
+					invalid[entry.path] = []string{message}
+				} else {
+					invalid[entry.path] = message
+				}
 				if _, text := value.(string); text {
 					validating.Set(entry.path, value)
 				}

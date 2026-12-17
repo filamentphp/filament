@@ -885,23 +885,51 @@ fn checkboxes() -> Page {
     Page::new("checkboxes").content([recording_into(
         "checkboxes",
         vec![
-            Checkbox::new("terms").accepted(true).into(),
-            Checkbox::new("newsletter").into(),
-            Checkbox::new("minor").declined(true).into(),
-            Checkbox::new("confirmed").required(true).into(),
-            Checkbox::new("stacked").inline(false).into(),
+            Checkbox::new("terms")
+                .one_of(["1"])
+                .same("locked")
+                .accepted(true)
+                .show_all_validation_messages(true)
+                .validation_messages([("accepted", "Accept the :attribute to continue.")])
+                .into(),
+            Checkbox::new("newsletter").accepted(true).accepted(false).into(),
+            Checkbox::new("minor")
+                .declined(true)
+                .declined(|context: Context| async move { Ok(context.get("strict") == true) })
+                .show_all_validation_messages(true)
+                .into(),
+            Checkbox::new("confirmed").required(true).show_all_validation_messages(true).into(),
+            Checkbox::new("stacked").inline(strict()).inline(false).into(),
             Checkbox::new("strict").into(),
             Checkbox::new("consent")
+                .accepted(true)
+                .same("strict")
                 .accepted(strict())
                 .inline(strict())
                 .into(),
             Checkbox::new("locked")
                 .default(value(true).is_true())
                 .disabled(true)
+                .inline_label(|_: Context| async { Ok(true) })
+                .inline(|_: Context| async {
+                    Err(laravel::Error::msg("an inline label overrides the checkbox layout"))
+                })
                 .into(),
             Repeater::new("members")
                 .default_items(0)
-                .schema([Checkbox::new("lead").fix_indistinct_state(true)])
+                .schema([
+                    Checkbox::new("lead")
+                        .fix_indistinct_state(false)
+                        .declined(state("active").is(false))
+                        .fix_indistinct_state(true)
+                        .after_state_updated(|context| async move {
+                            context.set("/strict", context.get("/members.a.lead") == false);
+                            Ok(())
+                        }),
+                    Checkbox::new("active")
+                        .fix_indistinct_state(true)
+                        .fix_indistinct_state(false),
+                ])
                 .into(),
         ],
         received,
