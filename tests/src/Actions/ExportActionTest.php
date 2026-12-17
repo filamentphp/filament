@@ -20,6 +20,7 @@ use Filament\Tests\Fixtures\Exports\ActionPostExporter;
 use Filament\Tests\Fixtures\Exports\ExportActions;
 use Filament\Tests\Fixtures\Exports\ExportTable;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\PostMetadata;
 use Filament\Tests\Fixtures\Models\User;
 use Illuminate\Bus\ChainedBatch;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -330,6 +331,36 @@ it('exports every record once in the order of the table when the records are spl
             ->orderByRaw('case when rating = ? then 0 else 1 end', [4]),
         [...range(2, 29, 3), ...range(1, 28, 3), ...range(3, 30, 3)],
     ],
+]);
+
+it('exports in the order of a table column that sorts by a relationship aggregate', function (bool $isDefaultSort): void {
+    if ($isDefaultSort) {
+        Table::configureUsing(static fn (Table $table) => $table->defaultSort('metadata_count', 'desc'));
+    }
+
+    $postWithMetadata = Post::factory()->create(['title' => 'With metadata', 'rating' => 5]);
+    PostMetadata::factory()->for($postWithMetadata)->create();
+    Post::factory()->create(['title' => 'Without metadata', 'rating' => 5]);
+
+    $livewire = livewire(ExportTable::class);
+
+    if (! $isDefaultSort) {
+        $livewire->sortTable('metadata_count', 'desc');
+    }
+
+    $livewire
+        ->callAction(TestAction::make('export')->table(), data: ['minimum' => 3])
+        ->assertHasNoFormErrors();
+
+    $export = Export::query()->sole();
+    $csv = CsvReader::fromString(implode('', iterator_to_array(app(CsvExportContentGenerator::class)($export), preserve_keys: false)));
+    $csv->setHeaderOffset(0);
+
+    expect($export->successful_rows)->toBe(2)
+        ->and(array_column(iterator_to_array($csv->getRecords()), 'Title'))->toBe(['With metadata', 'Without metadata']);
+})->with([
+    'sorted by the user' => [false],
+    'default sort' => [true],
 ]);
 
 it('does not multiply joined export rows across chunks when no sort is configured on PostgreSQL', function (): void {
