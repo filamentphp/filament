@@ -8,16 +8,16 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::filters::{Filter, Filters};
-use super::{Record, Resource, Rule, project};
+use super::{AttributeName, IntoAttributeNames, Record, Resource, Rule, project};
 
 /// A bounded list of records. Named lists inherit unspecified settings from the default list.
 #[derive(Debug)]
 pub struct RecordList<A> {
-    only: Option<Vec<&'static str>>,
+    only: Option<Vec<AttributeName>>,
     conditions: Vec<Rule<A, Condition>>,
     filters: Option<Filters<A>>,
-    sorts: Option<Vec<&'static str>>,
-    default_sort: Option<(Option<&'static str>, Direction)>,
+    sorts: Option<Vec<AttributeName>>,
+    default_sort: Option<(Option<AttributeName>, Direction)>,
     page_sizes: Option<Vec<u64>>,
 }
 
@@ -37,8 +37,8 @@ impl<A> RecordList<A> {
 
     /// Narrows the resource's readable attributes for this list.
     #[must_use]
-    pub fn only(mut self, names: impl IntoIterator<Item = &'static str>) -> Self {
-        self.only = Some(names.into_iter().collect());
+    pub fn only<Kind>(mut self, names: impl IntoAttributeNames<'static, Kind>) -> Self {
+        self.only = Some(names.into_attribute_names());
         self
     }
 
@@ -65,8 +65,8 @@ impl<A> RecordList<A> {
 
     /// Limits callers to a subset of sortable attributes.
     #[must_use]
-    pub fn sorts(mut self, names: impl IntoIterator<Item = &'static str>) -> Self {
-        self.sorts = Some(names.into_iter().collect());
+    pub fn sorts<Kind>(mut self, names: impl IntoAttributeNames<'static, Kind>) -> Self {
+        self.sorts = Some(names.into_attribute_names());
         self
     }
 
@@ -79,8 +79,8 @@ impl<A> RecordList<A> {
 
     /// Sorts by a readable field when the caller doesn't request a sort.
     #[must_use]
-    pub fn default_sort(mut self, name: &'static str) -> Self {
-        self.default_sort = Some((Some(name), Direction::Asc));
+    pub fn default_sort(mut self, name: impl Into<AttributeName>) -> Self {
+        self.default_sort = Some((Some(name.into()), Direction::Asc));
         self
     }
 
@@ -150,8 +150,8 @@ pub struct Paginate<'a, M: Model, A> {
     resource: &'a Resource<M, A>,
     access: &'a A,
     list: Option<String>,
-    filters: Vec<(String, Value)>,
-    sort: Option<String>,
+    filters: Vec<(AttributeName<String>, Value)>,
+    sort: Option<AttributeName<String>>,
     direction: Direction,
     page: u64,
     per_page: Option<u64>,
@@ -177,14 +177,18 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
         self
     }
 
-    /// Requires a permitted, readable field to equal a string, number, or boolean.
-    pub fn filter(mut self, name: impl Into<String>, value: impl Into<Value>) -> Self {
+    /// Requests a declared filter by name. A model column supplies its Rust field name.
+    pub fn filter(
+        mut self,
+        name: impl Into<AttributeName<String>>,
+        value: impl Into<Value>,
+    ) -> Self {
         self.filters.push((name.into(), value.into()));
         self
     }
 
     /// Orders by a permitted, readable field, breaking ties by primary key.
-    pub fn sort(mut self, name: impl Into<String>) -> Self {
+    pub fn sort(mut self, name: impl Into<AttributeName<String>>) -> Self {
         self.sort = Some(name.into());
         self
     }
@@ -225,6 +229,7 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
         let qualified = |name: &str| db::col(format!("{}.{name}", M::META.table));
         let mut required = Vec::new();
         for (name, value) in &self.filters {
+            let name = name.resolve::<M>()?;
             let filter = filters
                 .iter()
                 .find(|filter| filter.name() == name)
@@ -270,23 +275,42 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Paginate<'a, M, A> {
                 ),
             };
             let size = list.page_size(defaults, self.page, self.per_page)?;
-            let sorts = list.sorts.as_ref().or(defaults.sorts.as_ref());
-            let (sort, direction) = match self.sort.as_deref() {
-                Some(name) if sorts.is_none_or(|names| names.contains(&name)) => {
-                    (Some(name), self.direction)
+            let requested = self
+                .sort
+                .as_ref()
+                .map(AttributeName::resolve::<M>)
+                .transpose()?;
+            let (sort, direction) = if let Some(name) = requested {
+                if let Some(sorts) = list.sorts.as_ref().or(defaults.sorts.as_ref()) {
+                    for field in sorts {
+                        field.resolve::<M>()?;
+                    }
+                    if !sorts.iter().any(|field| field.name == name) {
+                        return Err(laravel::Error::msg("invalid resource sort"));
+                    }
                 }
-                Some(_) => return Err(laravel::Error::msg("invalid resource sort")),
-                None => list
-                    .default_sort
-                    .or(defaults.default_sort)
-                    .unwrap_or((None, Direction::Asc)),
+                (Some(name), self.direction)
+            } else if let Some((field, direction)) = list
+                .default_sort
+                .as_ref()
+                .or(defaults.default_sort.as_ref())
+            {
+                (
+                    field
+                        .as_ref()
+                        .map(AttributeName::resolve::<M>)
+                        .transpose()?,
+                    *direction,
+                )
+            } else {
+                (None, Direction::Asc)
             };
 
             let only = list.only.as_deref().or(defaults.only.as_deref());
-            let attributes =
-                self.resource
-                    .attributes
-                    .selected(self.access, only, self.sort.as_deref())?;
+            let attributes = self
+                .resource
+                .attributes
+                .selected(self.access, only, requested)?;
             let filters = match (&list.filters, &defaults.filters) {
                 (Some(filters), defaults) => {
                     filters.resolve::<M>(self.access, defaults.as_ref())?

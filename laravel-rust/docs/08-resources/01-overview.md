@@ -22,16 +22,18 @@ use crate::models::{Project, User};
 fn projects() -> Resource<Project, User> {
     Resource::new(Project::query)
         .attributes([
-            Attribute::new("name")
+            Attribute::new(Project::name)
                 .sortable(true),
-            Attribute::new("status"),
+            Attribute::new(Project::status),
         ])
 }
 ```
 
 This example allows every caller to read every project in the model's query. Without `attributes()`, callers still receive each record's key.
 
-Use Rust field names, even when `#[column]` maps them to different database columns. Each attribute must map to one column and Serde must always publish it under its original name with its native value. Use `readable()` to restrict access, not Serde renames or conditional serialization.
+Wherever you specify an attribute, you may pass a column from the resource's model or a Rust field name. `Attribute::new(Project::name)` and `Attribute::new("name")` both select the `name` field, even when `#[column]` maps it to a different database column.
+
+Each attribute must map to one column and Serde must always publish it under its original name with its native value. If several fields map to the same column, pass the field name as a string. Use `readable()` to restrict access, not Serde renames or conditional serialization.
 
 ## Registering a resource on a panel
 
@@ -106,24 +108,21 @@ fn project_list<A>() -> RecordList<A> {
             Filter::new("cost")
                 .attribute(Project::budget),
         ])
-        .default_sort("name")
+        .sorts([Project::name])
+        .default_sort(Project::name)
         .paginated([10, 25])
 }
 ```
 
-By default, both filters use the attribute of the same name. Pass a column from the resource's model to infer the Rust field name and value type, even when the database column has a different name.
+By default, both filters use the attribute of the same name. Passing a model column instead of a string to `new()` or `attribute()` also tells Filament how to interpret the filter value. For example, on PostgreSQL, `Filter::new(Invoice::organization_id)` binds a UUID instead of text if `organization_id` is a UUID.
 
 For a typed `SelectFilter`, option keys must deserialize to the column's type. Use `Filter` for booleans.
 
 Use `attribute()` to target another attribute. Here, callers can filter by `cost` when the resource makes `budget` readable. Use `without_attribute()` to restore the attribute and type inferred by `new()`.
 
-You may also use strings, such as `Filter::new("status")` or `.attribute("budget")`. Use the Rust field name if several fields map to the same column.
+After `paginate()`, request a declared filter by name, such as `.filter(Project::status, "open")` or `.filter("status", "open")`. For a filter with a different name, use that name, such as `.filter("cost", 100)`. Records must match every supplied filter. To filter by primary key, declare it as a readable attribute too.
 
-On PostgreSQL, pass the model column for non-primary UUIDs, such as `Filter::new(Invoice::organization_id)`, so Filament binds a UUID instead of text.
-
-Pass the filter name and serialized value after `paginate()`, for example `projects.paginate(&user).filter("status", "open").await?`. Records must match every supplied filter. To filter by primary key, declare it as a readable attribute too.
-
-Callers can sort by any `sortable(true)` attribute. Use `sorts(["name"])` to limit those choices, `sorts([])` to offer none or `without_sorts()` to restore the inherited choices.
+Callers can sort by any `sortable(true)` attribute. Use `sorts()` to limit those choices, `sorts([])` to offer none or `without_sorts()` to restore the inherited choices.
 
 `default_sort()` may use any readable field. Ties use the primary key in the same direction.
 
@@ -143,13 +142,15 @@ use crate::models::Project;
 fn active_list<A>() -> RecordList<A> {
     RecordList::new()
         .filter(Project::active.eq(true))
-        .only(["name", "status"])
+        .only([Project::name, Project::status])
 }
 ```
 
 Named lists inherit the default list's query restrictions and settings. Each `filter()` adds a condition and may accept a callback receiving the caller. List conditions don't affect `find()`, so you can still look up an inactive project by key.
 
-`only()` selects attributes by name. The `active` list still accepts the `status` filter, but excludes `budget` and its `cost` filter.
+The `active` list still accepts the `status` filter, but excludes `budget` and its `cost` filter. To mix column types or combine columns and strings in `only()` or `sorts()`, use a tuple, such as `.only((Project::name, Project::budget, "status"))`.
+
+Tuples and arrays of model columns accept up to 12 items. For longer selections, use a `Vec` of columns of the same type or convert mixed items to `filament::resources::AttributeName` with `.into()`.
 
 Use `only([])` to return just the key or `without_only()` to restore the inherited selection. If `only()` excludes the inherited default sort field, choose another with `default_sort()` or clear it with `without_default_sort()`.
 
@@ -184,7 +185,7 @@ async fn read_projects(
 }
 ```
 
-`find()` returns `None` for a missing or unavailable record. Use `find(&user, 42).only(["name"])` to narrow the readable attributes or `only([])` to return just the key.
+`find()` returns `None` for a missing or unavailable record. Use `find(&user, 42).only([Project::name])` to narrow the readable attributes or `only([])` to return just the key.
 
 `paginate()` returns a Laravel `Paginator` starting on page 1, even without a configured list. Use `page.items()` for the records and `page.total()` for the number of matching records across all pages.
 
@@ -248,8 +249,8 @@ async fn active_projects(
 
     projects.paginate(membership)
         .list("active")
-        .filter("status", "open")
-        .sort("name")
+        .filter(Project::status, "open")
+        .sort(Project::name)
         .direction(Direction::Desc)
         .page(2)
         .per_page(25)

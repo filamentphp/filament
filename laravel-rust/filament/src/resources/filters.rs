@@ -1,6 +1,5 @@
 //! Equality filters for a resource's lists.
 
-use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
@@ -10,6 +9,8 @@ use laravel::model::{Column, Field, Model};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+
+use super::AttributeName;
 
 type Options = BTreeMap<String, (Value, String)>;
 type Bind = fn(&Value) -> laravel::Result<Expr>;
@@ -25,36 +26,24 @@ fn option_key(value: &Value) -> Option<String> {
 /// A filter's field name, optionally supplied by a typed Laravel model column.
 #[derive(Clone, Copy, Debug)]
 pub struct FilterAttribute {
-    name: &'static str,
-    column: Option<(TypeId, Bind)>,
+    field: AttributeName,
+    bind: Option<Bind>,
 }
 
 impl From<&'static str> for FilterAttribute {
     fn from(name: &'static str) -> Self {
-        Self { name, column: None }
+        Self {
+            field: name.into(),
+            bind: None,
+        }
     }
 }
 
 impl<M: Model, T: DeserializeOwned + IntoExpr> From<Column<M, T>> for FilterAttribute {
     fn from(column: Column<M, T>) -> Self {
-        let mut fields = M::META
-            .columns
-            .iter()
-            .filter(|field| field.name == column.name());
-        let field = fields
-            .next()
-            .expect("a model column must belong to its model");
-        assert!(
-            fields.next().is_none(),
-            "filter column [{}] maps to multiple model fields, use a field name instead",
-            column.name()
-        );
-
         Self {
-            name: field.field,
-            column: Some((TypeId::of::<M>(), |value| {
-                Ok(db::expr(T::deserialize(value)?))
-            })),
+            field: column.into(),
+            bind: Some(|value| Ok(db::expr(T::deserialize(value)?))),
         }
     }
 }
@@ -82,7 +71,7 @@ impl Filter {
     /// Identifies this filter when amending inherited filters.
     #[must_use]
     pub fn name(&self) -> &'static str {
-        self.name.name
+        self.name.field.name
     }
 
     /// Maps the filter to another field name or typed model column.
@@ -100,7 +89,7 @@ impl Filter {
     }
 
     pub(super) fn attribute_name(&self) -> &'static str {
-        self.attribute.unwrap_or(self.name).name
+        self.attribute.unwrap_or(self.name).field.name
     }
 
     pub(super) fn bind<M: Model>(&self, field: &Field<M>, value: &Value) -> laravel::Result<Expr> {
@@ -113,11 +102,11 @@ impl Filter {
             value
         };
 
-        match (value, self.attribute.unwrap_or(self.name).column) {
+        match (value, self.attribute.unwrap_or(self.name).bind) {
             (Value::Null | Value::Array(_) | Value::Object(_), _) => Err(laravel::Error::msg(
                 "a resource filter needs a scalar value",
             )),
-            (_, Some((_, bind))) => bind(value),
+            (_, Some(bind)) => bind(value),
             (_, None) if field.name == M::META.key.name() => {
                 Ok(db::expr(M::Key::deserialize(value)?))
             }
@@ -232,13 +221,7 @@ impl<A> Filters<A> {
                 return Err(laravel::Error::msg("invalid or duplicate resource filter"));
             }
             for attribute in [Some(filter.name), filter.attribute].into_iter().flatten() {
-                if let Some((model, _)) = attribute.column
-                    && model != TypeId::of::<M>()
-                {
-                    return Err(laravel::Error::msg(
-                        "filter column must belong to the resource model",
-                    ));
-                }
+                attribute.field.resolve::<M>()?;
             }
         }
         Ok(filters)

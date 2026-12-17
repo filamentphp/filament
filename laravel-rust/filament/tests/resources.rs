@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::resources::filters::{Filter, SelectFilter};
 use filament::resources::{
-    Attribute, AttributeGroup, Record, RecordList, RegisteredResource, Resource,
+    Attribute, AttributeGroup, AttributeName, Record, RecordList, RegisteredResource, Resource,
 };
 use filament::schemas::Text;
 use filament::{Context, Page, Panel};
@@ -337,11 +337,13 @@ async fn a_panel_uses_the_model_name_key_and_mapped_columns_and_keeps_earlier_re
             Resource::<_, Access>::new(SalesRegion::query)
                 .slug("work")
                 .without_slug()
-                .attributes([Attribute::new("name")])
+                .attributes(|_: &Access| [Attribute::new(SalesRegion::name).sortable(true)])
                 .list(
                     RecordList::new()
+                        .only([SalesRegion::name])
                         .filters([Filter::new("name")])
-                        .default_sort("name")
+                        .sorts([SalesRegion::name])
+                        .default_sort(SalesRegion::name)
                         .default_sort_direction(Direction::Desc),
                 )
                 .into(),
@@ -372,21 +374,88 @@ async fn a_panel_uses_the_model_name_key_and_mapped_columns_and_keeps_earlier_re
             .insert([
                 values! {code: "CA", region_name: "North"},
                 values! {code: "US", region_name: "North"},
+                values! {code: "AU", region_name: "South"},
             ])
             .await?;
         let regions = panel.resource::<SalesRegion, Access>("sales-regions")?;
         let region = regions
             .find(&access, "CA".to_owned())
+            .only([SalesRegion::name])
             .await?
             .expect("region");
         assert_eq!(region.key, "CA");
         assert_eq!(region.attributes["name"], "North");
+        assert_eq!(regions.paginate(&access).await?.items()[0].key, "AU");
+        let ascending = regions.paginate(&access).sort(SalesRegion::name).await?;
+        assert_eq!(ascending.items()[0].key, "CA");
+        let north = regions
+            .paginate(&access)
+            .filter(SalesRegion::name, "North")
+            .await?;
+        assert_eq!(north.total(), 2);
+        assert_eq!(north.items()[0].key, "US");
+        assert!(regions.paginate(&access).sort("region_name").await.is_err());
         let regions = regions.paginate(&access).filter("name", "North").await?;
         assert_eq!(regions.items()[0].key, "US");
         Ok::<_, laravel::Error>(())
     })
     .await
     .expect("registered resources");
+}
+
+#[laravel::test]
+async fn columns_from_a_different_model_cannot_stand_in_for_a_field_of_the_same_name() {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let projects = || {
+            Resource::new(Project::query)
+                .attributes([Attribute::new(Project::name).sortable(true)])
+                .list(RecordList::new().filters([Filter::new(Project::name)]))
+        };
+        let foreign = SalesRegion::name;
+        assert!(projects().find(&(), 1).only([foreign]).await.is_err());
+        assert!(projects().paginate(&()).sort(foreign).await.is_err());
+        assert!(
+            projects()
+                .paginate(&())
+                .filter(foreign, "Oak")
+                .await
+                .is_err()
+        );
+        assert!(
+            projects()
+                .attributes([Attribute::new(foreign)])
+                .paginate(&())
+                .await
+                .is_err()
+        );
+        assert!(
+            projects()
+                .list(RecordList::new().only([foreign]))
+                .paginate(&())
+                .await
+                .is_err()
+        );
+        assert!(
+            projects()
+                .list(RecordList::new().sorts([foreign]))
+                .paginate(&())
+                .sort("name")
+                .await
+                .is_err()
+        );
+        assert!(
+            projects()
+                .list(RecordList::new().default_sort(foreign))
+                .paginate(&())
+                .await
+                .is_err()
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("foreign columns");
 }
 
 #[model]
@@ -505,7 +574,7 @@ struct AliasedProject {
 }
 
 #[test]
-#[should_panic(expected = "filter column [status] maps to multiple model fields")]
+#[should_panic(expected = "column [status] maps to multiple model fields")]
 fn a_typed_filter_requires_a_unique_field_for_its_column() {
     let _ = Filter::new(AliasedProject::state);
 }
@@ -567,7 +636,7 @@ async fn named_lists_and_lookups_work_independently_of_the_default_list() {
             ]);
         let record = projects
             .find(&access, 1)
-            .only(["name", "organization_id", "budget"])
+            .only((Project::name, Project::organization_id, "budget"))
             .await?
             .expect("record");
         assert_eq!(json!(record.attributes), json!({"name": "Oak"}));
@@ -596,10 +665,21 @@ async fn named_lists_and_lookups_work_independently_of_the_default_list() {
             ])
             .list(
                 RecordList::new()
-                    .only(["active"])
+                    .only(vec![Project::active])
                     .filters([Filter::new("active"), Filter::new("name")])
-                    .sorts(["name"]),
+                    .sorts([Project::name, Project::status].into_iter().take(1)),
             );
+        let mut selection: Vec<AttributeName> = vec![Project::name.into()];
+        selection.push(Project::active.into());
+        let record = projects
+            .find(&access, 1)
+            .only(selection)
+            .await?
+            .expect("project");
+        assert_eq!(
+            json!(record.attributes),
+            json!({"name": "Oak", "active": true})
+        );
         let inactive = projects.paginate(&access).filter("active", false).await?;
         assert_eq!(inactive.items()[0].key, 3);
         assert_eq!(
@@ -644,11 +724,11 @@ async fn a_list_rejects_excluded_options_before_querying_and_can_replace_its_set
         let list = || {
             RecordList::new()
                 .filters([Filter::new("budget")])
-                .sorts(["name", "budget"])
+                .sorts((Project::name, Project::budget))
                 .paginated([2, 10])
                 .default_sort("name")
                 .default_sort_direction(Direction::Desc)
-                .only(["name"])
+                .only([Project::name])
         };
         let projects = Resource::new(Project::query)
             .attributes([
@@ -664,7 +744,13 @@ async fn a_list_rejects_excluded_options_before_querying_and_can_replace_its_set
         db::listen(move |_| {
             counter.fetch_add(1, Ordering::Relaxed);
         });
-        assert!(projects.paginate(&access).sort("budget").await.is_err());
+        assert!(
+            projects
+                .paginate(&access)
+                .sort(Project::budget)
+                .await
+                .is_err()
+        );
         assert!(
             projects
                 .paginate(&access)
@@ -690,7 +776,13 @@ async fn a_list_rejects_excluded_options_before_querying_and_can_replace_its_set
             projects.paginate(&access).per_page(2).await?.items()[0].key,
             1
         );
-        assert!(projects.paginate(&access).sort("name").await.is_err());
+        assert!(
+            projects
+                .paginate(&access)
+                .sort(Project::name)
+                .await
+                .is_err()
+        );
         Ok::<_, laravel::Error>(())
     })
     .await
@@ -735,6 +827,13 @@ async fn select_filters_match_only_the_last_options_on_the_mapped_attribute() {
         );
         let page = projects.paginate(&()).filter("cost", 0).await?;
         assert_eq!(page.items()[0].key, 6);
+        assert!(
+            projects
+                .paginate(&())
+                .filter(Project::budget, 0)
+                .await
+                .is_err()
+        );
         let page = projects.paginate(&()).filter("cost", "0").await?;
         assert_eq!(page.items()[0].key, 6);
         for value in [json!(10), json!(false), json!(0.0), Value::Null] {

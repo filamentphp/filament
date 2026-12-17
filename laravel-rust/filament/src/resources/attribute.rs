@@ -3,22 +3,22 @@ use std::fmt;
 
 use laravel::model::{Field, Model};
 
-use super::Rule;
+use super::{AttributeName, Rule};
 
 /// A model field offered by a resource.
 #[derive(Debug)]
 pub struct Attribute<A> {
-    name: &'static str,
+    field: AttributeName,
     readable: Rule<A, bool>,
     sortable: Rule<A, bool>,
 }
 
 impl<A> Attribute<A> {
-    /// Uses the Rust field name, even for a mapped database column.
+    /// Accepts a Rust field name or a model column, such as `Project::name`.
     #[must_use]
-    pub fn new(name: &'static str) -> Self {
+    pub fn new(name: impl Into<AttributeName>) -> Self {
         Self {
-            name,
+            field: name.into(),
             readable: true.into(),
             sortable: false.into(),
         }
@@ -81,7 +81,7 @@ impl<A> AttributeGroup<A> {
 
 impl<A> From<Attribute<A>> for AttributeGroup<A> {
     fn from(attribute: Attribute<A>) -> Self {
-        Self::new(attribute.name).attributes([attribute])
+        Self::new(attribute.field.name).attributes([attribute])
     }
 }
 
@@ -97,23 +97,28 @@ impl<A> Attributes<A> {
     pub(super) fn selected<M: Model>(
         &self,
         access: &A,
-        only: Option<&[&str]>,
+        only: Option<&[AttributeName<&str>]>,
         sort: Option<&str>,
     ) -> laravel::Result<Vec<&'static Field<M>>> {
+        if let Some(names) = only {
+            for name in names {
+                name.resolve::<M>()?;
+            }
+        }
         let dynamic = self.using.as_ref().map(|select| select(access));
         let mut seen = BTreeSet::new();
         let mut fields = Vec::new();
         for group in dynamic.as_ref().unwrap_or(&self.fixed) {
             let allowed = (group.readable.0)(access);
             for attribute in &group.attributes {
-                let name = attribute.name;
+                let name = attribute.field.resolve::<M>()?;
                 if name.is_empty() || !seen.insert(name) {
                     return Err(laravel::Error::msg(format!(
                         "invalid or duplicate resource attribute [{name}]"
                     )));
                 }
                 if !allowed
-                    || only.is_some_and(|names| !names.contains(&name))
+                    || only.is_some_and(|names| !names.iter().any(|item| item.name == name))
                     || !(attribute.readable.0)(access)
                 {
                     continue;

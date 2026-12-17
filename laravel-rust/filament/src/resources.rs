@@ -1,6 +1,7 @@
 //! Panel-local, scoped reads of Laravel models.
 
 mod attribute;
+mod attribute_name;
 pub mod filters;
 mod record_list;
 
@@ -20,6 +21,7 @@ use serde_json::{Map, Value};
 
 use crate::forms::BoxFuture;
 pub use attribute::{Attribute, AttributeGroup, Attributes};
+pub use attribute_name::{AttributeName, IntoAttributeNames};
 pub use record_list::{Paginate, RecordList};
 
 type Scope<M, A> = Box<dyn Fn(&A, Builder<M>) -> Builder<M> + Send + Sync>;
@@ -225,13 +227,13 @@ pub struct Find<'a, M: Model, A> {
     resource: &'a Resource<M, A>,
     access: &'a A,
     key: M::Key,
-    only: Option<Vec<&'a str>>,
+    only: Option<Vec<AttributeName<&'a str>>>,
 }
 
 impl<'a, M: Model, A> Find<'a, M, A> {
-    /// Narrows the readable attributes returned alongside the key.
-    pub fn only(mut self, names: impl IntoIterator<Item = &'a str>) -> Self {
-        self.only = Some(names.into_iter().collect());
+    /// Narrows the readable attributes by field name or model column.
+    pub fn only<Kind>(mut self, names: impl IntoAttributeNames<'a, Kind>) -> Self {
+        self.only = Some(names.into_attribute_names());
         self
     }
 }
