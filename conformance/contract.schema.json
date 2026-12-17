@@ -1880,14 +1880,26 @@
             "type": "object",
             "properties": {
                 "label": {
-                    "type": [
-                        "string",
-                        "null"
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "null"
+                        }
                     ]
                 },
                 "contained": {
                     "type": "boolean",
                     "description": "Draws a border around the group. Defaults to true."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Visually hides the legend while keeping its accessible name."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Marks the legend as required without changing child validation."
                 },
                 "extraAttributes": {
                     "$ref": "#/definitions/ExtraAttributes"
@@ -1898,6 +1910,30 @@
             ],
             "additionalProperties": false,
             "description": "A semantic group of related schema components, named by its legend."
+        },
+        "TextContent": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "html": {
+                            "type": "string"
+                        },
+                        "plain": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "html",
+                        "plain"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "Ordinary text, or explicit HTML with its plain-text equivalent."
         },
         "SectionProps": {
             "type": "object",
@@ -2140,30 +2176,6 @@
             ],
             "additionalProperties": false,
             "description": "The `props` of a `text` component."
-        },
-        "TextContent": {
-            "anyOf": [
-                {
-                    "type": "string"
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "html": {
-                            "type": "string"
-                        },
-                        "plain": {
-                            "type": "string"
-                        }
-                    },
-                    "required": [
-                        "html",
-                        "plain"
-                    ],
-                    "additionalProperties": false
-                }
-            ],
-            "description": "Ordinary text, or explicit HTML with its plain-text equivalent."
         },
         "TextSize": {
             "type": "string",

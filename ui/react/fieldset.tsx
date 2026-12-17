@@ -2,10 +2,13 @@ import type { ReactNode } from 'react'
 
 import type { FieldsetProps } from '../core/contract'
 import { withAttributes } from './input-attributes'
+import { InlineContent } from './rich-content'
 
 export function Fieldset({
     label,
     contained = true,
+    hiddenLabel,
+    markedAsRequired,
     extraAttributes,
     children,
 }: FieldsetProps & { children?: ReactNode }) {
@@ -14,13 +17,29 @@ export function Fieldset({
             {...withAttributes(extraAttributes, {
                 className: [
                     'fi-sc-fieldset fi-fieldset',
+                    hiddenLabel && 'fi-fieldset-label-hidden',
                     !contained && 'fi-fieldset-not-contained',
                 ]
                     .filter(Boolean)
                     .join(' '),
             })}
         >
-            {label && <legend>{label}</legend>}
+            {label && (
+                <legend>
+                    <InlineContent content={label} links={!hiddenLabel} />
+                    {markedAsRequired && (
+                        <>
+                            <sup
+                                aria-hidden="true"
+                                className="fi-fieldset-label-required-mark"
+                            >
+                                *
+                            </sup>
+                            <span className="fi-sr-only"> (required)</span>
+                        </>
+                    )}
+                </legend>
+            )}
             {children}
         </fieldset>
     )

@@ -117,7 +117,7 @@ fn mapping() -> ModelPersistence<Article> {
 }
 
 #[laravel::test]
-async fn persistence_loads_and_writes_fields_in_root_and_related_section_slots() {
+async fn persistence_loads_and_writes_fields_in_root_section_slots_and_related_fieldsets() {
     for fieldset in [false, true] {
         let selected = Arc::new(AtomicU64::new(0));
         let editing = Arc::clone(&selected);

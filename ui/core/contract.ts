@@ -317,9 +317,13 @@ export interface CenterProps {
 
 /** A semantic group of related schema components, named by its legend. */
 export interface FieldsetProps {
-    label: string | null
+    label: TextContent | null
     /** Draws a border around the group. Defaults to true. */
     contained?: boolean
+    /** Visually hides the legend while keeping its accessible name. */
+    hiddenLabel?: boolean
+    /** Marks the legend as required without changing child validation. */
+    markedAsRequired?: boolean
     extraAttributes?: ExtraAttributes
 }
 

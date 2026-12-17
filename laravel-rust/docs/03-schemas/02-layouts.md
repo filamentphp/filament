@@ -26,27 +26,103 @@ Center::new()
 
 Use `without_max_width()` to remove the limit. To align components in a row instead, use `Schema::center()`.
 
+## Adding a simple header
+
+Use `SimpleHeader` for a centered page heading. You may add a text logo above it with `logo()` and components below it with `schema()`:
+
+```rust
+use filament::schemas::{SimpleHeader, Text};
+
+SimpleHeader::new("Welcome back")
+    .logo("Workspace")
+    .schema([
+        Text::new("Sign in to view your projects."),
+    ])
+```
+
+<DynamicSetting language="rust" methods="heading() logo()" expressions="browser" />
+
 ## Grouping fields in a fieldset
 
-Use `Fieldset` to group components under a legend. Each fieldset has a border and a two-column grid from 64rem wide by default, with one column on narrower screens:
+Use `Fieldset` to group related components under a legend. It has a border and two columns from 64rem wide by default. You may set a different grid with `columns()`:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::{Breakpoint, Fieldset};
+
+Fieldset::new("Address")
+    .columns([(Breakpoint::Default, 1), (Breakpoint::Md, 2)])
+    .schema([
+        TextInput::new("city"),
+        TextInput::new("country"),
+    ])
+```
+
+The legend names the group for screen readers. Each field keeps its own label and validation messages. A fieldset may contain fields, read-only entries and nested layouts, and does not submit or save data on its own.
+
+You may replace the legend with `label()`, or remove it with `label("")`. Keep a meaningful legend when the group needs an accessible name. `columns()` updates only the breakpoints you set, retaining the default two columns at `lg` unless you override it.
+
+<DynamicSetting language="rust" methods="label()" expressions="browser" />
+
+### Using HTML in the legend
+
+You may pass an `HtmlString` to `new()` or `label()` for an HTML legend. Filament sanitizes it to inline formatting before rendering:
+
+```rust
+use filament::HtmlString;
+use filament::forms::TextInput;
+use filament::schemas::Fieldset;
+
+Fieldset::new(HtmlString::new("<strong>Billing</strong> address"))
+    .schema([
+        TextInput::new("city"),
+        TextInput::new("country"),
+    ])
+```
+
+### Hiding the legend
+
+Use `hidden_label(true)` to visually hide the legend while keeping the group's accessible name:
 
 ```rust
 use filament::forms::TextInput;
 use filament::schemas::Fieldset;
 
-Fieldset::new("Contact")
+Fieldset::new("Address")
+    .hidden_label(true)
     .schema([
-        TextInput::new("name"),
-        TextInput::new("email")
-            .email(),
+        TextInput::new("city"),
+        TextInput::new("country"),
     ])
 ```
 
-The legend names the group for screen readers. Each field keeps its own label and validation messages. Keep a meaningful legend when the group needs an accessible name.
+Use `hidden_label(false)` to show it again. Removing the legend with `label("")` also removes its accessible name.
 
-Use `label()` to replace the legend, or `label("")` to clear it. `new()` accepts the same values as `label()`.
+Links in a hidden legend render as text so they cannot receive focus.
 
-<DynamicSetting language="rust" methods="label()" expressions="browser" />
+<DynamicSetting language="rust" methods="hidden_label()" expressions="browser" />
+
+### Marking the legend as required
+
+Use `mark_as_required(true)` to show a required mark beside the legend. The group announces the mark to screen readers; it does not make its child fields required or change their validation:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Fieldset;
+
+Fieldset::new("Address")
+    .mark_as_required(true)
+    .schema([
+        TextInput::new("city")
+            .required(true),
+        TextInput::new("country")
+            .required(true),
+    ])
+```
+
+Use `mark_as_required(false)` to remove the mark. Child validation rules do not add a group-level mark automatically.
+
+<DynamicSetting language="rust" methods="mark_as_required()" expressions="browser" />
 
 ### Removing the border from a fieldset
 
@@ -63,44 +139,9 @@ Fieldset::new("Contact")
 
 <DynamicSetting language="rust" methods="contained()" expressions="browser" />
 
-### Setting the fieldset columns
+Use `contained(true)` to restore the border.
 
-Use `columns()` to override the default grid. Repeated calls merge only the breakpoints you set, so the default two columns at `Lg` remain unless you override them:
-
-```rust
-use filament::forms::TextInput;
-use filament::schemas::{Breakpoint, Fieldset};
-
-Fieldset::new("Address")
-    .columns([(Breakpoint::Default, 1), (Breakpoint::Md, 3), (Breakpoint::Lg, 3)])
-    .schema([
-        TextInput::new("city"),
-        TextInput::new("region"),
-        TextInput::new("country"),
-    ])
-```
-
-### Nesting components and state
-
-A fieldset's `schema()` may contain fields, entries and other layouts, including nested fieldsets. Use `state_path("contact")` to [nest its children's state](overview#nesting-state), and `key("contact")` to address the component independently of that state.
-
-Fieldsets inherit the usual visibility, disabled state, schema callbacks and [relationship](../forms/persistence#saving-owned-relationships) configuration. They do not submit or save data themselves: fields inside them follow the form's submission rules, and relationship persistence requires its usual explicit configuration.
-
-## Adding a simple header
-
-Use `SimpleHeader` for a centered page heading. You may add a text logo above it with `logo()` and components below it with `schema()`:
-
-```rust
-use filament::schemas::{SimpleHeader, Text};
-
-SimpleHeader::new("Welcome back")
-    .logo("Workspace")
-    .schema([
-        Text::new("Sign in to view your projects."),
-    ])
-```
-
-<DynamicSetting language="rust" methods="heading() logo()" expressions="browser" />
+Like other containers, fieldsets support [state paths](overview#nesting-state), visibility, disabling, [schema callbacks](overview#working-out-components-from-the-forms-state) and [relationships](../forms/persistence#saving-owned-relationships).
 
 ## Grid system
 

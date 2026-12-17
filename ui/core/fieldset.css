@@ -9,6 +9,38 @@
 
         margin-inline-start: calc(var(--spacing, 0.25rem) * -2);
         font-weight: var(--font-weight-medium, 500);
+
+        & .fi-fieldset-label-required-mark {
+            @apply ms-0.5;
+
+            color: var(--fi-danger-text-color);
+            font-size: inherit;
+            vertical-align: baseline;
+        }
+
+        & > .fi-sr-only {
+            @apply sr-only;
+        }
+
+        & a {
+            @apply rounded-fi-small underline underline-offset-2;
+
+            color: inherit;
+            overflow-wrap: anywhere;
+
+            &:hover {
+                @apply decoration-2;
+            }
+
+            &:focus-visible {
+                outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+                outline-offset: var(--fi-focus-offset);
+            }
+        }
+    }
+
+    &.fi-fieldset-label-hidden > legend {
+        @apply sr-only;
     }
 
     &.fi-fieldset-not-contained {

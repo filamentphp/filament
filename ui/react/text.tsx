@@ -1,5 +1,3 @@
-import { useMemo, useSyncExternalStore } from 'react'
-
 import type { TextProps, TextSize } from '../core/contract'
 import { semanticColors, type ColorMap } from '../core/colors'
 import { Badge } from './badge'
@@ -8,7 +6,7 @@ import { useComponentColor } from './colors'
 import { Icon } from './icon'
 import { EntryValue } from './infolists/entry'
 import { withAttributes } from './input-attributes'
-import { sanitizeRichContent } from './rich-content'
+import { InlineContent } from './rich-content'
 
 const knownSizes: string[] = ['xs', 'sm', 'md', 'lg', 'xl']
 const knownWeights: string[] = [
@@ -50,8 +48,6 @@ export const textColors: ColorMap = {
     ],
 }
 
-const subscribe = () => () => {}
-
 export function Text({
     content,
     color,
@@ -82,25 +78,8 @@ export function Text({
     })
     const semanticColor = semantic ? color : 'gray'
     weight = weight !== null && knownWeights.includes(weight) ? weight : null
-    // Keep the server's plain text until React has hydrated it.
-    const source = useSyncExternalStore(
-        subscribe,
-        () => (typeof content === 'string' ? null : content.html),
-        () => null,
-    )
-    const html = useMemo(
-        () =>
-            source &&
-            sanitizeRichContent(source, {
-                inline: true,
-                links: !copyable && !badge,
-            }).html,
-        [source, copyable, badge],
-    )
-    const label = html ? (
-        <span dangerouslySetInnerHTML={{ __html: html }} />
-    ) : (
-        plain
+    const label = (
+        <InlineContent content={content} links={!copyable && !badge} />
     )
     const iconNode = icon && <Icon name={icon} size={iconSize ?? 'sm'} />
     const displayed = badge ? (

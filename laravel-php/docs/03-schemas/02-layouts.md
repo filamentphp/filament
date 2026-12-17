@@ -64,7 +64,67 @@ The legend names the group for screen readers. Each field keeps its own label an
 
 You may replace the legend with `label()`, or remove it with `label(null)`. Keep a meaningful legend when the group needs an accessible name. `columns()` updates only the breakpoints you set, retaining the default two columns at `lg` unless you override it.
 
-<DynamicSetting language="php" methods="label() contained()" expressions="browser" />
+<DynamicSetting language="php" methods="label()" expressions="browser" />
+
+### Using HTML in the legend
+
+You may pass an `HtmlString` to `make()` or `label()` for an HTML legend. Filament sanitizes it to inline formatting before rendering:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Fieldset;
+use Illuminate\Support\HtmlString;
+
+Fieldset::make(new HtmlString('<strong>Billing</strong> address'))
+    ->schema([
+        TextInput::make('city'),
+        TextInput::make('country'),
+    ]);
+```
+
+### Hiding the legend
+
+Use `hiddenLabel()` to visually hide the legend while keeping the group's accessible name:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Fieldset;
+
+Fieldset::make('Address')
+    ->hiddenLabel()
+    ->schema([
+        TextInput::make('city'),
+        TextInput::make('country'),
+    ]);
+```
+
+Use `hiddenLabel(false)` to show it again. Removing the legend with `label(null)` also removes its accessible name.
+
+Links in a hidden legend render as text so they cannot receive focus.
+
+<DynamicSetting language="php" methods="hiddenLabel()" expressions="browser" />
+
+### Marking the legend as required
+
+Use `markAsRequired()` to show a required mark beside the legend. The group announces the mark to screen readers; it does not make its child fields required or change their validation:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Fieldset;
+
+Fieldset::make('Address')
+    ->markAsRequired()
+    ->schema([
+        TextInput::make('city')
+            ->required(),
+        TextInput::make('country')
+            ->required(),
+    ]);
+```
+
+Use `markAsRequired(false)` or `markAsRequired(null)` to remove the mark. Child validation rules do not add a group-level mark automatically.
+
+<DynamicSetting language="php" methods="markAsRequired()" expressions="browser" />
 
 ### Removing the border from a fieldset
 
@@ -82,7 +142,11 @@ Fieldset::make('Address')
     ]);
 ```
 
-Use `contained()` or `contained(true)` to restore the border. Like other containers, fieldsets support [state paths](overview#nesting-state), visibility, disabling and [relationships](../forms/persistence).
+Use `contained()` or `contained(true)` to restore the border.
+
+<DynamicSetting language="php" methods="contained()" expressions="browser" />
+
+Like other containers, fieldsets support [state paths](overview#nesting-state), visibility, disabling, [schema callbacks](overview#working-out-components-from-the-forms-state) and [relationships](../forms/persistence#saving-owned-relationships).
 
 ## Grid system
 

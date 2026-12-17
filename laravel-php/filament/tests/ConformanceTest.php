@@ -723,8 +723,10 @@ class ConformanceFixture
         return Page::make('fieldsets')->content([static::recordingForm('fieldsets', [
             TextInput::make('mode')->default('edit')->live(),
             Fieldset::make('Replaced')
-                ->label(static fn (Context $context): string => $context->getString('/mode') === 'edit' ? 'Contact' : 'Updated contact')
+                ->label(static fn (Context $context): HtmlString => new HtmlString($context->getString('/mode') === 'edit' ? '<strong>Contact</strong>' : '<em>Updated contact</em>'))
                 ->contained(static fn (Context $context): bool => $context->getString('/mode') === 'edit')
+                ->hiddenLabel(static fn (Context $context): bool => $context->getString('/mode') === 'view')
+                ->markAsRequired(static fn (Context $context): bool => $context->getString('/mode') === 'edit')
                 ->key('contact')->statePath('contact')
                 ->columns(['default' => 1, 'md' => 3])
                 ->disabled(Expression::state('/mode')->is('locked'))
@@ -734,9 +736,17 @@ class ConformanceFixture
                     TextEntry::make('plan')->state('Team'),
                     Fieldset::make(Expression::when(Expression::state('/mode')->is('edit'), then: 'Address', otherwise: 'Location'))
                         ->key('address')->statePath('address')->contained(false)->columns(1)
+                        ->hiddenLabel(Expression::state('/mode')->is('view'))
+                        ->markAsRequired(Expression::state('/mode')->is('edit'))
                         ->schema([TextInput::make('city')->required()->default('Paris')]),
                 ]),
-            Fieldset::make('Defaults')->key('defaults')->schema([Text::make('Default columns')]),
+            Fieldset::make(new HtmlString('<strong>Defaults</strong>'))->key('defaults')
+                ->hiddenLabel(Expression::state('/mode')->is('view'))->hiddenLabel(false)
+                ->markAsRequired(Expression::state('/mode')->is('edit'))->markAsRequired(null)
+                ->schema([
+                    Text::make('Default columns'),
+                    Fieldset::make('')->key('empty'),
+                ]),
             Fieldset::make('Server hidden')->key('secret')->statePath('secret')->hidden()
                 ->schema([TextInput::make('token')->default('server')]),
         ])]);

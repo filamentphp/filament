@@ -33,8 +33,13 @@
                                             "type": "fieldset",
                                             "key": "fieldsets.contact",
                                             "props": {
-                                                "label": "Contact",
-                                                "contained": true
+                                                "label": {
+                                                    "html": "<strong>Contact</strong>",
+                                                    "plain": "Contact"
+                                                },
+                                                "contained": true,
+                                                "hiddenLabel": false,
+                                                "markedAsRequired": true
                                             },
                                             "schemaLayout": {
                                                 "columns": {
@@ -67,7 +72,9 @@
                                                     "key": "fieldsets.contact.address",
                                                     "props": {
                                                         "label": "Address",
-                                                        "contained": false
+                                                        "contained": false,
+                                                        "hiddenLabel": false,
+                                                        "markedAsRequired": true
                                                     },
                                                     "expressions": {
                                                         "label": {
@@ -87,6 +94,26 @@
                                                                 },
                                                                 {
                                                                     "value": "Location"
+                                                                }
+                                                            ]
+                                                        },
+                                                        "hiddenLabel": {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "view"
+                                                                }
+                                                            ]
+                                                        },
+                                                        "markedAsRequired": {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "edit"
                                                                 }
                                                             ]
                                                         }
@@ -109,10 +136,23 @@
                                         {
                                             "$etc": true,
                                             "type": "fieldset",
-                                            "props": { "label": "Defaults" },
+                                            "props": {
+                                                "label": {
+                                                    "html": "<strong>Defaults</strong>",
+                                                    "plain": "Defaults"
+                                                }
+                                            },
                                             "schemaLayout": {
                                                 "columns": { "lg": 2 }
-                                            }
+                                            },
+                                            "schema": [
+                                                "$any",
+                                                {
+                                                    "$etc": true,
+                                                    "type": "fieldset",
+                                                    "props": { "label": null }
+                                                }
+                                            ]
                                         },
                                         {
                                             "type": "fieldset",
@@ -179,8 +219,13 @@
                         {
                             "$etc": true,
                             "props": {
-                                "label": "Updated contact",
-                                "contained": false
+                                "label": {
+                                    "html": "<em>Updated contact</em>",
+                                    "plain": "Updated contact"
+                                },
+                                "contained": false,
+                                "hiddenLabel": true,
+                                "markedAsRequired": false
                             },
                             "schema": [
                                 "$any",
@@ -189,7 +234,9 @@
                                     "$etc": true,
                                     "props": {
                                         "label": "Location",
-                                        "contained": false
+                                        "contained": false,
+                                        "hiddenLabel": true,
+                                        "markedAsRequired": false
                                     }
                                 }
                             ]

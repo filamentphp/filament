@@ -1111,14 +1111,14 @@ it('rejects model operations as relationships before invoking them', function (s
 it('keeps explicit singular relationship state paths independent of setter order', function (bool $pathFirst, string $layout): void {
     $post = PersistedPost::create(['title' => 'Post']);
     $post->metadata()->create(['summary' => 'Loaded']);
-    $section = $layout::make('Metadata')->key('details')->schema([TextInput::make('summary')]);
+    $component = $layout::make('Metadata')->key('details')->schema([TextInput::make('summary')]);
 
     if ($pathFirst) {
-        $section->statePath('details')->relationship('metadata');
+        $component->statePath('details')->relationship('metadata');
     } else {
-        $section->relationship('metadata')->statePath('details');
+        $component->relationship('metadata')->statePath('details');
     }
-    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([$section]));
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([$component]));
     $state = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
     expect($state)->toMatchArray(['details.summary' => 'Loaded'])->not->toHaveKey('metadata.summary');
     $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['details.summary' => 'Changed']])->assertOk();
