@@ -52,6 +52,8 @@ EmptyState::new("No projects yet")
 
 Actions in the footer use the same authorization checks as other actions. Use `without_footer()` to remove the footer.
 
+When empty states with footers share a parent, give each a distinct [key](overview#setting-component-keys).
+
 <DynamicSetting language="rust" methods="footer()" expressions="none" />
 
 ## Making the empty state compact
