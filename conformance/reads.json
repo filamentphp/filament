@@ -100,7 +100,13 @@
             "attributes": { "name": "Ash", "status": "open" }
         },
         { "panel": "staff", "tenant": 7, "key": 4, "attributes": null },
-        { "panel": "staff", "tenant": 7, "blocked": true, "key": 1, "attributes": null },
+        {
+            "panel": "staff",
+            "tenant": 7,
+            "blocked": true,
+            "key": 1,
+            "attributes": null
+        },
         {
             "panel": "staff",
             "tenant": 7,
