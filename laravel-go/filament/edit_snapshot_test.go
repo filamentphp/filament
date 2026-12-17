@@ -217,6 +217,43 @@ func TestConcurrentEditsRecheckChoicesBeforeCallingTheCustomSaver(t *testing.T) 
 	}
 }
 
+func TestConcurrentEditsRejectConflictRetriesByAnotherAuthorizedUser(t *testing.T) {
+	article := persistedArticle{Title: "Original", Owner: "private"}
+	updates := 0
+	form := articleEditor(&article.ID, filament.NewModelPersistence[persistedArticle](), forms.NewTextInput("title").AfterStateUpdated(func(*filament.Context) error {
+		updates++
+
+		return nil
+	}))
+	client := newClient(t, loginPanel("admin").CanAccessPanel(true).Pages(filament.NewPage("edit").Content([]filament.Component{form})))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	editor := client.ActingAs(&panelUser{ID: 1})
+	baseline := editor.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	if err := model.Update(client.Context(), &article, db.Values{"title": "Published"}); err != nil {
+		t.Fatal(err)
+	}
+	request := map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": map[string]any{"title": "Mine"}}
+	fields := editor.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.fields.0.saved", "Published").JSON[methodConflict]().Conflict.Fields
+	request["resolutions"] = map[string]any{"title": map[string]any{"token": fields[0]["token"], "choice": "draft"}}
+	request["updated"] = []string{"title"}
+
+	other := client.ActingAs(&panelUser{ID: 2})
+	other.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.title", "Published")
+	other.PostJSON(methodsURL, request).AssertOK().AssertJSONMissingPath("submitted").AssertJSONPath("conflict.reason", "unavailable").AssertJSONPath("conflict.fields", []any{})
+	if updates != 0 {
+		t.Fatalf("got %d draft updates for another user, want 0", updates)
+	}
+	client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Published"})
+
+	assertSubmitted(t, editor.PostJSON(methodsURL, request))
+	if updates != 1 {
+		t.Fatalf("got %d draft updates for the original user, want 1", updates)
+	}
+	client.AssertDatabaseHas("persisted_articles", db.Values{"id": article.ID, "title": "Mine"})
+}
+
 func articleEditor(selected *int64, policy *filament.ModelPersistence[persistedArticle], fields ...filament.Component) *forms.Form {
 	return forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
 		record, err := model.Find[persistedArticle](ctx, *selected)

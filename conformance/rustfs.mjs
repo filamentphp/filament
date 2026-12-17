@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { chromium } from 'playwright'
+import { openAsAdmin } from './browser/admin.mjs'
 
 const [, , executablePath, fingerprint, origin, endpoint, demo] = process.argv
 const browser = await chromium.launch({
@@ -48,7 +49,7 @@ try {
             console.log(operation(response), response.status())
         }
     })
-    await page.goto(methodsUrl)
+    await openAsAdmin(page, methodsUrl)
 
     // Hold one part so the user's cancellation always reaches an active session.
     const parts = []

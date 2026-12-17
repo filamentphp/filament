@@ -1,3 +1,5 @@
+mod common;
+
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -7,6 +9,7 @@ fn submit(component: &str, state: Value) -> Value {
 
 #[laravel::test]
 async fn the_two_billing_forms_keep_separate_session_data(app: Application) {
+    let app = common::as_admin(&app).await;
     let sections = app.post("/admin/sections").json(submit("billing", json!({
         "presentation": "aside", "billing_email": "team@example.com", "reference": "TEAM-42",
     }))).await;
@@ -43,6 +46,7 @@ async fn the_two_billing_forms_keep_separate_session_data(app: Application) {
 
 #[laravel::test]
 async fn contact_changes_only_apply_to_the_current_session(app: Application) {
+    let app = common::as_admin(&app).await;
     let contact =
         json!({"first_name": "Grace", "last_name": "Hopper", "email": "grace@example.com"});
     let saved = app
@@ -65,6 +69,7 @@ async fn contact_changes_only_apply_to_the_current_session(app: Application) {
 async fn publishing_filters_reviewers_and_checks_the_city_and_topics_against_the_country(
     app: Application,
 ) {
+    let app = common::as_admin(&app).await;
     app.get("/admin/publishing")
         .await
         .assert_inertia()
@@ -107,6 +112,7 @@ async fn publishing_filters_reviewers_and_checks_the_city_and_topics_against_the
 
 #[laravel::test]
 async fn creating_and_renaming_a_reviewer_changes_only_this_sessions_options(app: Application) {
+    let app = common::as_admin(&app).await;
     let reviewer_form = |name: &str| json!({"component":"form", "method":"submit", "arguments":{}, "state":{"name":name}});
     let create = app.post("/admin/publishing").json(json!({
         "component": "publishing.reviewer.@suffixActions.createOption", "method": "applySurface",
@@ -151,6 +157,7 @@ async fn creating_and_renaming_a_reviewer_changes_only_this_sessions_options(app
 
 #[laravel::test]
 async fn teams_save_their_members_as_nested_lists(app: Application) {
+    let app = common::as_admin(&app).await;
     app.post("/admin/teams").json(submit("teams", json!({
         "teams": ["design"], "teams.design.name": "Design", "teams.design.members": ["grace"],
         "teams.design.members.grace.name": "Grace Hopper", "teams.design.members.grace.role": "member",
@@ -161,6 +168,7 @@ async fn teams_save_their_members_as_nested_lists(app: Application) {
 
 #[laravel::test]
 async fn the_site_address_follows_the_name_until_customized(app: Application) {
+    let app = common::as_admin(&app).await;
     let rename = |slug: &str| {
         json!({
             "component": "settings", "method": "afterStateUpdated", "updated": ["site_name"],
@@ -196,6 +204,7 @@ async fn the_site_address_follows_the_name_until_customized(app: Application) {
 async fn site_settings_validate_the_name_and_address_and_allow_phone_only_support(
     app: Application,
 ) {
+    let app = common::as_admin(&app).await;
     let settings = |name: &str, slug: &str| {
         submit(
             "settings",

@@ -1,3 +1,5 @@
+mod common;
+
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -11,6 +13,7 @@ fn submit(state: &Value) -> Value {
 
 #[laravel::test]
 async fn the_settings_start_with_their_defaults(app: Application) {
+    let app = common::as_admin(&app).await;
     app.get(SETTINGS)
         .await
         .assert_ok()
@@ -22,6 +25,7 @@ async fn the_settings_start_with_their_defaults(app: Application) {
 
 #[laravel::test]
 async fn saved_settings_show_when_the_page_reloads(app: Application) {
+    let app = common::as_admin(&app).await;
     app.post(METHODS)
         .json(submit(&json!({
             "site_name": " Acme ",
@@ -116,6 +120,7 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
 
 #[laravel::test]
 async fn invalid_settings_are_not_saved(app: Application) {
+    let app = common::as_admin(&app).await;
     let response = app
         .post(METHODS)
         .json(submit(&json!({
@@ -154,6 +159,7 @@ async fn invalid_settings_are_not_saved(app: Application) {
 
 #[laravel::test]
 async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Application) {
+    let app = common::as_admin(&app).await;
     app.post(METHODS)
         .json(json!({
             "component": "settings",
@@ -195,6 +201,7 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
 
 #[laravel::test]
 async fn the_owner_is_searched_by_name(app: Application) {
+    let app = common::as_admin(&app).await;
     app.post(METHODS)
         .json(json!({ "component": "settings.owner", "method": "search", "arguments": { "search": "GRACE" } }))
         .await
@@ -204,6 +211,7 @@ async fn the_owner_is_searched_by_name(app: Application) {
 
 #[laravel::test]
 async fn a_member_is_added_and_the_billing_fields_follow_the_billing_type(app: Application) {
+    let app = common::as_admin(&app).await;
     let state = json!({
         "site_name": "Filament Demo",
         "support_email": "",

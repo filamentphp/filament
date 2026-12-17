@@ -1,0 +1,41 @@
+.fi-simple-layout {
+    @apply text-fi-text grid min-h-dvh;
+
+    grid-template-columns: minmax(0, 1fr);
+    background-color: var(--fi-body-bg);
+}
+
+.fi-simple-main {
+    @apply flex min-w-0 flex-col wrap-anywhere;
+}
+
+.fi-simple-page-actions {
+    padding-bottom: var(--fi-page-padding);
+}
+
+@media (width >= 40rem) {
+    .fi-simple-page-card > .fi-section-content-ctn > .fi-section-content {
+        padding: calc(var(--fi-section-padding) * 2);
+    }
+}
+
+.fi-simple-page-content {
+    @apply grow;
+
+    & > .fi-sc-item > .fi-sc-center {
+        padding: var(--fi-page-padding);
+    }
+
+    & .fi-fo > :is(.fi-fo-actions-message, .fi-fo-actions-error) {
+        @apply text-center;
+    }
+
+    & .fi-fo > .fi-fo-submit,
+    & .fi-simple-page-action {
+        @apply w-full;
+    }
+
+    & .fi-fo-field-wrp-hint .fi-btn-link {
+        @apply min-h-0;
+    }
+}

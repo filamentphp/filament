@@ -48,6 +48,7 @@ Filament provides these fields:
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)
+- [Hidden](hidden)
 
 You may also build your own [custom fields](custom-fields).
 
@@ -290,6 +291,8 @@ TextInput::new("company_name")
 
 A field hidden by a fixed value or a closure submits the value the server has for it, and one that an expression hides submits the browser's value. A field that is both hidden and disabled needs both methods.
 
+[Direct submission](../panels/pages#submitting-a-form-directly) omits controls that an expression hides. Use an ordinary form to keep the user's edits to those fields.
+
 ## Autofocusing a field when the page loads
 
 You may focus a field when its page loads using the `autofocus()` method. Typically, you should autofocus only the first significant field on a page:
@@ -506,6 +509,8 @@ Fields fill in schema order, so a callback sees a sibling's transformed value on
 
 ## Submitting a form
 
+To send field values only on submission, [submit the form directly](../panels/pages#submitting-a-form-directly).
+
 <DynamicSetting language="rust" methods="submit_using()" expressions="none" />
 
 You may handle a valid submission using the `submit_using()` method. The handler receives the `Context` and the values of the form's enabled, visible fields, nested by state path and decoded into your type:
@@ -576,7 +581,49 @@ Form::new("settings")
 
 <DynamicSetting language="rust" methods="submit_action_label()" expressions="server" />
 
-A callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass empty text to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+By default, a callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass an empty string to remove the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+
+### Customizing the submit action
+
+Use `submit_action()` to customize the default [action](../actions/overview) without replacing the form's submission handler:
+
+```rust
+use filament::actions::Action;
+use filament::forms::Form;
+use filament::{Color, Heroicon};
+
+Form::new("project")
+    .submit_action_label("Publish")
+    .submit_action(|action: Action| {
+        action
+            .icon(Heroicon::ArrowRight)
+            .color(Color::Success)
+            .requires_confirmation(true)
+    })
+```
+
+The action inherits `submit_action_label()` unless you set its own `label()`. On a customized action, label callbacks run on live updates and label expressions follow changes in the browser.
+
+Each call replaces the previous customization. Pass `false` to remove the action or `true` to restore the default.
+
+Filament reserves the `submitAction` key in the form's schema when you customize the action.
+
+### Replacing the submit button
+
+Remove the default button and add an [action](../actions/overview) with `submit()` to the form's schema. Pressing Enter then uses the first action in schema order that submits this form. Hiding or disabling the default action prevents Enter from triggering another action.
+
+```rust
+use filament::actions::Action;
+use filament::forms::{Form, TextInput};
+
+Form::new("project")
+    .schema((
+        TextInput::new("name"),
+        Action::new("publish")
+            .submit(),
+    ))
+    .submit_action(false)
+```
 
 ## Changing a field's submitted value
 

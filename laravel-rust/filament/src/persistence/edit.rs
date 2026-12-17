@@ -2,7 +2,7 @@ use std::any::{Any, type_name};
 use std::collections::hash_map::Entry::Vacant;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::{self, Write};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use laravel::crypt;
 use laravel::model::{Model, ModelNotFound};
@@ -35,7 +35,7 @@ pub(crate) struct EditSnapshot {
     pub locking: bool,
     loaded: Mutex<HashMap<String, Box<dyn Any + Send + Sync>>>,
     storage: Mutex<Storage>,
-    original: OnceLock<Baseline>,
+    original: Option<Arc<Baseline>>,
     preserved: Mutex<HashSet<String>>,
     adopted: Mutex<HashSet<String>>,
     changed: OnceLock<HashSet<String>>,
@@ -43,9 +43,27 @@ pub(crate) struct EditSnapshot {
 }
 
 impl EditSnapshot {
-    pub(crate) fn locking() -> Self {
+    pub(crate) fn open(proof: &Value) -> Self {
+        Self {
+            original: proof
+                .as_str()
+                .and_then(|proof| crypt::decrypt(proof).ok())
+                .map(Arc::new),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) async fn different_actor(&self, context: &Context) -> laravel::Result<bool> {
+        let Some(original) = &self.original else {
+            return Ok(false);
+        };
+        Ok(original.scope.actor != scope(context).await?.actor)
+    }
+
+    pub(crate) fn locking(context: &Context) -> Self {
         Self {
             locking: true,
+            original: context.edit.as_ref().and_then(|edit| edit.original.clone()),
             ..Self::default()
         }
     }
@@ -99,11 +117,10 @@ impl EditSnapshot {
     pub(crate) async fn extending(
         &self,
         context: &Context,
-        proof: &str,
         tree: &Tree,
         state: &FormState,
     ) -> laravel::Result<Option<HashSet<String>>> {
-        let Ok(original) = crypt::decrypt::<Baseline>(proof) else {
+        let Some(original) = &self.original else {
             return Ok(None);
         };
         if original.scope != scope(context).await? {
@@ -129,7 +146,6 @@ impl EditSnapshot {
                 shown.insert(record_path(tree, state, index)?);
             }
         }
-        self.original.get_or_init(|| original);
         // Rebuild canonical paths, but keep the native rows used for the displayed fill.
         *lock(&self.storage) = Storage::default();
         Ok(Some(shown))
@@ -141,7 +157,7 @@ impl EditSnapshot {
         state: &FormState,
         shown: &HashSet<String>,
     ) -> laravel::Result<Option<String>> {
-        let mut original = self.original.get().expect("original snapshot").clone();
+        let mut original = self.original.as_deref().expect("original snapshot").clone();
         let storage = lock(&self.storage);
         if original.storage.records[""].identity != storage.records[""].identity {
             return Ok(None);
@@ -200,13 +216,18 @@ impl EditSnapshot {
 
     pub(crate) async fn missing_item(
         context: &Context,
-        proof: &str,
         error: &laravel::Error,
     ) -> laravel::Result<bool> {
         let Some(missing) = error.downcast_ref::<ModelNotFound>() else {
             return Ok(false);
         };
-        let (Some(key), Ok(original)) = (&missing.key, crypt::decrypt::<Baseline>(proof)) else {
+        let (Some(key), Some(original)) = (
+            &missing.key,
+            context
+                .edit
+                .as_ref()
+                .and_then(|edit| edit.original.as_ref()),
+        ) else {
             return Ok(false);
         };
         let suffix = format!(".@{}", hash(key));
@@ -354,23 +375,22 @@ impl EditSnapshot {
         &self,
         form: &Form,
         context: &Context,
-        proof: &str,
         resolutions: &Value,
         fresh: &FormState,
         current: &Tree,
         draft: &FormState,
         tree: &Tree,
     ) -> laravel::Result<Option<Value>> {
-        let Ok(original) = crypt::decrypt::<Baseline>(proof) else {
+        let Some(original) = &self.original else {
             return Ok(Some(conflict("reload")));
         };
+        let current_scope = scope(context).await?;
         let storage = lock(&self.storage).clone();
-        if original.scope != scope(context).await?
+        if original.scope != current_scope
             || original.storage.records[""].identity != storage.records[""].identity
         {
             return Ok(Some(conflict("reload")));
         }
-        let original = self.original.get_or_init(|| original);
         let saved = entries(current, fresh)?;
         let local = entries(tree, draft)?;
         for (path, entry) in &local {
@@ -555,7 +575,7 @@ impl EditSnapshot {
     ) -> laravel::Result<bool> {
         for (&index, &keep) in conditions {
             if !keep
-                && let Some(original) = self.original.get()
+                && let Some(original) = &self.original
                 && !tree.identities(index, state).values().any(Value::is_null)
             {
                 let path = record_path(tree, state, index)?;
@@ -574,7 +594,7 @@ impl EditSnapshot {
         state: &FormState,
         index: usize,
     ) -> laravel::Result<bool> {
-        let Some(original) = self.original.get() else {
+        let Some(original) = &self.original else {
             return Ok(false);
         };
         let path = record_path(tree, state, index)?;
@@ -647,9 +667,15 @@ struct Comparison {
     display: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct EditScope {
+    actor: String,
+    target: String,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Baseline {
-    scope: String,
+    scope: EditScope,
     storage: Storage,
     fields: HashMap<String, Fingerprint>,
     collections: HashMap<String, Vec<String>>,
@@ -911,18 +937,20 @@ fn extend_evidence<T: Clone>(original: &mut HashMap<String, T>, current: &HashMa
     }
 }
 
-async fn scope(context: &Context) -> laravel::Result<String> {
+async fn scope(context: &Context) -> laravel::Result<EditScope> {
     let actor = laravel::container::resolve::<dyn Identify>()
         .await?
         .user_key(context.request())
         .await?;
-    Ok(hash(&(
-        context.request().uri(),
-        &context.panel.id,
-        &context.form_key,
-        &context.surface_path,
-        actor,
-    )))
+    Ok(EditScope {
+        actor: hash(&actor),
+        target: hash(&(
+            context.request().uri(),
+            &context.panel.id,
+            &context.form_key,
+            &context.surface_path,
+        )),
+    })
 }
 
 fn fingerprint<M: Model>(record: &M) -> String {

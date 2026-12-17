@@ -211,6 +211,30 @@ func TestSchemaAssignmentsSnapshotConfigurationWithoutCloningComponents(t *testi
 		AssertProp("page.schema.2.schema.0.schema.0.schema.0.props.content", "Shared component")
 }
 
+func TestCenterOnlyAppliesItsLastWidthSetting(t *testing.T) {
+	width := func(*filament.Context) (filament.Width, error) { return filament.WidthSmall, nil }
+	expression := filament.When(filament.State("wide").Is(true), filament.WidthLarge, filament.WidthMedium)
+	client := newPage(t,
+		schemas.NewCenter().Schema([]string{"Welcome"}),
+		schemas.NewCenter().MaxWidth(filament.WidthLarge).MaxWidth(width),
+		schemas.NewCenter().MaxWidth(width).WithoutMaxWidth(),
+		forms.NewForm("project").Schema(filament.NewSchema(
+			forms.NewCheckbox("wide").Default(true),
+			schemas.NewCenter().WithoutMaxWidth().MaxWidth(expression),
+			schemas.NewCenter().MaxWidth(expression).MaxWidth(filament.WidthSmall),
+		)),
+	)
+	client.Get(editPage).AssertOK().
+		AssertPropMissing("page.schema.0.props.maxWidth").
+		AssertProp("page.schema.0.schema.0.props.content", "Welcome").
+		AssertProp("page.schema.1.props.maxWidth", "sm").
+		AssertPropMissing("page.schema.2.props.maxWidth").
+		AssertProp("page.schema.3.schema.1.props.maxWidth", "lg").
+		AssertProp("page.schema.3.schema.1.expressions.maxWidth.if.0.eq.0.state", "wide").
+		AssertProp("page.schema.3.schema.2.props.maxWidth", "sm").
+		AssertPropMissing("page.schema.3.schema.2.expressions.maxWidth")
+}
+
 func TestLayoutSettersMergeBreakpointsIndependentlyOfSpacing(t *testing.T) {
 	spans := filament.ColumnSpans{"default": {Full: true}, "md": {Count: 1}, "2xl": {Count: 2}}
 	card := newCard().ColumnSpan(3).ColumnSpan(spans).

@@ -23,6 +23,7 @@ use super::{
     AfterStateUpdated, CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys,
     join, relative, set_path,
 };
+use crate::actions::Action;
 use crate::context::{FilledState, ItemStateResolver, PersistenceMode};
 use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
@@ -33,8 +34,8 @@ use crate::persistence::PersistentForm;
 use crate::persistence::edit::{EditSnapshot, StructureConflict, conflict};
 use crate::props::{Prop, attributes, non_empty};
 use crate::schemas::{
-    Breakpoint, Component, Dispatch, Inner, Method, MethodMode, MethodResponse, Modal, Node,
-    Responsive, ResultSerializationError, Span, Surfaces,
+    Breakpoint, Component, CustomComponent, DefaultAction, Dispatch, FooterAction, Inner, Method,
+    MethodMode, MethodResponse, Modal, Node, Responsive, ResultSerializationError, Span, Surfaces,
 };
 use crate::tree::{self, Mode, Tree};
 use crate::upload::UploadMove;
@@ -46,7 +47,7 @@ pub(crate) use values::{RESOLVE_LIMIT, keyed_items};
 
 type FillUsingFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
 type SubmitUsingFn =
-    Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
+    Arc<dyn Fn(Context, Map<String, Value>, bool) -> CallbackFuture<Value> + Send + Sync>;
 
 /// The most items a form's fields with items hold together from a request, unless
 /// [`Form::max_items_for_processing`] sets another.
@@ -75,11 +76,13 @@ pub struct Form {
     spacing: crate::schemas::Spacing,
     column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
+    submit_action: DefaultAction,
+    pub(crate) submits_directly: bool,
     pub(crate) max_items_for_processing: Limit,
     fill_using: Option<FillUsingFn>,
     submit_using: Option<SubmitUsingFn>,
     subject: Option<Subject>,
-    persistence: Option<PersistentForm>,
+    pub(crate) persistence: Option<PersistentForm>,
     pub(crate) hidden: Prop<bool>,
     pub(crate) disabled: Prop<bool>,
     pub(crate) id: Option<Box<Prop<String>>>,
@@ -100,6 +103,8 @@ impl Form {
             spacing: crate::schemas::Spacing::default(),
             column_span: Responsive::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
+            submit_action: DefaultAction::Default,
+            submits_directly: false,
             max_items_for_processing: Limit::from(DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING),
             fill_using: None,
             submit_using: None,
@@ -349,6 +354,24 @@ impl Form {
         self
     }
 
+    /// Customizes the default submit action with a closure, removes it with `false`, or
+    /// restores the default with `true`. The action inherits [`Self::submit_action_label`]
+    /// unless the closure sets its own label.
+    #[must_use]
+    pub fn submit_action<Kind>(mut self, action: impl Into<FooterAction<Kind>>) -> Self {
+        self.submit_action = action.into().0;
+        self
+    }
+
+    /// Posts the form directly and redirects instead of syncing its state or calling methods.
+    /// Only page forms support direct submission, not forms in mounted surfaces.
+    /// Use [`Form::submit_using`] instead of model persistence.
+    #[must_use]
+    pub fn submit_directly(mut self, condition: bool) -> Self {
+        self.submits_directly = condition;
+        self
+    }
+
     /// Loads the form's initial values each time the page renders, such as a record's
     /// attributes. `T` serializes to a JSON object, such as a struct with a field for each form
     /// field. Fields without a value here use their defaults. Filled numbers and booleans become
@@ -402,24 +425,26 @@ impl Form {
         F: Fn(Context, T) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
-        self.submit_using =
-            Some(Arc::new(move |context, values| {
-                match serde_json::from_value(Value::Object(values)) {
-                    Ok(input) => {
-                        let result = submit(context, input);
-                        Box::pin(async move {
-                            Ok(serde_json::to_value(result.await?)
-                                .map_err(ResultSerializationError)?)
-                        })
-                    }
-                    // The handler's type doesn't match the fields: a bug in the app, not invalid input.
-                    Err(error) => Box::pin(async move {
-                        Err(laravel::Error::msg(format!(
-                            "the form's state doesn't fit its submit handler's type: {error}"
-                        )))
-                    }),
+        self.submit_using = Some(Arc::new(move |context, values, direct| {
+            match serde_json::from_value(Value::Object(values)) {
+                Ok(input) => {
+                    let result = submit(context, input);
+                    Box::pin(async move {
+                        let result = result.await?;
+                        if direct {
+                            return Ok(Value::Null);
+                        }
+                        Ok(serde_json::to_value(result).map_err(ResultSerializationError)?)
+                    })
                 }
-            }));
+                // The handler's type doesn't match the fields: a bug in the app, not invalid input.
+                Err(error) => Box::pin(async move {
+                    Err(laravel::Error::msg(format!(
+                        "the form's state doesn't fit its submit handler's type: {error}"
+                    )))
+                }),
+            }
+        }));
         self
     }
 
@@ -451,6 +476,9 @@ impl Form {
             .await?,
         );
 
+        if let Some(problem) = self.direct_component_problem(&tree) {
+            return Err(laravel::Error::msg(format!("form \"{key}\": {problem}")));
+        }
         context.memo().keep_tree(key, Arc::clone(&tree));
 
         Ok(tree)
@@ -518,6 +546,9 @@ impl Form {
         if let Some(proof) = proof {
             props.insert("editBaseline".to_owned(), proof.into());
         }
+        if self.submits_directly {
+            props.insert("submitDirectly".to_owned(), Value::Bool(true));
+        }
         let attributes =
             attributes(&self.extra_attributes, self.id.as_deref(), &root, &state).await?;
         if !attributes.is_empty() {
@@ -546,6 +577,25 @@ impl Form {
                 .with_overrides(self.columns.as_ref(), self.spacing),
             column_span: self.column_span.clone(),
         })
+    }
+
+    /// Submit a form directly without syncing or reloading its draft.
+    pub(crate) async fn submit_once(
+        &self,
+        context: &Context,
+        key: &str,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<()> {
+        let (bound, state, _) = self.resolve_request(context, key, input).await?;
+        match self
+            .handle_submit(&bound, key, &state, input, Some(Submit::Direct), None)
+            .await?
+        {
+            Submission::Accepted(_) => Ok(()),
+            Submission::Conflict(_) => unreachable!("direct submissions cannot use persistence"),
+            Submission::AfterCommitFailed(error) => Err(error),
+            Submission::Invalid(errors) => Err(errors.into_input().into()),
+        }
     }
 
     async fn validate_parent(
@@ -611,13 +661,7 @@ impl Form {
                     }),
                     Submission::Conflict(_) => unreachable!("item validation does not save"),
                     Submission::AfterCommitFailed(error) => Err(error),
-                    Submission::Invalid(errors) => {
-                        let mut invalid = InvalidInput::new();
-                        for (path, message) in errors.fields {
-                            invalid = invalid.with(path, message.as_str().unwrap_or_default());
-                        }
-                        Err(invalid.into())
-                    }
+                    Submission::Invalid(errors) => Err(errors.into_input().into()),
                 }
             })
         }))
@@ -725,9 +769,13 @@ impl Form {
                 let resolved = field.for_validation(&at, state, resolved).await?;
 
                 if let Some(message) = field.validate_value(&at, &value, state, &resolved).await? {
-                    invalid
-                        .fields
-                        .insert(path.to_owned(), Value::String(message));
+                    let shows_all = &field.base().show_all_validation_messages;
+                    let error = if shows_all.resolve_in(&at, state).await? {
+                        Value::Array(vec![Value::String(message)])
+                    } else {
+                        Value::String(message)
+                    };
+                    invalid.fields.insert(path.to_owned(), error);
                     continue;
                 }
 
@@ -818,7 +866,9 @@ impl Form {
             conditions
         };
         #[cfg(feature = "database")]
-        if let Some(edit) = &context.edit
+        let saving = context.edit.as_ref().filter(|edit| edit.locking);
+        #[cfg(feature = "database")]
+        if let Some(edit) = saving
             && edit.deletion_conflict(&tree, state, &conditions)?
         {
             return Ok(Submission::Conflict(conflict("structure")));
@@ -855,7 +905,7 @@ impl Form {
                     .await?
             };
             if saves
-                && let Some(Submit {
+                && let Some(Submit::Method {
                     dispatch: Dispatch::Page,
                     moves,
                     ..
@@ -908,7 +958,7 @@ impl Form {
                     .await?;
                 if transformed != value {
                     #[cfg(feature = "database")]
-                    if let Some(edit) = &context.edit
+                    if let Some(edit) = saving
                         && field.base().has_relationship()
                         && edit.subtree_changed(&tree, state, index)?
                         && EditSnapshot::selectors(&value) != EditSnapshot::selectors(&transformed)
@@ -924,13 +974,24 @@ impl Form {
             set_path(&mut values, path, value);
         }
 
-        let Some(Submit {
-            dispatch,
-            arguments,
-            ..
-        }) = submit
-        else {
-            return Ok(Submission::Accepted(Value::Object(values).into()));
+        let (dispatch, arguments) = match submit {
+            None => return Ok(Submission::Accepted(Value::Object(values).into())),
+            Some(Submit::Direct) => {
+                if let Some(handler) = &self.submit_using {
+                    handler(
+                        submission.with_state(values.clone()).writing(),
+                        values,
+                        true,
+                    )
+                    .await?;
+                }
+                return Ok(Submission::Accepted(Value::Null.into()));
+            }
+            Some(Submit::Method {
+                dispatch,
+                arguments,
+                ..
+            }) => (dispatch, arguments),
         };
         let writing = submission.with_state(values.clone()).writing();
         let result = async {
@@ -963,7 +1024,7 @@ impl Form {
                         merged.extend(arguments);
                         writing.with_arguments(merged)
                     };
-                    submit(handler, data).await?
+                    submit(handler, data, false).await?
                 }
                 _ => Value::Null,
             };
@@ -1187,8 +1248,17 @@ impl Form {
         #[cfg(feature = "database")]
         let bound = {
             let mut bound = bound;
-            if self.persistence.is_some() && bound.has_subject() && edit_baseline.is_some() {
-                bound.edit = Some(Arc::default());
+            if self.persistence.is_some()
+                && bound.has_subject()
+                && let Some(proof) = &edit_baseline
+            {
+                let edit = EditSnapshot::open(proof);
+                if name == SUBMIT && component == key && edit.different_actor(&bound).await? {
+                    return Ok(Some(
+                        json!({"result":null,"conflict":conflict("unavailable")}),
+                    ));
+                }
+                bound.edit = Some(Arc::new(edit));
             }
             bound
         };
@@ -1198,8 +1268,7 @@ impl Form {
                 if name == SUBMIT
                     && component == key
                     && self.persistence.is_some()
-                    && let Some(proof) = edit_baseline.as_ref().and_then(Value::as_str)
-                    && EditSnapshot::missing_item(&bound, proof, error).await? =>
+                    && EditSnapshot::missing_item(&bound, error).await? =>
             {
                 return Ok(Some(
                     json!({"result":null,"conflict":conflict("structure")}),
@@ -1302,8 +1371,8 @@ impl Form {
         #[cfg(feature = "database")]
         if self.persistence.is_some()
             && context.has_subject()
-            && let Some(proof) = edit_baseline.as_ref().and_then(Value::as_str)
-            && let Some(extended) = Box::pin(self.extend_edit(context, key, &after, proof)).await?
+            && edit_baseline.is_some()
+            && let Some(extended) = Box::pin(self.extend_edit(context, key, &after)).await?
         {
             response["editBaseline"] = extended.into();
         }
@@ -1665,13 +1734,12 @@ impl Form {
         context: &Context,
         key: &str,
         after: &FormState,
-        proof: &str,
     ) -> laravel::Result<Option<String>> {
         let tree = self.tree(context, key, after).await?;
         let Some(snapshot) = &context.edit else {
             return Ok(None);
         };
-        let Some(shown) = snapshot.extending(context, proof, &tree, after).await? else {
+        let Some(shown) = snapshot.extending(context, &tree, after).await? else {
             return Ok(None);
         };
         let (state, current) = self.edit_state(context, key, after, &tree).await?;
@@ -1687,7 +1755,7 @@ impl Form {
         request: SubmitRequest<'_>,
         moves: &mut Vec<UploadMove>,
     ) -> laravel::Result<Submission> {
-        let submit = Submit {
+        let submit = Submit::Method {
             dispatch: request.dispatch,
             arguments: request.arguments,
             moves,
@@ -1701,7 +1769,7 @@ impl Form {
                 None => db::default_connection()?,
             };
             let mut writing = context.clone();
-            let snapshot = Arc::new(EditSnapshot::locking());
+            let snapshot = Arc::new(EditSnapshot::locking(context));
             writing.edit = Some(Arc::clone(&snapshot));
             let mut written = false;
             let mut outer_sqlite = false;
@@ -1711,15 +1779,8 @@ impl Form {
                         transaction.level() == 1 && transaction.driver() == db::Driver::Sqlite;
                     (persistence.lock)(writing.with_state(after.snapshot())).await?;
                     let draft = FormState::new(after.snapshot());
-                    let proof = request
-                        .edit_baseline
-                        .as_ref()
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
                     let tree = match self.tree(&writing, key, &draft).await {
-                        Err(ref error)
-                            if EditSnapshot::missing_item(&writing, proof, error).await? =>
-                        {
+                        Err(ref error) if EditSnapshot::missing_item(&writing, error).await? => {
                             return Ok(Submission::Conflict(conflict("structure")));
                         }
                         result => result?,
@@ -1730,7 +1791,6 @@ impl Form {
                         .reconcile(
                             self,
                             &writing,
-                            proof,
                             request.resolutions.as_ref().unwrap_or(&Value::Null),
                             &fresh,
                             &current,
@@ -1921,6 +1981,28 @@ impl Form {
         Ok(())
     }
 
+    pub(crate) fn direct_submission_problem(&self) -> Option<&'static str> {
+        (self.submits_directly && self.persistence.is_some()).then_some(
+            "use submit_using() instead of model persistence when submitting a form directly",
+        )
+    }
+
+    fn direct_component_problem(&self, tree: &Tree) -> Option<String> {
+        if !self.submits_directly {
+            return None;
+        }
+        let entry = tree.entries.iter().find(|entry| {
+            entry.upload_policy().is_some()
+                || entry
+                    .field()
+                    .is_some_and(|field| field.item_schema().is_some())
+        })?;
+        Some(format!(
+            "component \"{}\" needs an ordinary form for uploads or collections; remove submit_directly()",
+            entry.key.as_deref().unwrap_or(&entry.location)
+        ))
+    }
+
     /// What's wrong with the setup of the form and its fields, each with its location, such as
     /// `field "owner": ...`. `key` is the form's absolute key. Components that only a
     /// `schema()` callback returns aren't checked, and a repeater's items show as `*`.
@@ -1933,6 +2015,13 @@ impl Form {
             .collect();
         let fields: Vec<_> = tree.fields().collect();
         let mut problems = Vec::new();
+
+        if let Some(problem) = self.direct_submission_problem() {
+            problems.push(problem.to_owned());
+        }
+        if let Some(problem) = self.direct_component_problem(&tree) {
+            problems.push(problem);
+        }
 
         for (index, field, path) in &fields {
             let entry = &tree.entries[*index];
@@ -1996,12 +2085,31 @@ impl fmt::Debug for Form {
             .field("spacing", &self.spacing)
             .field("column_span", &self.column_span)
             .field("submit_action_label", &self.submit_action_label)
+            .field("submit_action", &self.submit_action)
+            .field("submits_directly", &self.submits_directly)
             .finish_non_exhaustive()
     }
 }
 
 impl From<Form> for Component {
-    fn from(form: Form) -> Self {
+    fn from(mut form: Form) -> Self {
+        // Only the default button uses the compact label. Build a customized action once,
+        // after both the label and the schema have been set.
+        if !matches!(form.submit_action, DefaultAction::Default) {
+            let label = mem::replace(&mut form.submit_action_label, "".into());
+            if !label.value().is_some_and(String::is_empty)
+                && let Some(action) = form
+                    .submit_action
+                    .resolve(SUBMIT, Action::new(SUBMIT).submit().label(label))
+            {
+                let slot = CustomComponent::new("slot", json!({"slot":"submitAction"}))
+                    .key("submitAction")
+                    .state_path("")
+                    .schema([action]);
+                Arc::make_mut(&mut form.schema.components).push(slot.into());
+            }
+        }
+
         Component(Arc::new(Inner::Form(form)))
     }
 }
@@ -2013,10 +2121,13 @@ struct SubmitRequest<'a> {
     resolutions: Option<Value>,
 }
 
-struct Submit<'a> {
-    dispatch: Dispatch<'a>,
-    arguments: Map<String, Value>,
-    moves: &'a mut Vec<UploadMove>,
+enum Submit<'a> {
+    Direct,
+    Method {
+        dispatch: Dispatch<'a>,
+        arguments: Map<String, Value>,
+        moves: &'a mut Vec<UploadMove>,
+    },
 }
 
 enum Submission {
@@ -2043,6 +2154,20 @@ struct SubmissionErrors {
 }
 
 impl SubmissionErrors {
+    fn into_input(self) -> InvalidInput {
+        let mut invalid = InvalidInput::new();
+        for (path, message) in self.fields {
+            if let Value::Array(messages) = message {
+                for message in messages.iter().filter_map(Value::as_str) {
+                    invalid.add(&path, message);
+                }
+            } else if let Value::String(message) = message {
+                invalid.add(path, message);
+            }
+        }
+        invalid
+    }
+
     fn from_input(input: &InvalidInput, lists: &HashMap<&str, SubmittedList<'_>>) -> Self {
         let mut errors = Self::default();
         for (path, messages) in input.errors() {

@@ -111,7 +111,7 @@ impl OptionActions {
         } else if let Some(customize) = &self.create_action {
             action = customize(isolated(), action, ()).await?;
         }
-        Ok(action.require_enabled_owner())
+        Ok(action.requires_enabled_owner(true))
     }
 }
 

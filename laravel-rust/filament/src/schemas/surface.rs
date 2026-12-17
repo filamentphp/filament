@@ -212,9 +212,14 @@ impl Surface {
         }
     }
 
-    fn validate_action_owners(&self, tree: &Tree) -> laravel::Result<()> {
+    fn validate_tree(&self, tree: &Tree) -> laravel::Result<()> {
         let footer = tree.index_of("footer");
         for (index, entry) in tree.entries.iter().enumerate() {
+            if entry.form().is_some_and(|form| form.submits_directly) {
+                return Err(laravel::Error::msg(
+                    "submit_directly() is only supported on page forms, not in mounted surfaces",
+                ));
+            }
             let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
             else {
                 continue;
@@ -274,7 +279,7 @@ impl Surface {
             .schema(actions);
         Arc::make_mut(&mut schema.components).push(footer.into());
         let mut tree = tree::resolve(&schema, &[], &[], mode).await?;
-        self.validate_action_owners(&tree)?;
+        self.validate_tree(&tree)?;
 
         for (key, children) in bound {
             let index = tree.index_of(&key);

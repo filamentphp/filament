@@ -8,20 +8,19 @@ The built-in `FileUpload` field is configured on the backend, in [Laravel PHP](.
 
 ## Reusing the file picker
 
-A custom field that sends `FileUploadFieldProps` can render `FileUpload` with a different presentation, without handling transfers itself:
+For a field that sends `FileUploadFieldProps`, use `builtInRenderers['file-upload']` to keep the picker, parallel upload queue, retries, image editor and [cloning rule](custom-fields#controlling-repeater-cloning). To change the presentation, [wrap the renderer](custom-components#reusing-a-built-in-renderer):
 
 ```tsx
-import { canCloneFiles, type ComponentRenderer, FileUpload, type FileUploadFieldProps } from '@filament-hq/ui/react'
+import { builtInRenderers, type ComponentRenderer, type FileUploadFieldProps } from '@filament-hq/ui/react'
 
-const gallery: ComponentRenderer<FileUploadFieldProps> = (props, { key, slots }) => (
-    <FileUpload {...props} componentKey={key} slots={slots} panelLayout="grid" />
-)
-gallery.canCloneValue = canCloneFiles
+const upload = builtInRenderers['file-upload']
+const gallery: ComponentRenderer<FileUploadFieldProps> = (props, context) =>
+    upload({ ...props, panelLayout: 'grid' }, context)
 
-export const components = { gallery }
+export const components = { gallery: Object.assign(gallery, upload) }
 ```
 
-`canCloneFiles` [disables repeater cloning](custom-fields#controlling-repeater-cloning) while the field holds a temporary upload, since that upload belongs to its original item.
+The queue belongs to the picker. `useUpload()` doesn't expose that queue or the image editor. For your own renderer, `canCloneFiles` disables repeater cloning while the field holds a temporary upload, since that upload belongs to its original item.
 
 ## Uploading from your own control
 

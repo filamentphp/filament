@@ -1,5 +1,12 @@
 import { FieldControl } from '@ui-sdk/react/field'
-import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
+import {
+    lazy,
+    Suspense,
+    useContext,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react'
 import type { ReactNode } from 'react'
 
 import type {
@@ -18,7 +25,7 @@ import {
     type FieldWrapperSettings,
     fieldWrapperSettings,
 } from './field-wrapper'
-import { useFormContext } from './form'
+import { FormContext } from './form'
 import { withInputAttributes } from './input-attributes'
 import { InputWrapper, inputClassName } from './input-wrapper'
 
@@ -411,7 +418,7 @@ export function SelectField({
         live,
         extraInputAttributes: props.extraInputAttributes,
     })
-    const { applyingChange, flushChanges } = useFormContext()
+    const form = useContext(FormContext)
     const { call } = useComponentMethod(componentKey)
     const held = field.value
     // A select holds text, or a list of it when it's multiple.
@@ -442,13 +449,14 @@ export function SelectField({
         previous.current = availability
         if (
             managesOptions &&
-            !applyingChange(name) &&
+            form &&
+            !form.applyingChange(name) &&
             (!before ||
                 multiple !== before.multiple ||
                 (multiple && maxItems !== before.maxItems) ||
                 (value === before.value && eligible !== before.eligible))
         ) {
-            flushChanges()
+            form.flushChanges()
         }
     }, [multiple, maxItems, eligible, value, managesOptions])
 
@@ -458,7 +466,7 @@ export function SelectField({
     useLayoutEffect(() => {
         // An older response can't invalidate a choice the user made after send.
         // Skip only this list, so even identical values in the next response get checked.
-        if (applyingChange(name)?.edited) {
+        if (form?.applyingChange(name)?.edited) {
             renderedOptions.current = options
         }
 
@@ -499,8 +507,9 @@ export function SelectField({
             helperText={helperText ?? undefined}
             value={value}
             onValueChange={field.commit}
+            disabled={props.disabled || (searchesServer && !form)}
             search={
-                searchesServer
+                searchesServer && form
                     ? (search, signal) =>
                           call<SelectEntry[]>('search', { search }, signal)
                     : undefined

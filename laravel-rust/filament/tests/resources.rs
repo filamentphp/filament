@@ -200,7 +200,9 @@ async fn a_panel_scopes_lookups_and_lists_to_the_user_authenticated_on_each_requ
     let projects = Resource::new(Project::query).modify_query_using(|user: &User, query| {
         query.filter(Project::organization_id.eq(user.organization_id))
     });
-    let panel = Panel::new("staff").resources([projects]);
+    let panel = Panel::new("staff")
+        .resources([projects])
+        .can_access_panel::<User>(|user: &User| user.id != 3);
     let staff = panel.clone();
     let summary = Text::new(move |context: Context| {
         let staff = staff.clone();
@@ -216,11 +218,23 @@ async fn a_panel_scopes_lookups_and_lists_to_the_user_authenticated_on_each_requ
             ))
         }
     });
-    let app = common::configure([panel.pages([Page::new("summary").content([summary])])])
+    let app = common::configure([])
+        .with_providers(|providers| {
+            providers.add(panel.pages([Page::new("summary").content([summary])]));
+        })
         .with_migrations(migrations())
         .create();
     app.scope(async || {
         seed().await?;
+        app.get("/staff/summary")
+            .acting_as(&User {
+                id: 3,
+                organization_id: 7,
+                password: None,
+                remember_token: None,
+            })
+            .await
+            .assert_forbidden();
         for (id, organization_id, expected) in [
             (1, 7, "selected: true, total: 6"),
             (2, 9, "selected: false, total: 1"),

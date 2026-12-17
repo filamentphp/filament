@@ -119,7 +119,8 @@
                                                 "required": false,
                                                 "disabled": true,
                                                 "live": null,
-                                                "inline": true
+                                                "inlineLabel": true,
+                                                "inline": false
                                             }
                                         },
                                         "$any",

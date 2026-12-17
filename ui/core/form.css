@@ -1,5 +1,9 @@
 .fi-fo {
     @apply gap-fi-schema grid;
+
+    & > :is(.fi-fo-actions-message, .fi-fo-actions-error):empty {
+        @apply sr-only;
+    }
 }
 
 .fi-sc-actions {

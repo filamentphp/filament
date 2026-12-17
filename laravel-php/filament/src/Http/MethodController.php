@@ -4,9 +4,13 @@ namespace Filament\Http;
 
 use Closure;
 use Filament\Context;
+use Filament\Forms\Components\Form;
+use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
+use Filament\Schemas\Tree;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
@@ -20,11 +24,18 @@ class MethodController
 {
     public const int MAX_BODY_BYTES = 512 * 1024;
 
-    public function __invoke(Request $request, string $filamentPanel, string $filamentPage): JsonResponse | Response
+    public function __invoke(Request $request, string $filamentPanel, string $filamentPage): JsonResponse | Response | RedirectResponse
     {
         /** @var Panel $panel */
         $panel = app('filament.panels.' . $filamentPanel);
         $page = $panel->getPage($filamentPage);
+
+        return $this->handle($request, $page) ?? redirect($panel->pageUrl($request, $page));
+    }
+
+    /** @internal */
+    public function handle(Request $request, Page $page, ?string $defaultForm = null): JsonResponse | Response | RedirectResponse | null
+    {
         $context = app(Context::class, ['request' => $request]);
 
         if (($operation = $request->headers->get('X-Filament-Upload')) !== null) {
@@ -33,9 +44,20 @@ class MethodController
             return $upload->respond($page->call($context, $upload));
         }
 
+        abort_if(strlen($request->getContent()) > self::MAX_BODY_BYTES, 413, 'The POST data is too large.');
+
+        $form = $request->headers->get('X-Filament-Form');
+
+        if ($form !== null) {
+            return $this->submitDirectly($context, $page, rawurldecode($form));
+        }
+
+        if ($defaultForm !== null && (! $request->isJson() || ! $request->json()->has('component') || ! $request->json()->has('method'))) {
+            return $this->submitDirectly($context, $page, $defaultForm);
+        }
+
         abort_unless($request->isJson(), 415, 'The request body must be JSON.');
         abort_if($request->headers->has('X-Inertia'), 400, 'Component methods must be called with JSON, not an Inertia visit.');
-        abort_if(strlen($request->getContent()) > self::MAX_BODY_BYTES, 413, 'The POST data is too large.');
 
         // Read the wire body without Laravel's optional trimming/null conversion.
         try {
@@ -130,5 +152,42 @@ class MethodController
             $request->attributes->remove('filament.savedForm');
             $request->attributes->remove('filament.appliedForm');
         }
+    }
+
+    protected function submitDirectly(Context $context, Page $page, string $key): ?RedirectResponse
+    {
+        $request = $context->request;
+        abort_if($key === '' || strlen($key) > 1024, 404);
+
+        try {
+            $tree = new Tree($page->getContent(), $context, $context->state);
+            $entry = $tree->find($key);
+
+            if (! $entry?->component instanceof Form || ! $entry->component->shouldSubmitDirectly() || $entry->isHidden($context, $context->state)) {
+                abort(404);
+            }
+
+            abort_if($entry->isDisabled($context, $context->state), 403);
+
+            // Preserve JSON field values before Laravel's trimming and null conversion.
+            $input = $request->isJson() ? json_decode($request->getContent(), associative: true, depth: 65) : $request->request->all();
+
+            if (! is_array($input)) {
+                abort(400);
+            }
+
+            abort_if(count($input, COUNT_RECURSIVE) > 1000, 413, 'The POST data is too large.');
+
+            $entry->component->submitOnce($context, $key, array_filter($input, is_string(...), ARRAY_FILTER_USE_KEY));
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson() || $exception->getResponse() !== null) {
+                throw $exception;
+            }
+
+            // Never flash credentials, including secrets under custom field names.
+            return back()->withErrors($exception->errors(), $exception->errorBag);
+        }
+
+        return null;
     }
 }

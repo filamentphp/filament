@@ -31,6 +31,7 @@ func editFailure(reason string) *editConflict {
 // Only fingerprints cross requests. A fill callback may map distinct stored
 // values to the same browser value, so keep both sides of that conversion.
 type editProof struct {
+	Actor         string
 	Scope         string
 	Identities    map[string]string
 	Records       map[string]string
@@ -59,6 +60,7 @@ type editSnapshot struct {
 type editLockKey struct{}
 
 type editTransaction struct {
+	original        editProof
 	related         map[relatedKey]any
 	preserved       map[string]bool
 	adopted         map[string]bool
@@ -279,7 +281,8 @@ func (f *formSettings) captureEdit(ctx *Context, key string, state *FormState, r
 	if !draft {
 		request := ctx.Request()
 		location := with(memoOf(ctx).surfacePath, key)
-		snapshot.Scope = fingerprint([]any{request.URL.Path, request.URL.Query(), location, auth.ID(request)})
+		snapshot.Actor = fingerprint(auth.ID(request))
+		snapshot.Scope = fingerprint([]any{request.URL.Path, request.URL.Query(), location, snapshot.Actor})
 		identity, err := f.persistence.identity(ctx)
 		if err != nil {
 			return nil, err
@@ -540,11 +543,24 @@ func (f *formSettings) submitEdit(ctx *Context, key string, request *methodReque
 	ok = true
 	err = db.Transaction(ctx, func(transaction context.Context) error {
 		here := *ctx
-		here.Context = context.WithValue(transaction, editLockKey{}, &editTransaction{
+		edit := &editTransaction{
 			related: map[relatedKey]any{}, preserved: map[string]bool{}, adopted: map[string]bool{}, changedChildren: map[string]string{},
-		})
+		}
+		here.Context = context.WithValue(transaction, editLockKey{}, edit)
 		if err := f.persistence.lock(&here); err != nil {
 			return err
+		}
+		// Never run draft hooks for a different user, even if both can edit this record.
+		edit.original, err = crypt.Decrypt[editProof](&here, request.EditBaseline)
+		if err != nil || edit.original.Parents == nil {
+			response.Conflict = editFailure("reload")
+
+			return nil
+		}
+		if edit.original.Actor != fingerprint(auth.ID(here.Request())) {
+			response.Conflict = editFailure("unavailable")
+
+			return nil
 		}
 		response, ok, err = f.process(&here, key, request, surface, values)
 
@@ -571,12 +587,7 @@ func (f *formSettings) submitEdit(ctx *Context, key string, request *methodReque
 }
 
 func (f *formSettings) reconcileEdit(ctx *Context, key string, draft, values *FormState, request *methodRequest, response *methodResponse) error {
-	original, err := crypt.Decrypt[editProof](ctx, request.EditBaseline)
-	if err != nil || original.Parents == nil {
-		response.Conflict = editFailure("reload")
-
-		return nil
-	}
+	original := editing(ctx).original
 	current, err := f.filled(ctx, key)
 	if err != nil {
 		return err

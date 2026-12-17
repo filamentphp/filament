@@ -411,19 +411,31 @@ it('checks the current user and the verified organization on every read', functi
 it('resolves the same Laravel user for page and resource callbacks, including guests', function (): void {
     $projects = ProjectResource::make()
         ->attributes([Attribute::make('budget')->readable(static fn (?GenericUser $user): bool => $user?->manager ?? false)]);
+    $summary = Page::make('summary')->content([
+        Text::make(static fn (#[CurrentUser] ?GenericUser $user): string => ($user?->name ?? 'Guest') . ': ' . ($projects->find(1)->attributes['budget'] ?? 'hidden')),
+    ]);
     Panel::make('staff')
         ->resources([$projects])
-        ->pages([Page::make('summary')->content([
-            Text::make(static fn (#[CurrentUser] ?GenericUser $user): string => ($user?->name ?? 'Guest') . ': ' . ($projects->find(1)->attributes['budget'] ?? 'hidden')),
-        ])])
+        ->pages([$summary])
+        ->register();
+    Panel::make('management')
+        ->canAccessPanel(static fn (GenericUser $user): bool => $user->manager)
+        ->resources([$projects])
+        ->pages([$summary])
         ->register();
 
     $this->get('/staff/summary', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.content', 'Guest: hidden');
+    $this->get('/management/summary')->assertUnauthorized();
 
     Auth::resolveUsersUsing(static fn (?string $guard): ?GenericUser => $guard === null ? new GenericUser(['name' => 'Ana', 'manager' => true]) : null);
     $this->get('/staff/summary', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.content', 'Ana: 60');
+    $this->get('/management/summary', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.content', 'Ana: 60');
+
+    Auth::resolveUsersUsing(static fn (): GenericUser => new GenericUser(['name' => 'Ana', 'manager' => false]));
+    $this->get('/management/summary')->assertForbidden();
 });
 
 it('distinguishes the caller from a record of the same type', function (): void {

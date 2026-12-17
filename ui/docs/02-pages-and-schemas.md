@@ -8,10 +8,36 @@ Filament for Laravel PHP, Laravel Rust and Laravel Go send the same Inertia prop
 
 ## Rendering panel pages
 
-Every panel page renders the Inertia page `filament/Page`. It receives two props:
+Every panel page renders the Inertia page `filament/Page` with these props:
 
-- `panel`: the panel's `id`, `path`, `brandName` and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
-- `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout`, and the `methodsUrl` its components [call methods](custom-components#calling-methods-on-the-server) through.
+- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
+- `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and `methodsUrl`.
+
+Components [call methods](custom-components#calling-methods-on-the-server) at `methodsUrl` and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server by default.
+
+Filament renders `panel.actions` in the topbar or below a simple page. Panel actions only support URLs, not server methods, form submissions or modals. With `postToUrl: true`, a panel action such as Sign out posts to its same-origin `url` through Inertia in the current tab.
+
+### Rendering simple pages
+
+When `page.simple` is `true`, Filament renders the schema without the topbar or page header. Both submission modes work with either layout.
+
+The `center` component centers its child schema in the available space and accepts an optional `maxWidth` from the `Width` scale. Use `simple-header` to display a `heading`, optional `logo` text and a child schema for the subheading.
+
+### Rendering a form's submit action
+
+A form renders a customized submit button from its `submitAction` slot through the registered `button` renderer. If the slot is absent, `submitActionLabel` supplies the default button's text or `null` removes it.
+
+Pressing Enter uses the primary action, including any confirmation. Hiding or disabling it prevents Enter from triggering an alternate action. Removing it lets Enter use the first action in schema order that submits the form.
+
+### Submitting a form directly
+
+With `submitDirectly: true`, a form posts its named controls to `methodsUrl` through Inertia. The `X-Filament-Form` header identifies the form by its URL-encoded absolute key. [`useField()`](custom-fields#binding-a-field-to-its-state) keeps changes local. Other forms on the same page can still use live updates and component methods.
+
+Give each input the field's full `name`, including any dots in the state path. An enabled named checkbox sends `true` or `false`, even when unchecked. Filament clears password fields bound to `useField()` when submission starts.
+
+Only the submitted form displays the validation messages Inertia returns. You can include a `hidden` field to submit a value without displaying a control. Always validate hidden values on the server.
+
+Submit actions may set `resetFormAfterSubmit` to an array of field paths to retain while resetting the other fields to their initial values after success. Passwords are never retained. Submit actions with `arguments` require an ordinary form.
 
 ### Resolving Filament's pages
 
@@ -34,7 +60,7 @@ void createInertiaApp({
 
 Each panel page loads its panel's [theme](themes) instead of your app's CSS. A visit between your app's pages and a panel's, or between two panels, loads the new page in full.
 
-An Inertia visit with `preserveState: true` keeps a mounted form's draft while `page.methodsUrl` stays the same. Changing the URL, including its query string, resets the page's schema and drafts.
+An Inertia visit with `preserveState: true` keeps a mounted form's edits while `methodsUrl` stays the same. Changing the URL, including its query string, resets the page's schema and edits. Changing the initial state of a direct form, such as its password reset token, resets that form.
 
 ## Rendering schemas
 
@@ -62,7 +88,9 @@ export function Content({ page }: { page: Page }) {
 }
 ```
 
-`SchemaLayout` has `columns` and `gap`. `columns` is a `Responsive` map of column counts, such as `{ default: 1, md: 2 }`. `gap` is `compact` when the backend calls `dense()` (`dense(true)` in Laravel Rust, `Dense(true)` in Laravel Go), and `none` when it calls `gap(false)` (`Gap(false)` in Laravel Go). Omit it for normal spacing.
+`SchemaLayout` has `columns`, `gap` and `alignment`. `columns` is a `Responsive` map of column counts, such as `{ default: 1, md: 2 }`. `gap` is `compact` when the backend calls `dense()` (`dense(true)` in Laravel Rust, `Dense(true)` in Laravel Go), and `none` when it calls `gap(false)` (`Gap(false)` in Laravel Go). Omit it for normal spacing.
+
+`alignment` positions components in a row using `start`, `center`, `end` or `between`. To center a child schema on both axes, use the `center` component.
 
 Each child node may set `columnSpan`, such as `{ default: 'full', xl: 2 }`. `Responsive` maps take the breakpoints `default`, `sm` (40rem), `md` (48rem), `lg` (64rem), `xl` (80rem) and `2xl` (96rem). Each value applies until the next breakpoint you set.
 

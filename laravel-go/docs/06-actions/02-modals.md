@@ -150,7 +150,7 @@ actions.NewAction("edit-title").
 						forms.NewTextInput("title").
 							Required(true),
 					}).
-					SubmitActionLabel(""),
+					SubmitAction(false),
 			}, nil
 		}).
 		ApplyUsing("editor", func(ctx *filament.Context, data map[string]string, result any) (any, error) {
@@ -201,7 +201,7 @@ actions.NewAction("edit-title").
 		Fill("editor", map[string]any{"title": filament.State("title")}).
 		Schema([]filament.Component{
 			forms.NewForm("editor").
-				SubmitActionLabel("").
+				SubmitAction(false).
 				Schema([]filament.Component{
 					forms.NewTextInput("title").
 						Required(true),
@@ -285,7 +285,7 @@ schemas.NewModal().
 
 `SubmitForm("editor")` targets the form named `editor` in this modal. Cancelling the confirmation leaves the draft open. `Close()` dismisses only the current modal.
 
-If you hide the form's Save button with `SubmitActionLabel("")`, give the replacement submit action the key `submit` so pressing Enter submits that form.
+If you remove the form's Save button with `SubmitAction(false)`, give the replacement submit action the key `submit` so pressing Enter submits that form.
 
 ### Working with the parent draft
 

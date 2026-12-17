@@ -14,6 +14,7 @@ import (
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
+	"app/filament/account"
 	"app/filament/admin"
 	"app/filament/admin/pages"
 	apppanel "app/filament/app"
@@ -33,6 +34,7 @@ func Options() laravel.Options {
 		Packages: []laravel.Package{
 			admin.Panel(documents),
 			apppanel.Panel(),
+			account.Panel(),
 		},
 		// The panels register their own routes.
 		Routes: laravel.Routes{

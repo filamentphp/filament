@@ -3,6 +3,7 @@
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Alignment;
+use Filament\Auth\Pages\Login;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
@@ -31,6 +32,7 @@ use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
+use Filament\Schemas\Components\Center;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
 use Filament\Schemas\Components\Modal;
@@ -40,6 +42,7 @@ use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
 use Filament\Schemas\TableColumn;
+use Filament\SimplePage;
 use Filament\Size;
 use Filament\SlideOverPosition;
 use Filament\TextSize;
@@ -69,6 +72,8 @@ dataset('conformance cases', static function (): iterable {
 it('passes the shared HTTP contract', function (string $name): void {
     ConformanceFixture::panel()->register();
     ConformanceFixture::navigationPanel()->register();
+    Panel::make('staff')->brandName('Staff')->login()->canAccessPanel(true)->register();
+    Panel::make('projects')->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->revealablePasswords(false)->register();
     $contract = json_decode(file_get_contents(__DIR__ . '/../../../conformance/contract.schema.json'), flags: JSON_THROW_ON_ERROR);
     $validator = new Validator;
 
@@ -168,6 +173,35 @@ it('passes the shared HTTP contract', function (string $name): void {
         }
     }
 })->with('conformance cases');
+
+class ConformanceLogin extends Login
+{
+    public function getForm(): Schema
+    {
+        return Schema::make()->components([
+            $this->getEmailFormComponent()->label('Work email')->helperText('Use your company address.'),
+            $this->getPasswordFormComponent(),
+        ]);
+    }
+
+    public function configureContent(Schema $schema): Schema
+    {
+        return $schema->columns(2)->components([
+            $this->getHeaderComponent()->heading('Welcome back'),
+            Section::make()->schema([
+                Text::make('Sign in to view your projects.'),
+                $this->getFormContentComponent()
+                    ->submitActionLabel('Continue')
+                    ->submitAction(static fn (Action $action): Action => $action->icon(Heroicon::ArrowRight)->color('success'))
+                    ->submitUsing(static function (array $data): void {
+                        if ($data['email'] !== 'asha@example.com') {
+                            throw ValidationException::withMessages(['email' => 'Use your company address.']);
+                        }
+                    }),
+            ]),
+        ]);
+    }
+}
 
 class ConformanceFixture
 {
@@ -893,6 +927,30 @@ class ConformanceFixture
             Page::make('billing')->navigationGroup('Settings')->navigationSort(-2),
             Page::make('reports')->navigationLabel('All reports')->navigationIcon(Heroicon::ChartBar)->navigationSort(2),
             Page::make('audit')->registerNavigation(false),
+            Page::make('join')->registerNavigation(false)->content([
+                Form::make('invitation')->submitDirectly()->schema([TextInput::make('code')->required()->minLength(5)])
+                    ->submitUsing(static function (array $data): void {
+                        if ($data['code'] === 'expired') {
+                            throw ValidationException::withMessages(['code' => 'Invitation expired.']);
+                        }
+                    }),
+                Form::make('contact')
+                    ->submitAction(static fn (Action $action): Action => $action->disabled(Expression::state('code')->isBlank()))
+                    ->submitActionLabel('Send')
+                    ->schema([TextInput::make('code')->required()]),
+                Form::make('other')->submitDirectly()->submitAction(false)->schema([TextInput::make('code')->required()]),
+            ]),
+            SimplePage::make('welcome')->content([
+                Center::make()->maxWidth(Width::Large)->schema([
+                    Form::make('project')->schema([
+                        TextInput::make('name')->required(),
+                        Repeater::make('tasks')->defaultItems(0)->schema([
+                            Center::make()->maxWidth(Expression::when(Expression::state('title')->isFilled(), Width::Medium, Width::Small))
+                                ->schema([TextInput::make('title')]),
+                        ]),
+                    ]),
+                ]),
+            ]),
             Page::make('overview')->title('Overview')->heading('Welcome back')->subheading('Here is what changed.')->navigationSort(1),
             Page::make('help')->subheading('')->navigationIcon(''),
             Page::make('archive')->navigationGroup('Archive')->navigationSort(-5),
@@ -1332,17 +1390,27 @@ class ConformanceFixture
 
     protected static function checkboxesPage(): Page
     {
+        $strict = Expression::state('strict')->isTrue();
+
         return Page::make('checkboxes')->content([static::recordingForm('checkboxes', [
-            Checkbox::make('terms')->accepted(),
-            Checkbox::make('newsletter'),
-            Checkbox::make('minor')->declined(),
-            Checkbox::make('confirmed')->required(),
-            Checkbox::make('stacked')->inline(false),
+            Checkbox::make('terms')->in(['1'])->same('locked')->accepted()->showAllValidationMessages()
+                ->validationMessages(['accepted' => 'Accept the :attribute to continue.']),
+            Checkbox::make('newsletter')->accepted()->accepted(false),
+            Checkbox::make('minor')->declined()->declined(static fn (Get $get): bool => $get('strict') === true)
+                ->showAllValidationMessages(),
+            Checkbox::make('confirmed')->required()->showAllValidationMessages(),
+            Checkbox::make('stacked')->inline($strict)->inline(false),
             Checkbox::make('strict'),
-            Checkbox::make('consent')->accepted(Expression::state('strict')->isTrue())->inline(Expression::state('strict')->isTrue()),
-            Checkbox::make('locked')->default(Expression::value(true)->isTrue())->disabled(),
+            Checkbox::make('consent')->accepted()->same('strict')->accepted($strict)->inline($strict),
+            Checkbox::make('locked')->default(Expression::value(true)->isTrue())->disabled()
+                ->inlineLabel(static fn (): bool => true)
+                ->inline(static fn (): bool => throw new LogicException('An inline label overrides the checkbox layout.')),
             Repeater::make('members')->defaultItems(0)->schema([
-                Checkbox::make('lead')->fixIndistinctState(),
+                Checkbox::make('lead')->fixIndistinctState(false)->declined(Expression::state('active')->is(false))->fixIndistinctState()
+                    ->afterStateUpdated(static function (Context $context): void {
+                        $context->set('/strict', $context->get('/members.a.lead') === false);
+                    }),
+                Checkbox::make('active')->fixIndistinctState()->fixIndistinctState(false),
             ]),
         ], ['terms' => 'true', 'newsletter' => 1, 'minor' => '0', 'confirmed' => null, 'stacked' => '1'])]);
     }

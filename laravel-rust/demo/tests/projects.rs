@@ -1,3 +1,5 @@
+mod common;
+
 use app::models::{Project, ProjectBrief, Task};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -15,6 +17,7 @@ fn edit(state: Value, baseline: &Value) -> Value {
 
 #[laravel::test]
 async fn a_session_continues_editing_its_project_and_orders_owned_tasks(app: Application) {
+    let app = common::as_admin(&app).await;
     let created = app
         .post("/admin/projects")
         .json(submit(json!({
@@ -64,6 +67,7 @@ async fn a_session_continues_editing_its_project_and_orders_owned_tasks(app: App
 
 #[laravel::test]
 async fn clearing_a_brief_rolls_back_project_changes_while_locked(app: Application) {
+    let app = common::as_admin(&app).await;
     let created = app
         .post("/admin/projects")
         .json(submit(json!({
@@ -121,6 +125,7 @@ async fn clearing_a_brief_rolls_back_project_changes_while_locked(app: Applicati
 
 #[laravel::test]
 async fn foreign_tasks_and_revoked_project_ownership_are_rejected(app: Application) {
+    let app = common::as_admin(&app).await;
     let mut project = create!(Project {
         owner: "visitor",
         name: "Mine"

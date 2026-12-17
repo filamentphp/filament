@@ -850,6 +850,8 @@ TextInput::new("slug")
     .show_all_validation_messages(true)
 ```
 
+If you [submit the form directly](../panels/pages#submitting-a-form-directly), also return `config.all_errors(true)` from `configure()` in your `inertia::Middleware` implementation for `HandleInertiaRequests`. On every page that uses this middleware, Inertia then sends each field's errors as an array instead of a single string.
+
 ### Allowing HTML in validation messages
 
 By default, validation messages are rendered as plain text. To render them as HTML, such as to include a link, use the `allow_html_validation_messages()` method:

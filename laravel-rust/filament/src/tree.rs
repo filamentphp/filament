@@ -1129,109 +1129,110 @@ impl Tree {
         context: &'f Context,
         state: &'f FormState,
     ) -> RenderFuture<'f> {
-        Box::pin(async move {
-            let entry = &self.entries[index];
-            let at = self.at(context, index);
+        // Keep the form renderer's stack frame out of every enclosing layout and repeater item.
+        let entry = &self.entries[index];
+        let Some(component) = &entry.component else {
+            return Box::pin(async move {
+                self.render_item(entry, &self.at(context, index), context, state)
+                    .await
+            });
+        };
 
-            let Some(component) = &entry.component else {
-                return self.render_item(entry, &at, context, state).await;
-            };
+        match &*component.0 {
+            Inner::Node(node) => Box::pin(async move {
+                let at = self.at(context, index);
+                let own = self.own(index, context, state).await?;
 
-            match &*component.0 {
-                Inner::Node(node) => {
-                    let own = self.own(index, context, state).await?;
-
-                    // The browser hides and shows a component an `Expression` hides, so it needs its
-                    // props and those of the components inside it.
-                    let inherited = self.inherited(index, context, state).await?;
-                    if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
-                        return Ok(Node {
-                            kind: node.kind.clone(),
-                            key: entry.key.clone(),
-                            hidden: true,
-                            ..Node::default()
-                        });
-                    }
-
-                    let (mut props, schema, schema_layout, items_from) = self
-                        .render_content(node, entry, &at, context, state)
-                        .await?;
-                    let attributes =
-                        attributes(&node.extra_attributes, node.id.as_deref(), &at, state).await?;
-                    if !attributes.is_empty() {
-                        props = props.insert("extraAttributes", attributes);
-                    }
-
-                    if node.is_action {
-                        props = props.insert("disabled", own.disabled || inherited.disabled);
-                        if let Some(expression) = inherited.disabled_expression(&own) {
-                            props.expressions.insert("disabled".to_owned(), expression);
-                        }
-                    }
-
-                    Ok(Node {
+                // The browser hides and shows a component an `Expression` hides, so it needs its
+                // props and those of the components inside it.
+                let inherited = self.inherited(index, context, state).await?;
+                if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
+                    return Ok(Node {
                         kind: node.kind.clone(),
-                        surfaces: node.surfaces.render(&at.sharing(state)).await?,
                         key: entry.key.clone(),
-                        hidden: false,
-                        hidden_when: own.hidden_when,
-                        items_from,
-                        props: props.values,
-                        expressions: props.expressions,
-                        schema,
-                        schema_layout,
-                        column_span: node.column_span.clone(),
-                    })
+                        hidden: true,
+                        ..Node::default()
+                    });
                 }
-                Inner::Form(form) => {
-                    let own = self.own(index, context, state).await?;
-                    let inherited = self.inherited(index, context, state).await?;
-                    if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
-                        return Ok(Node {
-                            kind: "form".to_owned(),
-                            key: entry.key.clone(),
-                            hidden: true,
-                            ..Node::default()
-                        });
-                    }
-                    let mut node = form
-                        .render(
-                            &context.disabled_around(inherited.disabled || own.disabled),
-                            entry.key.as_deref().unwrap_or_default(),
-                        )
-                        .await?;
-                    node.hidden_when = own.hidden_when;
-                    Ok(node)
-                }
-                Inner::Field(field) => {
-                    let resolution = self.resolve_field(index, context, state).await?;
-                    let mut node = field
-                        .render(&at, state, entry.key.clone(), &resolution)
-                        .await?;
 
-                    if !node.hidden {
-                        if let Some(schema) = field.item_schema().and_then(Prop::value) {
-                            field
-                                .validate_item_schema(schema.components.len(), Some(&node.props))?;
-                        } else if entry.dynamic {
-                            for &index in &entry.children {
-                                let item = &self.entries[index];
-                                if item.item.is_some() {
-                                    field.validate_item_schema(
-                                        item.item_component_count,
-                                        Some(&node.props),
-                                    )?;
-                                }
+                let (mut props, schema, schema_layout, items_from) = self
+                    .render_content(node, entry, &at, context, state)
+                    .await?;
+                let attributes =
+                    attributes(&node.extra_attributes, node.id.as_deref(), &at, state).await?;
+                if !attributes.is_empty() {
+                    props = props.insert("extraAttributes", attributes);
+                }
+
+                if node.is_action {
+                    props = props.insert("disabled", own.disabled || inherited.disabled);
+                    if let Some(expression) = inherited.disabled_expression(&own) {
+                        props.expressions.insert("disabled".to_owned(), expression);
+                    }
+                }
+
+                Ok(Node {
+                    kind: node.kind.clone(),
+                    surfaces: node.surfaces.render(&at.sharing(state)).await?,
+                    key: entry.key.clone(),
+                    hidden: false,
+                    hidden_when: own.hidden_when,
+                    items_from,
+                    props: props.values,
+                    expressions: props.expressions,
+                    schema,
+                    schema_layout,
+                    column_span: node.column_span.clone(),
+                })
+            }),
+            Inner::Form(form) => Box::pin(async move {
+                let own = self.own(index, context, state).await?;
+                let inherited = self.inherited(index, context, state).await?;
+                if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
+                    return Ok(Node {
+                        kind: "form".to_owned(),
+                        key: entry.key.clone(),
+                        hidden: true,
+                        ..Node::default()
+                    });
+                }
+                let mut node = form
+                    .render(
+                        &context.disabled_around(inherited.disabled || own.disabled),
+                        entry.key.as_deref().unwrap_or_default(),
+                    )
+                    .await?;
+                node.hidden_when = own.hidden_when;
+                Ok(node)
+            }),
+            Inner::Field(field) => Box::pin(async move {
+                let at = self.at(context, index);
+                let resolution = self.resolve_field(index, context, state).await?;
+                let mut node = field
+                    .render(&at, state, entry.key.clone(), resolution)
+                    .await?;
+
+                if !node.hidden {
+                    if let Some(schema) = field.item_schema().and_then(Prop::value) {
+                        field.validate_item_schema(schema.components.len(), Some(&node.props))?;
+                    } else if entry.dynamic {
+                        for &index in &entry.children {
+                            let item = &self.entries[index];
+                            if item.item.is_some() {
+                                field.validate_item_schema(
+                                    item.item_component_count,
+                                    Some(&node.props),
+                                )?;
                             }
                         }
-                        node.surfaces = field.base().surfaces.render(&at.sharing(state)).await?;
-                        node.schema = self.render_all(&entry.children, context, state).await?;
                     }
-
-                    Ok(node)
+                    node.surfaces = field.base().surfaces.render(&at.sharing(state)).await?;
+                    node.schema = self.render_all(&entry.children, context, state).await?;
                 }
-            }
-        })
+
+                Ok(node)
+            }),
+        }
     }
 
     async fn render_content(
@@ -1352,6 +1353,21 @@ impl<'a> From<&'a Schema> for Children<'a> {
     fn from(schema: &'a Schema) -> Self {
         Self::new(&[], schema, &EntryScope::default(), false)
     }
+}
+
+pub(crate) async fn root(schema: &Schema, context: &Context) -> laravel::Result<Tree> {
+    resolve(
+        schema,
+        &[],
+        &[],
+        Mode::Live {
+            context,
+            state: context.state(),
+            discover_hidden_schemas: false,
+            schemas_hidden: false,
+        },
+    )
+    .await
 }
 
 /// Resolves `children`, inside components whose absolute key has the levels `keys` and whose

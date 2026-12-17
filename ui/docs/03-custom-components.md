@@ -27,11 +27,38 @@ void createInertiaApp({
 })
 ```
 
-Registering a built-in `type`, such as `text-input`, replaces Filament's component with yours. The replacement doesn't inherit the built-in's [`convertValue`](custom-fields#converting-values-when-props-change), [`canCloneValue`](custom-fields#controlling-repeater-cloning) or `hideWhenEmpty`, so attach them yourself, such as `canCloneFiles` for `file-upload`.
+Registering a built-in `type`, such as `text-input`, replaces Filament's renderer with yours. A new renderer doesn't inherit the original renderer's settings.
 
 An app page that renders a `Schema` itself, outside a panel, calls `registerComponents()` with the same map before it renders.
 
 Filament calls the renderer as a function, so don't call React hooks in it directly. Put the component in its own file, such as `resources/js/filament/status-card.tsx`, call hooks there, and put its CSS in the panel's [theme](themes#styling-custom-components).
+
+## Reusing a built-in renderer
+
+If your component sends the same props and child schemas as a built-in, register its original renderer under your own `type`. `builtInRenderers` includes the settings Filament uses for [value conversion](custom-fields#converting-values-when-props-change), cloning, slots, repeated IDs and visibility:
+
+```tsx
+import { builtInRenderers, registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    amount: builtInRenderers['text-input'],
+    members: builtInRenderers.repeater,
+})
+```
+
+Your backend still supplies the component's methods and state. For example, a repeater needs item keys, item schemas and the methods for the edits you enable. Keep the original `type` for structural nodes such as `slot` and `form` so Filament can find named slots and fill modal forms.
+
+An alias shares the original function, so change settings only on a new wrapper. Pass it the original context and copy the built-in settings onto it, even when replacing the same `type`:
+
+```tsx
+import { builtInRenderers, type ComponentRenderer, registerComponents, type SelectFieldProps } from '@filament-hq/ui/react'
+
+const select: ComponentRenderer<SelectFieldProps> = (props, context) => (
+    <div className="app-select">{builtInRenderers.select(props, context)}</div>
+)
+
+registerComponents({ select: Object.assign(select, builtInRenderers.select) })
+```
 
 ## Rendering a component
 
@@ -72,6 +99,25 @@ registerComponents({
 ```
 
 To wrap the children yourself, render `<Schema schema={schema} layout={layout} />` instead. Pass `list="ul"` or `list="ol"` to render each visible child in a `<li>`.
+
+### Checking for visible children
+
+Use `useSchemaVisibility()` inside your React component to show a placeholder when no child is visible. It checks `hidden`, `hiddenWhen` and the renderer's `hideWhenEmpty` setting against the surrounding form:
+
+```tsx
+import { type ComponentRenderer, Schema, type SchemaComponent, useSchemaVisibility } from '@filament-hq/ui/react'
+
+function Summary({ schema }: { schema: SchemaComponent[] }) {
+    const isVisible = useSchemaVisibility()
+
+    return schema.some(isVisible) ? <Schema schema={schema} /> : <p>No details</p>
+}
+
+export const summary: ComponentRenderer = (_props, { schema }) => <Summary schema={schema} />
+summary.layoutOnly = true
+```
+
+Set `layoutOnly` on a layout that shares the surrounding state. This keeps actions without triggers registered outside the layout so they don't count as visible children.
 
 ### Rendering formatted content
 
@@ -144,7 +190,9 @@ registerComponents({
 })
 ```
 
-A slot with nothing visible is absent from `slots`. Fields in a slot belong to the enclosing form, so a required field in a slot you don't render can still block submission.
+By default, a slot with nothing visible is absent from `slots`. Set `preserveEmptySlots` on a renderer to receive `null` for an empty slot and use `Object.hasOwn(slots, name)` to distinguish it from a missing slot. For example, an empty `addButton` slot suppresses a repeater's default Add button.
+
+Fields in a slot belong to the enclosing form, so a required field in a slot you don't render can still block submission.
 
 ### Following expressions
 

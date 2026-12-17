@@ -74,6 +74,19 @@ export function hasValidationErrors(response: MethodResponse) {
     )
 }
 
+export function resetFormValues(
+    initial: Record<string, FormValue>,
+    sent: Record<string, FormValue>,
+    retain: string[],
+) {
+    const state = { ...initial }
+    for (const path of retain) {
+        if (Object.hasOwn(state, path) && Object.hasOwn(sent, path))
+            state[path] = sent[path]
+    }
+    return state
+}
+
 function isSubmitResponse(response: MethodResponse | null) {
     if (!isMethodResponse(response)) return false
     if (
@@ -733,11 +746,7 @@ export class FormUpdates {
                 response.submitted?.editBaseline !== undefined
             if (repeat && response.submitted && !protectedEdit) {
                 // A queued submit can send newer values than the ones visible at click time.
-                const state = { ...repeat.state }
-                for (const path of repeat.retain) {
-                    if (Object.hasOwn(state, path) && Object.hasOwn(sent, path))
-                        state[path] = sent[path]
-                }
+                const state = resetFormValues(repeat.state, sent, repeat.retain)
                 response = {
                     ...response,
                     submitted: {
@@ -779,9 +788,15 @@ export class FormUpdates {
                 const fields: EditReview['fields'] = []
                 if (protectedEdit) {
                     for (const { path, draft, saved, moved } of unsavedEdits(
-                        current, sent, reloaded, replaced,
+                        current,
+                        sent,
+                        reloaded,
+                        replaced,
                     )) {
-                        if (moved || !sameValue(ownValue(merged, path), draft)) {
+                        if (
+                            moved ||
+                            !sameValue(ownValue(merged, path), draft)
+                        ) {
                             this.destroy()
                             this.setReview({
                                 reason: 'structure',

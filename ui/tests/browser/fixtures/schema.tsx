@@ -1,9 +1,11 @@
 import {
+    builtInRenderers,
     type ComponentRenderer,
     registerComponents,
     Schema,
     type SchemaComponent,
     UnorderedList,
+    useSchemaVisibility,
 } from '@filament-hq/ui/react'
 import '@filament-hq/ui/theme.css'
 import type { ReactNode } from 'react'
@@ -25,6 +27,20 @@ function Card({ header = 'Overview' }: { header?: ReactNode }) {
     return <article>{header}</article>
 }
 
+function Summary({ schema }: { schema: SchemaComponent[] }) {
+    const isVisible = useSchemaVisibility()
+    return schema.some(isVisible) ? (
+        <Schema schema={schema} />
+    ) : (
+        <p>No details</p>
+    )
+}
+
+const summary: ComponentRenderer = (_props, { schema }) => (
+    <Summary schema={schema} />
+)
+summary.layoutOnly = true
+
 const group: ComponentRenderer = (_props, { children }) => <div>{children}</div>
 group.hideWhenEmpty = true
 
@@ -34,6 +50,9 @@ const orderedList: ComponentRenderer = (_props, { schema, layout }) => (
 orderedList.hideWhenEmpty = true
 
 registerComponents({
+    amount: builtInRenderers['text-input'],
+    members: builtInRenderers.repeater,
+    summary,
     card: (_props, { slots }) => <Card {...slots} />,
     rating: (props: RatingFieldProps, { slots }) => (
         <RatingField {...props} slots={slots} />

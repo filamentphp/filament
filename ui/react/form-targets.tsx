@@ -1,20 +1,25 @@
 import {
     createContext,
     type ReactNode,
+    type RefObject,
     useContext,
     useLayoutEffect,
     useMemo,
     useState,
 } from 'react'
 
-import type { ActionProps, ActionReplacement } from '../core/contract'
+import type {
+    ActionProps,
+    ActionReplacement,
+    SchemaComponent,
+} from '../core/contract'
 import { ActionNotifications } from './action-effects'
 
 export interface Submitter extends Pick<
     ActionProps,
     'arguments' | 'resetFormAfterSubmit'
 > {
-    trigger?: HTMLElement
+    trigger?: HTMLElement | null
     retry?: {
         label: string
         target: () => HTMLElement | null
@@ -53,14 +58,34 @@ interface Targets {
         replace: (transition: Transition) => void
     }
     forms: Map<string, HTMLFormElement>
-    primarySubmitters: Map<string, HTMLElement>
     reviewing: Set<string>
     setReviewing: (key: string, active: boolean) => void
+    submitActions: Map<string, HTMLElement>
+    schema?: SchemaComponent[]
+    directPending: boolean
+    setDirectPending: (pending: boolean) => void
     getBlock: (key: string) => { message?: string } | undefined
     block: (key: string, message?: string) => void
 }
 
 export const FormTargetsContext = createContext<Targets | null>(null)
+
+export function useFormTarget(
+    key: string,
+    element: RefObject<HTMLFormElement | null>,
+) {
+    const { forms } = useContext(FormTargetsContext)!
+
+    useLayoutEffect(() => {
+        const form = element.current
+        if (!form) return
+
+        forms.set(key, form)
+        return () => {
+            if (forms.get(key) === form) forms.delete(key)
+        }
+    }, [element, forms, key])
+}
 
 type Actions = Targets['actions']
 const mounted = new Map<Actions, Actions | undefined>()
@@ -91,14 +116,40 @@ export function openAction(
     return false
 }
 
+// Reserve the first declared submitter even when an expression hides it.
+export function firstSubmitAction(
+    schema: SchemaComponent[],
+    form: string,
+    currentForm?: SchemaComponent[],
+): string | undefined {
+    for (const node of schema) {
+        if (node.hidden) continue
+        if (
+            node.key &&
+            'submit' in node.props &&
+            (node.props.submit === form ||
+                (!currentForm && node.props.submit === true))
+        )
+            return node.key
+        const child =
+            node.key === form && currentForm
+                ? firstSubmitAction(currentForm, form)
+                : node.schema &&
+                  firstSubmitAction(node.schema, form, currentForm)
+        if (child) return child
+    }
+}
+
 export function FormTargets({
     children,
     active = true,
     owner,
+    schema,
 }: {
     children: ReactNode
     active?: boolean
     owner?: string
+    schema?: SchemaComponent[]
 }) {
     const surrounding = useContext(FormTargetsContext)
     const parent = surrounding?.actions
@@ -139,7 +190,6 @@ export function FormTargets({
     }, [actions, transition])
 
     const [forms] = useState(() => new Map<string, HTMLFormElement>())
-    const [primarySubmitters] = useState(() => new Map<string, HTMLElement>())
     // A review belongs to the current draft and ends when the form unmounts.
     const [reviewing, updateReviews] = useState(() => new Set<string>())
     const [setReviewing] = useState(() => (key: string, active: boolean) => {
@@ -152,6 +202,8 @@ export function FormTargets({
         })
     })
 
+    const [submitActions] = useState(() => new Map<string, HTMLElement>())
+    const [directPending, setDirectPending] = useState(false)
     // Remounting a form or action doesn't make the last write safe to repeat.
     // Scope page-owned blocks by dialog so siblings can reuse local keys.
     const [blocks, update] = useState(
@@ -162,9 +214,12 @@ export function FormTargets({
         return {
             actions,
             forms,
-            primarySubmitters,
             reviewing,
             setReviewing,
+            submitActions,
+            schema,
+            directPending,
+            setDirectPending,
             getBlock: (key) =>
                 surrounding ? surrounding.getBlock(path(key)) : blocks.get(key),
             block: (key, message) =>
@@ -177,12 +232,14 @@ export function FormTargets({
     }, [
         actions,
         forms,
-        primarySubmitters,
         reviewing,
         setReviewing,
+        submitActions,
+        directPending,
         blocks,
         surrounding,
         owner,
+        schema,
     ])
     return (
         <FormTargetsContext.Provider value={targets}>

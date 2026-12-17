@@ -20,7 +20,8 @@ use stdClass;
 /**
  * @internal
  *
- * @phpstan-type Baseline array{scope: string, identities: array<string, string>, records: array<string, string>, parents: array<string, string>, relationships: array<string, list<string>>, fields: array<string, string>, attributes: array<string, string>, definitions: array<string, string>}
+ * @phpstan-type Scope array{actor: string, target: string}
+ * @phpstan-type Baseline array{scope: Scope, identities: array<string, string>, records: array<string, string>, parents: array<string, string>, relationships: array<string, list<string>>, fields: array<string, string>, attributes: array<string, string>, definitions: array<string, string>}
  */
 class EditSnapshot
 {
@@ -87,7 +88,11 @@ class EditSnapshot
     /** @var array<string, bool> */
     private array $conditions = [];
 
-    private readonly string $scope;
+    /** @var Scope */
+    private readonly array $scope;
+
+    /** @var Baseline|null */
+    private ?array $original = null;
 
     public function preserves(string $path): bool
     {
@@ -107,10 +112,14 @@ class EditSnapshot
     public function __construct(Context $context, string $key, public bool $locking = false)
     {
         $user = $context->request->user();
-        $this->scope = self::hash([
-            $context->request->path(), $context->request->query(), $context->getComponentDefinitionPath(), $key,
-            $user instanceof Authenticatable ? [$user::class, $user->getAuthIdentifier()] : null,
-        ]);
+        $this->scope = [
+            'actor' => self::hash($user instanceof Authenticatable ? [$user::class, $user->getAuthIdentifier()] : null),
+            'target' => self::hash([$context->request->path(), $context->request->query(), $context->getComponentDefinitionPath(), $key]),
+        ];
+
+        if ($locking) {
+            $this->original = $context->editSnapshot?->original;
+        }
     }
 
     private static function hash(mixed $value): string
@@ -430,9 +439,9 @@ class EditSnapshot
         return false;
     }
 
-    public function extend(Context $context, FormState $state, Tree $tree, Closure $load): ?string
+    public function extend(FormState $state, Tree $tree, Closure $load): ?string
     {
-        $original = self::open($context->wireRequest->editBaseline ?? null);
+        $original = $this->original;
 
         if (($original['scope'] ?? null) !== $this->scope) {
             return null;
@@ -497,25 +506,34 @@ class EditSnapshot
         ], JSON_THROW_ON_ERROR));
     }
 
-    /** @return Baseline|null */
-    private static function open(mixed $proof): ?array
+    public function open(mixed $proof): void
     {
-        try {
-            /** @var Baseline|null $original */
-            $original = is_string($proof) ? json_decode(Crypt::decryptString($proof), true) : null;
-        } catch (DecryptException) {
-            return null;
+        if (! is_string($proof)) {
+            return;
         }
 
-        return $original;
+        try {
+            $original = json_decode(Crypt::decryptString($proof), true);
+        } catch (DecryptException) {
+            return;
+        }
+
+        if (is_array($original) && is_array($original['scope'] ?? null) && isset($original['scope']['actor'], $original['scope']['target'])) {
+            /** @var Baseline $original */
+            $this->original = $original;
+        }
     }
 
-    public static function hadItem(Context $context, mixed $identifier): bool
+    public function hasDifferentActor(): bool
     {
-        $original = self::open($context->wireRequest->editBaseline ?? null);
+        return $this->original !== null && $this->original['scope']['actor'] !== $this->scope['actor'];
+    }
+
+    public function hadItem(mixed $identifier): bool
+    {
         $suffix = self::item('', $identifier);
 
-        return array_any(array_keys($original['identities'] ?? []), static fn (string $path): bool => str_ends_with($path, $suffix));
+        return array_any(array_keys($this->original['identities'] ?? []), static fn (string $path): bool => str_ends_with($path, $suffix));
     }
 
     /**
@@ -524,8 +542,7 @@ class EditSnapshot
      */
     public function reconcile(Context $context, FormState $fresh, FormState $draft, Tree $tree, Closure $rebuild): array
     {
-        $proof = $context->wireRequest->editBaseline ?? null;
-        $original = self::open($proof);
+        $original = $this->original;
 
         if (($original['scope'] ?? null) !== $this->scope || ($original['identities'][''] ?? null) !== $this->identities['']) {
             return ['fields' => [], 'reason' => 'reload'];

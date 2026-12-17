@@ -23,6 +23,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
 use Filament\Schemas\ResolvedComponent;
+use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Upload;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -50,12 +51,24 @@ class Form extends Component
 
     protected ?ModelPersistence $persistence = null;
 
+    protected bool $shouldSubmitDirectly = false;
+
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $submitActionLabel = 'Save';
+
+    protected Closure | false | null $submitAction = null;
+
+    protected ?Action $configuredSubmitAction = null;
 
     public function __construct(string $key)
     {
         $this->key = $key;
+    }
+
+    public function __clone(): void
+    {
+        // The cached action evaluates its label against the original form.
+        $this->configuredSubmitAction = null;
     }
 
     public static function make(string $key): static
@@ -111,6 +124,10 @@ class Form extends Component
             return;
         }
 
+        if ($this->shouldSubmitDirectly()) {
+            throw new LogicException('Use `submitUsing()` instead of model persistence when submitting a form directly.');
+        }
+
         if ($this->subjectBinding === null || ($this->subjectBinding->getSubjectType() === null && ! $this->subjectBinding->isDynamic())) {
             throw new LogicException('ModelPersistence requires an Eloquent model. Configure the form with subject().');
         }
@@ -148,6 +165,18 @@ class Form extends Component
         return $this;
     }
 
+    public function submitDirectly(bool $condition = true): static
+    {
+        $this->shouldSubmitDirectly = $condition;
+
+        return $this;
+    }
+
+    public function shouldSubmitDirectly(): bool
+    {
+        return $this->shouldSubmitDirectly;
+    }
+
     public function submitUsing(Closure $callback): static
     {
         $this->submitUsing = $callback;
@@ -155,22 +184,89 @@ class Form extends Component
         return $this;
     }
 
+    /**
+     * Submit without refreshing the draft.
+     *
+     * @internal
+     *
+     * @param  array<string, mixed>  $input
+     */
+    public function submitOnce(Context $context, string $key, array $input): void
+    {
+        $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
+        $initial = null;
+        $state = $this->browserState($context, $key, $input, $initial);
+        $errors = $this->handleSubmit($context, $state, $key, $input, $result, null);
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages([
+                ...(array) ($errors['errors'] ?? []),
+                ...isset($errors['formErrors']) ? [$key => $errors['formErrors']] : [],
+            ]);
+        }
+    }
+
     /** @param string | Expression<string> | Closure | null $label */
     public function submitActionLabel(string | Expression | Closure | null $label): static
     {
         $this->submitActionLabel = $label;
+        $this->configuredSubmitAction = null;
 
         return $this;
     }
 
+    public function submitAction(Closure | false | null $action): static
+    {
+        $this->submitAction = $action;
+        $this->configuredSubmitAction = null;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function getSchemaWithActions(): Schema
+    {
+        $schema = $this->getSchema();
+
+        if (! $this->submitAction instanceof Closure || $this->submitActionLabel === null) {
+            return $schema;
+        }
+
+        $label = $this->submitActionLabel;
+        $action = $this->configuredSubmitAction ??= Action::make('submit')
+            ->submit()
+            ->label($label instanceof Closure ? fn (Context $context): string => $this->evaluate($label, $context) : $label)
+            ->configureFooterAction($this->submitAction);
+
+        $slot = app(Slot::class, ['name' => 'submitAction', 'owner' => $this])->statePath('')->schema([$action]);
+
+        return $schema->components([...$schema->getComponents(), $slot]);
+    }
+
     protected function tree(Context $context, FormState $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false): Tree
     {
-        return new Tree($this->getSchema(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
+        $tree = new Tree($this->getSchemaWithActions(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
+
+        if ($this->shouldSubmitDirectly()) {
+            foreach ($tree->entries as $entry) {
+                static::validateDirectComponent($entry->component, $entry->key);
+            }
+        }
+
+        return $tree;
+    }
+
+    /** @internal */
+    public static function validateDirectComponent(Component $component, string $key): void
+    {
+        if ($component->getUpload() !== null || ($component instanceof Field && $component->getItemSchema() !== null)) {
+            throw new LogicException("Component [{$key}] needs an ordinary form for uploads or collections. Remove `submitDirectly()`.");
+        }
     }
 
     /**
      * @param  list<string>  $fillPaths  Internal surface opening targets, validated against this preparation.
-     * @return array{props: array{state: object, editBaseline?: string, submitActionLabel: string | null, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
+     * @return array{props: array{state: object, editBaseline?: string, submitActionLabel: string | null, submitDirectly?: true, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
      */
     public function render(Context $context, string $key, bool $isDisabled = false, array $fillPaths = [], bool $withLocalItems = true): array
     {
@@ -197,7 +293,7 @@ class Form extends Component
                 }
             }
         }
-        $label = $this->evaluate($this->submitActionLabel, $context->at(clone $state)
+        $label = $this->submitAction !== null ? null : $this->evaluate($this->submitActionLabel, $context->at(clone $state)
             ->withExpressionValues(static fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
         $surfaces = $this->renderOwnSurfaces($context, $state, $tree);
         $props = ['state' => (object) $tree->flat($context, $state), 'submitActionLabel' => $label];
@@ -205,6 +301,10 @@ class Form extends Component
         if ($snapshot !== null) {
             $snapshot->capture($context, $state, $tree);
             $props['editBaseline'] = $snapshot->seal();
+        }
+
+        if ($this->shouldSubmitDirectly()) {
+            $props['submitDirectly'] = true;
         }
 
         if (($attributes = $this->getExtraAttributes($context->at(clone $state))) !== []) {
@@ -215,7 +315,7 @@ class Form extends Component
 
         if ($withLocalItems && ($collections = $tree->getCollectionPaths()) !== [] && ! $isDisabled && $this->isDisabled === false
             && static::class === self::class && $this->hasFixedMaxItemsForProcessing()) {
-            $props += LocalItems::props($this->getSchema(), $schema, $context->forItemTemplate(), $key, $this->getMaxItemsForProcessing($context), $collections);
+            $props += LocalItems::props($this->getSchemaWithActions(), $schema, $context->forItemTemplate(), $key, $this->getMaxItemsForProcessing($context), $collections);
         }
 
         return [
@@ -755,13 +855,18 @@ class Form extends Component
 
         if (is_array($request) && isset($context->wireRequest->editBaseline) && $this->persistence !== null) {
             $context->editSnapshot = new EditSnapshot($context, $key);
+            $context->editSnapshot->open($context->wireRequest->editBaseline);
+
+            if ($request['component'] === $key && $request['method'] === 'submit' && $context->editSnapshot->hasDifferentActor()) {
+                return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'unavailable']];
+            }
         }
 
         // Every field of a form that a disabled component encloses holds its initial value, whatever the browser sends.
         try {
             $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $input, $initial);
         } catch (ModelNotFoundException $exception) {
-            if (is_array($request) && $request['component'] === $key && $request['method'] === 'submit' && isset($exception->getIds()[0]) && EditSnapshot::hadItem($context, $exception->getIds()[0])) {
+            if (is_array($request) && $request['component'] === $key && $request['method'] === 'submit' && isset($exception->getIds()[0]) && $context->editSnapshot?->hadItem($exception->getIds()[0])) {
                 return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'structure']];
             }
 
@@ -791,7 +896,7 @@ class Form extends Component
         abort_if($isForm && $isDisabled, 403, 'This component is disabled.');
 
         if (! $isForm) {
-            if ($entry === null || $method === null || $entry->isHidden($context, $state) || ($isDisabled && $entry->component instanceof Action && $entry->component->requiresEnabled)) {
+            if ($entry === null || $method === null || $entry->isHidden($context, $state) || ($isDisabled && $entry->component instanceof Action && $entry->component->doesRequireEnabledOwner())) {
                 abort(404);
             }
 
@@ -845,8 +950,11 @@ class Form extends Component
         }
 
         $bubbled = [];
+        $laterUpdates = $hooked > 0 ? array_fill_keys($updated, true) : [];
 
         foreach ($hooked > 0 ? $updated : [] as $path) {
+            unset($laterUpdates[$path]);
+
             // Resolve again only after a hook changed the values, as a hook may attach hooks to later paths.
             foreach ($this->resolved($context, $state, $key, $memo)[2][$path] ?? [] as $field) {
                 // A collection and its children can change together. Run its hook once during bubbling.
@@ -858,7 +966,10 @@ class Form extends Component
                     /** @var Field $component */
                     $component = $field->component;
                     $old = isset($request['old'][$path]) ? $component->toBrowser($field->context($context, $state), $request['old'][$path]) : null;
-                    $component->callAfterStateUpdated($field->context($context, $state, true, $old));
+                    $here = $field->context($context, $state, true, $old);
+                    $here->laterUpdates = $laterUpdates;
+                    $component->callAfterStateUpdated($here);
+                    unset($here);
                     $bubbled["direct:{$field->key}:{$field->path}"] = true;
                 }
             }
@@ -945,7 +1056,7 @@ class Form extends Component
                 $rollbackSubjects = $writing->publishSubjects($subjectsChanged);
                 $afterMethod = $methodTree->exceedsMaxItemsForProcessing($state)
                     ? null
-                    : new Tree($this->getSchema(), $context, $state, $key, maxItemsForProcessing: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
+                    : new Tree($this->getSchemaWithActions(), $context, $state, $key, maxItemsForProcessing: PHP_INT_MAX, persistenceOwner: $this->persistence === null ? null : $context->getSubjectScope());
 
                 if ($afterMethod === null || $afterMethod->getItemCount() > $this->getMaxItemsForProcessing($context)) {
                     $state = $beforeMethod;
@@ -1150,7 +1261,7 @@ class Form extends Component
         }
 
         if ($context->editSnapshot !== null && $context->getSubject() !== null) {
-            $extended = $context->editSnapshot->extend($context, $browserState, $afterTree, function (EditSnapshot $snapshot) use ($context, $key, $browserState): void {
+            $extended = $context->editSnapshot->extend($browserState, $afterTree, function (EditSnapshot $snapshot) use ($context, $key, $browserState): void {
                 $fresh = $this->initialState($context, $key, $snapshot, $browserState);
                 $snapshot->capture($context, $fresh, $this->tree($context, $fresh, $key));
             });
@@ -1610,7 +1721,8 @@ class Form extends Component
                 throw new AfterSaveException("Form [{$key}] was saved but its handoff was rejected.", previous: $exception);
             }
 
-            if ($exception instanceof ActionInterrupted) {
+            // Only component methods map validation exceptions to draft field paths.
+            if ($exception instanceof ActionInterrupted || $context->wireRequest === null) {
                 throw $exception;
             }
 

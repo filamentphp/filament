@@ -1,0 +1,79 @@
+use std::sync::Arc;
+
+use laravel::auth::{Authenticatable, Passwords, ResetPasswordEmail};
+use laravel::axum::RequestPartsExt;
+use laravel::mail;
+use serde_json::{Map, Value};
+use url::Url;
+
+use super::{
+    Accounts, AuthPage, EmailInput, Settings, account_request, credentials, email, fields,
+    flash_status, login_link, user_provider,
+};
+use crate::forms::TextInput;
+use crate::panel::auth::{FORGOT, RESET};
+use crate::{Context, Page, Schema};
+
+fields!(RequestPasswordResetFields { email: TextInput });
+
+impl Default for AuthPage<RequestPasswordResetFields> {
+    fn default() -> Self {
+        Self::new("Forgot password?").submit_action_label("Send email")
+    }
+}
+
+pub(super) fn page<User: Authenticatable>(
+    accounts: &Accounts<User>,
+    panel: &Settings,
+) -> Arc<Page> {
+    let request = RequestPasswordResetFields {
+        email: email().autofocus(true),
+    };
+    accounts.pages.request_password_reset.build(
+        FORGOT,
+        login_link(panel),
+        request,
+        request_password_reset::<User>,
+    )
+}
+
+async fn request_password_reset<User: Authenticatable>(
+    context: Context,
+    values: Map<String, Value>,
+) -> laravel::Result<()> {
+    let input: EmailInput = credentials(values)?;
+    let (accounts, mut parts) = account_request::<User>(&context);
+
+    // The broker replaces the token before calling the mail callback. Don't invalidate
+    // another panel's link when this panel denies the request.
+    if user_provider::<User>(&parts)
+        .await?
+        .find_for_login(&input.email)
+        .await?
+        .is_some_and(|user| accounts.allows(&user))
+    {
+        let passwords = parts.extract::<Passwords<User>>().await?;
+        let recipient = accounts.recipient.expect("password reset route");
+        passwords
+            .send_reset_link_with(&input.email, async |user, token| {
+                if accounts.allows(&user) {
+                    let mut url = Url::parse(&laravel::url::to(&context.panel.route(RESET)))?;
+                    url.query_pairs_mut()
+                        .append_pair("token", &token)
+                        .append_pair("email", &input.email);
+                    mail::to(recipient(&user))
+                        .queue(ResetPasswordEmail {
+                            url: url.into(),
+                            token,
+                        })
+                        .await?;
+                }
+                Ok(())
+            })
+            .await?;
+    }
+    flash_status(
+        &context,
+        "If your account exists, we’ve emailed you a password reset link.",
+    )
+}

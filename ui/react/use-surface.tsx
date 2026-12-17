@@ -27,7 +27,12 @@ import { NotificationsContext } from './action-effects'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
 import { Confirmation } from './confirmation'
-import { FormContext, type FormTransport } from './form'
+import {
+    FormContext,
+    type FormTransport,
+    LocalFieldContext,
+    useFieldState,
+} from './form'
 import { FormTargets, FormTargetsContext } from './form-targets'
 import {
     blocksResubmission,
@@ -821,102 +826,106 @@ function MountedSurface({
             },
         [],
     )
-    const props = componentProps(definition, ownerForm?.shownValues ?? {})
+    const props = componentProps(definition, useFieldState()?.shownValues ?? {})
 
     return (
         <SurfaceActivityContext.Provider value={activity}>
             <MethodTransportContext.Provider value={transport}>
                 <FormContext.Provider value={null}>
-                    <OperationScopeContext.Provider value={{}}>
-                        <ButtonScopeContext.Provider value={{}}>
-                            <FormTargets
-                                active={open}
-                                owner={JSON.stringify([
-                                    componentKey,
-                                    invocation.name,
-                                ])}
-                            >
-                                <ModalSurface
-                                    open={open}
-                                    onClosed={() => {
-                                        // Release the child's focus trap before closing the next dialog.
-                                        latest.current.dispose()
-                                        invocation.cancelParent?.(
-                                            invocation.replacement,
-                                        )
-                                    }}
-                                    props={props}
-                                    submitActionColor={invocation.color}
-                                    definition={definition}
-                                    content={content}
-                                    feedback={feedback?.message}
-                                    submitBlocked={feedback?.blocked}
-                                    pending={pending}
-                                    onOpenChange={(next) => {
-                                        if (next) return true
-                                        activity.close()
-                                        return false
-                                    }}
-                                    finalFocus={() =>
-                                        invocation.restoreFocus &&
-                                        invocation.confirmation.trigger
-                                            ?.isConnected
-                                            ? invocation.confirmation.trigger
-                                            : null
-                                    }
+                    <LocalFieldContext.Provider value={null}>
+                        <OperationScopeContext.Provider value={{}}>
+                            <ButtonScopeContext.Provider value={{}}>
+                                <FormTargets
+                                    active={open}
+                                    owner={JSON.stringify([
+                                        componentKey,
+                                        invocation.name,
+                                    ])}
                                 >
-                                    <p role={error ? 'alert' : 'status'}>
-                                        {error ?? 'Loading…'}
-                                    </p>
-                                    <div className="fi-modal-footer">
-                                        {error && (
-                                            <Button
-                                                onClick={() =>
-                                                    setAttempt(
-                                                        (current) =>
-                                                            current + 1,
-                                                    )
-                                                }
-                                            >
-                                                Try again
-                                            </Button>
-                                        )}
-                                        <Button
-                                            color="gray"
-                                            onClick={activity.close}
-                                        >
-                                            Cancel
-                                        </Button>
-                                    </div>
-                                </ModalSurface>
-                                <Confirmation
-                                    open={discarding}
-                                    onOpenChange={(next) => {
-                                        if (!next) {
-                                            closeWhenSettled.current = null
-                                            invocation.replacement = undefined
-                                        }
-                                        setDiscarding(next)
-                                    }}
-                                    heading="Discard changes?"
-                                    color="danger"
-                                    description="Your changes in this surface will be lost."
-                                    confirmLabel="Discard changes"
-                                    cancelLabel="Keep editing"
-                                    action={async () => {
-                                        if (activity.isBusy())
-                                            throw new Error(
-                                                'Wait for the current change to finish.',
+                                    <ModalSurface
+                                        open={open}
+                                        onClosed={() => {
+                                            // Release the child's focus trap before closing the next dialog.
+                                            latest.current.dispose()
+                                            invocation.cancelParent?.(
+                                                invocation.replacement,
                                             )
-                                        disposeCurrent(
-                                            closeWhenSettled.current ??
-                                                'dismissed',
-                                        )
-                                    }}
-                                />
-                            </FormTargets>
-                        </ButtonScopeContext.Provider>
-                    </OperationScopeContext.Provider>
+                                        }}
+                                        props={props}
+                                        submitActionColor={invocation.color}
+                                        definition={definition}
+                                        content={content}
+                                        feedback={feedback?.message}
+                                        submitBlocked={feedback?.blocked}
+                                        pending={pending}
+                                        onOpenChange={(next) => {
+                                            if (next) return true
+                                            activity.close()
+                                            return false
+                                        }}
+                                        finalFocus={() =>
+                                            invocation.restoreFocus &&
+                                            invocation.confirmation.trigger
+                                                ?.isConnected
+                                                ? invocation.confirmation
+                                                      .trigger
+                                                : null
+                                        }
+                                    >
+                                        <p role={error ? 'alert' : 'status'}>
+                                            {error ?? 'Loading…'}
+                                        </p>
+                                        <div className="fi-modal-footer">
+                                            {error && (
+                                                <Button
+                                                    onClick={() =>
+                                                        setAttempt(
+                                                            (current) =>
+                                                                current + 1,
+                                                        )
+                                                    }
+                                                >
+                                                    Try again
+                                                </Button>
+                                            )}
+                                            <Button
+                                                color="gray"
+                                                onClick={activity.close}
+                                            >
+                                                Cancel
+                                            </Button>
+                                        </div>
+                                    </ModalSurface>
+                                    <Confirmation
+                                        open={discarding}
+                                        onOpenChange={(next) => {
+                                            if (!next) {
+                                                closeWhenSettled.current = null
+                                                invocation.replacement =
+                                                    undefined
+                                            }
+                                            setDiscarding(next)
+                                        }}
+                                        heading="Discard changes?"
+                                        color="danger"
+                                        description="Your changes in this surface will be lost."
+                                        confirmLabel="Discard changes"
+                                        cancelLabel="Keep editing"
+                                        action={async () => {
+                                            if (activity.isBusy())
+                                                throw new Error(
+                                                    'Wait for the current change to finish.',
+                                                )
+                                            disposeCurrent(
+                                                closeWhenSettled.current ??
+                                                    'dismissed',
+                                            )
+                                        }}
+                                    />
+                                </FormTargets>
+                            </ButtonScopeContext.Provider>
+                        </OperationScopeContext.Provider>
+                    </LocalFieldContext.Provider>
                 </FormContext.Provider>
             </MethodTransportContext.Provider>
         </SurfaceActivityContext.Provider>

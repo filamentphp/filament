@@ -10,7 +10,7 @@ import { evaluate } from '../core/expression'
 import { ownValue } from '../core/object'
 import { Badge } from './badge'
 import { Button } from './button'
-import { FieldStateContext, FormContext } from './form'
+import { FormContext, LocalFieldContext } from './form'
 import {
     type EditReview,
     type FormUpdates,
@@ -269,16 +269,18 @@ export function FormReview({
         />
     )
 
+    const choices = Object.fromEntries(
+        fields.map(({ path, choice }) => [path, choice ?? null]),
+    )
+
     return (
         <FormContext.Provider value={null}>
-            <FieldStateContext.Provider
+            <LocalFieldContext.Provider
                 value={{
-                    values: Object.fromEntries(
-                        fields.map(({ path, choice }) => [
-                            path,
-                            choice ?? null,
-                        ]),
-                    ),
+                    componentKey: 'review',
+                    submitting: disabled,
+                    values: choices,
+                    shownValues: choices,
                     errors: {},
                     setValue: (path, choice) => {
                         if (choice === 'draft' || choice === 'saved')
@@ -314,7 +316,7 @@ export function FormReview({
                     </div>
                     {!hasDialog && <Schema schema={comparisons} unwrapped />}
                 </div>
-            </FieldStateContext.Provider>
+            </LocalFieldContext.Provider>
         </FormContext.Provider>
     )
 }

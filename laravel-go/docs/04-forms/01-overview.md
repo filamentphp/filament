@@ -59,6 +59,7 @@ Filament provides these fields:
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)
+- [Hidden](hidden)
 
 You may also build your own [custom fields](custom-fields).
 
@@ -244,7 +245,7 @@ forms.NewTextInput("site_name").
 	Default("Acme Inc.")
 ```
 
-Text inputs and selects take a typed value, such as a `string`, and other fields take any value their state holds. A [repeater](repeater#setting-default-items) takes its starting items, and custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
+Text inputs take a `string`, [checkboxes](checkbox) take a `bool`, and selects take a `string` or `[]string`. A [repeater](repeater#setting-default-items) takes its starting items, and custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
 ## Disabling a field
 
@@ -309,6 +310,8 @@ forms.NewTextInput("company_name").
 ```
 
 A field hidden by a fixed value or a callback submits the value the server has for it, and one that an expression hides submits the browser's value. A field that is both hidden and disabled needs both methods.
+
+[Direct submission](../panels/pages#submitting-a-form-directly) omits controls that an expression hides. Use an ordinary form to keep the user's edits to those fields.
 
 ## Autofocusing a field when the page loads
 
@@ -611,7 +614,56 @@ forms.NewForm("settings").
 
 <DynamicSetting language="go" methods="SubmitActionLabel()" expressions="server" />
 
-A callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass an empty string to hide the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+By default, a callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass an empty string to remove the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
+
+To send field values only on submission, [submit the form directly](../panels/pages#submitting-a-form-directly).
+
+### Customizing the submit action
+
+Use `SubmitAction()` to customize the default [action](../actions/overview) without replacing the form's submission handler:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewForm("project").
+	SubmitActionLabel("Publish").
+	SubmitAction(func(action *actions.Action) *actions.Action {
+		return action.
+			Icon(filament.HeroiconArrowRight).
+			Color(filament.ColorSuccess).
+			RequiresConfirmation(true)
+	})
+```
+
+The action inherits `SubmitActionLabel()` unless you set its own `Label()`. On a customized action, label callbacks run on live updates and label expressions follow changes in the browser.
+
+Each call replaces the previous customization. Pass `false` to remove the action or `true` to restore the default.
+
+Filament reserves the `submitAction` key in the form's schema when you customize the action.
+
+### Replacing the submit button
+
+Remove the default button and add an [action](../actions/overview) with `Submit()` to the form's schema. Pressing Enter then uses the first action in schema order that submits this form. Hiding or disabling the default action prevents Enter from triggering another action.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewForm("project").
+	Schema(filament.NewSchema(
+		forms.NewTextInput("name"),
+		actions.NewAction("publish").
+			Submit(),
+	)).
+	SubmitAction(false)
+```
 
 ## Changing a field's submitted value
 

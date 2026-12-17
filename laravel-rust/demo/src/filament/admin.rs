@@ -3,9 +3,18 @@ mod pages;
 use filament::navigation::NavigationGroup;
 use filament::{Heroicon, Panel};
 
-pub fn panel(upload_documents_to_s3: bool) -> Panel {
+use crate::models::User;
+
+pub fn panel(upload_documents_to_s3: bool) -> Panel<User> {
     Panel::new("admin")
         .brand_name("Admin")
+        .login::<User>()
+        .can_access_panel(|user: &User| user.is_admin)
+        .login_page(|page| {
+            page.form(|fields| {
+                fields.email(|email| email.helper_text("Demo: admin@example.com / password"))
+            })
+        })
         .vite_theme("resources/css/filament/admin/theme.css")
         .navigation_groups([NavigationGroup::new("Settings").icon(Heroicon::OutlinedCog6Tooth)])
         .pages([

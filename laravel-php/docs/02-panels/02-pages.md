@@ -4,7 +4,7 @@ title: Pages
 
 ## Introduction
 
-A page has its own URL and navigation item on a [panel](overview). Filament renders your [schema](../schemas/overview) with its shared `filament/Page` frontend page, so you don't need to write a React page.
+A page has its own URL on a [panel](overview) and appears in the navigation by default. Filament renders your [schema](../schemas/overview) with its shared `filament/Page` frontend page, so you don't need to write a React page.
 
 ## Defining a page class
 
@@ -50,7 +50,7 @@ Registration reads the slug and content to add routes and check component keys, 
 
 ## Defining a page inline
 
-For a simple page, you may pass `Page::make()` alongside page classes. Use `content()` to supply an array of components or a `Schema` with a [custom layout](../schemas/layouts#grid-system):
+You may pass `Page::make()` alongside page classes. Use `content()` to supply an array of components or a `Schema` with a [custom layout](../schemas/layouts#grid-system):
 
 ```php
 use App\Filament\Pages\Dashboard;
@@ -70,6 +70,70 @@ Panel::make('admin')
 ```
 
 On a page class, `configureContent()` receives the schema you pass to `content()`. Calling `components()` replaces its components. To keep them, include `...$schema->getComponents()` in the array.
+
+## Using a simple page
+
+Use `SimplePage` to fill the screen without the panel navigation or page header. Add it alongside other pages in `pages()`:
+
+```php
+use App\Filament\Pages\Dashboard;
+use Filament\Panel;
+use Filament\Schemas\Components\Center;
+use Filament\Schemas\Components\SimpleHeader;
+use Filament\SimplePage;
+use Filament\Width;
+
+Panel::make('admin')
+    ->pages([
+        Dashboard::class,
+        SimplePage::make('welcome')
+            ->content([
+                Center::make()
+                    ->maxWidth(Width::Medium)
+                    ->schema([
+                        SimpleHeader::make('Welcome to your workspace'),
+                    ]),
+            ]),
+    ])
+    ->register();
+```
+
+Simple pages use the same middleware, access checks, forms and actions as other pages. To link to a simple page from the panel navigation, call `registerNavigation()` on it.
+
+The title sets the browser title. Instead of `heading()` and `subheading()`, use a [simple header](../schemas/layouts#adding-a-simple-header) and its child schema to place the heading and subheading.
+
+You may also extend `SimplePage` and override `configureContent()` just as you would on `Page`. Register [authentication pages](authentication) through `login()` and the other authentication methods instead of `pages()`.
+
+## Submitting a form directly
+
+Use `submitDirectly()` on a form to send its fields only when the user submits it. Filament validates the fields, applies their transformations and calls `submitUsing()` before redirecting to the same page with its query string:
+
+```php
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Page;
+
+Page::make('project-preferences')
+    ->content([
+        Form::make('preferences')
+            ->submitDirectly()
+            ->schema([
+                TextInput::make('project_name')
+                    ->required(),
+            ])
+            ->submitUsing(static function (array $data): void {
+                session()->put('project_name', $data['project_name']);
+            }),
+    ]);
+```
+
+You may place multiple direct and ordinary forms on the same page. If validation fails, Filament returns the errors without flashing the directly submitted values to the session.
+
+By default, Inertia sends only the first error per field after the redirect. To [show every validation message](../forms/validation#showing-every-validation-message) on a direct form, enable `showAllValidationMessages()` on the field and set `protected $withAllErrors = true;` in your `HandleInertiaRequests` middleware.
+
+Only page forms support direct submission. Use ordinary forms in mounted surfaces such as modals.
+
+Direct forms don't support live updates, component methods or submit action arguments. Use fixed options for selects. Use an ordinary form for model persistence, components with uploads and fields with item schemas, such as repeaters.
 
 ## Customizing the page title
 
@@ -100,7 +164,7 @@ class Settings extends Page
 
 ## Customizing the page heading
 
-The heading at the top of the page defaults to the title. Override `getHeading()` on your page class or use `heading()` on an instance:
+On pages with a panel header, the heading defaults to the title. Override `getHeading()` on your page class or use `heading()` on an instance:
 
 ```php
 use Filament\Page;

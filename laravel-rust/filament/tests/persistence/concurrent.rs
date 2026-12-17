@@ -1,13 +1,16 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use filament::actions::Action;
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::ModelPersistence;
-use filament::schemas::{Component, Section};
+use filament::schemas::{Component, Method, Section};
 use filament::{Context, Page, Panel, Subject};
 use laravel::Application;
+use laravel::auth::{Authenticatable, RememberToken};
 use laravel::db;
+use laravel::hash::PasswordHash;
 use laravel::testing::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
@@ -16,7 +19,14 @@ use super::{
     Annotation, Article, Attachment, Details, Note, common, edit, mapping, migrations, reveal,
     submit_revealed,
 };
-use common::{METHODS, Submission};
+use common::{METHODS, PAGE, Submission};
+
+#[derive(Clone, Default, Authenticatable)]
+struct Editor {
+    id: u64,
+    password: Option<PasswordHash>,
+    remember_token: Option<RememberToken>,
+}
 
 fn application(form: Form) -> Application {
     let form = form.subject(
@@ -107,6 +117,149 @@ async fn a_competing_sqlite_write_requests_a_new_comparison_without_replaying_th
     .await;
     drop(app);
     std::fs::remove_file(database).expect("remove database");
+}
+
+#[laravel::test]
+async fn another_authorized_editor_cannot_retry_a_conflict_on_the_same_record() {
+    let updated = Arc::new(AtomicBool::new(false));
+    let hook = Arc::clone(&updated);
+    let form = Form::new("settings")
+        .subject(
+            Subject::of::<Article>()
+                .resolve_using(|_| async { Article::query().first_or_fail().await }),
+        )
+        .persistence(mapping())
+        .schema([
+            TextInput::new(Article::title).after_state_updated(move |_: Context| {
+                hook.store(true, Ordering::SeqCst);
+                async { Ok(()) }
+            }),
+        ]);
+    let panel = Panel::new("admin")
+        .can_access_panel::<Editor>(true)
+        .pages([Page::new("settings").content([form])]);
+    let app = common::configure([])
+        .with_providers(|providers| {
+            providers.add(panel);
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        let article = article().await;
+        let first = Editor {
+            id: 1,
+            ..Editor::default()
+        };
+        let second = Editor {
+            id: 2,
+            ..Editor::default()
+        };
+        let draft = async |editor: &Editor, title: &str| {
+            let response = app.get(PAGE).acting_as(editor).await;
+            let page = response.assert_ok().assert_inertia();
+            let mut request = common::submit(json!({"title":title}));
+            request["editBaseline"] = page
+                .prop("page.schema.0.props.editBaseline")
+                .expect("edit baseline")
+                .clone();
+            request
+        };
+        let mut request = draft(&first, "Mine").await;
+        app.post(METHODS)
+            .acting_as(&second)
+            .json(draft(&second, "Remote").await)
+            .await
+            .assert_submitted();
+        let response = app
+            .post(METHODS)
+            .acting_as(&first)
+            .json(request.clone())
+            .await
+            .assert_ok()
+            .json();
+        let comparison = &response["conflict"]["fields"][0];
+        assert_eq!(comparison["saved"], "Remote");
+        request["resolutions"] = json!({"title":{"choice":"draft","token":comparison["token"]}});
+        request["updated"] = json!(["title"]);
+
+        let refused = app
+            .post(METHODS)
+            .acting_as(&second)
+            .json(request.clone())
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(
+            refused,
+            json!({"result":null,"conflict":{"fields":[],"reason":"unavailable"}})
+        );
+        assert!(!updated.load(Ordering::SeqCst));
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
+            "Remote"
+        );
+        app.post(METHODS)
+            .acting_as(&first)
+            .json(request)
+            .await
+            .assert_submitted();
+        assert!(updated.load(Ordering::SeqCst));
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn validating_an_edit_for_preview_does_not_check_or_delete_a_relationship() {
+    let app = application(
+        Form::new("settings").persistence(mapping()).schema((
+            TextInput::new(Article::title),
+            Section::new("Details")
+                .state_path("details")
+                .relationship(Article::details)
+                .relationship_condition(false)
+                .schema([TextInput::new(Details::summary)]),
+            Action::new("preview")
+                .validate_parent_form(true)
+                .action(Method::write(|context, _: Value| async move {
+                    Ok(context.parent_data().cloned())
+                })),
+        )),
+    );
+    app.scope(async || {
+        let article = article().await;
+        let details = article
+            .details()
+            .create()
+            .summary("Before")
+            .await
+            .expect("details");
+        let mut request = edit(&app).await(json!({"title":"Draft", "details.summary":"Before"}));
+        request["component"] = json!("settings.preview");
+        request["method"] = json!("action");
+        app.post(METHODS)
+            .json(request)
+            .await
+            .assert_ok()
+            .assert_json_path("result.title", "Draft");
+        assert_eq!(
+            Details::find_or_fail(details.id)
+                .await
+                .expect("details")
+                .summary,
+            "Before"
+        );
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
+            "Original"
+        );
+    })
+    .await;
 }
 
 #[laravel::test]

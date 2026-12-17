@@ -171,23 +171,23 @@ Copying needs HTTPS. Only copy text the user can already see.
 
 ## Reusing a select
 
-If your custom field sends `SelectFieldProps`, render `SelectField` with its component key and slots. This binds the selection to the form, calls the field's `search` method for remote options and displays its create and edit actions:
+If your custom field sends `SelectFieldProps`, [reuse the select renderer](custom-components#reusing-a-built-in-renderer). It binds the selection to the form, calls the field's `search` method for remote options and displays its create and edit actions:
 
 ```tsx
-import { type ComponentRenderer, SelectField, type SelectFieldProps } from '@filament-hq/ui/react'
+import { builtInRenderers } from '@filament-hq/ui/react'
 
-export const reviewer: ComponentRenderer<SelectFieldProps> = (props, { key, slots }) => (
-    <SelectField {...props} componentKey={key} slots={slots} />
-)
+export const reviewer = builtInRenderers.select
 ```
 
-This example uses a fixed selection mode. If `multiple` changes, [convert the value](#converting-values-when-props-change) between a single key and a list of keys.
+The renderer converts between a single key and a list of keys when `multiple` changes. Rendering `SelectField` directly handles the control and its actions, but doesn't register that conversion.
 
 For a standalone control, use `Select` with `value` and `onValueChange`, or `defaultValue`. A plain single select is native by default. Set `native={false}` to use the JavaScript control, or enable `searchable`, `search`, `multiple` or HTML labels. `loadingPlaceholder` replaces the skeleton while the control loads. `searchingMessage` applies while a search runs.
 
 Pass the backend's option `label` and selected `optionLabels` through unchanged. Filament renders strings literally, sanitizes HTML without interactive links, and uses the accompanying plain text for filtering and accessible names. Keep both search results and selected labels restricted to records the user may see.
 
 ## Sending changes to the server
+
+On pages that [submit a form directly](pages-and-schemas#submitting-a-form-directly), edits stay local until submission. Give your input the field's full `name` so the browser includes it in the form.
 
 Call `setValue()` as the user types, `commit()` when they choose a value, and `blurred()` when they leave the field. For a live field, configured in [Laravel PHP](../../laravel-php/docs/04-forms/05-live-updates.md), [Laravel Rust](../../laravel-rust/docs/04-forms/05-live-updates.md) or [Laravel Go](../../laravel-go/docs/04-forms/05-live-updates.md), these decide when the form sends the change:
 
@@ -253,6 +253,8 @@ Use item keys for reordering, never record selectors or row positions. Send the 
 A local edit resolves to `result: true` without running the method, or `result: false` when it reaches the item limit. Omit the edit for a live field, or when the method does more than change the list.
 
 ## Rendering a custom collection
+
+Use [the built-in repeater renderer](custom-components#reusing-a-built-in-renderer) with `repeater-item` children to keep its controls, drag cancellation and focus restoration after edits. `useComponentMethod().write()` queues your own edits, but doesn't manage focus or drag state for custom controls.
 
 Render `children` to show a collection field's items without repeater controls. To wrap each item, set the item type on the backend and register a renderer for it. Set `scopesIds` on that renderer to scope HTML IDs and local `for`, `aria-describedby`, `aria-labelledby` and `aria-controls` references to each item:
 

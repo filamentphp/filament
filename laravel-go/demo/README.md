@@ -1,8 +1,11 @@
 # Filament demo for Laravel Go
 
-A Laravel Go app with two Filament panels: `/admin` is public, and `/app` requires a logged-in user. It uses the Go module in `../filament` and the shared frontend in `../../ui`. The feature tests show how to test panels over HTTP.
+A Laravel Go application demonstrating Filament panels, forms, custom fields and model persistence. It uses the Go module in `../filament` and the shared frontend in `../../ui`. The feature tests in `tests/feature/` show how to test panels over HTTP.
 
-## Starting the demo
+> [!WARNING]
+> The login page displays the shared demo credentials. Use disposable data only. Filament for Laravel Go is unreleased and experimental, with no compatibility guarantees.
+
+## Running the demo
 
 In an Amp orb, run this command from the monorepo root:
 
@@ -10,8 +13,15 @@ In an Amp orb, run this command from the monorepo root:
 .agents/demo start laravel-go
 ```
 
-> [!WARNING]
-> The demo includes a public panel for trying features. Add authentication and application authorization before using its examples with private data.
+For application setup, see the [installation guide](../docs/01-introduction/02-installation.md).
+
+## Trying authentication
+
+Sign in at `/admin` with `admin@example.com` and `password`. The orb seeds this verified administrator on startup. Outside an orb, run `go run . db:seed admin` after migrating.
+
+All three panels share one session. Only administrators can open `/admin`. The `/app` panel uses Laravel's `Authenticate` middleware and accepts any signed-in user. The `/account` panel requires a verified email address.
+
+Sign out and open `/account/register` to try [registration](../docs/02-panels/05-authentication.md). Open the verification link from the application log in the same browser. To try password reset, sign out and request a link at `/account/login`. The orb processes mail immediately. With the default database queue outside an orb, run `go run . queue:work`.
 
 ## Trying direct uploads
 

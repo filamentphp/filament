@@ -26,10 +26,10 @@ import { ownValue } from '../core/object'
 import { lcfirstPreservingAcronyms } from '../core/string'
 import { reorderList } from '../core/reorder-list'
 import { ButtonScope } from './action'
-import { useField } from './component-methods'
+import { useComponentMethod, useField } from './component-methods'
 import { components } from './components'
 import { DisabledFieldsetContext } from './disclosure'
-import { FieldWrapper, fieldWrapperSettings } from './field-wrapper'
+import { FieldWrapper } from './field-wrapper'
 import { withInputAttributes } from './input-attributes'
 import { useFormContext } from './form'
 import {
@@ -111,12 +111,6 @@ const local = async (change: () => void): Promise<MethodResponse> => {
 /** Ordered collection fields, with their controls rendered by child schemas. */
 export function RepeaterField({
     componentKey,
-    name,
-    label,
-    helperText,
-    required,
-    disabled,
-    live,
     addActionLabel,
     addable,
     cloneable,
@@ -147,11 +141,9 @@ export function RepeaterField({
     children?: ReactNode
     slots?: Record<string, ReactNode>
 }) {
-    const field = useField({
-        name,
-        live,
-        extraInputAttributes: props.extraInputAttributes,
-    })
+    const { name, label, helperText, disabled, live } = props
+    const field = useField(props)
+    const { write } = useComponentMethod(componentKey)
     const form = useFormContext()
     const { applyingChange } = form
     const outer = useContext(RepeaterContext)
@@ -327,8 +319,7 @@ export function RepeaterField({
         if (customDrop.current) return customDrop.current(order)
         run(
             () =>
-                form.write(
-                    componentKey,
+                write(
                     'reorder',
                     { items: order },
                     { edit: live ? undefined : { name, order } },
@@ -415,12 +406,8 @@ export function RepeaterField({
 
     return (
         <FieldWrapper
-            {...fieldWrapperSettings(props, slots)}
-            name={name}
-            label={label}
-            helperText={helperText}
-            required={required}
-            disabled={disabled}
+            {...props}
+            slots={slots}
             field={field}
             group
             className="fi-fo-repeater"

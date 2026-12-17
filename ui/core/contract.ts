@@ -5,6 +5,8 @@ export interface Panel {
     id: string
     path: string
     brandName: string
+    /** Actions in the top bar or below a simple page. */
+    actions?: SchemaComponent[]
     /** Ungrouped pages first, then each group in the order of its first page. */
     navigation: NavigationGroup[]
 }
@@ -91,8 +93,13 @@ export type ColumnSpan = Responsive<ColumnCount | 'full'>
 /** The panel page being shown, sent as the `page` prop. */
 export interface Page {
     title: string
+    /** The schema fills the page without the panel's navigation and header. */
+    simple?: boolean
     heading: string
     subheading?: string
+    schema: SchemaComponent[]
+    schemaLayout?: SchemaLayout
+
     /**
      * The URL that runs a component's method from a POST whose JSON body holds
      * `component` (its absolute key, such as `settings.city`), `method`,
@@ -108,8 +115,6 @@ export interface Page {
      * key and current state. They don't submit changes or run update hooks.
      */
     methodsUrl: string
-    schema: SchemaComponent[]
-    schemaLayout?: SchemaLayout
 }
 
 /**
@@ -118,7 +123,9 @@ export interface Page {
  * register their own with `registerComponents()`.
  */
 export interface SchemaComponentProps {
+    center: CenterProps
     section: SectionProps
+    'simple-header': SimpleHeaderProps
     /** A named child schema. Its key and state scope include the slot name. */
     slot: {
         /** @pattern ^[a-zA-Z][a-zA-Z0-9_-]*$ */
@@ -135,6 +142,7 @@ export interface SchemaComponentProps {
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
+    hidden: FieldProps
     checkbox: CheckboxFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
@@ -315,6 +323,19 @@ export interface MethodResponse<Result = unknown> {
 
 /** A semantic HTML heading level. */
 export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
+
+/** A child schema centered in the available space. */
+export interface CenterProps {
+    maxWidth?: Width | null
+    extraAttributes?: ExtraAttributes
+}
+
+/** A centered heading with optional logo text and a child schema for the subheading. */
+export interface SimpleHeaderProps {
+    heading: string
+    logo?: string
+    extraAttributes?: ExtraAttributes
+}
 
 /** Shared disclosure configuration for mounted, presentation-only collapsing. */
 export interface DisclosureProps {
@@ -694,6 +715,8 @@ export interface FormProps {
     /** Opaque proof of the state loaded for editing. Sent on every queued form write, not reads. */
     editBaseline?: string
     submitActionLabel: string | null
+    /** Send named controls only on submit, with the encoded form key in `X-Filament-Form`. */
+    submitDirectly?: true
     /** Absent when structural edits need a server render. */
     localItems?: LocalItems
 }

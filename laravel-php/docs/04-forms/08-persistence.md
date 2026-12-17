@@ -63,7 +63,7 @@ When you save an existing record, Filament compares your draft with the values y
 
 If you both change the same field to different values, Filament saves nothing. Choose which values to keep, then save again. Filament checks the choices against the latest values and validates the combined changes before writing.
 
-Filament only shows values you can still read. If the record disappears or you lose access, Filament removes the editor and prevents further saves.
+Filament only shows values you can still read. If the record disappears, you lose access or you switch accounts before saving, Filament removes the editor and prevents further saves.
 
 Filament matches owned repeater items by record key, even after reordering. If someone edits an item you remove, or you make incompatible changes to the list, open the latest version in another tab and reapply the edits you want to keep.
 

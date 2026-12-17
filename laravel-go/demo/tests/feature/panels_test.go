@@ -9,7 +9,7 @@ import (
 )
 
 func TestTheAdminPanelListsItsPages(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 
 	client.Get("/admin/dashboard").
 		AssertOK().
@@ -47,7 +47,7 @@ func TestTheAppPanelRequiresLogin(t *testing.T) {
 }
 
 func TestComponentMethodsAreNotInertiaVisits(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	client.WithHeader("X-Inertia", "true").PostJSON("/admin/settings", map[string]any{}).
 		AssertStatus(http.StatusBadRequest).
 		AssertJSONPath("message", "Component methods must be called with JSON, not an Inertia visit.")

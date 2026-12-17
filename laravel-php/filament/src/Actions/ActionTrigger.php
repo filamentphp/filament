@@ -25,6 +25,7 @@ abstract class ActionTrigger extends Component
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
+    /** @var string | Expression<string> | Closure(mixed ...): string */
     protected string | Expression | Closure $label;
 
     protected string | BackedEnum | Expression | Closure | null $color = null;

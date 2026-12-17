@@ -3,7 +3,10 @@ package filament
 import (
 	"cmp"
 	"context"
+	"net/http"
 	"strings"
+
+	"go.laravel.com/web"
 )
 
 // Page is a page of a panel, served at the panel's path followed by its slug,
@@ -11,6 +14,7 @@ import (
 type Page struct {
 	slug                 string
 	title                string
+	simple               bool
 	heading              string
 	subheading           string
 	navigationLabel      string
@@ -26,6 +30,15 @@ type Page struct {
 // such as "Site Settings" for site-settings, until [Page.Title] sets one.
 func NewPage(slug string) *Page {
 	return &Page{slug: slug, navigationSort: -1}
+}
+
+// NewSimplePage returns a page without the panel navigation or page header.
+// Use [Page.RegisterNavigation] to link to it from other pages.
+func NewSimplePage(slug string) *Page {
+	page := NewPage(slug)
+	page.simple = true
+
+	return page.RegisterNavigation(false)
 }
 
 // Title sets the title of the page, which is also its heading and navigation
@@ -123,6 +136,7 @@ func (p *Page) displayTitle() string {
 
 type pageProps struct {
 	Title        string       `json:"title"`
+	Simple       bool         `json:"simple,omitzero"`
 	Heading      string       `json:"heading"`
 	Subheading   string       `json:"subheading,omitempty"`
 	MethodsURL   string       `json:"methodsUrl"`
@@ -130,23 +144,54 @@ type pageProps struct {
 	SchemaLayout schemaLayout `json:"schemaLayout,omitzero"`
 }
 
+func (p *Page) tree(ctx context.Context, state *FormState) (*tree, error) {
+	return resolveTree(p.content, nil, resolveMode{live: true, page: true, ctx: ctx, state: state})
+}
+
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
-	resolved, err := resolveTree(p.content, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
+	state := NewFormState(nil)
+	resolved, err := p.tree(ctx, state)
 	if err != nil {
 		return pageProps{}, err
 	}
-
-	schema, err := resolved.renderRoots(ctx, NewFormState(nil))
+	schema, err := resolved.renderRoots(ctx, state)
 	title := p.displayTitle()
 
 	return pageProps{
 		Title:        title,
+		Simple:       p.simple,
 		Heading:      cmp.Or(p.heading, title),
 		Subheading:   p.subheading,
 		MethodsURL:   url,
 		Schema:       schema,
 		SchemaLayout: p.content.wireLayout(),
 	}, err
+}
+
+func (p *Page) submitForm(ctx context.Context, key string, input map[string]any) error {
+	state := NewFormState(nil)
+	resolved, err := p.tree(ctx, state)
+	if err != nil {
+		return err
+	}
+
+	index := resolved.indexOf(key)
+	if index < 0 {
+		return web.Errorf(http.StatusNotFound, "Not found")
+	}
+	form := resolved.entries[index].form()
+	if form == nil || !form.submitDirectly {
+		return web.Errorf(http.StatusNotFound, "Not found")
+	}
+	usable, _, err := resolved.usable(ctx, index, state, true)
+	if err != nil {
+		return err
+	}
+	if !usable {
+		return web.Errorf(http.StatusNotFound, "Not found")
+	}
+
+	return form.submitOnce(ctx, key, input)
 }
 
 // methodResponse is what a component's method sends back, as
@@ -202,28 +247,30 @@ type submittedForm struct {
 // requestTarget selects the page component or the one form whose state may
 // resolve the requested child. Never probe another form's dynamic schema.
 func (t *tree) requestTarget(component, form string) int {
+	index := t.indexOf(component)
 	if form != "" {
-		index := t.indexOf(form)
+		index = t.indexOf(form)
 		if index < 0 || t.entries[index].form() == nil || component != form && !strings.HasPrefix(component, form+".") {
 			return -1
 		}
-
-		return index
-	}
-	if index := t.indexOf(component); index >= 0 {
-		return index
-	}
-
-	for {
-		separator := strings.LastIndexByte(component, '.')
-		if separator < 0 {
-			return -1
-		}
-		component = component[:separator]
-		if index := t.indexOf(component); index >= 0 && t.entries[index].form() != nil {
-			return index
+	} else if index < 0 {
+		for {
+			separator := strings.LastIndexByte(component, '.')
+			if separator < 0 {
+				return -1
+			}
+			component = component[:separator]
+			index = t.indexOf(component)
+			if index >= 0 && t.entries[index].form() != nil {
+				break
+			}
 		}
 	}
+	if target := t.entries[index].form(); target != nil && target.submitDirectly {
+		return -1
+	}
+
+	return index
 }
 
 // call runs a component's method for request and returns the response. A
@@ -232,7 +279,7 @@ func (t *tree) requestTarget(component, form string) int {
 // its Result. ok is false when the page has no such component or method, or
 // the component is hidden.
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
-	resolved, err := resolveTree(p.content, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
+	resolved, err := p.tree(ctx, NewFormState(nil))
 	if err != nil {
 		return response, true, err
 	}

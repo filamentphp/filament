@@ -98,6 +98,8 @@ Filament runs pending field hooks before a writing action. Use `filament.NewMeth
 
 `Action()`, `URL()`, `Submit()` and `Close()` replace one another. Use `WithoutAction()` to clear the operation.
 
+Use `RequiresEnabledOwner(true)` to make all server methods, including opening a modal, return `404` when the action or a component around it is disabled. This also applies to read-only methods.
+
 ### Passing arguments
 
 Use `Arguments()` to set default arguments. Read them using `ctx.MountArguments()`.

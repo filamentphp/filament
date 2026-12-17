@@ -31,12 +31,12 @@ impl<F: FnOnce(Modal) -> Modal> ModalConfiguration for F {
     }
 }
 
-/// A customization, removal or reset passed to [`Modal::submit_action`] and
-/// [`Modal::cancel_action`].
+/// A customization, removal or reset passed to [`Form::submit_action`](crate::forms::Form::submit_action),
+/// [`Modal::submit_action`] or [`Modal::cancel_action`].
 ///
 /// Pass a closure that receives the fresh default action and returns it or a replacement,
 /// `false` to remove the action, or `true` to restore the default. `Kind` is inferred.
-pub struct FooterAction<Kind>(DefaultAction, PhantomData<fn() -> Kind>);
+pub struct FooterAction<Kind>(pub(crate) DefaultAction, PhantomData<fn() -> Kind>);
 
 impl<Kind> fmt::Debug for FooterAction<Kind> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -64,14 +64,14 @@ impl<F: Fn(Action) -> Action + Send + Sync + 'static> From<F> for FooterAction<A
 }
 
 #[derive(Clone)]
-enum DefaultAction {
+pub(crate) enum DefaultAction {
     Default,
     Removed,
     Customized(Arc<dyn Fn(Action) -> Action + Send + Sync>),
 }
 
 impl DefaultAction {
-    fn resolve(&self, key: &'static str, action: Action) -> Option<Action> {
+    pub(crate) fn resolve(&self, key: &'static str, action: Action) -> Option<Action> {
         match self {
             Self::Default => Some(action),
             Self::Removed => None,

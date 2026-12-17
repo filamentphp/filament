@@ -26,6 +26,10 @@
     box-shadow: 0 var(--fi-border-width) 0 0 var(--fi-surface-ring-color);
 }
 
+.fi-topbar-end {
+    @apply ms-auto;
+}
+
 .fi-logo {
     @apply rounded-fi no-underline;
 

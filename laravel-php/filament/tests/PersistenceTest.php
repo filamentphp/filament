@@ -24,6 +24,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Method;
 use Filament\Upload;
+use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
 use Illuminate\Database\Eloquent\Casts\AsArrayObject;
 use Illuminate\Database\Eloquent\Collection;
@@ -284,6 +285,32 @@ it('rechecks each comparison before calling a custom saver and validates the mer
     expect($calls)->toBe(1)->and($post->fresh()->title)->toBe('Mine');
 });
 
+it('refuses another authorized user’s choice on the same record after an account switch', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $updates = 0;
+    $form = Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('headline')->attribute('title')->afterStateUpdated(static function () use (&$updates): void {
+            $updates++;
+        }),
+    ]);
+    Panel::make('admin')->login()->canAccessPanel(true)->pages([Page::make('persistence')->content([$form])])->register();
+    $editor = new GenericUser(['id' => 7]);
+    $this->actingAs($editor);
+    $request = [...persistenceEdit(loadPersistenceForm()), 'state' => ['headline' => 'Mine']];
+    $post->update(['title' => 'Published']);
+    $token = $this->postJson('/admin/persistence', $request)->assertOk()->assertJsonPath('conflict.fields.0.saved', 'Published')->json('conflict.fields.0.token');
+    $request['resolutions'] = ['headline' => ['token' => $token, 'choice' => 'draft']];
+    $request['updated'] = ['headline'];
+
+    $this->actingAs(new GenericUser(['id' => 8]));
+    expect(loadPersistenceForm()['state']['headline'])->toBe('Published');
+    $this->postJson('/admin/persistence', $request)->assertOk()->assertExactJson(['result' => null, 'conflict' => ['fields' => [], 'reason' => 'unavailable']]);
+    expect($updates)->toBe(0)->and($post->fresh()->title)->toBe('Published');
+
+    $this->actingAs($editor)->postJson('/admin/persistence', $request)->assertOk()->assertJsonPath('submitted.state.headline', 'Mine');
+    expect($updates)->toBe(1)->and($post->fresh()->title)->toBe('Mine');
+});
+
 it('does not let a choice replace a saved value that reverted during review', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     registerPersistenceForm(persistenceForm(postMapping(), subject: $post));
@@ -326,8 +353,9 @@ it('preserves a draft when a related record was deleted while editing it', funct
     registerPersistenceForm(persistenceForm(postMapping(), comments: postMapping(), subject: $post));
     $form = loadPersistenceForm();
     $comment->delete();
-    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'headline' => 'Mine', 'comments.0.body' => 'Edited']])
-        ->assertOk()->assertJsonPath('conflict.reason', 'structure');
+    $request = [...persistenceEdit($form), 'state' => [...$form['state'], 'headline' => 'Mine', 'comments.0.body' => 'Edited']];
+    $this->postJson('/admin/persistence', $request)->assertOk()->assertJsonPath('conflict.reason', 'structure');
+    $this->actingAs(new GenericUser(['id' => 8]))->postJson('/admin/persistence', $request)->assertOk()->assertJsonPath('conflict.reason', 'unavailable');
     expect($post->fresh()->title)->toBe('Original')->and($post->comments()->count())->toBe(0);
 });
 

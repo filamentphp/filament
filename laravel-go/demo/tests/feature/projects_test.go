@@ -16,7 +16,7 @@ func projectSubmission(state map[string]any) map[string]any {
 }
 
 func TestProjectSessionContinuesEditingAndOrdersOwnedTasks(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	created := client.PostJSON("/admin/projects", projectSubmission(map[string]any{
 		"name": "Release", "owner": "forged", "tasks": []string{"new"}, "tasks.new.name": "Review",
 	})).AssertOK().AssertJSONMissingPath("errors")
@@ -51,7 +51,7 @@ func TestProjectSessionContinuesEditingAndOrdersOwnedTasks(t *testing.T) {
 }
 
 func TestClearingALockedBriefRollsBackProjectChanges(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	client.PostJSON("/admin/projects", projectSubmission(map[string]any{
 		"name": "Release", "tasks": []string{}, "brief.summary": "December launch",
 	})).AssertOK().AssertJSONMissingPath("errors")
@@ -81,7 +81,7 @@ func TestClearingALockedBriefRollsBackProjectChanges(t *testing.T) {
 }
 
 func TestForeignTasksAndRevokedProjectOwnershipAreRejected(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	project := models.Project{Owner: "visitor", Name: "Mine"}
 	other := models.Project{Owner: "other", Name: "Other"}
 	if err := model.Create(client.Context(), &project); err != nil {
@@ -94,10 +94,13 @@ func TestForeignTasksAndRevokedProjectOwnershipAreRejected(t *testing.T) {
 	if err := model.Create(client.Context(), &task); err != nil {
 		t.Fatal(err)
 	}
-	browser := client.WithSession(map[string]any{"project-owner": project.Owner, "project-id": project.ID}).WithHeader("Accept", "application/json")
-	browser.PostJSON("/admin/projects", projectSubmission(map[string]any{
+	browser := client.WithSession(map[string]any{"project-owner": project.Owner, "project-id": project.ID})
+	baseline := browser.Get("/admin/projects").AssertOK().Prop[string]("page.schema.0.schema.0.props.editBaseline")
+	update := projectSubmission(map[string]any{
 		"name": "Changed", "tasks": []string{"foreign"}, "tasks.foreign._record": task.ID, "tasks.foreign.name": "Changed",
-	})).AssertStatus(http.StatusNotFound)
+	})
+	update["editBaseline"] = baseline
+	browser.PostJSON("/admin/projects", update).AssertStatus(http.StatusNotFound)
 	client.AssertDatabaseHas("projects", db.Values{"id": project.ID, "name": "Mine"}).
 		AssertDatabaseHas("tasks", db.Values{"id": task.ID, "name": "Foreign"})
 
@@ -105,7 +108,8 @@ func TestForeignTasksAndRevokedProjectOwnershipAreRejected(t *testing.T) {
 	if err := model.Save(client.Context(), &project); err != nil {
 		t.Fatal(err)
 	}
-	browser.Get("/admin/projects").AssertStatus(http.StatusNotFound)
-	browser.PostJSON("/admin/projects", projectSubmission(map[string]any{"name": "Changed", "tasks": []string{}})).AssertStatus(http.StatusNotFound)
+	browser.WithHeader("Accept", "application/json").Get("/admin/projects").AssertStatus(http.StatusNotFound)
+	update["state"] = map[string]any{"name": "Changed", "tasks": []string{}}
+	browser.PostJSON("/admin/projects", update).AssertStatus(http.StatusNotFound)
 	client.AssertDatabaseHas("projects", db.Values{"id": project.ID, "name": "Mine"})
 }

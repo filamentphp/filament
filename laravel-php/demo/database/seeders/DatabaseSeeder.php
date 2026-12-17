@@ -12,6 +12,8 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        $this->call(AdminSeeder::class);
+
         foreach ([
             ['Test User', 'test@example.com', 'Welcome to the journal'],
             ['Other Author', 'author@example.com', 'Notes from another author'],

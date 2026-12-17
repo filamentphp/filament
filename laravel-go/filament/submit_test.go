@@ -6,9 +6,58 @@ import (
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
+
+func TestTheSubmitActionReadsLiveFormStateAndKeepsTheFormHandler(t *testing.T) {
+	var submitted map[string]any
+	configured := 0
+	client := newPage(t, recordingForm(&submitted).
+		Schema(filament.NewSchema(forms.NewTextInput("name").Default("Asha").Live(true).Required(true))).
+		SubmitAction(func(action *actions.Action) *actions.Action { return action.Color(filament.ColorDanger) }).
+		SubmitAction(func(action *actions.Action) *actions.Action {
+			configured++
+			action.Key("changed").Label(func(ctx *filament.Context) (string, error) {
+				return "Save " + ctx.String("name"), nil
+			}).RequiresConfirmation(true)
+
+			return nil
+		}).
+		SubmitActionLabel("Save profile"))
+	const action = "page.schema.0.schema.1.schema.0."
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.submitActionLabel", nil).
+		AssertProp(action+"key", "form.submitAction.submit").AssertProp(action+"props.submit", true).
+		AssertProp(action+"props.label", "Save Asha").AssertPropMissing(action+"props.color").
+		AssertProp(action+"surfaces.modal.props.heading", "Save Asha")
+	state := map[string]any{"name": "Ben"}
+	client.PostJSON(methodsURL, update("name", state)).AssertOK().
+		AssertJSONPath("schema.1.schema.0.props.label", "Save Ben").
+		AssertJSONPath("schema.1.schema.0.surfaces.modal.props.heading", "Save Ben")
+	assertErrors(t, submit(client, map[string]any{"name": ""}), "name")
+	assertSubmitted(t, submit(client, state))
+	assertJSONEqual(t, submitted, state)
+	if configured != 1 {
+		t.Fatalf("got %d submit action configurations, want 1", configured)
+	}
+}
+
+func TestOnlyTheLastSubmitActionIsConfiguredUnlessTheLabelIsEmpty(t *testing.T) {
+	unused := func(*actions.Action) *actions.Action { t.Error("unused customizer ran"); return nil }
+	client := newPage(t,
+		forms.NewForm("reset").SubmitActionLabel("Send").SubmitAction(unused).SubmitAction(false).SubmitAction(true),
+		forms.NewForm("hidden").SubmitAction(unused).SubmitActionLabel(""),
+		forms.NewForm("removed").SubmitAction(unused).SubmitAction(false).SubmitActionLabel("Send"),
+		forms.NewForm("restored").SubmitAction(false).SubmitAction(unused).
+			SubmitAction(func(action *actions.Action) *actions.Action { return action.Link() }),
+	)
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.submitActionLabel", "Send").AssertPropMissing("page.schema.0.schema.0").
+		AssertProp("page.schema.1.props.submitActionLabel", nil).AssertPropMissing("page.schema.1.schema.0").
+		AssertProp("page.schema.2.props.submitActionLabel", nil).AssertPropMissing("page.schema.2.schema.0").
+		AssertProp("page.schema.3.schema.0.schema.0.props.label", "Save").AssertProp("page.schema.3.schema.0.schema.0.props.trigger", "link")
+}
 
 func TestFieldsCanHideWhatUsersTypeTransformTheirValueAndStayOutOfTheSubmission(t *testing.T) {
 	var submitted map[string]any

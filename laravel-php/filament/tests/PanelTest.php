@@ -1,21 +1,33 @@
 <?php
 
+use Filament\Actions\Action;
+use Filament\Auth\Pages\Login;
+use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
+use Filament\Auth\Pages\PasswordReset\ResetPassword;
 use Filament\Context;
 use Filament\Contracts\HasIcon;
 use Filament\Contracts\HasLabel;
+use Filament\Expression;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
 use Filament\Heroicon;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Center;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\SimplePage;
 use Filament\Upload;
+use Filament\Width;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
 use Inertia\Middleware;
 
 it('registers the default dashboard and panel redirect', function (): void {
@@ -42,6 +54,222 @@ it('registers the default dashboard and panel redirect', function (): void {
     expect(route('filament.admin.home', absolute: false))->toBe('/admin');
     expect(route('filament.admin.pages.dashboard', absolute: false))->toBe('/admin/dashboard');
     expect(route('filament.admin.pages.dashboard.methods', absolute: false))->toBe('/admin/dashboard');
+});
+
+it('registers simple page classes and instances alongside ordinary pages', function (): void {
+    Panel::make('admin')->pages([
+        Onboarding::class,
+        Page::make('dashboard'),
+        SimplePage::make('welcome')->registerNavigation(),
+    ])->register();
+
+    $this->get('/admin')->assertRedirect('/admin/dashboard');
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])
+        ->assertJsonMissingPath('props.page.simple')
+        ->assertJsonCount(2, 'props.panel.navigation.0.items')
+        ->assertJsonPath('props.panel.navigation.0.items.1.url', '/admin/welcome');
+    $this->get('/admin/onboarding', ['X-Inertia' => 'true'])
+        ->assertJsonPath('props.page.simple', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.props.content', 'Welcome');
+});
+
+it('rejects uploads and collections on forms that `submitDirectly()`', function (): void {
+    foreach ([
+        FileUpload::make('documents'),
+        Repeater::make('documents')->schema([TextInput::make('name')]),
+        Text::make('Files')->key('documents')->upload(Upload::make('files')),
+    ] as $component) {
+        $form = Form::make('project')->submitDirectly()->schema([Center::make()->schema([$component])]);
+
+        expect(static fn () => Page::make('create')->content([$form])->validate())
+            ->toThrow(LogicException::class, 'Component [project.documents] needs an ordinary form');
+    }
+});
+
+it('can `submitDirectly()` without syncing or flashing the input', function (): void {
+    $submissions = [];
+    Panel::make('admin')->pages([
+        Page::make('join')->content([
+            Form::make('invitation')->submitDirectly()
+                ->schema([TextInput::make('code')->required()->minLength(5)])
+                ->submitUsing(static function (array $data) use (&$submissions): void {
+                    $submissions[] = $data;
+                }),
+        ]),
+        SimplePage::make('welcome')->content([Form::make('project')->submitDirectly()->submitDirectly(false)]),
+    ])->register();
+
+    $routes = Route::getRoutes();
+
+    foreach ($routes as $route) {
+        $route->prepareForSerialization();
+    }
+    Route::setCompiledRoutes($routes->compile());
+
+    $this->get('/admin/welcome', ['X-Inertia' => 'true'])->assertJsonMissingPath('props.page.schema.0.props.submitDirectly');
+    $url = '/admin/join?project=harbour';
+    $this->get($url, ['X-Inertia' => 'true'])
+        ->assertJsonPath('props.page.methodsUrl', $url)
+        ->assertJsonPath('props.page.schema.0.props.submitDirectly', true)
+        ->assertJsonMissingPath('props.page.simple');
+    $this->withHeader('X-Filament-Form', 'invitation');
+    $this->post($url, ['code' => 'no'])->assertSessionHasErrors('code')->assertSessionMissing('_old_input');
+    $this->postJson($url, ['code' => 'harbour', 'ignored' => array_fill(0, 999, 0)])->assertStatus(413);
+    $this->postJson($url, ['code' => 'harbour', 'ignored' => 'extra'])->assertRedirect($url);
+    expect($submissions)->toBe([['code' => 'harbour']]);
+});
+
+it('applies only the last width setting to a centered schema', function (): void {
+    $width = Expression::when(Expression::state('layout')->is('wide'), Width::Large, Width::Small);
+
+    Panel::make('admin')->pages([Page::make('projects')->content([
+        Form::make('project')->schema([
+            TextInput::make('layout')->default('wide'),
+            Center::make()->maxWidth(Width::Medium)->maxWidth(static fn (Get $get): Width => $get('layout') === 'wide' ? Width::Large : Width::Small),
+            Center::make()->maxWidth($width),
+            Center::make()->maxWidth($width)->maxWidth(null),
+            Center::make()->maxWidth(static fn (): string => '  '),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/projects', ['X-Inertia' => 'true'])
+        ->assertJsonPath('props.page.schema.0.schema.1.props.maxWidth', 'lg')
+        ->assertJsonPath('props.page.schema.0.schema.2.props.maxWidth', 'lg')
+        ->assertJsonPath('props.page.schema.0.schema.2.expressions.maxWidth.if.2.value', 'sm')
+        ->assertJsonMissingPath('props.page.schema.0.schema.3.props.maxWidth')
+        ->assertJsonMissingPath('props.page.schema.0.schema.3.expressions.maxWidth')
+        ->assertJsonMissingPath('props.page.schema.0.schema.4.props.maxWidth');
+});
+
+it('only registers account pages through the panel authentication features', function (): void {
+    $panel = Panel::make('staff');
+
+    expect(static fn () => $panel->pages([Login::class]))->toThrow(LogicException::class, 'pages()');
+
+    $login = app(Login::class, ['panel' => $panel]);
+    app()->instance(SimplePage::class, $login);
+
+    expect(static fn () => $panel->pages([$login]))->toThrow(LogicException::class, 'pages()');
+    expect(static fn () => $panel->pages([SimplePage::class]))->toThrow(LogicException::class, 'pages()');
+
+    app()->bind(Page::class, static fn (): Login => $login);
+
+    expect(static fn () => Panel::make('admin')->register())->toThrow(LogicException::class, 'pages()');
+});
+
+it('requires an access decision for built-in login and rejects conflicting page routes', function (): void {
+    expect(static fn () => Panel::make('staff')->login()->register())
+        ->toThrow(LogicException::class, 'canAccessPanel()');
+    expect(static fn () => Panel::make('staff')->login()->registration()->login(false)->register())
+        ->toThrow(LogicException::class, 'login()');
+    expect(static fn () => Panel::make('staff')->login()->canAccessPanel(true)->pages([Page::make('login')])->register())
+        ->toThrow(LogicException::class, 'login');
+    expect(static fn () => Panel::make('staff')->login()->canAccessPanel(true)
+        ->logoutAction(static fn (Action $action): Action => $action->action(static fn () => null))->register())
+        ->toThrow(LogicException::class, 'logoutAction()');
+});
+
+it('keeps disabled account routes absent and runs application middleware on the remaining routes after caching', function (): void {
+    Panel::make('staff')
+        ->middleware([PanelAccessMiddleware::class])
+        ->login()
+        ->registration()->registration(false)
+        ->passwordReset()->passwordReset(false)
+        ->canAccessPanel(static fn (): bool => true)
+        ->register();
+
+    $routes = Route::getRoutes();
+
+    foreach ($routes as $route) {
+        $route->prepareForSerialization();
+    }
+    Route::setCompiledRoutes($routes->compile());
+
+    $this->get('/staff/login')->assertForbidden();
+    $this->post('/staff/login')->assertForbidden();
+    Inertia::share('auth', ['user' => null]);
+    $this->get('/staff/login', ['X-Panel-Access' => 'allowed', 'X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.auth', ['user' => null])
+        ->assertJsonPath('component', 'filament/Page')
+        ->assertJsonPath('props.page.simple', true)
+        ->assertJsonPath('props.page.methodsUrl', '/staff/login')
+        ->assertJsonMissingPath('props.page.schema.0.schema.0.schema.0.schema')
+        ->assertJsonMissingPath('props.page.schema.0.schema.0.schema.1.schema.1.schema');
+    $this->get('/staff/register')->assertNotFound();
+    $this->post('/staff/password-reset/request')->assertNotFound();
+});
+
+it('respects field autofocus overrides on both password reset pages', function (): void {
+    Panel::make('staff')
+        ->login()
+        ->canAccessPanel(true)
+        ->revealablePasswords(static fn (Get $get): bool => ! $get('email'))
+        ->passwordReset(StaffRequestPasswordReset::class, StaffResetPassword::class)
+        ->register();
+
+    $headers = ['X-Inertia' => 'true'];
+    $this->get('/staff/password-reset/request', $headers)->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.schema.0.props.name', 'email')
+        ->assertJsonMissingPath('props.page.schema.0.schema.0.schema.1.schema.0.props.autofocus');
+    $this->get('/staff/password-reset/reset?email=asha@example.com', $headers)->assertOk()
+        ->assertJsonPath('props.page.schema.1.schema.1.props.name', 'password')
+        ->assertJsonPath('props.page.schema.1.schema.1.props.revealable', true)
+        ->assertJsonPath('props.page.schema.1.schema.2.props.revealable', false)
+        ->assertJsonMissingPath('props.page.schema.1.schema.1.props.autofocus');
+});
+
+it('can customize just the reset page and fill its fields from the current request', function (): void {
+    Panel::make('staff')
+        ->passwordReset(resetAction: StaffResetPassword::class)
+        ->login()
+        ->canAccessPanel(true)
+        ->path('office')
+        ->register();
+
+    $headers = ['X-Inertia' => 'true'];
+    $this->get('/office/login', $headers)->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.schema.1.schema.0.schema.0.props.url', '/office/password-reset/request');
+    $this->get('/office/password-reset/request', $headers)->assertOk()
+        ->assertJsonPath('props.page.title', 'Forgot password?');
+
+    foreach (['asha@example.com', 'ben@example.com', ''] as $email) {
+        $this->get('/office/password-reset/reset?token=link&email=' . $email, $headers)->assertOk()
+            ->assertJsonPath('props.page.schema.1.props.state.token', 'link')
+            ->assertJsonPath('props.page.schema.1.schema.3.type', 'hidden')
+            ->assertJsonPath('props.page.schema.0.props.heading', 'Choose a staff password')
+            ->assertJsonPath('props.page.schema.1.props.state.email', $email)
+            ->assertJsonPath('props.page.schema.1.schema.0.props.readOnly', $email !== '')
+            ->assertJsonPath('props.page.methodsUrl', '/office/password-reset/reset');
+    }
+});
+
+it('sets the password reveal default across account forms on each request', function (): void {
+    Panel::make('staff')->login()->registration()->passwordReset()->canAccessPanel(true)
+        ->revealablePasswords(static fn (Request $request): bool => $request->hasHeader('X-Reveal'))->register();
+
+    foreach (['login' => [1], 'register' => [2, 3], 'password-reset/reset' => [1, 2]] as $path => $fields) {
+        foreach ([false, true] as $reveal) {
+            $response = $this->get("/staff/{$path}", ['X-Inertia' => 'true', ...($reveal ? ['X-Reveal' => 'yes'] : [])])->assertOk();
+
+            foreach ($fields as $index) {
+                $response->assertJsonPath("props.page.schema.0.schema.0.schema.1.schema.{$index}.props.revealable", $reveal);
+            }
+        }
+    }
+});
+
+it('limits repeated login submissions across panels and returns the error to the Inertia form', function (): void {
+    Panel::make('staff')->login()->canAccessPanel(true)->register();
+    Panel::make('app')->login()->canAccessPanel(true)->register();
+
+    foreach (range(1, 6) as $attempt) {
+        $this->postJson('/staff/login', ['email' => 'asha@example.com'])->assertUnprocessable();
+    }
+
+    $this->postJson('/app/login', ['email' => 'Asha@example.com'])->assertTooManyRequests();
+    $this->from('/app/login')->post('/app/login', ['email' => 'asha@example.com'], ['X-Inertia' => 'true'])
+        ->assertRedirect('/app/login')->assertSessionHasErrors('rateLimit');
+    $this->postJson('/app/login', ['email' => 'ben@example.com'])->assertUnprocessable();
 });
 
 it('keeps page query inputs in the advertised method URL for record resolution through cached routes', function (): void {
@@ -347,25 +575,30 @@ it('isolates fixed components when configuring a page for one panel', function (
             $children = $section->getSchema()->getComponents();
             $children[0]->content('Staff summary');
             $section->schema([...$children, Text::make('Total')->key('total')]);
-            $form->getSchema()->getComponents()[0]->default('Draft');
+            $form->key('staff')->getSchema()->getComponents()[0]->default('Draft');
 
             return $schema;
         }
     };
-    $form = Form::make('form')->schema([
-        TextInput::make('status')->default('Published')->belowContent(static fn (?string $state): ?string => $state),
-    ]);
-    Panel::make('staff')->pages([$page->content([$section, $form])])->register();
+    $form = Form::make('reports')
+        ->submitActionLabel(static fn (Form $component): string => "Save {$component->getKey()}")
+        ->submitAction(static fn (Action $action): Action => $action->color('success'))
+        ->schema([
+            TextInput::make('status')->default('Published')->belowContent(static fn (?string $state): ?string => $state),
+        ]);
     Panel::make('app')->pages([Page::make('reports')->content([$section, $form])])->register();
+    Panel::make('staff')->pages([$page->content([$section, $form])])->register();
 
     $this->get('/staff/reports', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonCount(2, 'props.page.schema.0.schema')
         ->assertJsonPath('props.page.schema.0.schema.0.props.content', 'Staff summary')
         ->assertJsonPath('props.page.schema.0.schema.1.props.content', 'Total')
+        ->assertJsonPath('props.page.schema.1.schema.1.schema.0.props.label', 'Save staff')
         ->assertJsonPath('props.page.schema.1.schema.0.schema.0.schema.0.props.content', 'Draft');
     $this->get('/app/reports', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonCount(1, 'props.page.schema.0.schema')
         ->assertJsonPath('props.page.schema.0.schema.0.props.content', 'Summary')
+        ->assertJsonPath('props.page.schema.1.schema.1.schema.0.props.label', 'Save reports')
         ->assertJsonPath('props.page.schema.1.schema.0.schema.0.schema.0.props.content', 'Published');
 });
 
@@ -413,6 +646,38 @@ it('serves panel pages and request callbacks through Laravel cached routes', fun
             ->assertJsonPath('props.page.schema.1.props.content', $content);
     }
 });
+
+class Onboarding extends SimplePage
+{
+    public function configureContent(Schema $schema): Schema
+    {
+        return $schema->components([Center::make()->schema(['Welcome'])]);
+    }
+}
+
+class StaffRequestPasswordReset extends RequestPasswordReset
+{
+    protected function getEmailFormComponent(): TextInput
+    {
+        return parent::getEmailFormComponent()->autofocus(false);
+    }
+}
+
+class StaffResetPassword extends ResetPassword
+{
+    protected function getPasswordFormComponent(): TextInput
+    {
+        return parent::getPasswordFormComponent()->autofocus(false)->revealable();
+    }
+
+    public function configureContent(Schema $schema): Schema
+    {
+        return $schema->components([
+            $this->getHeaderComponent()->heading('Choose a staff password'),
+            $this->getFormContentComponent(),
+        ]);
+    }
+}
 
 class PanelAccessMiddleware
 {

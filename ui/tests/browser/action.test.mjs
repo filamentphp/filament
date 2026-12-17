@@ -738,6 +738,9 @@ for (const repeat of [true, false]) {
 
 test('a confirmed submit action in a page form submits the enclosing draft with its arguments', async (context) => {
     const calls = []
+    const field = surfaceField('settings')
+    // Named controls can shadow methods on the form element.
+    field.props.extraInputAttributes = { id: 'closest' }
     const page = await renderRepeater(
         context,
         (route) => {
@@ -757,7 +760,7 @@ test('a confirmed submit action in a page form submits the enclosing draft with 
                 key: 'settings',
                 props: { state: { name: 'Ada' }, submitActionLabel: null },
                 schema: [
-                    surfaceField('settings'),
+                    field,
                     confirmedButton(
                         'settings.publish',
                         {
@@ -778,7 +781,9 @@ test('a confirmed submit action in a page form submits the enclosing draft with 
     )
     await page.getByRole('textbox').fill('Grace')
     await page.getByRole('textbox').press('Enter')
-    await page.getByRole('button', { name: 'Publish' }).click()
+    await expect(
+        page.getByRole('alertdialog', { name: 'Publish?' }),
+    ).toBeVisible()
     assert.deepEqual(calls, [])
     await page.getByRole('button', { name: 'Proceed' }).click()
     await expect(page.getByRole('status')).toHaveText('Saved.')
@@ -839,6 +844,49 @@ for (const defaultFooter of [true, false]) {
         assert.deepEqual(calls, [{ publish: true }])
     })
 }
+
+test('Enter respects a customized form action before the modal footer', async (context) => {
+    const editor = modalButton('edit')
+    const content = surfaceContent({ name: 'Ada' }, [
+        surfaceField(),
+        {
+            type: 'slot',
+            key: 'editor.submitAction',
+            props: { slot: 'submitAction' },
+            schema: [
+                {
+                    ...confirmedButton(
+                        'editor.submitAction.submit',
+                        { label: 'Publish', submit: true },
+                        { props: { heading: 'Publish?' } },
+                    ),
+                    hiddenWhen: { eq: [{ state: 'name' }, { value: 'Ada' }] },
+                },
+            ],
+        },
+    ])
+    content.schema[1].schema[0].key = 'footer.submit'
+    editor.surfaces.modal.content = content
+    const calls = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            calls.push(route.request().postDataJSON())
+            return route.fulfill({ json: { result: null } })
+        },
+        { inForm: false, component: editor },
+    )
+    await page.getByRole('button', { name: 'Edit' }).click()
+    const name = page.getByRole('textbox')
+    await expect(page.getByRole('button', { name: 'Apply' })).toBeEnabled()
+    await name.press('Enter')
+    await name.fill('Grace')
+    await name.press('Enter')
+    await expect(
+        page.getByRole('alertdialog', { name: 'Publish?' }),
+    ).toBeVisible()
+    assert.deepEqual(calls, [])
+})
 
 test('`openAction()` resolves the nearest dialog and can explicitly target the page', async (context) => {
     const details = (label) => {

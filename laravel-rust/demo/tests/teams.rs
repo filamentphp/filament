@@ -1,9 +1,12 @@
+mod common;
+
 use laravel::testing::prelude::*;
 
 const TEAMS: &str = "/admin/teams";
 
 #[laravel::test]
 async fn teams_are_saved_and_reset_only_in_the_current_session(app: Application) {
+    let app = common::as_admin(&app).await;
     let saved = app
         .post(TEAMS)
         .json(json!({
@@ -51,6 +54,7 @@ async fn teams_are_saved_and_reset_only_in_the_current_session(app: Application)
 
 #[laravel::test]
 async fn teams_preview_the_submitted_email_unless_preparing_another_invitation(app: Application) {
+    let app = common::as_admin(&app).await;
     let invite = |arguments| {
         json!({
             "component":"shortcuts.tools.invite", "method":"applySurface",

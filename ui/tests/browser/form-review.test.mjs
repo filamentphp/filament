@@ -79,7 +79,9 @@ test('review distinguishes repeated fields, withholds private values and keeps o
         },
     )
     await addTheme(page)
-    const save = page.getByRole('button', { name: 'Save', exact: true })
+    const save = page
+        .locator('form')
+        .getByRole('button', { name: 'Save', exact: true })
     const member = page.getByRole('textbox', { name: 'Member name' }).last()
     const passcode = page.locator('form').getByLabel('Passcode')
     await member.fill('My edit')
@@ -87,7 +89,7 @@ test('review distinguishes repeated fields, withholds private values and keeps o
     await passcode.fill('private edit')
     await save.click()
     const review = page.getByRole('dialog', { name: /record changed/ })
-    const retry = review.getByRole('button', { name: 'Save changes' })
+    const retry = review.getByRole('button', { name: 'Save', exact: true })
     await expect(review).toBeFocused()
     await expect(review).toHaveAccessibleDescription(/Nothing was saved/)
     const progress = review.getByRole('status')

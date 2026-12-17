@@ -3,9 +3,6 @@
 use App\Models\Project;
 use App\Models\ProjectBrief;
 use App\Models\Task;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
-
-uses(DatabaseMigrations::class);
 
 function loadProjectForm(): array
 {
