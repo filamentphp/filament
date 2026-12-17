@@ -195,27 +195,34 @@ Section::new("Contact details")
 You may insert [actions](../actions/overview) and any other schema component (usually [prime components](primes)) into the header of a section by passing them to the `after_header()` method:
 
 ```rust
+use filament::Schema;
 use filament::actions::Action;
 use filament::schemas::{Section, Text};
 
 Section::new("Rate limiting")
     .description("Prevent abuse by limiting the number of requests per period")
-    .after_header(Action::new("test"))
+    .after_header(Schema::between((
+        "60 requests per minute",
+        Action::new("test"),
+    )))
     .schema([Text::new("Requests are limited per API key.")])
 ```
+
+You may [align](../forms/overview#aligning-extra-content) actions, [action groups](../actions/grouping-actions) and other components independently in the header and footer.
 
 ## Inserting actions and other components in the footer of a section
 
 You may insert actions and any other schema component into the footer of a section by passing them to the `footer()` method:
 
 ```rust
+use filament::Schema;
 use filament::actions::Action;
 use filament::schemas::{Section, Text};
 
 Section::new("Rate limiting")
     .description("Prevent abuse by limiting the number of requests per period")
     .schema([Text::new("Requests are limited per API key.")])
-    .footer(Action::new("test"))
+    .footer(Schema::end(Action::new("test")))
 ```
 
 ## Inserting components above and below the section
