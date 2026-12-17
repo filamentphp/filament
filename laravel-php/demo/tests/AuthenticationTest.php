@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use Database\Seeders\AdminSeeder;
 use Filament\Actions\Action;
 use Filament\Auth\Notifications\ResetPassword;
 use Filament\Auth\Notifications\VerifyEmail;
@@ -40,6 +41,36 @@ beforeEach(function (): void {
     $this->registration = [...$this->credentials, 'password_confirmation' => $password, 'name' => 'Asha'];
 });
 
+it('returns the demo admin to the requested page and shares the login across panels', function (): void {
+    $this->seed(AdminSeeder::class);
+    $this->seed(AdminSeeder::class);
+    $this->get('/admin/projects')->assertRedirect('/admin/login');
+    $this->postJson('/admin/projects')->assertUnauthorized();
+    $this->post('/admin/login', ['email' => 'admin@example.com', 'password' => 'password'])->assertRedirect('/admin/projects');
+    $this->assertAuthenticatedAs(User::sole());
+    $this->get('/admin/projects')->assertOk();
+    $this->get('/app/dashboard')->assertOk();
+    $this->get('/account/dashboard')->assertOk();
+    $this->post('/admin/logout')->assertRedirect('/admin/login');
+    $this->get('/account/dashboard')->assertRedirect('/account/login');
+});
+
+it('reports a conflicting demo email without promoting the member', function (): void {
+    $this->post('/account/register', [...$this->registration, 'email' => 'admin@example.com'])->assertRedirect('/account/email-verification/prompt');
+
+    expect(fn () => $this->seed(AdminSeeder::class))->toThrow(RuntimeException::class, 'before seeding admin@example.com');
+    expect(User::sole()->is_admin)->toBeFalse();
+});
+
+it('reports a changed demo password without overwriting it when reseeding', function (): void {
+    $this->seed(AdminSeeder::class);
+    User::sole()->forceFill(['password' => Hash::make('changed password')])->save();
+
+    expect(fn () => $this->seed(AdminSeeder::class))->toThrow(RuntimeException::class, 'before seeding admin@example.com');
+    $this->post('/admin/login', ['email' => 'admin@example.com', 'password' => 'changed password']);
+    $this->assertAuthenticatedAs(User::sole());
+});
+
 it('returns to the originating panel after registration and signed verification', function (): void {
     Event::fake([Verified::class]);
     $this->get('/account/dashboard?project=harbour')->assertRedirect('/account/login');
@@ -55,6 +86,8 @@ it('returns to the originating panel after registration and signed verification'
     $this->get($link . '&extra=1')->assertForbidden();
     $this->get($link)->assertRedirect('/account/dashboard?project=harbour');
     expect($this->get('/account/dashboard')->assertOk()->viewData('page')['encryptHistory'])->toBeTrue();
+    $this->get('/admin/dashboard')->assertForbidden();
+    $this->postJson('/admin/projects')->assertForbidden();
     Event::assertDispatchedTimes(Verified::class, 1);
     $this->post('/account/logout')->assertRedirect('/account/login');
     $this->assertGuest();

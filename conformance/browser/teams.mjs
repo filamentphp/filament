@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect as playwrightExpect } from 'playwright/test'
+import { openAsAdmin } from './admin.mjs'
 
 const expect = playwrightExpect.configure({ timeout: 30_000 })
 const args = process.argv.slice(2)
@@ -32,7 +33,7 @@ for (const [implementation, origin] of demos) {
         const page = await browser.newPage()
         const errors = []
         page.on('pageerror', (error) => errors.push(error.message))
-        await page.goto(url.href)
+        await openAsAdmin(page, url.href)
         const tools = button(page, 'Team tools')
         await tools.click()
         await expect(page.getByRole('menuitem')).toHaveCount(2)
@@ -121,7 +122,7 @@ for (const [implementation, origin] of demos) {
         const browser = await chromium.launch()
         context.after(() => browser.close())
         const page = await browser.newPage()
-        await page.goto(url)
+        await openAsAdmin(page, url)
         const members = page
             .getByRole('group', { name: 'Members', exact: true })
             .filter({ has: button(page, 'Add member') })
@@ -221,7 +222,7 @@ for (const [implementation, origin] of demos) {
         ])
 
         const visitor = await browser.newPage()
-        await visitor.goto(url)
+        await openAsAdmin(visitor, url)
         await expect(memberNames(visitor)).toHaveCount(1)
         await expect(memberNames(visitor)).toHaveValue('Ada Lovelace')
 

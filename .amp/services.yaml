@@ -18,6 +18,7 @@ services:
       npm run build &&
       php artisan optimize:clear --except=cache &&
       php artisan migrate --no-interaction &&
+      php artisan db:seed --class=AdminSeeder --no-interaction &&
       PHP_INI_SCAN_DIR="${PHP_INI_SCAN_DIR:-}:$PWD/../../.agents/laravel-php"
       APP_DEBUG=false APP_URL="$PUBLIC_URL" ASSET_URL="$PUBLIC_URL"
       php artisan serve --host=0.0.0.0 --port="$PORT"
@@ -26,24 +27,29 @@ services:
     portal:
       url: /admin
       title: Neo demo (Laravel PHP)
+      description: Sign in with admin@example.com and password "password".
   laravel-rust-demo:
     command: >-
       npm run build &&
       cargo run --quiet -- migrate --no-interaction &&
-      APP_URL="$PUBLIC_URL" cargo run --quiet -- serve --host 0.0.0.0 --port "$PORT"
+      cargo run --quiet -- db:seed admin --no-interaction &&
+      QUEUE_CONNECTION=sync APP_URL="$PUBLIC_URL" cargo run --quiet -- serve --host 0.0.0.0 --port "$PORT"
     cwd: laravel-rust/demo
     health: /up
     portal:
       url: /admin
       title: Neo demo (Laravel Rust)
+      description: Sign in with admin@example.com and password "password".
   laravel-go-demo:
     command: >-
       npm run build &&
       go build -o app . &&
       ./app migrate --no-interaction &&
-      APP_URL="$PUBLIC_URL" ./app serve --host 0.0.0.0 --port "$PORT"
+      ./app db:seed admin --no-interaction &&
+      QUEUE_CONNECTION=sync APP_URL="$PUBLIC_URL" ./app serve --host 0.0.0.0 --port "$PORT"
     cwd: laravel-go/demo
     health: /up
     portal:
       url: /admin
       title: Neo demo (Laravel Go)
+      description: Sign in with admin@example.com and password "password".

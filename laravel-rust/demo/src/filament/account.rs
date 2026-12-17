@@ -1,6 +1,6 @@
-use filament::Panel;
 use filament::auth::{self, Registration};
-use filament::schemas::Section;
+use filament::schemas::{Center, Section};
+use filament::{Panel, Width};
 use laravel::OrAbort;
 use laravel::auth::EmailVerification;
 use laravel::http::{Redirect, Request};
@@ -26,11 +26,14 @@ pub fn panel() -> Panel<User> {
                 })
             },
         )
+        .registration_page(|page| page.form(|fields| fields.name(|name| name.label("Full name"))))
         .password_reset()
         .email_verification()
         .email_verification_page(|page| {
             page.content(|header, resend, status| {
-                (header, Section::new("").schema((resend, status)))
+                [Center::new()
+                    .max_width(Width::Medium)
+                    .schema((header, Section::new("").schema((resend, status))))]
             })
         })
 }

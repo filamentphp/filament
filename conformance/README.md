@@ -70,4 +70,4 @@ To check all three, pass their URLs in Laravel PHP, Laravel Rust and Laravel Go 
 node conformance/browser/teams.mjs $(jq -r '.links[0].url' .amp/portals/laravel-{php,rust,go}-demo.json)
 ```
 
-Each test uses a fresh browser context to retry a rejected nested name edit, confirm add, insert, move up, move down, duplicate and remove, then save and reload the ordered members and their roles. A second isolated context checks that another visitor still sees the defaults. No existing browser session is used or reset.
+Each test signs in as the seeded demo administrator in a fresh browser context. It retries a rejected nested name edit, confirms add, insert, move up, move down, duplicate and remove, then saves and reloads the ordered members and their roles. A second session for the same administrator checks that team changes stay in the first session. No existing browser session is used or reset.

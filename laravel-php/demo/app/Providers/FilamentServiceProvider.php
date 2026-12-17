@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Filament\Auth\EmailVerificationPrompt;
+use App\Filament\Auth\Login;
+use App\Filament\Auth\Register;
 use App\Filament\Billing;
 use App\Filament\Contact;
 use App\Filament\Dashboard;
@@ -13,6 +16,7 @@ use App\Filament\Sections;
 use App\Filament\Settings;
 use App\Filament\Site;
 use App\Filament\Teams;
+use App\Models\User;
 use Filament\Heroicon;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
@@ -25,6 +29,8 @@ class FilamentServiceProvider extends ServiceProvider
     {
         Panel::make('admin')
             ->brandName('Admin')
+            ->login(Login::class)
+            ->canAccessPanel(static fn (User $user): bool => $user->is_admin)
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->navigationGroups([NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth)])
             ->pages([
@@ -51,9 +57,9 @@ class FilamentServiceProvider extends ServiceProvider
             ->brandName('Workspace')
             ->login()
             ->canAccessPanel(true)
-            ->registration()
+            ->registration(Register::class)
             ->passwordReset()
-            ->emailVerification()
+            ->emailVerification(EmailVerificationPrompt::class)
             ->register();
     }
 }

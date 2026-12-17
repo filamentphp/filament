@@ -1,8 +1,11 @@
+mod common;
+
 use app::models::User;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
 async fn the_admin_panel_lists_its_pages(app: Application) {
+    let app = common::as_admin(&app).await;
     app.get("/admin")
         .await
         .assert_redirect_to("/admin/dashboard");
@@ -58,6 +61,7 @@ async fn the_app_panel_requires_login(app: Application) {
 
 #[laravel::test]
 async fn component_methods_are_not_inertia_visits(app: Application) {
+    let app = common::as_admin(&app).await;
     app.post("/admin/settings")
         .header("x-inertia", "true")
         .json(json!({}))

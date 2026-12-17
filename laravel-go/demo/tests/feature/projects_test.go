@@ -16,7 +16,7 @@ func projectSubmission(state map[string]any) map[string]any {
 }
 
 func TestProjectSessionContinuesEditingAndOrdersOwnedTasks(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	created := client.PostJSON("/admin/projects", projectSubmission(map[string]any{
 		"name": "Release", "owner": "forged", "tasks": []string{"new"}, "tasks.new.name": "Review",
 	})).AssertOK().AssertJSONMissingPath("errors")
@@ -47,7 +47,7 @@ func TestProjectSessionContinuesEditingAndOrdersOwnedTasks(t *testing.T) {
 }
 
 func TestClearingALockedBriefRollsBackProjectChanges(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	client.PostJSON("/admin/projects", projectSubmission(map[string]any{
 		"name": "Release", "tasks": []string{}, "brief.summary": "December launch",
 	})).AssertOK().AssertJSONMissingPath("errors")
@@ -75,7 +75,7 @@ func TestClearingALockedBriefRollsBackProjectChanges(t *testing.T) {
 }
 
 func TestForeignTasksAndRevokedProjectOwnershipAreRejected(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	project := models.Project{Owner: "visitor", Name: "Mine"}
 	other := models.Project{Owner: "other", Name: "Other"}
 	if err := model.Create(client.Context(), &project); err != nil {

@@ -3,6 +3,7 @@ package account
 
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 
 	"app/models"
 )
@@ -17,5 +18,13 @@ func Panel() *filament.Panel {
 			page.Name.Label("Full name")
 		}).
 		PasswordReset().
-		EmailVerification()
+		EmailVerification().
+		EmailVerificationPage(func(page *filament.EmailVerificationPage) {
+			page.Content(filament.NewSchema(
+				schemas.NewCenter().MaxWidth(filament.WidthMedium).Schema([]filament.Component{
+					page.Header,
+					schemas.NewSection("").Schema([]filament.Component{page.ResendAction, page.Status}),
+				}),
+			))
+		})
 }

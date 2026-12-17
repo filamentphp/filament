@@ -8,14 +8,54 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/db"
+	"go.laravel.com/hash"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/mailtest"
 	"go.laravel.com/routing"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/database/factories"
+	"app/models"
 	"app/tests"
 )
+
+func TestTheDemoAdminReturnsToTheRequestedPageAndSharesTheLoginAcrossPanels(t *testing.T) {
+	client := tests.New(t)
+	client.Seed("admin").Seed("admin")
+	client.Get("/admin/projects").AssertRedirect("/admin/login")
+	client.PostJSON("/admin/projects", nil).AssertUnauthorized()
+	client.Post("/admin/login", url.Values{"email": {"admin@example.com"}, "password": {"password"}}).
+		AssertAuthenticated().AssertRedirect("/admin/projects").AssertOK()
+	client.Get("/app/dashboard").AssertOK()
+	client.Get("/account/dashboard").AssertOK()
+	client.Post("/admin/logout", nil).AssertRedirect("/admin/login").AssertGuest()
+	client.Get("/account/dashboard").AssertRedirect("/account/login")
+}
+
+func TestAConflictingDemoEmailIsReportedWithoutPromotingTheMember(t *testing.T) {
+	client := tests.New(t)
+	member := client.Create(factories.User, func(user *models.User) { user.Email = "admin@example.com" })
+
+	client.Command("db:seed admin").AssertFailed().AssertErrorOutputContains("before seeding admin@example.com")
+	client.AssertDatabaseHas("users", db.Values{"id": member.ID, "is_admin": false})
+}
+
+func TestReseedingReportsAChangedDemoPasswordWithoutOverwritingIt(t *testing.T) {
+	client := tests.New(t)
+	password, err := hash.Make(client.Context(), "changed password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Create(factories.User.State(factories.Admin), func(user *models.User) {
+		user.Email = "admin@example.com"
+		user.Password = password
+	})
+
+	client.Command("db:seed admin").AssertFailed().AssertErrorOutputContains("before seeding admin@example.com")
+	client.Post("/admin/login", url.Values{"email": {"admin@example.com"}, "password": {"changed password"}}).AssertAuthenticated()
+}
 
 func TestRegistrationAndSignedVerificationReturnToTheWorkspace(t *testing.T) {
 	client := tests.New(t)
@@ -29,8 +69,10 @@ func TestRegistrationAndSignedVerificationReturnToTheWorkspace(t *testing.T) {
 	form := url.Values{"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"example password"}}
 	client.Post("/account/register", form).AssertAuthenticated().AssertRedirect("/account/email-verification/prompt").
 		AssertProp("page.methodsUrl", "/account/email-verification/prompt").AssertProp("panel.actions.0.props.url", "/account/logout").
-		AssertProp(section+".schema.1.key", "resend").
-		AssertProp(section+".schema.1.props.successNotificationTitle", "A new verification link has been sent.")
+		AssertProp("page.schema.0.type", "center").
+		AssertProp("page.schema.0.schema.0.type", "simple-header").
+		AssertProp("page.schema.0.schema.1.schema.0.key", "resend").
+		AssertProp("page.schema.0.schema.1.schema.0.props.successNotificationTitle", "A new verification link has been sent.")
 	client.Get("/account/email-verification/prompt").Reload().AssertJSONPath("encryptHistory", true)
 	emails.AssertQueuedTimes[auth.VerificationEmail](1)
 	client.PostJSON("/account/dashboard", nil).AssertForbidden()
@@ -45,6 +87,8 @@ func TestRegistrationAndSignedVerificationReturnToTheWorkspace(t *testing.T) {
 	client.Get(link.RequestURI()).AssertRedirect("/account/dashboard?project=harbour").AssertInertia("filament/Page")
 	client.Get("/account/dashboard").Reload().AssertJSONPath("encryptHistory", true)
 	client.Get("/app/dashboard").Reload().AssertOK().AssertJSONMissingPath("encryptHistory")
+	client.Get("/admin/dashboard").AssertForbidden()
+	client.PostJSON("/admin/projects", nil).AssertForbidden()
 	client.Post("/account/logout", nil).AssertRedirect("/account/login").AssertGuest()
 	client.PostJSON("/app/dashboard", nil).AssertUnauthorized()
 }

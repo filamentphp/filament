@@ -7,18 +7,18 @@ import (
 )
 
 func TestContactDetailsBelongToTheCurrentBrowser(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	contact := map[string]any{"first_name": "Grace", "last_name": "Hopper", "email": "grace@example.com"}
 	client.PostJSON("/admin/contact", map[string]any{
 		"component": "contact", "method": "submit", "state": contact,
 	}).AssertOK().AssertJSONMissingPath("errors")
 
 	client.Get("/admin/contact").AssertProp("page.schema.0.props.state", contact)
-	client.NewBrowser().Get("/admin/contact").AssertProp("page.schema.0.props.state.email", "ada@example.com")
+	tests.AnotherBrowser(client).Get("/admin/contact").AssertProp("page.schema.0.props.state.email", "ada@example.com")
 }
 
 func TestSectionsAndBillingKeepTheirBillingFormsSeparate(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	client.Get("/admin/sections").AssertProp("page.schema.3.props.state.presentation", "card")
 	client.PostJSON("/admin/sections", map[string]any{
 		"component": "billing", "method": "submit",
@@ -37,7 +37,7 @@ func TestSectionsAndBillingKeepTheirBillingFormsSeparate(t *testing.T) {
 }
 
 func TestBillingSavesCleanedInvoiceSettingsWithDistinctReferences(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	state := map[string]any{
 		"symbol": "$", "limit": "$1,200", "phone": "+44 1234-567890",
 		"references": []string{"first", "second"}, "references.first.code": "A-1", "references.second.code": "A1",
@@ -56,7 +56,7 @@ func TestBillingSavesCleanedInvoiceSettingsWithDistinctReferences(t *testing.T) 
 }
 
 func TestPublishingChecksCountryOptionsAndResolvesTheSavedReviewer(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	client.Get("/admin/publishing").AssertProp("page.schema.0.schema.0.props.state.topics", []string{"guides"})
 	client.PostJSON("/admin/publishing", map[string]any{
 		"component": "publishing.reviewer", "method": "search", "arguments": map[string]any{"search": "HOP"},
@@ -74,7 +74,7 @@ func TestPublishingChecksCountryOptionsAndResolvesTheSavedReviewer(t *testing.T)
 }
 
 func TestPublishingReviewerChangesBelongToTheCurrentBrowser(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	for _, test := range []struct{ action, key, reviewer, name string }{
 		{"createOption", "modal", "1", "Dorothy"},
 		{"editOption", "editOption:4", "4", "Dorothy Vaughan"},
@@ -91,11 +91,11 @@ func TestPublishingReviewerChangesBelongToTheCurrentBrowser(t *testing.T) {
 		"component": "publishing.reviewer", "method": "search", "arguments": map[string]any{"search": "Vaughan"},
 	}
 	client.PostJSON("/admin/publishing", search).AssertOK().AssertJSONPath("result.0.value", "4")
-	client.NewBrowser().PostJSON("/admin/publishing", search).AssertOK().AssertJSONPath("result", []any{})
+	tests.AnotherBrowser(client).PostJSON("/admin/publishing", search).AssertOK().AssertJSONPath("result", []any{})
 }
 
 func TestTeamsReloadTheirNestedMembers(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	client.Get("/admin/teams").AssertProp("page.schema.0.schema.0.props.state", map[string]any{
 		"teams": []string{"0"}, "teams.0.name": "Engineering", "teams.0.members": []string{"0"},
 		"teams.0.members.0.name": "Ada Lovelace", "teams.0.members.0.role": "lead",
@@ -114,7 +114,7 @@ func TestTeamsReloadTheirNestedMembers(t *testing.T) {
 }
 
 func TestSiteNamesUpdateThePreviewAndOnlyGeneratedAddresses(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	client.Get("/admin/site").
 		AssertProp("page.schema.0.schema.0.schema.3.props.label", "Preview").
 		AssertProp("page.schema.0.schema.0.schema.3.props.state", "Acme Studio").
@@ -135,7 +135,7 @@ func TestSiteNamesUpdateThePreviewAndOnlyGeneratedAddresses(t *testing.T) {
 }
 
 func TestSiteSettingsValidateTheAddressNameAndFallbackPhone(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	state := map[string]any{"site_name": "admin", "slug": "bad--slug", "support_email": "", "support_phone": ""}
 	submission := map[string]any{"component": "settings", "method": "submit", "state": state}
 	client.PostJSON("/admin/site", submission).AssertOK().

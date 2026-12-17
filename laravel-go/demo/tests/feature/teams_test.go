@@ -9,13 +9,13 @@ import (
 func TestSavingTeamsAndResettingTheDemoOnlyChangesThisSession(t *testing.T) {
 	const page = "/admin/teams"
 	const teams = "page.schema.0.schema.0.props.state.teams"
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	client.Get(page).AssertOK().AssertProp(teams, []string{"0"})
 	client.PostJSON(page, map[string]any{
 		"component": "teams", "method": "submit", "state": map[string]any{"teams": []string{}},
 	}).AssertOK().AssertJSONMissingPath("errors").AssertJSONPath("submitted.state.teams", []string{})
 	client.Get(page).AssertProp(teams, []string{})
-	tests.New(t).Get(page).AssertProp(teams, []string{"0"})
+	tests.AnotherBrowser(client).Get(page).AssertProp(teams, []string{"0"})
 
 	client.PostJSON(page, map[string]any{"component": "reset-teams", "method": "action"}).AssertOK()
 	client.Get(page).AssertProp(teams, []string{"0"})
@@ -24,7 +24,7 @@ func TestSavingTeamsAndResettingTheDemoOnlyChangesThisSession(t *testing.T) {
 func TestTeamsPreviewsTheSubmittedEmailUnlessPreparingAnotherInvitation(t *testing.T) {
 	const page = "/admin/teams"
 	const review = "page.schema.0.schema.1.schema.0.schema.1."
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	client.Get(page).AssertOK().AssertProp(review+"key", "shortcuts.tools.review").AssertProp(review+"props.hiddenTrigger", true).
 		AssertProp(review+"surfaces.modal.props.heading", "Invitation preview").AssertPropMissing(review + "surfaces.modal.content")
 

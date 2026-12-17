@@ -1,7 +1,78 @@
 use app::models::User;
+use app::seeders;
 use laravel::auth::VerificationEmail;
 use laravel::mail;
+use laravel::model::create;
 use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn the_demo_admin_returns_to_the_requested_page_and_shares_the_login_across_panels(
+    app: Application,
+) {
+    app.seed(seeders::admin).await;
+    app.seed(seeders::admin).await;
+    let guest = app.get("/admin/projects").await;
+    guest.assert_redirect_to("/admin/login");
+    app.post("/admin/projects")
+        .json(json!({}))
+        .await
+        .assert_unauthorized();
+
+    let login = app
+        .post("/admin/login")
+        .with_cookies_from(&guest)
+        .json(json!({"email": "admin@example.com", "password": "password"}))
+        .await;
+    login
+        .assert_authenticated()
+        .assert_redirect_to("/admin/projects");
+    for path in ["/admin/projects", "/app/dashboard", "/account/dashboard"] {
+        app.get(path).with_cookies_from(&login).await.assert_ok();
+    }
+    let logout = app.post("/admin/logout").with_cookies_from(&login).await;
+    logout.assert_redirect_to("/admin/login");
+    app.get("/account/dashboard")
+        .with_cookies_from(&logout)
+        .await
+        .assert_redirect_to("/account/login");
+}
+
+#[laravel::test]
+async fn a_conflicting_demo_email_is_reported_without_promoting_the_member(app: Application) {
+    let member = create!(User::factory() { email: "admin@example.com" })
+        .await
+        .expect("member");
+
+    app.command("db:seed admin")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("before seeding admin@example.com");
+    assert!(
+        !User::find_or_fail(member.id)
+            .await
+            .expect("member")
+            .is_admin
+    );
+}
+
+#[laravel::test]
+async fn reseeding_reports_a_changed_demo_password_without_overwriting_it(app: Application) {
+    create!(User::factory().admin() {
+        email: "admin@example.com",
+        password: "changed password",
+    })
+    .await
+    .expect("admin");
+
+    app.command("db:seed admin")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("before seeding admin@example.com");
+    app.post("/admin/login")
+        .json(json!({"email": "admin@example.com", "password": "changed password"}))
+        .await
+        .assert_authenticated();
+}
 
 #[laravel::test]
 async fn registering_and_verifying_returns_to_the_requested_workspace_page(app: Application) {
@@ -49,12 +120,16 @@ async fn registering_and_verifying_returns_to_the_requested_workspace_page(app: 
     assert!(page.page().encrypt_history);
     page.component("filament/Page")
         .equals("page.simple", true)
-        .equals("page.schema.0.type", "simple-header")
-        .equals("page.schema.0.props.heading", "Verify your email address")
-        .equals("page.schema.1.type", "section")
-        .equals("page.schema.1.schema.0.key", "resend")
+        .equals("page.schema.0.type", "center")
+        .equals("page.schema.0.schema.0.type", "simple-header")
         .equals(
-            "page.schema.1.schema.0.props.label",
+            "page.schema.0.schema.0.props.heading",
+            "Verify your email address",
+        )
+        .equals("page.schema.0.schema.1.type", "section")
+        .equals("page.schema.0.schema.1.schema.0.key", "resend")
+        .equals(
+            "page.schema.0.schema.1.schema.0.props.label",
             "Resend verification email",
         )
         .equals("page.methodsUrl", prompt)
@@ -80,6 +155,15 @@ async fn registering_and_verifying_returns_to_the_requested_workspace_page(app: 
         .with_cookies_from(&registered)
         .await
         .assert_ok();
+    app.get("/admin/dashboard")
+        .with_cookies_from(&registered)
+        .await
+        .assert_forbidden();
+    app.post("/admin/projects")
+        .with_cookies_from(&registered)
+        .json(json!({}))
+        .await
+        .assert_forbidden();
     app.post("/account/logout")
         .with_cookies_from(&registered)
         .await
