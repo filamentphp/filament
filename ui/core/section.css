@@ -8,6 +8,14 @@
 
 .fi-sc-section-label-ctn {
     @apply flex items-center gap-x-3;
+
+    &
+        > .fi-sc:is(
+            [data-alignment],
+            :has(> .fi-sc-item > .fi-sc[data-alignment])
+        ) {
+        @apply min-w-0 grow;
+    }
 }
 
 .fi-sc-section-label {

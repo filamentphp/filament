@@ -1361,7 +1361,7 @@ test('custom and standalone lists render only body items and leave unused slots 
     await expect(page.locator('ol > li')).toHaveText(['Reports', 'Overview'])
 })
 
-function sectionSlot(key, slot, alignment, schema) {
+function contentSlot(key, slot, alignment, schema) {
     return {
         type: 'slot',
         key: `${key}.${slot}`,
@@ -1370,6 +1370,124 @@ function sectionSlot(key, slot, alignment, schema) {
         schema,
     }
 }
+
+test('aligned inline slots use the space beside section labels, fields and entries in both directions', async (context) => {
+    const schema = []
+    for (const type of ['section', 'text-input', 'text-entry']) {
+        for (const slot of [
+            'beforeLabel',
+            'afterLabel',
+            'beforeContent',
+            'afterContent',
+        ]) {
+            if (type === 'section' && slot.endsWith('Content')) continue
+            for (const alignment of ['start', 'center', 'end', 'between']) {
+                const key = `alignment-${type}-${slot}-${alignment}`
+                schema.push({
+                    type,
+                    key,
+                    props: { name: key, label: 'Name', state: 'Ada' },
+                    schema: [
+                        contentSlot(key, slot, alignment, [
+                            {
+                                type: 'button',
+                                props: {
+                                    label: 'Preview',
+                                    url: `#${key}-preview`,
+                                },
+                            },
+                            {
+                                type: 'button',
+                                props: {
+                                    label: 'Publish',
+                                    url: `#${key}-publish`,
+                                },
+                            },
+                        ]),
+                    ],
+                })
+            }
+        }
+    }
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            columnSpan: { lg: 'full' },
+            props: { state: {}, submitActionLabel: null },
+            schema,
+        },
+    ])
+    await expect(page.getByRole('link', { name: 'Publish' })).toHaveCount(40)
+
+    for (const direction of ['ltr', 'rtl']) {
+        await page.evaluate(
+            (direction) => (document.documentElement.dir = direction),
+            direction,
+        )
+        const rows = await page
+            .locator(
+                [
+                    '.fi-sc-section-label-ctn',
+                    '.fi-fo-field-label-ctn',
+                    '.fi-fo-field-content-ctn',
+                    '.fi-in-entry-label-ctn',
+                    '.fi-in-entry-content-ctn',
+                ].join(','),
+            )
+            .evaluateAll((elements) => {
+                const logicalBox = (element) => {
+                    const rectangle = element.getBoundingClientRect()
+                    return {
+                        start:
+                            document.documentElement.dir === 'rtl'
+                                ? -rectangle.right
+                                : rectangle.left,
+                        end:
+                            document.documentElement.dir === 'rtl'
+                                ? -rectangle.left
+                                : rectangle.right,
+                        width: rectangle.width,
+                    }
+                }
+                return elements.flatMap((row) => {
+                    const links = [
+                        ...row.querySelectorAll('a[href^="#alignment-"]'),
+                    ]
+                    if (!links.length) return []
+                    const slot = links[0].closest('.fi-sc[data-alignment]')
+                    return [
+                        {
+                            name: links[0].getAttribute('href'),
+                            alignment: slot.dataset.alignment,
+                            row: logicalBox(row),
+                            slot: logicalBox(slot),
+                            first: logicalBox(links[0]),
+                            last: logicalBox(links[1]),
+                        },
+                    ]
+                })
+            })
+        expect(rows).toHaveLength(40)
+        for (const { name, alignment, row, slot, first, last } of rows) {
+            expect(slot.width, `${direction} ${name}`).toBeGreaterThan(
+                row.width * 0.6,
+            )
+            if (alignment === 'start' || alignment === 'between') {
+                expect(first.start, name).toBeCloseTo(slot.start, 1)
+            }
+            if (alignment === 'end' || alignment === 'between') {
+                expect(last.end, name).toBeCloseTo(slot.end, 1)
+            }
+            if (alignment === 'center') {
+                expect((first.start + last.end) / 2, name).toBeCloseTo(
+                    (slot.start + slot.end) / 2,
+                    1,
+                )
+            }
+        }
+    }
+})
 
 test('`Section` aligns header actions with and without a heading', async (context) => {
     const preview = {
@@ -1381,7 +1499,7 @@ test('`Section` aligns header actions with and without a heading', async (contex
         key,
         props: { heading },
         columnSpan: { lg: 'full' },
-        schema: [sectionSlot(key, 'afterHeader', alignment, [preview])],
+        schema: [contentSlot(key, 'afterHeader', alignment, [preview])],
     })
     const page = await schemaPage(context, [
         section('untitled', '', 'center'),
@@ -1412,14 +1530,14 @@ test('a grouped footer action keeps the draft until the header submit action run
         },
     }
     section.schema.push(
-        sectionSlot(section.key, 'afterHeader', 'start', [
+        contentSlot(section.key, 'afterHeader', 'start', [
             {
                 type: 'button',
                 key: 'settings.details.afterHeader.save',
                 props: { label: 'Save', submit: true },
             },
         ]),
-        sectionSlot(section.key, 'footer', 'between', [
+        contentSlot(section.key, 'footer', 'between', [
             { type: 'plain', props: { content: 'Draft' } },
             {
                 type: 'action-group',

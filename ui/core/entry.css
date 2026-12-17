@@ -30,6 +30,20 @@
 
     & > .fi-sc {
         @apply min-w-0;
+
+        &:is([data-alignment], :has(> .fi-sc-item > .fi-sc[data-alignment])) {
+            @apply grow;
+        }
+    }
+
+    &:has(
+        > .fi-sc[data-alignment],
+        > .fi-sc > .fi-sc-item > .fi-sc[data-alignment]
+    ) {
+        & > .fi-in-entry-label,
+        & > .fi-in-entry-content {
+            @apply grow-0;
+        }
     }
 }
 
