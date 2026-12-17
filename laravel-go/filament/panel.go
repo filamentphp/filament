@@ -41,6 +41,7 @@ type Panel struct {
 	viteTheme                string
 	middlewareGroup          *web.Stack
 	middleware               []web.Middleware
+	apiMiddleware            []web.Middleware
 	auth                     panelAuthentication
 	login                    bool
 	registration             bool
@@ -57,6 +58,7 @@ type Panel struct {
 	emailVerificationPage    func(*EmailVerificationPage)
 	pages                    []*Page
 	resources                map[string]ResourceReader
+	apis                     []resourceAPI
 	groups                   []*NavigationGroup
 }
 
@@ -121,6 +123,14 @@ func (p *Panel) Middleware(middleware ...web.Middleware) *Panel {
 	return p
 }
 
+// APIMiddleware appends middleware such as auth.Via to this panel's stateless
+// resource routes, before the middleware shared with panel pages.
+func (p *Panel) APIMiddleware(middleware ...web.Middleware) *Panel {
+	p.apiMiddleware = append(p.apiMiddleware, middleware...)
+
+	return p
+}
+
 // NavigationGroups registers groups of the panel's navigation, after those
 // of earlier calls. Registered groups follow the ungrouped pages in this
 // order, with their labels and icons, and other groups follow them in the
@@ -140,7 +150,7 @@ func (p *Panel) Pages(pages ...*Page) *Panel {
 	return p
 }
 
-// Resources adds to this panel's resources without adding routes or pages.
+// Resources registers resources and captures their API settings for this panel.
 // Two resources in the same panel must not share a slug.
 func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 	if p.resources == nil {
@@ -153,6 +163,9 @@ func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 		}
 		resource.lockSlug()
 		p.resources[slug] = resource
+		if api := resource.resourceAPI(); api.enabled {
+			p.apis = append(p.apis, resourceAPI{resource, api})
+		}
 	}
 
 	return p
@@ -253,6 +266,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		app.Web(register)
 	} else {
 		app.Bare(register)
+	}
+	if len(p.apis) > 0 {
+		app.API(p.registerAPIRoutes)
 	}
 	if registerAuthRoutes != nil {
 		// Laravel registers application web routes after package web routes.

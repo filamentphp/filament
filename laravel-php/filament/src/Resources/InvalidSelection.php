@@ -12,7 +12,7 @@ class InvalidSelection extends InvalidArgumentException
             'sort', 'direction' => 'Invalid sort.',
             'page' => 'Invalid page.',
             'perPage' => 'Invalid page size.',
-            default => 'Invalid filter.',
+            default => str_starts_with($field, 'filters.') ? 'Invalid filter.' : 'Invalid selection.',
         });
     }
 }

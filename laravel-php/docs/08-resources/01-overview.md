@@ -53,7 +53,7 @@ Panel::make('admin')
 
 Filament resolves resource classes through Laravel's container. Each call to `resources()` adds to the panel. Slugs must be unique within it and stay the same after registration.
 
-Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint. You may omit pages entirely with `pages([])`.
+You may omit pages entirely with `pages([])`. To expose records over HTTP, [enable the read-only API](api).
 
 ## Authorizing resource access
 

@@ -33,6 +33,9 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 	if p.auth != nil {
 		list(p.auth.checkAuth()...)
 	}
+	for _, api := range p.apis {
+		list(api.check(p.id)...)
+	}
 	if p.login {
 		actions, err := resolveTree(p.actions, nil, resolveMode{})
 		if err != nil {

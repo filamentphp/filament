@@ -28,6 +28,8 @@ type ResourceReader interface {
 	CanViewAny(ctx context.Context) (bool, error)
 	Find(ctx context.Context, key any, only ...string) (*Record, error)
 	Paginate(ctx context.Context, options ...ListOptions) (*pagination.Paginator[Record], error)
+	resourceAPI() API
+	hasList(name string) bool
 	paginateForAPI(ctx context.Context, only []string, options ListOptions) (*pagination.Paginator[Record], error)
 	paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
 	resourceTable() *Table
@@ -49,6 +51,7 @@ type Resource[T any] struct {
 	table             *Table
 	list              *RecordList
 	lists             map[string]*RecordList
+	api               API
 }
 
 // NewResource starts with an unscoped query and a default list, returning keys only.
@@ -64,6 +67,7 @@ func NewResource[T any]() *Resource[T] {
 		key:     db.Field{Column: keyColumn[T](key), Index: key.Index},
 		keyType: key.Type,
 		list:    NewRecordList(),
+		api:     *NewAPI().Enabled(false),
 	}
 }
 

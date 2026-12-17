@@ -1,5 +1,9 @@
 pub mod auth;
+#[cfg(feature = "database")]
+mod json_api;
 
+#[cfg(feature = "database")]
+use std::any::Any;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -98,6 +102,8 @@ impl Panel {
                 vite_theme: None,
                 middleware_group: None,
                 middleware: MiddlewareGroup::new(),
+                #[cfg(feature = "database")]
+                api_middleware: MiddlewareGroup::new(),
                 pages: vec![Arc::new(Page::new("dashboard"))],
                 #[cfg(feature = "database")]
                 resources: Vec::new(),
@@ -202,11 +208,19 @@ impl<User> Panel<User> {
         self.settings.shared_actions.get(name)
     }
 
-    /// Adds resources to this panel without adding pages or routes.
+    /// Appends middleware to API routes before the panel's shared middleware.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn api_middleware(mut self, middleware: impl IntoMiddleware) -> Self {
+        self.settings.api_middleware.append(middleware);
+        self
+    }
+
+    /// Adds resources and any API routes they enable without adding pages.
     ///
     /// # Panics
     ///
-    /// Panics if two resources have the same slug.
+    /// Panics for duplicate slugs, invalid API route segments or unknown or duplicate API lists.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn resources(
@@ -218,6 +232,7 @@ impl<User> Panel<User> {
             .extend(resources.into_iter().map(Into::into));
         let mut slugs = BTreeSet::new();
         for resource in &self.settings.resources {
+            resource.definition.validate_api(&self.settings.id);
             assert!(
                 slugs.insert(&resource.slug),
                 "duplicate resource slug [{}] in panel [{}]",
@@ -262,6 +277,8 @@ pub(crate) struct Settings {
     vite_theme: Option<String>,
     middleware_group: Option<MiddlewareGroup>,
     middleware: MiddlewareGroup,
+    #[cfg(feature = "database")]
+    api_middleware: MiddlewareGroup,
     pages: Vec<Arc<Page>>,
     #[cfg(feature = "database")]
     resources: Vec<RegisteredResource>,
@@ -279,7 +296,7 @@ impl Settings {
         self.resources
             .iter()
             .find(|resource| resource.slug == slug)
-            .and_then(|resource| resource.definition.downcast_ref())
+            .and_then(|resource| (resource.definition.as_ref() as &dyn Any).downcast_ref())
             .ok_or_else(|| {
                 laravel::Error::msg(format!(
                     "no matching resource [{slug}] in panel [{}]",
@@ -476,6 +493,29 @@ impl Settings {
     }
 }
 
+#[cfg(feature = "database")]
+fn register_api_routes<User>(
+    app: &mut Registrar,
+    panel: Arc<Settings>,
+    accounts: Option<&Arc<Accounts<User>>>,
+) {
+    let mut middleware = MiddlewareGroup::new()
+        .with(json_api::negotiate)
+        .with(panel.api_middleware.clone())
+        .with(auth::require_api_user)
+        .with(panel.middleware.clone());
+    if let Some(accounts) = accounts {
+        (accounts.protect_api)(&mut middleware, Arc::clone(&panel), Arc::clone(accounts));
+    }
+    app.routing().api(move |route| {
+        route.middleware(middleware).group(|route| {
+            for resource in &panel.resources {
+                Arc::clone(&resource.definition).api_routes(route, &panel.id);
+            }
+        });
+    });
+}
+
 impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
     /// Registers the panel's routes.
     fn register(&self, app: &mut Registrar) {
@@ -503,6 +543,11 @@ impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
             app.singleton(|_| async { Ok(auth::VerificationPanels::<User>::default()) });
         }
         let inherits_web_middleware = panel.middleware_group.is_none();
+
+        #[cfg(feature = "database")]
+        if !panel.resources.is_empty() {
+            register_api_routes(app, Arc::clone(&panel), accounts.as_ref());
+        }
 
         let register = move |route: &mut Router| {
             let mut middleware = panel

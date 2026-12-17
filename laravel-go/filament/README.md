@@ -21,6 +21,7 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 - [Actions](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/01-overview.md), [modals](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/02-modals.md) and [action groups](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/03-grouping-actions.md)
 - [Resources](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/01-overview.md) with scoped lookups, readable attributes, named lists, filtering, sorting and pagination
 - [Shared actions](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page
+- An opt-in [read-only API](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/02-api.md) for individual records and lists
 - [Tables](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/09-tables/01-overview.md) with resource lists or custom records, text and custom columns, filters and record URLs
 
 Resource pages, notifications, widgets, and belongs-to and many-to-many persistence aren't available yet.

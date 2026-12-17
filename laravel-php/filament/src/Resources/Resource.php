@@ -25,6 +25,7 @@ use stdClass;
 class Resource
 {
     use Concerns\EvaluatesResourceCallbacks;
+    use Concerns\HasApi;
     use HasActions;
 
     /** @var class-string<Model> | null */

@@ -10,6 +10,7 @@ use Filament\Http\MethodController;
 use Filament\Http\PageController;
 use Filament\Navigation\NavigationGroup;
 use Filament\Panel\Concerns\HasAuth;
+use Filament\Panel\Concerns\HasResourceApi;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -22,6 +23,7 @@ class Panel
 {
     use HasActions;
     use HasAuth;
+    use HasResourceApi;
 
     protected string $path;
 
@@ -137,6 +139,7 @@ class Panel
 
             $resource->lockSlug($slug);
             $this->resources[$slug] = $resource;
+            $this->registerResourceApi($slug, $resource);
         }
 
         return $this;
@@ -170,11 +173,15 @@ class Panel
             $page->validate();
         }
 
+        $this->validateResourceApiPaths($slugs);
+
         app()->instance('filament.panels.' . $this->id, $this);
 
         if (app()->routesAreCached()) {
             return;
         }
+
+        $this->registerResourceApiRoutes();
 
         $middleware = [$this->middlewareGroup, ...$this->middleware];
 

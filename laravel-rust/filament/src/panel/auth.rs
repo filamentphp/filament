@@ -158,6 +158,8 @@ pub(super) struct Accounts<User> {
     pub(super) requires_login: bool,
     pub(super) access: Option<Arc<dyn PanelAccess<User>>>,
     pub(super) routes: fn(&mut Router, &Arc<Settings>, &Arc<Self>, &mut MiddlewareGroup),
+    #[cfg(feature = "database")]
+    pub(super) protect_api: fn(&mut MiddlewareGroup, Arc<Settings>, Arc<Self>),
     pub(super) verification: Option<Verification<User>>,
     pub(super) revealable_passwords: Prop<bool>,
     logout_action: Arc<dyn Fn(Action) -> Action + Send + Sync>,
@@ -179,6 +181,10 @@ impl<User> Accounts<User> {
             requires_login: false,
             access: None,
             routes: routes::<User>,
+            #[cfg(feature = "database")]
+            protect_api: |middleware, panel, accounts| {
+                middleware.append(PanelAuth { panel, accounts });
+            },
             verification: None,
             requires_verification: Arc::new(false),
             revealable_passwords: true.into(),
@@ -373,6 +379,15 @@ impl<User: Authenticatable> Middleware for PanelAuth<User> {
         }
         Ok(next.run(request).await)
     }
+}
+
+#[cfg(feature = "database")]
+#[laravel::http::middleware]
+pub(super) async fn require_api_user(request: Request, next: Next) -> laravel::Result<Response> {
+    if !request.authenticated().await? {
+        return Err(laravel::abort(401));
+    }
+    Ok(next.run(request).await)
 }
 
 fn routes<User: Authenticatable>(

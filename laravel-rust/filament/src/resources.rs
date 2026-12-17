@@ -1,6 +1,8 @@
 //! Panel-local, scoped reads and actions on Laravel models.
 
 #[cfg(feature = "database")]
+mod api;
+#[cfg(feature = "database")]
 mod attribute;
 mod attribute_name;
 pub mod filters;
@@ -8,7 +10,7 @@ mod record_list;
 
 use std::fmt;
 #[cfg(feature = "database")]
-use std::{any::Any, collections::BTreeMap, future::IntoFuture, pin::Pin, sync::Arc};
+use std::{collections::BTreeMap, future::IntoFuture, pin::Pin, sync::Arc};
 
 #[cfg(feature = "database")]
 use laravel::{
@@ -29,6 +31,8 @@ use crate::forms::BoxFuture;
 use crate::tables::Direction;
 #[cfg(feature = "database")]
 use crate::tables::Table;
+#[cfg(feature = "database")]
+pub use api::Api;
 #[cfg(feature = "database")]
 pub use attribute::{Attribute, AttributeGroup, Attributes};
 pub use attribute_name::{AttributeName, IntoAttributeNames};
@@ -155,6 +159,7 @@ pub struct Resource<M: Model, A> {
     list: Option<RecordList<A>>,
     lists: BTreeMap<&'static str, RecordList<A>>,
     pub(crate) actions: Actions,
+    api: Option<api::Exposure<M, A>>,
 }
 
 #[cfg(feature = "database")]
@@ -176,6 +181,7 @@ impl<M: Model, A> Resource<M, A> {
             list: Some(RecordList::new()),
             lists: BTreeMap::new(),
             actions: Actions::default(),
+            api: None,
         }
     }
 
@@ -433,7 +439,7 @@ impl<M: Model, A> fmt::Debug for Resource<M, A> {
 #[derive(Clone, Debug)]
 pub struct RegisteredResource {
     pub(crate) slug: String,
-    pub(crate) definition: Arc<dyn Any + Send + Sync>,
+    pub(crate) definition: Arc<dyn api::Definition>,
 }
 
 #[cfg(feature = "database")]

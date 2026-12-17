@@ -63,7 +63,7 @@ fn staff_panel(projects: Resource<Project, User>) -> Panel {
 
 Filament infers the slug `projects` from `Project`. Use `slug("work")` to override it or `without_slug()` to restore it. Each call to `resources()` adds to the panel, and slugs must be unique within it.
 
-Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint.
+To expose records over HTTP, [enable the read-only API](api).
 
 If you use [panel authentication](../panels/authentication) with `login::<User>()` or `can_access_panel::<User>()` instead of `middleware(Authenticate)`, return `Panel<User>` from `staff_panel()` and pass `&Panel<User>` to functions that read from it.
 

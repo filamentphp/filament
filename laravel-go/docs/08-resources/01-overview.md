@@ -52,7 +52,7 @@ func StaffPanel(projects filament.ResourceReader) *filament.Panel {
 
 Filament infers the slug `projects` from `Project`. Before registering the resource, use `Slug("work")` to override it or `WithoutSlug()` to restore it.
 
-Each call to `Resources()` adds to the panel. Slugs must be unique within it and can't change after registration. Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint.
+Each call to `Resources()` adds to the panel. Slugs must be unique within it and can't change after registration. To expose records over HTTP, [enable the read-only API](api).
 
 ## Authorizing resource access
 

@@ -1,0 +1,389 @@
+[
+    { "path": "/api/staff/projects", "caller": "guest", "status": 401 },
+    { "path": "/api/staff/projects/1", "caller": "outsider", "status": 403 },
+    { "path": "/api/staff/projects", "caller": "blocked", "status": 403 },
+    { "path": "/api/staff/projects/1", "caller": "blocked", "status": 404 },
+    { "path": "/api/staff/projects/2", "status": 404 },
+    { "path": "/api/staff/projects/99", "status": 404 },
+    { "path": "/api/staff/projects/3abc", "status": 404 },
+    { "path": "/api/staff/projects/4", "caller": "member", "status": 404 },
+    {
+        "path": "/api/staff/directory/3",
+        "status": 200,
+        "json": {
+            "data": {
+                "type": "directory",
+                "id": "3",
+                "attributes": { "name": "Elm" }
+            }
+        }
+    },
+    {
+        "path": "/api/staff/directory",
+        "status": 200,
+        "json": {
+            "data": [
+                {
+                    "type": "directory",
+                    "id": "1",
+                    "attributes": { "name": "Oak" }
+                },
+                {
+                    "type": "directory",
+                    "id": "3",
+                    "attributes": { "name": "Elm" }
+                }
+            ],
+            "meta": { "page": 1, "perPage": 2, "total": 6 }
+        }
+    },
+    {
+        "path": "/api/staff/directory?sort=budget",
+        "status": 400,
+        "field": "sort"
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "status": 200,
+        "json": {
+            "data": {
+                "type": "projects",
+                "id": "3",
+                "attributes": { "name": "Elm", "status": "open" }
+            }
+        }
+    },
+    {
+        "path": "/api/staff/projects?filter[status]=closed",
+        "status": 200,
+        "json": {
+            "data": [
+                {
+                    "type": "projects",
+                    "id": "4",
+                    "attributes": { "name": "Fir", "status": "closed" }
+                }
+            ],
+            "meta": { "page": 1, "perPage": 10, "total": 1 }
+        }
+    },
+    {
+        "path": "/api/staff/projects/lists/active?filter[status]=open&sort=name&page[number]=2&page[size]=2",
+        "status": 200,
+        "json": {
+            "data": [
+                {
+                    "type": "projects",
+                    "id": "5",
+                    "attributes": { "name": "Oak", "status": "open" }
+                },
+                {
+                    "type": "projects",
+                    "id": "8",
+                    "attributes": { "name": "Oak", "status": "open" }
+                }
+            ],
+            "meta": { "page": 2, "perPage": 2, "total": 4 }
+        }
+    },
+    {
+        "path": "/api/staff/projects/lists/active?filter[status]=open&page[number]=3",
+        "status": 200,
+        "json": { "data": [], "meta": { "page": 3, "perPage": 2, "total": 4 } }
+    },
+    {
+        "path": "/api/staff/projects/lists/active?filter%5Bstatus%5D=open&sort=-name&fields%5Bprojects%5D=status",
+        "status": 200,
+        "json": {
+            "data": [
+                {
+                    "type": "projects",
+                    "id": "8",
+                    "attributes": { "status": "open" }
+                },
+                {
+                    "type": "projects",
+                    "id": "5",
+                    "attributes": { "status": "open" }
+                }
+            ],
+            "meta": { "page": 1, "perPage": 2, "total": 4 }
+        }
+    },
+    {
+        "path": "/api/staff/projects/3?fields[projects]=name,budget,unknown",
+        "status": 200,
+        "json": {
+            "data": {
+                "type": "projects",
+                "id": "3",
+                "attributes": { "name": "Elm" }
+            }
+        }
+    },
+    {
+        "path": "/api/staff/projects/3?fields[projects]=",
+        "status": 200,
+        "json": { "data": { "type": "projects", "id": "3", "attributes": {} } }
+    },
+    {
+        "path": "/api/staff/projects?fields[projects]=&filter[status]=closed",
+        "status": 200,
+        "json": {
+            "data": [{ "type": "projects", "id": "4", "attributes": {} }],
+            "meta": { "page": 1, "perPage": 10, "total": 1 }
+        }
+    },
+    {
+        "path": "/api/staff/projects?fields[projects]=name&sort=-budget",
+        "status": 400,
+        "field": "sort"
+    },
+    {
+        "path": "/api/staff/projects/3?fields[projects]=name,,status",
+        "status": 400,
+        "field": "fields[projects]"
+    },
+    {
+        "path": "/api/staff/projects?fields[projects]=name&fields%5Bprojects%5D=status",
+        "status": 400,
+        "field": "fields[projects]"
+    },
+    {
+        "path": "/api/staff/projects?fields[other]=name",
+        "status": 400,
+        "field": "fields[other]"
+    },
+    {
+        "path": "/api/staff/projects?include=owner",
+        "status": 400,
+        "field": "include"
+    },
+    {
+        "path": "/api/staff/projects/3?sort=name",
+        "status": 400,
+        "field": "sort"
+    },
+    {
+        "path": "/api/staff/projects/lists/summary",
+        "status": 404,
+        "unmatched": true
+    },
+    {
+        "path": "/api/staff/projects/lists/missing",
+        "status": 404,
+        "unmatched": true
+    },
+    {
+        "path": "/api/staff/projects?list=summary",
+        "status": 400,
+        "field": "list"
+    },
+    {
+        "path": "/api/staff/projects?sort=budget",
+        "status": 400,
+        "field": "sort"
+    },
+    {
+        "path": "/api/staff/projects?filter[cost]=50",
+        "status": 400,
+        "field": "filter[cost]"
+    },
+    {
+        "path": "/api/staff/projects?filter[status]=other",
+        "status": 400,
+        "field": "filter[status]"
+    },
+    {
+        "path": "/api/staff/projects?filter[status][]=open",
+        "status": 400,
+        "field": "filter[status][]"
+    },
+    {
+        "path": "/api/staff/projects?sort=name&sort=name",
+        "status": 400,
+        "field": "sort"
+    },
+    { "path": "/api/staff/projects?sort=", "status": 400, "field": "sort" },
+    { "path": "/api/staff/projects?sort=-", "status": 400, "field": "sort" },
+    {
+        "path": "/api/staff/projects?sort=-name,status",
+        "status": 400,
+        "field": "sort"
+    },
+    {
+        "path": "/api/staff/projects?filter[status]=open&filter%5Bstatus%5D=closed",
+        "status": 400,
+        "field": "filter[status]"
+    },
+    {
+        "path": "/api/staff/projects?sort=name&direction=asc",
+        "status": 400,
+        "field": "direction"
+    },
+    {
+        "path": "/api/staff/projects?filters[status]=open",
+        "status": 400,
+        "field": "filters[status]"
+    },
+    { "path": "/api/staff/projects?page=2", "status": 400, "field": "page" },
+    {
+        "path": "/api/staff/projects?perPage=10",
+        "status": 400,
+        "field": "perPage"
+    },
+    {
+        "path": "/api/staff/projects?page[size]=0",
+        "status": 400,
+        "field": "page[size]"
+    },
+    {
+        "path": "/api/staff/projects/lists/active?page[size]=10",
+        "status": 400,
+        "field": "page[size]"
+    },
+    {
+        "path": "/api/staff/projects?page[number]=0",
+        "status": 400,
+        "field": "page[number]"
+    },
+    {
+        "path": "/api/staff/projects?page[number]=1.5",
+        "status": 400,
+        "field": "page[number]"
+    },
+    {
+        "path": "/api/staff/projects?page[number]=4294967296",
+        "status": 400,
+        "field": "page[number]"
+    },
+    {
+        "path": "/api/staff/projects/3?only=budget",
+        "status": 400,
+        "field": "only"
+    },
+    {
+        "path": "/api/staff/projects?tenant=9",
+        "status": 400,
+        "field": "tenant"
+    },
+    {
+        "path": "/api/office/projects/3",
+        "status": 200,
+        "json": {
+            "data": {
+                "type": "projects",
+                "id": "3",
+                "attributes": { "name": "Elm", "status": "open", "budget": 50 }
+            }
+        }
+    },
+    {
+        "path": "/api/office/projects/3?fields[projects]=name,status,budget",
+        "caller": "member",
+        "status": 200,
+        "json": {
+            "data": {
+                "type": "projects",
+                "id": "3",
+                "attributes": { "name": "Elm", "status": "open" }
+            }
+        }
+    },
+    {
+        "path": "/api/office/projects/lists/active",
+        "status": 404,
+        "unmatched": true
+    },
+    {
+        "path": "/api/office/projects?filter[cost]=50",
+        "caller": "member",
+        "status": 400,
+        "field": "filter[cost]"
+    },
+    {
+        "path": "/api/office/projects?filter[cost]=50&sort=-budget&fields[projects]=name",
+        "status": 200,
+        "json": {
+            "data": [
+                {
+                    "type": "projects",
+                    "id": "3",
+                    "attributes": { "name": "Elm" }
+                }
+            ],
+            "meta": { "page": 1, "perPage": 10, "total": 1 }
+        }
+    },
+    { "path": "/api/staff/projects/3", "accept": "*/*", "status": 200 },
+    {
+        "path": "/api/staff/projects/3",
+        "accept": "application/*",
+        "status": 200
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "accept": "application/json",
+        "status": 406
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "accept": "application/vnd.api+json;q=0, */*",
+        "status": 406
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "accept": "application/*;q=0, */*",
+        "status": 406
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "accept": "application/vnd.api+json;charset=utf-8, */*",
+        "status": 406
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "accept": "application/vnd.api+json;ext=\"https://example.org/custom\"",
+        "status": 406
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "accept": "application/vnd.api+json;profile=\"https://example.org/unknown\"",
+        "status": 200
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "accept": "application/vnd.api+json;profile=https://example.org/unknown",
+        "status": 406
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "accept": "application/vnd.api+json;profile=\"https://example.org/a,b;c\";q=0.8, application/json",
+        "status": 200
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "accept": "application/vnd.api+json;ext=\"https://example.org/custom\", application/vnd.api+json;q=0.5",
+        "status": 200
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "contentType": "application/vnd.api+json;charset=utf-8",
+        "status": 415
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "contentType": "application/vnd.api+json;ext=\"https://example.org/custom\"",
+        "status": 415
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "contentType": "application/vnd.api+json;profile=https://example.org/unknown",
+        "status": 415
+    },
+    {
+        "path": "/api/staff/projects/3",
+        "contentType": "application/vnd.api+json;profile=\"https://example.org/unknown\"",
+        "status": 200
+    }
+]

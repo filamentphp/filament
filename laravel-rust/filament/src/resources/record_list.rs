@@ -334,13 +334,6 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
         }
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the HTTP resource adapter consumes this projection separately"
-        )
-    )]
     pub(crate) fn for_api(mut self, only: Option<&[AttributeName]>) -> Self {
         self.only = only.map(<[_]>::to_vec);
         self
