@@ -25,6 +25,86 @@ function details(columns) {
     }
 }
 
+for (const live of [null, { onBlur: false, debounce: 1 }, { onBlur: true }]) {
+    test(`a hidden input binds input events to nested state with live=${JSON.stringify(live)}`, async (context) => {
+        const calls = []
+        const page = await schemaPage(
+            context,
+            [
+                {
+                    type: 'form',
+                    key: 'settings',
+                    props: {
+                        state: { 'meta.token': 'initial', name: 'Ada' },
+                        submitActionLabel: 'Save',
+                    },
+                    schema: [
+                        field('name', 'Name'),
+                        {
+                            type: 'section',
+                            props: { heading: 'Metadata' },
+                            schema: [
+                                {
+                                    type: 'hidden',
+                                    key: 'settings.meta.token',
+                                    props: { name: 'meta.token', live },
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+            (request) => {
+                calls.push(request)
+                return request.method === 'submit'
+                    ? {
+                          result: null,
+                          errors: { 'meta.token': 'The token is invalid.' },
+                      }
+                    : { result: null }
+            },
+        )
+        const input = page.locator('input[type=hidden][name="meta.token"]')
+        await expect(input).toHaveValue('initial')
+        await input.evaluate((input) => {
+            input.value = 'unbound'
+            input.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        await page.getByRole('button', { name: 'Save' }).click()
+        await expect.poll(() => calls.length).toBe(1)
+        expect(calls[0].state['meta.token']).toBe('initial')
+        await expect(page.getByRole('alert')).toHaveText(
+            'The token is invalid.',
+        )
+
+        await input.evaluate((input) => {
+            input.value = 'edited'
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+        })
+        if (live?.onBlur) {
+            await page.waitForTimeout(350)
+            expect(calls).toHaveLength(1)
+            await input.dispatchEvent('focusout')
+        }
+        if (live) {
+            await expect.poll(() => calls.length).toBe(2)
+            expect(calls[1]).toMatchObject({
+                method: 'afterStateUpdated',
+                state: { 'meta.token': 'edited', name: 'Ada' },
+                updated: ['meta.token'],
+                old: { 'meta.token': 'initial' },
+            })
+        }
+        await page.getByRole('button', { name: 'Save' }).click()
+        await expect.poll(() => calls.length).toBe(live ? 3 : 2)
+        expect(calls.at(-1)).toMatchObject({
+            method: 'submit',
+            state: { 'meta.token': 'edited', name: 'Ada' },
+        })
+        await expect(page.getByLabel('Name')).toHaveValue('Ada')
+    })
+}
+
 test('a `checkbox` updates a `simple-header` and sends booleans through a regular form', async (context) => {
     const calls = []
     const page = await schemaPage(
