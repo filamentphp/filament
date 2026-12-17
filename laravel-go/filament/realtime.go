@@ -1,0 +1,150 @@
+package filament
+
+import (
+	"context"
+	"crypto/hmac"
+	"errors"
+	"strings"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/auth"
+	"go.laravel.com/broadcast"
+
+	"github.com/filamentphp/filament-laravel-go/internal/subjects"
+)
+
+type realtimeSubscription struct {
+	Channel broadcast.Channel `json:"channel"`
+	Scope   string            `json:"scope"`
+}
+
+func (t *tree) callRealtime(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
+	index := t.indexOf(request.Component)
+	if index < 0 || request.Form != "" {
+		return response, false, nil
+	}
+	state := NewFormState(nil)
+	if usable, _, err := t.usable(ctx, index, state, false); !usable {
+		return response, false, err
+	}
+	updates, err := t.subscription(t.contextFor(ctx, index, state), index)
+	scope, _ := request.Arguments["scope"].(string)
+	if err != nil || updates == nil || !hmac.Equal([]byte(scope), []byte(updates.Scope)) {
+		return response, false, err
+	}
+
+	if request.Method == "filament:refreshSubject" {
+		response.Result, err = t.render(ctx, index, state, updates)
+	} else {
+		socket, _ := request.Arguments["socketId"].(string)
+		if len(socket) > 128 || broadcast.ValidateSocket(socket) != nil {
+			return response, true, auth.Allow(false)
+		}
+		response.Result, err = broadcast.From(ctx).Authorize(socket, updates.Channel, nil)
+	}
+
+	return response, true, err
+}
+
+func (c *componentSettings) hasRealtimeConfiguration() bool {
+	if c == nil {
+		return false
+	}
+	enabled, fixed := c.realtime.Value()
+
+	return enabled || !fixed
+}
+
+func (t *tree) subscription(ctx *Context, index int) (*realtimeSubscription, error) {
+	entry := &t.entries[index]
+	settings := settingsOf(entry.component)
+	if !settings.hasRealtimeConfiguration() {
+		return nil, nil
+	}
+	memo := memoOf(ctx)
+	if memo.owner != nil || !t.realtimeTarget(index) {
+		return nil, errors.New("filament: real-time updates require a keyed, read-only page component")
+	}
+	enabled, err := settings.realtime.Resolve(ctx)
+	if err != nil || !enabled {
+		return nil, err
+	}
+
+	subject := ctx.subjectInstance()
+	if subject == nil {
+		return nil, errors.New("filament: real-time updates require a resolved subject")
+	}
+	if settings.subjectKey != nil {
+		subject, err = settings.subjectKey.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	registry := laravel.ServicesOf[*subjects.Registry[Context]](ctx)
+	viewer := auth.ID(ctx)
+	var scope string
+	if registry.Scope != nil {
+		scope, err = registry.Scope(ctx.Clone())
+		if err != nil {
+			return nil, err
+		}
+	}
+	if (registry.Scope != nil || viewer == "") && strings.TrimSpace(scope) == "" {
+		return nil, auth.Allow(false)
+	}
+	channel, err := registry.Channel(ctx, subject)
+	if err != nil {
+		return nil, err
+	}
+	binding, err := subjects.Digest(ctx, "viewer", viewer, scope, memo.panel.id, ctx.Request().FullURL(), entry.key, entry.kind(), channel.String())
+	if err != nil {
+		return nil, err
+	}
+
+	return &realtimeSubscription{Channel: channel, Scope: binding}, nil
+}
+
+func (t *tree) realtimeTarget(index int) bool {
+	entry := &t.entries[index]
+	if len(t.rootKeys) != 0 || t.source != nil || entry.entryScope.displayItem || strings.TrimSpace(entry.key) == "" {
+		return false
+	}
+	for parent := entry.parent; parent >= 0; parent = t.entries[parent].parent {
+		if !t.entries[parent].readOnly() {
+			return false
+		}
+	}
+
+	return t.readOnlyBranch(index)
+}
+
+func (t *tree) readOnlyBranch(index int) bool {
+	entry := &t.entries[index]
+	if !entry.readOnly() {
+		return false
+	}
+	for _, children := range [][]int{entry.children, entry.slots, entry.buttons} {
+		for _, child := range children {
+			if !t.readOnlyBranch(child) {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+func (e *entry) readOnly() bool {
+	_, action := e.component.(ActionGroupItem)
+	if action || e.form() != nil || e.field != nil || e.upload != nil || len(e.surfaces) > 0 {
+		return false
+	}
+	for _, method := range e.methods() {
+		if method.writes || method.isolated {
+			return false
+		}
+	}
+
+	return true
+}

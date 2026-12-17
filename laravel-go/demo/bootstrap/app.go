@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/realtime"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -24,15 +26,24 @@ import (
 
 func Options() laravel.Options {
 	documents := pages.Documents()
+	projects := filament.NewPage("projects")
+	updates := realtime.New()
 
 	return laravel.Options{
 		Configure: func(_ *config.Config, env *config.Env) {
 			if env.Bool("FILAMENT_DEMO_S3", false) {
 				documents.TemporaryDisk("s3").Direct(true).ChunkSize(5 << 10)
 			}
+
+			shared := env.Int("FILAMENT_DEMO_SHARED_PROJECT_ID", 0)
+			if shared > 0 {
+				updates.Observe[models.Project]()
+			}
+			projects.Content(pages.Projects(shared))
 		},
 		Packages: []laravel.Package{
-			admin.Panel(documents),
+			updates,
+			admin.Panel(documents, projects),
 			apppanel.Panel(),
 			account.Panel(),
 		},

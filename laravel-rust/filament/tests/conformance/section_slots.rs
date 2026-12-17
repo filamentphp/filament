@@ -1,6 +1,7 @@
+use filament::actions::{Action, ActionGroup};
 use filament::expression::{state, when};
 use filament::forms::{Repeater, TextInput};
-use filament::schemas::{Component, CustomComponent, Section, Text};
+use filament::schemas::{Component, CustomComponent, Method, Section, Text};
 use filament::{Context, Page, Schema};
 use serde::de::IgnoredAny;
 use serde_json::json;
@@ -126,10 +127,21 @@ pub(super) fn page() -> Page {
                 .default_items(0)
                 .schema([Section::new("Row")
                     .key("card")
-                    .after_header((TextInput::new("note").default("Row"), tool()))
-                    .footer([Text::new(|context: Context| async move {
-                        Ok(context.get_string("../label").unwrap_or_default())
-                    })])
+                    .after_header(Schema::start((
+                        TextInput::new("note").default("Row"),
+                        tool(),
+                        Action::new("save").submit(),
+                    )))
+                    .footer(Schema::between((
+                        Text::new(|context: Context| async move {
+                            Ok(context.get_string("../label").unwrap_or_default())
+                        }),
+                        ActionGroup::new("tools").actions([Action::new("inspect").action(
+                            Method::new(|context: Context, _: IgnoredAny| async move {
+                                Ok(context.get("../label"))
+                            }),
+                        )]),
+                    )))
                     .schema([TextInput::new("label")])])
                 .into(),
             Section::new("Hidden")
@@ -142,7 +154,7 @@ pub(super) fn page() -> Page {
                 .into(),
             CustomComponent::new("section", json!({"heading": "Custom", "description": null}))
                 .key("custom")
-                .slot("header", [Text::new("Custom summary")])
+                .slot("header", Schema::center([Text::new("Custom summary")]))
                 .into(),
         ],
     )

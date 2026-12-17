@@ -33,6 +33,8 @@ Filament infers the model `App\Models\Project` from `ProjectResource` and the sl
 
 This example lists every project in the model's query for users who can access the resource. Without attributes, callers still receive each record's key.
 
+To share an operation such as renaming a project between a modal and an import, define it in [`getActions()`](../actions/overview#sharing-an-action-across-interfaces).
+
 ## Registering a resource on a panel
 
 Add the resource class to `resources()` on your [panel](../panels/overview). For example, on a panel with the [quickstart](../introduction/quickstart) page:

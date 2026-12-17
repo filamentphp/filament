@@ -3,10 +3,12 @@ import type { MethodResponse } from '../core/contract'
 /** A method call the server refused or failed, with its HTTP `status`. */
 export class MethodError extends Error {
     readonly status: number
+    readonly redirected: boolean
 
-    constructor(message: string, status: number) {
+    constructor(message: string, status: number, redirected = false) {
         super(message)
         this.status = status
+        this.redirected = redirected
     }
 }
 

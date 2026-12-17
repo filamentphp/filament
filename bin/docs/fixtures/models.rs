@@ -9,6 +9,8 @@ use laravel::model::{HasMany, HasOne, model};
 pub struct User {
     pub id: u64,
     pub email: String,
+    pub organization_id: u64,
+    pub editor: bool,
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]
@@ -94,5 +96,9 @@ pub async fn authorize_post(_: Context, _: Operation) -> laravel::Result<()> {
 }
 
 pub async fn authorize_comment(_: Context, _: Operation) -> laravel::Result<()> {
+    Err(laravel::Error::msg("application policy required"))
+}
+
+pub async fn sync_catalogue(_: &User) -> laravel::Result<u64> {
     Err(laravel::Error::msg("application policy required"))
 }

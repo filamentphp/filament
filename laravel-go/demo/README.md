@@ -23,6 +23,18 @@ All three panels share one session. Only administrators can open `/admin`. The `
 
 Sign out and open `/account/register` to try [registration](../docs/02-panels/05-authentication.md). Open the verification link from the application log in the same browser. To try password reset, sign out and request a link at `/account/login`. The orb processes mail immediately. With the default database queue outside an orb, run `go run . queue:work`.
 
+## Trying real-time updates
+
+Sign in as the [seeded administrator](#trying-authentication) and create a test project at `/admin/projects`. Set `FILAMENT_DEMO_SHARED_PROJECT_ID` in `.env` to the ID next to “Editing project”. Only signed-in administrators can see the shared name, and only the original browser session can edit the project.
+
+In a separate browser session, register a second user at `/account/register`. Set that user's `is_admin` column to `true` in the demo's `users` table.
+
+Configure `BROADCAST_CONNECTION=reverb`, `REVERB_APP_ID`, `REVERB_APP_KEY`, `REVERB_APP_SECRET`, `REVERB_HOST`, `REVERB_PORT` and `REVERB_SCHEME` in `.env` to publish to an existing Reverb server. Point the [browser connection options](../../ui/docs/02-pages-and-schemas.md#receiving-real-time-updates) at a reachable WebSocket endpoint (`wss` on HTTPS pages).
+
+Rebuild the frontend and restart the demo. Open `/admin/projects` as each administrator and keep both windows visible. Change the name and click **Save project** in the original session. **Shared project** should update in the other window without reloading.
+
+Remove `FILAMENT_DEMO_SHARED_PROJECT_ID` and restart to stop sharing.
+
 ## Trying direct uploads
 
 By default, `/admin/file-uploads` sends whole photos and PDFs through the panel. To send PDFs directly to private S3 storage, set `FILAMENT_DEMO_S3=true` in the demo's `.env` before starting the app. Set `AWS_BUCKET`, `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For a path-style S3-compatible service set `AWS_ENDPOINT` to its HTTPS URL and `AWS_USE_PATH_STYLE_ENDPOINT=true`. Leave `AWS_URL` unset. Use an endpoint on a separate origin reachable by the browser and the app. Allow the panel origin in bucket CORS for `PUT` and `GET`, and configure [temporary file and incomplete upload cleanup](../docs/04-forms/11-upload-policies.md#cleaning-up-files).

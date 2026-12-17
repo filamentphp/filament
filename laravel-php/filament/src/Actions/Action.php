@@ -6,14 +6,22 @@ use Closure;
 use Filament\Actions\Concerns\RunsActions;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Trigger;
 use Filament\Schemas\Method;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Container\ContextualAttribute;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Reflector;
 use LogicException;
+use ReflectionAttribute;
+use ReflectionMethod;
 
 class Action extends ActionTrigger
 {
@@ -46,7 +54,34 @@ class Action extends ActionTrigger
 
     protected ?Method $action = null;
 
+    /** @var class-string | null */
+    protected ?string $handler = null;
+
+    protected ?Closure $ensureRegistered = null;
+
+    protected ?Resource $resource = null;
+
     protected ?string $repeaterOperation = null;
+
+    /** @internal */
+    public function copyForConfiguration(): static
+    {
+        $copy = parent::copyForConfiguration();
+
+        if ($this->trigger !== null) {
+            $copy->trigger = clone $this->trigger;
+        }
+
+        if ($this->defaultTrigger !== null) {
+            $copy->defaultTrigger = clone $this->defaultTrigger;
+        }
+
+        if ($this->actionSchema instanceof Schema) {
+            $copy->actionSchema = Schema::forConfiguration($this->actionSchema);
+        }
+
+        return $copy;
+    }
 
     public function requiresEnabledOwner(bool $condition = true): static
     {
@@ -310,19 +345,128 @@ class Action extends ActionTrigger
         return Button::make();
     }
 
-    public function action(Closure | Method | null $action): static
+    /** @param class-string | Closure | Method | null $action */
+    public function action(string | Closure | Method | null $action): static
     {
         if ($action instanceof Method && ! $action->isReading() && ! $action->isWriting()) {
             throw new LogicException('Action handlers must be reading or writing methods. Isolated methods are internal surface transport.');
         }
 
-        $this->action = $action instanceof Closure ? Method::write($action) : $action;
+        $this->handler = is_string($action) ? $action : null;
+        $this->action = match (true) {
+            is_string($action) => Method::write(static fn (Action $action, Context $context, array $data): mixed => $action->invokeHandler(null, $data, $context)),
+            $action instanceof Closure => Method::write($action),
+            $action instanceof Method => $action,
+            default => null,
+        };
         $this->repeaterOperation = null;
         $this->url = null;
         $this->submitsForm = null;
         $this->closesSurface = false;
 
         return $this;
+    }
+
+    /** @internal */
+    public function bindRegistration(Closure $ensureRegistered, ?Resource $resource): static
+    {
+        $this->ensureRegistered = $ensureRegistered;
+        $this->resource = $resource;
+
+        return $this;
+    }
+
+    public function run(int | string | null $key = null, mixed $data = []): mixed
+    {
+        $this->ensureRegistered?->__invoke(null);
+
+        return $this->invokeHandler($key, $data, null);
+    }
+
+    private function invokeHandler(int | string | null $key, mixed $data, ?Context $context): mixed
+    {
+        if ($this->handler === null) {
+            throw new LogicException("Action [{$this->key}] needs a handler class to run outside a page.");
+        }
+
+        $user = Context::currentUser() ?? throw new AuthenticationException;
+        $handler = app($this->handler);
+
+        if (! is_callable($handler)) {
+            throw new LogicException("Action handler [{$this->handler}] must be invokable.");
+        }
+
+        $named = ['data' => $data, 'user' => $user];
+        $arguments = [];
+        $record = null;
+
+        foreach (new ReflectionMethod($handler, '__invoke')->getParameters() as $parameter) {
+            $name = $parameter->getName();
+
+            if (array_key_exists($name, $named)) {
+                $arguments[$name] = $named[$name];
+
+                continue;
+            }
+
+            if ($name === 'record') {
+                $arguments[$name] = $record ??= $this->resolveHandlerRecord($key, $context);
+
+                continue;
+            }
+
+            if ($parameter->getAttributes(ContextualAttribute::class, ReflectionAttribute::IS_INSTANCEOF) !== []) {
+                continue;
+            }
+
+            $type = Reflector::getParameterClassName($parameter);
+
+            if ($type === null) {
+                continue;
+            }
+
+            $isRecord = $this->resource !== null && is_a($this->resource->getModel(), $type, true);
+
+            if (is_a($type, Authenticatable::class, true) && $user instanceof $type) {
+                if ($isRecord) {
+                    throw new LogicException("Ambiguous action parameter [{$name}]. Use the parameter name [user] or [record].");
+                }
+
+                $arguments[$name] = $user;
+            } elseif ($isRecord) {
+                $arguments[$name] = $record ??= $this->resolveHandlerRecord($key, $context);
+            } elseif (is_a($type, Model::class, true) && ! app()->bound($type) && ! $parameter->isDefaultValueAvailable()) {
+                throw new LogicException("Action [{$this->key}] cannot resolve model [{$type}] without a matching resource or container binding.");
+            }
+        }
+
+        if (($key !== null) && ($record === null)) {
+            throw new LogicException("Action [{$this->key}] does not take a record.");
+        }
+
+        return app()->call($handler, $arguments);
+    }
+
+    private function resolveHandlerRecord(int | string | null $key, ?Context $context): Model
+    {
+        $resource = $this->resource ?? throw new LogicException("Action [{$this->key}] needs a resource.");
+
+        if ($context !== null) {
+            $model = $resource->getModel();
+            $subject = $context->getSubject();
+
+            if (! ($subject instanceof $model) || ! $subject->exists) {
+                throw new LogicException("Action [{$this->key}] needs a saved [{$model}] subject.");
+            }
+
+            $key = $subject->getKey();
+        }
+
+        if (! is_string($key) && ! is_int($key)) {
+            throw new LogicException("Action [{$this->key}] needs a record key.");
+        }
+
+        return $resource->resolveActionRecord($key);
     }
 
     /** @internal */

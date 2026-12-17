@@ -31,25 +31,20 @@ const rootView = `<!DOCTYPE html>
 <body>{{.Body}}</body>
 </html>`
 
-// newClient returns a test client for an app with these panels installed.
-func newClient(t testing.TB, panels ...*filament.Panel) *laraveltest.Client {
+// newClient returns a test client for an app with these packages installed.
+func newClient(t testing.TB, packages ...laravel.Package) *laraveltest.Client {
 	t.Helper()
 
-	return newApp(t, false, panels...)
+	return newApp(t, false, packages...)
 }
 
-// newApp returns a test client for an app with these panels installed. With
+// newApp returns a test client for an app with these packages installed. With
 // rawInput, the app has no middleware that trims strings or converts empty
 // ones to null, so tests see Filament's own handling of text. Each test gets a
 // fresh copy of the database DATABASE_URL names, or an in-memory SQLite
 // database when it's unset.
-func newApp(t testing.TB, rawInput bool, panels ...*filament.Panel) *laraveltest.Client {
+func newApp(t testing.TB, rawInput bool, packages ...laravel.Package) *laraveltest.Client {
 	t.Helper()
-
-	packages := make([]laravel.Package, 0, len(panels))
-	for _, panel := range panels {
-		packages = append(packages, panel)
-	}
 
 	return laraveltest.New(t, laravel.Options{
 		Packages:   packages,

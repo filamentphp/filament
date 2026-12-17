@@ -152,6 +152,11 @@ export interface SchemaComponentProps {
     'repeater-item': RepeaterItemProps
 }
 
+export interface RealtimeSubscription {
+    channel: string
+    scope: string
+}
+
 /**
  * One component of a schema: its `type`, which selects the React component
  * that renders it, that component's `props`, and any child components.
@@ -167,6 +172,7 @@ export type BuiltInSchemaComponent = {
          */
         key?: string
         hidden?: false
+        realtime?: RealtimeSubscription
         /**
          * An expression that hides the component in the browser while it's
          * `true`, as the user changes the form. The server applies it too.
@@ -196,6 +202,7 @@ export interface CustomSchemaComponent {
     type: string
     key?: string
     hidden?: false
+    realtime?: RealtimeSubscription
     hiddenWhen?: Expression
     itemsFrom?: string
     props: Record<string, unknown>

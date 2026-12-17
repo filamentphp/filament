@@ -22,8 +22,9 @@ use crate::forms::{
 };
 use crate::infolists::EntryScope;
 use crate::props::{Prop, Props, attributes};
+use crate::realtime::{Realtime, Subscription};
 use crate::schemas::{
-    Component, CustomComponent, Inner, Method, Node, NodeProps, SchemaLayout, Surfaces,
+    Component, CustomComponent, Inner, Method, MethodMode, Node, NodeProps, SchemaLayout, Surfaces,
 };
 use crate::subject::{Scope, Subjects};
 use crate::upload::UploadTarget;
@@ -257,6 +258,15 @@ impl Entry {
             Mode::Live { context, state, .. } => {
                 field.slots(&self.context(context).with_state(state.snapshot()), item)
             }
+        }
+    }
+
+    fn hidden_node(&self) -> Node {
+        Node {
+            kind: self.kind().to_owned(),
+            key: self.key.clone(),
+            hidden: true,
+            ..Node::default()
         }
     }
 
@@ -1107,12 +1117,84 @@ impl Tree {
         })
     }
 
+    fn read_only(&self, index: usize) -> bool {
+        let entry = &self.entries[index];
+        let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+        else {
+            return false;
+        };
+        node.action.is_none()
+            && !node.is_action
+            && node.surfaces.is_empty()
+            && node
+                .methods
+                .values()
+                .all(|method| method.mode == MethodMode::Read)
+            && entry.upload_policy().is_none()
+    }
+
+    pub(crate) fn realtime_target(&self, index: usize) -> bool {
+        let entry = &self.entries[index];
+        self.root_keys.is_empty()
+            && entry.key.as_ref().is_some_and(|key| !key.trim().is_empty())
+            && !entry.defaults.display_only
+            && self
+                .ancestors(index)
+                .iter()
+                .all(|&parent| self.read_only(parent))
+            && self.read_only_subtree(index)
+    }
+
+    fn read_only_subtree(&self, index: usize) -> bool {
+        self.read_only(index)
+            && self.entries[index]
+                .children
+                .iter()
+                .all(|&child| self.read_only_subtree(child))
+    }
+
+    pub(crate) async fn subscription(
+        &self,
+        index: usize,
+        at: &Context,
+    ) -> laravel::Result<Option<Subscription>> {
+        let entry = &self.entries[index];
+        let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+        else {
+            return Ok(None);
+        };
+        let Some(condition) = &node.realtime else {
+            return Ok(None);
+        };
+        if at.is_mounted() || !self.realtime_target(index) {
+            return Err(laravel::Error::msg(
+                "real-time updates require a keyed, read-only page component",
+            ));
+        }
+        if !condition.resolve(at).await? {
+            return Ok(None);
+        }
+        Realtime::subscription(at, entry, node.subject_key.as_deref())
+            .await
+            .map(Some)
+    }
+
     /// The entry `index` as the frontend receives it, with the values `state`.
     pub(crate) fn render<'f>(
         &'f self,
         index: usize,
         context: &'f Context,
         state: &'f FormState,
+    ) -> RenderFuture<'f> {
+        self.render_node(index, context, state, None)
+    }
+
+    pub(crate) fn render_node<'f>(
+        &'f self,
+        index: usize,
+        context: &'f Context,
+        state: &'f FormState,
+        updates: Option<Subscription>,
     ) -> RenderFuture<'f> {
         Box::pin(async move {
             let entry = &self.entries[index];
@@ -1130,14 +1212,15 @@ impl Tree {
                     // props and those of the components inside it.
                     let inherited = self.inherited(index, context, state).await?;
                     if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
-                        return Ok(Node {
-                            kind: node.kind.clone(),
-                            key: entry.key.clone(),
-                            hidden: true,
-                            ..Node::default()
-                        });
+                        return Ok(entry.hidden_node());
                     }
 
+                    let realtime = match updates {
+                        None if node.realtime.is_some() && !own.hidden && !inherited.hidden => {
+                            self.subscription(index, &at).await?
+                        }
+                        updates => updates,
+                    };
                     let (mut props, schema, schema_layout, items_from) = self
                         .render_content(node, entry, &at, context, state)
                         .await?;
@@ -1160,6 +1243,7 @@ impl Tree {
                         key: entry.key.clone(),
                         hidden: false,
                         hidden_when: own.hidden_when,
+                        realtime,
                         items_from,
                         props: props.values,
                         expressions: props.expressions,
@@ -1172,12 +1256,7 @@ impl Tree {
                     let own = self.own(index, context, state).await?;
                     let inherited = self.inherited(index, context, state).await?;
                     if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
-                        return Ok(Node {
-                            kind: "form".to_owned(),
-                            key: entry.key.clone(),
-                            hidden: true,
-                            ..Node::default()
-                        });
+                        return Ok(entry.hidden_node());
                     }
                     let mut node = form
                         .render(

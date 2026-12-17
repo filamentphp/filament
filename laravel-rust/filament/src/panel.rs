@@ -22,6 +22,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use self::auth::{Accounts, PanelAccess};
+use crate::actions::{Action, Actions, RegisteredAction};
 use crate::navigation::NavigationGroup;
 use crate::page::{Page, PageProps, filled};
 #[cfg(feature = "database")]
@@ -78,7 +79,7 @@ pub struct Public;
 /// list of every mistake, such as two fields of a form with the same name.
 #[derive(Clone, Debug)]
 pub struct Panel<User = Public> {
-    settings: Settings,
+    pub(crate) settings: Settings,
     accounts: Option<Accounts<User>>,
 }
 
@@ -102,6 +103,7 @@ impl Panel {
                 resources: Vec::new(),
                 navigation_groups: Vec::new(),
                 actions: OnceLock::new(),
+                shared_actions: Actions::default(),
             },
             accounts: None,
         }
@@ -182,6 +184,24 @@ impl<User> Panel<User> {
         self
     }
 
+    /// Replaces the panel's shared actions without adding routes.
+    ///
+    /// # Panics
+    /// Panics for blank or duplicate names.
+    #[must_use]
+    pub fn actions<const N: usize>(mut self, actions: [&dyn RegisteredAction<Self>; N]) -> Self {
+        self.settings.shared_actions = Actions::new(actions);
+        self
+    }
+
+    /// Copies the action's UI settings for a placement.
+    ///
+    /// # Errors
+    /// Returns an error if the name is not registered.
+    pub fn action(&self, name: &str) -> laravel::Result<Action> {
+        self.settings.shared_actions.get(name)
+    }
+
     /// Adds resources to this panel without adding pages or routes.
     ///
     /// # Panics
@@ -257,6 +277,7 @@ pub(crate) struct Settings {
     resources: Vec<RegisteredResource>,
     navigation_groups: Vec<NavigationGroup>,
     actions: OnceLock<Schema>,
+    pub(crate) shared_actions: Actions,
 }
 
 impl Settings {

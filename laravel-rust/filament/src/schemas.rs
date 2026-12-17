@@ -345,6 +345,7 @@ where
 
 /// Adds the builders that every component shares, which
 /// [`CustomComponent`](crate::schemas::CustomComponent) has, to `$type`: `key()`, `state_path()`,
+/// `realtime()`, `subject_key()`, `without_subject_key()`,
 /// `column_span()`, `column_span_full()`, `schema()`, `columns()`, `gap()`, `after_state_updated()`,
 /// `id()`, `without_id()`, `extra_attributes()`, `merge_extra_attributes()`, `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
 /// its props with [`CustomComponent::props`](crate::schemas::CustomComponent::props) when it
@@ -406,6 +407,27 @@ macro_rules! component_builders {
         $crate::__persistence_component_builders!($type);
         $crate::component_builders!(@display $type);
         impl $type {
+            /// Refreshes this keyed, read-only page component when its subject changes.
+            #[must_use]
+            pub fn realtime(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.component = self.component.realtime(condition);
+                self
+            }
+
+            /// Identifies the subject for real-time updates instead of using a model's identity.
+            #[must_use]
+            pub fn subject_key(mut self, key: impl Into<$crate::props::Prop<String>>) -> Self {
+                self.component = self.component.subject_key(key);
+                self
+            }
+
+            /// Restores automatic model identification for real-time updates.
+            #[must_use]
+            pub fn without_subject_key(mut self) -> Self {
+                self.component = self.component.without_subject_key();
+                self
+            }
+
             /// Nests fields and entries inside the component under `path`, as
             /// [`CustomComponent::state_path`]($crate::schemas::CustomComponent::state_path) does.
             #[must_use]
@@ -669,6 +691,8 @@ pub struct CustomComponent {
     pub(crate) relationship_binding: crate::persistence::model::RelationshipBinding,
     #[cfg(feature = "database")]
     pub(crate) relationship_condition: Option<Arc<Prop<bool>>>,
+    pub(crate) realtime: Option<Arc<Prop<bool>>>,
+    pub(crate) subject_key: Option<Arc<Prop<String>>>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
@@ -789,6 +813,8 @@ impl CustomComponent {
             relationship_binding: crate::persistence::model::RelationshipBinding::default(),
             #[cfg(feature = "database")]
             relationship_condition: None,
+            realtime: None,
+            subject_key: None,
             subject: None,
             kind: kind.into(),
             key: None,
@@ -878,7 +904,6 @@ impl CustomComponent {
 
     /// Runs every check that `validate_using()` added.
     pub(crate) fn validate(&self) -> Result<(), Vec<String>> {
-        #[cfg_attr(not(feature = "database"), expect(unused_mut))]
         let mut problems: Vec<String> = self
             .validators
             .0
@@ -888,6 +913,12 @@ impl CustomComponent {
             .collect();
         #[cfg(feature = "database")]
         problems.extend(self.relationship_binding.problems(None));
+        if self.realtime.as_deref().is_some_and(Prop::is_expression) {
+            problems.push("realtime() does not accept an expression".to_owned());
+        }
+        if self.subject_key.as_deref().is_some_and(Prop::is_expression) {
+            problems.push("subject_key() does not accept an expression".to_owned());
+        }
         if problems.is_empty() {
             Ok(())
         } else {
@@ -1095,6 +1126,30 @@ impl CustomComponent {
     #[must_use]
     pub fn hidden(mut self, hidden: impl Into<Prop<bool>>) -> Self {
         self.hidden = hidden.into();
+        self
+    }
+
+    /// Refreshes this keyed, read-only page component when its subject changes.
+    /// Accepts a boolean or a server callback. Pass `false` to stop receiving updates.
+    #[must_use]
+    pub fn realtime(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        self.realtime = (condition.value() != Some(&false)).then(|| Arc::new(condition));
+        self
+    }
+
+    /// Identifies the resolved subject for real-time updates with an application-wide key.
+    /// Accepts a nonempty string or a server callback instead of using a model's identity.
+    #[must_use]
+    pub fn subject_key(mut self, key: impl Into<Prop<String>>) -> Self {
+        self.subject_key = Some(Arc::new(key.into()));
+        self
+    }
+
+    /// Restores automatic model identification for real-time updates.
+    #[must_use]
+    pub fn without_subject_key(mut self) -> Self {
+        self.subject_key = None;
         self
     }
 
@@ -1721,6 +1776,8 @@ pub(crate) struct Node {
     /// The expression that hides the component in the browser as the user changes the form.
     #[serde(rename = "hiddenWhen", skip_serializing_if = "Option::is_none")]
     pub(crate) hidden_when: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) realtime: Option<crate::realtime::Subscription>,
     #[serde(rename = "itemsFrom", skip_serializing_if = "Option::is_none")]
     pub(crate) items_from: Option<String>,
     pub(crate) props: Map<String, Value>,

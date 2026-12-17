@@ -1,4 +1,4 @@
-//! Panel-local, scoped reads of Laravel models.
+//! Panel-local, scoped reads and actions on Laravel models.
 
 mod attribute;
 mod attribute_name;
@@ -19,6 +19,7 @@ use laravel::str::Str;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::actions::{Action, Actions, RegisteredAction};
 use crate::forms::BoxFuture;
 pub use attribute::{Attribute, AttributeGroup, Attributes};
 pub use attribute_name::{AttributeName, IntoAttributeNames};
@@ -98,7 +99,7 @@ impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoI
     }
 }
 
-/// A model query and the reads available to callers with verified application access `A`.
+/// A model query, reads and actions for callers with verified application access `A`.
 pub struct Resource<M: Model, A> {
     slug: String,
     query: fn() -> Builder<M>,
@@ -108,6 +109,7 @@ pub struct Resource<M: Model, A> {
     attributes: Attributes<A>,
     list: Option<RecordList<A>>,
     lists: BTreeMap<&'static str, RecordList<A>>,
+    pub(crate) actions: Actions,
 }
 
 impl<M: Model, A> Resource<M, A> {
@@ -126,6 +128,7 @@ impl<M: Model, A> Resource<M, A> {
             attributes: Vec::<Attribute<A>>::new().into(),
             list: Some(RecordList::new()),
             lists: BTreeMap::new(),
+            actions: Actions::default(),
         }
     }
 
@@ -283,6 +286,24 @@ impl<M: Model, A> Resource<M, A> {
         self
     }
 
+    /// Replaces the resource's shared actions without adding routes.
+    ///
+    /// # Panics
+    /// Panics for blank or duplicate names.
+    #[must_use]
+    pub fn actions<const N: usize>(mut self, actions: [&dyn RegisteredAction<Self>; N]) -> Self {
+        self.actions = Actions::new(actions);
+        self
+    }
+
+    /// Copies the action's UI settings for a placement.
+    ///
+    /// # Errors
+    /// Returns an error if the name is not registered.
+    pub fn action(&self, name: &str) -> laravel::Result<Action> {
+        self.actions.get(name)
+    }
+
     /// Looks up a key in the caller's scope. Awaiting returns `None` for missing or denied records.
     pub fn find<'a>(&'a self, access: &'a A, key: M::Key) -> Find<'a, M, A> {
         Find {
@@ -296,6 +317,10 @@ impl<M: Model, A> Resource<M, A> {
     /// Starts a length-aware list read, initially on page one.
     pub fn paginate<'a>(&'a self, access: &'a A) -> Paginate<'a, M, A> {
         Paginate::new(self, access)
+    }
+
+    pub(crate) async fn action_record(&self, access: &A, key: M::Key) -> laravel::Result<M> {
+        self.scoped(access, Some(&key)).find_or_fail(key).await
     }
 
     fn scoped(&self, access: &A, key: Option<&M::Key>) -> Builder<M> {
@@ -339,9 +364,15 @@ pub struct RegisteredResource {
 
 impl<M: Model, A: 'static> From<Resource<M, A>> for RegisteredResource {
     fn from(resource: Resource<M, A>) -> Self {
+        Arc::new(resource).into()
+    }
+}
+
+impl<M: Model, A: 'static> From<Arc<Resource<M, A>>> for RegisteredResource {
+    fn from(resource: Arc<Resource<M, A>>) -> Self {
         Self {
             slug: resource.slug.clone(),
-            definition: Arc::new(resource),
+            definition: resource,
         }
     }
 }

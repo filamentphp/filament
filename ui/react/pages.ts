@@ -2,6 +2,7 @@
 import type { ResolvedComponent } from '@inertiajs/react'
 
 import type { ComponentRenderer } from './components'
+import type { Realtime } from './realtime'
 
 interface PageObject {
     url: string
@@ -39,6 +40,8 @@ export function createPageResolver(
          * registers them.
          */
         components?: Record<string, ComponentRenderer<never>>
+        /** Create a shared private-channel client when a component receives real-time updates. */
+        realtime?: Realtime
     } = {},
 ) {
     return async (
@@ -66,12 +69,15 @@ export function createPageResolver(
             { registerComponents },
             { components: packageComponents },
             { default: component },
+            { configureRealtime },
         ] = await Promise.all([
             import('./components'),
             import('virtual:filament/components'),
             import('./pages/page'),
+            import('./realtime'),
         ])
 
+        configureRealtime(options.realtime)
         registerComponents(packageComponents)
         registerComponents(options.components ?? {})
 

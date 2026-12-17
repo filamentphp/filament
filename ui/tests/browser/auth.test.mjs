@@ -514,7 +514,13 @@ test('an ordinary page posts autofilled controls and hidden fields without sendi
                                 live: { onBlur: false, debounce: 1 },
                             }),
                             input('source', 'Source', 'text'),
-                            hidden('queue'),
+                            {
+                                ...hidden('queue'),
+                                props: {
+                                    name: 'queue',
+                                    live: { onBlur: false, debounce: 1 },
+                                },
+                            },
                             {
                                 type: 'select',
                                 key: 'form.region',
@@ -553,6 +559,12 @@ test('an ordinary page posts autofilled controls and hidden fields without sendi
     const contact = page.getByLabel('Contact email')
     await contact.fill('initial@example.com')
     await contact.blur()
+    const queue = page.locator('input[type=hidden][name=queue]')
+    await queue.evaluate((input) => {
+        input.value = 'support'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await expect(queue).toHaveValue('support')
     await contact.evaluate((control, address) => {
         Object.getOwnPropertyDescriptor(
             HTMLInputElement.prototype,
@@ -563,11 +575,14 @@ test('an ordinary page posts autofilled controls and hidden fields without sendi
     await expect(page.getByText('Choose a region')).toBeVisible()
     const increase = page.getByRole('button', { name: 'Increase quantity' })
     await expect(increase).toBeVisible()
+    await queue.evaluate((input) => {
+        input.value = 'priority'
+    })
     support.props.errors = { 'contact.email': 'Use a work address.' }
     await visit(page, 'button', 'Send request', '/admin/tickets', support, {
         'contact.email': email,
         source: 'other',
-        queue: 'billing',
+        queue: 'priority',
         region: null,
         quantity: null,
     })

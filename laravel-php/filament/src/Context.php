@@ -17,9 +17,11 @@ use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Reflector;
 use LogicException;
 use ReflectionAttribute;
@@ -114,6 +116,18 @@ class Context
 
     /** @var list<string> */
     protected array $surfacePath = [];
+
+    /** @internal */
+    public static function currentUser(): ?Authenticatable
+    {
+        // Console requests don't have a user resolver. A routed request may have its own, even for guests.
+        /** @var Authenticatable | null $user */
+        $user = app()->bound('request') && request()->route() !== null
+            ? request()->user()
+            : Auth::userResolver()(null);
+
+        return $user;
+    }
 
     /**
      * @internal

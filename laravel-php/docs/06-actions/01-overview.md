@@ -153,7 +153,7 @@ Use `rateLimit(5, decaySeconds: 60)` to allow five executions per minute for eac
 
 ### Running code before or after an action
 
-`before()` runs after validation and rate limiting. Use `after()` to extend an action without replacing its handler. It runs whenever the handler returns normally, even if it reports a failure. Both hooks require a server handler set with `action()`.
+`before()` runs after validation and rate limiting. Use `after()` to extend an action without replacing its handler. It runs whenever the handler returns normally, even if it reports a failure. Both hooks require a server handler.
 
 Call `$action->halt()` to stop the action and keep the modal open, or `$action->cancel()` to dismiss it. Neither applies changes to the draft.
 
@@ -326,6 +326,205 @@ Keep the callback read-only since it may run again on later requests. Authorize 
 If the handler adds repeater items, check the parent's item limit **before writing to the database**. Filament checks the limit after the transaction ends, so retrying a rejected edit could repeat the write.
 
 Without an operation, `schema()` displays [read-only content](modals#showing-read-only-content). For multiple forms or persistence, [define the forms on the modal](modals#editing-an-isolated-draft-in-a-modal) instead of combining the two schemas.
+
+## Sharing an action across interfaces
+
+To reuse a project rename in a modal and an import, return the action from `getActions()` on your [resource](../resources/overview) and pass an invokable class to `action()`. For a button that only opens a dialog, keep the action in the page schema.
+
+```php
+namespace App\Filament\Resources\Projects;
+
+use App\Actions\RenameProject;
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\Resource;
+
+class ProjectResource extends Resource
+{
+    public function getActions(): array
+    {
+        return [
+            Action::make('rename')
+                ->schema([
+                    TextInput::make('name')
+                        ->required()
+                        ->maxLength(80),
+                ])
+                ->action(RenameProject::class),
+        ];
+    }
+}
+```
+
+Register `ProjectResource::class` on the panel and use `$panel->getResource('projects')` to retrieve it. You may also use `ProjectResource::make()` directly.
+
+On a resource instance, pass the same list to `actions()`. Each call replaces the instance definitions and invalidates earlier copies. To include those definitions in an override, spread `...parent::getActions()` into the list.
+
+Filament registers the definitions on the first `getAction()` lookup. Use unique, nonblank keys and keep request-dependent logic in callbacks.
+
+### Writing the handler
+
+Authorize the write and enforce application rules in `__invoke()`. List filters, `viewAny()`, `view()` and readable attributes apply to reads, and the button's `authorize()` only applies to that interface.
+
+```php
+namespace App\Actions;
+
+use App\Models\Project;
+use App\Models\User;
+use Illuminate\Contracts\Validation\Factory;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
+
+class RenameProject
+{
+    public function __invoke(Project $project, array $data, User $user, Factory $validator): Project
+    {
+        Gate::forUser($user)->authorize('update', $project);
+
+        $data = $validator->make($data, [
+            'name' => ['required', 'string', 'max:80'],
+        ])->validate();
+
+        $name = trim($data['name']);
+
+        if (strtolower($name) === 'admin') {
+            throw ValidationException::withMessages(['name' => 'Choose another name.']);
+        }
+
+        $project->name = $name;
+
+        if (! $project->saveOrFail()) {
+            throw ValidationException::withMessages(['name' => 'The project could not be renamed.']);
+        }
+
+        return $project;
+    }
+}
+```
+
+Request only the arguments you need in `__invoke()`, in any order. Filament injects the authenticated `$user`, the submitted `$data` and a fresh `$record` from the [resource query](../resources/overview#restricting-records). Laravel's container resolves the handler and its services.
+
+You may type-hint the resource model as `Project $project`. If the user and record share a type, name the parameters `$user` and `$record` to distinguish them.
+
+If middleware sets a custom user resolver on the request, use `$user` for the request's caller. Laravel's `#[CurrentUser]` attribute on another parameter reads from the guard.
+
+### Placing a shared action in a schema
+
+Use `getAction()` to customize a copy. The action takes the record key from the saved [subject](../forms/subjects) and its input from the validated modal form:
+
+```php
+use App\Models\Project;
+use Filament\Actions\Action;
+use Filament\Resources\Resource;
+use Filament\Schemas\Components\Modal;
+
+function renameLink(Resource $projects, Project $project): Action
+{
+    return $projects->getAction('rename')
+        ->subject($project)
+        ->link()
+        ->modal(Modal::make()->heading('Rename project'));
+}
+```
+
+Omit `subject()` when the enclosing schema already supplies the project. Give sibling copies different keys using `key()`.
+
+You may replace `schema()` on the copy. For this rename, keep the `name` field.
+
+If the handler needs no input, use `schema(null)` and `fillForm(null)` to clear an inherited form and its prefill. Without a schema, the handler receives an empty array, never the browser arguments.
+
+The `after()` hook receives the handler's `$result` to [report an outcome](#reporting-the-outcome-of-an-action), but Filament doesn't send the returned model to the browser.
+
+### Running an action without a page
+
+Call `run()` with the record key and your mapped input. For example, after validating an import row:
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+function renameFromRow(Resource $projects, int $id, array $row): Project
+{
+    return $projects->getAction('rename')->run($id, [
+        'name' => $row['display_name'],
+    ]);
+}
+```
+
+`run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. Registration doesn't create a route.
+
+Direct calls don't run panel middleware or check [`canAccessPanel()`](../panels/authentication). In a job, supply the authenticated user and verified organization scope. Enforce permissions that apply to every caller in the handler.
+
+For ordinary model edits, use [model persistence](../forms/persistence) instead.
+
+### Calling an action from a form
+
+If your form calls the project name `title`, pass it as `name` and [map validation errors](#associating-errors-with-inputs) back to `title`. Use a `void` callback to keep the returned project on the server:
+
+```php
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\Resource;
+use Illuminate\Validation\ValidationException;
+
+function renameForm(Resource $projects, int $id): Form
+{
+    $rename = $projects->getAction('rename');
+
+    return Form::make('edit')
+        ->schema([
+            TextInput::make('title')
+                ->required(),
+        ])
+        ->submitUsing(static function (array $data) use ($rename, $id): void {
+            try {
+                $rename->run($id, ['name' => $data['title']]);
+            } catch (ValidationException $exception) {
+                $errors = $exception->errors();
+
+                if (! isset($errors['name'])) {
+                    throw $exception;
+                }
+
+                $errors['title'] = $errors['name'];
+                unset($errors['name']);
+
+                throw ValidationException::withMessages($errors);
+            }
+        });
+}
+```
+
+### Registering an action without a record
+
+Omit the record parameter from `__invoke()` to run an action without a record. You may register these actions on the resource or directly on the panel. For example, to run an existing Artisan command:
+
+```php
+use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Panel;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Gate;
+
+class SyncCatalogue
+{
+    public function __invoke(User $user): int
+    {
+        Gate::forUser($user)->authorize('syncCatalogue');
+
+        return Artisan::call('catalogue:sync');
+    }
+}
+
+$panel = Panel::make('staff')
+    ->actions([
+        Action::make('sync')->action(SyncCatalogue::class),
+    ]);
+```
+
+Call `$panel->getAction('sync')->run()` to get the exit code. For a handler that accepts input, use `run(data: $data)`.
+
+For a panel action, look up the button on the panel that serves the page. A button from another panel can't run the shared handler here.
 
 ## Opening another action after success
 

@@ -85,6 +85,7 @@ configuration = {
                 for name, target in {
                     "@filament-hq/ui/react": "react/index.ts",
                     "@filament-hq/ui/pages": "react/pages.ts",
+                    "@filament-hq/ui/reverb": "react/reverb.ts",
                     "@filament-hq/ui-vite-plugin": "vite-plugin/index.d.ts",
                 }.items()
             },

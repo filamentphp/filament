@@ -28,6 +28,7 @@ export async function callMethod<Result>(
         old?: Record<string, FormValue>
     },
     signal?: AbortSignal,
+    redirect: RequestRedirect = 'follow',
 ): Promise<MethodResponse<Result>> {
     if (methodsUrl === null) {
         throw new Error('Filament components with methods must be on a page.')
@@ -40,6 +41,7 @@ export async function callMethod<Result>(
     const response = await fetch(methodsUrl, {
         method: 'POST',
         signal,
+        redirect,
         headers: {
             Accept: 'application/json',
             'Content-Type': 'application/json',
@@ -54,6 +56,7 @@ export async function callMethod<Result>(
         throw new MethodError(
             `Filament couldn't run the method \`${body.method}\`: ${response.status}`,
             response.status,
+            response.type === 'opaqueredirect',
         )
     }
 

@@ -8,3 +8,8 @@ type Action = filament.Action
 
 // NewAction uses its local key as the source of its default label.
 func NewAction(key string) *Action { return filament.NewAction(key) }
+
+// Lookup returns a fresh UI placement of a resource or panel action.
+func Lookup(source filament.ActionSource, name string) (*Action, error) {
+	return filament.LookupAction(source, name)
+}
