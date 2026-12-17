@@ -18,6 +18,8 @@ Shared HTTP cases keep Filament's implementations aligned with each other and wi
 
 `action-inputs.json` describes the input defaults for a fixed action schema without a page or HTTP request. Each backend's action tests compare the same required project name, optional fixed-length reference and optional notes against it. Display content and fields that are never submitted contribute no inputs.
 
+The native database tests use [shared action cases](shared-actions.json) to rename a project directly and through two modal forms with different limits. The handler trims the name and rejects a reserved name in either placement. The model returned to a direct caller stays out of the modal response.
+
 ## A case
 
 Each file in `cases/<area>/` is one case, with steps that run in order against a fresh app:

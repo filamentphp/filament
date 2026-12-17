@@ -14,8 +14,13 @@ use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Trigger;
 use Filament\Schemas\Method;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Reflector;
 use LogicException;
+use ReflectionMethod;
 
 class Action extends ActionTrigger
 {
@@ -48,6 +53,11 @@ class Action extends ActionTrigger
     protected string | Expression | Closure | null $url = null;
 
     protected ?Method $action = null;
+
+    /** @var class-string | null */
+    protected ?string $handler = null;
+
+    protected ?Closure $recordResolver = null;
 
     protected ?string $repeaterOperation = null;
 
@@ -312,19 +322,83 @@ class Action extends ActionTrigger
         return Button::make();
     }
 
-    public function action(Closure | Method | null $action): static
+    /** @param class-string | Closure | Method | null $action */
+    public function action(string | Closure | Method | null $action): static
     {
         if ($action instanceof Method && ! $action->isReading() && ! $action->isWriting()) {
             throw new LogicException('Action handlers must be reading or writing methods. Isolated methods are internal surface transport.');
         }
 
-        $this->action = $action instanceof Closure ? Method::write($action) : $action;
+        $this->handler = is_string($action) ? $action : null;
+        $this->action = match (true) {
+            is_string($action) => Method::write(static fn (Action $action, Context $context, array $data): mixed => $action->invokeHandler(null, $data, $context)),
+            $action instanceof Closure => Method::write($action),
+            $action instanceof Method => $action,
+            default => null,
+        };
         $this->repeaterOperation = null;
         $this->url = null;
         $this->submitsForm = null;
         $this->closesSurface = false;
 
         return $this;
+    }
+
+    /** @internal */
+    public function bindRecordResolver(?Closure $resolver): static
+    {
+        $this->recordResolver = $resolver;
+
+        return $this;
+    }
+
+    public function run(int | string | null $key = null, mixed $input = []): mixed
+    {
+        return $this->invokeHandler($key, $input, null);
+    }
+
+    private function invokeHandler(int | string | null $key, mixed $input, ?Context $context): mixed
+    {
+        if ($this->handler === null) {
+            throw new LogicException("Action [{$this->key}] needs a handler class to run outside a page.");
+        }
+
+        $user = Auth::userResolver()(null) ?? throw new AuthenticationException;
+        $handler = app($this->handler);
+        $method = method_exists($handler, 'handle') ? new ReflectionMethod($handler, 'handle') : null;
+
+        if (! $method?->isPublic()) {
+            throw new LogicException("Action handler [{$this->handler}] needs a public handle() method.");
+        }
+
+        $parameters = $method->getParameters();
+        $type = isset($parameters[1]) ? Reflector::getParameterClassName($parameters[1]) : null;
+
+        if (($type !== null) && is_a($type, Model::class, true)) {
+            $subject = null;
+
+            if ($context !== null) {
+                $subject = $context->getSubject();
+
+                if (! ($subject instanceof $type) || ! $subject->exists) {
+                    throw new LogicException("Action [{$this->key}] needs a saved [{$type}] subject.");
+                }
+
+                $key = $subject->getKey();
+            }
+
+            if ((! is_string($key) && ! is_int($key)) || ($this->recordResolver === null)) {
+                throw new LogicException("Action [{$this->key}] needs a resource and a record key.");
+            }
+
+            return $handler->handle($user, ($this->recordResolver)($key, $subject), $input);
+        }
+
+        if ($key !== null) {
+            throw new LogicException("Action [{$this->key}] does not take a record.");
+        }
+
+        return $handler->handle($user, $input);
     }
 
     /** @internal */

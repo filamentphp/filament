@@ -3,10 +3,12 @@
 namespace Filament\Resources;
 
 use Closure;
+use Filament\Actions\Concerns\HasActions;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
@@ -22,6 +24,7 @@ use stdClass;
 class Resource
 {
     use Concerns\EvaluatesResourceCallbacks;
+    use HasActions;
 
     /** @var class-string<Model> | null */
     protected ?string $model = null;
@@ -409,6 +412,19 @@ class Resource
         $query = $this->scopedQuery();
 
         return $query->whereKey($key)->first([$query->qualifyColumn('*')]);
+    }
+
+    protected function getActionRecordResolver(): Closure
+    {
+        return function (int | string $key, ?Model $subject): Model {
+            $model = $this->getModel();
+
+            if (($subject !== null) && (! $subject instanceof $model)) {
+                throw new LogicException("Expected a [{$model}] action subject.");
+            }
+
+            return $this->resolveRecord($key) ?? throw (new ModelNotFoundException)->setModel($model, [$key]);
+        };
     }
 
     /** @param list<string> | null $only */

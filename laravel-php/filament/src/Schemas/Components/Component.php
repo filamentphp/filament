@@ -371,7 +371,7 @@ abstract class Component
 
         return $this->hidden(match (true) {
             $condition instanceof Expression => $condition->not(),
-            $condition instanceof Closure => fn (Context $context): bool => ! $this->evaluate($condition, $context),
+            $condition instanceof Closure => static fn (Context $context, Component $component): bool => ! $component->evaluate($condition, $context),
             default => ! $condition,
         });
     }

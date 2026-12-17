@@ -179,11 +179,17 @@ trait RunsActions
 
         $run = static function () use ($action, $context, $arguments, $parameters): mixed {
             $action->evaluate($action->before, $context, $parameters);
+            $isShared = $action->handler !== null;
             $result = $action->action?->call($context, $arguments, $action, $parameters);
             $action->evaluate($action->after, $context, [...$parameters, 'result' => $result]);
 
             if ($action->feedback !== null) {
                 return $action->feedback;
+            }
+
+            // Shared handlers can return full models. Only the server-side hook sees them.
+            if ($isShared) {
+                $result = null;
             }
 
             return $action->replacement === null ? $result : new ActionResult($result, $action->replacement);

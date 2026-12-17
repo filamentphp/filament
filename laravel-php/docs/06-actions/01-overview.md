@@ -325,9 +325,137 @@ If the handler adds repeater items, check the parent's item limit **before writi
 
 Without an operation, `schema()` displays [read-only content](modals#showing-read-only-content). For multiple forms or persistence, [define the forms on the modal](modals#editing-an-isolated-draft-in-a-modal) instead of combining the two schemas.
 
+## Sharing an action across interfaces
+
+To reuse a project rename in a modal and an import, register the action on the [resource](../resources/overview). Pass a handler class to `action()`. For a button that only opens a dialog, keep the action in the page schema.
+
+```php
+use App\Filament\Resources\Projects\ProjectResource;
+use App\Models\Project;
+use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+
+class RenameProject
+{
+    public function handle(User $user, Project $project, array $input): Project
+    {
+        Gate::forUser($user)->authorize('update', $project);
+
+        $data = Validator::make($input, [
+            'name' => ['required', 'string', 'max:80', 'not_regex:/^\s*admin\s*$/i'],
+        ])->validate();
+
+        $project->name = trim($data['name']);
+
+        if (! $project->saveOrFail()) {
+            throw ValidationException::withMessages(['name' => 'The project could not be renamed.']);
+        }
+
+        return $project;
+    }
+}
+
+$projects = ProjectResource::make()
+    ->actions([
+        Action::make('rename')
+            ->schema([
+                TextInput::make('name')
+                    ->required()
+                    ->maxLength(80),
+            ])
+            ->action(RenameProject::class),
+    ]);
+```
+
+Filament resolves the handler through Laravel's container and passes the authenticated user first. Type-hint an Eloquent model as the second argument to load a fresh record through the [resource query](../resources/overview#restricting-records) on every call.
+
+Pass the configured `$projects` instance to the panel's `resources()` method. Each call to `actions()` replaces the previous registrations. Give each action a unique, nonblank key.
+
+Authorize the write and enforce application rules in `handle()`. List filters, `viewAny()`, `view()` and readable attributes apply to reads, and the button's `authorize()` only applies to that interface.
+
+### Placing a shared action in a schema
+
+Use `getAction()` to customize a copy. The action takes the record key from the saved [subject](../forms/subjects) and its input from the validated modal form:
+
+```php
+use App\Models\Project;
+use Filament\Actions\Action;
+use Filament\Resources\Resource;
+use Filament\Schemas\Components\Modal;
+
+function renameLink(Resource $projects, Project $project): Action
+{
+    return $projects->getAction('rename')
+        ->subject($project)
+        ->link()
+        ->modal(Modal::make()->heading('Rename project'));
+}
+```
+
+Omit `subject()` when the enclosing schema already supplies the project. Give sibling copies different keys using `key()`.
+
+You may replace `schema()` on the copy. Use `schema(null)` and `fillForm(null)` to clear an inherited form and its prefill. Without a schema, the handler receives an empty array, never the browser arguments.
+
+The `after()` hook receives the handler's `$result` to [report an outcome](#reporting-the-outcome-of-an-action), but Filament doesn't send the returned model to the browser.
+
+### Running an action without a page
+
+Call `run()` with the record key and your mapped input. For example, after validating an import row:
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+function renameFromRow(Resource $projects, int $id, array $row): Project
+{
+    return $projects->getAction('rename')->run($id, [
+        'name' => $row['display_name'],
+    ]);
+}
+```
+
+`run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. Supply the same authenticated user and organization scope in a job as you would in a request. Registration doesn't create a route.
+
+From a form's `submitUsing()` callback, map `$data` in the same way and [map validation errors](#associating-errors-with-inputs) back to the form fields. When calling `run()` yourself in a UI callback, return only what the browser may receive. Use a `void` callback to keep the result on the server.
+
+For ordinary model edits, use [model persistence](../forms/persistence) instead.
+
+### Registering an action without a record
+
+Omit the model argument from `handle()` to receive the user and optional input. You may register these actions on the resource or directly on the panel. For example, to run an existing Artisan command:
+
+```php
+use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Panel;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Gate;
+
+class SyncCatalogue
+{
+    public function handle(User $user): int
+    {
+        Gate::forUser($user)->authorize('syncCatalogue');
+
+        return Artisan::call('catalogue:sync');
+    }
+}
+
+$panel = Panel::make('staff')
+    ->actions([
+        Action::make('sync')->action(SyncCatalogue::class),
+    ]);
+```
+
+Call `$panel->getAction('sync')->run()` to get the exit code. For a handler that accepts input, use `run(input: $data)`.
+
 ## Reusing action input defaults
 
-Use `getInputDefaults()` to read the constraints of a fixed action schema without rendering a page or running the action. For example, an import may collect the project's `name` in a `display_name` column with a shorter limit:
+Use `$projects->getAction('rename')->getInputDefaults()` to read the constraints of a registered action's fixed schema without rendering a page or running the action. For example, an import may collect the project's `name` in a `display_name` column with a shorter limit:
 
 ```php
 use Filament\Actions\Action;

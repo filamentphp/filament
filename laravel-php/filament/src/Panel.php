@@ -3,6 +3,7 @@
 namespace Filament;
 
 use BackedEnum;
+use Filament\Actions\Concerns\HasActions;
 use Filament\Http\MethodController;
 use Filament\Http\PageController;
 use Filament\Navigation\NavigationGroup;
@@ -16,6 +17,8 @@ use UnitEnum;
 
 class Panel
 {
+    use HasActions;
+
     protected string $path;
 
     protected ?string $brandName = null;
