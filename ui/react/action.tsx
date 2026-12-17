@@ -380,6 +380,17 @@ export function Action({
                         throw new Error(
                             `The form \`${formKey}\` is not mounted.`,
                         )
+                    const confirmedBy = document.activeElement
+                    const reopen = (trigger: HTMLElement) => {
+                        if (!signal || signal.aborted)
+                            return opener.current(trigger, opening)
+
+                        // `closeAfterSubmit(false)` kept this confirmation open under the review.
+                        if (confirmedBy instanceof HTMLElement)
+                            confirmedBy.focus()
+                        return true
+                    }
+
                     submitters.set(target, {
                         arguments: supplied,
                         resetFormAfterSubmit,
@@ -395,10 +406,7 @@ export function Action({
                                           canExecute(identity, false)
                                               ? element.current
                                               : null,
-                                      reopen: surface
-                                          ? (trigger) =>
-                                                opener.current(trigger, opening)
-                                          : undefined,
+                                      reopen: surface ? reopen : undefined,
                                   },
                     })
                     try {

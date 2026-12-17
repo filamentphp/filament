@@ -527,7 +527,7 @@ export interface ActionProps extends ActionTriggerProps {
     keyBindings?: string[]
     openUrlInNewTab?: boolean
     postToUrl?: boolean
-    /** Reset to the opening state on success, retaining these paths. Forms with `editBaseline` keep the server's refill instead. */
+    /** Reset to the opening state on success, retaining these paths. Forms that already had an `editBaseline` keep the server's refill instead. */
     resetFormAfterSubmit?: string[]
     /** Allow opening this dialog via the action query parameter. */
     openFromUrl?: boolean

@@ -243,7 +243,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			// several times its size. The route's limit applies before any
 			// middleware reads the body, such as to find a CSRF token.
 			route.Post(url, p.callMethod(page, nil)).Name(pageName + ".methods").Limits(web.Limits{
-				Body: maxMethodBody, Uploads: uploadLimits[page], Files: 1,
+				Body: maxEditBody, Uploads: uploadLimits[page], Files: 1,
 			})
 		}
 	}
@@ -497,9 +497,9 @@ func (r *methodRequest) innermost() (*methodRequest, int) {
 	return r, depth
 }
 
-// maxMethodBody is the largest body, in bytes, of a request that calls a
-// component's method. A larger one fails with a 413.
+// A baseline should not reduce the space available for the form's values.
 const maxMethodBody = 512 << 10
+const maxEditBody = 2 * maxMethodBody
 
 // maxNameBytes is the longest component key or method name, in bytes, a
 // request may send.
@@ -535,11 +535,26 @@ func (m maxBytes) Validate(_ context.Context, field validation.Field) error {
 // URLs and logs. An unknown component or method is a 404.
 func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 	return func(r *web.Request) (result *web.Response) {
-		if operations, ok := r.Header["X-Filament-Upload"]; ok {
+		operations, upload := r.Header["X-Filament-Upload"]
+		keys, direct := r.Header["X-Filament-Form"]
+		multipart := strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/")
+		size := r.ContentLength
+		if size < 0 && !multipart {
+			data, err := r.PeekBody(maxEditBody + 1)
+			if err != nil {
+				return web.Fail(err)
+			}
+			size = int64(len(data))
+		}
+		if !multipart && size > maxMethodBody && (upload || direct || !r.IsJSON()) {
+			return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "The POST data is too large."))
+		}
+
+		if upload {
 			return page.handleUpload(p.withMemo(r, page), operations)
 		}
 
-		if keys, direct := r.Header["X-Filament-Form"]; direct || afterSubmit != nil {
+		if direct || afterSubmit != nil {
 			input, err := r.Bind[map[string]any]()
 			if err != nil {
 				return submissionFailure(r, err)
@@ -581,6 +596,22 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		body, err := r.Validate[methodRequest]()
 		if err != nil {
 			return web.Fail(err)
+		}
+		if size > maxMethodBody {
+			baseline, method, arguments := body.EditBaseline, body.Method, body.Arguments
+			for {
+				size -= int64(len(baseline))
+				if method != "surface" && method != "applySurface" && method != "readSurface" {
+					break
+				}
+				nested, _ := arguments["request"].(map[string]any)
+				baseline, _ = nested["editBaseline"].(string)
+				method, _ = nested["method"].(string)
+				arguments, _ = nested["arguments"].(map[string]any)
+			}
+			if size > maxMethodBody {
+				return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "The POST data is too large."))
+			}
 		}
 
 		// A late hook, render or encoding failure must not invite a retry

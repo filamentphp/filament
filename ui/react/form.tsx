@@ -82,6 +82,42 @@ interface DetachedDraft {
     saved: boolean
 }
 
+// Keep the rendered representation, including masking and visibility.
+// A disabled fieldset prevents keyboard copying but not content editing.
+function readOnlyDraft(container: HTMLDivElement) {
+    const lockControls = () => {
+        for (const control of container.querySelectorAll<HTMLElement>(
+            'input, textarea, select, button, [contenteditable]',
+        )) {
+            if (
+                control instanceof HTMLTextAreaElement ||
+                (control instanceof HTMLInputElement &&
+                    ['text', 'email', 'url', 'tel', 'search'].includes(
+                        control.type,
+                    ))
+            ) {
+                if (!control.readOnly) control.readOnly = true
+            } else if (control.isContentEditable) {
+                control.contentEditable = 'false'
+                control.tabIndex = 0
+                control.setAttribute('aria-readonly', 'true')
+            } else if (control.matches(':enabled')) {
+                control.setAttribute('disabled', '')
+            }
+        }
+    }
+
+    lockControls()
+    // Custom fields may mount their inputs asynchronously.
+    const observer = new MutationObserver(lockControls)
+    observer.observe(container, {
+        childList: true,
+        subtree: true,
+        attributeFilter: ['contenteditable', 'disabled', 'readonly', 'type'],
+    })
+    return () => observer.disconnect()
+}
+
 export type FormTransport = (
     request: Parameters<typeof callMethod>[1],
     signal?: AbortSignal,
@@ -672,6 +708,13 @@ export function Form({
         return () => clearTimeout(timer)
     }, [status])
 
+    const ownsFocus = (request = pendingFocus.current) => {
+        if (!request || pendingFocus.current !== request || !element.current)
+            return false
+        const active = element.current.ownerDocument.activeElement
+        return active === request.focused || active === request.trigger
+    }
+
     useEffect(() => {
         const request = revealsInvalidFields.current
         revealsInvalidFields.current = null
@@ -680,13 +723,7 @@ export function Form({
         const form = element.current
         if (!form) return
 
-        return revealInvalidFields(
-            form,
-            () =>
-                pendingFocus.current === request &&
-                (form.ownerDocument.activeElement === request.focused ||
-                    form.ownerDocument.activeElement === request.trigger),
-        )
+        return revealInvalidFields(form, () => ownsFocus(request))
     }, [errors])
 
     const passwordNames = useRef(new Set<string>())
@@ -708,6 +745,7 @@ export function Form({
         shownValues: shown,
         errors,
         setValue: (name, value) => {
+            if (detached) return
             setValues(
                 { ...latestValues.current, [name]: value },
                 submitDirectly ? schema : latestSchema.current,
@@ -984,9 +1022,7 @@ export function Form({
                                         setStatus('idle')
                                         if (response.conflict.reason) return
                                         setRetry(submitter?.retry)
-                                        setReviewOpen(
-                                            pendingFocus.current === focus,
-                                        )
+                                        setReviewOpen(ownsFocus(focus))
                                     } else if (response.outcome) {
                                         const message = outcomeMessage(response)
                                         if (stop) block(componentKey, message!)
@@ -1038,6 +1074,7 @@ export function Form({
                             values={shown}
                             original={baseline.current}
                             disabled={blocked || uploading}
+                            canFocus={ownsFocus}
                             open={reviewOpen}
                             onOpenChange={setReviewOpen}
                             retryLabel={retry?.label}
@@ -1081,7 +1118,24 @@ export function Form({
                         <OperationScopeContext.Provider
                             value={{ disabled: true }}
                         >
-                            <fieldset className="fi-surface-content" disabled>
+                            <div
+                                className="fi-surface-content"
+                                ref={readOnlyDraft}
+                                onKeyDownCapture={(event) => {
+                                    const target = event.target
+                                    if (
+                                        (event.ctrlKey || event.metaKey) &&
+                                        event.key.toLowerCase() === 'a' &&
+                                        target instanceof HTMLElement &&
+                                        target.contentEditable === 'false'
+                                    ) {
+                                        event.preventDefault()
+                                        window
+                                            .getSelection()
+                                            ?.selectAllChildren(target)
+                                    }
+                                }}
+                            >
                                 <DisabledFieldsetContext.Provider value={true}>
                                     <Form
                                         {...draft}
@@ -1089,7 +1143,7 @@ export function Form({
                                         submitActionLabel={null}
                                     />
                                 </DisabledFieldsetContext.Provider>
-                            </fieldset>
+                            </div>
                         </OperationScopeContext.Provider>
                     </FormTargets>
                     <div className="fi-modal-footer">

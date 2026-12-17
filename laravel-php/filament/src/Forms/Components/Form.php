@@ -339,7 +339,7 @@ class Form extends Component
                 }
             }
         }
-        $this->complete($context, $state, $key, $filled, true);
+        $this->complete($context, $state, $key, $filled, true, snapshot: $snapshot);
 
         return $state;
     }
@@ -356,7 +356,7 @@ class Form extends Component
      * @param  array<string, mixed>  $defaults
      * @param  array<string, true>  $restore
      */
-    protected function complete(Context $context, FormState $state, string $key, array | Closure $source = [], bool $convert = false, bool $isBrowserInput = false, array &$defaults = [], ?Closure $convertProtected = null, array $restore = []): void
+    protected function complete(Context $context, FormState $state, string $key, array | Closure $source = [], bool $convert = false, bool $isBrowserInput = false, array &$defaults = [], ?Closure $convertProtected = null, array $restore = [], ?EditSnapshot $snapshot = null): void
     {
         $filled = [];
         $filledItems = [];
@@ -453,7 +453,7 @@ class Form extends Component
 
             // Resolve item schemas after the collection's visibility can read all supplied siblings.
             foreach ($relationships as $index => [$persistence, $entry, $writtenItems]) {
-                $value = $persistence->loadField($context, $state, $entry, $has);
+                $value = $persistence->loadField($context, $state, $entry, $has, $snapshot);
 
                 if ($has) {
                     $state->set($entry->path, $value);
@@ -857,7 +857,7 @@ class Form extends Component
             $context->editSnapshot = new EditSnapshot($context, $key);
             $context->editSnapshot->open($context->wireRequest->editBaseline);
 
-            if ($request['component'] === $key && $request['method'] === 'submit' && $context->editSnapshot->hasDifferentActor()) {
+            if ($context->editSnapshot->hasDifferentActor()) {
                 return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'unavailable']];
             }
         }
@@ -1684,7 +1684,7 @@ class Form extends Component
             return [];
         }
 
-        if ($context->editSnapshot?->deletesChangedChild($context, $state, $tree, $submittedLocations)) {
+        if ($context->editSnapshot?->conflictsWithSubmission($context, $state, $tree, $submittedLocations)) {
             return ['conflict' => ['fields' => [], 'reason' => 'structure']];
         }
 

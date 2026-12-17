@@ -34,6 +34,7 @@ type Generation<M> = Arc<dyn Fn(&M) -> Value + Send + Sync>;
 type LoadRelated<M> = Arc<dyn Fn(Context, M, String, &str) -> CallbackFuture<Value> + Send + Sync>;
 type PrepareRelated<M> =
     Arc<dyn Fn(Context, M, Value) -> CallbackFuture<CallbackFuture<()>> + Send + Sync>;
+type CheckRelated<M> = Arc<dyn Fn(Arc<EditSnapshot>, M) -> CallbackFuture<()> + Send + Sync>;
 type CaptureRelated<M> =
     Arc<dyn Fn(Arc<EditSnapshot>, M, String) -> CallbackFuture<()> + Send + Sync>;
 type RemoveRelated<M> = Arc<dyn Fn(Context, M) -> CallbackFuture<()> + Send + Sync>;
@@ -340,6 +341,7 @@ impl<M: Model> ModelPersistence<M> {
         let check = Arc::clone(&mapping);
         let remove = Arc::clone(&mapping);
         self.related.push(Related {
+            check_membership: check_membership("", relation, &mapping),
             capture: capture_deletion("", relation, &mapping),
             path,
             condition: true,
@@ -476,6 +478,7 @@ impl<M: Model> ModelPersistence<M> {
         let check = Arc::clone(&mapping);
         let remove = Arc::clone(&mapping);
         self.related.push(Related {
+            check_membership: check_membership(&path, relation, &mapping),
             capture: capture_deletion(&path, relation, &mapping),
             path,
             condition: true,
@@ -885,8 +888,27 @@ impl<M: Model> ModelPersistence<M> {
         if let Some(records) = snapshot.and_then(|edit| edit.loaded(&key)) {
             return Ok(records);
         }
-        let query = self.query(relation(parent));
-        let query = if snapshot.is_some_and(|edit| edit.locking) {
+        let records = self
+            .select(
+                relation(parent),
+                many,
+                snapshot.is_some_and(|edit| edit.locking),
+            )
+            .await?;
+        if let Some(edit) = snapshot {
+            edit.remember(key, records.clone());
+        }
+        Ok(records)
+    }
+
+    async fn select(
+        &self,
+        query: Builder<M>,
+        many: bool,
+        locking: bool,
+    ) -> laravel::Result<Vec<M>> {
+        let query = self.query(query);
+        let query = if locking {
             query.lock_for_update()
         } else {
             query
@@ -906,9 +928,6 @@ impl<M: Model> ModelPersistence<M> {
         };
         for record in &records {
             check_record_connection(record)?;
-        }
-        if let Some(edit) = snapshot {
-            edit.remember(key, records.clone());
         }
         Ok(records)
     }
@@ -1297,30 +1316,16 @@ impl<M: Model> ModelPersistence<M> {
                 }
             }
 
-            let container = mapping
-                .source
-                .as_ref()
-                .map_or_default(|source| source.container.join("."));
-            let preserved = |attribute: &dyn Attribute<M>| {
-                context.edit.as_ref().is_some_and(|edit| {
-                    attribute
-                        .path()
-                        .is_some_and(|path| edit.preserves(&join(&container, path)))
-                })
-            };
-            let mut record = if let Some(save) = &mapping.save {
-                let mut data = values.clone();
-                if let Some(record) = &record {
-                    for attribute in &mapping.attributes {
-                        if preserved(attribute.as_ref())
-                            && let Some((path, native)) = attribute.read(record)?
-                            && get_path(&data, path).is_some()
-                        {
-                            set_path(&mut data, path, native);
-                        }
+            if let (Some(edit), Some(parent)) = (&context.edit, &record) {
+                for relation in &mapping.related {
+                    if get_path(&values, &relation.path).is_some() {
+                        (relation.check_membership)(Arc::clone(edit), parent.clone()).await?;
                     }
                 }
-                let saved = save(context.with_state(data.clone()), Value::Object(data)).await?;
+            }
+
+            let mut record = if let Some(save) = &mapping.save {
+                let saved = save(context, Value::Object(values.clone())).await?;
                 if record
                     .as_ref()
                     .is_some_and(|previous| !laravel::model::__is(previous, &saved))
@@ -1331,6 +1336,17 @@ impl<M: Model> ModelPersistence<M> {
                 }
                 saved
             } else {
+                let container = mapping
+                    .source
+                    .as_ref()
+                    .map_or_default(|source| source.container.join("."));
+                let preserved = |attribute: &dyn Attribute<M>| {
+                    context.edit.as_ref().is_some_and(|edit| {
+                        attribute
+                            .path()
+                            .is_some_and(|path| edit.preserves(&join(&container, path)))
+                    })
+                };
                 let mut existing = record;
                 let mut write = match &mut existing {
                     Some(record) => Write::Update(UpdateBuilder::new(record)),
@@ -1561,22 +1577,21 @@ impl<M: Model> ModelPersistence<M> {
             tree.hidden_schemas(context, &state, schemas_hidden).await?
         };
 
-        let skipped_schema = hidden.iter().any(|index| {
-            let entry = &tree.entries[*index];
+        let dynamic_layout = tree.entries.iter().enumerate().any(|(index, entry)| {
             entry.dynamic
                 && matches!(entry.component.as_ref().map(|component| &*component.0),
                     Some(Inner::Node(node)) if node.relationship.is_none() && node.display_items.is_none())
-                && !tree.ancestors(*index).iter().any(|parent| {
+                && !tree.ancestors(index).iter().any(|parent| {
                     let ancestor = &tree.entries[*parent];
                     ancestor.item.is_some()
                         || matches!(ancestor.component.as_ref().map(|component| &*component.0),
                             Some(Inner::Node(node)) if node.relationship.is_some())
                 })
         });
-        let deletion_schema = if schemas_hidden && (self.schema.withholds_body() || skipped_schema)
+        let deletion_schema = if schemas_hidden && (self.schema.withholds_body() || dynamic_layout)
         {
             DeletionSchema::Unverified
-        } else if skipped_schema {
+        } else if dynamic_layout || self.schema.body.value().is_none() {
             DeletionSchema::Reconstruct
         } else {
             DeletionSchema::Complete
@@ -1671,9 +1686,41 @@ struct Related<M> {
     connection: Option<&'static str>,
     check: Check,
     load: LoadRelated<M>,
+    check_membership: CheckRelated<M>,
     prepare: PrepareRelated<M>,
     capture: CaptureRelated<M>,
     remove: RemoveRelated<M>,
+}
+
+fn check_membership<M: Model, N: Model>(
+    path: &str,
+    relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
+    mapping: &Arc<ModelPersistence<N>>,
+) -> CheckRelated<M> {
+    let path = path.to_owned();
+    let mapping = Arc::clone(mapping);
+    Arc::new(move |edit, parent| {
+        let mapping = Arc::clone(&mapping);
+        let path = path.clone();
+        Box::pin(async move {
+            let key = EditSnapshot::relationship(&parent, relation.__relation().name(), &path)?;
+            let Some(checked) = edit.loaded::<N>(&key) else {
+                return Err(StructureConflict.into());
+            };
+            // The merged schema can change the filter without changing the repeater's path.
+            if mapping.collection && mapping.schema.dynamic_relationship {
+                let selected = mapping.select(relation(&parent), true, true).await?;
+                if selected
+                    .iter()
+                    .map(|record| N::META.key.get(record))
+                    .ne(checked.iter().map(|record| N::META.key.get(record)))
+                {
+                    return Err(StructureConflict.into());
+                }
+            }
+            Ok(())
+        })
+    })
 }
 
 fn capture_deletion<M: Model, N: Model>(
@@ -1769,9 +1816,7 @@ async fn children<M: Model, N: Model>(
             native.name(),
             if native.holds_one() { "" } else { path },
         )?;
-        if let Some(records) = edit.children(&key) {
-            return Ok(records);
-        }
+        return edit.children(&key).ok_or_else(|| StructureConflict.into());
     }
     relation(parent).get().await
 }
@@ -1834,6 +1879,7 @@ struct RetainedSchema {
     hidden: Prop<bool>,
     inherited_hidden: bool,
     may_submit_when_hidden: bool,
+    dynamic_relationship: bool,
     /// The owning repeater's `deletable()` and `reorderable()`, which saving checks.
     item_permissions: Option<ItemPermissions>,
 }
@@ -1848,16 +1894,18 @@ impl RetainedSchema {
             hidden: Prop::fixed(false),
             inherited_hidden: false,
             may_submit_when_hidden: false,
+            dynamic_relationship: false,
             item_permissions: None,
         }
     }
 
     fn from_entry(
-        entry: &tree::Entry,
+        tree: &Tree,
         index: usize,
         hidden: &HashSet<usize>,
         inherited_hidden: bool,
     ) -> Self {
+        let entry = &tree.entries[index];
         match entry.component.as_ref().map(|component| &*component.0) {
             Some(Inner::Node(node)) => Self {
                 owner: Some(entry.container.clone()),
@@ -1868,6 +1916,7 @@ impl RetainedSchema {
                 inherited_hidden: inherited_hidden
                     || entry.parent.is_some_and(|parent| hidden.contains(&parent)),
                 may_submit_when_hidden: entry.may_submit_when_hidden,
+                dynamic_relationship: false,
                 item_permissions: None,
             },
             Some(Inner::Field(field)) => Self {
@@ -1881,6 +1930,10 @@ impl RetainedSchema {
                 hidden: Prop::fixed(false),
                 inherited_hidden: inherited_hidden || hidden.contains(&index),
                 may_submit_when_hidden: entry.may_submit_when_hidden,
+                dynamic_relationship: tree
+                    .ancestors(index)
+                    .iter()
+                    .any(|parent| tree.entries[*parent].dynamic),
                 item_permissions: field.base().item_permissions.clone(),
             },
             _ => Self::fixed(Schema::default()),
@@ -2057,7 +2110,7 @@ impl Plan {
                     attribute: None,
                     relationship: Some((
                         Arc::clone(relationship),
-                        RetainedSchema::from_entry(entry, *index, hidden, inherited_hidden),
+                        RetainedSchema::from_entry(tree, *index, hidden, inherited_hidden),
                         children,
                     )),
                 });
@@ -2321,7 +2374,7 @@ impl RelationshipSubject {
         let field = entry.field().expect("collection field");
         let state = FormState::new(Arc::clone(&tree.values));
         let hidden = tree.hidden_schemas(context, &state, false).await?;
-        let schema = RetainedSchema::from_entry(entry, index, &hidden, false);
+        let schema = RetainedSchema::from_entry(tree, index, &hidden, false);
         let owner = tree.at_owner(context, index).with_state(state.snapshot());
         (self.load_items)(owner, field.name().to_owned(), schema).await
     }

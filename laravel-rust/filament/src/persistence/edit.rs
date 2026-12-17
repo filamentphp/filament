@@ -38,6 +38,7 @@ pub(crate) struct EditSnapshot {
     original: Option<Arc<Baseline>>,
     preserved: Mutex<HashSet<String>>,
     adopted: Mutex<HashSet<String>>,
+    conflicting_removals: OnceLock<HashSet<String>>,
     changed: OnceLock<HashSet<String>>,
     checked: OnceLock<HashMap<String, (String, bool)>>,
 }
@@ -405,16 +406,18 @@ impl EditSnapshot {
                 return Err(laravel::abort(404).with_header("X-Filament-Edit-Refusal", "operation"));
             }
         }
-        if !original.merge_rows(
+        let Some(conflicting_removals) = original.merge_rows(
             &storage,
             &local,
             draft,
             &saved,
             fresh,
             &mut lock(&self.adopted),
-        ) {
+        ) else {
             return Ok(Some(conflict("structure")));
-        }
+        };
+        self.conflicting_removals
+            .get_or_init(|| conflicting_removals);
 
         // A later field can control whether an earlier one is submitted. Adopt all
         // remote-only changes before evaluating any of those conditions.
@@ -430,7 +433,9 @@ impl EditSnapshot {
             // A shared path can fill from one binding and write another. A single
             // choice cannot resolve a change to either, but fresh edits are safe.
             if entry.fingerprint.0 != now.fingerprint.0
-                || (entry.ambiguous && stored != original.storage.attributes.get(path))
+                || (entry.rows.is_none()
+                    && entry.ambiguous
+                    && stored != original.storage.attributes.get(path))
             {
                 return Ok(Some(conflict("structure")));
             }
@@ -502,6 +507,7 @@ impl EditSnapshot {
             )
             .await?;
         let merged = entries(&tree, draft)?;
+        let mut submitted = HashMap::new();
         divergent.sort_unstable_by_key(|(path, ..)| local[*path].index);
         for (path, now, comparison, choice) in divergent {
             let Some(entry) = merged.get(path) else {
@@ -514,7 +520,19 @@ impl EditSnapshot {
             // may be the one that actually submits it.
             let mut participates = false;
             let mut display = true;
-            for (index, field) in tree.fields_at(entry.path) {
+            'fields: for (index, field) in tree.fields_at(entry.path) {
+                for ancestor in tree.ancestors(index).into_iter().rev() {
+                    let Some(parent) = tree.entries[ancestor].field() else {
+                        continue;
+                    };
+                    if let Vacant(flag) = submitted.entry(ancestor) {
+                        let at = tree.at(&context.with_state(draft.snapshot()), ancestor);
+                        flag.insert(parent.is_submitted(&at, draft).await?);
+                    }
+                    if !submitted[&ancestor] {
+                        continue 'fields;
+                    }
+                }
                 let here = tree.at(&context.with_state(draft.snapshot()), index);
                 if !field.is_submitted(&here, draft).await? {
                     continue;
@@ -571,13 +589,48 @@ impl EditSnapshot {
         &self,
         tree: &Tree,
         state: &FormState,
+        submitted: &HashSet<usize>,
         conditions: &HashMap<usize, bool>,
     ) -> laravel::Result<bool> {
-        for (&index, &keep) in conditions {
-            if !keep
-                && let Some(original) = &self.original
-                && !tree.identities(index, state).values().any(Value::is_null)
+        let Some(original) = &self.original else {
+            return Ok(false);
+        };
+        // Relationship rows supply the shared state, so they cannot show whether
+        // submitting an attribute at the same path would replace changed JSON.
+        for path in tree.shared_item_paths() {
+            if let Some((index, _)) = tree
+                .fields_at(path)
+                .find(|(_, field)| field.base().has_relationship())
+                && tree.fields_at(path).any(|(index, field)| {
+                    submitted.contains(&index)
+                        && field.base().has_attribute()
+                        && !field.base().has_relationship()
+                })
+                && !self.adopted(path)
             {
+                let location = canonical(tree, state, index, path)?;
+                if lock(&self.storage).attributes.get(&location)
+                    != original.storage.attributes.get(&location)
+                {
+                    return Ok(true);
+                }
+            }
+        }
+        // Only a repeater that still submits after merging its drivers can remove rows.
+        if let Some(removals) = self.conflicting_removals.get()
+            && !removals.is_empty()
+        {
+            for (index, field, _) in tree.fields() {
+                if submitted.contains(&index)
+                    && field.base().has_relationship()
+                    && removals.contains(&record_path(tree, state, index)?)
+                {
+                    return Ok(true);
+                }
+            }
+        }
+        for (&index, &keep) in conditions {
+            if !keep && !tree.identities(index, state).values().any(Value::is_null) {
                 let path = record_path(tree, state, index)?;
                 let storage = lock(&self.storage);
                 if !storage.singular.contains_key(&path) || original.changed(&storage, &path) {
@@ -703,7 +756,8 @@ impl Baseline {
         saved: &Entries<'_>,
         fresh: &FormState,
         adopted: &mut HashSet<String>,
-    ) -> bool {
+    ) -> Option<HashSet<String>> {
+        let mut conflicting_removals = HashSet::new();
         let edited = |root: &str| {
             let prefix = format!("{root}.");
             local.iter().any(|(path, field)| {
@@ -717,7 +771,7 @@ impl Baseline {
                 .get(path)
                 .is_some_and(|previous| previous.identity != record.identity)
             {
-                return false;
+                return None;
             }
         }
         for (path, present) in &storage.singular {
@@ -727,7 +781,7 @@ impl Baseline {
                 .get(path)
                 .is_some_and(|before| before != present)
             {
-                return false;
+                return None;
             }
         }
         for (path, entry) in local {
@@ -738,7 +792,7 @@ impl Baseline {
                     .iter()
                     .any(|(id, _)| !mine.iter().any(|(selector, _)| selector == id))
             {
-                return false;
+                return None;
             }
         }
         for (path, before) in &self.collections {
@@ -746,7 +800,7 @@ impl Baseline {
                 continue;
             };
             let (Some(mine), Some(current)) = (&entry.rows, &now.rows) else {
-                return false;
+                return None;
             };
             let keys: HashMap<_, _> = mine.iter().map(|(id, key)| (id, key)).collect();
             if before.iter().any(|id| {
@@ -754,10 +808,15 @@ impl Baseline {
                     && storage.records.contains_key(id)
                     && self.changed(storage, id)
             }) {
-                return false;
+                conflicting_removals.insert(path.clone());
+                continue;
             }
             let order = current.iter().map(|(id, _)| id);
             if order.clone().eq(before) || order.eq(mine.iter().map(|(id, _)| id)) {
+                continue;
+            }
+            if before.iter().any(|id| !keys.contains_key(id)) {
+                conflicting_removals.insert(path.clone());
                 continue;
             }
             if mine.iter().map(|(id, _)| id).ne(before)
@@ -765,7 +824,7 @@ impl Baseline {
                     .iter()
                     .any(|id| !storage.records.contains_key(id) && edited(id))
             {
-                return false;
+                return None;
             }
             let rows = draft.get(entry.path);
             let latest = fresh.get(now.path);
@@ -784,7 +843,7 @@ impl Baseline {
             }
             draft.set(entry.path, Value::Object(merged));
         }
-        true
+        Some(conflicting_removals)
     }
 }
 

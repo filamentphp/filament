@@ -2236,7 +2236,7 @@
                     "items": {
                         "type": "string"
                     },
-                    "description": "Reset to the opening state on success, retaining these paths. Forms with `editBaseline` keep the server's refill instead."
+                    "description": "Reset to the opening state on success, retaining these paths. Forms that already had an `editBaseline` keep the server's refill instead."
                 },
                 "openFromUrl": {
                     "type": "boolean",

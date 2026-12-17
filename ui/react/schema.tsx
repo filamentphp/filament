@@ -222,7 +222,9 @@ export const builtInRenderers: {
 
 registerBuiltIns({
     ...builtInRenderers,
-    'radio-cards': (props: RadioCardsProps) => <RadioCards {...props} />,
+    'filament::review-radio-cards': (props: RadioCardsProps) => (
+        <RadioCards {...props} />
+    ),
 })
 
 const noValues: Record<string, FormValue> = {}

@@ -382,10 +382,6 @@ func (p *ModelPersistence[T]) SaveUsing[V any](save func(ctx *Context, input V) 
 	p.save = func(ctx *Context) (*T, error) {
 		var input V
 		if err := ctx.State.decode(&input); err != nil {
-			if edit := editing(ctx); edit != nil && len(edit.preserved) > 0 {
-				return nil, errEditStructure
-			}
-
 			return nil, fmt.Errorf("filament: the persistence input doesn't fit its handler: %w", err)
 		}
 
@@ -1002,6 +998,7 @@ type relationshipSetting struct {
 	parent         reflect.Type
 	name           string
 	capture        func(*Context, *editSnapshot, string, string) error
+	checkMembers   func(*Context, string) error
 	build          func(string, []Component, [][]Component, []any, *Context, bool, bool, collectionGuards) any
 	subject        *Subject
 	itemSchemas    [][]Component
@@ -1164,9 +1161,9 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 			collectionPath = ctx.where.path
 		}
 		records, _ := snapshot.state.loaded[relationshipKey(parent, name, collectionPath)].([]Related)
-		rows := editRows[Related]{members: records, children: records}
+		rows := editRows[Related]{members: records, children: records, filtered: policy.modifiesRecords()}
 		index := snapshot.indexes[path]
-		if path != relative && policy.modifiesRecords() {
+		if path != relative && rows.filtered {
 			if err := captureChildren(ctx, parent, name, snapshot, path, &rows, *snapshot.tree.entries[index].field.ItemSchema()); err != nil {
 				return err
 			}
@@ -1189,6 +1186,29 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 		}
 
 		return policy.captureHidden(ctx, snapshot, index, entry.children, hidden)
+	}
+	setting.checkMembers = func(ctx *Context, relative string) error {
+		parent, _ := ctx.subjectInstance().(*Parent)
+		if parent == nil {
+			return nil
+		}
+		rows, _ := editing(ctx).related[relationshipKey(parent, name, relative)].(editRows[Related])
+		if !rows.filtered && !policy.modifiesRecords() {
+			return nil
+		}
+		// A submitted driver can change the filter without changing the relationship or path.
+		// Only the membership checked under lock may be used to infer deletions.
+		local := *policy
+		local.orderColumn = setting.orderColumn
+		members, err := local.loadedRecords(ctx, model.Related[Related](parent, name), true)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(model.Keys(members), model.Keys(rows.members)) {
+			return errEditStructure
+		}
+
+		return nil
 	}
 	setting.load = func(ctx *Context, schema []Component) (any, bool, error) {
 		parent, err := ctx.Subject[Parent]()
@@ -1688,10 +1708,6 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 						// a stored value retained during reconciliation.
 						if edit := editing(ctx); edit == nil || !edit.preserved[join(base, path)] {
 							local.attributes = append(local.attributes, attribute)
-						} else if p.save != nil && record != nil {
-							if field, err := persistenceColumn[T](attribute.column); err == nil {
-								ctx.State.Set(path, field.Value(reflect.ValueOf(record).Elem()).Interface())
-							}
 						}
 					}
 				}

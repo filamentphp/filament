@@ -44,9 +44,10 @@ class MethodController
             return $upload->respond($page->call($context, $upload));
         }
 
-        abort_if(strlen($request->getContent()) > self::MAX_BODY_BYTES, 413, 'The POST data is too large.');
-
         $form = $request->headers->get('X-Filament-Form');
+        $bytes = strlen($request->getContent());
+        $method = $form === null && $defaultForm === null && $request->isJson();
+        abort_if($bytes > self::MAX_BODY_BYTES * ($method ? 2 : 1), 413, 'The POST data is too large.');
 
         if ($form !== null) {
             return $this->submitDirectly($context, $page, rawurldecode($form));
@@ -84,6 +85,9 @@ class MethodController
         $depth = 0;
 
         while (true) {
+            if (is_string($target->editBaseline ?? null)) {
+                $bytes -= strlen($target->editBaseline);
+            }
             $data = get_object_vars($target);
             Validator::make($data, [
                 'component' => ['required', 'string', $maxBytes],
@@ -117,6 +121,7 @@ class MethodController
             $depth++;
         }
 
+        abort_if($bytes > self::MAX_BODY_BYTES, 413, 'The POST data is too large.');
         $decoded['arguments'] ??= [];
         $decoded['state'] ??= [];
         $decoded['old'] ??= [];

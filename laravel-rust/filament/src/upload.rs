@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::forms::CallbackFuture;
-use crate::panel::{MAX_ADDRESS_BYTES, Settings, limit_body};
+use crate::panel::{MAX_ADDRESS_BYTES, MAX_METHOD_BODY, Settings, limit_body};
 use crate::props::Prop;
 use crate::schemas::{Component, Inner};
 use crate::{Context, Page};
@@ -504,6 +504,13 @@ impl Middleware for UploadThrottle {
                 error
             }
         })?;
+        if expected == "application/json"
+            && request
+                .content()
+                .is_some_and(|body| body.len() > MAX_METHOD_BODY)
+        {
+            return Err(laravel::abort(413));
+        }
         let (operation, mut body) = Operation::parse(&action, &mut request).await?;
         limit_body(&body)?;
         let state = match body.remove("state") {

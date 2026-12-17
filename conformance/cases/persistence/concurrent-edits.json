@@ -39,6 +39,43 @@
         {
             "request": {
                 "method": "POST", "path": "/admin/persistence",
+                "json": { "component": "details", "method": "submit", "editBaseline": "$detailsBaseline", "state": { "mode": "edit", "confirmation": "" } }
+            },
+            "response": { "status": 200, "json": { "errors": { "confirmation": "$any" }, "state": { "headline": "Published" }, "editBaseline": "$any", "$etc": true } }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/persistence",
+                "json": { "component": "details", "method": "submit", "editBaseline": "$detailsBaseline", "state": { "mode": "edit", "confirmation": "yes", "headline": "Updated again" } }
+            },
+            "response": { "status": 200, "json": { "submitted": { "$etc": true }, "$etc": true } }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/persistence",
+                "json": {
+                    "component": "edit", "method": "submit", "editBaseline": "$editBaseline", "state": { "headline": "Revised" },
+                    "resolutions": { "headline": { "token": "$comparison", "choice": "draft" } }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": null, "conflict": { "fields": [{ "path": "headline", "draft": "Revised", "saved": "Updated again", "token": "$any" }] }, "$etc": true }
+            }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/persistence",
+                "json": {
+                    "component": "edit", "method": "submit", "editBaseline": "$editBaseline", "state": { "headline": "Revised" },
+                    "resolutions": { "headline": { "token": "$comparison", "choice": "saved" } }
+                }
+            },
+            "response": { "status": 200, "json": { "submitted": { "state": { "headline": "Updated again" }, "$etc": true }, "$etc": true } }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/persistence",
                 "json": {
                     "component": "edit", "method": "submit", "editBaseline": "$editBaseline", "state": { "headline": "Revised" },
                     "resolutions": { "headline": { "token": "$comparison", "choice": "draft" } }

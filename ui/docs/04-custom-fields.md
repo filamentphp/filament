@@ -200,7 +200,9 @@ Live updates, writing methods and submissions run one at a time, in order, and e
 
 Use `useField()` for edits and give each field a descriptive `label`. When the backend supplies `FormProps.editBaseline`, Filament sends this opaque value with every queued form write: live updates, writing methods and submissions, including inside a modal. Read requests don't include it. Only form submissions include `resolutions`.
 
-When a hook reveals a new field, the server can return an extended `MethodResponse.editBaseline` alongside the field's initial value in `state`. Filament uses the extension on the next write without replacing the original values of existing fields or clearing unrelated choices. If the response omits the extension, Filament keeps the current baseline. After a successful save, Filament uses `submitted.state` and `submitted.schema` with the new `submitted.editBaseline`, even if the action sets `resetFormAfterSubmit`.
+When a hook reveals a new field, the server can return an extended `MethodResponse.editBaseline` alongside the field's initial value in `state`. Filament uses the extension on the next write without replacing the original values of existing fields or clearing unrelated choices. If the response omits the extension, Filament keeps the current baseline.
+
+After a successful edit, Filament uses `submitted.state` and `submitted.schema` with the new `submitted.editBaseline`, even if the action sets `resetFormAfterSubmit`. When the form starts without a baseline, `resetFormAfterSubmit` restores the opening form without the new record's baseline so you can create another record.
 
 A `MethodResponse` with `conflict` means nothing was saved, even though the request returned HTTP 200:
 

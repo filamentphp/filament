@@ -556,7 +556,7 @@ filament.NewModelPersistence[models.Post]().
 
 The input holds every submitted value, so write only the attributes you allow. `SaveUsing()` also replaces the `Value()` assignments, so apply server-controlled values yourself.
 
-`SaveUsing()` receives the reconciled values. Update the supplied record using the same context and return it. Preserve stored values that your field transformations can't reproduce exactly.
+`SaveUsing()` receives the merged values after the usual submission transformations. Update the supplied record using the same context and return it. If a transformation loses information, such as rounding a price for display, keep the original value from the record when the displayed value hasn't changed.
 
 If you use a form's `SubmitUsing()` instead, or make additional writes, check for conflicts atomically with each write yourself, even in the same transaction.
 

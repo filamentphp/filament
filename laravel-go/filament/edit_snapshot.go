@@ -57,6 +57,7 @@ type editSnapshot struct {
 	unverified []string
 }
 
+type editProofKey struct{}
 type editLockKey struct{}
 
 type editTransaction struct {
@@ -65,6 +66,7 @@ type editTransaction struct {
 	preserved       map[string]bool
 	adopted         map[string]bool
 	changedChildren map[string]string // Relationship binding to submitted state path.
+	blockedLists    map[string]bool
 }
 
 func editing(ctx context.Context) *editTransaction {
@@ -76,22 +78,22 @@ func editing(ctx context.Context) *editTransaction {
 var errEditStructure = errors.New("filament: the edited relationships have changed")
 
 func previouslyOwned(ctx *Context, selector any) bool {
-	memo := memoOf(ctx)
-	if memo == nil || memo.method == nil || memo.method.EditBaseline == "" {
+	original, _ := ctx.Value(editProofKey{}).(*editProof)
+	if original == nil {
 		return false
 	}
-	original, err := crypt.Decrypt[editProof](ctx, memo.method.EditBaseline)
-	if err != nil {
-		return false
-	}
-	suffix := editItem("", selector)
-	for path := range original.Identities {
-		if strings.HasSuffix(path, suffix) {
-			return true
+	// The same selector may occur under a different relationship or parent.
+	var path, prefix string
+	for _, segment := range ctx.where.container {
+		prefix = join(prefix, segment)
+		if _, collection := original.Relationships[path]; collection {
+			path = editItem(path, ctx.State.Get(join(prefix, "_record")))
+		} else {
+			path = join(path, segment)
 		}
 	}
 
-	return false
+	return slices.Contains(original.Relationships[path], editItem(path, selector))
 }
 
 type relatedKey struct {
@@ -106,6 +108,7 @@ func relationshipKey[T any](record *T, name, path string) relatedKey {
 type editRows[T any] struct {
 	members  []T
 	children []T
+	filtered bool
 }
 
 func fingerprint(value any) string {
@@ -177,26 +180,13 @@ func editItem(path string, selector any) string {
 	return path + ".@" + fingerprint(selectorKey(selector))
 }
 
-func restoreEditAttributes(values map[string]any, base string, retained map[string]any) {
-	for key, submitted := range values {
-		path := join(base, key)
-		if value, present := retained[path]; present {
-			values[key] = value
-
-			continue
-		}
-		switch child := submitted.(type) {
-		case map[string]any:
-			restoreEditAttributes(child, path, retained)
-		case []any:
-			for _, item := range child {
-				row, _ := item.(map[string]any)
-				if selector := row["_record"]; selector != nil {
-					restoreEditAttributes(row, editItem(path, selector), retained)
-				}
-			}
-		}
+func editActor(ctx *Context) string {
+	memo := memoOf(ctx)
+	for memo.owner != nil {
+		memo = memoOf(memo.owner)
 	}
+	// Laravel exposes the ID as text. A protected panel also binds the user type in PanelLogin[U].
+	return fingerprint([]string{fmt.Sprintf("%T", memo.panel.auth), auth.ID(ctx.Request())})
 }
 
 // An outer transform can replace an inner list after that list's own
@@ -254,6 +244,29 @@ func (t *tree) editSingularPath(index int, state *FormState, name string) string
 	return t.editPath(index, state) + ".#" + fingerprint([]string{t.editOwner(index, state), name})
 }
 
+// A relationship supplies the rows at a shared path, but a plain repeater
+// can independently write those rows to an attribute on the parent.
+func (t *tree) editListAttribute(index int, state *FormState) string {
+	field := t.entries[index].field
+	column := cmp.Or(field.attribute, field.name)
+
+	return t.editPath(index, state) + ".$" + fingerprint([]string{t.editOwner(index, state), column})
+}
+
+func (e *entry) storedAttribute() string {
+	if e.owner == nil || e.owner.instance == nil {
+		return ""
+	}
+	column := cmp.Or(e.field.attribute, e.field.name)
+	for _, attribute := range db.Fields(e.owner.subjectType) {
+		if attribute.Column == column {
+			return fingerprint(attribute.Value(reflect.ValueOf(e.owner.instance).Elem()).Interface())
+		}
+	}
+
+	return ""
+}
+
 func (t *tree) editOwner(index int, state *FormState) string {
 	for parent := t.stateParent(index); parent >= 0; parent = t.stateParent(parent) {
 		ancestor := t.entries[parent]
@@ -273,6 +286,18 @@ func (t *tree) editOwner(index int, state *FormState) string {
 	return ""
 }
 
+func (t *tree) editRelativePath(index int) string {
+	path := t.entries[index].path
+	for parent := t.stateParent(index); parent >= 0; parent = t.stateParent(parent) {
+		ancestor := t.entries[parent]
+		if settings := settingsOf(ancestor.component); ancestor.item != "" || settings != nil && settings.relationship != nil {
+			return strings.TrimPrefix(path, ancestor.path+".")
+		}
+	}
+
+	return path
+}
+
 func (f *formSettings) captureEdit(ctx *Context, key string, state *FormState, resolved *tree, draft bool) (*editSnapshot, error) {
 	snapshot := &editSnapshot{
 		editProof: editProof{Fields: map[string]editValue{}, Relationships: map[string][]string{}, Identities: map[string]string{}, Records: map[string]string{}, Parents: map[string]string{}},
@@ -281,7 +306,7 @@ func (f *formSettings) captureEdit(ctx *Context, key string, state *FormState, r
 	if !draft {
 		request := ctx.Request()
 		location := with(memoOf(ctx).surfacePath, key)
-		snapshot.Actor = fingerprint(auth.ID(request))
+		snapshot.Actor = editActor(ctx)
 		snapshot.Scope = fingerprint([]any{request.URL.Path, request.URL.Query(), location, snapshot.Actor})
 		identity, err := f.persistence.identity(ctx)
 		if err != nil {
@@ -305,23 +330,22 @@ func (f *formSettings) captureEdit(ctx *Context, key string, state *FormState, r
 		if entry.field == nil {
 			path = resolved.editSingularPath(index, state, relationship.name)
 		} else if entry.field.ItemSchema() != nil && resolved.collectionSource(index) != index {
+			if stored := entry.storedAttribute(); stored != "" {
+				binding := resolved.editListAttribute(index, state)
+				snapshot.indexes[binding] = index
+				if !draft {
+					snapshot.Fields[binding] = editValue{Stored: stored}
+				}
+			}
+
 			continue
 		}
 		snapshot.indexes[path] = index
 		if relationship != nil && !draft {
 			snapshot.Parents[path] = resolved.editOwner(index, state)
-			relative := entry.path
-			for parent := resolved.stateParent(index); parent >= 0; parent = resolved.stateParent(parent) {
-				ancestor := resolved.entries[parent]
-				if settings := settingsOf(ancestor.component); ancestor.item != "" || settings != nil && settings.relationship != nil {
-					relative = strings.TrimPrefix(entry.path, ancestor.path+".")
-
-					break
-				}
-			}
 			here := resolved.contextFor(ctx, index, state)
 			here.subject = entry.owner
-			if err := relationship.capture(here, snapshot, path, relative); err != nil {
+			if err := relationship.capture(here, snapshot, path, resolved.editRelativePath(index)); err != nil {
 				return nil, err
 			}
 		}
@@ -348,14 +372,8 @@ func (f *formSettings) captureEdit(ctx *Context, key string, state *FormState, r
 			if draft {
 				snapshot.Relationships[path] = keys
 			}
-		} else if !draft && entry.owner != nil && entry.owner.instance != nil {
-			for _, attribute := range db.Fields(entry.owner.subjectType) {
-				if attribute.Column == column {
-					field.Stored = fingerprint(attribute.Value(reflect.ValueOf(entry.owner.instance).Elem()).Interface())
-
-					break
-				}
-			}
+		} else if !draft {
+			field.Stored = entry.storedAttribute()
 		}
 		definition := []string{fmt.Sprintf("%T", entry.component), column}
 		if entry.owner != nil {
@@ -473,11 +491,7 @@ func (f *formSettings) revealedEdit(ctx *Context, key string, local *editSnapsho
 	return nil, nil
 }
 
-func (f *formSettings) extendEdit(ctx *Context, key string, state *FormState, baseline string) (string, error) {
-	original, err := crypt.Decrypt[editProof](ctx, baseline)
-	if err != nil || original.Parents == nil {
-		return "", nil
-	}
+func (f *formSettings) extendEdit(ctx *Context, key string, state *FormState, original editProof) (string, error) {
 	resolved, err := f.tree(ctx, key, state)
 	if err != nil {
 		return "", err
@@ -538,52 +552,63 @@ func (e editRefusal) Header() http.Header {
 	return header
 }
 
-func (f *formSettings) submitEdit(ctx *Context, key string, request *methodRequest, surface *surfaceCall) (response methodResponse, ok bool, err error) {
+func openEdit(ctx *Context, baseline string, submitting bool) (*editProof, *editConflict) {
+	original, err := crypt.Decrypt[editProof](ctx, baseline)
+	if err != nil || original.Parents == nil {
+		if submitting {
+			return nil, editFailure("reload")
+		}
+
+		return nil, nil
+	}
+	// Never run draft hooks for a different user, even if both can edit this record.
+	if original.Actor != editActor(ctx) {
+		return nil, editFailure("unavailable")
+	}
+
+	return &original, nil
+}
+
+func (f *formSettings) submitEdit(ctx *Context, key string, draft *FormState, original editProof, request *methodRequest, surface *surfaceCall, response *methodResponse) error {
+	// Neither the locked comparison nor the post-save refill may reuse earlier rows.
+	loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
+	clear(loaded)
 	values := NewFormState(nil)
-	ok = true
-	err = db.Transaction(ctx, func(transaction context.Context) error {
+	err := db.Transaction(ctx, func(transaction context.Context) error {
 		here := *ctx
 		edit := &editTransaction{
-			related: map[relatedKey]any{}, preserved: map[string]bool{}, adopted: map[string]bool{}, changedChildren: map[string]string{},
+			original:        original,
+			related:         map[relatedKey]any{},
+			preserved:       map[string]bool{},
+			adopted:         map[string]bool{},
+			changedChildren: map[string]string{},
+			blockedLists:    map[string]bool{},
 		}
 		here.Context = context.WithValue(transaction, editLockKey{}, edit)
 		if err := f.persistence.lock(&here); err != nil {
 			return err
 		}
-		// Never run draft hooks for a different user, even if both can edit this record.
-		edit.original, err = crypt.Decrypt[editProof](&here, request.EditBaseline)
-		if err != nil || edit.original.Parents == nil {
-			response.Conflict = editFailure("reload")
 
-			return nil
-		}
-		if edit.original.Actor != fingerprint(auth.ID(here.Request())) {
-			response.Conflict = editFailure("unavailable")
-
-			return nil
-		}
-		response, ok, err = f.process(&here, key, request, surface, values)
-
-		return err
+		return f.reconcileEdit(&here, key, draft, values, request, response)
 	})
-	if !ok || err != nil || response.Conflict != nil || response.submissionErrors != nil {
-		return response, ok, err
+	if err != nil || response.Conflict != nil || response.submissionErrors != nil {
+		return err
 	}
 	request.saved = true
+	clear(loaded)
 	if surface != nil && surface.applying {
 		result, err := surface.modal.apply(surface.owner, values, nil)
 		if err != nil {
-			return response, true, err
+			return err
 		}
 		if _, interrupted := result.(actionOutcome); interrupted {
-			return response, true, errors.New("filament: handoff interrupted after saving")
+			return errors.New("filament: handoff interrupted after saving")
 		}
 		request.applied = true
 		response.setResult(result, request.Method)
 	}
-	response.Submitted, err = f.reload(ctx, key, nil, surface, &response)
 
-	return response, true, err
+	return nil
 }
 
 func (f *formSettings) reconcileEdit(ctx *Context, key string, draft, values *FormState, request *methodRequest, response *methodResponse) error {
@@ -763,14 +788,24 @@ func (s *editSnapshot) compare(ctx *Context, original editProof, local *editSnap
 		if !applyingSaved {
 			var submitted bool
 			for _, sibling := range local.tree.fieldsAt(entry.path) {
-				here := local.tree.contextFor(ctx, sibling, local.state)
-				participates, err := local.tree.entries[sibling].field.submitted.resolve(here, local.state)
-				if err != nil {
-					return nil, err
+				// As in handleSubmit, a field cannot opt back into an excluded subtree.
+				for _, position := range slices.Backward(append([]int{sibling}, local.tree.ancestors(sibling)...)) {
+					field := local.tree.entries[position].field
+					if field == nil {
+						continue
+					}
+					here := local.tree.contextFor(ctx, position, local.state)
+					var err error
+					submitted, err = field.submitted.resolve(here, local.state)
+					if err != nil {
+						return nil, err
+					}
+					if !submitted {
+						break
+					}
 				}
-				if participates {
-					submitted = true
 
+				if submitted {
 					break
 				}
 			}
@@ -854,10 +889,12 @@ func (s *editSnapshot) mergeRelationships(original editProof, local *editSnapsho
 	for path, now := range s.Relationships {
 		before, existed := original.Relationships[path]
 		mine, collection := local.Relationships[path]
-		if !existed && collection && len(now) > 0 && !slices.Equal(mine, now) {
-			return false
-		}
 		if !collection {
+			// A removed row hides its nested lists. Its own removal checks the
+			// entire subtree, even when those lists would not be submitted.
+			if s.items[path] != nil {
+				continue
+			}
 			if existed && !slices.Equal(before, now) {
 				return false
 			}
@@ -874,16 +911,27 @@ func (s *editSnapshot) mergeRelationships(original editProof, local *editSnapsho
 		if _, sent := request.State[target]; !sent {
 			continue
 		}
+		// A merged driver or saved choice can still change whether this list
+		// participates. Reject destructive edits only on the final submission.
+		if !existed && len(now) > 0 && !slices.Equal(mine, now) {
+			edit.blockedLists[path] = true
+
+			continue
+		}
 		for _, removed := range before {
 			if _, retained := local.items[path][removed]; !retained && s.Records[removed] != "" && s.subtreeChanged(removed, original) {
-				return false
+				edit.blockedLists[path] = true
+
+				break
 			}
 		}
 		if slices.Equal(before, now) || slices.Equal(mine, now) {
 			continue
 		}
 		if !slices.Equal(mine, before) {
-			return false
+			edit.blockedLists[path] = true
+
+			continue
 		}
 		for _, removed := range before {
 			if _, retained := s.items[path][removed]; !retained && local.changedBelow(removed, original) {

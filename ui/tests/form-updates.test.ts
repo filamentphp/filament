@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
-import { afterEach, test } from 'node:test'
+import { afterEach, test, type TestContext } from 'node:test'
 
 import type {
     FormValue,
@@ -36,7 +36,9 @@ const {
     mergeReturnedState,
     withoutRemovedItems,
 } = await import('../react/form-updates.ts')
+const { components } = await import('../react/components.ts')
 const { MethodError } = await import('../react/method-error.ts')
+const { reconcileValues } = await import('../react/schema-values.ts')
 
 test('`mergeReturnedState()` takes the returned values except for fields edited while the request ran', () => {
     const submitted = {
@@ -270,9 +272,16 @@ function harness(
                 review = next
             },
             setValues: (next, nextSchema) => {
-                values = next
+                const reconciled = reconcileValues(
+                    schema,
+                    values,
+                    nextSchema,
+                    next,
+                )
+                values = reconciled.values
                 schema = nextSchema
                 renders.push(schema)
+                for (const name of reconciled.changed) updates.changed(name)
             },
             // Like `fetch()`, the request rejects with the signal's reason
             // when it aborts.
@@ -763,6 +772,70 @@ test('a queued repeat retains the values actually sent after a preceding live up
     await second
     assert.deepEqual(form.values(), { name: '', role: 'Editor' })
     assert.deepEqual(repeat.state, { name: '', role: 'Reader' })
+})
+
+test('`resetFormAfterSubmit` starts another create without the created record’s `editBaseline`', async () => {
+    const form = harness({ name: '', role: 'Reader' })
+    const repeat = { state: form.values(), schema: [], retain: ['role'] }
+    form.set('name', 'Ada')
+    form.set('role', 'Editor')
+    const create = form.updates.submit({}, repeat)
+    await tick()
+    form.requests[0].resolve({
+        result: null,
+        submitted: {
+            state: { name: 'Ada', role: 'Author' },
+            schema: [{ type: 'custom-input', props: { name: 'name' } }],
+            editBaseline: 'created',
+        },
+    })
+    const state = { name: '', role: 'Editor' }
+    assert.deepEqual((await create).submitted, { state, schema: [] })
+    assert.deepEqual(form.values(), state)
+    assert.deepEqual(form.renders, [[]])
+
+    form.set('name', 'Grace')
+    const second = form.updates.submit({}, repeat)
+    await tick()
+    const { request } = form.requests[1]
+    assert.equal('editBaseline' in request, false)
+    assert.deepEqual(request.state, { name: 'Grace', role: 'Editor' })
+    assert.deepEqual(request.updated, ['name'])
+    assert.deepEqual(request.old, { name: '' })
+    form.requests[1].resolve({
+        result: null,
+        submitted: { state: request.state, schema: [], editBaseline: 'second' },
+    })
+    await second
+    assert.deepEqual(form.values(), state)
+})
+
+test('`resetFormAfterSubmit` preserves typing in a newly added row that resetting a create would remove', async () => {
+    const form = harness({ rows: [] }, [])
+    const repeat = { state: form.values(), schema: [], retain: [] }
+    form.set('rows', ['a'])
+    form.set('rows.a.name', 'Before')
+    const create = form.updates.submit({}, repeat)
+    await tick()
+    form.set('rows.a.name', 'Later')
+    form.requests[0].resolve({
+        result: null,
+        submitted: {
+            state: form.requests[0].request.state,
+            schema: [],
+            editBaseline: 'created',
+        },
+    })
+    await create
+    assert.deepEqual(form.values(), { rows: ['a'], 'rows.a.name': 'Later' })
+    assert.deepEqual(form.renders, [])
+    assert.deepEqual(form.review(), {
+        reason: 'structure',
+        fields: [],
+        refilled: true,
+    })
+    await assert.rejects(form.updates.submit())
+    assert.equal(form.requests.length, 1)
 })
 
 test('`resetFormAfterSubmit` keeps a protected refill’s values and schema with its new baseline', async () => {
@@ -1592,6 +1665,36 @@ test('a save without a reload blocks queued and subsequent writes without losing
     assert.deepEqual(form.renders, [])
 })
 
+test('an operation refusal leaves pending hooks and their original values for the next submit', async () => {
+    const form = harness(
+        { title: 'Before', rows: ['a'] },
+        [],
+        undefined,
+        'first',
+    )
+    form.set('title', 'Draft')
+    form.set('rows', [])
+    const submit = form.updates.submit()
+    await tick()
+    const error = new MethodError('Deletion refused', 403, true)
+    form.requests[0].reject(error)
+    await assert.rejects(submit, error)
+    assert.deepEqual(form.reports, [error])
+
+    form.set('rows', ['a'])
+    const retry = form.updates.submit()
+    await tick()
+    const { request } = form.requests[1]
+    assert.equal(request.editBaseline, 'first')
+    assert.deepEqual(request.updated, ['title'])
+    assert.deepEqual(request.old, { title: 'Before' })
+    form.requests[1].resolve({
+        result: null,
+        submitted: { state: request.state, schema: [], editBaseline: 'next' },
+    })
+    await retry
+})
+
 for (const denial of [401, 403, 404, 'unavailable']) {
     test(`a ${denial} save refusal removes the form and stops queued and later writes`, async () => {
         const form = harness({ title: 'Private' }, [], undefined, 'baseline')
@@ -1741,6 +1844,7 @@ test('conflicts retain later typing, and a queued submit does not reuse a choice
     assert.deepEqual(form.review()?.fields, [conflict.fields[0]])
     await assert.rejects(form.updates.submit(), /Review/)
     form.updates.choose('title', 'saved')
+    assert.equal(form.values().title, 'Mine')
     const update = form.updates.update()
     const retry = form.updates.submit()
     await tick()
@@ -1758,6 +1862,218 @@ test('conflicts retain later typing, and a queued submit does not reuse a choice
     })
     await retry
     assert.equal(form.review(), undefined)
+})
+
+for (const change of ['removes', 'replaces']) {
+    test(`a delayed conflict keeps later typing when a hook ${change} its row`, async () => {
+        const schema = [
+            {
+                type: 'record-list',
+                props: { name: 'rows', itemIdentity: 'id' },
+            },
+        ]
+        const initial = { rows: ['a'], 'rows.a.id': 1, 'rows.a.name': 'Before' }
+        const form = harness(initial, schema, undefined, 'opening')
+        const submit = form.updates.submit()
+        await tick()
+        form.set('rows.a.name', 'Later')
+        const queued = assert.rejects(form.updates.update(), {
+            name: 'AbortError',
+        })
+        form.requests[0].resolve({
+            result: null,
+            conflict: { fields: [{ path: 'rows.a.name', token: 'changed' }] },
+            state:
+                change === 'removes'
+                    ? { rows: [] }
+                    : { 'rows.a.id': 2, 'rows.a.name': 'Later' },
+        })
+        const [response] = await Promise.all([submit, queued])
+        assert.deepEqual(response.conflict, { reason: 'structure', fields: [] })
+        assert.deepEqual(form.values(), { ...initial, 'rows.a.name': 'Later' })
+        assert.deepEqual(form.renders, [])
+        assert.deepEqual(form.review(), response.conflict)
+        await assert.rejects(form.updates.submit())
+        assert.equal(form.requests.length, 1)
+    })
+}
+
+test('a protected validation failure keeps typing in a row removed by a hook', async () => {
+    const form = harness(
+        { rows: ['a'], 'rows.a.name': 'Before' },
+        [],
+        undefined,
+        'opening',
+    )
+    const submit = form.updates.submit()
+    await tick()
+    form.set('rows.a.name', 'Later')
+    const errors = { rows: 'Add at least one row.' }
+    form.requests[0].resolve({ result: null, errors, state: { rows: [] } })
+    assert.deepEqual((await submit).errors, errors)
+    assert.deepEqual(form.values(), { rows: ['a'], 'rows.a.name': 'Later' })
+    assert.deepEqual(form.renders, [])
+    assert.deepEqual(form.review(), { reason: 'structure', fields: [] })
+    await assert.rejects(form.updates.submit())
+    assert.equal(form.requests.length, 1)
+})
+
+function registerTestSelect(context: TestContext) {
+    components.set(
+        'test-select',
+        Object.assign(() => null, {
+            convertValue: (
+                _previous: unknown,
+                next: { multiple: boolean },
+                value: FormValue,
+            ) => {
+                if (next.multiple && typeof value === 'string') return [value]
+                return !next.multiple && Array.isArray(value)
+                    ? (value[0] ?? null)
+                    : value
+            },
+        }),
+    )
+    context.after(() => {
+        components.delete('test-select')
+    })
+}
+
+test('a protected refill keeps the draft if `convertValue()` would drop a later selection', async (context) => {
+    registerTestSelect(context)
+    const schema = (multiple: boolean) => [
+        { type: 'test-select', props: { name: 'tags', multiple } },
+    ]
+    const form = harness({ tags: ['a'] }, schema(true), undefined, 'opening')
+    const submit = form.updates.submit()
+    await tick()
+    form.set('tags', ['a', 'b'])
+    form.requests[0].resolve({
+        result: null,
+        submitted: {
+            state: { tags: 'a' },
+            schema: schema(false),
+            editBaseline: 'next',
+        },
+    })
+    await submit
+    assert.deepEqual(form.values(), { tags: ['a', 'b'] })
+    assert.deepEqual(form.renders, [])
+    assert.equal(form.review()?.reason, 'structure')
+    assert.equal(form.review()?.refilled, true)
+    await assert.rejects(form.updates.submit())
+})
+
+async function reviewDependentSelection(context: TestContext) {
+    registerTestSelect(context)
+    const schema: SchemaComponent[] = [
+        { type: 'custom-input', props: { name: 'mode' } },
+        {
+            type: 'test-select',
+            props: { name: 'tags' },
+            expressions: {
+                multiple: { eq: [{ state: 'mode' }, { value: 'many' }] },
+            },
+        },
+    ]
+    const form = harness(
+        { mode: 'initial', tags: 'old' },
+        schema,
+        undefined,
+        'opening',
+    )
+    const save = form.updates.submit()
+    await tick()
+    form.set('mode', 'many')
+    form.set('tags', ['a', 'b'])
+    form.requests[0].resolve({
+        result: null,
+        submitted: {
+            schema,
+            state: { mode: 'one', tags: 'a' },
+            editBaseline: 'next',
+        },
+    })
+    await save
+    assert.deepEqual(
+        form.review()?.fields.map(({ path }) => path),
+        ['mode', 'tags'],
+    )
+    return form
+}
+
+async function submitDependentSelection(form: ReturnType<typeof harness>) {
+    const retry = form.updates.submit()
+    await tick()
+    const { request } = form.requests[1]
+    assert.equal('resolutions' in request, false)
+    assert.equal(request.editBaseline, 'next')
+    assert.deepEqual(form.values(), request.state)
+    assert.deepEqual(
+        form.review()?.fields.find((field) => field.path === 'tags')?.draft,
+        ['a', 'b'],
+    )
+    form.requests[1].resolve({
+        result: null,
+        submitted: {
+            schema: form.renders[0],
+            state: request.state,
+            editBaseline: 'last',
+        },
+    })
+    await retry
+    assert.equal(form.review(), undefined)
+    return request
+}
+
+for (const first of ['tags', 'mode']) {
+    test(`local saved choices submit together when choosing \`${first}\` first`, async (context) => {
+        const form = await reviewDependentSelection(context)
+        form.updates.choose(first, 'saved')
+        assert.deepEqual(form.values(), { mode: 'many', tags: ['a', 'b'] })
+        form.updates.choose(first === 'mode' ? 'tags' : 'mode', 'saved')
+        const request = await submitDependentSelection(form)
+        assert.deepEqual(request.state, { mode: 'one', tags: 'a' })
+        assert.deepEqual(request.updated, [])
+        assert.deepEqual(request.old, {})
+    })
+
+    test(`incompatible local choices keep both selections when choosing \`${first}\` first`, async (context) => {
+        const form = await reviewDependentSelection(context)
+        if (first === 'tags') form.updates.choose('tags', 'draft')
+        form.updates.choose('mode', 'saved')
+        if (first === 'mode') form.updates.choose('tags', 'draft')
+        await assert.rejects(form.updates.submit(), /choices/)
+        assert.equal(form.requests.length, 1)
+        assert.deepEqual(form.values(), { mode: 'many', tags: ['a', 'b'] })
+        const tags = form
+            .review()
+            ?.fields.find((field) => field.path === 'tags')
+        assert.deepEqual(tags?.draft, ['a', 'b'])
+        assert.equal(tags?.choice, undefined)
+
+        form.updates.choose('tags', 'saved')
+        const request = await submitDependentSelection(form)
+        assert.deepEqual(request.state, { mode: 'one', tags: 'a' })
+    })
+}
+
+test('a local saved choice can use a lossless conversion in the draft representation', async (context) => {
+    const form = await reviewDependentSelection(context)
+    form.updates.choose('mode', 'draft')
+    form.updates.choose('tags', 'saved')
+    const request = await submitDependentSelection(form)
+    assert.deepEqual(request.state, { mode: 'many', tags: ['a'] })
+    assert.deepEqual(request.old, { mode: 'one', tags: 'a' })
+})
+
+test('compatible local choices submit both selections as edits without `resolutions`', async (context) => {
+    const form = await reviewDependentSelection(context)
+    form.updates.choose('tags', 'draft')
+    form.updates.choose('mode', 'draft')
+    const request = await submitDependentSelection(form)
+    assert.deepEqual(request.state, { mode: 'many', tags: ['a', 'b'] })
+    assert.deepEqual(request.old, { mode: 'one', tags: 'a' })
 })
 
 test('a protected refill can complete if later typing matches the saved value for the same record only', async () => {

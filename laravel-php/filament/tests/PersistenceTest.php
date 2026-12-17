@@ -62,6 +62,11 @@ class PersistedPost extends Model
         return $this->hasOne(PersistedComment::class, 'post_id');
     }
 
+    public function lastComment(): HasOne
+    {
+        return $this->comment()->latest('id');
+    }
+
     public function metadata(): HasOne
     {
         return $this->hasOne(PersistedMetadata::class, 'post_id');
@@ -192,6 +197,17 @@ function postMapping(): ModelPersistence
     return ModelPersistence::make()->authorizeUsing(static fn (): bool => true);
 }
 
+it('allows room for the edit baseline without increasing the form data limit', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    registerPersistenceForm(persistenceForm(postMapping(), subject: $post));
+    $request = persistenceEdit(loadPersistenceForm());
+    $state = ['headline' => 'Draft', 'owner' => str_repeat('x', 512 * 1024 - 256)];
+
+    $this->postJson('/admin/persistence', [...$request, 'state' => $state])->assertOk()->assertJsonStructure(['submitted']);
+    $state['owner'] .= str_repeat('x', 256);
+    $this->postJson('/admin/persistence', [...$request, 'state' => $state])->assertStatus(413);
+});
+
 it('checks ownership again when a post changes hands after the scoped lookup', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $mapping = ModelPersistence::make()->authorizeUsing(static fn (PersistedPost $subject): bool => $subject->owner === 'original');
@@ -304,6 +320,7 @@ it('refuses another authorized user’s choice on the same record after an accou
 
     $this->actingAs(new GenericUser(['id' => 8]));
     expect(loadPersistenceForm()['state']['headline'])->toBe('Published');
+    $this->postJson('/admin/persistence', [...$request, 'method' => 'afterStateUpdated'])->assertOk()->assertJsonPath('conflict.reason', 'unavailable');
     $this->postJson('/admin/persistence', $request)->assertOk()->assertExactJson(['result' => null, 'conflict' => ['fields' => [], 'reason' => 'unavailable']]);
     expect($updates)->toBe(0)->and($post->fresh()->title)->toBe('Published');
 
@@ -416,6 +433,36 @@ it('rejects a changed write target behind the same field name', function (): voi
     expect($post->fresh()->subtitle)->toBe('New');
 });
 
+it('rejects a different relationship behind the same field name', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $first = $post->comments()->create(['body' => 'First']);
+    $last = $post->comments()->create(['body' => 'Last']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('mode')->submitted(false),
+        Section::make('Details')->schema(static fn (Get $get): array => [
+            Section::make('Comment')->statePath('details')->relationship($get('mode') === 'last' ? 'lastComment' : 'comment')->schema([TextInput::make('body')]),
+        ]),
+    ]));
+    $form = loadPersistenceForm();
+    $last->update(['body' => 'New']);
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => ['mode' => 'last', 'details.body' => 'Mine']])
+        ->assertOk()->assertJsonPath('conflict.reason', 'structure');
+    expect($first->fresh()->body)->toBe('First')->and($last->fresh()->body)->toBe('New');
+});
+
+it('compares numeric input after a browser round trip', function (): void {
+    $post = PersistedPost::create(['title' => 'Original', 'subtitle' => '10.00']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('title'), TextInput::make('subtitle')->numeric(),
+    ]));
+    $form = loadPersistenceForm();
+    expect($form['state']['subtitle'])->toBe(10);
+    $post->newQuery()->update(['subtitle' => '12.00']);
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'title' => 'Mine']])
+        ->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->fresh()->subtitle)->toBe('12.00')->and($post->fresh()->title)->toBe('Mine');
+});
+
 it('keeps a concurrently added item without round-tripping its filled value', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
@@ -476,6 +523,10 @@ it('preserves a changed storage value when the filled text is lossy', function (
 
     if ($custom) {
         $mapping->saveUsing(static function (PersistedPost $subject, array $data): PersistedPost {
+            expect($data['title'])->toBe('EXAMPLE');
+            if ($data['title'] === strtoupper($subject->title)) {
+                unset($data['title']);
+            }
             $subject->update($data);
 
             return $subject;
@@ -689,6 +740,82 @@ it('does not delete a singular record revealed only by a concurrent change', fun
         ->assertOk()->assertJsonPath('conflict.reason', 'structure');
     expect($metadata->fresh()->summary)->toBe('New')->and($post->fresh()->title)->toBe('Original');
 });
+
+it('checks all fields sharing the path again when a comparison becomes private', function (string $choice): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $private = false;
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('title')->key('preview')->submitted(false)->password(static function () use (&$private): bool {
+            return $private;
+        }),
+        TextInput::make('title'),
+    ]));
+    $request = [...persistenceEdit(loadPersistenceForm()), 'state' => ['title' => 'Mine']];
+    $post->newQuery()->update(['title' => 'New']);
+    $token = $this->postJson('/admin/persistence', $request)->assertOk()->assertJsonPath('conflict.fields.0.saved', 'New')->json('conflict.fields.0.token');
+    $private = true;
+    $this->postJson('/admin/persistence', [...$request, 'resolutions' => ['title' => ['choice' => $choice, 'token' => $token]]])
+        ->assertOk()->assertJsonPath('conflict.fields.0.path', 'title')->assertJsonMissingPath('conflict.fields.0.saved')->assertJsonMissingPath('conflict.fields.0.draft');
+    expect($post->fresh()->title)->toBe('New');
+})->with(['draft', 'saved']);
+
+it('checks all submission paths even when an excluded helper uses the same state', function (bool $reverse): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $fields = [TextInput::make('title'), TextInput::make('helper')->submitted(false)->belowContent(TextInput::make('title')->key('preview'))];
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema($reverse ? array_reverse($fields) : $fields));
+    $form = loadPersistenceForm();
+    $post->newQuery()->update(['title' => 'Theirs']);
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'title' => 'Mine']])
+        ->assertOk()->assertJsonPath('conflict.fields.0.path', 'title');
+    expect($post->fresh()->title)->toBe('Theirs');
+})->with([false, true]);
+
+it('keeps raw attributes and singular bindings revealed by a default', function (): void {
+    $post = PersistedPost::create(['title' => 'Example']);
+    $metadata = $post->metadata()->create(['summary' => 'Original']);
+    $comment = $post->comments()->create(['body' => 'Comment']);
+    $reply = $comment->reply()->create(['body' => 'First']);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('mode')->default('edit')->submitted(false),
+        Section::make('Details')->schema(static fn (Get $get): array => $get('mode') === 'edit' ? [
+            TextInput::make('title')->fillUsing(static fn (string $state): string => strtoupper($state)),
+            Section::make('Metadata')->relationship('metadata')->schema([TextInput::make('summary')]),
+        ] : []),
+        Repeater::make('comments')->relationship()->schema([
+            TextInput::make('mode')->default('edit')->submitted(false),
+            Section::make('Details')->schema(static fn (Get $get): array => $get('mode') === 'edit' ? [
+                Section::make('Reply')->relationship('reply')->schema([TextInput::make('body')]),
+            ] : []),
+        ]),
+    ]));
+    $form = loadPersistenceForm();
+    expect($form['state'])->toMatchArray(['title' => 'EXAMPLE', 'metadata.summary' => 'Original', 'comments.0.reply.body' => 'First']);
+    $post->update(['title' => 'example']);
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'metadata.summary' => 'Updated', 'comments.0.reply.body' => 'Edited']])
+        ->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->fresh()->title)->toBe('example')->and($metadata->fresh()->summary)->toBe('Updated')
+        ->and($reply->fresh()->body)->toBe('Edited')->and(PersistedReply::count())->toBe(1);
+});
+
+it('ignores divergent descendants of an excluded repeater', function (string $change): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $comment = $post->comments()->create(['body' => 'Old']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        Repeater::make('comments')->relationship()->submitted(false)->schema([TextInput::make('body')]),
+    ]));
+    $form = loadPersistenceForm();
+    $comment->update(['body' => 'Theirs']);
+
+    if ($change === 'append') {
+        $post->comments()->create(['body' => 'Added']);
+    }
+
+    $state = $change === 'edit' ? [...$form['state'], 'comments.0.body' => 'Mine'] : ['comments' => []];
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$state, 'title' => 'Edited']])
+        ->assertOk()->assertJsonPath('submitted.state.title', 'Edited');
+    expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe($change === 'append' ? ['Theirs', 'Added'] : ['Theirs']);
+})->with(['edit', 'remove', 'append']);
 
 it('keeps the draft available without exposing a now disabled comparison', function (): void {
     $post = PersistedPost::create(['title' => 'Original', 'owner' => 'draft']);
@@ -1268,13 +1395,20 @@ it('retains the mapped rows when a helper repeater shares a revealed relationshi
         ->and($changes['notes.0._record'])->toBe($comment->id)
         ->and($changes['notes.0.body'])->toBe('STORED');
 
-    $this->postJson('/admin/persistence', [
-        ...persistenceEdit($reveal), 'state' => [...$state, ...$changes, 'notes.0.body' => 'Edited', 'notes.0.caption' => 'Caption'],
-    ])->assertOk()->assertJsonStructure(['submitted']);
+    $request = [...persistenceEdit($reveal), 'state' => [...$state, ...$changes, 'notes.0.body' => 'Edited', 'notes.0.caption' => 'Caption']];
+    $post->update(['notes' => [['body' => 'Remote']]]);
+
+    if ($submitHelper) {
+        $this->postJson('/admin/persistence', $request)->assertOk()->assertJsonPath('conflict.reason', 'structure');
+        expect($post->fresh()->notes)->toBe([['body' => 'Remote']])->and($comment->fresh()->body)->toBe('Stored');
+        $post->update(['notes' => []]);
+    }
+
+    $this->postJson('/admin/persistence', $request)->assertOk()->assertJsonStructure(['submitted']);
 
     expect($post->comments()->count())->toBe(1)
         ->and($comment->fresh()?->body)->toBe('Edited')
-        ->and($post->fresh()->notes)->toBe($submitHelper ? [['_record' => $comment->id, 'body' => 'Edited', 'caption' => 'Caption']] : []);
+        ->and($post->fresh()->notes)->toBe($submitHelper ? [['_record' => $comment->id, 'body' => 'Edited', 'caption' => 'Caption']] : [['body' => 'Remote']]);
 })->with(['helper first' => true, 'relationship first' => false])->with(['both submitted' => true, 'relationship only' => false]);
 
 it('keeps relationship edits across reveals with or without a hidden helper', function (?bool $helperFirst, bool $viaHook, bool $viaDefault): void {
@@ -2573,7 +2707,7 @@ it('rolls back the complete mapped tree on descendant denial or forged selectors
         ->and($foreign->fresh()->body)->toBe('Foreign')->and(PersistedReply::count())->toBe(1);
 })->with(['descendant', 'foreign', 'duplicate']);
 
-it('reconstructs omitted rows from transformed attributes and defaults before authorizing descendant deletion', function (bool $allowed, bool $native): void {
+it('reconstructs omitted rows from transformed attributes and defaults before authorizing descendant deletion', function (bool $allowed, bool $native, bool $changed = false): void {
     $post = PersistedPost::create(['title' => 'Post']);
     $kept = $post->comments()->create(['body' => 'Keep']);
     $removed = $post->comments()->create(['body' => 'THREADED']);
@@ -2605,15 +2739,29 @@ it('reconstructs omitted rows from transformed attributes and defaults before au
     ]));
     $loaded = loadPersistenceForm();
     expect($loaded['state']['comments.1.replies.0.body'])->toBe('Owned reply');
-    $this->postJson('/admin/persistence', [...persistenceEdit($loaded), 'state' => [
+
+    if (! $changed) {
+        $this->postJson('/admin/persistence', [...persistenceEdit($loaded), 'state' => $loaded['state']])->assertOk()->assertJsonStructure(['submitted']);
+    }
+
+    if ($changed) {
+        $reply->update(['body' => 'Changed reply']);
+    }
+    $response = $this->postJson('/admin/persistence', [...persistenceEdit($loaded), 'state' => [
         'title' => 'Changed', 'comments' => ['kept'], 'comments.kept._record' => $kept->id, 'comments.kept.body' => 'Updated',
     ]])->assertStatus($allowed ? 200 : 403);
+    if ($changed) {
+        $response->assertJsonPath('conflict.reason', 'structure');
+        expect($deletions)->toBe([])->and($removed->fresh())->not->toBeNull()->and($reply->fresh()->body)->toBe('Changed reply');
+
+        return;
+    }
     expect($deletions)->toBe([$reply->id])
         ->and($post->fresh()->title)->toBe($allowed ? 'Changed' : 'Post')
         ->and($kept->fresh()->body)->toBe($allowed ? 'Updated' : 'Keep')
         ->and($removed->fresh() === null)->toBe($allowed)
         ->and($reply->fresh() === null)->toBe($allowed);
-})->with([[true, false], [false, false], [true, true], [false, true]]);
+})->with([[true, false], [false, false], [true, true], [false, true], [true, false, true], [true, true, true]]);
 
 it('gives a removed row\'s subject-bound section its own subject before authorizing descendant deletion', function (bool $foreignKeys): void {
     DB::statement('PRAGMA foreign_keys = ' . ($foreignKeys ? 'ON' : 'OFF'));
@@ -2941,6 +3089,26 @@ it('keeps customized default repeater operations in the owner subject while cust
         'component' => 'form.comments.' . $item . '.@moveDownButton.button', 'method' => 'action', 'state' => $state,
     ])->assertOk()->assertJsonPath('result', true)->assertJsonPath('state.comments', array_reverse($state['comments']));
     expect($comment->fresh()->body)->toBe('Comment')->and($second->fresh()->body)->toBe('Second');
+});
+
+it('rejects a different filter behind the same repeater path', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $post->comments()->create(['body' => 'Draft']);
+    $post->comments()->create(['body' => 'Published']);
+    registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('mode')->submitted(false),
+        Section::make('Details')->schema(static function (Get $get): array {
+            $body = $get('mode') === 'published' ? 'Published' : 'Draft';
+
+            return [Repeater::make('comments')->relationship('comments', persistence: postMapping()
+                ->modifyQueryUsing(static fn (HasMany $query) => $query->where('body', $body)))->schema([TextInput::make('body')])];
+        }),
+    ]));
+    $form = loadPersistenceForm();
+    expect($form['state']['comments.0.body'])->toBe('Draft');
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => ['mode' => 'published', 'comments' => []]])
+        ->assertOk()->assertJsonPath('conflict.reason', 'structure');
+    expect($post->comments()->orderBy('id')->pluck('body')->all())->toBe(['Draft', 'Published']);
 });
 
 it('only deletes originally matching records in filtered sibling repeaters', function (bool $reverse): void {

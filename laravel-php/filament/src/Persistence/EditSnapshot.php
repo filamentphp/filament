@@ -37,7 +37,10 @@ class EditSnapshot
     /** @var array<string, string> */
     private array $attributes = [];
 
-    /** @var array<string, list<array{path: string, identity: string, raw: array<string, mixed>}>> */
+    /** @var array<string, array<string, mixed>> */
+    private array $raw = [];
+
+    /** @var array<string, string> */
     private array $owners = [];
 
     /** @var array<string, true> */
@@ -70,6 +73,9 @@ class EditSnapshot
     /** @var array<string, ResolvedComponent> */
     private array $entries = [];
 
+    /** @var array<string, list<ResolvedComponent>> */
+    private array $siblings = [];
+
     /** @var array<string, array<string, int|string>> */
     private array $items = [];
 
@@ -81,6 +87,9 @@ class EditSnapshot
 
     /** @var array<string, true> */
     private array $changedChildren = [];
+
+    /** @var array<string, true> */
+    private array $blockedCollections = [];
 
     /** @var array<string, true> */
     private array $changedPaths = [];
@@ -136,35 +145,32 @@ class EditSnapshot
         return $path . '.@' . self::hash((string) $selector);
     }
 
-    /** @param array<string, string> $attributes */
-    public function record(string $path, Model $record, string | int | null $generation, array $attributes, ?string $binding): void
+    public function record(string $binding, Model $record, string | int | null $generation): void
     {
-        $binding ??= $path;
         $this->identities[$binding] = self::hash([$record::class, $record->getConnectionName(), $record->getTable(), $record->getKey(), $generation]);
         $raw = $record->getRawOriginal();
         ksort($raw);
         $this->records[$binding] = self::hash($raw);
-        $owner = ['path' => $binding, 'identity' => $this->identities[$binding], 'raw' => $raw];
-
-        foreach (array_keys($attributes) as $field) {
-            $this->owners[FormState::relative($path, $field)][] = $owner;
-        }
+        $this->raw[$binding] = $raw;
     }
 
     /**
-     * @param  list<Model>  $records
+     * @param  list<Model>|null  $records  `null` when reconstructing descendants for deletion only.
      * @param  list<Model>|null  $children
      */
-    public function relationship(string $owner, string $path, Model $parent, string $name, string $relative, array $records, bool $many, ?array $children): string
+    public function relationship(string $owner, string $path, Model $parent, string $name, string $relative, ?array $records, bool $many, ?array $children): string
     {
         $key = self::hash([$parent::class, $parent->getKey(), $name, $relative]);
-        $this->loaded[$key] = $records;
         $binding = $many ? $path : self::singular($path, $owner, $name);
         $this->parents[$binding] = $owner;
-        $this->relationships[$binding] = array_map(static fn (Model $record): string => $many ? self::item($path, $record->getKey()) : $key, $records);
+
+        if ($records !== null) {
+            $this->loaded[$key] = $records;
+            $this->relationships[$binding] = array_map(static fn (Model $record): string => $many ? self::item($path, $record->getKey()) : $key, $records);
+        }
 
         if ($many) {
-            foreach ($children ?? $records as $child) {
+            foreach ($children ?? $records ?? [] as $child) {
                 $this->parents[self::item($path, $child->getKey())] = $binding;
             }
         }
@@ -286,29 +292,41 @@ class EditSnapshot
         if ($entry->isCollectionField()) {
             return $path;
         }
+        [$owner] = self::relationshipOwner($entry, $state);
+
+        return $owner === null ? null : self::singular($path, $owner, $relationship['name']);
+    }
+
+    /** @return array{?string, string} */
+    public static function relationshipOwner(ResolvedComponent $entry, FormState $state): array
+    {
         $owner = '';
+        $relative = $entry->path;
 
         foreach ($entry->getStateAncestors() as $ancestor) {
             if ($ancestor->component instanceof Item) {
                 $selector = $state->get($ancestor->path . '._record');
 
                 if ($selector === null) {
-                    return null;
+                    return [null, $relative];
                 }
                 $owner = self::item($owner, $selector);
             } elseif (($parent = $ancestor->component->getRelationship()) !== null) {
                 $parentPath = self::canonical($ancestor, $state);
                 $owner = $ancestor->isCollectionField() ? $parentPath : self::singular($parentPath, $owner, $parent['name']);
+            } else {
+                continue;
             }
+            $relative = substr($entry->path, strlen($ancestor->path) + 1);
         }
 
-        return self::singular($path, $owner, $relationship['name']);
+        return [$owner, $relative];
     }
 
     /** @param array<string, true> $submitted */
-    public function deletesChangedChild(Context $context, FormState $state, Tree $tree, array $submitted): bool
+    public function conflictsWithSubmission(Context $context, FormState $state, Tree $tree, array $submitted): bool
     {
-        if ($this->changedChildren === []) {
+        if ($this->changedChildren === [] && $this->blockedCollections === [] && $this->items === []) {
             return false;
         }
 
@@ -318,6 +336,19 @@ class EditSnapshot
             }
 
             $binding = self::relationshipBinding($entry, $state);
+
+            if ($entry->isCollectionField()) {
+                $path = self::canonical($entry, $state);
+
+                // An attribute repeater can write JSON even when a relationship fills the same path.
+                if ($binding === null && isset($this->items[$path]) && ($this->attributes[$path] ?? null) !== ($this->original['attributes'][$path] ?? null)) {
+                    return true;
+                }
+
+                if ($binding !== null && isset($this->blockedCollections[$binding])) {
+                    return true;
+                }
+            }
 
             if ($binding === null || ! isset($this->changedChildren[$binding])) {
                 continue;
@@ -349,7 +380,7 @@ class EditSnapshot
             $definitions[$path] = self::definition($entry, $definitions[$path] ?? null);
 
             if (! isset($this->checkedDefinitions[$path]) && isset($this->attributes[$path])) {
-                if (self::hash($state->get($entry->path)) !== ($this->fields[$path] ?? null)) {
+                if (self::fieldHash($state->get($entry->path)) !== ($this->fields[$path] ?? null)) {
                     return true;
                 }
                 $this->preserved[$entry->path] = true;
@@ -363,21 +394,63 @@ class EditSnapshot
     {
         /** @var Field $field */
         $field = $entry->component;
+        $definition = [$previous, $field::class, $field->getAttribute(), $field->getRelationship()['name'] ?? null];
 
-        return self::hash([$previous, $field::class, $field->getAttribute(), $field->getRelationship()['name'] ?? null]);
+        foreach ($entry->getStateAncestors() as $ancestor) {
+            if (($relationship = $ancestor->component->getRelationship()) !== null) {
+                $definition[] = [$relationship['name'], $ancestor->component->getStatePath()];
+            }
+        }
+
+        return self::hash($definition);
+    }
+
+    private static function fieldHash(mixed $value): string
+    {
+        // JSON doesn't distinguish the numeric input `10.0` from `10`. Raw attributes still do.
+        return self::hash(json_encode($value, JSON_THROW_ON_ERROR));
     }
 
     public function capture(Context $context, FormState $state, Tree $tree): void
     {
+        // Defaults and transformed values can reveal a section after the initial model mapping.
+        if (isset($this->identities[''])) {
+            foreach ($tree->entries as $entry) {
+                if ($entry->isCollectionField() || ($binding = self::relationshipBinding($entry, $state)) === null || isset($this->relationships[$binding])) {
+                    continue;
+                }
+                $here = $entry->context($context, $state)->withSubjectScope($entry->persistenceOwner);
+                $parent = $here->getParentSubject();
+
+                if (! $parent instanceof Model) {
+                    continue;
+                }
+                $relationship = $entry->component->getRelationship($parent::class);
+                [$owner, $relative] = self::relationshipOwner($entry, $state);
+
+                if ($owner === null || ! isset($relationship['mapping'])) {
+                    continue;
+                }
+                $child = $here->getSubject();
+                $this->relationship($owner, self::canonical($entry, $state), $parent, $relationship['name'], $relative, $child instanceof Model ? [$child] : [], false, null);
+
+                if ($child instanceof Model) {
+                    $this->record($binding, $child, $relationship['mapping']->getGeneration($here));
+                }
+            }
+        }
+
         foreach ($tree->fields() as $entry) {
             /** @var Field $field */
             $field = $entry->component;
             $path = self::canonical($entry, $state);
+            [$owner] = self::relationshipOwner($entry, $state);
 
-            foreach ($this->owners[$path] ?? [] as $owner) {
-                $raw = $owner['raw'];
+            if ($owner !== null && isset($this->raw[$owner]) && $field->getRelationship() === null) {
+                $this->owners[$path] = $owner;
+                $raw = $this->raw[$owner];
                 $column = $field->getAttribute();
-                $attribute = self::hash([$owner['identity'], $column, array_key_exists($column, $raw), $raw[$column] ?? null]);
+                $attribute = self::hash([$this->identities[$owner], $column, array_key_exists($column, $raw), $raw[$column] ?? null]);
 
                 // A shared path can fill from a different owner or column than the one it writes.
                 if (isset($this->attributes[$path]) && $this->attributes[$path] !== $attribute) {
@@ -387,9 +460,10 @@ class EditSnapshot
                 $this->attributes[$path] = $attribute;
             }
 
-            if (! isset($this->entries[$path]) || $field->isSubmitted($entry->context($context, $state))) {
+            if (! isset($this->entries[$path]) || $field->getRelationship() !== null) {
                 $this->entries[$path] = $entry;
             }
+            $this->siblings[$path][] = $entry;
             $this->definitions[$path] = self::definition($entry, $this->definitions[$path] ?? null);
             $value = $state->get($entry->path);
 
@@ -397,8 +471,23 @@ class EditSnapshot
                 $this->items[$path] = self::itemKeys($path, $value);
                 $value = array_keys($this->items[$path]);
             }
-            $this->fields[$path] = self::hash($value);
+            $this->fields[$path] = self::fieldHash($value);
         }
+    }
+
+    private function showsValues(string $path, Context $context, FormState $state): bool
+    {
+        $show = true;
+
+        foreach ($this->siblings[$path] as $entry) {
+            if ($entry->isHidden($context, $state) || $entry->isDisabled($context, $state)) {
+                throw new EditConflict;
+            }
+
+            $show = $show && $entry->component instanceof Field && $entry->component->showsConflictValues($entry->context($context, $state));
+        }
+
+        return $show;
     }
 
     /** @return array<string, int|string> */
@@ -570,7 +659,7 @@ class EditSnapshot
                 }
 
                 if (isset($local->items[$path]) && array_diff($now, array_keys($local->items[$path])) !== []) {
-                    return $structure;
+                    $this->blockedCollections[$path] = true;
                 }
 
                 continue;
@@ -593,7 +682,7 @@ class EditSnapshot
 
             foreach (array_diff($before, $mine) as $removed) {
                 if (isset($this->records[$removed], $changed[$removed])) {
-                    return $structure;
+                    $this->blockedCollections[$path] = true;
                 }
             }
 
@@ -602,7 +691,9 @@ class EditSnapshot
             }
 
             if ($mine !== $before) {
-                return $structure;
+                $this->blockedCollections[$path] = true;
+
+                continue;
             }
 
             foreach (array_diff($before, $now) as $removed) {
@@ -641,7 +732,7 @@ class EditSnapshot
             }
 
             if (! isset($this->entries[$path], $original['fields'][$path])) {
-                $owner = $this->owners[$path][0]['path'] ?? null;
+                $owner = $this->owners[$path] ?? null;
 
                 if ($owner !== null && $this->records[$owner] !== ($original['records'][$owner] ?? null)) {
                     if ($local->fields[$path] !== ($this->fields[$path] ?? null)) {
@@ -675,18 +766,26 @@ class EditSnapshot
 
                 continue;
             }
-            $owner = $this->owners[$path][0]['path'] ?? '';
-            $token = hash_hmac('sha256', json_encode([
+            $owner = $this->owners[$path] ?? '';
+            $comparison = json_encode([
                 $this->scope, $this->identities[''], $this->identities[$owner], $path, $this->definitions[$path],
                 $before, $original['attributes'][$path] ?? null, $mine, $now, $stored,
-            ], JSON_THROW_ON_ERROR), Crypt::getKey());
-            $choice = $resolution instanceof stdClass && ($resolution->token ?? null) === $token ? ($resolution->choice ?? null) : null;
+            ], JSON_THROW_ON_ERROR);
+            $token = static fn (bool $show): string => hash_hmac('sha256', $comparison . (int) $show, Crypt::getKey());
+            $previous = $resolution instanceof stdClass ? ($resolution->token ?? null) : null;
+            $choice = $resolution instanceof stdClass ? ($resolution->choice ?? null) : null;
 
             if ($choice === 'saved') {
-                $this->preserved[$entry->path] = true;
-                $draft->set($entry->path, $value);
+                $display = $local->showsValues($path, $context, $draft) && $this->showsValues($path, $context, $fresh);
+
+                if ($previous === $token($display)) {
+                    $this->preserved[$entry->path] = true;
+                    $draft->set($entry->path, $value);
+                } else {
+                    $choice = null;
+                }
             }
-            $divergent[$path] = [$token, $choice];
+            $divergent[$path] = [$token, $choice, $previous];
         }
 
         // A later field can decide whether an earlier field participates in this save.
@@ -701,15 +800,14 @@ class EditSnapshot
         }
         $fields = [];
 
-        foreach ($divergent as $path => [$token, $choice]) {
+        foreach ($divergent as $path => [$token, $choice, $previous]) {
             $entry = $local->entries[$path] ?? null;
 
             if ($entry === null) {
                 return $structure;
             }
-            $field = $entry->component;
 
-            if (! $field instanceof Field || ! $field->isSubmitted($entry->context($context, $draft))) {
+            if (! array_any($local->siblings[$path], static fn (ResolvedComponent $sibling): bool => self::participates($sibling, $context, $draft))) {
                 continue;
             }
             $current = $this->entries[$path];
@@ -718,14 +816,18 @@ class EditSnapshot
                 return $structure;
             }
 
-            if ($entry->isHidden($context, $draft) || $entry->isDisabled($context, $draft) || $current->isHidden($context, $fresh) || $current->isDisabled($context, $fresh)) {
+            $showDraft = $local->showsValues($path, $context, $draft);
+            $show = $this->showsValues($path, $context, $fresh) && $showDraft;
+            $currentToken = $token($show);
+
+            if ($choice === 'saved' && $previous !== $currentToken) {
                 return $structure;
             }
 
-            if ($choice !== 'draft' && $choice !== 'saved') {
-                $comparison = ['path' => $entry->path, 'token' => $token];
+            if ($previous !== $currentToken || ($choice !== 'draft' && $choice !== 'saved')) {
+                $comparison = ['path' => $entry->path, 'token' => $currentToken];
 
-                if ($current->component instanceof Field && $field->showsConflictValues($entry->context($context, $draft)) && $current->component->showsConflictValues($current->context($context, $fresh))) {
+                if ($show) {
                     $comparison += ['draft' => $draft->get($entry->path), 'saved' => $fresh->get($current->path)];
                 }
                 $fields[] = $comparison;
@@ -733,6 +835,17 @@ class EditSnapshot
         }
 
         return $fields === [] ? [] : ['fields' => $fields];
+    }
+
+    private static function participates(ResolvedComponent $entry, Context $context, FormState $state): bool
+    {
+        foreach ([...$entry->ancestors, $entry] as $ancestor) {
+            if ($ancestor->component instanceof Field && ! $ancestor->component->isSubmitted($ancestor->context($context, $state))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

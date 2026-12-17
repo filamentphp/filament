@@ -585,6 +585,10 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 		// repeater's items are placed before their fields'.
 		converted := false
 		nextProjected := NewFormState(nil)
+		var filledHelpers map[string]bool
+		if browser && f.persistence != nil && initial == nil {
+			filledHelpers = map[string]bool{}
+		}
 		resolved, err := f.fillMissing(ctx, key, values, false, total, func(field *formField, path string) (any, bool, error) {
 			if at, isLocked := lockedAt[path]; isLocked {
 				// Defaults must read this pass's earlier fields, including
@@ -602,7 +606,13 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 				return cloneValue(at.value), true, nil
 			}
 
-			return source(field, path)
+			value, supplied, err := source(field, path)
+			if filledHelpers != nil && !supplied && field.ItemSchema() == nil {
+				submitted, fixed := field.submitted.Value()
+				filledHelpers[path] = fixed && !submitted
+			}
+
+			return value, supplied, err
 		}, func(here *Context, field *formField, path string, value any) (any, error) {
 			at, isLocked := lockedAt[path]
 			if !isLocked || at.defaulted {
@@ -693,6 +703,12 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 					missingItems[path] = true
 				}
 			}
+		}
+
+		// Omitted helpers already went through the server's fill and browser
+		// conversion. Only repeat their defaults if restoration changed a source.
+		if filledHelpers != nil && !slices.ContainsFunc(now, func(path string) bool { return !filledHelpers[path] }) && restored.sameValues(values) {
+			return collect(resolved, values, ""), nil
 		}
 
 		current, err := f.tree(ctx, key, restored)

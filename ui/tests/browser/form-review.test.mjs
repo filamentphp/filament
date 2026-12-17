@@ -24,6 +24,7 @@ test('review distinguishes repeated fields, withholds private values and keeps o
     }
     const schema = [
         surfaceField('settings'),
+        { type: 'radio-cards', key: 'settings.cards', props: {} },
         repeater(state.members, {
             itemLabel: (item) => (item === 'first' ? 'Author' : 'Reviewer'),
         }),
@@ -79,6 +80,7 @@ test('review distinguishes repeated fields, withholds private values and keeps o
         },
     )
     await addTheme(page)
+    await expect(page.getByText('Application radio cards')).toBeVisible()
     const save = page
         .locator('form')
         .getByRole('button', { name: 'Save', exact: true })
@@ -150,6 +152,125 @@ test('review distinguishes repeated fields, withholds private values and keeps o
     await expect.poll(() => requests.length).toBe(4)
     assert.equal(requests[3].editBaseline, 'next')
     assert.equal('resolutions' in requests[3], false)
+})
+
+test('a late conflict announces the review without taking focus from another editor', async (context) => {
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            await release.promise
+            return route.fulfill({
+                json: {
+                    result: null,
+                    conflict: { fields: [{ path: 'name', token: 'changed' }] },
+                },
+            })
+        },
+        {
+            inForm: false,
+            component: {
+                type: 'tasks',
+                props: {},
+                schema: ['first', 'second'].map((key) => ({
+                    type: 'form',
+                    key,
+                    props: {
+                        state: { name: key },
+                        submitActionLabel: 'Save',
+                        editBaseline: 'opening',
+                    },
+                    schema: [surfaceField(key)],
+                })),
+            },
+        },
+    )
+    await page.getByRole('button', { name: 'Save' }).first().click()
+    const other = page.getByRole('textbox').last()
+    await other.fill('Editing another record')
+    release.resolve()
+    const review = page.getByRole('button', { name: 'Review changes' })
+    await expect(review).toBeVisible()
+    await expect(
+        page.getByRole('status').filter({ hasText: 'Nothing was saved' }),
+    ).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(other).toBeFocused()
+    await review.click()
+    await expect(page.getByRole('dialog')).toBeFocused()
+})
+
+test('a conflict with `closeAfterSubmit(false)` requires exactly one more confirmation', async (context) => {
+    const requests = []
+    const schema = [
+        surfaceField('settings'),
+        confirmedButton(
+            'settings.publish',
+            { label: 'Publish', submit: true },
+            {
+                closeAfterSubmit: false,
+                props: { heading: 'Publish?', submitActionLabel: 'Proceed' },
+            },
+        ),
+    ]
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            return route.fulfill({
+                json:
+                    requests.length === 1
+                        ? {
+                              result: null,
+                              conflict: {
+                                  fields: [{ path: 'name', token: 'changed' }],
+                              },
+                          }
+                        : {
+                              result: null,
+                              submitted: {
+                                  state: request.state,
+                                  schema,
+                                  editBaseline: 'next',
+                              },
+                          },
+            })
+        },
+        {
+            inForm: false,
+            component: {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: { name: 'Ada' },
+                    submitActionLabel: null,
+                    editBaseline: 'opening',
+                },
+                schema,
+            },
+        },
+    )
+    await page.getByRole('button', { name: 'Publish' }).click()
+    const proceed = page
+        .getByRole('alertdialog')
+        .getByRole('button', { name: 'Proceed' })
+    await proceed.click()
+    const review = page.getByRole('dialog', { name: /record changed/ })
+    await review.getByRole('radio', { name: 'Your draft' }).click()
+    await review.getByRole('button', { name: 'Publish' }).click()
+    await expect(proceed).toBeFocused()
+    await expect(
+        page.getByText(/original action is no longer available/),
+    ).toHaveCount(0)
+    assert.equal(requests.length, 1)
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
+    assert.equal(requests.length, 2)
+    assert.deepEqual(requests[1].resolutions, {
+        name: { token: 'changed', choice: 'draft' },
+    })
 })
 
 test('saving a comparison goes through the original action confirmation and focuses invalid fields back in the form', async (context) => {
@@ -416,6 +537,72 @@ test('later typing stays focused and a changed refill needs explicit review befo
     assert.equal(requests[1].state.name, 'Typed while saving')
 })
 
+test('a single-select refill keeps both late choices in the original multiple editor for manual comparison', async (context) => {
+    const release = Promise.withResolvers()
+    const requests = []
+    context.after(() => release.resolve())
+    const topics = {
+        type: 'select',
+        key: 'settings.topics',
+        props: {
+            name: 'topics',
+            label: 'Topics',
+            multiple: true,
+            options: [
+                { value: 'one', label: 'One' },
+                { value: 'two', label: 'Two' },
+            ],
+        },
+    }
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            requests.push(route.request().postDataJSON())
+            await release.promise
+            return route.fulfill({
+                json: {
+                    result: null,
+                    submitted: {
+                        state: { topics: 'one' },
+                        schema: [
+                            {
+                                ...topics,
+                                props: { ...topics.props, multiple: false },
+                            },
+                        ],
+                        editBaseline: 'next',
+                    },
+                },
+            })
+        },
+        {
+            inForm: false,
+            component: {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: { topics: ['one'] },
+                    submitActionLabel: 'Save',
+                    editBaseline: 'opening',
+                },
+                schema: [topics],
+            },
+        },
+    )
+    const save = page.getByRole('button', { name: 'Save' })
+    await save.click()
+    await expect.poll(() => requests[0]?.state.topics).toEqual(['one'])
+    const control = page.getByRole('combobox', { name: 'Topics' })
+    await control.click()
+    await page.getByRole('option', { name: 'Two' }).click()
+    await control.press('Escape')
+    release.resolve()
+    await expect(page.getByText(/earlier changes were saved/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Remove One' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Remove Two' })).toBeVisible()
+    await expect(save).toBeDisabled()
+})
+
 for (const replace of [false, true]) {
     test(`a protected modal keeps later typing instead of ${replace ? 'replacing the editor' : 'closing by default'} without an unsaved changes alert`, async (context) => {
         const requests = []
@@ -511,15 +698,37 @@ for (const [later, result, expected] of [
                     collapsed: true,
                 },
                 schema: [
+                    surfaceField(),
                     {
                         type: 'editable-field',
                         key: 'editor.notes',
                         props: { name: 'notes', label: 'Notes' },
                     },
+                    {
+                        type: 'text-input',
+                        key: 'editor.passcode',
+                        props: {
+                            name: 'passcode',
+                            label: 'Passcode',
+                            type: 'password',
+                        },
+                    },
+                    {
+                        type: 'hidden',
+                        key: 'editor.hidden',
+                        props: { name: 'hidden' },
+                    },
                 ],
             },
         ]
-        const content = surfaceContent({ notes: 'Before' }, schema)
+        const name = 'Long name '.repeat(100)
+        const state = {
+            name,
+            notes: 'Before',
+            passcode: 'private passcode',
+            hidden: 'private hidden',
+        }
+        const content = surfaceContent(state, schema)
         content.schema[0].props.editBaseline = 'opening'
         editor.surfaces.modal.content = content
         const review = confirmedButton(
@@ -530,7 +739,7 @@ for (const [later, result, expected] of [
         const responses = {
             saved: {
                 submitted: {
-                    state: { notes: 'Saved' },
+                    state: { ...state, notes: 'Saved' },
                     schema,
                     editBaseline: 'next',
                 },
@@ -591,6 +800,30 @@ for (const [later, result, expected] of [
             await expect(dialog).toHaveCount(0)
         } else if (later !== 'Saved') {
             await expect(notes).toBeVisible()
+            await expect(notes).toHaveText(later)
+            await expect(dialog).not.toContainText(/private/)
+            await expect(dialog.getByLabel('Passcode')).toBeDisabled()
+            const input = dialog.getByRole('textbox', { name: 'Member name' })
+            await dialog.getByRole('button', { name: 'Discard draft' }).focus()
+            await page.keyboard.press('Tab')
+            await expect(input).toBeFocused()
+            await page.keyboard.press('ControlOrMeta+A')
+            assert.equal(
+                await page.evaluate(() => window.getSelection().toString()),
+                name,
+            )
+            await page.keyboard.press('ControlOrMeta+C')
+            await page.keyboard.type('Overwrite')
+            await expect(input).toHaveValue(name)
+            await page.keyboard.press('Tab')
+            await expect(notes).toBeFocused()
+            await page.keyboard.press('ControlOrMeta+A')
+            assert.equal(
+                await page.evaluate(() => window.getSelection().toString()),
+                later,
+            )
+            await page.keyboard.press('ControlOrMeta+V')
+            await page.keyboard.type('Overwrite')
             await expect(notes).toHaveText(later)
             await expect(dialog).toContainText(
                 result === 'conflict'

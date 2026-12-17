@@ -75,6 +75,7 @@ export function FormReview({
     original,
     schema,
     disabled,
+    canFocus,
     open,
     onOpenChange,
     retryLabel,
@@ -86,6 +87,7 @@ export function FormReview({
     original: Record<string, FormValue>
     schema: SchemaComponent[]
     disabled: boolean
+    canFocus: () => boolean
     open: boolean
     onOpenChange: (open: boolean) => void
     retryLabel?: string
@@ -105,6 +107,7 @@ export function FormReview({
             !hasDialog &&
             !disabled &&
             (reason || remaining || !fields.length) &&
+            canFocus() &&
             !document.activeElement?.matches(
                 'input, textarea, [contenteditable]',
             )
@@ -138,7 +141,7 @@ export function FormReview({
             !replaced.some((prefix) => path.startsWith(prefix)) &&
             display(ownValue(original, path))
         return {
-            type: 'radio-cards',
+            type: 'filament::review-radio-cards',
             key: path,
             props: {
                 name: path,

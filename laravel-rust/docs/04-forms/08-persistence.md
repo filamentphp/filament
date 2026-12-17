@@ -488,7 +488,7 @@ ModelPersistence::<Post>::new()
 
 The input holds every submitted value, so write only the attributes you allow. `save_using()` also replaces the `value()` assignments, so apply server-controlled values yourself.
 
-`save_using()` receives the reconciled values. Update the supplied record on the same connection and return it. Preserve stored values that your field transformations can't reproduce exactly.
+`save_using()` receives the merged values after the usual submission transformations. Update the supplied record on the same connection and return it. If a transformation loses information, such as rounding a price for display, keep the original value from the record when the displayed value hasn't changed.
 
 If you use a form's `submit_using()` instead, or make additional writes, check for conflicts atomically with each write yourself, even in the same transaction.
 

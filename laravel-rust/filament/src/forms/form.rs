@@ -700,6 +700,8 @@ impl Form {
         let mut converted = Vec::new();
         // Cache cleanup by component, not path: fields sharing a path can clean it differently.
         let mut cleaned = HashMap::new();
+        #[cfg(feature = "database")]
+        let saving = context.edit.as_ref().filter(|edit| edit.locking);
 
         for (index, field, path) in tree.fields() {
             if let Some((item, _)) = only
@@ -718,13 +720,15 @@ impl Form {
             }
 
             // Filling a newly revealed collection is not permission to replace its rows.
-            // Only a submitted list (including an explicit empty list) requests a write.
-            if self.persistence.is_some()
-                && field.base().has_relationship()
-                && !input.get(path).is_some_and(Value::is_array)
-            {
-                skipped.insert(index);
-                continue;
+            // Adopted rows still need their full submitted shape, but are never written.
+            if self.persistence.is_some() && field.base().has_relationship() {
+                let included = input.get(path).is_some_and(Value::is_array);
+                #[cfg(feature = "database")]
+                let included = included || saving.is_some_and(|edit| edit.adopted(path));
+                if !included {
+                    skipped.insert(index);
+                    continue;
+                }
             }
 
             let resolved = &tree.resolve_field(index, context, state).await?.field;
@@ -866,10 +870,8 @@ impl Form {
             conditions
         };
         #[cfg(feature = "database")]
-        let saving = context.edit.as_ref().filter(|edit| edit.locking);
-        #[cfg(feature = "database")]
         if let Some(edit) = saving
-            && edit.deletion_conflict(&tree, state, &conditions)?
+            && edit.deletion_conflict(&tree, state, &submitted, &conditions)?
         {
             return Ok(Submission::Conflict(conflict("structure")));
         }
@@ -1253,7 +1255,7 @@ impl Form {
                 && let Some(proof) = &edit_baseline
             {
                 let edit = EditSnapshot::open(proof);
-                if name == SUBMIT && component == key && edit.different_actor(&bound).await? {
+                if edit.different_actor(&bound).await? {
                     return Ok(Some(
                         json!({"result":null,"conflict":conflict("unavailable")}),
                     ));

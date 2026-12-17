@@ -11,6 +11,7 @@ use laravel::Application;
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::db;
 use laravel::hash::PasswordHash;
+use laravel::model::{HasMany, model};
 use laravel::testing::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
@@ -26,6 +27,14 @@ struct Editor {
     id: u64,
     password: Option<PasswordHash>,
     remember_token: Option<RememberToken>,
+}
+
+#[model(table = "articles")]
+struct ArticleWithMetadata {
+    id: u64,
+    metadata: Value,
+    #[has_many(foreign_key = "article_id")]
+    notes: HasMany<Note>,
 }
 
 fn application(form: Form) -> Application {
@@ -44,6 +53,28 @@ async fn article() -> Article {
         .owner("Ada")
         .await
         .expect("article")
+}
+
+#[laravel::test]
+async fn an_edit_baseline_has_room_without_increasing_the_form_data_limit() {
+    let app = application(Form::new("settings").persistence(mapping()).schema([
+        TextInput::new(Article::title),
+        TextInput::new(Article::owner).submitted(false),
+    ]));
+    app.scope(async || {
+        article().await;
+        let submit = edit(&app).await;
+        let draft = |size| submit(json!({"title":"Draft", "owner":"x".repeat(size)}));
+        app.post(METHODS)
+            .json(draft(512 * 1024 - 256))
+            .await
+            .assert_submitted();
+        app.post(METHODS)
+            .json(draft(512 * 1024))
+            .await
+            .assert_status(413);
+    })
+    .await;
 }
 
 #[laravel::test]
@@ -179,21 +210,25 @@ async fn another_authorized_editor_cannot_retry_a_conflict_on_the_same_record() 
             .json();
         let comparison = &response["conflict"]["fields"][0];
         assert_eq!(comparison["saved"], "Remote");
+        let mut update = common::update("title", &request["state"]);
+        update["editBaseline"] = request["editBaseline"].clone();
         request["resolutions"] = json!({"title":{"choice":"draft","token":comparison["token"]}});
         request["updated"] = json!(["title"]);
 
-        let refused = app
-            .post(METHODS)
-            .acting_as(&second)
-            .json(request.clone())
-            .await
-            .assert_ok()
-            .json();
-        assert_eq!(
-            refused,
-            json!({"result":null,"conflict":{"fields":[],"reason":"unavailable"}})
-        );
-        assert!(!updated.load(Ordering::SeqCst));
+        for attempt in [update, request.clone()] {
+            let refused = app
+                .post(METHODS)
+                .acting_as(&second)
+                .json(attempt)
+                .await
+                .assert_ok()
+                .json();
+            assert_eq!(
+                refused,
+                json!({"result":null,"conflict":{"fields":[],"reason":"unavailable"}})
+            );
+            assert!(!updated.load(Ordering::SeqCst));
+        }
         assert_eq!(
             Article::find_or_fail(article.id)
                 .await
@@ -361,14 +396,12 @@ struct ArticleInput {
 }
 
 #[laravel::test]
-async fn a_custom_writer_receives_the_native_remote_value_after_a_lossy_fill() {
+async fn a_custom_writer_can_keep_the_native_remote_value_from_its_subject_after_a_lossy_fill() {
     let persistence = mapping().save_using(|context, input: ArticleInput| async move {
         let mut article = Article::clone(&context.subject::<Article>()?.expect("article"));
-        article
-            .update()
-            .title(input.title)
-            .owner(input.owner)
-            .await?;
+        assert_eq!(input.title, "MIXED");
+        assert_eq!(article.title, "MiXeD");
+        article.update().owner(input.owner).await?;
         Ok(article)
     });
     let app = application(Form::new("settings").persistence(persistence).schema([
@@ -385,6 +418,254 @@ async fn a_custom_writer_receives_the_native_remote_value_after_a_lossy_fill() {
         let saved = Article::find_or_fail(article.id).await.expect("article");
         assert_eq!(saved.title, "MiXeD");
         assert_eq!(saved.owner, "Mine");
+    })
+    .await;
+}
+
+#[derive(Deserialize)]
+struct TransformedInput {
+    title: usize,
+    notes: Vec<TransformedNote>,
+}
+
+#[derive(Deserialize)]
+struct TransformedNote {
+    body: usize,
+    annotations: Vec<TransformedAnnotation>,
+}
+
+#[derive(Deserialize)]
+struct TransformedAnnotation {
+    content: usize,
+}
+
+#[laravel::test]
+async fn a_typed_writer_receives_transformed_values_for_preserved_fields_and_adopted_rows() {
+    let persistence = mapping().save_using(|context, input: TransformedInput| async move {
+        assert_eq!(input.title, 6);
+        assert_eq!(context.get("title"), json!(6));
+        assert_eq!(input.notes.len(), 1);
+        assert_eq!(input.notes[0].body, 5);
+        assert_eq!(input.notes[0].annotations[0].content, 7);
+        Ok(Article::clone(
+            &context.subject::<Article>()?.expect("article"),
+        ))
+    });
+    let length =
+        |_: Context, value: Value| async move { Ok(json!(value.as_str().expect("text").len())) };
+    let app = application(
+        Form::new("settings").persistence(persistence).schema((
+            TextInput::new(Article::title).submit_using(length),
+            Repeater::new("notes").relationship(Article::notes).schema((
+                TextInput::new(Note::body).submit_using(length),
+                Repeater::new("annotations")
+                    .relationship(Note::annotations)
+                    .schema([TextInput::new(Annotation::content).submit_using(length)]),
+            )),
+        )),
+    );
+    app.scope(async || {
+        let mut article = article().await;
+        let request = edit(&app).await(json!({"title":"Original", "notes":[]}));
+        article.update().title("Remote").await.expect("change");
+        let note = article.notes().create().body("Added").await.expect("note");
+        note.annotations()
+            .create()
+            .content("Comment")
+            .await
+            .expect("annotation");
+        app.post(METHODS).json(request).await.assert_submitted();
+        assert_eq!(
+            Note::find_or_fail(note.id).await.expect("note").body,
+            "Added"
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_default_reveals_raw_attributes_and_singular_relationships_for_comparison() {
+    let app = application(Form::new("settings").persistence(mapping()).schema((
+        TextInput::new("mode").default("edit").submitted(false),
+        Section::new("Editor").schema(|context: Context| async move {
+            if context.get_string("mode").as_deref() != Some("edit") {
+                return Ok(Vec::<Component>::new());
+            }
+            Ok(vec![
+                TextInput::new(Article::title)
+                    .fill_using(|_, value| async move {
+                        Ok(json!(value.as_str().expect("title").to_uppercase()))
+                    })
+                    .into(),
+                Section::new("Details")
+                    .relationship(Article::details)
+                    .schema([TextInput::new(Details::summary)])
+                    .into(),
+            ])
+        }),
+    )));
+    app.scope(async || {
+        let mut article = article().await;
+        article.update().title("Example").await.expect("title");
+        let details = article
+            .details()
+            .create()
+            .summary("Before")
+            .await
+            .expect("details");
+        let page = app.get(PAGE).await;
+        let form = page.assert_ok().assert_inertia();
+        let state = form.prop("page.schema.0.props.state").expect("state");
+        assert_eq!(state["title"], "EXAMPLE");
+        assert_eq!(state["details.summary"], "Before");
+        let mut request = common::submit(state.clone());
+        request["editBaseline"] = form
+            .prop("page.schema.0.props.editBaseline")
+            .expect("baseline")
+            .clone();
+        request["state"]["details.summary"] = json!("Edited");
+        article.update().title("example").await.expect("change");
+        app.post(METHODS).json(request).await.assert_submitted();
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
+            "example"
+        );
+        assert_eq!(
+            Details::find_or_fail(details.id)
+                .await
+                .expect("details")
+                .summary,
+            "Edited"
+        );
+        assert_eq!(article.details().count().await.expect("details"), 1);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_merged_driver_can_exclude_a_repeater_and_its_conflicting_children() {
+    let app = application(
+        Form::new("settings").persistence(mapping()).schema((
+            Repeater::new("notes")
+                .relationship(Article::notes)
+                .submitted(state("title").is("Original"))
+                .schema([TextInput::new(Note::body)]),
+            TextInput::new(Article::title),
+        )),
+    );
+    app.scope(async || {
+        let mut article = article().await;
+        let mut note = article.notes().create().body("Before").await.expect("note");
+        let request = edit(&app).await(json!({
+            "title":"Original", "notes":["mine"], "notes.mine._record":note.id,
+            "notes.mine.body":"Draft"
+        }));
+        article.update().title("Closed").await.expect("close");
+        note.update().body("Remote").await.expect("change");
+        app.post(METHODS).json(request).await.assert_submitted();
+        assert_eq!(
+            Note::find_or_fail(note.id).await.expect("note").body,
+            "Remote"
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn clearing_an_excluded_repeater_keeps_both_existing_and_concurrently_added_rows() {
+    let app = application(
+        Form::new("settings").persistence(mapping()).schema((
+            Repeater::new("notes")
+                .relationship(Article::notes)
+                .submitted(false)
+                .schema([TextInput::new(Note::body)]),
+            TextInput::new(Article::title),
+        )),
+    );
+    app.scope(async || {
+        let article = article().await;
+        let first = article.notes().create().body("First").await.expect("note");
+        let clear = edit(&app).await(json!({"title":"Edited", "notes":[]}));
+        let second = article.notes().create().body("Second").await.expect("note");
+
+        app.post(METHODS).json(clear).await.assert_submitted();
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
+            "Edited"
+        );
+        assert_eq!(article.notes().count().await.expect("notes"), 2);
+        assert_eq!(
+            Note::find_or_fail(first.id).await.expect("note").body,
+            "First"
+        );
+        assert_eq!(
+            Note::find_or_fail(second.id).await.expect("note").body,
+            "Second"
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn clearing_a_changed_repeater_only_conflicts_when_its_merged_driver_submits_it() {
+    let app = application(
+        Form::new("settings")
+            .persistence(
+                ModelPersistence::<Article>::new().authorize_using(|_, _| async { Ok(()) }),
+            )
+            .schema((
+                Repeater::new("notes")
+                    .relationship(Article::notes)
+                    .submitted(state("owner").is("Ada"))
+                    .schema([TextInput::new(Note::body)]),
+                TextInput::new(Article::title),
+                TextInput::new(Article::owner),
+            )),
+    );
+    app.scope(async || {
+        let mut article = article().await;
+        let mut note = article.notes().create().body("Before").await.expect("note");
+        let clear = edit(&app).await(json!({"owner":"Ada", "title":"Edited", "notes":[]}));
+        article.update().owner("Grace").await.expect("exclude");
+        note.update().body("Remote").await.expect("change");
+        app.post(METHODS).json(clear).await.assert_submitted();
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
+            "Edited"
+        );
+        assert_eq!(
+            Note::find_or_fail(note.id).await.expect("note").body,
+            "Remote"
+        );
+
+        let clear = edit(&app).await(json!({"owner":"Grace", "title":"Blocked", "notes":[]}));
+        article.update().owner("Ada").await.expect("include");
+        note.update().body("Newer").await.expect("change");
+        app.post(METHODS)
+            .json(clear)
+            .await
+            .assert_ok()
+            .assert_json_path("conflict.reason", "structure");
+        assert_eq!(
+            Article::find_or_fail(article.id)
+                .await
+                .expect("article")
+                .title,
+            "Edited"
+        );
+        assert_eq!(
+            Note::find_or_fail(note.id).await.expect("note").body,
+            "Newer"
+        );
     })
     .await;
 }
@@ -492,6 +773,85 @@ async fn the_participating_field_at_a_shared_path_cannot_skip_comparison_or_swit
             }
         })
         .await;
+    }
+}
+
+#[laravel::test]
+async fn a_shared_repeater_checks_changed_json_only_when_the_attribute_submits() {
+    for (revealed, submit_attribute) in [(false, true), (true, true), (false, false), (true, false)]
+    {
+        let editor = Section::new("Editor").schema(move |context: Context| async move {
+            if revealed && context.get_string("mode").as_deref() != Some("show") {
+                return Ok(Vec::new());
+            }
+            let helper = Repeater::new("notes")
+                .key("helper")
+                .attribute(ArticleWithMetadata::metadata)
+                .submitted(submit_attribute)
+                .schema([TextInput::new("body")]);
+            let mapped = Repeater::new("notes")
+                .key("mapped")
+                .relationship(ArticleWithMetadata::notes)
+                .schema([TextInput::new(Note::body)]);
+            Ok(if revealed {
+                vec![helper, mapped]
+            } else {
+                vec![mapped, helper]
+            })
+        });
+        let form = Form::new("settings")
+            .subject(
+                Subject::of::<ArticleWithMetadata>().resolve_using(|_| async {
+                    ArticleWithMetadata::query().first_or_fail().await
+                }),
+            )
+            .persistence(
+                ModelPersistence::<ArticleWithMetadata>::new()
+                    .authorize_using(|_, _| async { Ok(()) }),
+            )
+            .schema((TextInput::new("mode").live(true).submitted(false), editor));
+        let app = common::without_test_transaction([
+            Panel::new("admin").pages([Page::new("settings").content([form])])
+        ])
+        .with_env("DATABASE_URL", "sqlite::memory:")
+        .create();
+        app.scope(async || {
+            let connection = db::default_connection().expect("connection");
+            connection.schema().create("articles", |table| {
+                table.id();
+                table.json("metadata");
+            }).await.expect("create articles");
+            connection.schema().create("persisted_notes", |table| {
+                table.id();
+                table.big_integer("article_id");
+                table.string("body");
+                table.integer("position").default(0);
+            }).await.expect("create notes");
+            let mut article = ArticleWithMetadata::create().metadata(json!([])).await.expect("article");
+            let note = article.notes().create().body("Stored").await.expect("note");
+            let state = json!({"mode":"show", "notes":["row"], "notes.row._record":note.id, "notes.row.body":"Edited"});
+            let request = if revealed {
+                let response = reveal(&app, "mode", &json!({"mode":"show"})).await;
+                assert_eq!(response["state"]["notes.0._record"], note.id);
+                submit_revealed(&response, state)
+            } else {
+                edit(&app).await(state)
+            };
+
+            let remote = json!([{"body":"Remote"}]);
+            article.update().metadata(remote.clone()).await.expect("change");
+            if submit_attribute {
+                app.post(METHODS).json(request.clone()).await.assert_ok().assert_json_path("conflict.reason", "structure");
+                assert_eq!(ArticleWithMetadata::find_or_fail(article.id).await.expect("article").metadata, remote);
+                assert_eq!(Note::find_or_fail(note.id).await.expect("note").body, "Stored");
+                article.update().metadata(json!([])).await.expect("restore");
+            }
+
+            app.post(METHODS).json(request).await.assert_submitted();
+            assert_eq!(Note::find_or_fail(note.id).await.expect("note").body, "Edited");
+            let saved = ArticleWithMetadata::find_or_fail(article.id).await.expect("article");
+            assert_eq!(saved.metadata, if submit_attribute { json!([{"_record":note.id,"body":"Edited"}]) } else { remote });
+        }).await;
     }
 }
 
@@ -1461,6 +1821,103 @@ async fn a_save_mutation_cannot_remove_a_changed_child_before_a_custom_write() {
             Note::find_or_fail(note.id).await.expect("note").body,
             "Remote"
         );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_merged_driver_cannot_redirect_a_filtered_repeater_at_the_same_path() {
+    let app = application(
+        Form::new("settings")
+            .persistence(mapping().save_using(|_, _: Value| async { panic!("conflicting save") }))
+            .schema((
+                TextInput::new(Article::title),
+                Section::new("Details").schema(|context: Context| async move {
+                    let body = if context.get_string("title").as_deref() == Some("Published") {
+                        "Published"
+                    } else {
+                        "Draft"
+                    };
+                    Ok([Repeater::new("notes")
+                        .relationship(Article::notes)
+                        .relationship_persistence(
+                            ModelPersistence::<Note>::new()
+                                .modify_query_using(move |query| query.filter(Note::body.eq(body))),
+                        )
+                        .schema([TextInput::new(Note::body)])])
+                }),
+            )),
+    );
+    app.scope(async || {
+        let mut article = article().await;
+        for body in ["Draft", "Published"] {
+            article.notes().create().body(body).await.expect("note");
+        }
+        let request = edit(&app).await(json!({"title":"Original", "notes":[]}));
+        article.update().title("Published").await.expect("publish");
+        app.post(METHODS)
+            .json(request)
+            .await
+            .assert_ok()
+            .assert_json_path("conflict.reason", "structure");
+        assert_eq!(article.notes().count().await.expect("notes"), 2);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn removing_a_parent_checks_children_revealed_only_by_its_reconstructed_defaults() {
+    let notes = Repeater::new("notes")
+        .relationship(Article::notes)
+        .relationship_persistence(
+            ModelPersistence::<Note>::new().mutate_data_before_fill_using(
+                |_, mut values| async move {
+                    values.insert("kind".to_owned(), json!("plain"));
+                    Ok(values)
+                },
+            ),
+        )
+        .schema(|context: Context| async move {
+            let mut fields = vec![Component::from(
+                TextInput::new("kind").default("threaded").submitted(false),
+            )];
+            if context.get_string("kind").as_deref() == Some("threaded") {
+                fields.push(
+                    Repeater::new("annotations")
+                        .relationship(Note::annotations)
+                        .schema([TextInput::new(Annotation::content)])
+                        .into(),
+                );
+            }
+            Ok(fields)
+        });
+    let app = application(Form::new("settings").persistence(mapping()).schema([notes]));
+    app.scope(async || {
+        let article = article().await;
+        let note = article.notes().create().body("Thread").await.expect("note");
+        let mut annotation = note
+            .annotations()
+            .create()
+            .content("Before")
+            .await
+            .expect("annotation");
+        let request = edit(&app).await(json!({"notes":[]}));
+        annotation
+            .update()
+            .content("Changed")
+            .await
+            .expect("change");
+        app.post(METHODS)
+            .json(request)
+            .await
+            .assert_ok()
+            .assert_json_path("conflict.reason", "structure");
+        assert_eq!(note.annotations().count().await.expect("annotations"), 1);
+        app.post(METHODS)
+            .json(edit(&app).await(json!({"notes":[]})))
+            .await
+            .assert_submitted();
+        assert_eq!(note.annotations().count().await.expect("annotations"), 0);
     })
     .await;
 }

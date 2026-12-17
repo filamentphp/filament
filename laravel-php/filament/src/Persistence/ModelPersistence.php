@@ -65,6 +65,8 @@ class ModelPersistence
 
     private string $relationshipLocation = '';
 
+    private bool $dynamicRelationship = false;
+
     /** @var list<Component> | Schema | Component */
     protected array | Schema | Component $schema = [];
 
@@ -324,6 +326,9 @@ class ModelPersistence
             } elseif ($context->editSnapshot !== null && ! $context->editSnapshot->locking) {
                 $record = $context->editSnapshot->reveal('', $parent, $relationship, fn (): array => $this->loadedRecords($query))[0] ?? null;
             } else {
+                if ($context->editSnapshot?->locking) {
+                    $query->lockForUpdate();
+                }
                 $record = $query->first();
             }
 
@@ -380,7 +385,7 @@ class ModelPersistence
     }
 
     /** @internal */
-    public function loadField(Context $context, FormState $state, ResolvedComponent $entry, bool &$exists): mixed
+    public function loadField(Context $context, FormState $state, ResolvedComponent $entry, bool &$exists, ?EditSnapshot $snapshot = null): mixed
     {
         /** @var Field $field */
         $field = $entry->component;
@@ -400,14 +405,26 @@ class ModelPersistence
             $exists = true;
             $items = [];
             $location = EditSnapshot::canonical($entry, $state);
+
+            if ($snapshot?->locking) {
+                $relationship->lockForUpdate();
+            }
             $load = static fn (): array => $mapping->loadedRecords($relationship);
             $records = $context->editSnapshot?->reveal($location, $record, $configuration['name'], $load) ?? $load();
+
+            if ($snapshot !== null) {
+                [$owner, $relative] = EditSnapshot::relationshipOwner($entry, $state);
+
+                if ($owner !== null) {
+                    $snapshot->relationship($owner, $location, $record, $configuration['name'], $relative, $records, true, null);
+                }
+            }
 
             foreach ($records as $item) {
                 $item = $mapping->checkedRecord($item);
                 $here = $context->at($context->state, FormState::relative($context->getContainer(), $field->getName() . '.' . count($items)))
                     ->withItem((string) count($items), count($items));
-                $items[] = [...$mapping->loadRecord($here, $item, owner: EditSnapshot::item($location, $item->getKey())), '_record' => $item->getKey()];
+                $items[] = [...$mapping->loadRecord($here, $item, $snapshot, EditSnapshot::item($location, $item->getKey())), '_record' => $item->getKey()];
             }
 
             return $items;
@@ -470,6 +487,21 @@ class ModelPersistence
         }
     }
 
+    /** @internal */
+    public function getGeneration(Context $context): string | int | null
+    {
+        if ($this->generationUsing === null) {
+            return null;
+        }
+        $generation = $context->evaluate($this->generationUsing);
+
+        if (! is_int($generation) && ! is_string($generation)) {
+            throw new LogicException('`generationUsing()` must return a string or integer.');
+        }
+
+        return $generation;
+    }
+
     /** @return array<array-key, mixed> */
     protected function loadRecord(Context $parent, Model $record, ?EditSnapshot $snapshot = null, string $owner = '', ?string $binding = null): array
     {
@@ -478,17 +510,12 @@ class ModelPersistence
         $mapping = $this->mapping($context, $record);
 
         if ($snapshot !== null) {
-            $generation = $this->generationUsing === null ? null : $context->evaluate($this->generationUsing);
-
-            if ($this->generationUsing !== null && ! is_int($generation) && ! is_string($generation)) {
-                throw new LogicException('`generationUsing()` must return a string or integer.');
-            }
-            $snapshot->record($owner, $record, $generation, $mapping['attributes'], $binding);
+            $snapshot->record($binding ?? $owner, $record, $this->getGeneration($context));
 
             if ($mapping['withheldSchema']) {
                 $this->hasWithheldSchema = true;
-            } elseif ($owner !== '' && $mapping['skippedSchema']) {
-                // Only deletion can reach these relationships. Keep their values out of the form.
+            } elseif ($owner !== '' && $mapping['dynamicSchema']) {
+                // Defaults and fill transformations can reveal descendants only when reconstructing a removed row.
                 $this->captureDescendants($context->at(clone $context->state, $context->getContainer()), $record, $snapshot, $binding ?? $owner, $mapping['relationships']);
             }
         }
@@ -645,6 +672,26 @@ class ModelPersistence
         $conditions = [];
 
         foreach ($mapping['relationships'] as $path => $configuration) {
+            if ($record !== null && $context->editSnapshot !== null && Arr::has($data, $path)) {
+                $checked = $context->editSnapshot->loaded($record, $configuration['name'], $path);
+
+                if ($checked === null) {
+                    throw new EditConflict;
+                }
+
+                // The submitted schema can select a different filter without changing the repeater's path.
+                if ($configuration['many'] && $configuration['mapping']->dynamicRelationship) {
+                    $relationship = $this->relationship($record, $configuration);
+                    $relationship->lockForUpdate();
+                    $selected = $configuration['mapping']->loadedRecords($relationship);
+                    $key = $configuration['mapping']->recordKey(...);
+
+                    if (array_map($key, $selected) !== array_map($key, $checked)) {
+                        throw new EditConflict;
+                    }
+                }
+            }
+
             if ($submittedData !== $data && $context->editSnapshot?->changesRelationship(FormState::relative($source->getContainer(), $path), Arr::get($submittedData, $path), Arr::get($data, $path))) {
                 throw new EditConflict;
             }
@@ -655,14 +702,6 @@ class ModelPersistence
         }
 
         if ($this->saveUsing !== null) {
-            if ($record !== null && $context->editSnapshot !== null) {
-                foreach ($mapping['attributes'] as $path => $column) {
-                    if (Arr::has($data, $path) && $context->editSnapshot->preserves(FormState::relative($source->getContainer(), $path)) && $record->hasAttribute($column)) {
-                        Arr::set($data, $path, $record->getAttribute($column));
-                    }
-                }
-                $context = $context->at(new FormState($data));
-            }
             // The saver can mutate and return the very same model instance.
             $original = $record === null ? null : clone $record;
             $saved = $this->checkedRecord($context->evaluate($this->saveUsing, parameters: ['data' => $data]), $connection);
@@ -888,7 +927,7 @@ class ModelPersistence
             $query->orderBy($query->getRelated()->getQualifiedKeyName());
             $children = array_values($query->get()->all());
             $childLocation = FormState::relative($location, $relative);
-            $binding = $snapshot->relationship($location, $childLocation, $record, $configuration['name'], $relative, [], $configuration['many'], $children);
+            $binding = $snapshot->relationship($location, $childLocation, $record, $configuration['name'], $relative, null, $configuration['many'], $children);
 
             foreach ($children as $position => $child) {
                 $configuration['mapping']->captureDeletion($context, $child, $snapshot, $binding, $relative, $configuration['many'] ? $position : null);
@@ -932,6 +971,10 @@ class ModelPersistence
         foreach ($relationships as $path => $configuration) {
             // Deleting a record deletes all its children, including those the relationship's query filters out.
             $children = $context->editSnapshot?->loaded($record, $configuration['name'], $path, deleting: true);
+
+            if ($children === null && $context->editSnapshot !== null) {
+                throw new EditConflict;
+            }
 
             foreach ($children ?? $this->relationship($record, $configuration, modified: false)->get() as $index => $child) {
                 $childPath = $path . ($configuration['many'] ? '._removed_' . $configuration['mapping']->recordKey($child) : '');
@@ -1084,6 +1127,7 @@ class ModelPersistence
                 $mapping = $relationship['mapping']->withSchema($component, $component instanceof Field && $entry->isServerHidden($source, $source->state));
                 $mapping->maySubmitWhenHidden = $entry->maySubmitWhenHidden();
                 $mapping->relationshipLocation = $entry->location;
+                $mapping->dynamicRelationship = $entry->isFromDynamicSchema();
                 $mapping->entryScope = $entry->entryScope;
                 $relationships[$path] = [
                     'name' => $relationship['name'],
@@ -1108,13 +1152,13 @@ class ModelPersistence
     /**
      * @param  list<Component> | Schema | null  $schema
      * @param  list<Component>  $slots
-     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>, skippedSchema: bool, withheldSchema: bool}
+     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>, dynamicSchema: bool, withheldSchema: bool}
      */
     protected function mapping(?Context $context = null, ?Model $loading = null, array | Schema | null $schema = null, string $container = '', bool $insideAttributeCollection = false, bool $reconstruct = false, bool $hidden = false, bool $disabled = false, bool $schemasHidden = false, array $slots = [], ?SubjectScope $owner = null): array
     {
         $attributes = [];
         $relationships = [];
-        $skippedSchema = false;
+        $dynamicSchema = false;
         $withheldSchema = false;
         $root = $schema === null;
         $owner ??= $context?->getSubjectScope();
@@ -1140,6 +1184,7 @@ class ModelPersistence
                 }
                 $resolveItems = $this->schema instanceof Field && $this->maySubmitWhenHidden;
                 $schemaContext = $schemasHidden && ! $reconstruct && ! $resolveItems ? null : $here;
+                $dynamicSchema = $this->schema->hasDynamicSchema();
                 $withheldSchema = $schemasHidden && ! $reconstruct && ! $resolveItems && $this->schema->hasDynamicSchema();
                 // A relationship field's slots belong to the parent record, not to each item.
                 $slots = $this->schema instanceof Field ? [] : $this->schema->getSlots();
@@ -1153,7 +1198,8 @@ class ModelPersistence
 
         // Slots inherit the owner's scope, independently of its body schema.
         if ($slots !== []) {
-            ['attributes' => $attributes, 'relationships' => $relationships, 'skippedSchema' => $skippedSchema] = $this->mapping($context?->withoutItem(), $loading, $slots, $container, $insideAttributeCollection, $reconstruct, $hidden, $disabled, $schemasHidden, owner: $owner);
+            ['attributes' => $attributes, 'relationships' => $relationships, 'dynamicSchema' => $dynamicSlots] = $this->mapping($context?->withoutItem(), $loading, $slots, $container, $insideAttributeCollection, $reconstruct, $hidden, $disabled, $schemasHidden, owner: $owner);
+            $dynamicSchema = $dynamicSchema || $dynamicSlots;
         }
 
         if ($schema instanceof Schema && $context !== null) {
@@ -1292,7 +1338,7 @@ class ModelPersistence
             $childSchema = $component instanceof Field || $component instanceof HasDisplayItems ? [] : $component->getSchema($childSchemasHidden && ! $reconstruct ? null : $here);
             $children = $this->mapping($childContext, $loading, $childSchema, $component instanceof Field ? $container : $path, $insideAttributeCollection, $reconstruct, $childHidden, $childDisabled, $childSchemasHidden, $childSlots, $owner);
             $attributes = array_replace($attributes, $children['attributes']);
-            $skippedSchema = $skippedSchema || $children['skippedSchema'] || ($childSchemasHidden && $childSchema instanceof Schema && $component->hasDynamicSchema());
+            $dynamicSchema = $dynamicSchema || $children['dynamicSchema'] || ($childSchema instanceof Schema && $component->hasDynamicSchema());
 
             if (array_intersect_key($relationships, $children['relationships']) !== []) {
                 throw new LogicException('Relationship components must have distinct state paths within their persistence scope.');
@@ -1303,8 +1349,8 @@ class ModelPersistence
         return [
             'attributes' => $attributes,
             'relationships' => $relationships,
-            'skippedSchema' => $skippedSchema,
-            'withheldSchema' => $withheldSchema || ($root && $schemasHidden && $skippedSchema),
+            'dynamicSchema' => $dynamicSchema,
+            'withheldSchema' => $withheldSchema || ($root && $schemasHidden && $dynamicSchema),
         ];
     }
 

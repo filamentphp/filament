@@ -540,7 +540,6 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	repeaterPositions := map[string]int{}
 	transforms := map[string][]int{}
 	saving := response != nil && (f.submitUsing != nil || f.persistence != nil)
-	retained := map[string]any{}
 
 	submitField := func(index int, here *Context) error {
 		entry := &resolved.entries[index]
@@ -561,16 +560,6 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		submittedValue, err := entry.field.applySubmitUsing(newContext(here, state), value)
 		if err != nil {
 			return err
-		}
-		if edit := editing(ctx); edit != nil && edit.preserved[entry.path] && entry.owner != nil {
-			// Ancestor custom savers also receive the submitted subtree.
-			native, present, err := resolved.persistenceFieldValue(ctx, index, state)
-			if err != nil {
-				return err
-			}
-			if present {
-				retained[resolved.editPath(index, state)] = native
-			}
 		}
 		values.Set(entry.path, submittedValue)
 
@@ -723,6 +712,18 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		}
 
 		if entry.itemSchema() != nil {
+			// Check the attribute only if its own repeater submits, before the
+			// relationship takes over the shared list's selectors below.
+			if edit := editing(ctx); edit != nil && resolved.collectionSource(index) != index {
+				binding := resolved.editListAttribute(index, state)
+				if before, known := edit.original.Fields[binding]; known {
+					if before.Stored != entry.storedAttribute() {
+						return nil, errEditStructure
+					}
+				} else if entry.owner != nil && entry.owner.instance != nil && edit.original.Records[resolved.editOwner(index, state)] != recordFingerprint(entry.owner.instance) {
+					return nil, errEditStructure
+				}
+			}
 			// Keep the parent's position before its nested lists, but let a
 			// submitting relationship supply the shared list's record selectors.
 			if position, shared := repeaterPositions[entry.path]; !shared {
@@ -779,6 +780,16 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	}
 	for _, index := range repeaters {
 		entry := &resolved.entries[index]
+		if edit := editing(ctx); edit != nil && entry.field.relationship != nil {
+			if edit.blockedLists[resolved.editPath(index, state)] {
+				return nil, errEditStructure
+			}
+			here := resolved.contextFor(ctx, index, copyState(state))
+			here.subject = entry.owner
+			if err := entry.field.relationship.checkMembers(here, resolved.editRelativePath(index)); err != nil {
+				return nil, err
+			}
+		}
 		value, _ := getPath(state, entry.path)
 		values.Set(entry.path, entry.field.itemSkeleton(value))
 	}
@@ -850,11 +861,6 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	writing := newContext(ctx, values).writing()
 	writing.where.tree = resolved
 	if f.persistence != nil {
-		if len(retained) > 0 {
-			// Native values belong only to persistence, never to an action's handoff.
-			writing.State = &FormState{root: values.All()}
-			restoreEditAttributes(writing.State.root, "", retained)
-		}
 		err = f.persistence.save(writing, declared)
 	} else if f.submitUsing != nil {
 		if len(request.Arguments) > 0 {
@@ -1015,31 +1021,36 @@ func (f *formSettings) requestTree(ctx context.Context, key string, input fieldS
 // changed renders partially. A disabled component's writing method, before
 // or after the hooks, fails with a 403.
 func (f *formSettings) call(ctx context.Context, key string, request *methodRequest, surface *surfaceCall) (response methodResponse, ok bool, err error) {
-	if request.Component != key || request.Method != submit {
-		return f.process(ctx, key, request, surface, nil)
+	submitting := request.Component == key && request.Method == submit
+	if submitting {
+		defer func() {
+			for _, finish := range request.moves {
+				finish(request.saved)
+			}
+			if !request.saved && errors.Is(err, errEditStructure) {
+				response, ok, err = methodResponse{Conflict: editFailure("structure")}, true, nil
+			}
+		}()
 	}
-	defer func() {
-		for _, finish := range request.moves {
-			finish(request.saved)
-		}
-		if errors.Is(err, errEditStructure) {
-			response, ok, err = methodResponse{Conflict: editFailure("structure")}, true, nil
-		}
-	}()
-	if f.persistence != nil {
+
+	var original *editProof
+	if f.persistence != nil && (submitting || request.EditBaseline != "") {
 		bound, err := f.bound(ctx, key)
 		if err != nil {
 			return response, true, err
 		}
 		if bound.subjectInstance() != nil {
-			return f.submitEdit(bound, key, request, surface)
+			original, response.Conflict = openEdit(bound, request.EditBaseline, submitting)
+			if response.Conflict != nil {
+				return response, true, nil
+			}
+			if submitting {
+				bound.Context = context.WithValue(bound.Context, editProofKey{}, original)
+				ctx = bound
+			}
 		}
 	}
 
-	return f.process(ctx, key, request, surface, nil)
-}
-
-func (f *formSettings) process(ctx context.Context, key string, request *methodRequest, surface *surfaceCall, editValues *FormState) (response methodResponse, ok bool, err error) {
 	input := f.submittedSource(request.State, true)
 	bound, state, resolved, err := f.requestTree(ctx, key, input)
 	if err != nil {
@@ -1080,7 +1091,6 @@ func (f *formSettings) process(ctx context.Context, key string, request *methodR
 	if request.parentValidated && response.submissionErrors == nil {
 		response.submissionErrors = &submissionErrors{Errors: map[string]any{}}
 	}
-	submitting := request.Component == key && request.Method == submit
 
 	changes, held, err := f.changedState(ctx, key, request.State, applied.state)
 	if err != nil {
@@ -1092,8 +1102,8 @@ func (f *formSettings) process(ctx context.Context, key string, request *methodR
 	}
 
 	if submitting {
-		if editValues != nil {
-			err = f.reconcileEdit(bound, key, applied.state, editValues, request, &response)
+		if original != nil {
+			err = f.submitEdit(bound, key, applied.state, *original, request, surface, &response)
 		} else if request.EditBaseline != "" {
 			return methodResponse{Conflict: editFailure("reload")}, true, nil
 		} else {
@@ -1106,18 +1116,14 @@ func (f *formSettings) process(ctx context.Context, key string, request *methodR
 			return methodResponse{Conflict: response.Conflict}, true, nil
 		}
 		if response.submissionErrors == nil && response.Conflict == nil {
-			if editValues != nil {
-				// Refill and hand off only after the edit transaction commits.
-				return response, true, nil
-			}
 			response.Submitted, err = f.reload(ctx, key, applied.state, surface, &response)
 
 			return response, true, err
 		}
 	}
 
-	if f.persistence != nil && bound.subjectInstance() != nil && request.EditBaseline != "" {
-		response.EditBaseline, err = f.extendEdit(bound, key, applied.state, request.EditBaseline)
+	if original != nil {
+		response.EditBaseline, err = f.extendEdit(bound, key, applied.state, *original)
 		if err != nil {
 			return response, true, err
 		}

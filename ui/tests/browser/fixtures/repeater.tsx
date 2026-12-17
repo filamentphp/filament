@@ -175,6 +175,7 @@ function ConditionalLayout({ children }: { children: ReactNode }) {
 }
 
 registerComponents({
+    'radio-cards': () => <span>Application radio cards</span>,
     'editable-field': (props: { name: string; label: string }) => (
         <EditableField {...props} />
     ),
