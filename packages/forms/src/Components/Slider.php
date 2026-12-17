@@ -2,6 +2,7 @@
 
 namespace Filament\Forms\Components;
 
+use Brick\Math\BigDecimal;
 use Closure;
 use Filament\Forms\Components\Concerns\HasNestedRecursiveValidationRules;
 use Filament\Forms\Components\Concerns\HasStep;
@@ -17,6 +18,7 @@ use Filament\Support\RawJs;
 use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Js;
+use Illuminate\Validation\Validator;
 
 class Slider extends Field implements Contracts\HasNestedRecursiveValidationRules, HasEmbeddedView
 {
@@ -132,31 +134,87 @@ class Slider extends Field implements Contracts\HasNestedRecursiveValidationRule
     protected function getStepValidationRule(): string | Closure
     {
         $step = $this->getStep();
+        $validationRule = ($step === 1) ? 'integer' : 'multiple_of';
+
+        // Nonlinear section steps retain their existing validation policy.
+        if (filled($this->getNonLinearPoints()) || (! is_numeric($step)) || ((float) $step <= 0)) {
+            return ($validationRule === 'integer') ? 'integer' : "multiple_of:{$step}";
+        }
+
+        $step = (float) $step;
         $minValue = $this->getMinValue();
+        $maxValue = $this->getMaxValue();
+        $decimalPlaces = $this->getDecimalPlaces();
 
-        if (! is_numeric($step) || ((float) $step <= 0)) {
-            return "multiple_of:{$step}";
-        }
-
-        // The slider counts its steps from the minimum value, so the rules below only fit when it is a multiple of the step.
-        $isAlignedWithStep = abs(($minValue / $step) - round($minValue / $step)) < 1e-9;
-
-        if ($isAlignedWithStep) {
-            return ($step === 1) ? 'integer' : "multiple_of:{$step}";
-        }
-
-        return static function (string $attribute, mixed $value, Closure $fail) use ($minValue, $step): void {
-            if (! is_numeric($value)) {
+        return function (string $attribute, mixed $value, Closure $fail, Validator $validator) use ($step, $minValue, $maxValue, $decimalPlaces, $validationRule): void {
+            if ((! is_numeric($value)) || (! is_finite((float) $value))) {
                 return;
             }
 
-            $steps = (($value - $minValue) / $step);
+            $value = (float) $value;
 
-            if (abs($steps - round($steps)) < 1e-9) {
+            // Match the value returned by `SliderStateCast` after validation.
+            if ($decimalPlaces !== null) {
+                $value = round($value, $decimalPlaces);
+            }
+
+            // Decimal arithmetic avoids cancellation and multiplication errors at large magnitudes.
+            $remainder = abs(BigDecimal::of(json_encode($value, JSON_THROW_ON_ERROR))
+                ->minus(json_encode($minValue, JSON_THROW_ON_ERROR))
+                ->remainder(json_encode($step, JSON_THROW_ON_ERROR))
+                ->toFloat());
+            $tolerance = min($step * 1e-5, PHP_FLOAT_EPSILON * max(abs($value), abs($minValue), $step) * 8);
+
+            $isWithinPaddedBounds = ($value >= ($this->getMinValueWithPadding() - $tolerance)) &&
+                ($value <= ($this->getMaxValueWithPadding() + $tolerance));
+
+            // Formatted values represent a rounding interval, not the original point.
+            // Include both midpoint outcomes: JS and PHP round binary floats differently.
+            if ($decimalPlaces !== null) {
+                $tolerance += (10 ** -$decimalPlaces) / 2;
+            }
+
+            // The original maximum is selectable even when it is off-step.
+            if ($isWithinPaddedBounds && (abs($value - $maxValue) <= $tolerance)) {
                 return;
             }
 
-            $fail('validation.multiple_of')->translate(['value' => $step]);
+            if ($isWithinPaddedBounds && (min($remainder, abs($step - $remainder)) <= $tolerance)) {
+                return;
+            }
+
+            // noUiSlider steps in percentage space. Accept its representable result
+            // without widening the tolerance to admit unrelated off-step values.
+            $range = $maxValue - $minValue;
+
+            if ($isWithinPaddedBounds && is_finite((float) $range) && ($range > 0)) {
+                $stepPercentage = ($step * 100) / $range;
+                $percentage = (($value - $minValue) * 100) / $range;
+
+                if (is_finite($stepPercentage) && ($stepPercentage > 0) && is_finite($percentage)) {
+                    $steppedPercentage = round($percentage / $stepPercentage) * $stepPercentage;
+
+                    if (is_finite($steppedPercentage)) {
+                        $steppedValue = ($steppedPercentage >= 100) ? $maxValue : (($steppedPercentage * $range) / 100) + $minValue;
+
+                        if ($decimalPlaces !== null) {
+                            $steppedValue = round($steppedValue, $decimalPlaces);
+                        }
+
+                        if ($value === (float) $steppedValue) {
+                            return;
+                        }
+                    }
+                }
+            }
+
+            // Apply field messages to individual handles as well as scalar state.
+            if ($message = $this->getValidationMessages()[$validationRule] ?? null) {
+                $validator->setCustomMessages(["{$attribute}.{$validationRule}" => $message]);
+            }
+
+            // Preserve named failures, custom messages, and replacers.
+            $validator->addFailure($attribute, ($validationRule === 'integer') ? 'Integer' : 'MultipleOf', [$step]);
         };
     }
 
