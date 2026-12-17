@@ -1,10 +1,11 @@
-import { Form, Head, Link } from '@inertiajs/react'
+import { Head, Link, router } from '@inertiajs/react'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu'
 import { type ReactNode, useState } from 'react'
 
 import type { Page, Panel } from '../core/contract'
-import { Button } from './button'
+import { ButtonScopeContext } from './action'
 import { Icon } from './icon'
+import { Schema } from './schema'
 
 export interface PanelLayoutProps {
     panel: Panel
@@ -12,15 +13,41 @@ export interface PanelLayoutProps {
     children: ReactNode
 }
 
-export function LogoutButton({ url }: { url: string }) {
+function post(url: URL) {
+    return new Promise<void>((resolve) => {
+        let started = false
+        router.post(
+            url,
+            {},
+            {
+                onStart: () => {
+                    started = true
+                },
+                onFinish: () => resolve(),
+            },
+        )
+        // A regular Inertia POST starts synchronously. Cancelling `inertia:before` skips `onFinish`.
+        if (!started) resolve()
+    })
+}
+
+export function PanelActions({
+    panel,
+    className,
+}: {
+    panel: Panel
+    className: string
+}) {
+    if (!panel.actions?.length) return null
+
     return (
-        <Form action={url} method="post">
-            {({ processing }) => (
-                <Button type="submit" color="gray" disabled={processing}>
-                    Sign out
-                </Button>
-            )}
-        </Form>
+        <ButtonScopeContext.Provider value={{ post }}>
+            <Schema
+                className={className}
+                schema={panel.actions}
+                layout={{ alignment: 'center', gap: 'compact' }}
+            />
+        </ButtonScopeContext.Provider>
     )
 }
 
@@ -151,11 +178,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                             )
                         })}
                     </ul>
-                    {panel.logoutUrl && (
-                        <div className="fi-topbar-end">
-                            <LogoutButton url={panel.logoutUrl} />
-                        </div>
-                    )}
+                    <PanelActions panel={panel} className="fi-topbar-end" />
                 </nav>
             </div>
             <div className="fi-main-ctn">

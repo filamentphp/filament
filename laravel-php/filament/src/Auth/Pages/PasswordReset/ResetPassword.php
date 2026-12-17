@@ -13,9 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
 
 class ResetPassword extends AuthPage
@@ -28,6 +26,14 @@ class ResetPassword extends AuthPage
     public function getSubmitActionLabel(): string
     {
         return 'Reset password';
+    }
+
+    public function getProps(Context $context, string $url): array
+    {
+        return [
+            ...parent::getProps($context, $url),
+            'submitData' => ['token' => $context->request->string('token')->toString()],
+        ];
     }
 
     public function getForm(): Schema
@@ -48,11 +54,11 @@ class ResetPassword extends AuthPage
     /** @param array<array-key, mixed> $data */
     public function resetPassword(array $data, Request $request): void
     {
-        $credentials = Validator::make([...$data, 'token' => $request->post('token')], [
-            'token' => ['required', 'string'],
-            'email' => ['required', 'string', 'email'],
-            'password' => ['required', 'string', 'confirmed', PasswordRule::defaults()],
-        ])->validate();
+        $credentials = [
+            'token' => $this->submittedString($request->request->all(), 'token'),
+            'email' => $this->submittedString($data, 'email'),
+            'password' => $this->getNewPassword($data),
+        ];
 
         $result = Password::reset($credentials, function (Model & Authenticatable $user, string $password): void {
             abort_unless($this->panel->allowsAccess($user), 403);

@@ -25,6 +25,7 @@ pub struct Page {
     navigation_sort: Option<i32>,
     navigation_group: Option<String>,
     registers_navigation: bool,
+    pub(crate) submits_form_directly: bool,
     schema: Schema,
 }
 
@@ -45,6 +46,7 @@ impl Page {
             navigation_sort: None,
             navigation_group: None,
             registers_navigation: true,
+            submits_form_directly: false,
             schema: Schema::default(),
         }
     }
@@ -132,6 +134,14 @@ impl Page {
         self
     }
 
+    /// Posts the page's single visible form directly instead of calling component methods.
+    /// Use `submit_using()` instead of model persistence. The page redirects after submission.
+    #[must_use]
+    pub fn submit_form_directly(mut self, condition: bool) -> Self {
+        self.submits_form_directly = condition;
+        self
+    }
+
     /// Sets the components that make up the page's content. Components of different types go in a
     /// tuple.
     #[must_use]
@@ -174,39 +184,39 @@ impl Page {
     }
 
     async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
-        tree::resolve(
-            &self.schema,
-            &[],
-            &[],
-            Mode::Live {
-                context,
-                state: context.state(),
-                discover_hidden_schemas: false,
-                schemas_hidden: false,
-            },
-        )
-        .await
+        let tree = tree::root(&self.schema, context).await?;
+        if self.submits_form_directly
+            && tree
+                .entries
+                .iter()
+                .any(|entry| entry.form().is_some_and(|form| form.persistence.is_some()))
+        {
+            return Err(laravel::Error::msg(
+                "use submit_using() instead of model persistence when submitting a form directly",
+            ));
+        }
+        Ok(tree)
     }
 
-    pub(crate) async fn render(&self, context: &Context) -> laravel::Result<RenderedPage> {
+    pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
         let tree = self.tree(context).await?;
-        Ok(RenderedPage {
-            title: self.title_text(),
+        let title = self.title_text();
+        Ok(PageProps {
+            simple: self.is_simple,
+            heading: self.heading.clone().unwrap_or_else(|| title.clone()),
+            title,
+            subheading: self.subheading.clone(),
+            endpoint: if self.submits_form_directly {
+                Endpoint::SubmitUrl(url)
+            } else {
+                Endpoint::MethodsUrl(url)
+            },
+            status: None,
+            submit_data: None,
             schema: tree
                 .render_all(&tree.roots, context, context.state())
                 .await?,
             schema_layout: self.schema.layout.clone(),
-        })
-    }
-
-    pub(crate) async fn props(&self, url: &str, context: &Context) -> laravel::Result<PageProps> {
-        let page = self.render(context).await?;
-        Ok(PageProps {
-            simple: self.is_simple,
-            heading: self.heading.clone().unwrap_or_else(|| page.title.clone()),
-            page,
-            subheading: self.subheading.clone(),
-            methods_url: url.to_owned(),
         })
     }
 
@@ -322,7 +332,7 @@ impl Page {
         maximum(&self.schema.components)
     }
 
-    /// A local account page has no client-selected method or form key.
+    /// A direct submission has no client-selected method or form key.
     pub(crate) async fn submit_once(
         &self,
         context: &Context,
@@ -525,23 +535,28 @@ impl Page {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PageProps {
-    #[serde(flatten)]
-    page: RenderedPage,
+    title: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     simple: bool,
     heading: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     subheading: Option<String>,
-    methods_url: String,
+    #[serde(flatten)]
+    endpoint: Endpoint,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) submit_data: Option<Map<String, Value>>,
+    schema: Vec<Node>,
+    #[serde(skip_serializing_if = "SchemaLayout::is_default")]
+    schema_layout: SchemaLayout,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct RenderedPage {
-    title: String,
-    schema: Vec<Node>,
-    #[serde(skip_serializing_if = "SchemaLayout::is_default")]
-    schema_layout: SchemaLayout,
+enum Endpoint {
+    MethodsUrl(String),
+    SubmitUrl(String),
 }
 
 /// `value`, or `None` when it's empty, which leaves a setting unset.

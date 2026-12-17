@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Actions\Action;
 use Filament\Auth\Pages\Login;
 use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
 use Filament\Auth\Pages\PasswordReset\ResetPassword;
@@ -68,6 +69,37 @@ it('registers simple page classes and instances alongside ordinary pages', funct
         ->assertJsonPath('props.page.schema.0.schema.0.props.content', 'Welcome');
 });
 
+it('can `submitFormDirectly()` on an ordinary page without syncing or flashing the input', function (): void {
+    $submissions = [];
+    Panel::make('admin')->pages([
+        Page::make('join')->submitFormDirectly()->content([
+            Form::make('invitation')
+                ->schema([TextInput::make('code')->required()->minLength(5)])
+                ->submitUsing(static function (array $data) use (&$submissions): void {
+                    $submissions[] = $data;
+                }),
+        ]),
+        SimplePage::make('welcome')->submitFormDirectly()->submitFormDirectly(false),
+    ])->register();
+
+    $routes = Route::getRoutes();
+
+    foreach ($routes as $route) {
+        $route->prepareForSerialization();
+    }
+    Route::setCompiledRoutes($routes->compile());
+
+    $this->get('/admin/welcome', ['X-Inertia' => 'true'])->assertJsonPath('props.page.methodsUrl', '/admin/welcome');
+    $url = '/admin/join?project=harbour';
+    $this->get($url, ['X-Inertia' => 'true'])
+        ->assertJsonPath('props.page.submitUrl', $url)
+        ->assertJsonMissingPath('props.page.methodsUrl')
+        ->assertJsonMissingPath('props.page.simple');
+    $this->post($url, ['code' => 'no'])->assertSessionHasErrors('code')->assertSessionMissing('_old_input');
+    $this->postJson($url, ['code' => 'harbour', 'ignored' => 'extra'])->assertRedirect($url);
+    expect($submissions)->toBe([['code' => 'harbour']]);
+});
+
 it('applies only the last width setting to a centered schema', function (): void {
     $width = Expression::when(Expression::state('layout')->is('wide'), Width::Large, Width::Small);
 
@@ -113,6 +145,9 @@ it('requires an access decision for built-in login and rejects conflicting page 
         ->toThrow(LogicException::class, 'login()');
     expect(static fn () => Panel::make('staff')->login()->canAccessPanel(true)->pages([Page::make('login')])->register())
         ->toThrow(LogicException::class, 'login');
+    expect(static fn () => Panel::make('staff')->login()->canAccessPanel(true)
+        ->logoutAction(static fn (Action $action): Action => $action->action(static fn () => null))->register())
+        ->toThrow(LogicException::class, 'logoutAction()');
 });
 
 it('keeps disabled account routes absent and runs application middleware on the remaining routes after caching', function (): void {
@@ -136,9 +171,12 @@ it('keeps disabled account routes absent and runs application middleware on the 
     Inertia::share('auth', ['user' => null]);
     $this->get('/staff/login', ['X-Panel-Access' => 'allowed', 'X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.auth', ['user' => null])
-        ->assertJsonPath('props.authPage.screen', 'login')
-        ->assertJsonMissingPath('props.authPage.schema.0.schema.0.schema.0.schema')
-        ->assertJsonMissingPath('props.authPage.schema.0.schema.0.schema.1.schema.1.schema');
+        ->assertJsonPath('component', 'filament/Page')
+        ->assertJsonPath('props.page.simple', true)
+        ->assertJsonPath('props.page.submitUrl', '/staff/login')
+        ->assertJsonMissingPath('props.page.methodsUrl')
+        ->assertJsonMissingPath('props.page.schema.0.schema.0.schema.0.schema')
+        ->assertJsonMissingPath('props.page.schema.0.schema.0.schema.1.schema.1.schema');
     $this->get('/staff/register')->assertNotFound();
     $this->post('/staff/password-reset/request')->assertNotFound();
 });
@@ -153,13 +191,13 @@ it('respects field autofocus overrides on both password reset pages', function (
 
     $headers = ['X-Inertia' => 'true'];
     $this->get('/staff/password-reset/request', $headers)->assertOk()
-        ->assertJsonPath('props.authPage.schema.0.schema.0.schema.1.schema.0.props.name', 'email')
-        ->assertJsonMissingPath('props.authPage.schema.0.schema.0.schema.1.schema.0.props.autofocus');
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.schema.0.props.name', 'email')
+        ->assertJsonMissingPath('props.page.schema.0.schema.0.schema.1.schema.0.props.autofocus');
     $this->get('/staff/password-reset/reset?email=asha@example.com', $headers)->assertOk()
-        ->assertJsonPath('props.authPage.schema.1.schema.1.props.name', 'password')
-        ->assertJsonPath('props.authPage.schema.1.schema.1.props.revealable', true)
-        ->assertJsonPath('props.authPage.schema.1.schema.2.props.revealable', false)
-        ->assertJsonMissingPath('props.authPage.schema.1.schema.1.props.autofocus');
+        ->assertJsonPath('props.page.schema.1.schema.1.props.name', 'password')
+        ->assertJsonPath('props.page.schema.1.schema.1.props.revealable', true)
+        ->assertJsonPath('props.page.schema.1.schema.2.props.revealable', false)
+        ->assertJsonMissingPath('props.page.schema.1.schema.1.props.autofocus');
 });
 
 it('can customize just the reset page and fill its fields from the current request', function (): void {
@@ -172,16 +210,17 @@ it('can customize just the reset page and fill its fields from the current reque
 
     $headers = ['X-Inertia' => 'true'];
     $this->get('/office/login', $headers)->assertOk()
-        ->assertJsonPath('props.authPage.schema.0.schema.0.schema.1.schema.1.schema.0.schema.0.props.url', '/office/password-reset/request');
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.schema.1.schema.0.schema.0.props.url', '/office/password-reset/request');
     $this->get('/office/password-reset/request', $headers)->assertOk()
-        ->assertJsonPath('props.authPage.title', 'Forgot password?');
+        ->assertJsonPath('props.page.title', 'Forgot password?');
 
     foreach (['asha@example.com', 'ben@example.com', ''] as $email) {
-        $this->get('/office/password-reset/reset?email=' . $email, $headers)->assertOk()
-            ->assertJsonPath('props.authPage.schema.0.props.heading', 'Choose a staff password')
-            ->assertJsonPath('props.authPage.schema.1.props.state.email', $email)
-            ->assertJsonPath('props.authPage.schema.1.schema.0.props.readOnly', $email !== '')
-            ->assertJsonPath('props.authPage.submitUrl', '/office/password-reset/reset');
+        $this->get('/office/password-reset/reset?token=link&email=' . $email, $headers)->assertOk()
+            ->assertJsonPath('props.page.submitData', ['token' => 'link'])
+            ->assertJsonPath('props.page.schema.0.props.heading', 'Choose a staff password')
+            ->assertJsonPath('props.page.schema.1.props.state.email', $email)
+            ->assertJsonPath('props.page.schema.1.schema.0.props.readOnly', $email !== '')
+            ->assertJsonPath('props.page.submitUrl', '/office/password-reset/reset');
     }
 });
 
@@ -194,7 +233,7 @@ it('sets the password reveal default across account forms on each request', func
             $response = $this->get("/staff/{$path}", ['X-Inertia' => 'true', ...($reveal ? ['X-Reveal' => 'yes'] : [])])->assertOk();
 
             foreach ($fields as $index) {
-                $response->assertJsonPath("props.authPage.schema.0.schema.0.schema.1.schema.{$index}.props.revealable", $reveal);
+                $response->assertJsonPath("props.page.schema.0.schema.0.schema.1.schema.{$index}.props.revealable", $reveal);
             }
         }
     }

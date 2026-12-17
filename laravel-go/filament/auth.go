@@ -84,6 +84,14 @@ func (p *Panel) LoginPage(configure func(*LoginPage)) *Panel {
 	return p
 }
 
+// LogoutAction customizes the sign-out URL action on protected pages and
+// the email verification prompt. It cannot open a modal or another surface.
+func (p *Panel) LogoutAction(configure func(*Action)) *Panel {
+	p.logoutAction = configure
+
+	return p
+}
+
 // Registration lets visitors create an account with a name, email and password.
 func (p *Panel) Registration() *Panel {
 	p.registration = true
@@ -221,7 +229,7 @@ func (p *Panel) sessionKey(name string) string {
 }
 
 func (a *PanelLogin[U]) registerRoutes(route *routing.Router, screens []authScreen) {
-	assets := a.assets("node_modules/@filament-hq/ui/react/pages/auth.tsx")
+	assets := a.assets()
 	name := "filament." + a.id + ".auth."
 	guest := route.Middleware(web.MiddlewareFunc(a.guest))
 	for _, screen := range screens {
@@ -231,7 +239,7 @@ func (a *PanelLogin[U]) registerRoutes(route *routing.Router, screens []authScre
 		}
 		path := a.authURL(screen.page.slug)
 		group.Get(path, a.show(screen)).Name(name + screen.name).Middleware(assets)
-		group.Post(path, a.submit(screen)).Name(name + screen.name + ".submit").Middleware(authThrottle(screen.name))
+		group.Post(path, a.submit(screen)).Name(name + screen.name + ".submit").Middleware(authThrottle(screen.name)).Limits(web.Limits{Body: maxMethodBody})
 		if screen.name == "resetPassword" {
 			a.resetRoute = mailRoute(route, "password.reset", name+"reset", path+"/{token}")
 			guest.Get(a.resetRoute.path, a.show(screen)).Name(a.resetRoute.name).Middleware(assets)
@@ -264,14 +272,14 @@ func authThrottle(screen string) web.Middleware {
 		if screen == "login" {
 			input, err := r.Bind[map[string]any]()
 			if err != nil {
-				return authFailure(r, err)
+				return submissionFailure(r, err)
 			}
 			email, _ := input["email"].(string)
 			key += "|" + strings.ToLower(email)
 		}
 		if _, err := rate.Attempt(r, key, rate.PerMinute(6)); err != nil {
 			if limit, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok && r.Header.Get("X-Inertia") != "" {
-				return authFailure(r, limit.On("rateLimit", "Too many attempts. Please try again in a minute."))
+				return submissionFailure(r, limit.On("rateLimit", "Too many attempts. Please try again in a minute."))
 			}
 
 			return web.Fail(err)
@@ -333,32 +341,14 @@ func (a *PanelLogin[U]) afterLogin(r *web.Request, user *U) *web.Response {
 	return web.Redirect(cmp.Or(intended, a.path))
 }
 
-type authPageProps struct {
-	Screen       string       `json:"screen"`
-	Title        string       `json:"title"`
-	Schema       []wireNode   `json:"schema"`
-	SchemaLayout schemaLayout `json:"schemaLayout,omitzero"`
-	SubmitURL    string       `json:"submitUrl"`
-	Token        *string      `json:"token,omitempty"`
-	Status       string       `json:"status,omitempty"`
-}
-
 func (a *PanelLogin[U]) show(screen authScreen) web.Handler {
 	return func(r *web.Request) *web.Response {
-		page := screen.page
-		schema, err := page.render(a.withMemo(r, page))
-		if err != nil {
-			return web.Fail(err)
-		}
-		props := authPageProps{
-			Screen: screen.name, Title: page.displayTitle(), Schema: schema,
-			SchemaLayout: page.content.wireLayout(), SubmitURL: a.authURL(page.slug),
-		}
+		view := pageView{url: a.url(screen.page), showActions: screen.name == "verifyEmail"}
+		view.status, _ = r.Session().Value[string](a.sessionKey("status"))
 		if screen.name == "resetPassword" {
-			props.Token = new(cmp.Or(r.PathValue("token"), r.URL.Query().Get("token")))
+			view.submitData = map[string]string{"token": cmp.Or(r.PathValue("token"), r.URL.Query().Get("token"))}
 		}
-		props.Status, _ = r.Session().Value[string](a.sessionKey("status"))
 
-		return inertia.Render("filament/Auth", inertia.Props{"panel": a.props(r, nil), "authPage": props})
+		return a.renderPage(r, screen.page, view)
 	}
 }

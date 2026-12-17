@@ -32,11 +32,20 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 	slugs := map[string]int{}
 	if p.auth != nil {
 		list(p.auth.checkAuth()...)
+		actions, err := resolveTree(p.actions, nil, resolveMode{})
+		if err != nil {
+			return nil, err
+		}
+		actionProblems, err := actions.check(location{"panel", p.id})
+		if err != nil {
+			return nil, err
+		}
+		list(actionProblems...)
 		for _, screen := range screens {
 			pages = append(pages, screen.page)
 		}
 		slugs["logout"] = 1
-	} else if p.registration || p.passwordReset || p.verification || p.loginPage != nil || p.registrationPage != nil ||
+	} else if p.registration || p.passwordReset || p.verification || p.loginPage != nil || p.logoutAction != nil || p.registrationPage != nil ||
 		p.requestPasswordResetPage != nil || p.resetPasswordPage != nil || p.emailVerificationPage != nil {
 		list(location{"panel", p.id}.problem("built-in account pages require Login"))
 	}

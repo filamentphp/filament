@@ -7,10 +7,11 @@ mod user;
 
 use std::sync::{Arc, Mutex};
 
+use filament::actions::Action;
 use filament::auth::Registration;
 use filament::forms::{Form, TextInput};
 use filament::persistence::ModelPersistence;
-use filament::schemas::{Section, Text};
+use filament::schemas::{Method, Section, Text};
 use filament::{Context, Page, Panel, Subject};
 use laravel::auth::{Auth, ResetPasswordEmail, VerificationEmail};
 use laravel::foundation::ApplicationBuilder;
@@ -59,6 +60,7 @@ fn app() -> Application {
             providers.add(
                 Panel::new("projects")
                     .login::<User>()
+                    .logout_action(|action| action.label("Leave workspace"))
                     .login_page(|page| {
                         page.form(|fields| fields.password(|password| password.revealable(false)))
                     })
@@ -107,7 +109,7 @@ async fn password_reveal_defaults_are_resolved_on_each_request() {
             let response = request.await;
             for index in fields {
                 response.assert_inertia().equals(
-                    &format!("authPage.schema.0.schema.0.schema.1.schema.{index}.props.revealable"),
+                    &format!("page.schema.0.schema.0.schema.1.schema.{index}.props.revealable"),
                     reveal,
                 );
             }
@@ -158,6 +160,63 @@ async fn registration_validates_and_transforms_the_configured_fields_before_crea
         );
     })
     .await;
+}
+
+#[laravel::test]
+async fn built_in_handlers_reject_missing_or_unusable_credentials_after_field_transforms() {
+    let app = configure()
+        .with_providers(|providers| {
+            let change_password =
+                |field: TextInput| field.submit_using(|_, _| async { Ok("short".into()) });
+            providers.add(
+                Panel::new("team")
+                    .login::<User>()
+                    .can_access_panel(true)
+                    .login_page(|page| page.form(|fields| [fields.password]))
+                    .registration(create_user)
+                    .registration_page(|page| {
+                        page.form(move |fields| fields.password(change_password))
+                    })
+                    .password_reset()
+                    .request_password_reset_page(|page| {
+                        page.form(|fields| {
+                            fields.email(|email| {
+                                email.submit_using(|_, _| async { Ok(json!(["invalid"])) })
+                            })
+                        })
+                    })
+                    .reset_password_page(|page| {
+                        page.form(move |fields| fields.password(change_password))
+                    }),
+            );
+            providers.add(
+                Panel::new("staff")
+                    .login::<User>()
+                    .can_access_panel(true)
+                    .registration(create_user)
+                    .registration_page(|page| {
+                        page.form(|fields| {
+                            fields.name(|name| name.submit_using(|_, _| async { Ok("  ".into()) }))
+                        })
+                    }),
+            );
+        })
+        .create();
+    let mut input = registration();
+    input["token"] = "token".into();
+    for (url, field) in [
+        ("/team/login", "email"),
+        ("/team/register", "password"),
+        ("/team/password-reset/request", "email"),
+        ("/team/password-reset/reset", "password"),
+        ("/staff/register", "name"),
+    ] {
+        app.post(url)
+            .json(input.clone())
+            .await
+            .assert_invalid(&[field]);
+    }
+    app.assert_database_count("users", 0).await;
 }
 
 #[laravel::test]
@@ -294,6 +353,8 @@ fn record_submissions(submissions: Arc<Mutex<Vec<Value>>>) -> impl Fn(Form) -> F
 async fn custom_registration_and_password_handlers_replace_the_operations_and_success_messages() {
     let submissions = Arc::new(Mutex::new(Vec::new()));
     let handle = record_submissions(Arc::clone(&submissions));
+    let password =
+        |field: TextInput| field.validation_messages([("confirmed", "Passwords must match.")]);
     let app = configure()
         .with_providers(move |providers| {
             providers.add(
@@ -301,14 +362,20 @@ async fn custom_registration_and_password_handlers_replace_the_operations_and_su
                     .login::<User>()
                     .can_access_panel(true)
                     .registration(create_user)
-                    .registration_page(|page| page.form_content_component(handle.clone()))
+                    .registration_page(|page| {
+                        page.form(move |fields| fields.password(password))
+                            .form_content_component(handle.clone())
+                    })
                     .password_reset()
                     .request_password_reset_page(|page| {
                         page.form_content_component(handle.clone())
                             .form(|fields| [fields.email.label("Account email")])
                             .submit_action_label("Send link")
                     })
-                    .reset_password_page(|page| page.form_content_component(handle)),
+                    .reset_password_page(|page| {
+                        page.form(move |fields| fields.password(password))
+                            .form_content_component(handle)
+                    }),
             );
         })
         .create();
@@ -316,22 +383,48 @@ async fn custom_registration_and_password_handlers_replace_the_operations_and_su
     app.get("/team/password-reset/request")
         .await
         .assert_inertia()
-        .equals("authPage.schema.0.type", "center")
-        .equals("authPage.schema.0.schema.0.type", "section")
-        .equals("authPage.schema.0.schema.0.schema.0.type", "simple-header")
+        .equals("page.schema.0.type", "center")
+        .equals("page.schema.0.schema.0.type", "section")
+        .equals("page.schema.0.schema.0.schema.0.type", "simple-header")
         .equals(
-            "authPage.schema.0.schema.0.schema.1.props.submitActionLabel",
+            "page.schema.0.schema.0.schema.1.props.submitActionLabel",
             "Send link",
         )
         .equals(
-            "authPage.schema.0.schema.0.schema.1.schema.0.props.label",
+            "page.schema.0.schema.0.schema.1.schema.0.props.label",
             "Account email",
         );
 
-    let mut reset = registration();
+    for path in ["register", "password-reset/reset"] {
+        let mut input = registration();
+        input["password_confirmation"] = "different".into();
+        app.post(format!("/team/{path}"))
+            .json(input.clone())
+            .await
+            .assert_invalid_messages(&[("password", "Passwords must match.")]);
+        input["password"] = "short".into();
+        input["password_confirmation"] = "short".into();
+        app.post(format!("/team/{path}"))
+            .json(input)
+            .await
+            .assert_invalid(&["password"]);
+    }
+    let mut input = registration();
+    input["name"] = "x".repeat(256).into();
+    app.post("/team/register")
+        .json(input)
+        .await
+        .assert_invalid(&["name"]);
+
+    let mut registered = registration();
+    registered
+        .as_object_mut()
+        .expect("registration")
+        .remove("password_confirmation");
+    let mut reset = registered.clone();
     reset.as_object_mut().expect("registration").remove("name");
     for (page, destination, expected) in [
-        ("register", "/team/register", registration()),
+        ("register", "/team/register", registered),
         (
             "password-reset/request",
             "/team/password-reset/request",
@@ -394,7 +487,7 @@ async fn a_replacement_form_without_a_handler_validates_but_does_not_register_a_
 }
 
 #[laravel::test]
-async fn account_forms_reject_persistence_before_resolving_the_model() {
+async fn direct_pages_reject_persistence_before_resolving_the_model() {
     let app = configure()
         .with_providers(|providers| {
             let persistent = |form: Form| {
@@ -412,14 +505,22 @@ async fn account_forms_reject_persistence_before_resolving_the_model() {
                     .can_access_panel(true)
                     .login_page(|page| page.form_content_component(persistent)),
             );
-            providers.add(
-                Panel::new("public")
-                    .pages([Page::new("profile").content([persistent(Form::new("profile"))])]),
-            );
+            providers.add(Panel::new("public").pages([
+                Page::new("profile").content([persistent(Form::new("profile"))]),
+                Page::new("direct").submit_form_directly(true).content([
+                    Form::new("preferences"),
+                    persistent(Form::new("profile")).hidden(true),
+                ]),
+            ]));
         })
         .create();
 
     app.get("/public/profile").await.assert_not_found();
+    app.get("/public/direct").await.assert_status(500);
+    app.post("/public/direct")
+        .json(json!({}))
+        .await
+        .assert_status(500);
     app.get("/team/login").await.assert_status(500);
     app.post("/team/login")
         .json(registration())
@@ -496,7 +597,15 @@ async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_r
     app.get(prompt)
         .with_cookies_from(&signed_in)
         .await
-        .assert_ok();
+        .assert_ok()
+        .assert_inertia()
+        .equals("panel.navigation", json!([]))
+        .equals("panel.actions.0.type", "button")
+        .equals("panel.actions.0.key", "logout")
+        .equals("panel.actions.0.props.label", "Sign out")
+        .equals("panel.actions.0.props.color", "gray")
+        .equals("panel.actions.0.props.url", "/team/logout")
+        .equals("panel.actions.0.props.postToUrl", true);
     app.post(prompt)
         .with_cookies_from(&signed_in)
         .await
@@ -564,15 +673,51 @@ async fn login_requires_an_explicit_access_policy_and_its_own_routes() {
 }
 
 #[laravel::test]
+async fn logout_requires_a_valid_url_action_at_boot() {
+    type Configure = fn(Action) -> Action;
+    let cases: [(Configure, &str); 5] = [
+        (Action::submit, "URL action"),
+        (
+            |action| action.action(Method::write(|_, _: Value| async { Ok(()) })),
+            "URL action",
+        ),
+        (|action| action.requires_confirmation(true), "URL action"),
+        (|action| action.url(" "), "URL action"),
+        (
+            |_| Action::new("").url("/sign-out"),
+            "an action needs a key",
+        ),
+    ];
+    for (configure, message) in cases {
+        let error = common::configure([])
+            .with_providers(move |providers| {
+                providers.add(
+                    Panel::new("staff")
+                        .login::<User>()
+                        .can_access_panel(true)
+                        .logout_action(configure),
+                );
+            })
+            .create()
+            .boot()
+            .await
+            .expect_err("unsupported logout action")
+            .to_string();
+        assert!(error.contains(message), "{error}");
+    }
+}
+
+#[laravel::test]
 async fn clearing_the_login_title_uses_the_page_fallback_for_the_heading_and_submit_button() {
     app()
         .get("/staff/login")
         .await
         .assert_inertia()
-        .equals("authPage.title", "Login")
-        .equals("authPage.schema.0.schema.0.schema.0.props.heading", "Login")
+        .equals("page.title", "Login")
+        .equals("page.heading", "Login")
+        .equals("page.schema.0.schema.0.schema.0.props.heading", "Login")
         .equals(
-            "authPage.schema.0.schema.0.schema.1.props.submitActionLabel",
+            "page.schema.0.schema.0.schema.1.props.submitActionLabel",
             "Login",
         );
 }
@@ -580,71 +725,122 @@ async fn clearing_the_login_title_uses_the_page_fallback_for_the_heading_and_sub
 #[laravel::test]
 async fn account_schemas_use_the_final_panel_path_and_keep_independent_page_settings() {
     let app = app();
-    app.get("/work/login")
-        .await
+    let response = app.get("/work/login").await;
+    assert_eq!(
+        common::view_data(&response)["filament"]["page"],
+        "node_modules/@filament-hq/ui/react/pages/page.tsx"
+    );
+    response
         .assert_inertia()
-        .equals("authPage.schema.0.type", "center")
-        .equals("authPage.schema.0.props.maxWidth", "md")
-        .equals("authPage.schema.0.schema.0.type", "section")
-        .missing("authPage.methodsUrl")
+        .component("filament/Page")
+        .missing("panel.actions")
+        .missing("page.submitData")
+        .equals("page.simple", true)
+        .equals("page.schema.0.type", "center")
+        .equals("page.schema.0.props.maxWidth", "md")
+        .equals("page.schema.0.schema.0.type", "section")
+        .missing("page.methodsUrl")
         .equals(
-            "authPage.schema.0.schema.0.schema.0.schema.1.props.url",
+            "page.schema.0.schema.0.schema.0.schema.1.props.url",
             "/work/register",
         )
         .equals(
-            "authPage.schema.0.schema.0.schema.1.schema.1.props.revealable",
+            "page.schema.0.schema.0.schema.1.schema.1.props.revealable",
             false,
         )
         .equals(
-            "authPage.schema.0.schema.0.schema.1.schema.1.schema.0.schema.0.props.url",
+            "page.schema.0.schema.0.schema.1.schema.1.schema.0.schema.0.props.url",
             "/work/password-reset/request",
         )
         .equals(
-            "authPage.schema.0.schema.0.schema.1.props.state.remember",
+            "page.schema.0.schema.0.schema.1.props.state.remember",
             false,
         );
     app.get("/work/register")
         .await
         .assert_inertia()
-        .equals("authPage.title", "Join the team")
-        .equals("authPage.submitUrl", "/work/register")
-        .equals("authPage.schema.0.props.heading", "Create an account")
-        .missing("authPage.schema.0.props.logo")
-        .equals("authPage.schema.0.schema.0.props.url", "/work/login")
-        .equals("authPage.schema.1.props.submitActionLabel", "Join")
-        .equals("authPage.schema.1.schemaLayout.columns.lg", 2)
-        .equals("authPage.schema.1.schema.0.props.label", "Full name")
-        .equals(
-            "authPage.schema.1.schema.3.props.autocomplete",
-            "new-password",
-        );
+        .equals("page.title", "Join the team")
+        .equals("page.submitUrl", "/work/register")
+        .equals("page.schema.0.props.heading", "Create an account")
+        .missing("page.schema.0.props.logo")
+        .equals("page.schema.0.schema.0.props.url", "/work/login")
+        .equals("page.schema.1.props.submitActionLabel", "Join")
+        .equals("page.schema.1.schemaLayout.columns.lg", 2)
+        .equals("page.schema.1.schema.0.props.label", "Full name")
+        .equals("page.schema.1.schema.0.props.maxLength", 255)
+        .equals("page.schema.1.schema.1.props.maxLength", 255)
+        .equals("page.schema.1.schema.3.props.autocomplete", "new-password");
     app.get("/work/password-reset/request")
         .await
         .assert_inertia()
         .equals(
-            "authPage.schema.0.schema.0.schema.1.schema.0.props.label",
+            "page.schema.0.schema.0.schema.1.schema.0.props.label",
             "Account email",
         )
         .equals(
-            "authPage.schema.0.schema.0.schema.1.props.submitActionLabel",
+            "page.schema.0.schema.0.schema.1.props.submitActionLabel",
             "Send email",
         );
     app.get("/work/password-reset/reset")
         .await
         .assert_inertia()
         .equals(
-            "authPage.schema.0.schema.0.schema.0.schema.0.props.content",
+            "page.schema.0.schema.0.schema.0.schema.0.props.content",
             "Choose a new password.",
         )
-        .equals("authPage.schema.0.schema.0.schema.1.props.state.email", "")
+        .equals("page.schema.0.schema.0.schema.1.props.state.email", "")
         .equals(
-            "authPage.schema.0.schema.0.schema.1.schema.0.props.readOnly",
+            "page.schema.0.schema.0.schema.1.schema.0.props.readOnly",
             false,
         )
         .equals(
-            "authPage.schema.0.schema.0.schema.1.schema.0.props.autofocus",
+            "page.schema.0.schema.0.schema.1.schema.0.props.autofocus",
             true,
         );
+}
+
+#[laravel::test]
+async fn registration_checks_the_provider_before_custom_handlers_and_handles_late_collisions() {
+    let submissions = Arc::new(Mutex::new(Vec::new()));
+    let handle = record_submissions(Arc::clone(&submissions));
+    let app = configure()
+        .with_providers(move |providers| {
+            let panel = |id| {
+                Panel::new(id)
+                    .login::<User>()
+                    .can_access_panel(true)
+                    .registration(create_user)
+            };
+            providers.add(panel("team"));
+            providers
+                .add(panel("custom").registration_page(|page| page.form_content_component(handle)));
+            providers.add(panel("alias").registration_page(|page| {
+                page.form(|fields| {
+                    fields.email(|email| {
+                        email.submit_using(|_, _| async { Ok("asha+projects@example.com".into()) })
+                    })
+                })
+            }));
+        })
+        .create();
+    app.post("/team/register")
+        .json(registration())
+        .await
+        .assert_authenticated();
+    app.post("/custom/register")
+        .json(registration())
+        .await
+        .assert_invalid(&["email"]);
+    assert!(submissions.lock().expect("submissions").is_empty());
+
+    let mut alias = registration();
+    alias["email"] = "alias@example.com".into();
+    app.post("/alias/register")
+        .json(alias)
+        .await
+        .assert_invalid(&["email"])
+        .assert_guest();
+    app.assert_database_count("users", 1).await;
 }
 
 #[laravel::test]
@@ -719,7 +915,9 @@ async fn access_is_checked_before_login_and_on_each_request_including_uploads() 
         .assert_ok()
         .assert_json_path("encryptHistory", true)
         .assert_inertia()
-        .equals("panel.logoutUrl", "/work/logout");
+        .equals("panel.actions.0.props.label", "Leave workspace")
+        .equals("panel.actions.0.props.url", "/work/logout")
+        .equals("panel.actions.0.props.postToUrl", true);
     app.scope(async || {
         let mut user = User::query().first().await.expect("query").expect("user");
         update!(user { name: "Ben" }).await.expect("change role");
@@ -810,7 +1008,7 @@ async fn reset_links_use_the_originating_panel_and_check_access_before_sending_a
         .await
         .assert_inertia()
         .equals(
-            "authPage.status",
+            "page.status",
             "If your account exists, we’ve emailed you a password reset link.",
         );
     let messages = mail.queued::<ResetPasswordEmail>();
@@ -820,21 +1018,22 @@ async fn reset_links_use_the_originating_panel_and_check_access_before_sending_a
         .await
         .assert_ok()
         .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.1.props.state.email", email)
         .equals(
-            "authPage.schema.0.schema.0.schema.1.props.state.email",
-            email,
-        )
-        .equals(
-            "authPage.schema.0.schema.0.schema.1.schema.0.props.readOnly",
+            "page.schema.0.schema.0.schema.1.schema.0.props.readOnly",
             true,
         )
         .equals(
-            "authPage.schema.0.schema.0.schema.1.schema.1.props.autofocus",
+            "page.schema.0.schema.0.schema.1.schema.1.props.autofocus",
             true,
         )
-        .missing("authPage.schema.0.schema.0.schema.1.props.state.token")
-        .equals("authPage.token", link.token.clone())
-        .equals("authPage.submitUrl", "/work/password-reset/reset");
+        .missing("page.schema.0.schema.0.schema.1.props.state.token")
+        .equals("page.submitData", json!({"token": link.token}))
+        .equals("page.submitUrl", "/work/password-reset/reset");
+    app.post(&link.url)
+        .json(registration())
+        .await
+        .assert_invalid(&["token"]);
     app.post("/work/password-reset/reset")
         .json(json!({"email": email, "password": "short", "password_confirmation": "short", "token": link.token}))
         .await.assert_invalid(&["password"]);

@@ -9,7 +9,6 @@ use Filament\Forms\Components\TextInput;
 use Filament\Schema;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 class Login extends AuthPage
@@ -52,7 +51,7 @@ class Login extends AuthPage
     /** @param array<array-key, mixed> $data */
     public function authenticate(array $data): void
     {
-        $credentials = Validator::make($data, ['email' => ['required', 'string', 'email'], 'password' => ['required', 'string']])->validate();
+        $credentials = $this->getCredentialsFromFormData($data);
 
         /** @var SessionGuard $guard */
         $guard = Auth::guard();
@@ -62,6 +61,18 @@ class Login extends AuthPage
         }
     }
 
+    /**
+     * @param  array<array-key, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function getCredentialsFromFormData(array $data): array
+    {
+        return [
+            'email' => $this->submittedString($data, 'email'),
+            'password' => $this->submittedString($data, 'password'),
+        ];
+    }
+
     protected function getEmailFormComponent(): TextInput
     {
         return parent::getEmailFormComponent()->autofocus();
@@ -69,7 +80,7 @@ class Login extends AuthPage
 
     protected function getPasswordFormComponent(): TextInput
     {
-        $password = parent::getPasswordFormComponent()->autocomplete('current-password');
+        $password = $this->getPasswordInput()->autocomplete('current-password');
 
         if ($url = $this->panel->getRequestPasswordResetUrl()) {
             $password->hintAction(Action::make('requestPasswordReset')->label('Forgot password?')->link()->url($url));

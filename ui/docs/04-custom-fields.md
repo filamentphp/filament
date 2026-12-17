@@ -189,6 +189,8 @@ Pass the backend's option `label` and selected `optionLabels` through unchanged.
 
 ## Sending changes to the server
 
+On pages that [submit a form directly](pages-and-schemas#submitting-a-form-directly), edits stay local until submission. Give your input the field's full `name` so the browser includes it in the form.
+
 Call `setValue()` as the user types, `commit()` when they choose a value, and `blurred()` when they leave the field. For a live field, configured in [Laravel PHP](../../laravel-php/docs/04-forms/05-live-updates.md), [Laravel Rust](../../laravel-rust/docs/04-forms/05-live-updates.md) or [Laravel Go](../../laravel-go/docs/04-forms/05-live-updates.md), these decide when the form sends the change:
 
 - `setValue()` waits for a pause of `live.debounce` milliseconds, or 300 by default. With `live.onBlur`, it waits for `blurred()` instead.

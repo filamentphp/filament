@@ -3124,11 +3124,7 @@ func checkConformance(request, expected map[string]any, response *webtest.Respon
 			page, _ := body.(map[string]any)
 			props, _ := page["props"].(map[string]any)
 			problems = conforms(contract, "Panel", props["panel"], "$.props.panel", problems)
-			if page["component"] == "filament/Auth" {
-				problems = conforms(contract, "AuthPage", props["authPage"], "$.props.authPage", problems)
-			} else {
-				problems = conforms(contract, "Page", props["page"], "$.props.page", problems)
-			}
+			problems = conforms(contract, "Page", props["page"], "$.props.page", problems)
 		}
 	}
 
@@ -3239,7 +3235,7 @@ func compileContract(t *testing.T, path string) map[string]*jsonschema.Schema {
 
 	types := map[string]*jsonschema.Schema{}
 
-	for _, name := range []string{"MethodResponse", "Panel", "Page", "AuthPage", "UploadFile", "UploadTicket", "MultipartUploadTicket", "UploadDestination"} {
+	for _, name := range []string{"MethodResponse", "Panel", "Page", "UploadFile", "UploadTicket", "MultipartUploadTicket", "UploadDestination"} {
 		if types[name], err = compiler.Compile("contract.schema.json#/definitions/" + name); err != nil {
 			t.Fatal(err)
 		}
@@ -3266,6 +3262,16 @@ func navigationConformancePanel() *filament.Panel {
 		filament.NewPage("billing").NavigationGroup("Settings").NavigationSort(-2),
 		filament.NewPage("reports").NavigationLabel("All reports").NavigationIcon(filament.HeroiconChartBar).NavigationSort(2),
 		filament.NewPage("audit").RegisterNavigation(false),
+		filament.NewPage("join").RegisterNavigation(false).SubmitFormDirectly(true).Content(filament.NewSchema(
+			forms.NewForm("invitation").Schema(filament.NewSchema(forms.NewTextInput("code").Required(true).MinLength(5))).
+				SubmitUsing(func(_ *filament.Context, values map[string]any) error {
+					if values["code"] == "expired" {
+						return &web.InputError{Fields: validation.Errors{{Field: "code", Messages: []string{"Invitation expired."}}}}
+					}
+
+					return nil
+				}),
+		)),
 		filament.NewSimplePage("welcome").Content(filament.NewSchema(
 			schemas.NewCenter().MaxWidth(filament.WidthLarge).Schema(filament.NewSchema(
 				forms.NewForm("project").Schema(filament.NewSchema(

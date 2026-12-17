@@ -3,7 +3,6 @@
 export type {
     AffixProps,
     Alignment,
-    AuthPage,
     CenterProps,
     CollectionItemProps,
     Color,

@@ -20,20 +20,20 @@ import (
 func TestRegistrationAndSignedVerificationReturnToTheWorkspace(t *testing.T) {
 	client := tests.New(t)
 	emails := mailtest.New(client)
-	const section = "authPage.schema.0.schema.0"
+	const section = "page.schema.0.schema.0"
 	client.Get("/account/dashboard?project=harbour").AssertRedirect("/account/login").
-		AssertInertia("filament/Auth").AssertProp("panel.brandName", "Workspace").
+		AssertInertia("filament/Page").AssertProp("panel.brandName", "Workspace").
 		AssertProp(section+".schema.0.schema.1.props.url", "/account/register").
 		AssertProp(section+".schema.1.schema.1.schema.0.schema.0.props.url", "/account/password-reset/request")
 	client.Get("/account/register").AssertProp(section+".schema.1.schema.0.props.label", "Full name")
 	form := url.Values{"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"example password"}}
 	client.Post("/account/register", form).AssertAuthenticated().AssertRedirect("/account/email-verification/prompt").
-		AssertProp("authPage.screen", "verifyEmail").AssertProp("panel.logoutUrl", "/account/logout")
+		AssertProp("page.submitUrl", "/account/email-verification/prompt").AssertProp("panel.actions.0.props.url", "/account/logout")
 	client.Get("/account/email-verification/prompt").Reload().AssertJSONPath("encryptHistory", true)
 	emails.AssertQueuedTimes[auth.VerificationEmail](1)
 	client.PostJSON("/account/dashboard", nil).AssertForbidden()
 	client.WithHeader("X-Filament-Upload", "metadata").PostJSON("/account/dashboard", nil).AssertForbidden()
-	client.Post("/account/email-verification/prompt", nil).AssertProp("authPage.status", "A new verification link has been sent.")
+	client.Post("/account/email-verification/prompt", nil).AssertProp("page.status", "A new verification link has been sent.")
 	emails.AssertQueuedTimes[auth.VerificationEmail](2)
 	link, err := url.Parse(emails.Queued[auth.VerificationEmail]()[1].Mailable.URL)
 	if err != nil {
@@ -74,9 +74,9 @@ func TestAccountLinksKeepThePanelWhenTheAppDefinesItsOwnMailRoutes(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client.Get(link.RequestURI()).AssertProp("authPage.screen", "resetPassword").
-		AssertProp("authPage.token", strings.TrimPrefix(link.Path, "/account/password-reset/reset/")).
-		AssertProp("authPage.submitUrl", "/account/password-reset/reset")
+	client.Get(link.RequestURI()).AssertInertia("filament/Page").
+		AssertProp("page.submitData.token", strings.TrimPrefix(link.Path, "/account/password-reset/reset/")).
+		AssertProp("page.submitUrl", "/account/password-reset/reset")
 }
 
 func TestAccountPagesEnforceTheApplicationPasswordPolicy(t *testing.T) {

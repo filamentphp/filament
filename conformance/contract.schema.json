@@ -13,8 +13,12 @@
                 "brandName": {
                     "type": "string"
                 },
-                "logoutUrl": {
-                    "type": "string"
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "Actions in the top bar or below a simple page."
                 },
                 "navigation": {
                     "type": "array",
@@ -32,323 +36,6 @@
             ],
             "additionalProperties": false,
             "description": "The panel a page belongs to, sent as the `panel` prop."
-        },
-        "NavigationGroup": {
-            "type": "object",
-            "properties": {
-                "label": {
-                    "type": "string",
-                    "description": "Absent for pages without a group."
-                },
-                "icon": {
-                    "type": "string"
-                },
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/NavigationItem"
-                    }
-                }
-            },
-            "required": [
-                "items"
-            ],
-            "additionalProperties": false,
-            "description": "Pages in the panel's navigation that share a group, or have none."
-        },
-        "NavigationItem": {
-            "type": "object",
-            "properties": {
-                "label": {
-                    "type": "string"
-                },
-                "url": {
-                    "type": "string"
-                },
-                "icon": {
-                    "type": "string",
-                    "description": "The page's active icon when it's active, otherwise its icon."
-                },
-                "active": {
-                    "type": "boolean"
-                }
-            },
-            "required": [
-                "label",
-                "url",
-                "active"
-            ],
-            "additionalProperties": false,
-            "description": "A link in the panel's navigation."
-        },
-        "UploadFile": {
-            "type": "object",
-            "properties": {
-                "reference": {
-                    "type": "string",
-                    "description": "A temporary reference starting with `tmp:` or an application identifier."
-                },
-                "size": {
-                    "type": "integer",
-                    "description": "Bytes.",
-                    "minimum": 0
-                },
-                "mimeType": {
-                    "type": "string"
-                },
-                "thumbnailUrl": {
-                    "type": "string",
-                    "description": "An optional display image, never used for opening or editing."
-                },
-                "previewUrl": {
-                    "type": "string"
-                },
-                "openUrl": {
-                    "type": "string",
-                    "description": "Overrides the preview destination for Open, without changing the editor source."
-                },
-                "downloadUrl": {
-                    "type": "string"
-                }
-            },
-            "required": [
-                "reference",
-                "size",
-                "mimeType"
-            ],
-            "additionalProperties": false,
-            "description": "Authorized metadata returned by an upload endpoint, never a storage path."
-        },
-        "UploadDestination": {
-            "type": "object",
-            "properties": {
-                "url": {
-                    "type": "string"
-                },
-                "headers": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                }
-            },
-            "required": [
-                "url",
-                "headers"
-            ],
-            "additionalProperties": false,
-            "description": "A signed PUT destination for one file or one multipart upload part."
-        },
-        "MultipartUploadTicket": {
-            "type": "object",
-            "properties": {
-                "ticket": {
-                    "type": "string"
-                }
-            },
-            "required": [
-                "ticket"
-            ],
-            "additionalProperties": false,
-            "description": "An opaque handle for one S3 multipart upload."
-        },
-        "UploadTicket": {
-            "type": "object",
-            "properties": {
-                "url": {
-                    "type": "string"
-                },
-                "headers": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "ticket": {
-                    "type": "string"
-                }
-            },
-            "required": [
-                "headers",
-                "ticket",
-                "url"
-            ],
-            "additionalProperties": false,
-            "description": "Only the panel can exchange a whole-file upload ticket for a file."
-        },
-        "ColumnCount": {
-            "type": "integer",
-            "description": "A column count or numeric span.",
-            "minimum": 1
-        },
-        "SchemaLayout": {
-            "type": "object",
-            "properties": {
-                "columns": {
-                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
-                },
-                "gap": {
-                    "type": "string",
-                    "enum": [
-                        "compact",
-                        "none"
-                    ]
-                },
-                "alignment": {
-                    "type": "string",
-                    "enum": [
-                        "start",
-                        "center",
-                        "end",
-                        "between"
-                    ]
-                }
-            },
-            "additionalProperties": false,
-            "description": "The grid for a schema's immediate children.",
-            "minProperties": 1
-        },
-        "Responsive<ColumnCount>": {
-            "type": "object",
-            "properties": {
-                "default": {
-                    "$ref": "#/definitions/ColumnCount"
-                },
-                "sm": {
-                    "$ref": "#/definitions/ColumnCount"
-                },
-                "md": {
-                    "$ref": "#/definitions/ColumnCount"
-                },
-                "lg": {
-                    "$ref": "#/definitions/ColumnCount"
-                },
-                "xl": {
-                    "$ref": "#/definitions/ColumnCount"
-                },
-                "2xl": {
-                    "$ref": "#/definitions/ColumnCount"
-                }
-            },
-            "additionalProperties": false,
-            "description": "Each value applies from its viewport breakpoint until the next supplied value.",
-            "minProperties": 1
-        },
-        "ColumnSpan": {
-            "$ref": "#/definitions/Responsive%3C(ColumnCount%7C%22full%22)%3E"
-        },
-        "Responsive<(ColumnCount|\"full\")>": {
-            "type": "object",
-            "properties": {
-                "default": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ColumnCount"
-                        },
-                        {
-                            "type": "string",
-                            "const": "full"
-                        }
-                    ]
-                },
-                "sm": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ColumnCount"
-                        },
-                        {
-                            "type": "string",
-                            "const": "full"
-                        }
-                    ]
-                },
-                "md": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ColumnCount"
-                        },
-                        {
-                            "type": "string",
-                            "const": "full"
-                        }
-                    ]
-                },
-                "lg": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ColumnCount"
-                        },
-                        {
-                            "type": "string",
-                            "const": "full"
-                        }
-                    ]
-                },
-                "xl": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ColumnCount"
-                        },
-                        {
-                            "type": "string",
-                            "const": "full"
-                        }
-                    ]
-                },
-                "2xl": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ColumnCount"
-                        },
-                        {
-                            "type": "string",
-                            "const": "full"
-                        }
-                    ]
-                }
-            },
-            "additionalProperties": false,
-            "description": "Each value applies from its viewport breakpoint until the next supplied value.",
-            "minProperties": 1
-        },
-        "Page": {
-            "type": "object",
-            "properties": {
-                "title": {
-                    "type": "string"
-                },
-                "simple": {
-                    "type": "boolean",
-                    "description": "The schema fills the page without the panel's navigation and header."
-                },
-                "heading": {
-                    "type": "string"
-                },
-                "subheading": {
-                    "type": "string"
-                },
-                "methodsUrl": {
-                    "type": "string",
-                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any. Uploads POST to this same URL with `X-Filament-Upload`, the component key and current state. They don't submit changes or run update hooks."
-                },
-                "schema": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/SchemaComponent"
-                    }
-                },
-                "schemaLayout": {
-                    "$ref": "#/definitions/SchemaLayout"
-                }
-            },
-            "required": [
-                "title",
-                "heading",
-                "methodsUrl",
-                "schema"
-            ],
-            "additionalProperties": false,
-            "description": "The panel page being shown, sent as the `page` prop."
         },
         "SchemaComponent": {
             "anyOf": [
@@ -1947,6 +1634,141 @@
             ],
             "additionalProperties": false,
             "description": "Separately mounted content. Explicit forms own any editable state."
+        },
+        "SchemaLayout": {
+            "type": "object",
+            "properties": {
+                "columns": {
+                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                },
+                "gap": {
+                    "type": "string",
+                    "enum": [
+                        "compact",
+                        "none"
+                    ]
+                },
+                "alignment": {
+                    "type": "string",
+                    "enum": [
+                        "start",
+                        "center",
+                        "end",
+                        "between"
+                    ]
+                }
+            },
+            "additionalProperties": false,
+            "description": "The grid for a schema's immediate children.",
+            "minProperties": 1
+        },
+        "Responsive<ColumnCount>": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "sm": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "md": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "lg": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "2xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                }
+            },
+            "additionalProperties": false,
+            "description": "Each value applies from its viewport breakpoint until the next supplied value.",
+            "minProperties": 1
+        },
+        "ColumnCount": {
+            "type": "integer",
+            "description": "A column count or numeric span.",
+            "minimum": 1
+        },
+        "ColumnSpan": {
+            "$ref": "#/definitions/Responsive%3C(ColumnCount%7C%22full%22)%3E"
+        },
+        "Responsive<(ColumnCount|\"full\")>": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "sm": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "md": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "lg": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "2xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                }
+            },
+            "additionalProperties": false,
+            "description": "Each value applies from its viewport breakpoint until the next supplied value.",
+            "minProperties": 1
         },
         "SectionProps": {
             "type": "object",
@@ -4785,49 +4607,237 @@
             "additionalProperties": false,
             "description": "A hidden component of any `type`. It keeps its place, so it shows again in it, but sends no props or components, since nothing inside it renders."
         },
-        "AuthPage": {
+        "NavigationGroup": {
             "type": "object",
             "properties": {
-                "screen": {
+                "label": {
                     "type": "string",
-                    "enum": [
-                        "login",
-                        "register",
-                        "forgotPassword",
-                        "resetPassword",
-                        "verifyEmail"
-                    ]
+                    "description": "Absent for pages without a group."
                 },
-                "title": {
+                "icon": {
                     "type": "string"
                 },
-                "schema": {
+                "items": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/SchemaComponent"
+                        "$ref": "#/definitions/NavigationItem"
                     }
-                },
-                "schemaLayout": {
-                    "$ref": "#/definitions/SchemaLayout"
-                },
-                "submitUrl": {
+                }
+            },
+            "required": [
+                "items"
+            ],
+            "additionalProperties": false,
+            "description": "Pages in the panel's navigation that share a group, or have none."
+        },
+        "NavigationItem": {
+            "type": "object",
+            "properties": {
+                "label": {
                     "type": "string"
                 },
-                "token": {
+                "url": {
                     "type": "string"
                 },
-                "status": {
+                "icon": {
+                    "type": "string",
+                    "description": "The page's active icon when it's active, otherwise its icon."
+                },
+                "active": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label",
+                "url",
+                "active"
+            ],
+            "additionalProperties": false,
+            "description": "A link in the panel's navigation."
+        },
+        "UploadFile": {
+            "type": "object",
+            "properties": {
+                "reference": {
+                    "type": "string",
+                    "description": "A temporary reference starting with `tmp:` or an application identifier."
+                },
+                "size": {
+                    "type": "integer",
+                    "description": "Bytes.",
+                    "minimum": 0
+                },
+                "mimeType": {
+                    "type": "string"
+                },
+                "thumbnailUrl": {
+                    "type": "string",
+                    "description": "An optional display image, never used for opening or editing."
+                },
+                "previewUrl": {
+                    "type": "string"
+                },
+                "openUrl": {
+                    "type": "string",
+                    "description": "Overrides the preview destination for Open, without changing the editor source."
+                },
+                "downloadUrl": {
                     "type": "string"
                 }
             },
             "required": [
-                "screen",
-                "title",
-                "schema",
-                "submitUrl"
+                "reference",
+                "size",
+                "mimeType"
             ],
             "additionalProperties": false,
-            "description": "A standalone account page. Submissions go directly to the host session routes."
+            "description": "Authorized metadata returned by an upload endpoint, never a storage path."
+        },
+        "UploadDestination": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string"
+                },
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            },
+            "required": [
+                "url",
+                "headers"
+            ],
+            "additionalProperties": false,
+            "description": "A signed PUT destination for one file or one multipart upload part."
+        },
+        "MultipartUploadTicket": {
+            "type": "object",
+            "properties": {
+                "ticket": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "ticket"
+            ],
+            "additionalProperties": false,
+            "description": "An opaque handle for one S3 multipart upload."
+        },
+        "UploadTicket": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string"
+                },
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "ticket": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "headers",
+                "ticket",
+                "url"
+            ],
+            "additionalProperties": false,
+            "description": "Only the panel can exchange a whole-file upload ticket for a file."
+        },
+        "Page": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "methodsUrl": {
+                            "type": "string",
+                            "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any. Uploads POST to this same URL with `X-Filament-Upload`, the component key and current state. They don't submit changes or run update hooks."
+                        },
+                        "title": {
+                            "type": "string"
+                        },
+                        "simple": {
+                            "type": "boolean",
+                            "description": "The schema fills the page without the panel's navigation and header."
+                        },
+                        "heading": {
+                            "type": "string"
+                        },
+                        "subheading": {
+                            "type": "string"
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        }
+                    },
+                    "required": [
+                        "heading",
+                        "methodsUrl",
+                        "schema",
+                        "title"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "submitUrl": {
+                            "type": "string"
+                        },
+                        "submitData": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        },
+                        "status": {
+                            "type": "string"
+                        },
+                        "title": {
+                            "type": "string"
+                        },
+                        "simple": {
+                            "type": "boolean",
+                            "description": "The schema fills the page without the panel's navigation and header."
+                        },
+                        "heading": {
+                            "type": "string"
+                        },
+                        "subheading": {
+                            "type": "string"
+                        },
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/SchemaComponent"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        }
+                    },
+                    "required": [
+                        "heading",
+                        "schema",
+                        "submitUrl",
+                        "title"
+                    ]
+                }
+            ],
+            "description": "The panel page being shown, sent as the `page` prop."
         },
         "SchemaComponentProps": {
             "type": "object",

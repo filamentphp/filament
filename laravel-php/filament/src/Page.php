@@ -9,7 +9,11 @@ use Filament\Http\UploadRequest;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Tree;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use LogicException;
 use UnitEnum;
 
 class Page
@@ -31,6 +35,8 @@ class Page
     protected string | UnitEnum | null $navigationGroup = null;
 
     protected bool $shouldRegisterNavigation = true;
+
+    protected bool $shouldSubmitFormDirectly = false;
 
     /** @var list<Component | string | Htmlable> | Schema */
     protected array | Schema $content = [];
@@ -173,6 +179,74 @@ class Page
         Schema::validate($this->getContent());
     }
 
+    public function submitFormDirectly(bool $condition = true): static
+    {
+        $this->shouldSubmitFormDirectly = $condition;
+
+        return $this;
+    }
+
+    public function shouldSubmitFormDirectly(): bool
+    {
+        return $this->shouldSubmitFormDirectly;
+    }
+
+    protected function directFormTree(Schema $content, Context $context): Tree
+    {
+        $tree = new Tree($content, $context, $context->state);
+
+        foreach ($tree->entries as $entry) {
+            if ($entry->component instanceof Form && $entry->component->getPersistence() !== null) {
+                throw new LogicException('Use `submitUsing()` instead of model persistence when submitting a form directly.');
+            }
+        }
+
+        return $tree;
+    }
+
+    /** @internal */
+    public function submitForm(Request $request): ?RedirectResponse
+    {
+        $context = app(Context::class, ['request' => $request]);
+
+        try {
+            $selected = null;
+
+            foreach ($this->directFormTree($this->getContent(), $context)->entries as $entry) {
+                if (! $entry->component instanceof Form || $entry->isHidden($context, $context->state)) {
+                    continue;
+                }
+
+                abort_if($selected !== null, 404);
+                $selected = $entry;
+            }
+
+            if (! $selected?->component instanceof Form) {
+                abort(404);
+            }
+
+            abort_if($selected->isDisabled($context, $context->state), 403);
+
+            // Preserve JSON field values before Laravel's trimming and null conversion.
+            $input = $request->isJson() ? json_decode($request->getContent(), associative: true, depth: 65) : $request->request->all();
+
+            if (! is_array($input)) {
+                abort(400);
+            }
+
+            $selected->component->submitOnce($context, $selected->key, array_filter($input, is_string(...), ARRAY_FILTER_USE_KEY));
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson() || $exception->getResponse() !== null) {
+                throw $exception;
+            }
+
+            // A direct submission may contain secrets under custom field names.
+            return back()->withErrors($exception->errors(), $exception->errorBag);
+        }
+
+        return null;
+    }
+
     /**
      * @param  UploadRequest | array{component: string, form?: ?string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, updated: list<string>, old: array<string, mixed>}  $request
      * @return ($request is UploadRequest ? Upload : array<string, mixed>)
@@ -205,19 +279,20 @@ class Page
         return $tree->callComponent($context, $state, $request);
     }
 
-    /** @return array{title: string, simple?: true, heading: string, subheading?: string, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
+    /** @return array<string, mixed> */
     public function getProps(Context $context, string $url): array
     {
         $content = $this->getContent();
         $subheading = $this->getSubheading();
+        $direct = $this->shouldSubmitFormDirectly();
 
         return [
             'title' => $this->getTitle(),
             ...($this instanceof SimplePage ? ['simple' => true] : []),
             'heading' => $this->getHeading(),
             ...($subheading === null ? [] : ['subheading' => $subheading]),
-            'methodsUrl' => $url,
-            'schema' => Schema::render($content, $context),
+            ($direct ? 'submitUrl' : 'methodsUrl') => $url,
+            'schema' => $direct ? $this->directFormTree($content, $context)->render($context, $context->state) : Schema::render($content, $context),
             ...$content->getLayoutProps(),
         ];
     }

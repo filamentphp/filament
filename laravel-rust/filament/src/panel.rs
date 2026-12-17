@@ -1,7 +1,7 @@
 pub mod auth;
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
@@ -9,7 +9,9 @@ use laravel::config::filesystems::Filesystems;
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
 use laravel::http::middleware::{LimitBody, LimitUploads};
-use laravel::http::{IntoMiddleware, IntoResponse, Json, MiddlewareGroup, Redirect, Request};
+use laravel::http::{
+    IntoMiddleware, IntoResponse, Json, MiddlewareGroup, Redirect, Request, Response,
+};
 use laravel::inertia::{self, props};
 use laravel::routing::Router;
 use laravel::validation::InvalidInput;
@@ -17,10 +19,12 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use self::auth::Accounts;
-use crate::Context;
 use crate::navigation::NavigationGroup;
-use crate::page::{Page, filled};
+use crate::page::{Page, PageProps, filled};
+use crate::schemas::Node;
+use crate::tree::{self, Mode};
 use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
+use crate::{Context, Schema};
 
 /// The theme of panels that don't set their own, which the Vite plugin adds to the app's build.
 const DEFAULT_THEME: &str = "node_modules/@filament-hq/ui/core/theme.css";
@@ -86,6 +90,7 @@ impl Panel {
                 middleware: MiddlewareGroup::new(),
                 pages: vec![Arc::new(Page::new("dashboard"))],
                 navigation_groups: Vec::new(),
+                actions: OnceLock::new(),
             },
             accounts: None,
         }
@@ -179,11 +184,21 @@ pub(crate) struct Settings {
     middleware: MiddlewareGroup,
     pages: Vec<Arc<Page>>,
     navigation_groups: Vec<NavigationGroup>,
+    actions: OnceLock<Schema>,
 }
 
 impl Settings {
     fn url(&self, page: &Page) -> String {
         self.route(page.slug())
+    }
+
+    fn url_with_query(&self, page: &Page, request: &Request) -> String {
+        let mut url = self.url(page);
+        if let Some(query) = request.uri().query() {
+            url.push('?');
+            url.push_str(query);
+        }
+        url
     }
 
     fn route(&self, slug: &str) -> String {
@@ -232,10 +247,8 @@ impl Settings {
         groups
     }
 
-    /// The `panel` prop of one of the panel's pages.
-    fn props(&self, current: &Page, logout: bool) -> PanelProps {
-        let navigation = self
-            .navigation()
+    fn navigation_props(&self, current: &Page) -> Vec<NavigationGroupProps> {
+        self.navigation()
             .into_iter()
             .map(|group| NavigationGroupProps {
                 label: group.label.map(str::to_owned),
@@ -255,12 +268,7 @@ impl Settings {
                     })
                     .collect(),
             })
-            .collect();
-
-        PanelProps {
-            navigation,
-            ..self.base_props(logout)
-        }
+            .collect()
     }
 
     fn brand_name(&self) -> String {
@@ -269,14 +277,35 @@ impl Settings {
             .unwrap_or_else(|| laravel::config().app.name.clone())
     }
 
-    fn base_props(&self, logout: bool) -> PanelProps {
-        PanelProps {
+    async fn render_page(
+        &self,
+        context: &Context,
+        page: PageProps,
+        current: Option<&Page>,
+        protected: bool,
+    ) -> laravel::Result<Response> {
+        let actions = if protected && let Some(schema) = self.actions.get() {
+            let tree = tree::root(schema, context).await?;
+            Some(
+                tree.render_all(&tree.roots, context, context.state())
+                    .await?,
+            )
+        } else {
+            None
+        };
+        let panel = PanelProps {
             id: self.id.clone(),
             path: self.path.clone(),
             brand_name: self.brand_name(),
-            navigation: Vec::new(),
-            logout_url: logout.then(|| self.route("logout")),
+            navigation: current.map_or_else(Vec::new, |page| self.navigation_props(page)),
+            actions,
+        };
+        let mut response = inertia::render("filament/Page", props! { panel, page })
+            .with_view_data("filament", self.view_data());
+        if protected {
+            response = response.encrypt_history(true);
         }
+        Ok(response.into_response())
     }
 
     fn view_data(&self) -> ViewData {
@@ -304,6 +333,12 @@ impl Settings {
         if accounts.is_some() {
             slugs.insert("logout");
         }
+        if let Some(actions) = self.actions.get() {
+            let tree = tree::resolve(actions, &[], &[], Mode::Static).await?;
+            for problem in Page::tree_problems(&tree, None).await? {
+                problems.push(format!("{panel}, logout_action(){problem}"));
+            }
+        }
         if accounts.is_some_and(|accounts| accounts.access.is_none()) {
             problems.push(format!(
                 "{panel}: login() requires an explicit can_access_panel() decision"
@@ -317,8 +352,7 @@ impl Settings {
 
         let account_pages = accounts
             .into_iter()
-            .flat_map(|accounts| accounts.pages(self))
-            .map(|(_, page)| page);
+            .flat_map(|accounts| accounts.pages(self));
         for page in account_pages.chain(&self.pages) {
             let location = format!("{panel}, page \"{}\"", page.slug());
 
@@ -348,12 +382,15 @@ impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
 
         app.singleton(|_| async { Ok(PanelIds::default()) });
 
-        let panel = Arc::new(self.settings.clone());
         let accounts = self.accounts.as_ref().map(|accounts| {
             // Build once so boot validates the same schemas the routes serve.
-            accounts.pages(&panel);
+            accounts.pages(&self.settings);
+            self.settings
+                .actions
+                .get_or_init(|| accounts.actions(&self.settings));
             Arc::new(accounts.clone())
         });
+        let panel = Arc::new(self.settings.clone());
         if accounts
             .as_ref()
             .is_some_and(|accounts| accounts.verification.is_some())
@@ -397,45 +434,37 @@ impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
                 let mut posts = BTreeSet::new();
                 if let Some(accounts) = &accounts {
                     posts.insert("logout");
-                    posts.extend(accounts.pages(&panel).iter().map(|(_, page)| page.slug()));
+                    posts.extend(accounts.pages(&panel).iter().map(|page| page.slug()));
                 }
                 for page in &panel.pages {
                     if !posts.insert(page.slug()) {
                         continue;
                     }
                     let url = panel.url(page);
-                    register_methods(route, &url, page, &panel);
+                    if page.submits_form_directly {
+                        let panel = Arc::clone(&panel);
+                        let page = Arc::clone(page);
+                        route.post(&url, move |request: Request| async move {
+                            let url = panel.url_with_query(&page, &request);
+                            let context = Context::new(request, panel);
+                            Ok::<_, laravel::Error>(
+                                submit_form(&page, &context)
+                                    .await?
+                                    .unwrap_or_else(|| Redirect::to(url)),
+                            )
+                        });
+                    } else {
+                        register_methods(route, &url, page, &panel);
+                    }
 
                     let panel = Arc::clone(&panel);
                     let page = Arc::clone(page);
 
-                    route.get(&url.clone(), move |request: Request| {
-                        let panel = Arc::clone(&panel);
-                        let panel_props = panel.props(&page, login);
-                        let view_data = panel.view_data();
-                        let page = Arc::clone(&page);
-                        let url = url.clone();
-
-                        async move {
-                            let mut methods_url = url;
-                            if let Some(query) = request.uri().query() {
-                                methods_url.push('?');
-                                methods_url.push_str(query);
-                            }
-                            let page = page
-                                .props(&methods_url, &Context::new(request, panel))
-                                .await?;
-
-                            let mut response = inertia::render(
-                                "filament/Page",
-                                props! { "panel" => panel_props, page },
-                            )
-                            .with_view_data("filament", view_data);
-                            if login {
-                                response = response.encrypt_history(true);
-                            }
-                            Ok::<_, laravel::Error>(response)
-                        }
+                    route.get(&url, move |request: Request| async move {
+                        let url = panel.url_with_query(&page, &request);
+                        let context = Context::new(request, Arc::clone(&panel));
+                        let props = page.props(url, &context).await?;
+                        panel.render_page(&context, props, Some(&page), login).await
                     });
                 }
             });
@@ -509,6 +538,31 @@ struct PanelIds(Mutex<BTreeSet<String>>);
 /// `path` with a leading `/` and without a trailing one, or `/` when it's empty.
 fn normalize_path(path: &str) -> String {
     format!("/{}", path.trim_matches('/'))
+}
+
+async fn submit_form(page: &Page, context: &Context) -> laravel::Result<Option<Redirect>> {
+    let request = context.request();
+    let result = async {
+        let input = request.parse()?;
+        limit_body(&input)?;
+        page.submit_once(context, &input).await
+    }
+    .await;
+    match result {
+        Ok(()) => Ok(None),
+        Err(error) => validation_redirect(request, error).map(Some),
+    }
+}
+
+/// Laravel's default validation redirect would flash sensitive fields as old input.
+fn validation_redirect(request: &Request, error: laravel::Error) -> laravel::Result<Redirect> {
+    if !request.expects_json()
+        && error.status() == 422
+        && let Some(invalid) = error.downcast_ref::<InvalidInput>()
+    {
+        return Ok(Redirect::back().with_errors(invalid));
+    }
+    Err(error)
 }
 
 /// Registers the route that runs the methods of `page`'s components, such as a select's search.
@@ -590,7 +644,7 @@ struct PanelProps {
     brand_name: String,
     navigation: Vec<NavigationGroupProps>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    logout_url: Option<String>,
+    actions: Option<Vec<Node>>,
 }
 
 #[derive(Serialize)]

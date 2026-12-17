@@ -58,6 +58,38 @@ The title sets the browser title. Instead of `Heading()` and `Subheading()`, use
 
 `NewSimplePage()` returns a `*filament.Page`, so you may also [define a page function](#defining-a-page-function). Register [authentication pages](authentication) through `Login[models.User]()` and the other authentication methods instead of `Pages()`.
 
+## Submitting a form directly
+
+Use `SubmitFormDirectly(true)` on a page or simple page to send the form only when the user submits it. Filament validates the fields, applies their transformations and calls `SubmitUsing()` before redirecting to the same page with its query string:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+filament.NewPage("project-preferences").
+	SubmitFormDirectly(true).
+	Content([]filament.Component{
+		forms.NewForm("preferences").
+			Schema([]filament.Component{
+				forms.NewTextInput("project_name").
+					Required(true),
+			}).
+			SubmitUsing(func(ctx *filament.Context, data struct {
+				ProjectName string `json:"project_name"`
+			}) error {
+				ctx.Request().Session().Put("project_name", data.ProjectName)
+
+				return nil
+			}),
+	})
+```
+
+Use one visible, enabled form with a `SubmitUsing()` handler. If validation fails, Filament returns the errors without flashing the submitted values to the session.
+
+Direct pages don't support live updates, component methods, submit action arguments or model persistence. Use fixed options for selects and leave out file uploads and repeaters.
+
 ## Defining a page function
 
 To define a page in its own file, write a function that returns it, such as `Settings()` in `filament/admin/pages/settings.go`:

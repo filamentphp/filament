@@ -1,0 +1,45 @@
+{
+    "description": "An ordinary page can submit a form directly, preserving its query and running field validation before the submit handler.",
+    "steps": [
+        {
+            "request": { "method": "GET", "path": "/navigation/join?project=harbour", "headers": { "X-Inertia": "true" } },
+            "response": {
+                "status": 200,
+                "json": {
+                    "component": "filament/Page",
+                    "props": {
+                        "page": {
+                            "heading": "Join",
+                            "title": "Join",
+                            "submitUrl": "/navigation/join?project=harbour",
+                            "schema": [
+                                {
+                                    "type": "form",
+                                    "key": "invitation",
+                                    "props": { "state": { "code": "" }, "submitActionLabel": "Save" },
+                                    "schema": [
+                                        { "type": "text-input", "key": "invitation.code", "props": { "name": "code", "required": true, "$etc": true } }
+                                    ]
+                                }
+                            ]
+                        },
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": { "method": "POST", "path": "/navigation/join?project=harbour", "json": { "code": "no" } },
+            "response": { "status": 422 }
+        },
+        {
+            "request": { "method": "POST", "path": "/navigation/join?project=harbour", "json": { "code": "expired" } },
+            "response": { "status": 422 }
+        },
+        {
+            "request": { "method": "POST", "path": "/navigation/join?project=harbour", "json": { "code": "harbour" } },
+            "response": { "status": 302 }
+        }
+    ]
+}

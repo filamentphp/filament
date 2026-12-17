@@ -14,7 +14,6 @@ import (
 	"weak"
 
 	laravel "go.laravel.com"
-	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/inertia"
 	"go.laravel.com/routing"
@@ -46,6 +45,8 @@ type Panel struct {
 	requiresVerification     *bool
 	revealablePasswords      Prop[bool]
 	loginPage                func(*LoginPage)
+	logoutAction             func(*Action)
+	actions                  *Schema
 	registrationPage         func(*RegistrationPage)
 	requestPasswordResetPage func(*RequestPasswordResetPage)
 	resetPasswordPage        func(*ResetPasswordPage)
@@ -147,6 +148,16 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	var screens []authScreen
 	var registerAuthRoutes func(*routing.Router)
 	if p.auth != nil {
+		logout := newAction("logout").Label("Sign out").Color(ColorGray).URL(p.authURL("logout")).PostToURL(true)
+		if p.logoutAction != nil {
+			p.logoutAction(logout)
+		}
+		// Action, Submit and Close replace the URL. Panel actions have no
+		// component method route to handle those operations or open a surface.
+		if url, fixed := logout.url.Value(); (fixed && strings.TrimSpace(url) == "") || logout.opensModal() || len(logout.surfaces) > 0 {
+			return location{"panel", p.id}.problem("LogoutAction must be a URL action without a modal or other surfaces")
+		}
+		p.actions = NewSchema(logout)
 		screens, registerAuthRoutes = p.auth.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
 	}
 	uploadLimits, err := p.check(app.Config().Filesystems, screens)
@@ -171,7 +182,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 
 		name := "filament." + p.id
-		assets := p.assets(pageComponent)
+		assets := p.assets()
 		if len(p.pages) > 0 {
 			// The panel's path goes to the first navigation item, or the first
 			// page when every page is left out of the navigation.
@@ -189,6 +200,24 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			url := p.url(page)
 			pageName := name + ".pages." + page.slug
 
+			// Inertia renders the root view with the request this middleware
+			// passes on, so filamentVite reads the panel's assets from it.
+			route.Middleware(assets).Get(url, func(r *web.Request) *web.Response {
+				return p.renderPage(r, page, pageView{url: withQuery(r, url), current: page, showActions: true})
+			}).Name(pageName)
+
+			if page.submitFormDirectly {
+				route.Post(url, func(r *web.Request) *web.Response {
+					if failure := p.submitForm(r, page); failure != nil {
+						return failure
+					}
+
+					return web.Redirect(withQuery(r, url))
+				}).Name(pageName + ".submit").Limits(web.Limits{Body: maxMethodBody})
+
+				continue
+			}
+
 			// A method request holds a form's state, which needs far less
 			// than the app's default body limit, and decoding a body costs
 			// several times its size. The route's limit applies before any
@@ -196,20 +225,6 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			route.Post(url, p.callMethod(page)).Name(pageName + ".methods").Limits(web.Limits{
 				Body: maxMethodBody, Uploads: uploadLimits[page], Files: 1,
 			})
-
-			// Inertia renders the root view with the request this middleware
-			// passes on, so filamentVite reads the panel's assets from it.
-			route.Middleware(assets).Get(url, func(r *web.Request) *web.Response {
-				props, err := page.props(p.withMemo(r, page), withQuery(r, url))
-				if err != nil {
-					return web.Fail(err)
-				}
-
-				return inertia.Render("filament/Page", inertia.Props{
-					"panel": p.props(r.Context(), page),
-					"page":  props,
-				})
-			}).Name(pageName)
 		}
 	}
 
@@ -229,12 +244,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	return nil
 }
 
-func (p *Panel) assets(component string) web.Middleware {
+func (p *Panel) assets() web.Middleware {
 	return web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
-		return next(r.WithContext(context.WithValue(r.Context(), panelAssetsKey{}, panelAssets{
-			theme: cmp.Or(p.viteTheme, defaultTheme),
-			page:  component,
-		})))
+		return next(r.WithContext(context.WithValue(r.Context(), panelThemeKey{}, cmp.Or(p.viteTheme, defaultTheme))))
 	})
 }
 
@@ -293,7 +305,7 @@ type panelProps struct {
 	Path       string            `json:"path"`
 	BrandName  string            `json:"brandName"`
 	Navigation []navigationGroup `json:"navigation"`
-	LogoutURL  string            `json:"logoutUrl,omitempty"`
+	Actions    []wireNode        `json:"actions,omitempty"`
 }
 
 type navigationGroup struct {
@@ -309,21 +321,65 @@ type navigationItem struct {
 	Active bool   `json:"active"`
 }
 
-func (p *Panel) props(ctx context.Context, current *Page) panelProps {
-	props := panelProps{
+type pageView struct {
+	url         string
+	current     *Page
+	showActions bool
+	status      string
+	submitData  map[string]string
+}
+
+func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Response {
+	ctx := p.withMemo(r, page)
+	props, err := page.props(ctx, view.url)
+	if err != nil {
+		return web.Fail(err)
+	}
+	props.Status, props.SubmitData = view.status, view.submitData
+
+	panel := panelProps{
 		ID:         p.id,
 		Path:       p.path,
 		BrandName:  cmp.Or(p.brandName, config.From(ctx).App.Name),
 		Navigation: []navigationGroup{},
 	}
-	if current != nil {
-		props.Navigation = p.navigation(current)
+	if view.current != nil {
+		panel.Navigation = p.navigation(view.current)
 	}
-	if p.auth != nil && (current != nil || auth.Check(ctx)) {
-		props.LogoutURL = p.authURL("logout")
+	if view.showActions && p.actions != nil {
+		state := NewFormState(nil)
+		resolved, err := resolveTree(p.actions, nil, resolveMode{live: true, ctx: ctx, state: state})
+		if err != nil {
+			return web.Fail(err)
+		}
+		panel.Actions, err = resolved.renderRoots(ctx, state)
+		if err != nil {
+			return web.Fail(err)
+		}
 	}
 
-	return props
+	return inertia.Render("filament/Page", inertia.Props{"panel": panel, "page": props})
+}
+
+func (p *Panel) submitForm(r *web.Request, page *Page) *web.Response {
+	input, err := r.Bind[map[string]any]()
+	if err != nil {
+		return submissionFailure(r, err)
+	}
+	if err := page.submitForm(p.withMemo(r, page), input); err != nil {
+		return submissionFailure(r, err)
+	}
+
+	return nil
+}
+
+func submissionFailure(r *web.Request, err error) *web.Response {
+	// A direct submission may contain secrets under custom field names.
+	if invalid, ok := errors.AsType[*web.InputError](err); ok && web.StatusOf(err) == http.StatusUnprocessableEntity && r.HasSession() && !r.ExpectsJSON() {
+		return web.Back().WithErrors(invalid)
+	}
+
+	return web.Fail(err)
 }
 
 // navigation returns the panel's navigation with current active. Pages
@@ -380,14 +436,7 @@ func (p *Panel) navigation(current *Page) []navigationGroup {
 	return sorted
 }
 
-// panelAssetsKey holds a panel page's [panelAssets] in its request's context.
-type panelAssetsKey struct{}
-
-// panelAssets are what the root view loads on a panel page, in place of the
-// app's CSS: the panel's theme and the page component.
-type panelAssets struct {
-	theme, page string
-}
+type panelThemeKey struct{}
 
 // requireJSON fails a request whose body isn't JSON. A JSON body that isn't
 // an object, or an empty one, reads as an empty object.

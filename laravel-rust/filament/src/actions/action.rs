@@ -523,6 +523,24 @@ impl Action {
         self
     }
 
+    /// Restricts a standalone trigger to navigation, without a component method endpoint.
+    pub(crate) fn url_only(mut self) -> Self {
+        let navigates = matches!(
+            &self.operation,
+            Some(Operation::Navigate(url)) if url.value().is_none_or(|url| !url.trim().is_empty())
+        );
+        self.component = self.component.validate_using(move |component| {
+            if navigates && component.methods.is_empty() && component.surfaces.is_empty() {
+                Ok(())
+            } else {
+                Err(vec![
+                    "use a URL action without methods or modals".to_owned(),
+                ])
+            }
+        });
+        self
+    }
+
     /// Replaces the operation. With a form, the method receives validated data
     /// instead of untrusted method arguments and must be a [`Method::write`].
     #[must_use]

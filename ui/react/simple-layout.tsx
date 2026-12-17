@@ -1,23 +1,25 @@
 import { Head } from '@inertiajs/react'
-import type { ReactNode, Ref } from 'react'
+import type { ReactNode } from 'react'
 
 import type { Panel } from '../core/contract'
-import { LogoutButton } from './panel-layout'
+import { PanelActions } from './panel-layout'
 
 interface SimpleLayoutProps {
     panel: Panel
     page: { title: string }
     children: ReactNode
-    ref?: Ref<HTMLElement>
 }
 
-export function SimpleLayout({ panel, page, children, ref }: SimpleLayoutProps) {
+export function SimpleLayout({ panel, page, children }: SimpleLayoutProps) {
     return (
         <div className="fi-simple-layout" data-panel={panel.id}>
             <Head title={`${page.title} - ${panel.brandName}`} />
-            <main className="fi-simple-main" ref={ref}>
+            <main className="fi-simple-main">
                 {children}
-                {panel.logoutUrl && <LogoutButton url={panel.logoutUrl} />}
+                <PanelActions
+                    panel={panel}
+                    className="fi-simple-page-actions"
+                />
             </main>
         </div>
     )

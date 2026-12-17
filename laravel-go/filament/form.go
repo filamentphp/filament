@@ -177,9 +177,6 @@ func (f *FormBase[Self]) Persistence[T any](persistence *ModelPersistence[T]) Se
 func (f *formSettings) bound(ctx context.Context, key string) (*Context, error) {
 	here := rootPersistenceContext(newContext(ctx, nil))
 	if f.persistence != nil {
-		if memo := memoOf(ctx); memo != nil && memo.page != nil && memo.page.account {
-			return nil, errors.New("filament: use SubmitUsing instead of model persistence on an account form")
-		}
 		if f.fillUsing != nil || f.submitUsing != nil {
 			return nil, errors.New("filament: persistence cannot be combined with a form's fill or submit handler")
 		}
@@ -421,7 +418,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	}, err
 }
 
-// Account pages post once, without a component method, draft updates or a reload.
+// A direct POST validates and submits without draft updates or a reload.
 func (f *formSettings) submitOnce(ctx context.Context, key string, input map[string]any) error {
 	bound, state, _, err := f.requestTree(ctx, key, f.submittedSource(input, true))
 	if err != nil {

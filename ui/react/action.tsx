@@ -52,6 +52,7 @@ import { SurfaceActivityContext } from './surface-context'
 import { useSurface } from './use-surface'
 
 interface ButtonScope {
+    post?: (url: URL) => Promise<void>
     edit?: () => ItemEdit
     /** A drag handle invokes its action on drop instead of on click. */
     drop?: Ref<(items: string[]) => void>
@@ -450,7 +451,12 @@ export function Action({
                 else setError(message)
                 return
             }
-            if (safeUrl) navigate(safeUrl, { postToUrl, openUrlInNewTab })
+            if (safeUrl)
+                await navigate(
+                    safeUrl,
+                    { postToUrl, openUrlInNewTab },
+                    scope.post,
+                )
             if (action) succeeded(!!response.replacement)
             if (signal && !detached) return response.replacement
             if (

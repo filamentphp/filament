@@ -83,10 +83,56 @@ it('sends optional verification links and checks the requirement on each request
 
 it('validates the configured form and passes transformed fields to the default registration', function (): void {
     Panel::make('projects')->login()->canAccessPanel(true)->registration(ProjectRegistration::class)->register();
-    $this->post('/projects/register', $this->registration)->assertSessionHasErrors('invitation');
+    $this->post('/projects/register', [...$this->registration, 'password_confirmation' => 'different'])
+        ->assertSessionHasErrors(['invitation', 'password' => 'Enter the same password twice.']);
     $this->assertDatabaseCount('users', 0);
     $this->post('/projects/register', [...$this->registration, 'invitation' => 'Harbour'])->assertRedirect('/projects');
     expect(User::sole()->name)->toBe('ASHA');
+});
+
+it('does not save a different password from the one confirmed on the form', function (): void {
+    Panel::make('projects')->login()->canAccessPanel(true)->registration(TransformedPasswordRegistration::class)->register();
+
+    $this->postJson('/projects/register', $this->registration)->assertUnprocessable()->assertJsonValidationErrors('password');
+    $this->assertDatabaseCount('users', 0);
+});
+
+it('keeps the registration field rules when replacing `submitUsing()`', function (): void {
+    Panel::make('projects')->login()->canAccessPanel(true)->registration(ReviewRegistration::class)->register();
+    User::forceCreate(['name' => 'Asha', 'email' => $this->credentials['email'], 'password' => Hash::make(Str::random(20))]);
+
+    $this->postJson('/projects/register', [
+        'name' => str_repeat('A', 256),
+        'email' => $this->credentials['email'],
+        'password' => 'short',
+        'password_confirmation' => 'short',
+    ])->assertUnprocessable()->assertJsonValidationErrors(['name', 'email', 'password']);
+    $this->postJson('/projects/register', [...$this->registration, 'email' => 'ben@example.com'])
+        ->assertRedirect('/projects/register')->assertSessionHas('review', ['name', 'email', 'password']);
+    $this->assertGuest();
+});
+
+it('renders the configured `logoutAction()` on verification and protected pages only', function (): void {
+    Panel::make('projects')->login()->canAccessPanel(true)->registration()->emailVerification()
+        ->logoutAction(static fn (Action $action): Action => $action->label('Leave projects'))
+        ->register();
+    Route::getRoutes()->refreshNameLookups();
+
+    $login = $this->get('/projects/login')->assertOk()->viewData('page');
+    expect($login['props']['panel'])->not->toHaveKey('actions');
+    $this->postJson('/projects/register', $this->registration)->assertRedirect('/projects/email-verification/prompt');
+    $prompt = $this->get('/projects/email-verification/prompt')->assertOk()->viewData('page');
+    expect($prompt['props']['panel']['navigation'])->toBe([])
+        ->and($prompt['props']['panel']['actions'][0]['props'])->toMatchArray([
+            'label' => 'Leave projects',
+            'postToUrl' => true,
+            'url' => '/projects/logout',
+        ]);
+
+    $user = User::sole();
+    $this->get(Notification::sent($user, VerifyEmail::class)->sole()->toMail($user)->actionUrl)->assertRedirect('/projects');
+    $dashboard = $this->get('/projects/dashboard')->assertOk()->viewData('page');
+    expect($dashboard['props']['panel']['actions'])->toEqual($prompt['props']['panel']['actions']);
 });
 
 it('lets the login page extend `authenticate()` and keep Laravel sign-in', function (): void {
@@ -246,6 +292,10 @@ it('uses the application password broker and checks panel access again on reset'
 
     $password = Str::random(24);
     $data = ['email' => $user->email, 'token' => $notification->token, 'password' => $password, 'password_confirmation' => $password];
+    $this->postJson('/account/password-reset/reset', [...$data, 'password_confirmation' => 'different'])
+        ->assertUnprocessable()->assertJsonValidationErrors('password');
+    $this->postJson('/account/password-reset/reset', [...$data, 'password' => 'short', 'password_confirmation' => 'short'])
+        ->assertUnprocessable()->assertJsonValidationErrors('password');
     $this->post('/staff/password-reset/reset', $data)->assertForbidden();
     $this->post('/account/password-reset/reset', $data)->assertRedirect('/account/login');
     expect(Hash::check($password, $user->refresh()->password))->toBeTrue();
@@ -284,10 +334,28 @@ class ProjectRegistration extends Register
         return FilamentSchema::make()->components([
             $this->getNameFormComponent()->submitUsing(static fn (string $state): string => strtoupper($state)),
             $this->getEmailFormComponent(),
-            $this->getPasswordFormComponent(),
+            $this->getPasswordFormComponent()->validationMessages(['confirmed' => 'Enter the same password twice.']),
             $this->getPasswordConfirmationFormComponent(),
             TextInput::make('invitation')->required(),
         ]);
+    }
+}
+
+class TransformedPasswordRegistration extends Register
+{
+    protected function getPasswordFormComponent(): TextInput
+    {
+        return parent::getPasswordFormComponent()->submitUsing(static fn (string $state): string => Hash::make($state));
+    }
+}
+
+class ReviewRegistration extends Register
+{
+    public function getFormContentComponent(): Form
+    {
+        return parent::getFormContentComponent()->submitUsing(static function (array $data): void {
+            session()->flash('review', array_keys($data));
+        });
     }
 }
 

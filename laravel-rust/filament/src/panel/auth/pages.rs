@@ -7,14 +7,17 @@ use laravel::axum::RequestPartsExt;
 use laravel::axum::http::request::Parts;
 use laravel::hash::Password;
 use laravel::mail;
-use laravel::validation::{InvalidInput, Validate};
-use laravel_http::auth::{Registry, services};
+use laravel::validation::{Field, InputValue, InvalidInput, Rule, RuleError, ValidationRule};
+use laravel_http::auth::{Provider, Registry, services};
 use laravel_http::validation::typed;
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use url::Url;
 
-use super::{Accounts, FORGOT, LOGIN, PROMPT, Panel, REGISTER, RESET, ResolvedPages, Settings};
+use super::{
+    Accounts, FORGOT, LOGIN, PROMPT, Panel, REGISTER, RESET, Registration, ResolvedPages, Settings,
+};
 use crate::actions::Action;
 use crate::forms::{Checkbox, Form, TextInput};
 use crate::props::Prop;
@@ -116,7 +119,9 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
     where
         Fut: Future<Output = laravel::Result<()>> + Send + 'static,
     {
-        let page = Page::simple(slug).title(self.title.clone());
+        let page = Page::simple(slug)
+            .submit_form_directly(true)
+            .title(self.title.clone());
         let title = page.title_text();
         let header = SimpleHeader::new(title.clone())
             .logo(|context: Context| async move { Ok(context.panel.brand_name()) })
@@ -324,10 +329,12 @@ impl<User: Authenticatable> Accounts<User> {
     }
 
     pub(super) fn build_pages(&self, panel: &Settings) -> ResolvedPages {
-        let mut pages = vec![("login", self.login_page(panel))];
+        let mut pages = vec![self.login_page(panel)];
+        let new_password = || self.password("password").rule(Rule::password()).confirmed();
         let password_confirmation = || {
             self.password("password_confirmation")
                 .label("Confirm password")
+                .submitted(false)
         };
         let back = || {
             Schema::center(
@@ -342,31 +349,34 @@ impl<User: Authenticatable> Accounts<User> {
                 name: TextInput::new("name")
                     .autocomplete("name")
                     .required(true)
+                    .max_length(255)
                     .autofocus(true),
-                email: email(),
-                password: self.password("password"),
+                email: email()
+                    .max_length(255)
+                    .rules(|context: Context| async move {
+                        let (_, parts) = account_request::<User>(&context);
+                        let provider = user_provider::<User>(&parts).await?;
+                        Ok(vec![Rule::custom(UniqueEmail(provider))])
+                    }),
+                password: new_password(),
                 password_confirmation: password_confirmation(),
             };
-            pages.push((
-                "register",
+            pages.push(
                 self.pages
                     .registration
                     .build(REGISTER, back(), fields, register::<User>),
-            ));
+            );
         }
 
         if self.recipient.is_some() {
             let request = RequestPasswordResetFields {
                 email: email().autofocus(true),
             };
-            pages.push((
-                "forgotPassword",
-                self.pages.request_password_reset.build(
-                    FORGOT,
-                    back(),
-                    request,
-                    request_password_reset::<User>,
-                ),
+            pages.push(self.pages.request_password_reset.build(
+                FORGOT,
+                back(),
+                request,
+                request_password_reset::<User>,
             ));
             let has_email = |context: Context| async move { Ok(!reset_email(&context).is_empty()) };
             let reset = ResetPasswordFields {
@@ -374,14 +384,14 @@ impl<User: Authenticatable> Accounts<User> {
                     .default(|context: Context| async move { Ok(reset_email(&context).to_owned()) })
                     .read_only(has_email)
                     .autofocus(!Prop::from(has_email)),
-                password: self.password("password").autofocus(has_email),
+                password: new_password().autofocus(has_email),
                 password_confirmation: password_confirmation(),
             };
-            pages.push((
-                "resetPassword",
-                self.pages
-                    .reset_password
-                    .build(RESET, back(), reset, reset_password::<User>),
+            pages.push(self.pages.reset_password.build(
+                RESET,
+                back(),
+                reset,
+                reset_password::<User>,
             ));
         }
 
@@ -389,14 +399,11 @@ impl<User: Authenticatable> Accounts<User> {
             let subheading = Schema::center(
                 "Follow the link we sent to your email address to verify your account.",
             );
-            pages.push((
-                "verifyEmail",
-                self.pages.email_verification_prompt.build(
-                    PROMPT,
-                    subheading,
-                    Schema::default(),
-                    resend_verification::<User>,
-                ),
+            pages.push(self.pages.email_verification_prompt.build(
+                PROMPT,
+                subheading,
+                Schema::default(),
+                resend_verification::<User>,
             ));
         }
         pages
@@ -421,8 +428,7 @@ fn email() -> TextInput {
         .required(true)
 }
 
-// The cached forms must not capture their owning accounts or a request. Laravel's
-// extractors use the current request's parts only when the built-in handler runs.
+// The cached forms must not capture their owning accounts or a request.
 #[derive(Clone)]
 pub(super) struct AccountRequest<User> {
     pub(super) accounts: Arc<Accounts<User>>,
@@ -437,11 +443,33 @@ fn account_request<User: Authenticatable>(context: &Context) -> (&Arc<Accounts<U
     (&request.accounts, request.parts.clone())
 }
 
+async fn user_provider<User: Authenticatable>(
+    parts: &Parts,
+) -> laravel::Result<Arc<dyn Provider<User>>> {
+    let services = services(&parts.extensions)?;
+    let definition = services.resolve::<Registry>().await?.definition::<User>()?;
+    (definition.provider)(services).await
+}
+
+struct UniqueEmail<User: Authenticatable>(Arc<dyn Provider<User>>);
+
+impl<User: Authenticatable> ValidationRule for UniqueEmail<User> {
+    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+        if let Some(email) = field.value.and_then(InputValue::as_str)
+            && self.0.find_for_login(email).await?.is_some()
+        {
+            return Err(field.reject("The :attribute has already been taken."));
+        }
+        Ok(())
+    }
+}
+
 async fn login<User: Authenticatable>(
     context: Context,
     values: Map<String, Value>,
 ) -> laravel::Result<()> {
-    let input: Login = validate(values).await?;
+    let input: Login = credentials(values)?;
+    require("password", input.password.as_str())?;
     let (accounts, mut parts) = account_request::<User>(&context);
     let auth = parts.extract::<Auth<User>>().await?;
     let Some(user) = auth
@@ -460,7 +488,9 @@ async fn register<User: Authenticatable>(
     context: Context,
     values: Map<String, Value>,
 ) -> laravel::Result<()> {
-    let input = validate(values).await?;
+    let input: Registration = credentials(values)?;
+    require("name", &input.name)?;
+    check_new_password(&context, &input.password)?;
     let (accounts, mut parts) = account_request::<User>(&context);
     let auth = parts.extract::<Auth<User>>().await?;
     let create = accounts.registration.as_ref().expect("registration route");
@@ -477,15 +507,13 @@ async fn request_password_reset<User: Authenticatable>(
     context: Context,
     values: Map<String, Value>,
 ) -> laravel::Result<()> {
-    let input: ForgotPassword = validate(values).await?;
+    let input: ForgotPassword = credentials(values)?;
     let (accounts, mut parts) = account_request::<User>(&context);
 
     // The broker replaces the token before calling the mail callback. Don't invalidate
     // another panel's link when this panel denies the request.
-    let services = services(&parts.extensions)?;
-    let definition = services.resolve::<Registry>().await?.definition::<User>()?;
-    let provider = (definition.provider)(services).await?;
-    if provider
+    if user_provider::<User>(&parts)
+        .await?
         .find_for_login(&input.email)
         .await?
         .is_some_and(|user| accounts.allows(&user))
@@ -518,19 +546,16 @@ async fn request_password_reset<User: Authenticatable>(
 
 async fn reset_password<User: Authenticatable>(
     context: Context,
-    mut values: Map<String, Value>,
+    values: Map<String, Value>,
 ) -> laravel::Result<()> {
-    let token = context
-        .request()
-        .parse::<Map<String, Value>>()?
-        .remove("token")
-        .unwrap_or_default();
-    values.insert("token".to_owned(), token);
-    let input: ResetPassword = validate(values).await?;
+    let input: ResetPassword = credentials(values)?;
+    let ResetToken { token } = context.request().parse()?;
+    require("token", &token)?;
+    check_new_password(&context, &input.password)?;
     let (accounts, mut parts) = account_request::<User>(&context);
     let passwords = parts.extract::<Passwords<User>>().await?;
     let user = passwords
-        .validate(&input.email, &input.token)
+        .validate(&input.email, &token)
         .await?
         .ok_or_else(|| {
             InvalidInput::new().with(
@@ -540,7 +565,7 @@ async fn reset_password<User: Authenticatable>(
         })?;
     accounts.authorize(&user)?;
     passwords
-        .reset(&input.email, &input.token, &input.password)
+        .reset(&input.email, &token, &input.password)
         .await?;
     flash_status(&context, "Your password has been reset.")
 }
@@ -564,39 +589,59 @@ fn flash_status(context: &Context, message: &str) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Keep Laravel's rules and typed decoding, but use only the fields the form submitted.
-async fn validate<T: Validate + DeserializeOwned>(
-    values: Map<String, Value>,
-) -> laravel::Result<T> {
-    T::declared_rules().validate(&values).await?;
+/// A replacement schema can omit fields or transform them to a different type.
+fn credentials<T: DeserializeOwned>(values: Map<String, Value>) -> laravel::Result<T> {
+    if let Some(Value::String(email)) = values.get("email") {
+        require("email", email)?;
+    }
     Ok(typed::deserialize(&Value::Object(values).into())?)
 }
 
-#[laravel::input]
-#[validate(anyone)]
+fn require(name: &str, value: &str) -> laravel::Result<()> {
+    if value.trim().is_empty() {
+        return Err(InvalidInput::new()
+            .with(name, format!("The {name} field is required."))
+            .into());
+    }
+    Ok(())
+}
+
+fn check_new_password(context: &Context, password: &Password) -> laravel::Result<()> {
+    // The broker and hasher must receive the password confirmed before field transforms.
+    require("password", password.as_str())?;
+    if context.request().parse::<NewPassword>()?.password != *password {
+        return Err(InvalidInput::new()
+            .with("password", "The password must be submitted unchanged.")
+            .into());
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
 struct Login {
-    #[validate(required, email)]
     email: String,
-    #[validate(required)]
     password: Password,
     #[serde(default)]
     remember: bool,
 }
 
 #[laravel::input]
-#[validate(anyone)]
 pub(super) struct ForgotPassword {
-    #[validate(required, email)]
     pub(super) email: String,
 }
 
 #[laravel::input]
-#[validate(anyone)]
-struct ResetPassword {
-    #[validate(required, email)]
-    email: String,
-    #[validate(required)]
+struct ResetToken {
     token: String,
-    #[validate(required, password, confirmed)]
+}
+
+#[laravel::input]
+struct NewPassword {
+    password: Password,
+}
+
+#[derive(Deserialize)]
+struct ResetPassword {
+    email: String,
     password: Password,
 }

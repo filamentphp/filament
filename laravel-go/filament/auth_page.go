@@ -3,15 +3,10 @@ package filament
 import (
 	"strings"
 
+	"go.laravel.com/hash"
 	"go.laravel.com/routing"
+	"go.laravel.com/validation/rule"
 )
-
-func newAuthLink(key string) *Action {
-	link := &Action{}
-	link.ActionBase = NewActionBase(link, key, newAuthLink)
-
-	return link.Link()
-}
 
 // AuthPage holds the components of an account page. Use Form.Schema and Content
 // to change the fields and layout while keeping the form's SubmitUsing handler.
@@ -76,8 +71,7 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 	pages := *a
 	var screens []authScreen
 	add := func(name, path, title string, fields ...Component) AuthPage {
-		page := NewSimplePage(path).Title(title)
-		page.account = true
+		page := NewSimplePage(path).Title(title).SubmitFormDirectly(true)
 		defaultTitle := func(*Context) (string, error) { return page.displayTitle(), nil }
 		header := NewSimpleHeader(defaultTitle).Logo(brand)
 		form := &Form{}
@@ -90,7 +84,7 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 		return AuthPage{Header: header, Form: form, Section: section, page: page}
 	}
 	loginAction := func() *Action {
-		return newAuthLink("login").Label("Back to login").URL(pages.authURL("login"))
+		return newAction("login").Link().Label("Back to login").URL(pages.authURL("login"))
 	}
 	email := func() *TextInput {
 		return NewTextInput("email").Label("Email address").Email().Autocomplete("email").Required(true)
@@ -101,7 +95,12 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 
 		return input
 	}
-	confirmation := func() *TextInput { return password("password_confirmation").Label("Confirm password") }
+	newPassword := func() *TextInput {
+		return password("password").Rule(rule.Password).Rule(hash.Password).Confirmed()
+	}
+	confirmation := func() *TextInput {
+		return password("password_confirmation").Label("Confirm password").Submitted(false)
+	}
 
 	login := LoginPage{
 		Email: email().Autofocus(true), Password: password("password").Autocomplete("current-password"),
@@ -110,11 +109,11 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 	login.AuthPage = add("login", "login", "Sign in", login.Email, login.Password, login.Remember)
 	login.Form.SubmitUsing(pages.authenticate)
 	if pages.registration {
-		login.RegisterAction = newAuthLink("register").Label("sign up for an account").URL(pages.authURL("register"))
+		login.RegisterAction = newAction("register").Link().Label("sign up for an account").URL(pages.authURL("register"))
 		login.Header.Schema(Center(NewSchema(contentText[string]{"Or"}, login.RegisterAction)))
 	}
 	if pages.passwordReset {
-		login.RequestPasswordResetAction = newAuthLink("requestPasswordReset").Label("Forgot password?").URL(pages.authURL(requestPath))
+		login.RequestPasswordResetAction = newAction("requestPasswordReset").Link().Label("Forgot password?").URL(pages.authURL(requestPath))
 		login.Password.HintAction(login.RequestPasswordResetAction)
 	}
 	if pages.loginPage != nil {
@@ -123,8 +122,9 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 
 	if pages.registration {
 		register := RegistrationPage{
-			Name:  NewTextInput("name").Autocomplete("name").Required(true).Autofocus(true),
-			Email: email(), Password: password("password"), PasswordConfirmation: confirmation(), LoginAction: loginAction(),
+			Name:     NewTextInput("name").Autocomplete("name").Required(true).MaxLength(255).Autofocus(true),
+			Email:    email().MaxLength(255).Unique[U](),
+			Password: newPassword(), PasswordConfirmation: confirmation(), LoginAction: loginAction(),
 		}
 		register.AuthPage = add("register", "register", "Sign up", register.Name, register.Email, register.Password, register.PasswordConfirmation)
 		register.Form.SubmitUsing(pages.register)
@@ -154,7 +154,7 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 
 				return !filled, err
 			}),
-			Password: password("password").Autofocus(hasEmail), PasswordConfirmation: confirmation(), LoginAction: loginAction(),
+			Password: newPassword().Autofocus(hasEmail), PasswordConfirmation: confirmation(), LoginAction: loginAction(),
 		}
 		reset.AuthPage = add("resetPassword", resetPath, "Reset your password", reset.Email, reset.Password, reset.PasswordConfirmation)
 		reset.Form.SubmitActionLabel("Reset password").SubmitUsing(pages.resetPassword)

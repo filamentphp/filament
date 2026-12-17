@@ -6,10 +6,11 @@
             "response": {
                 "status": 200,
                 "json": {
-                    "component": "filament/Auth",
+                    "component": "filament/Page",
                     "props": {
-                        "authPage": {
-                            "screen": "login",
+                        "page": {
+                            "simple": true,
+                            "heading": "Sign in",
                             "title": "Sign in",
                             "submitUrl": "/projects/login",
                             "schemaLayout": { "columns": { "lg": 2 } },

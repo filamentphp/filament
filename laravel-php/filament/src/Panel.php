@@ -166,6 +166,20 @@ class Panel
                         ->defaults('filamentPage', $page->getSlug())
                         ->name('.pages.' . $page->getSlug());
 
+                    if ($page->shouldSubmitFormDirectly()) {
+                        Route::post($this->url($page), static function (Request $request, string $filamentPanel, string $filamentPage): RedirectResponse {
+                            $panel = Panel::fromRequest($request);
+                            $page = $panel->getPage($filamentPage);
+
+                            return $page->submitForm($request) ?? redirect($panel->pageUrl($request, $page));
+                        })
+                            ->defaults('filamentPanel', $this->id)
+                            ->defaults('filamentPage', $page->getSlug())
+                            ->name('.pages.' . $page->getSlug() . '.submit');
+
+                        continue;
+                    }
+
                     Route::post($this->url($page), MethodController::class)
                         ->defaults('filamentPanel', $this->id)
                         ->defaults('filamentPage', $page->getSlug())
@@ -176,27 +190,28 @@ class Panel
 
     public function render(Request $request, string $slug): Response
     {
-        foreach ($this->pages as $page) {
-            if ($page->getSlug() !== $slug) {
-                continue;
-            }
+        $page = $this->getPage($slug);
 
-            $methodsUrl = $this->url($page);
+        return $this->renderPage($request, $page, $this->pageUrl($request, $page), $this->getProps($page));
+    }
 
-            if (($queryString = $request->getQueryString()) !== null) {
-                $methodsUrl .= '?' . $queryString;
-            }
+    protected function pageUrl(Request $request, Page $page): string
+    {
+        $query = $request->getQueryString();
 
-            return Inertia::render('filament/Page', [
-                'panel' => $this->getProps($page),
-                'page' => $page->getProps(app(Context::class, ['request' => $request]), $methodsUrl),
-            ])->withViewData('filament', [
-                'theme' => $this->viteTheme,
-                'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
-            ]);
-        }
+        return $this->url($page) . ($query === null ? '' : '?' . $query);
+    }
 
-        abort(404);
+    /** @param array<string, mixed> $panel */
+    protected function renderPage(Request $request, Page $page, string $url, array $panel): Response
+    {
+        return Inertia::render('filament/Page', [
+            'panel' => $panel,
+            'page' => $page->getProps(app(Context::class, ['request' => $request]), $url),
+        ])->withViewData('filament', [
+            'theme' => $this->viteTheme,
+            'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
+        ]);
     }
 
     protected function url(Page $page): string
@@ -321,10 +336,10 @@ class Panel
         ];
     }
 
-    /** @return array{id: string, path: string, brandName: string, logoutUrl?: string, navigation: list<array{label?: string, icon?: string, items: list<array{label: string, url: string, icon?: string, active: bool}>}>} */
-    public function getProps(Page $current): array
+    /** @return array<string, mixed> */
+    public function getProps(?Page $current, bool $showActions = true): array
     {
-        $navigation = array_map(fn (array $group): array => [
+        $navigation = $current === null ? [] : array_map(fn (array $group): array => [
             ...($group['label'] === null ? [] : ['label' => $group['label']]),
             ...($group['icon'] === null ? [] : ['icon' => static::serializeIcon($group['icon'])]),
             'items' => array_map(function (Page $page) use ($current): array {
@@ -344,7 +359,7 @@ class Panel
             'id' => $this->id,
             'path' => $this->path,
             'brandName' => $this->getBrandName(),
-            ...(isset($this->authPages['login']) ? ['logoutUrl' => $this->authUrl('logout')] : []),
+            ...($showActions && $this->logoutAction ? ['actions' => Schema::render([$this->logoutAction], app(Context::class))] : []),
             'navigation' => $navigation,
         ];
     }

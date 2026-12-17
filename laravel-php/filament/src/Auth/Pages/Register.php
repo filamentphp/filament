@@ -12,9 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 
 class Register extends AuthPage
 {
@@ -42,31 +40,26 @@ class Register extends AuthPage
     /** @param array<array-key, mixed> $data */
     public function register(array $data): void
     {
-        $provider = config()->string('auth.guards.' . Auth::getDefaultDriver() . '.provider');
-        /** @var class-string<Model&Authenticatable> $model */
-        $model = config()->string("auth.providers.{$provider}.model");
-        /** @var array{name: string, email: string, password: string} $data */
-        $data = Validator::make($data, [
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', Rule::unique($model)],
-            'password' => ['required', 'string', 'confirmed', Password::defaults()],
-        ])->validate();
-
-        $user = app($model);
+        $user = app($this->getUserModel());
+        $name = $this->submittedString($data, 'name');
+        $email = $this->submittedString($data, 'email');
+        $password = $this->getNewPassword($data);
 
         try {
-            $user->getConnection()->transaction(function () use ($user, $data): void {
+            $user->getConnection()->transaction(function () use ($user, $name, $email, $password): void {
                 $user->forceFill([
-                    'name' => $data['name'],
-                    'email' => $data['email'],
-                    $user->getAuthPasswordName() => Hash::make($data['password']),
+                    'name' => $name,
+                    'email' => $email,
+                    $user->getAuthPasswordName() => Hash::make($password),
                 ]);
                 abort_unless($user->save(), 403);
                 abort_unless($this->panel->allowsAccess($user->refresh()), 403);
             });
         } catch (UniqueConstraintViolationException $exception) {
             // Another registration may have claimed the email since validation.
-            Validator::make($data, ['email' => [Rule::unique($model)]])->validate();
+            if ($user->newQueryWithoutScopes()->where('email', $email)->exists()) {
+                throw ValidationException::withMessages(['email' => 'The email has already been taken.']);
+            }
 
             throw $exception;
         }
@@ -80,8 +73,25 @@ class Register extends AuthPage
         Auth::login($user);
     }
 
+    /** @return class-string<Model&Authenticatable> */
+    protected function getUserModel(): string
+    {
+        $provider = config()->string('auth.guards.' . Auth::getDefaultDriver() . '.provider');
+        /** @var class-string<Model&Authenticatable> $model */
+        $model = config()->string("auth.providers.{$provider}.model");
+
+        return $model;
+    }
+
     protected function getNameFormComponent(): TextInput
     {
-        return TextInput::make('name')->autocomplete('name')->required()->autofocus();
+        return TextInput::make('name')->autocomplete('name')->required()->maxLength(255)->autofocus();
+    }
+
+    protected function getEmailFormComponent(): TextInput
+    {
+        return parent::getEmailFormComponent()
+            ->maxLength(255)
+            ->unique($this->getUserModel());
     }
 }

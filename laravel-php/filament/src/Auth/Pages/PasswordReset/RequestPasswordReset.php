@@ -12,7 +12,6 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Timebox;
 
 class RequestPasswordReset extends AuthPage
@@ -41,7 +40,7 @@ class RequestPasswordReset extends AuthPage
     /** @param array<array-key, mixed> $data */
     public function request(array $data): void
     {
-        $credentials = Validator::make($data, ['email' => ['required', 'string', 'email']])->validate();
+        $credentials = ['email' => $this->submittedString($data, 'email')];
 
         app(Timebox::class)->call(function () use ($credentials): void {
             // A denied request must not replace a reset token issued by another panel.

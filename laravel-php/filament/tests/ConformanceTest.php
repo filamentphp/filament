@@ -131,11 +131,9 @@ it('passes the shared HTTP contract', function (string $name): void {
             $schema->{'$ref'} = '#/definitions/' . $type;
             expect($validator->validate(json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR), $schema)->isValid())->toBeTrue("Invalid {$type}");
         } elseif ($response->status() === 200 && ($headers['X-Inertia'] ?? null) === 'true') {
-            $visit = json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR);
-            $props = $visit->props;
-            $types = $visit->component === 'filament/Auth' ? ['AuthPage' => $props->authPage] : ['Page' => $props->page];
+            $props = json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR)->props;
 
-            foreach (['Panel' => $props->panel, ...$types] as $type => $value) {
+            foreach (['Panel' => $props->panel, 'Page' => $props->page] as $type => $value) {
                 $schema = clone $contract;
                 $schema->{'$ref'} = '#/definitions/' . $type;
                 expect($validator->validate($value, $schema)->isValid())->toBeTrue("Invalid {$type} props");
@@ -894,6 +892,14 @@ class ConformanceFixture
             Page::make('billing')->navigationGroup('Settings')->navigationSort(-2),
             Page::make('reports')->navigationLabel('All reports')->navigationIcon(Heroicon::ChartBar)->navigationSort(2),
             Page::make('audit')->registerNavigation(false),
+            Page::make('join')->registerNavigation(false)->submitFormDirectly()->content([
+                Form::make('invitation')->schema([TextInput::make('code')->required()->minLength(5)])
+                    ->submitUsing(static function (array $data): void {
+                        if ($data['code'] === 'expired') {
+                            throw ValidationException::withMessages(['code' => 'Invitation expired.']);
+                        }
+                    }),
+            ]),
             SimplePage::make('welcome')->content([
                 Center::make()->maxWidth(Width::Large)->schema([
                     Form::make('project')->schema([

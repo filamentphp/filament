@@ -63,6 +63,39 @@ The title sets the browser title. Instead of `heading()` and `subheading()`, use
 
 `Page::simple()` returns a `Page`, so you may also define it in its own module. Register [authentication pages](authentication) through `login::<User>()` and the other authentication methods instead of `pages()`.
 
+## Submitting a form directly
+
+Use `submit_form_directly(true)` on a regular or simple page to send the form only when the user submits it. Filament validates the fields, applies their transformations and calls `submit_using()` before redirecting to the same page with its query string:
+
+```rust
+use filament::Page;
+use filament::forms::{Form, TextInput};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Preferences {
+    project_name: String,
+}
+
+Page::new("project-preferences")
+    .submit_form_directly(true)
+    .content([
+        Form::new("preferences")
+            .schema([
+                TextInput::new("project_name")
+                    .required(true),
+            ])
+            .submit_using(|context, data: Preferences| async move {
+                context.request().session()?.put("project_name", data.project_name);
+                Ok(())
+            }),
+    ])
+```
+
+Use one visible, enabled form with a `submit_using()` handler. Validation errors redirect back without flashing the submitted values to the session.
+
+Direct pages don't support live updates, component methods, submit action arguments or model persistence. Use fixed options for selects and leave out file uploads and repeaters.
+
 ## Defining a page in its own module
 
 To define a page in its own module, write a function that returns it, such as in `src/filament/pages/settings.rs`:

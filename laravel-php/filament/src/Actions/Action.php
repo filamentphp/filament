@@ -313,6 +313,12 @@ class Action extends ActionTrigger
         return $this;
     }
 
+    /** @internal */
+    public function isUrlAction(): bool
+    {
+        return filled($this->url) && $this->getMethods() === [] && $this->getSurfaces() === [];
+    }
+
     public function validate(): void
     {
         parent::validate();

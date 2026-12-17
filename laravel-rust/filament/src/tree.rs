@@ -1339,6 +1339,21 @@ impl<'a> From<&'a Schema> for Children<'a> {
     }
 }
 
+pub(crate) async fn root(schema: &Schema, context: &Context) -> laravel::Result<Tree> {
+    resolve(
+        schema,
+        &[],
+        &[],
+        Mode::Live {
+            context,
+            state: context.state(),
+            discover_hidden_schemas: false,
+            schemas_hidden: false,
+        },
+    )
+    .await
+}
+
 /// Resolves `children`, inside components whose absolute key has the levels `keys` and whose
 /// state path has the levels `state`.
 pub(crate) async fn resolve<'a>(

@@ -175,7 +175,6 @@ impl ItemSelector {
 #[derive(Clone, Debug)]
 pub struct Context {
     pub(crate) panel: Arc<Settings>,
-    pub(crate) is_account_page: bool,
     pub(crate) form_key: Option<Arc<str>>,
     pub(crate) upload_target: Option<Arc<UploadTarget>>,
     pub(crate) form_uploads: Option<Arc<HashMap<String, Context>>>,
@@ -226,7 +225,6 @@ impl Context {
     pub(crate) fn new(request: impl Into<Arc<Request>>, panel: Arc<Settings>) -> Self {
         Self {
             panel,
-            is_account_page: false,
             form_key: None,
             upload_target: None,
             form_uploads: None,

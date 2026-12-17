@@ -46,6 +46,19 @@ export function hasValidationErrors(response: MethodResponse) {
     )
 }
 
+export function resetFormValues(
+    initial: Record<string, FormValue>,
+    sent: Record<string, FormValue>,
+    retain: string[],
+) {
+    const state = { ...initial }
+    for (const path of retain) {
+        if (Object.hasOwn(state, path) && Object.hasOwn(sent, path))
+            state[path] = sent[path]
+    }
+    return state
+}
+
 function isSubmitResponse(response: MethodResponse | null) {
     return Boolean(
         response &&
@@ -561,11 +574,7 @@ export class FormUpdates {
         try {
             // A queued submit can send newer values than the ones visible at click time.
             if (repeat && response.submitted) {
-                const state = { ...repeat.state }
-                for (const path of repeat.retain) {
-                    if (Object.hasOwn(state, path) && Object.hasOwn(sent, path))
-                        state[path] = sent[path]
-                }
+                const state = resetFormValues(repeat.state, sent, repeat.retain)
                 response = {
                     ...response,
                     submitted: { state, schema: repeat.schema },

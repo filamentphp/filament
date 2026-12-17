@@ -3,6 +3,7 @@
 namespace Filament\Panel\Concerns;
 
 use Closure;
+use Filament\Actions\Action;
 use Filament\Auth\Pages\AuthPage;
 use Filament\Auth\Pages\EmailVerification\EmailVerificationPrompt;
 use Filament\Auth\Pages\Login;
@@ -10,13 +11,10 @@ use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
 use Filament\Auth\Pages\PasswordReset\ResetPassword;
 use Filament\Auth\Pages\Register;
 use Filament\Context;
-use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Http\AuthenticatePanel;
 use Filament\Panel;
 use Filament\Schema;
-use Filament\Schemas\ResolvedComponent;
-use Filament\Schemas\Tree;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Foundation\Auth\EmailVerificationRequest;
@@ -24,7 +22,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use LogicException;
@@ -39,6 +36,38 @@ trait HasAuth
     protected bool | Closure $isEmailVerificationRequired = false;
 
     protected bool | Closure $arePasswordsRevealable = true;
+
+    protected ?Action $logoutAction = null;
+
+    /** @var (Closure(Action): (Action | null | void)) | null */
+    protected ?Closure $modifyLogoutActionUsing = null;
+
+    /** @param (Closure(Action): (Action | null | void)) | null $callback */
+    public function logoutAction(?Closure $callback): static
+    {
+        $this->modifyLogoutActionUsing = $callback;
+
+        return $this;
+    }
+
+    protected function makeLogoutAction(): Action
+    {
+        $action = Action::make('logout')
+            ->label('Sign out')
+            ->color('gray')
+            ->url($this->authUrl('logout'))
+            ->postToUrl();
+
+        if ($this->modifyLogoutActionUsing !== null) {
+            $result = ($this->modifyLogoutActionUsing)($action);
+
+            if ($result instanceof Action) {
+                return $result;
+            }
+        }
+
+        return $action;
+    }
 
     /** @param class-string<Login> | bool | null $action */
     public function login(string | bool | null $action = Login::class): static
@@ -157,7 +186,7 @@ trait HasAuth
     protected function validateAuth(): array
     {
         if (! isset($this->authPages['login'])) {
-            if ($this->canAccessPanel !== null || $this->authPages !== []) {
+            if ($this->canAccessPanel !== null || $this->authPages !== [] || $this->modifyLogoutActionUsing !== null) {
                 throw new LogicException("Panel [{$this->id}] needs `login()` to use `canAccessPanel()` or the built-in account pages.");
             }
 
@@ -181,6 +210,13 @@ trait HasAuth
             if (config("auth.passwords.{$broker}.provider") !== $provider) {
                 throw new LogicException("Panel [{$this->id}] needs the default password broker and session guard to use the same user provider.");
             }
+        }
+
+        $this->logoutAction = $this->makeLogoutAction();
+        Schema::validate([$this->logoutAction]);
+
+        if (! $this->logoutAction->isUrlAction()) {
+            throw new LogicException("Panel [{$this->id}] needs a URL action without a modal for `logoutAction()`.");
         }
 
         $slugs = ['logout' => true];
@@ -242,19 +278,6 @@ trait HasAuth
         return rtrim($this->path, '/') . '/' . $this->authPath($screen);
     }
 
-    private function authTree(Schema $content, Context $context): Tree
-    {
-        $tree = new Tree($content, $context, $context->state);
-
-        foreach ($tree->entries as $entry) {
-            if ($entry->component instanceof Form && $entry->component->getPersistence() !== null) {
-                throw new LogicException('Use `submitUsing()` instead of model persistence on an account form.');
-            }
-        }
-
-        return $tree;
-    }
-
     /** @internal */
     public function renderAuth(Request $request, string $screen): Response | RedirectResponse
     {
@@ -267,31 +290,8 @@ trait HasAuth
         }
 
         $page = app($this->authPages[$screen], ['panel' => $this]);
-        $content = $page->getContent();
-        $context = app(Context::class, ['request' => $request]);
-        $status = $request->session()->get("filament.{$this->id}.status");
 
-        return Inertia::render('filament/Auth', [
-            'panel' => [
-                'id' => $this->id,
-                'path' => $this->path,
-                'brandName' => $this->getBrandName(),
-                'navigation' => [],
-                ...($screen === 'verifyEmail' ? ['logoutUrl' => $this->authUrl('logout')] : []),
-            ],
-            'authPage' => [
-                'screen' => $screen,
-                'title' => $page->getTitle(),
-                'schema' => $this->authTree($content, $context)->render($context, $context->state),
-                ...$content->getLayoutProps(),
-                'submitUrl' => $this->authUrl($screen),
-                ...($screen === 'resetPassword' ? ['token' => $request->string('token')->toString()] : []),
-                ...($status === null ? [] : ['status' => $status]),
-            ],
-        ])->withViewData('filament', [
-            'theme' => $this->viteTheme,
-            'page' => 'node_modules/@filament-hq/ui/react/pages/auth.tsx',
-        ]);
+        return $this->renderPage($request, $page, $this->authUrl($screen), $this->getProps(null, showActions: $screen === 'verifyEmail'));
     }
 
     /** @internal */
@@ -303,34 +303,10 @@ trait HasAuth
             return $this->redirectAfterLogin($request);
         }
 
-        try {
-            $page = app($this->authPages[$screen], ['panel' => $this]);
-            $context = app(Context::class, ['request' => $request]);
-            $tree = $this->authTree($page->getContent(), $context);
-            $forms = array_filter($tree->entries, static fn (ResolvedComponent $entry): bool => $entry->component instanceof Form && ! $entry->isHidden($context, $context->state));
+        $page = app($this->authPages[$screen], ['panel' => $this]);
 
-            abort_unless(count($forms) === 1, 404);
-            [$entry] = array_values($forms);
-            abort_if($entry->isDisabled($context, $context->state), 403);
-
-            /** @var Form $form */
-            $form = $entry->component;
-
-            // As for component methods, preserve JSON field values before Laravel's trimming and null conversion.
-            $input = $request->isJson() ? json_decode($request->getContent(), associative: true, depth: 65) : $request->request->all();
-
-            if (! is_array($input)) {
-                abort(400);
-            }
-
-            $form->submitOnce($context, $entry->key, array_filter($input, is_string(...), ARRAY_FILTER_USE_KEY));
-        } catch (ValidationException $exception) {
-            if ($request->expectsJson() || $exception->getResponse() !== null) {
-                throw $exception;
-            }
-
-            // Laravel's default redirect would flash custom credential fields into the session.
-            return back()->withErrors($exception->errors(), $exception->errorBag);
+        if ($response = $page->submitForm($request)) {
+            return $response;
         }
 
         if (in_array($screen, ['login', 'register'], true) && ($user = Auth::user())) {

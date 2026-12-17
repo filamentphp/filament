@@ -140,6 +140,27 @@ filament.NewPanel("projects").
 
 <DynamicSetting language="go" methods="RevealablePasswords()" expressions="none" />
 
+## Customizing the logout action
+
+Use `LogoutAction()` to customize the sign-out button on protected pages and the email verification prompt:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+filament.NewPanel("projects").
+	Login[models.User]().
+	CanAccessPanel(true).
+	LogoutAction(func(action *filament.Action) {
+		action.Label("Leave projects")
+	})
+```
+
+Keep the logout action as a URL action. It can't call a server method, submit a form or open a modal or another surface.
+
 ## Customizing the authentication pages
 
 Use `LoginPage()` to customize the login page for one panel. To change a field without replacing the form, configure it in the callback:
@@ -179,11 +200,11 @@ func login(page *filament.LoginPage) {
 }
 ```
 
-Filament validates the form and applies [field transformations](../forms/overview#changing-a-fields-submitted-value) before running the built-in operation. Keep the field names it expects. Adding a field doesn't automatically save it.
+Authentication pages [submit the form directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects. Adding a field doesn't automatically save it.
 
-Leave passwords unhashed when using the built-in operations. Laravel checks the original password and hashes new passwords before they're saved.
+Registration and password reset use `rule.Password`, `hash.Password` and `Confirmed()` on the password field. The confirmation field uses `Submitted(false)`, so the handler receives only the password.
 
-Use one visible form per page. It posts directly to the panel's authentication route without syncing a draft. Live updates, component methods and model persistence aren't available. Use fixed options for selects and leave out file uploads and repeaters.
+If you replace a field, provide its validation rules on the replacement. Leave new passwords unchanged when using the built-in operations. Laravel hashes them before saving.
 
 ### Replacing the submission handler
 

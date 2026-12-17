@@ -110,6 +110,23 @@ Panel::make('projects')
 
 <DynamicSetting language="php" methods="revealablePasswords()" expressions="none" />
 
+## Customizing the logout action
+
+Use `logoutAction()` to customize the sign-out button on protected pages and the email verification prompt:
+
+```php
+use Filament\Actions\Action;
+use Filament\Panel;
+
+Panel::make('projects')
+    ->login()
+    ->canAccessPanel(true)
+    ->logoutAction(static fn (Action $action): Action => $action->label('Leave projects'))
+    ->register();
+```
+
+Keep the logout action as a URL action without a modal. To sign out through the panel, keep its default URL and POST method.
+
 ## Customizing the authentication pages
 
 Extend the page you want to change and pass its class to the panel. For example, to change the login form for one panel:
@@ -124,7 +141,7 @@ Panel::make('projects')
     ->register();
 ```
 
-Override `getForm()` to choose the fields. This example changes the email label and helper text, disables the password reveal button and omits the "Remember me" checkbox:
+Override `getForm()` to choose the fields. This example requires a work email address, disables the password reveal button and omits the "Remember me" checkbox:
 
 ```php
 namespace App\Filament\Pages;
@@ -140,6 +157,7 @@ class Login extends BaseLogin
             ->components([
                 $this->getEmailFormComponent()
                     ->label('Work email')
+                    ->endsWith(['@example.com'])
                     ->helperText('Use your company address.'),
                 $this->getPasswordFormComponent()
                     ->revealable(false),
@@ -148,36 +166,33 @@ class Login extends BaseLogin
 }
 ```
 
-Filament validates the form and applies [field transformations](../forms/overview#changing-a-fields-submitted-value) before running the built-in operation. Keep the field names it expects. Adding a field doesn't automatically save it.
+Authentication pages [submit the form directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects. Adding a field doesn't automatically save it.
 
-Leave passwords unhashed when using the built-in operations. Laravel checks the original password and Filament hashes new passwords before saving them.
+Registration and password reset use Laravel's default password rule and `confirmed()` on the password field. The confirmation field uses `submitted(false)`, so the handler receives only the password.
 
-Use one visible form per page. It posts directly to the panel's authentication route without syncing a draft. Live updates, component methods and model persistence aren't available. Use fixed options for selects and leave out file uploads and repeaters.
+If you replace a field, provide its validation rules on the replacement. Leave passwords unchanged when using the built-in operations.
+
+The email rule applies only to the login form. Use `canAccessPanel()` to restrict access for users who signed in elsewhere.
 
 ### Extending the built-in operation
 
-The login page calls `submitUsing($this->authenticate(...))` on its form. Override `authenticate()` to run your own checks and call `parent::authenticate($data)` to keep Laravel's sign-in and the panel access check. For example, to accept only work email addresses:
+The login form uses `submitUsing($this->authenticate(...))`. Override `authenticate()` to run code after a successful sign-in. Call `parent::authenticate($data)` to keep Laravel's sign-in and the panel access check:
 
 ```php
 namespace App\Filament\Pages;
 
 use Filament\Auth\Pages\Login as BaseLogin;
-use Illuminate\Validation\ValidationException;
 
 class Login extends BaseLogin
 {
     public function authenticate(array $data): void
     {
-        if (! str_ends_with(strtolower($data['email']), '@example.com')) {
-            throw ValidationException::withMessages(['email' => 'Use your work email address.']);
-        }
-
         parent::authenticate($data);
+
+        session()->put('show_project_tour', true);
     }
 }
 ```
-
-This check applies only to the login form. Use `canAccessPanel()` to restrict access for users who signed in elsewhere.
 
 ### Replacing the submission handler
 

@@ -18,18 +18,13 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/urls"
 	"go.laravel.com/validation"
-	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 )
 
 func (a *PanelLogin[U]) submit(screen authScreen) web.Handler {
 	return func(r *web.Request) *web.Response {
-		input, err := r.Bind[map[string]any]()
-		if err != nil {
-			return authFailure(r, err)
-		}
-		if err := screen.submit(a.withMemo(r, screen.page), input); err != nil {
-			return authFailure(r, err)
+		if failure := a.submitForm(r, screen.page); failure != nil {
+			return failure
 		}
 
 		if user := auth.User[U](r); user != nil && (screen.name == "login" || screen.name == "register") {
@@ -52,89 +47,23 @@ func (a *PanelLogin[U]) submit(screen authScreen) web.Handler {
 	}
 }
 
-func authFailure(r *web.Request, err error) *web.Response {
-	// Laravel's default validation redirect flashes custom credentials as old input.
-	if invalid, ok := errors.AsType[*web.InputError](err); ok && web.StatusOf(err) == http.StatusUnprocessableEntity && r.HasSession() && !r.ExpectsJSON() {
-		return web.Back().WithErrors(invalid)
-	}
-
-	return web.Fail(err)
-}
-
-func (s authScreen) submit(ctx context.Context, input map[string]any) error {
-	state := NewFormState(nil)
-	resolved, err := resolveTree(s.page.content, nil, resolveMode{live: true, ctx: ctx, state: state})
+func (a *PanelLogin[U]) authenticate(ctx *Context, values map[string]any) error {
+	email, err := submittedString(values, "email")
 	if err != nil {
 		return err
 	}
-
-	var selected *entry
-	var disabled bool
-	for index := range resolved.entries {
-		entry := &resolved.entries[index]
-		if entry.form() == nil {
-			continue
-		}
-		hidden, locked, _, err := resolved.hiddenDisabled(ctx, index, state)
-		if err != nil {
-			return err
-		}
-		if hidden {
-			continue
-		}
-		if selected != nil {
-			return web.Errorf(http.StatusNotFound, "Not found")
-		}
-		selected, disabled = entry, locked
-	}
-	if selected == nil {
-		return web.Errorf(http.StatusNotFound, "Not found")
-	}
-	if disabled {
-		return errDisabledComponent()
-	}
-
-	return selected.form().submitOnce(ctx, selected.key, input)
-}
-
-// Validate the transformed fields, not a second binding of the request body.
-func validateAccount[T any](ctx context.Context, form *T) error {
-	invalid, err := validation.Validate(ctx, form)
+	password, err := submittedString(values, "password")
 	if err != nil {
 		return err
 	}
-	if len(invalid) > 0 {
-		return &web.InputError{Fields: invalid}
-	}
-
-	return nil
-}
-
-type loginRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-}
-
-func (f *loginRequest) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.Email, rule.Required, rule.Email),
-		rule.Field(&f.Password, rule.Required),
-	)
-}
-
-func (a *PanelLogin[U]) authenticate(ctx *Context, values *FormState) error {
-	form := loginRequest{Email: values.String("email"), Password: values.String("password")}
-	if err := validateAccount(ctx, &form); err != nil {
-		return err
-	}
-	user, err := auth.Validate[U](ctx.Request(), form.Email, form.Password)
+	user, err := auth.Validate[U](ctx.Request(), email, password)
 	if err != nil {
 		return err
 	}
 	if user == nil || !a.allows(user) {
-		return emailError("These credentials do not match our records.")
+		return accountError("email", "These credentials do not match our records.")
 	}
-	remember, _ := strconv.ParseBool((validation.Field{Value: values.Get("remember")}).String())
+	remember, _ := strconv.ParseBool((validation.Field{Value: values["remember"]}).String())
 
 	return auth.Login(ctx.Request(), user, remember)
 }
@@ -151,42 +80,36 @@ func (a *PanelLogin[U]) logout(r *web.Request) *web.Response {
 	return web.Redirect(a.authURL("login"))
 }
 
-type registrationRequest[U any] struct {
-	Name         string `json:"name"`
-	Email        string `json:"email"`
-	Password     string `json:"password"`
-	Confirmation string `json:"password_confirmation"`
-}
-
-func (f *registrationRequest[U]) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.Name, rule.Required, rule.Max(255)),
-		rule.Field(&f.Email, rule.Required, rule.Email, rule.Max(255), model.Unique[U]()),
-		rule.Field(&f.Password, rule.Required, rule.Password, hash.Password, rule.Confirmed),
-	)
-}
-
-func (a *PanelLogin[U]) register(ctx *Context, values *FormState) error {
-	form := registrationRequest[U]{
-		Name: values.String("name"), Email: values.String("email"),
-		Password: values.String("password"), Confirmation: values.String("password_confirmation"),
-	}
-	if err := validateAccount(ctx, &form); err != nil {
+func (a *PanelLogin[U]) register(ctx *Context, values map[string]any) error {
+	name, err := submittedString(values, "name")
+	if err != nil {
 		return err
 	}
-	hashed, err := hash.Make(ctx, form.Password)
+	email, err := submittedString(values, "email")
+	if err != nil {
+		return err
+	}
+	input, err := ctx.Request().Bind[map[string]any]()
+	if err != nil {
+		return err
+	}
+	password, err := accountNewPassword(values, input)
+	if err != nil {
+		return err
+	}
+	hashed, err := hash.Make(ctx, password)
 	if err != nil {
 		return err
 	}
 
 	var user U
 	err = db.Transaction(ctx, func(ctx context.Context) error {
-		created, inserted, err := model.FirstOrCreate[U](ctx, db.Values{"email": form.Email}, db.Values{"name": form.Name, "password": hashed})
+		created, inserted, err := model.FirstOrCreate[U](ctx, db.Values{"email": email}, db.Values{"name": name, "password": hashed})
 		if err != nil {
 			return err
 		}
 		if !inserted {
-			return emailError("The email has already been taken.")
+			return accountError("email", "The email has already been taken.")
 		}
 		user = created
 
@@ -205,29 +128,21 @@ func (a *PanelLogin[U]) register(ctx *Context, values *FormState) error {
 	return auth.Login(ctx.Request(), &user, false)
 }
 
-type forgotPasswordRequest struct {
-	Email string `json:"email"`
-}
-
-func (f *forgotPasswordRequest) Rules() validation.Rules {
-	return validation.For(f, rule.Field(&f.Email, rule.Required, rule.Email))
-}
-
-func (a *PanelLogin[U]) requestPasswordReset(ctx *Context, values *FormState) error {
-	form := forgotPasswordRequest{Email: values.String("email")}
-	if err := validateAccount(ctx, &form); err != nil {
+func (a *PanelLogin[U]) requestPasswordReset(ctx *Context, values map[string]any) error {
+	email, err := submittedString(values, "email")
+	if err != nil {
 		return err
 	}
 
 	// SendResetLinkWith replaces the previous token before calling send.
 	// Don't invalidate another panel's link when this panel denies access.
-	user, err := auth.ModelUsers[U]{}.FindForLogin(ctx, form.Email)
+	user, err := auth.ModelUsers[U]{}.FindForLogin(ctx, email)
 	if err != nil {
 		return err
 	}
 	if user != nil && a.allows(user) {
 		denied := errors.New("filament: password reset denied")
-		err := auth.SendResetLinkWith(ctx.Request(), form.Email, func(ctx context.Context, user *U, link string) error {
+		err := auth.SendResetLinkWith(ctx.Request(), email, func(ctx context.Context, user *U, link string) error {
 			if !a.allows(user) {
 				return denied
 			}
@@ -247,48 +162,35 @@ func (a *PanelLogin[U]) requestPasswordReset(ctx *Context, values *FormState) er
 	return nil
 }
 
-type resetPasswordRequest struct {
-	Email        string `json:"email"`
-	Token        string `json:"token"`
-	Password     string `json:"password"`
-	Confirmation string `json:"password_confirmation"`
-}
-
-func (f *resetPasswordRequest) Rules() validation.Rules {
-	return validation.For(f,
-		rule.Field(&f.Email, rule.Required, rule.Email),
-		rule.Field(&f.Token, rule.Required),
-		rule.Field(&f.Password, rule.Required, rule.Password, hash.Password, rule.Confirmed),
-	)
-}
-
-func (a *PanelLogin[U]) resetPassword(ctx *Context, values *FormState) error {
+func (a *PanelLogin[U]) resetPassword(ctx *Context, values map[string]any) error {
 	request := ctx.Request()
-	input, err := request.Bind[struct {
-		Token string `json:"token"`
-	}]()
+	input, err := request.Bind[map[string]any]()
 	if err != nil {
 		return err
 	}
-
-	form := resetPasswordRequest{
-		Email: values.String("email"), Token: input.Token,
-		Password: values.String("password"), Confirmation: values.String("password_confirmation"),
-	}
-	if err := validateAccount(ctx, &form); err != nil {
+	token, err := submittedString(input, "token")
+	if err != nil {
 		return err
 	}
-	user, err := auth.ValidateResetToken[U](request, form.Email, form.Token)
+	email, err := submittedString(values, "email")
+	if err != nil {
+		return err
+	}
+	password, err := accountNewPassword(values, input)
+	if err != nil {
+		return err
+	}
+	user, err := auth.ValidateResetToken[U](request, email, token)
 	if err != nil {
 		return err
 	}
 	if user == nil {
-		return emailError("This password reset link is invalid or has expired.")
+		return accountError("email", "This password reset link is invalid or has expired.")
 	}
 	if !a.allows(user) {
 		return auth.Allow(false)
 	}
-	if _, err := auth.ResetPassword[U](request, form.Email, form.Token, form.Password); err != nil {
+	if _, err := auth.ResetPassword[U](request, email, token, password); err != nil {
 		return err
 	}
 	request.Session().Flash(a.sessionKey("status"), "Your password has been reset.")
@@ -296,8 +198,31 @@ func (a *PanelLogin[U]) resetPassword(ctx *Context, values *FormState) error {
 	return nil
 }
 
-func emailError(message string) error {
-	return &web.InputError{Fields: validation.Errors{{Field: "email", Messages: []string{message}}}}
+// Custom schemas can omit fields or transform their values after validation.
+func submittedString(values map[string]any, field string) (string, error) {
+	text, _ := values[field].(string)
+	if strings.TrimSpace(text) == "" {
+		return "", accountError(field, "The "+field+" field is required.")
+	}
+
+	return text, nil
+}
+
+func accountNewPassword(values, input map[string]any) (string, error) {
+	password, err := submittedString(values, "password")
+	if err != nil {
+		return "", err
+	}
+	// The broker and hasher need the same plain text the user confirmed.
+	if password != input["password"] {
+		return "", accountError("password", "The password must be submitted unchanged.")
+	}
+
+	return password, nil
+}
+
+func accountError(field, message string) error {
+	return &web.InputError{Fields: validation.Errors{{Field: field, Messages: []string{message}}}}
 }
 
 func (a *PanelLogin[U]) resendVerification(ctx *Context, _ struct{}) error {

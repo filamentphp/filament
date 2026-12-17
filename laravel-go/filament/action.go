@@ -15,6 +15,13 @@ import (
 // Action is the builder shared by actions.NewAction and account page links.
 type Action struct{ ActionBase[*Action] }
 
+func newAction(key string) *Action {
+	action := &Action{}
+	action.ActionBase = NewActionBase(action, key, newAction)
+
+	return action
+}
+
 // WithoutModal clears the dialog without changing the action's schema, fill,
 // operation or confirmation condition.
 func (a *Action) WithoutModal() *Action { return a.WithoutSurface("modal") }

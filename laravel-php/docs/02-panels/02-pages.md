@@ -60,6 +60,33 @@ The title sets the browser title. Instead of `heading()` and `subheading()`, use
 
 You may also extend `SimplePage` and override `getContent()` just as you would on `Page`. Register [authentication pages](authentication) through `login()` and the other authentication methods instead of `pages()`.
 
+## Submitting a form directly
+
+Use `submitFormDirectly()` on a `Page` or `SimplePage` to send the form only when the user submits it. Filament validates the fields, applies their transformations and calls `submitUsing()` before redirecting to the same page with its query string:
+
+```php
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Page;
+
+Page::make('project-preferences')
+    ->submitFormDirectly()
+    ->content([
+        Form::make('preferences')
+            ->schema([
+                TextInput::make('project_name')
+                    ->required(),
+            ])
+            ->submitUsing(static function (array $data): void {
+                session()->put('project_name', $data['project_name']);
+            }),
+    ]);
+```
+
+Use one visible, enabled form with a `submitUsing()` handler. If validation fails, Filament returns the errors without flashing the submitted values to the session.
+
+Direct pages don't support live updates, component methods, submit action arguments or model persistence. Use fixed options for selects and leave out file uploads and repeaters.
+
 ## Defining a page class
 
 To define a page in its own class, extend `Page` and override its getters:

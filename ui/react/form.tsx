@@ -1,8 +1,11 @@
 import {
     createContext,
+    type FormHTMLAttributes,
+    type RefObject,
     useCallback,
     useContext,
     useEffect,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
@@ -23,6 +26,7 @@ import { Button } from './button'
 import { sameValue } from '../core/expression'
 import { validationMessages } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
+import { DirectForm, DirectSubmissionContext } from './direct-form'
 import { FormFooter } from './footer-action'
 import {
     blocksResubmission,
@@ -63,12 +67,24 @@ interface FocusRequest {
     menuTrigger?: HTMLElement | null
 }
 
+// A named control can shadow the form's own DOM methods.
+export function formElements<T extends Element = Element>(
+    form: HTMLFormElement,
+    selector: string,
+) {
+    return Element.prototype.querySelectorAll.call(
+        form,
+        selector,
+    ) as NodeListOf<T>
+}
+
 /** Reveal invalid fields' disclosure ancestors before trying to focus the first one. */
 export function revealInvalidFields(
-    form: HTMLElement,
+    form: HTMLFormElement,
     shouldFocus: () => boolean,
 ) {
-    const invalidFields = form.querySelectorAll<HTMLElement>(
+    const invalidFields = formElements<HTMLElement>(
+        form,
         '[aria-invalid="true"]',
     )
     const reveals: Promise<void>[] = []
@@ -89,7 +105,7 @@ export function revealInvalidFields(
 
         for (const invalid of invalidFields) {
             if (
-                !form.contains(invalid) ||
+                !Node.prototype.contains.call(form, invalid) ||
                 invalid.getAttribute('aria-invalid') !== 'true'
             ) {
                 continue
@@ -193,14 +209,190 @@ export interface SchemaFormProps extends FormProps {
     surfaces?: Record<string, ModalSurfaceDefinition>
 }
 
-export const FormRendererContext = createContext((props: SchemaFormProps) => (
-    <SyncedForm {...props} />
-))
-
 export function Form(props: SchemaFormProps) {
-    const render = useContext(FormRendererContext)
+    const submission = useContext(DirectSubmissionContext)
 
-    return render(props)
+    return submission ? (
+        <DirectForm {...props} submission={submission} />
+    ) : (
+        <SyncedForm {...props} />
+    )
+}
+
+// Enter must not fall through to another action when an expression hides the first.
+function submitActionKey(
+    schema: SchemaComponent[],
+    target: string,
+    enclosing?: string,
+): string | undefined {
+    for (const component of schema) {
+        if (component.hidden) continue
+        if (component.type === 'button') {
+            const { submit } = component.props
+            if (submit === target || (submit === true && enclosing === target))
+                return component.key
+        }
+        if (component.schema) {
+            const key = submitActionKey(
+                component.schema,
+                target,
+                component.type === 'form' ? component.key : enclosing,
+            )
+            if (key) return key
+        }
+    }
+}
+
+interface FormContentProps
+    extends
+        Pick<
+            SchemaFormProps,
+            'extraAttributes' | 'schema' | 'layout' | 'submitActionLabel'
+        >,
+        Pick<
+            FormHTMLAttributes<HTMLFormElement>,
+            'onInvalidCapture' | 'onInputCapture' | 'onSubmit'
+        > {
+    element: RefObject<HTMLFormElement | null>
+    busy: boolean
+    status?: string
+    formErrors?: string[]
+    failure?: string | null
+}
+
+export function FormContent({
+    element,
+    extraAttributes,
+    schema,
+    layout,
+    submitActionLabel,
+    busy,
+    status,
+    formErrors = [],
+    failure,
+    onSubmit,
+    onInvalidCapture,
+    onInputCapture,
+}: FormContentProps) {
+    const direct = useContext(DirectSubmissionContext)
+    const { componentKey, errors, submitting, values } = useFieldState()!
+    const uploading = useContext(FormContext)?.uploading
+    const { primarySubmitters } = useContext(FormTargetsContext)!
+    useFormTarget(componentKey, element)
+
+    const htmlMessageFields = useMemo(() => htmlMessageNames(schema), [schema])
+    const [inline, setInline] = useState<Set<string>>()
+    // Direct submissions only summarize errors not already shown beside a field.
+    useLayoutEffect(() => {
+        if (!direct || !Object.keys(errors).length) return
+        const displayed = formElements(
+            element.current!,
+            '.fi-fo-field-wrp-error-message',
+        )
+        setInline(
+            new Set(Array.from(displayed, (message) => message.textContent)),
+        )
+    }, [direct, element, errors, schema, values])
+
+    const messages = new Map<string, readonly [string, boolean]>()
+    for (const message of formErrors)
+        messages.set(`false:${message}`, [message, false])
+    for (const [name, error] of Object.entries(errors)) {
+        const html = htmlMessageFields.has(name)
+        for (const message of validationMessages(error)) {
+            if (!inline?.has(message))
+                messages.set(`${html}:${message}`, [message, html])
+        }
+    }
+    const feedback = (
+        <>
+            <p className="fi-fo-actions-message" role="status">
+                {status}
+            </p>
+            <div className="fi-fo-actions-error" role="alert">
+                {failure ??
+                    Array.from(messages, ([key, [message, html]]) =>
+                        html ? (
+                            <div
+                                key={key}
+                                dangerouslySetInnerHTML={{
+                                    __html: DOMPurify.sanitize(message),
+                                }}
+                            />
+                        ) : (
+                            <div key={key}>{message}</div>
+                        ),
+                    )}
+            </div>
+        </>
+    )
+    const submit = submitActionLabel !== null && (
+        <Button
+            type="submit"
+            disabled={submitting || uploading}
+            aria-busy={busy || undefined}
+            focusableWhenDisabled={!direct}
+        >
+            {submitActionLabel}
+        </Button>
+    )
+
+    return (
+        <form
+            {...withAttributes(extraAttributes, {
+                className: 'fi-fo',
+                ...(direct
+                    ? { action: direct.page.submitUrl, method: 'post' }
+                    : { noValidate: true }),
+            })}
+            ref={element}
+            onInputCapture={onInputCapture}
+            onInvalidCapture={onInvalidCapture}
+            onSubmit={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                onSubmit?.(event)
+            }}
+        >
+            {/* Never let an implicit submit bypass the configured action's confirmation. */}
+            {submitActionLabel === null && (
+                <button
+                    type="submit"
+                    hidden
+                    disabled={submitting}
+                    onClick={(event) => {
+                        event.preventDefault()
+                        const primary = primarySubmitters.get(componentKey)
+                        if (primary) return primary.click()
+                        if (!direct) return
+                        const key = submitActionKey(
+                            direct.page.schema,
+                            componentKey,
+                        )
+                        if (key)
+                            event.currentTarget
+                                .closest(
+                                    '.fi-simple-page-content, .fi-page-content',
+                                )
+                                ?.querySelector<HTMLElement>(
+                                    `[data-fi-action="${CSS.escape(key)}"]`,
+                                )
+                                ?.click()
+                    }}
+                />
+            )}
+            {direct && feedback}
+            <Schema schema={schema} layout={layout} />
+            {direct ? (
+                submit
+            ) : (
+                <div className="fi-sc-actions">
+                    {submit}
+                    {feedback}
+                </div>
+            )}
+        </form>
+    )
 }
 
 /**
@@ -222,7 +414,7 @@ function SyncedForm({
     const methodsUrl = useContext(MethodsUrlContext)
     const inheritedTransport = useContext(MethodTransportContext)
     const activity = useContext(SurfaceActivityContext)
-    const { primarySubmitters, getBlock, block } = useContext(FormTargetsContext)!
+    const { getBlock, block } = useContext(FormTargetsContext)!
     const submissionBlock = getBlock(componentKey)
     const send = useMemo<FormTransport>(
         () =>
@@ -271,22 +463,6 @@ function SyncedForm({
     const latestSchema = useRef(initialSchema)
     const names = useMemo(() => fieldNames(schema), [schema])
     const shown = useMemo(() => shownValues(values, names), [values, names])
-    const htmlMessageFields = useMemo(() => htmlMessageNames(schema), [schema])
-    // A custom layout can omit a field even when it's present in the schema.
-    // Each message is `[text, isHtml]`, once per distinct pair.
-    const messages = [
-        ...new Map(
-            [
-                ...formErrors.map((message) => [message, false] as const),
-                ...Object.entries(errors).flatMap(([name, error]) =>
-                    validationMessages(error).map(
-                        (message) =>
-                            [message, htmlMessageFields.has(name)] as const,
-                    ),
-                ),
-            ].map((entry) => [`${entry[1]}:${entry[0]}`, entry]),
-        ).entries(),
-    ]
     const blocked = status === 'saving' || !!submissionBlock
 
     useEffect(() => {
@@ -318,8 +494,6 @@ function SyncedForm({
     // Created when the form mounts and destroyed when it unmounts, so an
     // update can't apply to a form that's gone.
     const updates = useRef<FormUpdates | null>(null)
-
-    useFormTarget(componentKey, element)
 
     useEffect(() => {
         activity?.dirty(
@@ -522,20 +696,26 @@ function SyncedForm({
                 definitions={surfaces ?? {}}
                 lifetime={String(resetVersion)}
             >
-                {/* Filament validates on the server, so the browser's own checks stay off. */}
-                <form
-                    {...withAttributes(extraAttributes, {
-                        className: 'fi-fo',
-                    })}
-                    ref={element}
-                    noValidate
+                <FormContent
+                    extraAttributes={extraAttributes}
+                    element={element}
+                    schema={body}
+                    layout={layout}
+                    submitActionLabel={submitActionLabel}
+                    busy={status === 'saving'}
+                    status={
+                        status === 'saving'
+                            ? 'Submitting…'
+                            : status === 'saved'
+                              ? 'Saved.'
+                              : ''
+                    }
+                    failure={submissionBlock?.message ?? failure}
+                    formErrors={formErrors}
                     onInputCapture={() => {
                         pendingFocus.current = null
                     }}
                     onSubmit={(event) => {
-                        event.preventDefault()
-                        event.stopPropagation()
-
                         const pending = updates.current
 
                         if (
@@ -619,59 +799,7 @@ function SyncedForm({
                             )
                             .finally(releaseSubmit)
                     }}
-                >
-                    {/* Never let an implicit submit bypass the configured action's confirmation. */}
-                    {submitActionLabel === null && (
-                        <button
-                            type="submit"
-                            hidden
-                            disabled={blocked}
-                            onClick={(event) => {
-                                event.preventDefault()
-                                primarySubmitters.get(componentKey)?.click()
-                            }}
-                        />
-                    )}
-                    <Schema schema={body} layout={layout} />
-                    <div className="fi-sc-actions">
-                        {submitActionLabel !== null && (
-                            <Button
-                                type="submit"
-                                disabled={blocked || uploading}
-                                aria-busy={status === 'saving' || undefined}
-                                focusableWhenDisabled
-                            >
-                                {submitActionLabel}
-                            </Button>
-                        )}
-                        {/* Always rendered, so screen readers announce the text when it appears. */}
-                        <p className="fi-fo-actions-message" role="status">
-                            {status === 'saving'
-                                ? 'Submitting…'
-                                : status === 'saved'
-                                  ? 'Saved.'
-                                  : ''}
-                        </p>
-                        <div className="fi-fo-actions-error" role="alert">
-                            {submissionBlock?.message ??
-                                failure ??
-                                messages.map(([key, [message, html]]) =>
-                                    html ? (
-                                        <div
-                                            key={key}
-                                            dangerouslySetInnerHTML={{
-                                                __html: DOMPurify.sanitize(
-                                                    message,
-                                                ),
-                                            }}
-                                        />
-                                    ) : (
-                                        <div key={key}>{message}</div>
-                                    ),
-                                )}
-                        </div>
-                    </div>
-                </form>
+                />
                 {footer && !footer.hidden && footer.schema && (
                     <FormFooter form={componentKey} actions={footer.schema} />
                 )}

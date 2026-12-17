@@ -42,7 +42,7 @@ pub(crate) use values::{RESOLVE_LIMIT, keyed_items};
 
 type FillUsingFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
 type SubmitUsingFn =
-    Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Value> + Send + Sync>;
+    Arc<dyn Fn(Context, Map<String, Value>, bool) -> CallbackFuture<Value> + Send + Sync>;
 
 /// The most items a form's fields with items hold together from a request, unless
 /// [`Form::max_items_for_processing`] sets another.
@@ -75,7 +75,7 @@ pub struct Form {
     fill_using: Option<FillUsingFn>,
     submit_using: Option<SubmitUsingFn>,
     subject: Option<Subject>,
-    persistence: Option<PersistentForm>,
+    pub(crate) persistence: Option<PersistentForm>,
     pub(crate) hidden: Prop<bool>,
     pub(crate) disabled: Prop<bool>,
     pub(crate) id: Option<Box<Prop<String>>>,
@@ -245,11 +245,6 @@ impl Form {
         context.form_key = Some(Arc::from(key));
 
         if let Some(persistence) = &self.persistence {
-            if context.is_account_page {
-                return Err(laravel::Error::msg(
-                    "use submit_using() instead of model persistence on an account form",
-                ));
-            }
             if self.fill_using.is_some() || self.submit_using.is_some() {
                 return Err(laravel::Error::msg(
                     "persistence cannot be combined with a form's fill or submit handler",
@@ -403,14 +398,13 @@ impl Form {
         F: Fn(Context, T) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
-        self.submit_using = Some(Arc::new(move |context, values| {
+        self.submit_using = Some(Arc::new(move |context, values, direct| {
             match serde_json::from_value(Value::Object(values)) {
                 Ok(input) => {
-                    let ignore_result = context.is_account_page;
                     let result = submit(context, input);
                     Box::pin(async move {
                         let result = result.await?;
-                        if ignore_result {
+                        if direct {
                             return Ok(Value::Null);
                         }
                         Ok(serde_json::to_value(result).map_err(ResultSerializationError)?)
@@ -529,7 +523,7 @@ impl Form {
         })
     }
 
-    /// Submit a local account form without syncing or reloading its draft.
+    /// Submit a form directly without syncing or reloading its draft.
     pub(crate) async fn submit_once(
         &self,
         context: &Context,
@@ -537,13 +531,8 @@ impl Form {
         input: &Map<String, Value>,
     ) -> laravel::Result<()> {
         let (bound, state, _) = self.resolve_request(context, key, input).await?;
-        let submit = Submit {
-            dispatch: Dispatch::Page,
-            arguments: Map::new(),
-            moves: None,
-        };
         match self
-            .handle_submit(&bound, key, &state, input, Some(submit), None)
+            .handle_submit(&bound, key, &state, input, Some(Submit::Direct), None)
             .await?
         {
             Submission::Accepted(_) => Ok(()),
@@ -849,9 +838,9 @@ impl Form {
                     .await?
             };
             if saves
-                && let Some(Submit {
+                && let Some(Submit::Method {
                     dispatch: Dispatch::Page,
-                    moves: Some(moves),
+                    moves,
                     ..
                 }) = &mut submit
                 && let Some(store) = &field.base().store_uploads
@@ -910,13 +899,24 @@ impl Form {
             set_path(&mut values, path, value);
         }
 
-        let Some(Submit {
-            dispatch,
-            arguments,
-            ..
-        }) = submit
-        else {
-            return Ok(Submission::Accepted(Value::Object(values).into()));
+        let (dispatch, arguments) = match submit {
+            None => return Ok(Submission::Accepted(Value::Object(values).into())),
+            Some(Submit::Direct) => {
+                if let Some(handler) = &self.submit_using {
+                    handler(
+                        submission.with_state(values.clone()).writing(),
+                        values,
+                        true,
+                    )
+                    .await?;
+                }
+                return Ok(Submission::Accepted(Value::Null.into()));
+            }
+            Some(Submit::Method {
+                dispatch,
+                arguments,
+                ..
+            }) => (dispatch, arguments),
         };
         let writing = submission.with_state(values.clone()).writing();
         let result = async {
@@ -948,7 +948,7 @@ impl Form {
                         merged.extend(arguments);
                         writing.with_arguments(merged)
                     };
-                    submit(handler, data).await?
+                    submit(handler, data, false).await?
                 }
                 _ => Value::Null,
             };
@@ -963,9 +963,8 @@ impl Form {
         .await;
 
         if let Err(error) = result {
-            // Account forms use Laravel's validation response directly. Handoff
-            // validation cannot undo a successful local write.
-            if context.is_account_page || context.saved.get().is_some() {
+            // Handoff validation cannot undo a successful local write.
+            if context.saved.get().is_some() {
                 return Err(error);
             }
             if error.downcast_ref::<ResultSerializationError>().is_some() {
@@ -1608,10 +1607,10 @@ impl Form {
     ) -> laravel::Result<bool> {
         let (dispatch, arguments) = submit;
         let mut moves = Vec::new();
-        let submit = Submit {
+        let submit = Submit::Method {
             dispatch,
             arguments,
-            moves: Some(&mut moves),
+            moves: &mut moves,
         };
         let result = self
             .handle_submit(context, key, after, input, Some(submit), None)
@@ -1802,10 +1801,13 @@ impl From<Form> for Component {
     }
 }
 
-struct Submit<'a> {
-    dispatch: Dispatch<'a>,
-    arguments: Map<String, Value>,
-    moves: Option<&'a mut Vec<UploadMove>>,
+enum Submit<'a> {
+    Direct,
+    Method {
+        dispatch: Dispatch<'a>,
+        arguments: Map<String, Value>,
+        moves: &'a mut Vec<UploadMove>,
+    },
 }
 
 enum Submission {

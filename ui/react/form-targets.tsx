@@ -51,17 +51,14 @@ interface Targets {
 
 export const FormTargetsContext = createContext<Targets | null>(null)
 
-/** Register a form from the element itself or a child when the renderer owns the form ref. */
 export function useFormTarget(
     key: string,
-    element: RefObject<HTMLElement | null>,
+    element: RefObject<HTMLFormElement | null>,
 ) {
     const { forms } = useContext(FormTargetsContext)!
 
     useLayoutEffect(() => {
-        const node = element.current
-        const form =
-            node instanceof HTMLFormElement ? node : node?.closest('form')
+        const form = element.current
         if (!form) return
 
         forms.set(key, form)

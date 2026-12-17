@@ -5,7 +5,8 @@ export interface Panel {
     id: string
     path: string
     brandName: string
-    logoutUrl?: string
+    /** Actions in the top bar or below a simple page. */
+    actions?: SchemaComponent[]
     /** Ungrouped pages first, then each group in the order of its first page. */
     navigation: NavigationGroup[]
 }
@@ -90,12 +91,19 @@ export interface SchemaLayout {
 export type ColumnSpan = Responsive<ColumnCount | 'full'>
 
 /** The panel page being shown, sent as the `page` prop. */
-export interface Page {
+export type Page = PageContent & (SyncedPage | DirectPage)
+
+interface PageContent {
     title: string
     /** The schema fills the page without the panel's navigation and header. */
     simple?: boolean
     heading: string
     subheading?: string
+    schema: SchemaComponent[]
+    schemaLayout?: SchemaLayout
+}
+
+interface SyncedPage {
     /**
      * The URL that runs a component's method from a POST whose JSON body holds
      * `component` (its absolute key, such as `settings.city`), `method`,
@@ -111,23 +119,12 @@ export interface Page {
      * key and current state. They don't submit changes or run update hooks.
      */
     methodsUrl: string
-    schema: SchemaComponent[]
-    schemaLayout?: SchemaLayout
 }
 
-/** A standalone account page. Submissions go directly to the host session routes. */
-export interface AuthPage {
-    screen:
-        | 'login'
-        | 'register'
-        | 'forgotPassword'
-        | 'resetPassword'
-        | 'verifyEmail'
-    title: string
-    schema: SchemaComponent[]
-    schemaLayout?: SchemaLayout
+/** The page's only form posts to this URL without syncing a draft. */
+interface DirectPage {
     submitUrl: string
-    token?: string
+    submitData?: Record<string, string>
     status?: string
 }
 

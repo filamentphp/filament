@@ -4,7 +4,7 @@ mod common;
 
 use filament::forms::{Form, Select, TextInput};
 use filament::navigation::NavigationGroup;
-use filament::schemas::Text;
+use filament::schemas::{Section, Text};
 use filament::{Context, Heroicon, Page, Panel, Subject};
 use laravel::cookie::EncryptCookies;
 use laravel::http::middleware::PreventRequestForgery;
@@ -13,7 +13,7 @@ use laravel::inertia;
 use laravel::session::StartSession;
 use laravel::testing::prelude::*;
 
-use common::Submission;
+use common::{Submission, Submitted};
 
 fn pages() -> [Page; 2] {
     [
@@ -296,6 +296,58 @@ struct RoutedRecord {
 #[laravel::query]
 struct RoutedPageQuery {
     record: String,
+}
+
+#[laravel::test]
+async fn direct_pages_submit_only_the_visible_form_and_redirect_with_the_original_query() {
+    let submitted = Submitted::default();
+    let app = common::app([Panel::new("admin").pages([
+        Page::new("preferences")
+            .submit_form_directly(true)
+            .content((
+                Form::new("other").hidden(true),
+                Section::new("Project").key("project").schema([submitted
+                    .form()
+                    .schema([TextInput::new("code").required(true).min_length(4)])]),
+            )),
+        Page::simple("edit")
+            .submit_form_directly(true)
+            .submit_form_directly(false),
+    ])]);
+    let url = "/admin/preferences?record=project%2F42&filters%5B%5D=open&filters%5B%5D=mine";
+    app.get(url)
+        .await
+        .assert_inertia()
+        .component("filament/Page")
+        .missing("page.simple")
+        .missing("page.methodsUrl")
+        .equals("page.submitUrl", url);
+    app.post(url)
+        .json(common::submit_to(
+            "project.settings",
+            json!({"code": "secret"}),
+        ))
+        .await
+        .assert_invalid(&["code"]);
+    app.post(url)
+        .from(url)
+        .header("X-Inertia", "true")
+        .form([("code", "abc")])
+        .await
+        .assert_redirect_back_with_errors(&["code"])
+        .assert_session_missing("_old_input");
+    assert!(submitted.get().is_none());
+    app.post(url)
+        .header("X-Inertia", "true")
+        .form([("code", "secret"), ("form", "other")])
+        .await
+        .assert_redirect_to(url);
+    assert_eq!(submitted.get(), Some(json!({"code":"secret"})));
+    app.get("/admin/edit")
+        .await
+        .assert_inertia()
+        .missing("page.submitUrl")
+        .equals("page.methodsUrl", "/admin/edit");
 }
 
 #[laravel::test]

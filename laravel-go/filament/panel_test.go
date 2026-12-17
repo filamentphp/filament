@@ -2,6 +2,7 @@ package filament_test
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -42,6 +43,29 @@ func TestSimplePagesOnlyAppearInNavigationWhenEnabled(t *testing.T) {
 		})
 	client.Get("/admin/onboarding").AssertOK().AssertProp("page.simple", true)
 	client.Get("/admin/welcome").AssertOK().AssertProp("page.simple", true)
+}
+
+func TestAPageCanSubmitOneFormDirectlyAndKeepItsQuery(t *testing.T) {
+	var submissions []map[string]any
+	form := forms.NewForm("invitation").Schema(filament.NewSchema(forms.NewTextInput("code").Required(true).MinLength(5))).
+		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
+			submissions = append(submissions, values)
+
+			return nil
+		})
+	client := newClient(t, filament.NewPanel("admin").Pages(
+		filament.NewPage("join").SubmitFormDirectly(true).Content(filament.NewSchema(form)),
+		filament.NewSimplePage("welcome").SubmitFormDirectly(true).SubmitFormDirectly(false),
+	)).WithoutRedirects()
+
+	const path = "/admin/join?project=harbour&tab=1"
+	client.Get("/admin/welcome").AssertProp("page.methodsUrl", "/admin/welcome").AssertPropMissing("page.submitUrl")
+	client.Get(path).AssertInertia("filament/Page").AssertProp("page.submitUrl", path).
+		AssertPropMissing("page.methodsUrl").AssertPropMissing("page.simple").AssertPropMissing("panel.actions")
+	client.Post(path, url.Values{"code": {"no"}}).AssertInvalid("code").AssertSessionMissingInput("code")
+	client.PostJSON(path, call("invitation", "submit", nil, map[string]any{"code": "nested"})).AssertInvalid("code")
+	client.PostJSON(path, map[string]any{"code": "harbour", "ignored": "extra"}).AssertRedirect(path)
+	assertJSONEqual(t, submissions, []map[string]any{{"code": "harbour"}})
 }
 
 func TestAPanelPathIsNormalized(t *testing.T) {

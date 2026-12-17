@@ -72,7 +72,9 @@ Panel::new("account")
     .registration(|Registration { name, email, password }| create!(User { name, email, password }))
 ```
 
-Use a unique index on `email` and create the user on the default database connection so Filament can roll back registration if the panel denies access. Laravel validates the confirmed password against the application's `PasswordRule` and hashes it for the `PasswordHash` column.
+The default email field checks for an existing account using your user provider's `find_for_login()`. Use a unique index on `email` to catch concurrent registrations and addresses changed by field transformations.
+
+Create the user on the default database connection so Filament can roll back registration if the panel denies access. Laravel validates the confirmed password against the application's `PasswordRule` and hashes it for the `PasswordHash` column.
 
 ## Enabling password resets
 
@@ -190,6 +192,23 @@ Panel::new("projects")
 
 <DynamicSetting language="rust" methods="revealable_passwords()" expressions="none" />
 
+## Customizing the logout action
+
+Use `logout_action()` to customize the sign-out button on protected pages and the email verification prompt:
+
+```rust
+use filament::Panel;
+
+use crate::models::User;
+
+Panel::new("projects")
+    .login::<User>()
+    .can_access_panel(true)
+    .logout_action(|action| action.label("Leave projects"))
+```
+
+Only URL actions are supported. You can't use a server method, submit a form or open a modal from the logout action.
+
 ## Customizing the authentication pages
 
 Use `login_page()` to change a panel's login page. To customize one field without replacing the form, pass a callback to the field's method:
@@ -207,11 +226,13 @@ Panel::new("projects")
     })
 ```
 
-Filament validates the form and applies [field transformations](../forms/overview#changing-a-fields-submitted-value) before running the built-in operation. Keep the field names it expects. Adding a field doesn't automatically save it.
+Authentication pages [submit the form directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects. Adding a field doesn't automatically save it.
 
-Leave passwords unhashed when using the built-in operations. Laravel checks the original password and hashes new passwords for the `PasswordHash` column.
+Registration and password reset use `rule(Rule::password())` and `confirmed()` on the password field. To change the confirmation error, use `validation_messages([("confirmed", "Passwords must match.")])` on that field.
 
-Use one visible form per page. It posts directly to the panel's authentication route without syncing a draft. Live updates, component methods and model persistence aren't available. Use fixed options for selects and leave out file uploads and repeaters.
+The confirmation field uses `submitted(false)`, so the handler receives only the password. Leave passwords unchanged when using the built-in operations.
+
+If you replace a field, include the validation rules it needs. Filament uses the form schema to validate the fields before applying [field transformations](../forms/overview#changing-a-fields-submitted-value).
 
 ### Replacing the submission handler
 

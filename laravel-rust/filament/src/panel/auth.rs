@@ -13,13 +13,13 @@ use laravel::axum::http::request::Parts;
 use laravel::db;
 use laravel::hash::Password;
 use laravel::http::{IntoResponse, Middleware, MiddlewareGroup, Next, Redirect, Request, Response};
-use laravel::inertia::{self, props};
+use laravel::inertia;
 use laravel::mail::Address;
 use laravel::rate_limit::{self, Limit};
 use laravel::routing::Router;
 use laravel::validation::InvalidInput;
-use serde::Serialize;
-use serde_json::{Map, Value};
+use serde::Deserialize;
+use serde_json::Map;
 use sha2::{Digest, Sha256};
 
 use self::pages::{AccountRequest, ForgotPassword, Pages, ResetEmail};
@@ -29,11 +29,11 @@ pub use self::pages::{
 use self::verification::Verification;
 pub(super) use self::verification::VerificationPanels;
 pub use self::verification::verify_email;
-use super::{Panel, Settings};
+use super::{Panel, Settings, submit_form, validation_redirect};
+use crate::actions::Action;
 use crate::forms::CallbackFuture;
-use crate::page::RenderedPage;
 use crate::props::Prop;
-use crate::{Context, Page};
+use crate::{Color, Context, Page, Schema};
 
 const LOGIN: &str = "login";
 const REGISTER: &str = "register";
@@ -64,6 +64,17 @@ impl<User: Authenticatable> Panel<User> {
     #[must_use]
     pub fn can_access_panel(mut self, condition: impl PanelAccess<User>) -> Self {
         self.accounts_mut().access = Some(Arc::new(condition));
+        self
+    }
+
+    /// Customizes the sign-out URL action on protected pages and the email verification prompt.
+    /// Panel actions don't support component methods, form submission or modals.
+    #[must_use]
+    pub fn logout_action(
+        mut self,
+        configure: impl Fn(Action) -> Action + Send + Sync + 'static,
+    ) -> Self {
+        self.accounts_mut().logout_action = Arc::new(configure);
         self
     }
 
@@ -142,7 +153,7 @@ impl<User: Authenticatable> Panel<User> {
 }
 
 type Create<User> = dyn Fn(Registration, Arc<Accounts<User>>) -> CallbackFuture<User> + Send + Sync;
-type ResolvedPages = Vec<(&'static str, Arc<Page>)>;
+type ResolvedPages = Vec<Arc<Page>>;
 
 #[derive(Clone)]
 pub(super) struct Accounts<User> {
@@ -150,6 +161,7 @@ pub(super) struct Accounts<User> {
     pub(super) routes: fn(&mut Router, &Arc<Settings>, &Arc<Self>, &mut MiddlewareGroup),
     pub(super) verification: Option<Verification<User>>,
     pub(super) revealable_passwords: Prop<bool>,
+    logout_action: Arc<dyn Fn(Action) -> Action + Send + Sync>,
     requires_verification: Arc<dyn PanelAccess<User>>,
     registration: Option<Arc<Create<User>>>,
     recipient: Option<fn(&User) -> Address>,
@@ -169,6 +181,7 @@ impl<User> Accounts<User> {
             verification: None,
             requires_verification: Arc::new(false),
             revealable_passwords: true.into(),
+            logout_action: Arc::new(|action| action),
             registration: None,
             recipient: None,
             pages: Box::default(),
@@ -177,9 +190,18 @@ impl<User> Accounts<User> {
         }
     }
 
-    pub(super) fn pages(&self, panel: &Settings) -> &[(&'static str, Arc<Page>)] {
+    pub(super) fn pages(&self, panel: &Settings) -> &[Arc<Page>] {
         self.resolved
             .get_or_init(|| (self.build_pages)(self, panel))
+    }
+
+    pub(super) fn actions(&self, panel: &Settings) -> Schema {
+        let logout = Action::new("logout")
+            .label("Sign out")
+            .color(Color::Gray)
+            .url(panel.route("logout"))
+            .post_to_url(true);
+        Schema::new([(self.logout_action)(logout).url_only()])
     }
 
     fn allows(&self, user: &User) -> bool
@@ -234,12 +256,6 @@ struct PanelAuth<User> {
 }
 
 impl<User: Authenticatable> PanelAuth<User> {
-    fn context(&self, request: Request) -> Context {
-        let mut context = Context::new(request, Arc::clone(&self.panel));
-        context.is_account_page = true;
-        context
-    }
-
     fn session_key(&self, name: &str) -> String {
         format!("filament.{}.{name}", self.panel.id)
     }
@@ -276,12 +292,7 @@ impl<User: Authenticatable> PanelAuth<User> {
         ))
     }
 
-    async fn show(
-        &self,
-        mut request: Request,
-        page: &Page,
-        screen: &'static str,
-    ) -> laravel::Result<Response> {
+    async fn show(&self, mut request: Request, page: &Page) -> laravel::Result<Response> {
         let slug = page.slug();
         if let Some(user) = request.user::<User>().await? {
             self.accounts.authorize(&user)?;
@@ -292,29 +303,23 @@ impl<User: Authenticatable> PanelAuth<User> {
             return Ok(self.redirect_guest(&request, None)?.into_response());
         }
 
-        let panel = self.panel.base_props(slug == PROMPT);
-        let token = if slug == RESET {
+        let submit_data = if slug == RESET {
             let link = request.query::<ResetLink>().await?;
             request.extensions_mut().insert(ResetEmail(link.email));
-            Some(link.token)
+            Some(Map::from_iter([("token".to_owned(), link.token.into())]))
         } else {
             None
         };
-        let auth = AuthPageProps {
-            screen,
-            submit_url: self.panel.route(slug),
-            token,
-            status: request.session()?.get(&self.session_key("status")),
-            page: page.render(&self.context(request)).await?,
-        };
-        let mut view_data = self.panel.view_data();
-        view_data.page = "node_modules/@filament-hq/ui/react/pages/auth.tsx";
-        let mut response = inertia::render("filament/Auth", props! { panel, "authPage" => auth })
-            .with_view_data("filament", view_data);
-        if slug == PROMPT {
-            response = response.encrypt_history(true);
-        }
-        Ok(response.into_response())
+        let context = Context::new(request, Arc::clone(&self.panel));
+        let mut props = page.props(self.panel.url(page), &context).await?;
+        props.submit_data = submit_data;
+        props.status = context
+            .request()
+            .session()?
+            .get(&self.session_key("status"));
+        self.panel
+            .render_page(&context, props, None, slug == PROMPT)
+            .await
     }
 
     async fn submit(
@@ -339,17 +344,12 @@ impl<User: Authenticatable> PanelAuth<User> {
             accounts: Arc::clone(&self.accounts),
             parts,
         });
-        let context = self.context(request);
-        let request = context.request();
-        let result = async {
-            let input: Map<String, Value> = request.parse()?;
-            page.submit_once(&context, &input).await
-        }
-        .await;
-        if let Err(error) = result {
-            return validation_redirect(request, error);
+        let context = Context::new(request, Arc::clone(&self.panel));
+        if let Some(redirect) = submit_form(page, &context).await? {
+            return Ok(redirect);
         }
 
+        let request = context.request();
         if matches!(slug, LOGIN | REGISTER)
             && let Some(user) = request.user::<User>().await?
         {
@@ -391,19 +391,6 @@ impl<User: Authenticatable> Middleware for PanelAuth<User> {
     }
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AuthPageProps {
-    screen: &'static str,
-    submit_url: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    token: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    status: Option<String>,
-    #[serde(flatten)]
-    page: RenderedPage,
-}
-
 fn routes<User: Authenticatable>(
     route: &mut Router,
     panel: &Arc<Settings>,
@@ -414,12 +401,12 @@ fn routes<User: Authenticatable>(
         panel: Arc::clone(panel),
         accounts: Arc::clone(accounts),
     };
-    for &(screen, ref page) in accounts.pages(panel) {
+    for page in accounts.pages(panel) {
         let url = panel.url(page);
         let show = handler.clone();
         let get_page = Arc::clone(page);
         route.get(&url, move |request: Request| async move {
-            show.show(request, &get_page, screen).await
+            show.show(request, &get_page).await
         });
 
         let submit = handler.clone();
@@ -476,30 +463,14 @@ impl Middleware for Throttle {
     }
 }
 
-/// Laravel's default validation redirect would flash custom credentials as old input.
-fn validation_redirect(request: &Request, error: laravel::Error) -> laravel::Result<Redirect> {
-    if !request.expects_json()
-        && error.status() == 422
-        && let Some(invalid) = error.downcast_ref::<InvalidInput>()
-    {
-        return Ok(Redirect::back().with_errors(invalid));
-    }
-    Err(error)
-}
-
 /// Validated input for the panel's registration callback.
-#[laravel::input]
-#[validate(anyone)]
-#[derive(Debug)]
+#[derive(Debug, Deserialize)]
 pub struct Registration {
     /// The new user's name.
-    #[validate(required, max_length(255))]
     pub name: String,
     /// The new user's login address.
-    #[validate(required, email, max_length(255))]
     pub email: String,
     /// The confirmed password. A model's `PasswordHash` column hashes it when saved.
-    #[validate(required, password, confirmed)]
     pub password: Password,
 }
 

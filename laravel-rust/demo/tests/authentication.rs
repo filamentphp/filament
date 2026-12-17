@@ -16,24 +16,19 @@ async fn registering_and_verifying_returns_to_the_requested_workspace_page(app: 
         .await
         .assert_ok()
         .assert_inertia()
-        .component("filament/Auth")
+        .component("filament/Page")
         .equals("panel.brandName", "Workspace")
+        .missing("panel.actions")
+        .equals("page.schema.0.schema.0.schema.0.props.logo", "Workspace")
         .equals(
-            "authPage.schema.0.schema.0.schema.0.props.logo",
-            "Workspace",
-        )
-        .equals(
-            "authPage.schema.0.schema.0.schema.0.schema.1.props.url",
+            "page.schema.0.schema.0.schema.0.schema.1.props.url",
             "/account/register",
         )
         .equals(
-            "authPage.schema.0.schema.0.schema.1.schema.1.schema.0.schema.0.props.url",
+            "page.schema.0.schema.0.schema.1.schema.1.schema.0.schema.0.props.url",
             "/account/password-reset/request",
         )
-        .equals(
-            "authPage.schema.0.schema.0.schema.1.schema.2.type",
-            "checkbox",
-        );
+        .equals("page.schema.0.schema.0.schema.1.schema.2.type", "checkbox");
     let registered = app
         .post("/account/register")
         .with_cookies_from(&guest)
@@ -52,19 +47,18 @@ async fn registering_and_verifying_returns_to_the_requested_workspace_page(app: 
     let verification = app.get(prompt).with_cookies_from(&registered).await;
     let page = verification.assert_ok().assert_inertia();
     assert!(page.page().encrypt_history);
-    page.equals("authPage.screen", "verifyEmail")
-        .equals("authPage.schema.0.type", "simple-header")
+    page.component("filament/Page")
+        .equals("page.simple", true)
+        .equals("page.schema.0.type", "simple-header")
+        .equals("page.schema.0.props.heading", "Verify your email address")
+        .equals("page.schema.1.type", "section")
         .equals(
-            "authPage.schema.0.props.heading",
-            "Verify your email address",
-        )
-        .equals("authPage.schema.1.type", "section")
-        .equals(
-            "authPage.schema.1.schema.0.props.submitActionLabel",
+            "page.schema.1.schema.0.props.submitActionLabel",
             "Resend verification email",
         )
-        .equals("authPage.submitUrl", prompt)
-        .equals("panel.logoutUrl", "/account/logout");
+        .equals("page.submitUrl", prompt)
+        .equals("panel.actions.0.props.url", "/account/logout")
+        .equals("panel.actions.0.props.postToUrl", true);
     app.post(prompt)
         .with_cookies_from(&registered)
         .await

@@ -77,13 +77,36 @@ func loginPanel(id string) *filament.PanelLogin[panelUser] {
 	return filament.NewPanel(id).Middleware(auth.Session[panelUser]{}).Login[panelUser]()
 }
 
+func TestLogoutActionsRequireAURLWithoutSurfaces(t *testing.T) {
+	for name, configure := range map[string]func(*filament.Action){
+		"blank": func(action *filament.Action) { action.URL(" ") },
+		"method": func(action *filament.Action) {
+			action.Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "", nil }))
+		},
+		"submit":       func(action *filament.Action) { action.Submit() },
+		"modal":        func(action *filament.Action) { action.Modal(schemas.NewModal()) },
+		"confirmation": func(action *filament.Action) { action.RequiresConfirmation(true) },
+		"surface":      func(action *filament.Action) { action.Surface("details", schemas.NewModal()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			panel := loginPanel("staff").CanAccessPanel(true).LogoutAction(configure)
+			if err := startupError(panel); err == nil || !strings.Contains(err.Error(), "LogoutAction must be a URL action") {
+				t.Fatalf("got %v, want an invalid logout action error", err)
+			}
+		})
+	}
+}
+
 const (
-	authHeader = "authPage.schema.0.schema.0.schema.0"
-	authForm   = "authPage.schema.0.schema.0.schema.1"
+	authHeader = "page.schema.0.schema.0.schema.0"
+	authForm   = "page.schema.0.schema.0.schema.1"
 )
 
 func TestAccountPagesInheritTitlesAndKeepExplicitLabelsInEitherOrder(t *testing.T) {
 	panel := loginPanel("workspace").CanAccessPanel(true).Registration().PasswordReset().EmailVerification()
+	panel.LogoutAction(func(action *filament.Action) {
+		action.Label("Leave workspace").Color(filament.ColorDanger)
+	})
 	panel.LoginPage(func(page *filament.LoginPage) {
 		page.Title("Enter")
 		page.Remember.Label("Keep me signed in")
@@ -104,7 +127,11 @@ func TestAccountPagesInheritTitlesAndKeepExplicitLabelsInEitherOrder(t *testing.
 	})
 	client := newClient(t, panel.Path("work")).WithoutRedirects()
 	emails := mailtest.New(client)
-	client.Get("/work/login").AssertProp(authHeader+".props.heading", "Enter").
+	client.Get("/work/login").AssertInertia("filament/Page").AssertProp("page.simple", true).
+		AssertProp("page.title", "Enter").AssertProp("page.heading", "Enter").
+		AssertProp("page.submitUrl", "/work/login").AssertPropMissing("page.methodsUrl").
+		AssertPropMissing("page.submitData").AssertPropMissing("panel.actions").
+		AssertProp(authHeader+".props.heading", "Enter").
 		AssertProp(authHeader+".schema.1.props.url", "/work/register").
 		AssertProp(authForm+".props.submitActionLabel", "Enter").
 		AssertProp(authForm+".schema.2.props.label", "Keep me signed in")
@@ -113,14 +140,16 @@ func TestAccountPagesInheritTitlesAndKeepExplicitLabelsInEitherOrder(t *testing.
 		AssertProp(authForm+".schema.0.props.label", "Full name")
 	client.Get("/work/password-reset/request").AssertProp(authHeader+".props.heading", "Request a link").
 		AssertProp(authHeader+".schema.0.props.label", "Cancel").AssertProp(authForm+".props.submitActionLabel", "Send email")
-	client.Get("/work/password-reset/reset/example").AssertProp("authPage.title", "Recovery").
+	client.Get("/work/password-reset/reset/example").AssertProp("page.title", "Recovery").
 		AssertProp(authHeader+".props.heading", "Choose a password").AssertProp(authForm+".props.submitActionLabel", "Update")
 	client.Post("/work/register", url.Values{"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"example password"}}).
 		AssertAuthenticated().AssertRedirect("/work/email-verification/prompt")
 	emails.AssertQueuedTimes[auth.VerificationEmail](1)
-	client.Get("/work/email-verification/prompt").AssertProp("authPage.title", "Verification").
-		AssertProp("authPage.schema.0.props.heading", "Confirm your address").
-		AssertProp("authPage.schema.1.props.submitActionLabel", "Send again")
+	client.Get("/work/email-verification/prompt").AssertProp("page.title", "Verification").
+		AssertProp("page.schema.0.props.heading", "Confirm your address").
+		AssertProp("page.schema.1.props.submitActionLabel", "Send again").
+		AssertProp("panel.actions.0.props.url", "/work/logout").AssertProp("panel.actions.0.props.postToUrl", true).
+		AssertProp("panel.actions.0.props.label", "Leave workspace").AssertProp("panel.actions.0.props.color", "danger")
 }
 
 func TestLoginTitleDoesNotOverrideAnExplicitHeadingOrSubmitLabel(t *testing.T) {
@@ -129,7 +158,7 @@ func TestLoginTitleDoesNotOverrideAnExplicitHeadingOrSubmitLabel(t *testing.T) {
 		page.Form.SubmitActionLabel("Continue")
 		page.Title("Access")
 	}))
-	client.Get("/staff/login").AssertProp("authPage.title", "Access").
+	client.Get("/staff/login").AssertProp("page.title", "Access").
 		AssertProp(authHeader+".props.heading", "Welcome").
 		AssertProp(authForm+".props.submitActionLabel", "Continue")
 }
@@ -239,6 +268,63 @@ func TestAccountFormsValidateAndTransformFieldsBeforeTheBuiltInOperation(t *test
 	client.Post("/staff/login", form).AssertAuthenticated().AssertCookiePresent("remember_web")
 }
 
+func TestAccountFieldsKeepTheirRulesWhenTheHandlerIsReplaced(t *testing.T) {
+	var submissions []map[string]any
+	record := func(_ *filament.Context, values map[string]any) error {
+		submissions = append(submissions, values)
+
+		return nil
+	}
+	client := newClient(t, loginPanel("projects").CanAccessPanel(true).Registration().PasswordReset().
+		RegistrationPage(func(page *filament.RegistrationPage) { page.Form.SubmitUsing(record) }).
+		ResetPasswordPage(func(page *filament.ResetPasswordPage) { page.Form.SubmitUsing(record) })).WithoutRedirects()
+	user := panelUser{Name: "Asha", Email: "asha@example.com"}
+	if err := model.Create(client.Context(), &user); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/projects/register").AssertProp(authForm+".schema.0.props.maxLength", 255).
+		AssertProp(authForm+".schema.1.props.maxLength", 255)
+	form := map[string]any{"name": strings.Repeat("a", 256), "email": user.Email, "password": "example password", "password_confirmation": "example password"}
+	client.PostJSON("/projects/register", form).AssertInvalid("name", "email")
+	form["name"], form["email"] = "Ben", "ben@example.com"
+	for _, test := range []struct{ path, redirect string }{
+		{"/projects/register", "/projects/register"},
+		{"/projects/password-reset/reset", "/projects/login"},
+	} {
+		for _, password := range []string{"short", strings.Repeat("a", 73)} {
+			form["password"], form["password_confirmation"] = password, password
+			client.PostJSON(test.path, form).AssertInvalid("password")
+		}
+		form["password"], form["password_confirmation"] = "example password", "mismatch"
+		client.PostJSON(test.path, form).AssertInvalid("password")
+		form["password_confirmation"] = form["password"]
+		client.PostJSON(test.path, form).AssertRedirect(test.redirect)
+	}
+	assertJSONEqual(t, submissions, []map[string]any{
+		{"name": "Ben", "email": "ben@example.com", "password": "example password"},
+		{"email": "ben@example.com", "password": "example password"},
+	})
+}
+
+func TestAccountOperationsRejectMissingOrInvalidTransformedCredentials(t *testing.T) {
+	change := func(*filament.Context, any) (any, error) { return "different password", nil }
+	client := newClient(t, loginPanel("projects").CanAccessPanel(true).Registration().PasswordReset().
+		LoginPage(func(page *filament.LoginPage) { page.Password.Submitted(false) }).
+		RegistrationPage(func(page *filament.RegistrationPage) {
+			page.Password.SubmitUsing(change)
+		}).RequestPasswordResetPage(func(page *filament.RequestPasswordResetPage) {
+		page.Email.SubmitUsing(func(*filament.Context, any) (any, error) { return false, nil })
+	}).ResetPasswordPage(func(page *filament.ResetPasswordPage) {
+		page.Password.SubmitUsing(change)
+	}))
+	form := map[string]any{"name": "Asha", "email": "asha@example.com", "password": "example password", "password_confirmation": "example password", "token": "example"}
+	client.PostJSON("/projects/login", form).AssertInvalid("password").AssertGuest()
+	client.PostJSON("/projects/register", form).AssertInvalidMessage("password", "The password must be submitted unchanged.").AssertGuest()
+	client.PostJSON("/projects/password-reset/request", form).AssertInvalid("email")
+	client.PostJSON("/projects/password-reset/reset", form).AssertInvalidMessage("password", "The password must be submitted unchanged.")
+	client.AssertDatabaseCount("panel_users", 0)
+}
+
 func TestAccountReplacementFormWithoutAHandlerValidatesButDoesNotRegister(t *testing.T) {
 	client := newClient(t, loginPanel("projects").CanAccessPanel(true).Registration().RegistrationPage(func(page *filament.RegistrationPage) {
 		page.Content(filament.NewSchema(forms.NewForm("form").Schema(filament.NewSchema(
@@ -274,7 +360,7 @@ func TestAccountSubmissionUsesOnlyTheVisibleFormUnderItsKeyedLayout(t *testing.T
 		})
 		page.Content(filament.NewSchema(page.Form.Hidden(true), page.Section.Key("card").Schema(filament.NewSchema(form))))
 	})).WithoutRedirects()
-	client.Get("/projects/login").AssertProp("authPage.schema.1.schema.0.key", "card.access")
+	client.Get("/projects/login").AssertProp("page.schema.1.schema.0.key", "card.access")
 	client.Post("/projects/login", url.Values{"code": {"no"}}).AssertInvalid("code").AssertSessionMissingInput("code")
 	client.Post("/projects/login", url.Values{"code": {"incorrect"}}).AssertInvalidMessage("code", "Unknown code.").AssertSessionMissingInput("code")
 	client.PostJSON("/projects/login", map[string]any{"code": "harbour", "helper": "omitted", "extra": "ignored", "method": "afterStateUpdated"}).
@@ -380,7 +466,7 @@ func TestAccountPagesPreserveSharedAuthProps(t *testing.T) {
 		return next(r)
 	})
 	client := newClient(t, loginPanel("staff").CanAccessPanel(true).Middleware(share))
-	client.Get("/staff/login").AssertProp("auth.user", nil).AssertProp("authPage.screen", "login")
+	client.Get("/staff/login").AssertProp("auth.user", nil).AssertProp("page.submitUrl", "/staff/login")
 }
 
 func TestPanelAccessIsCheckedBeforeLoginAndOnEveryRequest(t *testing.T) {
@@ -404,7 +490,9 @@ func TestPanelAccessIsCheckedBeforeLoginAndOnEveryRequest(t *testing.T) {
 	client.PostJSON("/staff/login", login).AssertInvalid("email").AssertGuest().AssertCookieMissing("remember_web")
 	client.PostJSON("/work/login", login).AssertRedirect("/work/dashboard?project=harbour").AssertAuthenticated().AssertCookiePresent("remember_web")
 	client.Get("/staff/dashboard").AssertForbidden()
-	client.Get("/work/dashboard").AssertOK().AssertProp("panel.logoutUrl", "/work/logout")
+	client.Get("/work/dashboard").AssertOK().AssertProp("panel.actions.0.type", "button").AssertProp("panel.actions.0.key", "logout").
+		AssertProp("panel.actions.0.props.label", "Sign out").AssertProp("panel.actions.0.props.color", "gray").
+		AssertProp("panel.actions.0.props.url", "/work/logout").AssertProp("panel.actions.0.props.postToUrl", true)
 	client.Get("/work/welcome").AssertOK().AssertProp("page.simple", true)
 	client.PostJSON("/work/login", login).AssertForbidden()
 
@@ -463,11 +551,12 @@ func TestOnlyTheRequestingPanelCanApproveItsRegistrationVerificationAndReset(t *
 		t.Fatal(err)
 	}
 	token := strings.TrimPrefix(link.Path, "/account/password-reset/reset/")
-	client.Get(link.RequestURI()).AssertOK().AssertProp("authPage.token", token).
+	client.Get(link.RequestURI()).AssertOK().AssertProp("page.submitData.token", token).
+		AssertProp("page.submitUrl", "/account/password-reset/reset").AssertPropMissing("panel.actions").
 		AssertProp(authForm+".props.state.email", form.Get("email")).
 		AssertProp(authForm+".schema.0.props.readOnly", true).
 		AssertProp(authForm+".schema.1.props.autofocus", true)
-	client.Get("/account/password-reset/reset?token=another").AssertProp("authPage.token", "another").
+	client.Get("/account/password-reset/reset?token=another").AssertProp("page.submitData.token", "another").
 		AssertProp(authForm+".props.state.email", "").
 		AssertProp(authForm+".schema.0.props.readOnly", false).
 		AssertProp(authForm+".schema.0.props.autofocus", true)

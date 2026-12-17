@@ -224,10 +224,10 @@ Dark mode follows the `dark` class on `<html>`, which your app sets. An override
 
 ## Changing the width of authentication cards
 
-To change the default card width across the authentication pages in a panel, add this rule to its theme:
+Authentication pages use the simple layout. To change the width of all medium centered schemas in that layout, add this rule to your panel's theme:
 
 ```css
-.fi-auth-page-content .fi-sc-center-content.fi-width-md {
+.fi-simple-page-content .fi-sc-center-content.fi-width-md {
     width: 32rem;
 }
 ```
@@ -239,7 +239,8 @@ For a custom width on just one centered schema, add a class to its `Center` comp
 Each part of a component has a `fi-` class that you may style in your theme:
 
 - The panel: `.fi-layout`, `.fi-skip-link`, `.fi-topbar-ctn`, `.fi-topbar`, `.fi-topbar-start`, `.fi-logo`, `.fi-topbar-nav-groups`, `.fi-topbar-item`, `.fi-topbar-item-btn`, `.fi-topbar-item-icon`, `.fi-topbar-item-label`, `.fi-topbar-group-toggle-icon`, `.fi-main-ctn`, `.fi-main`, `.fi-page`, `.fi-header`, `.fi-header-heading`, `.fi-header-subheading` and `.fi-page-content`. A navigation group's button shows its icon as a `.fi-topbar-item-icon`, and its menu is a `.fi-dropdown-panel.fi-topbar-group-menu` of `.fi-dropdown-list-item` links, with `.fi-dropdown-list-item-icon` and `.fi-dropdown-list-item-label`. The current navigation item, and the group that holds it, also have `.fi-active`.
-- Simple pages: `.fi-simple-layout`, `.fi-simple-main`, `.fi-simple-page-content`, `.fi-simple-header`, `.fi-simple-header-heading` and `.fi-simple-header-subheading`. Authentication pages also have `.fi-auth-page-content` on the page schema.
+- Simple pages: `.fi-simple-layout`, `.fi-simple-main`, `.fi-simple-page-content`, `.fi-simple-header`, `.fi-simple-header-heading` and `.fi-simple-header-subheading`.
+- Panel actions: `.fi-topbar-end` in the topbar and `.fi-simple-page-actions` below a simple page.
 - Schemas: `.fi-sc`, `.fi-sc-item`, `.fi-sc-center`, `.fi-sc-center-content`, `.fi-sc-text` and `.fi-sc-unordered-list`.
 - Sections: `.fi-section`, `.fi-section-header`, `.fi-section-header-heading`, `.fi-section-header-description` and `.fi-section-content`.
 - Fields: `.fi-fo-field`, `.fi-fo-field-label`, `.fi-fo-field-label-required-mark`, `.fi-fo-field-wrp-helper-text`, `.fi-fo-field-wrp-error-message`, `.fi-input-wrp`, `.fi-input`, `.fi-input-wrp-prefix` and `.fi-input-wrp-suffix`.

@@ -8,30 +8,32 @@ Filament for Laravel PHP, Laravel Rust and Laravel Go send the same Inertia prop
 
 ## Rendering panel pages
 
-An ordinary panel page renders the Inertia page `filament/Page`. It receives two props:
+Every panel page renders the Inertia page `filament/Page` with these props:
 
-- `panel`: the panel's `id`, `path`, `brandName` and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
-- `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout`, and the `methodsUrl` its components [call methods](custom-components#calling-methods-on-the-server) through.
+- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
+- `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and either `methodsUrl` or `submitUrl`.
+
+On pages with `methodsUrl`, components [call methods](custom-components#calling-methods-on-the-server) at that URL and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server.
+
+Filament renders `panel.actions` in the topbar or below a simple page. Panel actions only support URLs, not server methods, form submissions or modals. With `postToUrl: true`, a panel action such as Sign out posts to its same-origin `url` through Inertia in the current tab.
 
 ### Rendering simple pages
 
-When `page.simple` is `true`, `filament/Page` renders the schema without the topbar or page header. Forms and actions still use `page.methodsUrl`.
+When `page.simple` is `true`, Filament renders the schema without the topbar or page header. Both submission modes work with either layout.
 
-The `center` component centers its child schema in the available space and accepts an optional `maxWidth` from the `Width` scale. Use `simple-header` to place a heading inside the schema.
+The `center` component centers its child schema in the available space and accepts an optional `maxWidth` from the `Width` scale. Use `simple-header` to display a `heading`, optional `logo` text and a child schema for the subheading.
 
-### Rendering authentication pages
+### Submitting a form directly
 
-The Inertia page `filament/Auth` receives `panel` with empty navigation and `authPage` of type `AuthPage`. It renders `title`, `schema` and optional `schemaLayout`. A `simple-header` displays its `heading`, optional `logo` text and a child schema for the subheading. A `checkbox` binds a boolean value using `CheckboxFieldProps`.
+On pages with `submitUrl`, such as authentication pages, the page's single form posts its named controls to that URL through Inertia. [`useField()`](custom-fields#binding-a-field-to-its-state) keeps changes local. Live updates and component methods aren't available.
 
-On these pages, [`useField()`](custom-fields#binding-a-field-to-its-state) keeps changes local. Live updates and component methods aren't available.
+Give each input the field's full `name`, including any dots in the state path. An enabled named checkbox sends `true` or `false`, even when unchecked. Filament clears password fields bound to `useField()` when submission starts.
 
-The page's form sends named controls in an Inertia POST to `submitUrl`. When replacing a field, give its input the field's full `name`, including any dots in the state path.
+`page.submitData` adds string values to the POST, replacing any controls with the same names. For example, a password reset page includes the reset token in `submitData`.
 
-An enabled named checkbox sends `true` or `false`, even when unchecked. Filament clears password fields bound to `useField()` when submission starts.
+The form displays validation messages from Inertia's `errors` prop and an optional message from `page.status`.
 
-The server validates the form before running its submission handler. The `resetPassword` screen includes `token` in the submission, and `status` displays a message from the server.
-
-When the panel provides `panel.logoutUrl`, the sign-out button submits a POST to that URL.
+Submit actions may set `resetFormAfterSubmit` to an array of field paths to retain while resetting the other fields to their initial values after success. Passwords are never retained. Submit actions with `arguments` require a page with `methodsUrl` and won't submit a direct form.
 
 ### Resolving Filament's pages
 
@@ -54,7 +56,7 @@ void createInertiaApp({
 
 Each panel page loads its panel's [theme](themes) instead of your app's CSS. A visit between your app's pages and a panel's, or between two panels, loads the new page in full.
 
-An Inertia visit with `preserveState: true` keeps a mounted form's draft while `page.methodsUrl` stays the same. Changing the URL, including its query string, resets the page's schema and drafts.
+An Inertia visit with `preserveState: true` keeps a mounted form's draft while its `methodsUrl` or `submitUrl` and `submitData` stay the same. Changing the URL, including its query string, or `submitData` resets the page's schema and drafts.
 
 ## Rendering schemas
 

@@ -64,11 +64,14 @@ export function navigate(
         postToUrl,
         openUrlInNewTab,
     }: Pick<ActionProps, 'postToUrl' | 'openUrlInNewTab'>,
+    post?: (url: URL) => Promise<void>,
 ) {
     if (postToUrl) {
         const destination = new URL(url, document.baseURI)
         if (destination.origin !== location.origin)
             throw new Error('POST navigation requires a same-origin URL.')
+        if (post && !openUrlInNewTab) return post(destination)
+
         const form = document.createElement('form')
         form.method = 'post'
         form.action = destination.href
