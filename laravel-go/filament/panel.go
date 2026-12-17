@@ -593,25 +593,29 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			return web.Fail(web.Errorf(http.StatusBadRequest, "Component methods must be called with JSON, not an Inertia visit."))
 		}
 
-		body, err := r.Validate[methodRequest]()
-		if err != nil {
-			return web.Fail(err)
-		}
 		if size > maxMethodBody {
-			baseline, method, arguments := body.EditBaseline, body.Method, body.Arguments
-			for {
+			target, err := r.Bind[map[string]any]()
+			if err != nil {
+				return web.Fail(err)
+			}
+			for target != nil {
+				baseline, _ := target["editBaseline"].(string)
 				size -= int64(len(baseline))
+				method, _ := target["method"].(string)
 				if method != "surface" && method != "applySurface" && method != "readSurface" {
 					break
 				}
-				nested, _ := arguments["request"].(map[string]any)
-				baseline, _ = nested["editBaseline"].(string)
-				method, _ = nested["method"].(string)
-				arguments, _ = nested["arguments"].(map[string]any)
+				arguments, _ := target["arguments"].(map[string]any)
+				target, _ = arguments["request"].(map[string]any)
 			}
 			if size > maxMethodBody {
 				return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "The POST data is too large."))
 			}
+		}
+
+		body, err := r.Validate[methodRequest]()
+		if err != nil {
+			return web.Fail(err)
 		}
 
 		// A late hook, render or encoding failure must not invite a retry

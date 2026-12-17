@@ -81,13 +81,22 @@ class MethodController
                 $fail("The {$attribute} field must not be greater than 1024 bytes.");
             }
         };
-        $target = $body;
-        $depth = 0;
+        $targets = [];
 
-        while (true) {
+        for ($target = $body; $target instanceof stdClass; $target = $target->arguments->request ?? null) {
+            $targets[] = $target;
+
             if (is_string($target->editBaseline ?? null)) {
                 $bytes -= strlen($target->editBaseline);
             }
+
+            if (! in_array($target->method ?? null, ['surface', 'readSurface', 'applySurface'], true)) {
+                break;
+            }
+        }
+        abort_if($bytes > self::MAX_BODY_BYTES, 413, 'The POST data is too large.');
+
+        foreach ($targets as $depth => $target) {
             $data = get_object_vars($target);
             Validator::make($data, [
                 'component' => ['required', 'string', $maxBytes],
@@ -112,16 +121,8 @@ class MethodController
             if (isset($arguments->mount) && ! $arguments->mount instanceof stdClass) {
                 throw ValidationException::withMessages(['mount' => 'The mount field must be an object.']);
             }
-
-            if ($data['method'] === 'prepareSurface' || ! ($arguments->request ?? null) instanceof stdClass) {
-                break;
-            }
-
-            $target = $arguments->request;
-            $depth++;
         }
 
-        abort_if($bytes > self::MAX_BODY_BYTES, 413, 'The POST data is too large.');
         $decoded['arguments'] ??= [];
         $decoded['state'] ??= [];
         $decoded['old'] ??= [];

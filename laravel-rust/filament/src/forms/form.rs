@@ -1255,7 +1255,7 @@ impl Form {
                 && bound.has_subject()
                 && let Some(proof) = &edit_baseline
             {
-                let edit = EditSnapshot::open(proof);
+                let edit = EditSnapshot::open(proof, name == SUBMIT && component == key);
                 if edit.different_actor(&bound).await? {
                     return Ok(Some(
                         json!({"result":null,"conflict":conflict("unavailable")}),
@@ -1265,14 +1265,9 @@ impl Form {
             }
             bound
         };
-        let (bound, state, mut tree) = match self.resolve_bound(bound.clone(), key, &input).await {
+        let (bound, state, mut tree) = match self.resolve_bound(bound, key, &input).await {
             #[cfg(feature = "database")]
-            Err(ref error)
-                if name == SUBMIT
-                    && component == key
-                    && self.persistence.is_some()
-                    && EditSnapshot::missing_item(&bound, error).await? =>
-            {
+            Err(error) if error.is::<StructureConflict>() => {
                 return Ok(Some(
                     json!({"result":null,"conflict":conflict("structure")}),
                 ));
@@ -1782,12 +1777,7 @@ impl Form {
                         transaction.level() == 1 && transaction.driver() == db::Driver::Sqlite;
                     (persistence.lock)(writing.with_state(after.snapshot())).await?;
                     let draft = FormState::new(after.snapshot());
-                    let tree = match self.tree(&writing, key, &draft).await {
-                        Err(ref error) if EditSnapshot::missing_item(&writing, error).await? => {
-                            return Ok(Submission::Conflict(conflict("structure")));
-                        }
-                        result => result?,
-                    };
+                    let tree = self.tree(&writing, key, &draft).await?;
                     let (fresh, current) = self.edit_state(&writing, key, &draft, &tree).await?;
                     writing.memo().keep_fill(key, fresh.snapshot());
                     if let Some(conflict) = snapshot

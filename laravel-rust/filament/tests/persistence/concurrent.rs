@@ -2137,6 +2137,69 @@ async fn singular_membership_changes_and_conditional_deletion_conflict_before_cu
 }
 
 #[laravel::test]
+async fn missing_rows_only_conflict_on_submit_under_their_original_parent() {
+    let app = application(
+        Form::new("settings")
+            .persistence(mapping())
+            .schema([Repeater::new("notes")
+                .relationship(Article::notes)
+                .schema([Section::new("Annotation")
+                    .relationship(Note::annotation)
+                    .schema([Repeater::new("attachments")
+                        .relationship(Annotation::attachments)
+                        .default_items(0)
+                        .schema([TextInput::new(Attachment::name)])])])]),
+    );
+    app.scope(async || {
+        let article = article().await;
+        let first = article.notes().create().body("First").await.expect("note");
+        let second = article.notes().create().body("Second").await.expect("note");
+        let annotation = first
+            .annotations()
+            .create()
+            .content("First")
+            .await
+            .expect("annotation");
+        second
+            .annotations()
+            .create()
+            .content("Second")
+            .await
+            .expect("annotation");
+        let attachment = annotation
+            .attachments()
+            .create()
+            .name("Original")
+            .await
+            .expect("attachment");
+        let submit = edit(&app).await;
+        let mut state = json!({
+            "notes":["row"], "notes.row._record":second.id,
+            "notes.row.annotation.attachments":["file"],
+            "notes.row.annotation.attachments.file._record":attachment.id,
+            "notes.row.annotation.attachments.file.name":"Edited"
+        });
+        app.post(METHODS)
+            .json(submit(state.clone()))
+            .await
+            .assert_status(404);
+
+        state["notes.row._record"] = json!(first.id);
+        annotation.attachments().delete().await.expect("delete");
+        let request = submit(state.clone());
+        let mut update = common::update("notes.row.annotation.attachments.file.name", &state);
+        update["editBaseline"] = request["editBaseline"].clone();
+        app.post(METHODS).json(update).await.assert_status(404);
+        app.post(METHODS)
+            .json(request)
+            .await
+            .assert_ok()
+            .assert_json_path("conflict.reason", "structure");
+    })
+    .await;
+}
+
+#[laravel::test]
 async fn owned_rows_merge_by_record_key_and_conflicting_clears_or_missing_records_do_not_write() {
     let app = application(
         Form::new("settings").persistence(mapping()).schema((

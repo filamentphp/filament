@@ -2295,11 +2295,16 @@ impl RelationshipSubject {
                     .filter(|value| !value.is_null())
                     .cloned();
                 let record = match (parent, collection, selector) {
-                    (Some(parent), true, Some(selector)) => Some(
-                        relation(&parent)
-                            .find_or_fail(record_key::<N>(&selector)?)
-                            .await?,
-                    ),
+                    (Some(parent), true, Some(selector)) => {
+                        let key = record_key::<N>(&selector)?;
+                        let found = relation(&parent).find_or_fail(key).await;
+                        if let Err(error) = &found
+                            && EditSnapshot::missing_item(&context, &selector, error).await?
+                        {
+                            return Err(StructureConflict.into());
+                        }
+                        Some(found?)
+                    }
                     (Some(parent), false, _) => reading
                         .loaded(&context, &*parent, relation, "", false)
                         .await?

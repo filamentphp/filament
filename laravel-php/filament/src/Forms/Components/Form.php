@@ -17,6 +17,7 @@ use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Submission;
 use Filament\Http\UploadRequest;
 use Filament\Persistence\AfterSaveException;
+use Filament\Persistence\EditConflict;
 use Filament\Persistence\EditSnapshot;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
@@ -26,7 +27,6 @@ use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Upload;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -855,7 +855,7 @@ class Form extends Component
 
         if (is_array($request) && isset($context->wireRequest->editBaseline) && $this->persistence !== null) {
             $context->editSnapshot = new EditSnapshot($context, $key);
-            $context->editSnapshot->open($context->wireRequest->editBaseline);
+            $context->editSnapshot->open($context->wireRequest->editBaseline, $request['component'] === $key && $request['method'] === 'submit' ? $request['state'] : []);
 
             if ($context->editSnapshot->hasDifferentActor()) {
                 return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'unavailable']];
@@ -865,12 +865,8 @@ class Form extends Component
         // Every field of a form that a disabled component encloses holds its initial value, whatever the browser sends.
         try {
             $state = $isDisabled ? $this->initialState($context, $key) : $this->browserState($context, $key, $input, $initial);
-        } catch (ModelNotFoundException $exception) {
-            if (is_array($request) && $request['component'] === $key && $request['method'] === 'submit' && isset($exception->getIds()[0]) && $context->editSnapshot?->hadItem($exception->getIds()[0])) {
-                return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'structure']];
-            }
-
-            throw $exception;
+        } catch (EditConflict) {
+            return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'structure']];
         }
 
         // Uploads trust existing files the server fills, never values only the browser sent.

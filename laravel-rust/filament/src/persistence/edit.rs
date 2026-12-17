@@ -33,6 +33,7 @@ impl std::error::Error for StructureConflict {}
 #[derive(Default)]
 pub(crate) struct EditSnapshot {
     pub locking: bool,
+    submitting: bool,
     loaded: Mutex<HashMap<String, Box<dyn Any + Send + Sync>>>,
     storage: Mutex<Storage>,
     original: Option<Arc<Baseline>>,
@@ -44,8 +45,9 @@ pub(crate) struct EditSnapshot {
 }
 
 impl EditSnapshot {
-    pub(crate) fn open(proof: &Value) -> Self {
+    pub(crate) fn open(proof: &Value, submitting: bool) -> Self {
         Self {
+            submitting,
             original: proof
                 .as_str()
                 .and_then(|proof| crypt::decrypt(proof).ok())
@@ -64,6 +66,7 @@ impl EditSnapshot {
     pub(crate) fn locking(context: &Context) -> Self {
         Self {
             locking: true,
+            submitting: true,
             original: context.edit.as_ref().and_then(|edit| edit.original.clone()),
             ..Self::default()
         }
@@ -215,29 +218,42 @@ impl EditSnapshot {
         crypt::encrypt(original).map(Some)
     }
 
-    pub(crate) async fn missing_item(
+    pub(super) async fn missing_item(
         context: &Context,
+        selector: &Value,
         error: &laravel::Error,
     ) -> laravel::Result<bool> {
-        let Some(missing) = error.downcast_ref::<ModelNotFound>() else {
+        let Some(original) = context
+            .edit
+            .as_ref()
+            .filter(|edit| edit.submitting && error.is::<ModelNotFound>())
+            .and_then(|edit| edit.original.as_ref())
+        else {
             return Ok(false);
         };
-        let (Some(key), Some(original)) = (
-            &missing.key,
-            context
-                .edit
-                .as_ref()
-                .and_then(|edit| edit.original.as_ref()),
-        ) else {
+        // The tree is still being built. Replace each ancestor's browser key with
+        // its selector so the same ID under another parent is not a stale row.
+        let Some((_, collection)) = context.container_levels().split_last() else {
             return Ok(false);
         };
-        let suffix = format!(".@{}", hash(key));
-        Ok(original.scope == scope(context).await?
-            && original
-                .storage
-                .records
-                .keys()
-                .any(|path| path.ends_with(&suffix)))
+        let mut path = String::new();
+        let mut prefix = String::new();
+        for segment in collection {
+            prefix = join(&prefix, segment);
+            path = if original.collections.contains_key(&path) {
+                let Ok(row) = item(&path, &context.state().get(&join(&prefix, "_record"))) else {
+                    return Ok(false);
+                };
+                row
+            } else {
+                join(&path, segment)
+            };
+        }
+        Ok(original
+            .collections
+            .get(&path)
+            .is_some_and(|rows| item(&path, selector).is_ok_and(|row| rows.contains(&row)))
+            && original.scope == scope(context).await?)
     }
 
     pub(crate) fn record<M: Model>(

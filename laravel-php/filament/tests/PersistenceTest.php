@@ -376,6 +376,27 @@ it('preserves a draft when a related record was deleted while editing it', funct
     expect($post->fresh()->title)->toBe('Original')->and($post->comments()->count())->toBe(0);
 });
 
+it('only treats a missing reply as a conflict under the comment that loaded it', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    $first = $post->comments()->create(['body' => 'First']);
+    $second = $post->comments()->create(['body' => 'Second']);
+    $reply = $first->replies()->create(['body' => 'Reply']);
+    registerPersistenceForm(persistenceForm(postMapping(), comments: postMapping(), subject: $post));
+    $form = loadPersistenceForm();
+    $state = [
+        'headline' => 'Mine', 'comments' => ['parent'], 'comments.parent._record' => $second->id,
+        'comments.parent.replies' => ['child'], 'comments.parent.replies.child._record' => $reply->id,
+        'comments.parent.replies.child.body' => 'Edited',
+    ];
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => $state])->assertNotFound();
+
+    $reply->delete();
+    $state['comments.parent._record'] = $first->id;
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => $state])
+        ->assertOk()->assertJsonPath('conflict.reason', 'structure');
+    expect($post->fresh()->title)->toBe('Original');
+});
+
 it('does not delete a changed singular child or recreate a removed child from an old draft', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $metadata = $post->metadata()->create(['summary' => 'Original summary']);

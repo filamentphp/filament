@@ -103,6 +103,9 @@ class EditSnapshot
     /** @var Baseline|null */
     private ?array $original = null;
 
+    /** @var array<string, mixed> */
+    private array $submitted = [];
+
     public function preserves(string $path): bool
     {
         return isset($this->preserved[$path]);
@@ -128,6 +131,7 @@ class EditSnapshot
 
         if ($locking) {
             $this->original = $context->editSnapshot?->original;
+            $this->submitted = $context->editSnapshot->submitted ?? [];
         }
     }
 
@@ -595,7 +599,8 @@ class EditSnapshot
         ], JSON_THROW_ON_ERROR));
     }
 
-    public function open(mixed $proof): void
+    /** @param array<string, mixed> $submitted */
+    public function open(mixed $proof, array $submitted): void
     {
         if (! is_string($proof)) {
             return;
@@ -610,6 +615,7 @@ class EditSnapshot
         if (is_array($original) && is_array($original['scope'] ?? null) && isset($original['scope']['actor'], $original['scope']['target'])) {
             /** @var Baseline $original */
             $this->original = $original;
+            $this->submitted = $submitted;
         }
     }
 
@@ -618,11 +624,14 @@ class EditSnapshot
         return $this->original !== null && $this->original['scope']['actor'] !== $this->scope['actor'];
     }
 
-    public function hadItem(mixed $identifier): bool
+    public function hadItem(ResolvedComponent $collection, FormState $state, string $selector, string | int $identifier): bool
     {
-        $suffix = self::item('', $identifier);
+        if (($this->original['scope'] ?? null) !== $this->scope || ($this->submitted[$collection->path . '.' . $selector] ?? null) !== $identifier) {
+            return false;
+        }
+        $path = self::canonical($collection, $state);
 
-        return array_any(array_keys($this->original['identities'] ?? []), static fn (string $path): bool => str_ends_with($path, $suffix));
+        return in_array(self::item($path, $identifier), $this->original['relationships'][$path] ?? [], true);
     }
 
     /**

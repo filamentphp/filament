@@ -290,9 +290,9 @@ class ModelPersistence
     }
 
     /** @internal */
-    public function relatedSubject(string $relationship, ?string $selector = null): Subject
+    public function relatedSubject(string $relationship, ?string $selector = null, ?ResolvedComponent $collection = null): Subject
     {
-        return Subject::related($this->model, function (Context $context) use ($relationship, $selector): ?Model {
+        return Subject::related($this->model, function (Context $context) use ($relationship, $selector, $collection): ?Model {
             $parent = $context->getSubject();
 
             if ($parent === null) {
@@ -322,7 +322,15 @@ class ModelPersistence
                 $record = $this->modifyQueryUsing === null && $this->modifyRecordsUsing === null
                     ? $context->editSnapshot?->lockedItem($parent, $relationship, $identifier)
                     : null;
-                $record ??= $query->whereKey($identifier)->first() ?? throw (new ModelNotFoundException)->setModel($this->model, [$identifier]);
+                $record ??= $query->whereKey($identifier)->first();
+
+                if ($record === null) {
+                    if ($collection !== null && $context->editSnapshot?->hadItem($collection, $context->state, $selector, $identifier)) {
+                        throw new EditConflict;
+                    }
+
+                    throw (new ModelNotFoundException)->setModel($this->model, [$identifier]);
+                }
             } elseif ($context->editSnapshot !== null && ! $context->editSnapshot->locking) {
                 $record = $context->editSnapshot->reveal('', $parent, $relationship, fn (): array => $this->loadedRecords($query))[0] ?? null;
             } else {

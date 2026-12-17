@@ -604,7 +604,11 @@ impl Operation {
                     header::CONTENT_TYPE,
                     HeaderValue::from_static("application/json"),
                 );
-                *json.body_mut() = serde_json::to_vec(&body)?.into();
+                let encoded = serde_json::to_vec(&body)?;
+                if encoded.len() > MAX_METHOD_BODY {
+                    return Err(laravel::abort(413));
+                }
+                *json.body_mut() = encoded.into();
                 let mut json = Request::from_http(json);
                 json.load_input().await?;
                 body = json.parse()?;

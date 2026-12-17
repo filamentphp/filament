@@ -244,7 +244,7 @@ class Tree
                         if ($relationship['mapping'] === null) {
                             throw new LogicException('A relationship requires a parent model.');
                         }
-                        $child->subjectBinding($relationship['mapping']->relatedSubject($relationship['name'], $item . '._record'));
+                        $child->subjectBinding($relationship['mapping']->relatedSubject($relationship['name'], $item . '._record', $entry));
                     }
                     $children[] = $child;
                 }
