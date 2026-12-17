@@ -2,6 +2,7 @@
 
 namespace Filament\Livewire;
 
+use Filament\Exceptions\CurrentDomainNotSetException;
 use Filament\Facades\Filament;
 use Filament\Http\Middleware\SetUpPanel;
 use Filament\Panel;
@@ -324,9 +325,21 @@ class ValidatePanelOrigin
             404,
         );
 
+        $requestHost = request()->getHost();
+
+        try {
+            $domain = filament()->getCurrentDomain($requestHost);
+        } catch (CurrentDomainNotSetException $exception) {
+            if (! app()->runningInConsole()) {
+                throw $exception;
+            }
+
+            $domain = $requestHost;
+        }
+
         $this->restoredContext = [
             'panel' => $panel,
-            'domain' => Filament::getCurrentDomain(request()->getHost()),
+            'domain' => $domain,
             'tenant' => $tenant,
             'pageConfiguration' => Filament::getCurrentPageConfigurationKey(),
             'resourceConfiguration' => Filament::getCurrentResourceConfigurationKey(),

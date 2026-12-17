@@ -1,6 +1,8 @@
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
+import { useMemo, useSyncExternalStore } from 'react'
 
+import type { TextContent } from '../core/contract'
 import { isSafeUrl } from './infolists/entry'
 
 const inlineTags = ['a', 'b', 'br', 'code', 'em', 'i', 'strong']
@@ -75,4 +77,30 @@ export function sanitizeRichContent(
     }
 
     return { html, plain: body.textContent.replace(/\s+/g, ' ').trim() }
+}
+
+const subscribe = () => () => {}
+
+export function useInlineContent(content: TextContent | null, links = true) {
+    const plain = typeof content === 'string' ? content : (content?.plain ?? '')
+    // Keep the server's plain text until React has hydrated it.
+    const source = useSyncExternalStore(
+        subscribe,
+        () => (typeof content === 'string' ? null : content?.html),
+        () => null,
+    )
+    const html = useMemo(
+        () =>
+            source && sanitizeRichContent(source, { inline: true, links }).html,
+        [source, links],
+    )
+
+    return {
+        plain,
+        label: html ? (
+            <span dangerouslySetInnerHTML={{ __html: html }} />
+        ) : (
+            plain
+        ),
+    }
 }

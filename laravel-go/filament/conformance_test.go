@@ -616,6 +616,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceSectionCollapse(),
 		conformanceUnorderedList(),
 		conformanceTextPresentation(),
+		conformanceEmptyStates(),
 		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
@@ -2109,6 +2110,31 @@ func conformanceSections() *filament.Page {
 					return schemas.HeadingLevelH2, nil
 				}).
 				Aside(func(ctx *filament.Context) (bool, error) { return ctx.String("layout") == "aside", nil }),
+		}),
+	})
+}
+
+func conformanceEmptyStates() *filament.Page {
+	return filament.NewPage("empty-states").Content([]filament.Component{
+		schemas.NewEmptyState("No results").Footer("Old").WithoutFooter(),
+		schemas.NewEmptyState("Members").Key("members").
+			Heading(filament.HTMLString("No <strong>members</strong> yet")).HeadingLevel(schemas.HeadingLevelH3).
+			Description(func(*filament.Context) (filament.HTMLString, error) { return "Invite a <em>teammate</em>.", nil }).
+			Icon(filament.HeroiconOutlinedUsers).IconColor(filament.ColorIndigo).IconSize(filament.IconSizeMedium).
+			Compact(true).Contained(false).
+			Footer(func(*filament.Context) ([]filament.Component, error) {
+				return []filament.Component{
+					newConformanceNode("help", "", nil),
+					actions.NewAction("invite").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) { return "Invited", nil })),
+					actions.NewAction("import").AuthorizeUsing(func(*filament.Context) error { return auth.Allow(false) }).
+						Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) { return "Imported", nil })),
+				}, nil
+			}),
+		forms.NewForm("search").Schema([]filament.Component{
+			forms.NewTextInput("query").Default("Ada"),
+			schemas.NewEmptyState(filament.When(filament.State("query").IsFilled(), "No matches", "No users")).
+				Description(func(ctx *filament.Context) (string, error) { return "Search: " + ctx.String("query"), nil }).
+				Compact(filament.State("query").IsFilled()),
 		}),
 	})
 }

@@ -8,6 +8,7 @@ use App\Filament\Auth\Register;
 use App\Filament\Billing;
 use App\Filament\Contact;
 use App\Filament\Dashboard;
+use App\Filament\EmptyStates;
 use App\Filament\FileUploads;
 use App\Filament\Posts;
 use App\Filament\ProjectResource;
@@ -45,6 +46,7 @@ class FilamentServiceProvider extends ServiceProvider
             ->pages([
                 Dashboard::make()->navigationIcon(Heroicon::OutlinedHome)->activeNavigationIcon(Heroicon::Home)->subheading('Your workspace at a glance.'),
                 Sections::class,
+                EmptyStates::class,
                 Contact::class,
                 Publishing::class,
                 Teams::class,

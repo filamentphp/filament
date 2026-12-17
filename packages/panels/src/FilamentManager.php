@@ -12,6 +12,7 @@ use Filament\Enums\ThemeMode;
 use Filament\Enums\UserMenuPosition;
 use Filament\Events\ServingFilament;
 use Filament\Events\TenantSet;
+use Filament\Exceptions\CurrentDomainNotSetException;
 use Filament\Exceptions\NoDefaultPanelSetException;
 use Filament\GlobalSearch\Providers\Contracts\GlobalSearchProvider;
 use Filament\Models\Contracts\HasAvatar;
@@ -1183,6 +1184,9 @@ class FilamentManager
         return $this->getCurrentOrDefaultPanel()->arePasswordsRevealable();
     }
 
+    /**
+     * @throws CurrentDomainNotSetException
+     */
     public function getCurrentDomain(?string $testingDomain = null): string
     {
         if (filled($this->currentDomain)) {
@@ -1194,7 +1198,7 @@ class FilamentManager
         }
 
         if (app()->runningInConsole()) {
-            throw new LogicException("The current domain is not set, but multiple domains are registered for the panel. Please use [Filament::setCurrentDomain('example.com')] to set the current domain to ensure that panel URLs are generated correctly.");
+            throw new CurrentDomainNotSetException("The current domain is not set, but multiple domains are registered for the panel. Please use [Filament::setCurrentDomain('example.com')] to set the current domain to ensure that panel URLs are generated correctly.");
         }
 
         return request()->getHost();

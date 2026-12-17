@@ -226,6 +226,62 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "empty-state"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/EmptyStateProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "slot"
                         },
                         "key": {
@@ -2152,6 +2208,99 @@
             "additionalProperties": false,
             "description": "A centered heading with optional logo text and a child schema for the subheading."
         },
+        "EmptyStateProps": {
+            "type": "object",
+            "properties": {
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "heading": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "description": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "headingLevel": {
+                    "$ref": "#/definitions/HeadingLevel",
+                    "description": "Defaults to `h2`."
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "iconColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "Defaults to `primary`."
+                },
+                "iconSize": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        null
+                    ],
+                    "description": "Defaults to `lg`."
+                },
+                "compact": {
+                    "type": "boolean",
+                    "description": "Places the icon beside the text. Defaults to false."
+                },
+                "contained": {
+                    "type": "boolean",
+                    "description": "Draws the empty state as a card. Defaults to true."
+                }
+            },
+            "required": [
+                "heading",
+                "description"
+            ],
+            "additionalProperties": false,
+            "description": "An `empty-state` can put actions and other components in its `footer` slot."
+        },
+        "TextContent": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "html": {
+                            "type": "string"
+                        },
+                        "plain": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "html",
+                        "plain"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "Ordinary text, or explicit HTML with its plain-text equivalent."
+        },
         "TextProps": {
             "type": "object",
             "properties": {
@@ -2255,30 +2404,6 @@
             ],
             "additionalProperties": false,
             "description": "The `props` of a `text` component."
-        },
-        "TextContent": {
-            "anyOf": [
-                {
-                    "type": "string"
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "html": {
-                            "type": "string"
-                        },
-                        "plain": {
-                            "type": "string"
-                        }
-                    },
-                    "required": [
-                        "html",
-                        "plain"
-                    ],
-                    "additionalProperties": false
-                }
-            ],
-            "description": "Ordinary text, or explicit HTML with its plain-text equivalent."
         },
         "TextSize": {
             "type": "string",
@@ -5009,6 +5134,7 @@
                             "center",
                             "section",
                             "simple-header",
+                            "empty-state",
                             "slot",
                             "text",
                             "button",
@@ -5306,6 +5432,9 @@
                 "simple-header": {
                     "$ref": "#/definitions/SimpleHeaderProps"
                 },
+                "empty-state": {
+                    "$ref": "#/definitions/EmptyStateProps"
+                },
                 "slot": {
                     "type": "object",
                     "properties": {
@@ -5399,6 +5528,7 @@
                 "center",
                 "section",
                 "simple-header",
+                "empty-state",
                 "slot",
                 "text",
                 "button",

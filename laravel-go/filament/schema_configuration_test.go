@@ -104,6 +104,23 @@ func TestSectionSlotRemoversDropOnlyTheirOwnSlot(t *testing.T) {
 	}
 }
 
+func TestEmptyStateOnlyAcceptsComponentsInItsFooter(t *testing.T) {
+	fields := []filament.Component{forms.NewTextInput("note").Required(true)}
+	for name, state := range map[string]*schemas.EmptyState{
+		"schema": schemas.NewEmptyState("No results").Schema(fields),
+		"slot":   schemas.NewEmptyState("No results").Footer("Try again").Slot("header", fields),
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recovered := recover(); recovered != "filament: empty-state cannot contain a schema" {
+					t.Fatalf("got panic %v, want empty state schema rejection", recovered)
+				}
+			}()
+			newPage(t, state)
+		})
+	}
+}
+
 func TestTextRejectsChildrenAndSchemaCallbacksWithoutRunningThem(t *testing.T) {
 	for _, test := range []struct {
 		name      string
