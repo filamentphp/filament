@@ -2202,6 +2202,104 @@ test('a partial render replacing a record discards its local saved choice even i
     }
 })
 
+test('a protected refill cannot move later typing between rows with reused browser keys', async () => {
+    const schema = [
+        {
+            type: 'custom-list',
+            props: { name: 'rows' },
+            schema: ['0', '1'].map((item) => ({
+                type: 'custom-item',
+                props: { item },
+            })),
+        },
+    ]
+    const initial = {
+        title: 'Before',
+        rows: ['0', '1'],
+        'rows.0.name': 'Alice',
+        'rows.0.note': '',
+        'rows.1.name': 'Bob',
+        'rows.1.note': '',
+    }
+    for (const reordered of [false, true]) {
+        const form = harness(initial, schema, undefined, 'first')
+        const submit = form.updates.submit()
+        await tick()
+        form.set('rows.0.note', 'For Alice')
+        const state = reordered
+            ? { ...initial, 'rows.0.name': 'Bob', 'rows.1.name': 'Alice' }
+            : { ...initial, title: 'Changed' }
+        form.requests[0].resolve({
+            result: null,
+            submitted: { schema, state, editBaseline: 'next' },
+        })
+        await submit
+        assert.equal(form.values()['rows.0.name'], 'Alice')
+        assert.equal(form.values()['rows.0.note'], 'For Alice')
+        assert.equal(form.review()?.refilled, true)
+        if (reordered) {
+            assert.equal(form.review()?.reason, 'structure')
+            await assert.rejects(form.updates.submit())
+        } else {
+            assert.equal(form.review()?.reason, undefined)
+            assert.equal(form.values().title, 'Changed')
+        }
+    }
+})
+
+test('only a unique record selector can carry late typing across a changed list', async () => {
+    const schema = [
+        {
+            type: 'custom-list',
+            props: { name: 'rows', itemIdentity: 'id' },
+            schema: ['a', 'b'].map((item) => ({
+                type: 'custom-item',
+                props: { item },
+            })),
+        },
+    ]
+    for (const identity of [null, 1, 2]) {
+        const initial = {
+            rows: ['a', 'b'],
+            'rows.a.id': identity,
+            'rows.b.id': 2,
+            'rows.a.note': '',
+            'rows.b.name': 'Before',
+        }
+        for (const result of ['conflict', 'errors', 'submitted']) {
+            const form = harness(initial, schema, undefined, 'first')
+            const submit = form.updates.submit()
+            await tick()
+            form.set('rows.a.note', 'Late typing')
+            const state = { 'rows.b.name': 'Changed' }
+            form.requests[0].resolve({
+                result: null,
+                ...(result === 'submitted'
+                    ? {
+                          submitted: {
+                              state: { ...initial, ...state },
+                              schema,
+                              editBaseline: 'next',
+                          },
+                      }
+                    : result === 'conflict'
+                      ? { state, conflict: { fields: [] } }
+                      : { state, errors: { title: 'Required' } }),
+            })
+            await submit
+            assert.equal(form.values()['rows.a.note'], 'Late typing')
+            assert.equal(
+                form.values()['rows.b.name'],
+                identity === 1 ? 'Changed' : 'Before',
+            )
+            assert.equal(
+                form.review()?.reason,
+                identity === 1 ? undefined : 'structure',
+            )
+        }
+    }
+})
+
 test('a protected refill keeps edits to a removed item for manual comparison without sending them to a different row', async () => {
     const form = harness(
         { tasks: ['a'], 'tasks.a.name': 'Before' },

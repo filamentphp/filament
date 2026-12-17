@@ -11,6 +11,30 @@ import (
 	"go.laravel.com/web"
 )
 
+func manualEditConformancePage() *filament.Page {
+	type Project struct {
+		Headline string `json:"headline"`
+		Summary  string `json:"summary"`
+	}
+	project := Project{Headline: "Original", Summary: "Initial"}
+
+	return filament.NewPage("manual-edit").Content([]filament.Component{
+		forms.NewForm("project").
+			Subject(filament.NewSubject[Project]().ResolveUsing(func(*filament.Context) (*Project, error) {
+				return new(project), nil
+			})).
+			SubjectKey("project:1").
+			ProtectAgainstConflicts(true).
+			FillUsing(func(ctx *filament.Context) (*Project, error) { return ctx.Subject[Project]() }).
+			Schema([]filament.Component{forms.NewTextInput("headline"), forms.NewTextInput("summary")}).
+			SubmitUsing(func(_ *filament.Context, input Project) error {
+				project = input
+
+				return nil
+			}),
+	})
+}
+
 func persistenceConformancePage() *filament.Page {
 	mapping := func() *filament.ModelPersistence[persistedArticle] {
 		return filament.NewModelPersistence[persistedArticle]().

@@ -66,6 +66,8 @@ Check ownership in `authorizeUsing()` too. With conflict protection enabled, Fil
 
 Use `protectAgainstConflicts()` on a form with `ModelPersistence` to check for conflicting edits, including in a modal. This is off by default. Pass `false` to turn it off again.
 
+If your form saves through `submitUsing()` instead, see [protecting manual edits](subjects#protecting-manual-edits).
+
 Protection applies when editing an existing record. You don't need a timestamp column or live updates.
 
 When you save, Filament compares your draft with the values you opened and the values now in the database. If you edit the title and someone else edits the summary, Filament saves both changes.
@@ -457,7 +459,7 @@ ModelPersistence::make()
 
 With conflict protection enabled, `saveUsing()` receives the merged values after the usual submission transformations. Update the supplied record on the same connection and return it. If a transformation loses information, such as rounding a price for display, keep the original value from the record when the displayed value hasn't changed.
 
-If you use a form's `submitUsing()` instead, or make additional writes, check for conflicts atomically with each write yourself, even in the same transaction.
+If you make additional writes, check for conflicts atomically with each write yourself, even in the same transaction.
 
 ## Deleting a root record
 

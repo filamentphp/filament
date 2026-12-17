@@ -370,7 +370,6 @@ impl Form {
 
     /// Resolve the live schema using the draft's display controls, but always fill mapped
     /// values and membership from the authorized records, not from the submitted values.
-    #[cfg(feature = "database")]
     pub(super) async fn edit_state(
         &self,
         context: &Context,
@@ -378,7 +377,7 @@ impl Form {
         draft: &FormState,
         tree: &Tree,
     ) -> laravel::Result<(FormState, Arc<Tree>)> {
-        if !tree.entries.iter().any(|entry| entry.dynamic) {
+        if self.persistence.is_none() || !tree.entries.iter().any(|entry| entry.dynamic) {
             let state = self.initial_state(context, key).await?;
             let tree = self.tree(context, key, &state).await?;
             return Ok((state, tree));

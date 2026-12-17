@@ -1,52 +1,80 @@
+#[cfg(feature = "database")]
 use std::any::{Any, type_name};
 use std::collections::hash_map::Entry::Vacant;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::{self, Write};
+use std::mem;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use bigdecimal::ToPrimitive;
 use laravel::crypt;
+#[cfg(feature = "database")]
 use laravel::model::{Model, ModelNotFound};
 use laravel::validation::InvalidInput;
 use laravel_http::http::identity::Identify;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Number, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::Context;
 use crate::forms::{Form, FormState, join};
+#[cfg(feature = "database")]
 use crate::schemas::Inner;
 use crate::tree::{Tree, lock};
 
+/// Return this from a protected form's `submit_using()` only when an atomic
+/// version check rejected the write. Filament compares again without retrying it.
+#[derive(Debug)]
+pub struct EditConflict;
+
+impl fmt::Display for EditConflict {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the subject changed before the edit could be saved")
+    }
+}
+
+impl std::error::Error for EditConflict {}
+
+#[cfg(feature = "database")]
 #[derive(Debug)]
 pub(crate) struct StructureConflict;
 
+#[cfg(feature = "database")]
 impl fmt::Display for StructureConflict {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("the relationship changed during this edit")
     }
 }
 
+#[cfg(feature = "database")]
 impl std::error::Error for StructureConflict {}
 
 /// Only fingerprints go into the encrypted baseline. The native rows stay in this
 /// request so the writer cannot delete a child that wasn't checked under lock.
 #[derive(Default)]
 pub(crate) struct EditSnapshot {
+    #[cfg(feature = "database")]
     pub locking: bool,
+    #[cfg(feature = "database")]
     submitting: bool,
+    #[cfg(feature = "database")]
     loaded: Mutex<HashMap<String, Box<dyn Any + Send + Sync>>>,
     storage: Mutex<Storage>,
     original: Option<Arc<Baseline>>,
     preserved: Mutex<HashSet<String>>,
     adopted: Mutex<HashSet<String>>,
     blocked_collections: OnceLock<HashSet<String>>,
+    #[cfg(feature = "database")]
     changed: OnceLock<HashSet<String>>,
     checked: OnceLock<HashMap<String, (String, bool)>>,
 }
 
 impl EditSnapshot {
     pub(crate) fn open(proof: &Value, submitting: bool) -> Self {
+        #[cfg(not(feature = "database"))]
+        let _ = submitting;
         Self {
+            #[cfg(feature = "database")]
             submitting,
             original: proof
                 .as_str()
@@ -63,6 +91,24 @@ impl EditSnapshot {
         Ok(original.scope.actor != scope(context).await?.actor)
     }
 
+    pub(crate) fn bind_subject(&self, key: &str) -> bool {
+        let identity = hash(&("manual", key));
+        if let Some(original) = &self.original
+            && original.storage.records[""].identity != identity
+        {
+            return false;
+        }
+        lock(&self.storage).records.insert(
+            String::new(),
+            Record {
+                identity,
+                contents: String::new(),
+            },
+        );
+        true
+    }
+
+    #[cfg(feature = "database")]
     pub(crate) fn locking(context: &Context) -> Self {
         Self {
             locking: true,
@@ -72,6 +118,7 @@ impl EditSnapshot {
         }
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn preserves(&self, path: &str) -> bool {
         lock(&self.preserved).contains(path)
     }
@@ -92,20 +139,23 @@ impl EditSnapshot {
 
     pub(crate) fn checked_mapping(&self, tree: &Tree, state: &FormState) -> laravel::Result<bool> {
         let checked = self.checked.get().expect("reconciled edit");
-        let mut changed = HashSet::new();
-        for (index, entry) in tree.entries.iter().enumerate() {
-            if let Some(path) = &entry.path
-                && match entry.component.as_ref().map(|component| &*component.0) {
-                    Some(Inner::Node(node)) => node.relationship.is_some(),
-                    Some(Inner::Field(field)) => field.base().has_relationship(),
-                    _ => false,
+        #[cfg(feature = "database")]
+        if tree.persistent {
+            let mut changed = HashSet::new();
+            for (index, entry) in tree.entries.iter().enumerate() {
+                if let Some(path) = &entry.path
+                    && match entry.component.as_ref().map(|component| &*component.0) {
+                        Some(Inner::Node(node)) => node.relationship.is_some(),
+                        Some(Inner::Field(field)) => field.base().has_relationship(),
+                        _ => false,
+                    }
+                    && self.subtree_changed(tree, state, index)?
+                {
+                    changed.insert(path.clone());
                 }
-                && self.subtree_changed(tree, state, index)?
-            {
-                changed.insert(path.clone());
             }
+            self.changed.get_or_init(|| changed);
         }
-        self.changed.get_or_init(|| changed);
         Ok(entries(tree, state)?.iter().all(|(path, entry)| {
             !entry.persisted
                 || checked.get(path).is_some_and(|(definition, compared)| {
@@ -114,10 +164,12 @@ impl EditSnapshot {
         }))
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn changed_relationship(&self, path: &str) -> bool {
         self.changed.get().is_some_and(|paths| paths.contains(path))
     }
 
+    #[cfg(feature = "database")]
     pub(crate) async fn extending(
         &self,
         context: &Context,
@@ -155,6 +207,7 @@ impl EditSnapshot {
         Ok(Some(shown))
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn extend(
         &self,
         tree: &Tree,
@@ -218,6 +271,7 @@ impl EditSnapshot {
         crypt::encrypt(original).map(Some)
     }
 
+    #[cfg(feature = "database")]
     pub(super) async fn missing_item(
         context: &Context,
         selector: &Value,
@@ -256,6 +310,7 @@ impl EditSnapshot {
             && original.scope == scope(context).await?)
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn record<M: Model>(
         &self,
         owner: &str,
@@ -287,6 +342,7 @@ impl EditSnapshot {
         Ok(identity)
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn attribute(
         &self,
         owner: &str,
@@ -302,18 +358,21 @@ impl EditSnapshot {
             .insert(hash(&(owner, identity, column)), hash(value));
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn parent(&self, path: &str, parent: &str) {
         lock(&self.storage)
             .parents
             .insert(path.to_owned(), parent.to_owned());
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn singular(&self, path: &str, present: bool) {
         lock(&self.storage)
             .singular
             .insert(path.to_owned(), present);
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn relationship<M: Model>(
         parent: &M,
         name: &str,
@@ -323,6 +382,7 @@ impl EditSnapshot {
         Ok(hash(&(type_name::<M>(), key, name, path)))
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn loaded<M: Model>(&self, key: &str) -> Option<Vec<M>> {
         lock(&self.loaded)
             .get(key)?
@@ -330,19 +390,23 @@ impl EditSnapshot {
             .cloned()
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn remember<M: Model>(&self, key: String, records: Vec<M>) {
         lock(&self.loaded).insert(key, Box::new(records));
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn unverified(&self, path: &str) {
         lock(&self.storage).unverified.insert(path.to_owned());
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn children<M: Model>(&self, key: &str) -> Option<Vec<M>> {
         self.loaded(&format!("{key}.*"))
             .or_else(|| self.loaded(key))
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn remember_children<M: Model>(&self, key: &str, path: &str, children: Vec<M>) {
         let contents = hash(&children.iter().map(fingerprint).collect::<Vec<_>>());
         let descendants = format!("{path}.*");
@@ -455,6 +519,9 @@ impl EditSnapshot {
                 return Ok(Some(conflict("structure")));
             }
             let Some(before) = original.fields.get(path) else {
+                if !tree.persistent {
+                    return Ok(Some(conflict("structure")));
+                }
                 if entry.rows.is_some() {
                     continue;
                 }
@@ -469,7 +536,8 @@ impl EditSnapshot {
                 continue;
             };
             if before.0 != now.fingerprint.0
-                && (original.storage.attributes.contains_key(path)
+                && (!tree.persistent
+                    || original.storage.attributes.contains_key(path)
                     || original.collections.contains_key(path))
             {
                 return Ok(Some(conflict("structure")));
@@ -600,6 +668,7 @@ impl EditSnapshot {
         Ok((!fields.is_empty()).then(|| json!({"fields":fields})))
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn deletion_conflict(
         &self,
         tree: &Tree,
@@ -656,6 +725,7 @@ impl EditSnapshot {
         Ok(false)
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn subtree_changed(
         &self,
         tree: &Tree,
@@ -669,6 +739,7 @@ impl EditSnapshot {
         Ok(original.changed(&lock(&self.storage), &path))
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn selectors(value: &Value) -> Value {
         match value {
             Value::Array(items) => Value::Array(items.iter().map(Self::selectors).collect()),
@@ -872,8 +943,70 @@ struct Entry<'a> {
     fingerprint: Fingerprint,
 }
 
+fn normalize_manual_value(tree: &Tree, path: &str, value: &mut Value) {
+    match value {
+        Value::Object(values) => {
+            // Resolve nested collection paths before discarding their browser item keys.
+            for (key, child) in values.iter_mut() {
+                normalize_manual_value(tree, &join(path, key), child);
+            }
+            if tree
+                .fields_at(path)
+                .any(|(_, field)| field.item_schema().is_some())
+            {
+                *value = Value::Array(mem::take(values).into_values().collect());
+            } else {
+                values.sort_keys();
+            }
+        }
+        Value::Array(values) => {
+            for child in values {
+                normalize_manual_value(tree, path, child);
+            }
+        }
+        // The browser serializes an integral float without its fractional part.
+        Value::Number(number) if number.is_f64() => {
+            if let Some(float) = number.as_f64()
+                && float.fract() == 0.0
+                && let Some(whole) = float.to_i128().and_then(Number::from_i128)
+            {
+                *number = whole;
+            }
+        }
+        _ => (),
+    }
+}
+
 fn entries<'a>(tree: &'a Tree, state: &FormState) -> laravel::Result<Entries<'a>> {
     let mut entries = HashMap::new();
+    if !tree.persistent {
+        // Manual lists have no trusted row identities. Compare a whole list once,
+        // never independently merge children whose positions might have changed.
+        for (index, field, path) in tree.state_fields() {
+            if tree
+                .ancestors(index)
+                .iter()
+                .any(|parent| tree.entries[*parent].item.is_some())
+            {
+                continue;
+            }
+            let mut value = state.get(path);
+            normalize_manual_value(tree, path, &mut value);
+            entries.insert(
+                path.to_owned(),
+                Entry {
+                    path,
+                    index,
+                    persisted: true,
+                    ambiguous: false,
+                    rows: None,
+                    fingerprint: Fingerprint(hash(&field.base().kind), hash(&value)),
+                },
+            );
+        }
+        return Ok(entries);
+    }
+    #[cfg(feature = "database")]
     for (index, field, path) in tree.state_fields() {
         let location = canonical(tree, state, index, path)?;
         let mut value = state.get(path);
@@ -949,6 +1082,7 @@ fn record_path(tree: &Tree, state: &FormState, index: usize) -> laravel::Result<
         let Some(path) = &entry.path else {
             continue;
         };
+        #[cfg(feature = "database")]
         if let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
             && let Some(relationship) = &node.relationship
         {
@@ -957,7 +1091,9 @@ fn record_path(tree: &Tree, state: &FormState, index: usize) -> laravel::Result<
                 &owner,
                 relationship.name,
             );
-        } else if entry.item.is_some()
+            continue;
+        }
+        if entry.item.is_some()
             || (target == index
                 && entry
                     .field()
@@ -969,6 +1105,7 @@ fn record_path(tree: &Tree, state: &FormState, index: usize) -> laravel::Result<
     Ok(owner)
 }
 
+#[cfg(feature = "database")]
 pub(super) fn singular_path(path: &str, owner: &str, relationship: &str) -> String {
     format!("{path}.#{}", hash(&(owner, relationship)))
 }
@@ -1002,6 +1139,7 @@ pub(super) fn item(collection: &str, selector: &Value) -> laravel::Result<String
 
 // A newly revealed owner may share an absolute path with an earlier one. Keep
 // the first observation of each binding, not just the first owner of the path.
+#[cfg(feature = "database")]
 fn extend_evidence<T: Clone>(original: &mut HashMap<String, T>, current: &HashMap<String, T>) {
     for (path, value) in current {
         original
@@ -1026,6 +1164,7 @@ async fn scope(context: &Context) -> laravel::Result<EditScope> {
     })
 }
 
+#[cfg(feature = "database")]
 fn fingerprint<M: Model>(record: &M) -> String {
     let columns = M::META
         .columns

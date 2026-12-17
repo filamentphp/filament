@@ -7,6 +7,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Persistence\EditConflict;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -161,6 +162,170 @@ it('rejects a missing edit subject instead of treating it as creation', function
 
     $this->withoutExceptionHandling()->get('/admin/subject', ['X-Inertia' => 'true']);
 })->throws(LogicException::class, 'A subject resolver must return a class, object or array');
+
+it('rejects incomplete manual conflict protection before resolving the subject', function (string $missing): void {
+    $form = Form::make('edit')->protectAgainstConflicts()
+        ->subject($missing === 'resolver' ? new BoundArticle('Fixed') : static fn (): never => throw new RuntimeException('unexpected read'))
+        ->subjectKey($missing === 'key' ? ' ' : 'articles.7')
+        ->submitDirectly($missing === 'indirect submission');
+
+    if ($missing !== 'fill') {
+        $form->fillUsing(static fn (): array => []);
+    }
+
+    if ($missing !== 'submit') {
+        $form->submitUsing(static fn () => null);
+    }
+
+    expect(fn () => $form->validate())->toThrow(LogicException::class, 'Without model persistence, `protectAgainstConflicts()` requires');
+})->with(['resolver', 'key', 'fill', 'submit', 'indirect submission']);
+
+it('compares the original manual draft again after `EditConflict` without replaying `submitUsing()`', function (): void {
+    $article = (object) ['account' => 1, 'id' => 7, 'version' => 1, 'title' => 'Original', 'summary' => 'Initial'];
+    $writes = [];
+    $reads = 0;
+    Panel::make('admin')->pages([Page::make('subject')->content([
+        Form::make('edit')
+            ->subject(static function () use ($article, &$reads): stdClass {
+                $reads++;
+
+                return clone $article;
+            })
+            ->subjectKey(static fn (stdClass $subject): string => "articles.{$subject->account}.{$subject->id}")
+            ->fillUsing(static fn (stdClass $subject): array => ['title' => $subject->title, 'summary' => $subject->summary])
+            ->protectAgainstConflicts()
+            ->schema([TextInput::make('title'), TextInput::make('summary')->required()])
+            ->submitUsing(static function (Context $context, stdClass $subject, array $data) use ($article, &$writes): void {
+                $writes[] = [$subject->version, $data];
+
+                if ($subject->version === 2) {
+                    $article->version = 3;
+                    $article->title = 'Published';
+                    $article->summary = 'Third';
+
+                    throw new EditConflict;
+                }
+
+                $article->title = strtoupper($data['title']);
+                $article->summary = $data['summary'];
+                $context->replaceSubject(clone $article);
+            }),
+    ])])->register();
+
+    $baseline = $this->get('/admin/subject', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.editBaseline');
+    $submit = ['component' => 'edit', 'method' => 'submit', 'editBaseline' => $baseline, 'state' => ['title' => 'Draft', 'summary' => 'Initial']];
+    $article->account = 2;
+    $this->postJson('/admin/subject', $submit)->assertOk()->assertJsonPath('conflict.reason', 'reload');
+    $article->account = 1;
+    $article->version = 2;
+    $article->summary = '';
+    $this->postJson('/admin/subject', $submit)->assertOk()->assertJsonStructure(['errors' => ['summary']]);
+    expect($writes)->toBeEmpty();
+
+    $article->summary = 'Second';
+    $conflict = $this->postJson('/admin/subject', $submit)->assertOk()->assertJsonMissingPath('submitted')
+        ->assertJsonCount(1, 'conflict.fields')->assertJsonPath('conflict.fields.0.draft', 'Draft')->assertJsonPath('conflict.fields.0.saved', 'Published');
+    expect($writes)->toBe([[2, ['title' => 'Draft', 'summary' => 'Second']]]);
+
+    $reads = 0;
+    $submit['resolutions'] = ['title' => ['token' => $conflict->json('conflict.fields.0.token'), 'choice' => 'draft']];
+    $this->postJson('/admin/subject', $submit)->assertOk()->assertJsonStructure(['submitted' => ['editBaseline']])
+        ->assertJsonPath('submitted.state', ['title' => 'DRAFT', 'summary' => 'Third']);
+    expect($writes[1])->toBe([3, ['title' => 'Draft', 'summary' => 'Third']])->and($reads)->toBe(1);
+});
+
+it('adopts a newer manual repeater as a whole unless the draft also changed the list', function (): void {
+    $article = (object) ['title' => 'Original', 'authors' => [['name' => 'Ada']]];
+    $writes = [];
+    Panel::make('admin')->pages([Page::make('subject')->content([
+        Form::make('edit')->subject(static fn (): stdClass => clone $article)->subjectKey('articles.7')
+            ->fillUsing(static fn (stdClass $subject): array => (array) $subject)
+            ->protectAgainstConflicts()
+            ->schema([TextInput::make('title'), Repeater::make('authors')->schema([TextInput::make('name')])])
+            ->submitUsing(static function (array $data) use (&$writes): void {
+                $writes[] = $data;
+            }),
+    ])])->register();
+
+    $form = $this->get('/admin/subject', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props');
+    $submit = ['component' => 'edit', 'method' => 'submit', 'editBaseline' => $form['editBaseline']];
+    $article->authors = [['name' => 'Grace'], ['name' => 'Ada']];
+    $this->postJson('/admin/subject', $submit + ['state' => ['title' => 'Draft', 'authors' => []]])
+        ->assertOk()->assertJsonPath('conflict.reason', 'structure')->assertJsonMissingPath('submitted');
+    $this->postJson('/admin/subject', $submit + ['state' => ['title' => 'Draft'] + $form['state']])
+        ->assertOk()->assertJsonMissingPath('conflict');
+    expect($writes)->toBe([['title' => 'Draft', 'authors' => $article->authors]]);
+});
+
+it('recognizes the same manual list edit even when the remaining items have different browser keys', function (): void {
+    $article = (object) ['authors' => [['names' => [['name' => 'Ada'], ['name' => 'Grace']]]]];
+    $writes = [];
+    Panel::make('admin')->pages([Page::make('subject')->content([
+        Form::make('edit')->subject(static fn (): stdClass => clone $article)->subjectKey('articles.7')
+            ->fillUsing(static fn (stdClass $subject): array => (array) $subject)
+            ->protectAgainstConflicts()
+            ->schema([Repeater::make('authors')->schema([Repeater::make('names')->schema([TextInput::make('name')])])])
+            ->submitUsing(static function (array $data) use (&$writes): void {
+                $writes[] = $data;
+            }),
+    ])])->register();
+
+    $baseline = $this->get('/admin/subject', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.editBaseline');
+    array_shift($article->authors[0]['names']);
+    $this->postJson('/admin/subject', [
+        'component' => 'edit', 'method' => 'submit', 'editBaseline' => $baseline,
+        'state' => ['authors' => ['a'], 'authors.a.names' => ['1'], 'authors.a.names.1.name' => 'Grace'],
+    ])->assertOk()->assertJsonMissingPath('conflict');
+    expect($writes)->toBe([(array) $article]);
+});
+
+it('reports a successful manual write without refilling from a different subject', function (bool $replace): void {
+    $article = (object) ['id' => 7, 'title' => 'Original'];
+    Panel::make('admin')->pages([Page::make('subject')->content([
+        Form::make('edit')->subject(static fn (): stdClass => clone $article)
+            ->subjectKey(static fn (stdClass $subject): string => "articles.{$subject->id}")
+            ->fillUsing(static fn (stdClass $subject): array => ['title' => $subject->title])
+            ->protectAgainstConflicts()->schema([TextInput::make('title')])
+            ->submitUsing(static function (Context $context) use ($article, $replace): void {
+                $article->id++;
+
+                if ($replace) {
+                    $context->replaceSubject(clone $article);
+                }
+            }),
+    ])])->register();
+
+    $baseline = $this->get('/admin/subject', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.editBaseline');
+    $this->postJson('/admin/subject', ['component' => 'edit', 'method' => 'submit', 'editBaseline' => $baseline, 'state' => ['title' => 'Draft']])
+        ->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+    expect($article->id)->toBe(8);
+})->with([false, true]);
+
+it('rechecks access after a rejected manual write even when there is no overlapping change', function (bool $revoked): void {
+    $writes = 0;
+    Panel::make('admin')->pages([Page::make('subject')->content([
+        Form::make('edit')->subject(static function () use (&$writes, $revoked): array {
+            abort_if($revoked && $writes > 0, 403);
+
+            return ['title' => 'Original'];
+        })->subjectKey('articles.7')->fillUsing(static fn (array $subject): array => $subject)
+            ->protectAgainstConflicts()->schema([TextInput::make('title')])
+            ->submitUsing(static function () use (&$writes): never {
+                $writes++;
+
+                throw new EditConflict;
+            }),
+    ])])->register();
+    $baseline = $this->get('/admin/subject', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.editBaseline');
+    $response = $this->postJson('/admin/subject', ['component' => 'edit', 'method' => 'submit', 'editBaseline' => $baseline, 'state' => ['title' => 'Draft']]);
+    expect($writes)->toBe(1);
+
+    if ($revoked) {
+        $response->assertForbidden()->assertJsonMissingPath('conflict');
+    } else {
+        $response->assertOk()->assertJsonPath('conflict.fields', [])->assertJsonMissingPath('submitted');
+    }
+})->with([false, true]);
 
 it('publishes successful replacements but retains input and the original subject on handler validation errors', function (): void {
     $subject = static fn (): BoundArticle => new BoundArticle('Original');

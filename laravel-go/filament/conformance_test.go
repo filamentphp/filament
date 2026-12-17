@@ -605,6 +605,7 @@ func conformanceFixture() *filament.Panel {
 			acceptingConformanceForm("files.archive", forms.NewFileUpload("documents").Upload(policy)),
 		}),
 		persistenceConformancePage(),
+		manualEditConformancePage(),
 		conformanceSelects(),
 		conformanceSelectActions(),
 		conformanceSelectLabels(),
@@ -3097,8 +3098,10 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				if problems := checkConformance(step.Request, expected, response, contract); len(problems) > 0 {
 					t.Fatalf("step %d:\n  %s", index+1, strings.Join(problems, "\n  "))
 				}
-				if step.Request["path"] == "/admin/persistence" && response.Status == http.StatusOK {
-					if step.Request["method"] == http.MethodGet {
+				if path := step.Request["path"]; (path == "/admin/persistence" || path == "/admin/manual-edit") && response.Status == http.StatusOK {
+					if step.Request["method"] == http.MethodGet && path == "/admin/manual-edit" {
+						editBaseline = response.Prop[string]("page.schema.0.props.editBaseline")
+					} else if step.Request["method"] == http.MethodGet {
 						editBaseline = response.Prop[string]("page.schema.1.props.editBaseline")
 						detailsBaseline = response.Prop[string]("page.schema.2.props.editBaseline")
 					} else if extended, ok := response.JSON[map[string]any]()["editBaseline"].(string); ok && requestBody["component"] == "details" {

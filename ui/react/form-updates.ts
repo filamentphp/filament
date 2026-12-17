@@ -836,6 +836,13 @@ export class FormUpdates {
             const state = reloaded ?? response.state ?? {}
             const replaced = replacedItems(sent, state, returnedSchema)
             const changedNames = reloaded ? [] : Object.keys(state)
+            const server =
+                reloaded ??
+                withoutRemovedItems(
+                    mergeReturnedState(sent, sent, state, replaced),
+                    sent,
+                    changedNames,
+                )
             let merged = current
             if (reloaded) {
                 merged = mergeReloadedState(current, sent, reloaded, replaced)
@@ -861,7 +868,15 @@ export class FormUpdates {
                     returnedSchema,
                     merged,
                 )
-                if (unsavedEdits(current, sent, values, replaced).length) {
+                if (
+                    unsavedEdits(current, sent, values, replaced).length ||
+                    changedUnidentifiedList(
+                        currentSchema ?? returnedSchema,
+                        current,
+                        sent,
+                        server,
+                    )
+                ) {
                     this.destroy()
                     const conflict: Conflict = {
                         reason: 'structure',
@@ -909,11 +924,7 @@ export class FormUpdates {
                 )
                     this.setReview({ refilled: true, fields })
             } else {
-                this.serverValues = withoutRemovedItems(
-                    mergeReturnedState(sent, sent, state, replaced),
-                    sent,
-                    changedNames,
-                )
+                this.serverValues = server
 
                 if (
                     changedNames.length ||
@@ -1161,6 +1172,88 @@ export function mergeReloadedState(
                 : current[name],
         ]),
     )
+}
+
+// A refill or hook can reuse the same positional keys for different rows.
+// Without record selectors, keep a list changed on both sides intact for review.
+function changedUnidentifiedList(
+    schema: SchemaComponent[],
+    current: Record<string, FormValue>,
+    sent: Record<string, FormValue>,
+    server: Record<string, FormValue>,
+): boolean {
+    const paths = new Set([
+        ...Object.keys(sent),
+        ...Object.keys(current),
+        ...Object.keys(server),
+    ])
+    const changed = (state: Record<string, FormValue>) => {
+        const prefixes = new Set<string>()
+        for (const path of paths) {
+            if (sameValue(ownValue(state, path), ownValue(sent, path))) continue
+            for (
+                let name = path;
+                name && !prefixes.has(name);
+                name = name.substring(0, name.lastIndexOf('.'))
+            ) {
+                prefixes.add(name)
+            }
+        }
+        return prefixes
+    }
+    const edited = changed(current)
+    if (!edited.size) return false
+    const returned = changed(server)
+    const overlaps = (node: SchemaComponent): boolean => {
+        if (node.hidden) return false
+        if (
+            'name' in node.props &&
+            typeof node.props.name === 'string' &&
+            edited.has(node.props.name) &&
+            returned.has(node.props.name) &&
+            node.schema?.some((child) => 'item' in child.props)
+        ) {
+            const { name, itemIdentity } = node.props
+            const items = ownValue(sent, name)
+            if (
+                typeof itemIdentity !== 'string' ||
+                !Array.isArray(items) ||
+                !sameValue(items, ownValue(current, name))
+            )
+                return true
+
+            const unique = (values: Record<string, FormValue>) => {
+                const keys = ownValue(values, name)
+                const selectors = new Map<string | number, string | null>()
+                if (!Array.isArray(keys)) return selectors
+                for (const key of keys) {
+                    if (typeof key !== 'string') continue
+                    const id = ownValue(
+                        values,
+                        `${name}.${key}.${itemIdentity}`,
+                    )
+                    if (typeof id === 'string' || typeof id === 'number')
+                        selectors.set(id, selectors.has(id) ? null : key)
+                }
+                return selectors
+            }
+            const before = unique(sent)
+            const after = unique(server)
+            for (const item of items) {
+                if (typeof item !== 'string') return true
+                if (!edited.has(`${name}.${item}`)) continue
+                const id = ownValue(sent, `${name}.${item}.${itemIdentity}`)
+                if (
+                    (typeof id !== 'string' && typeof id !== 'number') ||
+                    before.get(id) !== item ||
+                    after.get(id) !== item
+                )
+                    return true
+            }
+        }
+        return node.schema?.some(overlaps) ?? false
+    }
+    return schema.some(overlaps)
 }
 
 /** Edits made during a save that the refill didn't confirm for the same record. */

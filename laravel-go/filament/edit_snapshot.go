@@ -19,6 +19,11 @@ import (
 	"go.laravel.com/db"
 )
 
+// ErrEditConflict tells a protected form that SubmitUsing's conditional write
+// was rejected because the subject changed. Return it only when nothing was
+// saved. Filament compares the draft again without repeating the submission.
+var ErrEditConflict = errors.New("filament: the subject changed before the edit was saved")
+
 type editConflict struct {
 	Fields []map[string]any `json:"fields"`
 	Reason string           `json:"reason,omitempty"`
@@ -120,6 +125,32 @@ func fingerprint(value any) string {
 	hash := sha256.Sum256(encoded)
 
 	return base64.RawURLEncoding.EncodeToString(hash[:16])
+}
+
+// A refill can assign new browser keys to the same rows. Only Items lose
+// their keys: nested objects still identify their fields by name.
+func manualEditValue(value any) any {
+	switch value := value.(type) {
+	case Items:
+		rows := make([]any, len(value))
+		for index, item := range value {
+			rows[index] = manualEditValue(item.Values)
+		}
+
+		return rows
+	case map[string]any:
+		if value == nil {
+			return nil
+		}
+		fields := make(map[string]any, len(value))
+		for name, field := range value {
+			fields[name] = manualEditValue(field)
+		}
+
+		return fields
+	}
+
+	return value
 }
 
 func (p *ModelPersistence[T]) editIdentity(ctx *Context, record *T) (string, error) {
@@ -308,17 +339,38 @@ func (f *formSettings) captureEdit(ctx *Context, key string, state *FormState, r
 		location := with(memoOf(ctx).surfacePath, key)
 		snapshot.Actor = editActor(ctx)
 		snapshot.Scope = fingerprint([]any{request.URL.Path, request.URL.Query(), location, snapshot.Actor})
-		identity, err := f.persistence.identity(ctx)
-		if err != nil {
-			return nil, err
+		if f.persistence != nil {
+			identity, err := f.persistence.identity(ctx)
+			if err != nil {
+				return nil, err
+			}
+			snapshot.Identities[""] = identity
+			snapshot.Records[""] = recordFingerprint(ctx.subjectInstance())
+		} else {
+			identity, err := f.subjectKey.Resolve(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if strings.TrimSpace(identity) == "" {
+				return nil, errors.New("filament: SubjectKey must not be blank")
+			}
+			kind := ctx.SubjectType()
+			snapshot.Identities[""] = fingerprint([]string{"manual", kind.PkgPath(), kind.String(), identity})
 		}
-		snapshot.Identities[""] = identity
-		snapshot.Records[""] = recordFingerprint(ctx.subjectInstance())
 	}
+entries:
 	for index := range resolved.entries {
 		entry := &resolved.entries[index]
 		var relationship *relationshipSetting
-		if entry.field != nil {
+		if f.persistence == nil {
+			// A manual collection is one filled value. Its browser keys cannot
+			// identify stored rows, even when a relationship supplies context.
+			for parent := resolved.stateParent(index); parent >= 0; parent = resolved.stateParent(parent) {
+				if resolved.entries[parent].item != "" {
+					continue entries
+				}
+			}
+		} else if entry.field != nil {
 			relationship = entry.field.relationship
 		} else if settings := settingsOf(entry.component); settings != nil {
 			relationship = settings.relationship
@@ -372,6 +424,8 @@ func (f *formSettings) captureEdit(ctx *Context, key string, state *FormState, r
 			if draft {
 				snapshot.Relationships[path] = keys
 			}
+		} else if f.persistence == nil && entry.itemSchema() != nil {
+			value = manualEditValue(value)
 		} else if !draft {
 			field.Stored = entry.storedAttribute()
 		}
@@ -403,13 +457,16 @@ func (f *formSettings) captureEdit(ctx *Context, key string, state *FormState, r
 	return snapshot, nil
 }
 
-func (f *formSettings) editBaseline(ctx *Context, key string, state *FormState, resolved *tree) (string, error) {
+func (f *formSettings) editBaseline(ctx *Context, key string, state *FormState, resolved *tree, original *editProof) (string, error) {
 	if !f.protectAgainstConflicts || ctx.subjectInstance() == nil {
 		return "", nil
 	}
 	snapshot, err := f.captureEdit(ctx, key, state, resolved, false)
 	if err != nil {
 		return "", err
+	}
+	if f.persistence == nil && original != nil && snapshot.Identities[""] != original.Identities[""] {
+		return "", errors.New("filament: the reloaded subject does not match the saved subject")
 	}
 
 	return crypt.Encrypt(ctx, snapshot.editProof)
@@ -569,12 +626,21 @@ func openEdit(ctx *Context, baseline string, submitting bool) (*editProof, *edit
 	return &original, nil
 }
 
+func (f *formSettings) refreshEditSubject(ctx *Context, key string) error {
+	memo := memoOf(ctx)
+	memo.forget()
+	delete(memo.subjects, key)
+	bound, err := f.bound(ctx, key)
+	if err != nil {
+		return err
+	}
+	ctx.subject = bound.subject
+
+	return nil
+}
+
 func (f *formSettings) submitEdit(ctx *Context, key string, draft *FormState, original editProof, request *methodRequest, surface *surfaceCall, response *methodResponse) error {
-	// The locked comparison must not reuse earlier rows.
-	loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
-	clear(loaded)
-	values := NewFormState(nil)
-	err := db.Transaction(ctx, func(transaction context.Context) error {
+	comparison := func(session context.Context) *Context {
 		here := *ctx
 		edit := &editTransaction{
 			original:        original,
@@ -584,12 +650,49 @@ func (f *formSettings) submitEdit(ctx *Context, key string, draft *FormState, or
 			changedChildren: map[string]string{},
 			blockedLists:    map[string]bool{},
 		}
-		here.Context = context.WithValue(transaction, editLockKey{}, edit)
-		if err := f.persistence.lock(&here); err != nil {
+		here.Context = context.WithValue(session, editLockKey{}, edit)
+
+		return &here
+	}
+	values := NewFormState(nil)
+	if f.persistence == nil {
+		candidate, err := f.reconcileEdit(comparison(ctx.Context), key, draft, request, response)
+		if err != nil || response.Conflict != nil {
+			return err
+		}
+		response.submissionErrors, err = f.handleSubmit(ctx, key, candidate, values, request, surface, response, nil)
+		if err != nil || response.Conflict == nil {
 			return err
 		}
 
-		return f.reconcileEdit(&here, key, draft, values, request, response)
+		// A rejected conditional write invalidates the entire comparison,
+		// including any remote changes adopted into the first candidate.
+		if err := f.refreshEditSubject(ctx, key); err != nil {
+			return err
+		}
+		_, err = f.reconcileEdit(comparison(ctx.Context), key, draft, request, response)
+		if response.Conflict == nil {
+			response.Conflict = editFailure("")
+		}
+
+		return err
+	}
+
+	// The locked comparison must not reuse earlier rows.
+	loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
+	clear(loaded)
+	err := db.Transaction(ctx, func(transaction context.Context) error {
+		here := comparison(transaction)
+		if err := f.persistence.lock(here); err != nil {
+			return err
+		}
+		candidate, err := f.reconcileEdit(here, key, draft, request, response)
+		if err != nil || response.Conflict != nil {
+			return err
+		}
+		response.submissionErrors, err = f.handleSubmit(here, key, candidate, values, request, nil, response, nil)
+
+		return err
 	})
 	if err != nil || response.Conflict != nil || response.submissionErrors != nil {
 		return err
@@ -610,46 +713,54 @@ func (f *formSettings) submitEdit(ctx *Context, key string, draft *FormState, or
 	return nil
 }
 
-func (f *formSettings) reconcileEdit(ctx *Context, key string, draft, values *FormState, request *methodRequest, response *methodResponse) error {
+func (f *formSettings) reconcileEdit(ctx *Context, key string, draft *FormState, request *methodRequest, response *methodResponse) (*FormState, error) {
 	original := editing(ctx).original
 	current, err := f.filled(ctx, key)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	resolved, err := f.tree(ctx, key, current)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	fresh, err := f.captureEdit(ctx, key, current, resolved, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if original.Scope != fresh.Scope || original.Identities[""] != fresh.Identities[""] {
 		response.Conflict = editFailure("reload")
 
-		return nil
+		return nil, nil
 	}
 	merged := copyState(draft)
 	localTree, err := f.tree(ctx, key, merged)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	local, err := f.captureEdit(ctx, key, merged, localTree, true)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	fresh.revealed, err = f.revealedEdit(ctx, key, local, fresh.editProof)
-	if err != nil {
-		return err
-	}
-	if fresh.revealed != nil {
-		fresh.extend(fresh.revealed)
-		extendProof(fresh.items, fresh.revealed.items)
-		fresh.unverified = append(fresh.unverified, fresh.revealed.unverified...)
+	if f.persistence == nil {
+		for path := range local.Fields {
+			if original.Fields[path].Definition == "" || fresh.Fields[path].Definition == "" {
+				return nil, errEditStructure
+			}
+		}
+	} else {
+		fresh.revealed, err = f.revealedEdit(ctx, key, local, fresh.editProof)
+		if err != nil {
+			return nil, err
+		}
+		if fresh.revealed != nil {
+			fresh.extend(fresh.revealed)
+			extendProof(fresh.items, fresh.revealed.items)
+			fresh.unverified = append(fresh.unverified, fresh.revealed.unverified...)
+		}
 	}
 	response.Conflict, err = fresh.reconcile(ctx, original, local, request)
 	if err != nil || response.Conflict != nil {
-		return err
+		return nil, err
 	}
 	candidate := merged
 	if !merged.sameValues(draft) {
@@ -662,17 +773,17 @@ func (f *formSettings) reconcileEdit(ctx *Context, key string, draft, values *Fo
 			return value, found, nil
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		// Accepting a saved driver may change the mapping. Compare the actual
 		// candidate, including every descendant of a remotely added item.
 		resolved, err := f.tree(ctx, key, candidate)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		final, err := f.captureEdit(ctx, key, candidate, resolved, true)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for path, index := range final.indexes {
 			entry := final.tree.entries[index]
@@ -685,17 +796,17 @@ func (f *formSettings) reconcileEdit(ctx *Context, key string, draft, values *Fo
 		for path, field := range final.Fields {
 			if previous, known := local.Fields[path]; known {
 				if previous.Definition != field.Definition {
-					return errEditStructure
+					return nil, errEditStructure
 				}
 
 				continue
 			}
 			entry := final.tree.entries[final.indexes[path]]
-			if entry.owner == nil || entry.owner.instance == nil {
+			if f.persistence != nil && (entry.owner == nil || entry.owner.instance == nil) {
 				continue
 			}
 			if current := fresh.Fields[path]; field.Definition != current.Definition || field.Filled != current.Filled {
-				return errEditStructure
+				return nil, errEditStructure
 			}
 			if final.items[path] == nil {
 				editing(ctx).preserved[entry.path] = true
@@ -704,12 +815,8 @@ func (f *formSettings) reconcileEdit(ctx *Context, key string, draft, values *Fo
 		local = final
 	}
 	response.Conflict, err = fresh.compare(ctx, original, local, request, false)
-	if err != nil || response.Conflict != nil {
-		return err
-	}
-	response.submissionErrors, err = f.handleSubmit(ctx, key, candidate, values, request, nil, response, nil)
 
-	return err
+	return candidate, err
 }
 
 func (s *editSnapshot) reconcile(ctx *Context, original editProof, local *editSnapshot, request *methodRequest) (*editConflict, error) {

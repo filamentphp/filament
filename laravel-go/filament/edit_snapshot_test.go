@@ -1,10 +1,13 @@
 package filament_test
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/db"
@@ -45,12 +48,251 @@ func submitRevealed(client *laraveltest.Client, reveal *webtest.Response, state 
 	return client.PostJSON(methodsURL, request)
 }
 
-func TestConflictProtectionRequiresPersistence(t *testing.T) {
-	form := forms.NewForm("form").ProtectAgainstConflicts(true)
-	panel := filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(form)))
-	const want = "ProtectAgainstConflicts requires model persistence"
-	if err := startupError(panel); err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("got %v, want error containing %q", err, want)
+type manualProject struct {
+	ID       string `json:"-"`
+	Version  int    `json:"-"`
+	Headline string `json:"headline"`
+	Summary  string `json:"summary"`
+}
+
+func manualEditor(project *manualProject) *forms.Form {
+	return forms.NewForm("form").ProtectAgainstConflicts(true).
+		Subject(filament.NewSubject[manualProject]().ResolveUsing(func(*filament.Context) (*manualProject, error) {
+			return new(*project), nil
+		})).
+		SubjectKey(func(ctx *filament.Context) (string, error) {
+			current, err := ctx.Subject[manualProject]()
+			if err != nil {
+				return "", err
+			}
+
+			return current.ID, nil
+		}).
+		FillUsing(func(ctx *filament.Context) (*manualProject, error) { return ctx.Subject[manualProject]() }).
+		Schema([]filament.Component{forms.NewTextInput("headline"), forms.NewTextInput("summary").Required(true)})
+}
+
+func TestConflictProtectionRequiresPersistenceOrAManualEditor(t *testing.T) {
+	configured := func() *forms.Form {
+		return manualEditor(nil).SubmitUsing(func(*filament.Context, manualProject) error { return nil })
+	}
+	for _, test := range []struct {
+		form *forms.Form
+		want string
+	}{
+		{forms.NewForm("form").ProtectAgainstConflicts(true), "ProtectAgainstConflicts requires model persistence"},
+		{configured().Subject(filament.NewSubject[manualProject]()), "ResolveUsing"},
+		{configured().Subject(filament.NewMapSubject(map[string]any{})), "ResolveUsing"},
+		{configured().WithoutSubjectKey(), "SubjectKey"},
+		{configured().SubjectKey(" \t"), "blank"},
+		{configured().FillUsing[any](nil), "FillUsing"},
+		{manualEditor(nil), "SubmitUsing"},
+		{configured().SubmitDirectly(true), "SubmitDirectly"},
+	} {
+		panel := filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(test.form)))
+		if err := startupError(panel); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Fatalf("got %v, want error containing %q", err, test.want)
+		}
+	}
+}
+
+func TestManualEditsCheckTheResolvedKeyAndValidateTheMergedValuesBeforeSaving(t *testing.T) {
+	project := manualProject{ID: "first", Headline: "Original", Summary: "Initial"}
+	client := newPage(t, manualEditor(&project).SubmitUsing(func(*filament.Context, manualProject) error {
+		t.Error("unexpected save")
+
+		return nil
+	}))
+	request := call("form", "submit", nil, map[string]any{"headline": "Draft", "summary": "Initial"})
+	request["editBaseline"] = client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	project.ID = "second"
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "reload").AssertJSONMissingPath("submitted")
+	project.ID = " "
+	client.Get(editPage).AssertInternalServerError()
+	project.ID, project.Summary = "first", ""
+	assertErrors(t, client.PostJSON(methodsURL, request), "summary")
+}
+
+func TestManualEditsReportTheSaveWithoutReloadingADifferentSubject(t *testing.T) {
+	for _, source := range []string{"resolver", "replacement"} {
+		t.Run(source, func(t *testing.T) {
+			project := manualProject{ID: "one", Headline: "Original", Summary: "Initial"}
+			other := manualProject{ID: "two", Headline: "Different", Summary: "Private"}
+			keys, saves := 0, 0
+			editor := manualEditor(&project).SubjectKey(func(ctx *filament.Context) (string, error) {
+				keys++
+				current, err := ctx.Subject[manualProject]()
+				if err != nil {
+					return "", err
+				}
+
+				return current.ID, nil
+			}).SubmitUsing(func(ctx *filament.Context, _ manualProject) error {
+				saves++
+				if source == "replacement" {
+					return ctx.ReplaceSubject(&other)
+				}
+				project = other
+
+				return nil
+			})
+			submitEdit(newPage(t, editor), map[string]any{"headline": "Draft", "summary": "Initial"}).
+				AssertOK().AssertExactJSON(map[string]any{"result": nil, "savedWithoutReload": true})
+			if saves != 1 || keys != 3 {
+				t.Fatalf("got %d saves and %d key resolutions, want one save and one key per initial, comparison and refill snapshot", saves, keys)
+			}
+		})
+	}
+}
+
+func TestManualEditsCompareTheOriginalDraftAfterARejectedWriteWithoutReplayingOrApplyingIt(t *testing.T) {
+	project := manualProject{ID: "one", Version: 1, Headline: "Original", Summary: "Initial"}
+	saves, handoffs := 0, 0
+	var filled *manualProject
+	editor := manualEditor(&project).FillUsing(func(ctx *filament.Context) (*manualProject, error) {
+		var err error
+		filled, err = ctx.Subject[manualProject]()
+
+		return filled, err
+	}).SubmitResultUsing(func(ctx *filament.Context, data manualProject) (string, error) {
+		saves++
+		current, err := ctx.Subject[manualProject]()
+		if err != nil {
+			return "", err
+		}
+		if current != filled || current.Version != project.Version || data.Headline != "Draft" || data.Summary != project.Summary {
+			t.Errorf("got subject %+v and data %+v, want the filled subject and merged draft for %+v", current, data, project)
+		}
+		project.Version++
+		if saves == 1 {
+			project.Headline, project.Summary = "Published", "Latest"
+
+			return "", fmt.Errorf("stale version: %w", filament.ErrEditConflict)
+		}
+		project.Headline = "Saved"
+
+		return "success", nil
+	})
+	modal := schemas.NewModal().Lazy(false).CloseAfterSubmit(false).Schema([]filament.Component{editor}).
+		ApplyUsing("form", func(_ *filament.Context, data manualProject, result any) (any, error) {
+			handoffs++
+			if data.Summary != "Latest" || result != "success" {
+				t.Errorf("unexpected handoff: %+v, %v", data, result)
+			}
+
+			return result, nil
+		})
+	client := newPage(t, actions.NewAction("open").Modal(modal))
+	child := call("form", "submit", map[string]any{}, map[string]any{"headline": "Draft", "summary": "Initial"})
+	child["editBaseline"] = client.Get(editPage).AssertOK().Prop[string]("page.schema.0.surfaces.modal.content.schema.0.props.editBaseline")
+	request := call("open", "applySurface", map[string]any{"surface": "modal", "key": "modal", "request": child}, nil)
+	project.Summary, project.Version = "Updated", 2
+	conflict := client.PostJSON(methodsURL, request).AssertOK().AssertJSONMissingPath("result.submitted").AssertJSONMissingPath("result.completion").
+		AssertJSONPath("result.conflict.fields.0.draft", "Draft").AssertJSONPath("result.conflict.fields.0.saved", "Published").
+		JSON[struct {
+		Result methodConflict `json:"result"`
+	}]().Result.Conflict
+	if saves != 1 || handoffs != 0 || len(conflict.Fields) != 1 {
+		t.Fatalf("got %d saves, %d handoffs and %v, want one attempt and only the headline conflict", saves, handoffs, conflict.Fields)
+	}
+	child["resolutions"] = map[string]any{"headline": map[string]any{"token": conflict.Fields[0]["token"], "choice": "draft"}}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.completion.close", false).
+		AssertJSONPath("result.submitted.state.headline", "Saved").AssertJSONPath("result.submitted.state.summary", "Latest").AssertJSONPath("result.result", "success")
+	if saves != 2 || handoffs != 1 {
+		t.Fatalf("got %d saves and %d handoffs, want two attempts and one handoff", saves, handoffs)
+	}
+}
+
+func TestManualEditsAskToSaveAgainAfterANonOverlappingRejectionAndHonorTheReplacement(t *testing.T) {
+	project := manualProject{ID: "one", Headline: "Original", Summary: "Initial"}
+	saves := 0
+	client := newPage(t, manualEditor(&project).SubmitUsing(func(ctx *filament.Context, data manualProject) error {
+		saves++
+		if saves == 1 {
+			project.Summary = "Latest"
+
+			return filament.ErrEditConflict
+		}
+		data.ID, data.Headline = project.ID, "Replacement"
+
+		return ctx.ReplaceSubject(&data)
+	}))
+	request := call("form", "submit", nil, map[string]any{"headline": "Draft", "summary": "Initial"})
+	request["editBaseline"] = client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.fields", []any{}).AssertJSONMissingPath("conflict.reason").AssertJSONMissingPath("submitted")
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("submitted.state.headline", "Replacement").AssertJSONPath("submitted.state.summary", "Latest")
+	if saves != 2 {
+		t.Fatalf("got %d saves, want 2", saves)
+	}
+}
+
+func TestManualEditsRefuseConcurrentChangesToDifferentRowsOfTheSameCollection(t *testing.T) {
+	rows := []string{"One", "Two"}
+	editor := manualEditor(&manualProject{ID: "one"}).FillUsing(func(*filament.Context) (map[string]any, error) {
+		return map[string]any{"rows": rows}, nil
+	}).Schema([]filament.Component{forms.NewRepeater("rows").Simple(forms.NewTextInput("name"))}).
+		SubmitUsing(func(*filament.Context, map[string]any) error {
+			t.Error("unexpected collection write")
+
+			return nil
+		})
+	client := newPage(t, editor)
+	request := call("form", "submit", nil, map[string]any{"rows": []string{"0", "1"}, "rows.0.name": "Draft", "rows.1.name": "Two"})
+	request["editBaseline"] = client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	rows[1] = "Changed"
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure").AssertJSONMissingPath("submitted")
+}
+
+func TestManualEditsCompareNestedListsByOrderedValuesWithoutDiscardingObjectKeys(t *testing.T) {
+	metadata := map[string]any{"0": "value"}
+	rows := []map[string]any{
+		{"labels": []string{"Removed"}},
+		{"labels": []string{"A", "B", "C"}, "metadata": metadata},
+	}
+	var submitted map[string]any
+	editor := manualEditor(&manualProject{ID: "one"}).FillUsing(func(*filament.Context) (map[string]any, error) {
+		return map[string]any{"rows": rows}, nil
+	}).Schema([]filament.Component{
+		forms.NewRepeater("rows").Schema([]filament.Component{
+			forms.NewRepeater("labels").Simple(forms.NewTextInput("name")),
+			forms.NewHidden("metadata"),
+		}),
+	}).SubmitUsing(func(_ *filament.Context, data map[string]any) error {
+		submitted = data
+
+		return nil
+	})
+	client := newPage(t, editor)
+	state := map[string]any{
+		"rows": []string{"1"}, "rows.1.metadata": metadata,
+		"rows.1.labels": []string{"2", "1"}, "rows.1.labels.1.name": "B", "rows.1.labels.2.name": "C",
+	}
+	request := call("form", "submit", nil, state)
+	request["editBaseline"] = client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
+	rows = rows[1:]
+	rows[0]["labels"] = []string{"B", "C"}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	state["rows.1.labels"], state["rows.1.metadata"] = []string{"1", "2"}, map[string]any{"1": "value"}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure")
+	state["rows.1.metadata"] = metadata
+	assertSubmitted(t, client.PostJSON(methodsURL, request))
+	assertJSONEqual(t, submitted["rows"], rows)
+}
+
+func TestManualEditsOnlyInterpretTheSubmitHandlersExplicitRejectionAsAConflict(t *testing.T) {
+	for _, failFill := range []bool{true, false} {
+		project := manualProject{ID: "one", Headline: "Original", Summary: "Initial"}
+		editor := manualEditor(&project).FillUsing(func(ctx *filament.Context) (*manualProject, error) {
+			if failFill && ctx.Request().Method == "POST" {
+				return nil, filament.ErrEditConflict
+			}
+
+			return ctx.Subject[manualProject]()
+		}).SubmitUsing(func(*filament.Context, manualProject) error {
+			return errors.New("unknown write outcome")
+		})
+		client := newPage(t, editor)
+		submitEdit(client, map[string]any{"headline": "Draft", "summary": "Initial"}).AssertInternalServerError()
 	}
 }
 

@@ -70,6 +70,7 @@ type formSettings struct {
 	submitUsing             func(ctx *Context) (any, error)
 	maxItemsForProcessing   Prop[int]
 	subject                 subjectSetting
+	subjectKey              *Prop[string]
 	persistence             *persistentForm
 	protectAgainstConflicts bool
 	hidden                  Prop[bool]
@@ -177,6 +178,21 @@ func (f *FormBase[Self]) Subject(subject *Subject) Self {
 	return f.self
 }
 
+// SubjectKey identifies the existing subject of a manually saved edit across
+// requests. The key must stay the same when the subject's values change.
+func (f *FormBase[Self]) SubjectKey[V string | func(ctx *Context) (string, error)](key V) Self {
+	f.subjectKey = new(NewProp[string](key))
+
+	return f.self
+}
+
+// WithoutSubjectKey removes the manual edit identity.
+func (f *FormBase[Self]) WithoutSubjectKey() Self {
+	f.subjectKey = nil
+
+	return f.self
+}
+
 // Persistence loads and saves the mapped root and owned related records in
 // one transaction. Each form remains independent. The form's Subject supplies
 // an existing root record, whose read access the persistence authorizes;
@@ -188,8 +204,9 @@ func (f *FormBase[Self]) Persistence[T any](persistence *ModelPersistence[T]) Se
 	return f.self
 }
 
-// ProtectAgainstConflicts checks for concurrent changes when editing an
-// existing record. It requires Persistence and is off by default.
+// ProtectAgainstConflicts checks for concurrent changes to an existing record
+// or manually saved subject. With SubmitUsing, also set SubjectKey and FillUsing
+// and check the subject's version atomically when saving. See [ErrEditConflict].
 func (f *FormBase[Self]) ProtectAgainstConflicts(condition bool) Self {
 	f.protectAgainstConflicts = condition
 
@@ -476,7 +493,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		return wireNode{}, err
 	}
 
-	baseline, err := f.editBaseline(bound, key, state, resolved)
+	baseline, err := f.editBaseline(bound, key, state, resolved, nil)
 	if err != nil {
 		return wireNode{}, err
 	}
@@ -879,6 +896,11 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			writing.mount = arguments
 		}
 		result, err = f.submitUsing(writing)
+		if f.protectAgainstConflicts && errors.Is(err, ErrEditConflict) {
+			response.Conflict = editFailure("")
+
+			return nil, nil
+		}
 	}
 	// A direct POST needs the original validation errors, including the bag
 	// and every message, rather than a component method's response.
@@ -1125,13 +1147,13 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 			return methodResponse{Conflict: response.Conflict}, true, nil
 		}
 		if response.submissionErrors == nil && response.Conflict == nil {
-			response.Submitted, err = f.reload(ctx, key, applied.state, surface, &response)
+			response.Submitted, err = f.reload(bound, key, applied.state, original, surface, &response)
 
 			return response, true, err
 		}
 	}
 
-	if original != nil {
+	if original != nil && f.persistence != nil {
 		response.EditBaseline, err = f.extendEdit(bound, key, applied.state, *original)
 		if err != nil {
 			return response, true, err
@@ -1692,10 +1714,16 @@ func (f *formSettings) overMaxItemsForProcessing(ctx context.Context, key string
 	return false, nil
 }
 
-func (f *formSettings) reload(ctx context.Context, key string, reloaded *FormState, surface *surfaceCall, response *methodResponse) (*submittedForm, error) {
-	// Persistent editors need fresh record selectors even when kept open.
-	if surface == nil || f.persistence != nil {
-		memoOf(ctx).forget()
+func (f *formSettings) reload(ctx *Context, key string, reloaded *FormState, original *editProof, surface *surfaceCall, response *methodResponse) (*submittedForm, error) {
+	// An editor kept open also needs a fresh baseline for its next save.
+	if surface == nil || f.persistence != nil || f.protectAgainstConflicts {
+		if f.protectAgainstConflicts && f.persistence == nil && ctx.subject.revision == 0 {
+			if err := f.refreshEditSubject(ctx, key); err != nil {
+				return nil, err
+			}
+		} else {
+			memoOf(ctx).forget()
+		}
 		if f.persistence != nil {
 			loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
 			clear(loaded)
@@ -1725,7 +1753,7 @@ func (f *formSettings) reload(ctx context.Context, key string, reloaded *FormSta
 		return nil, err
 	}
 
-	baseline, err := f.editBaseline(newContext(ctx, nil), key, reloaded, reloadedTree)
+	baseline, err := f.editBaseline(newContext(ctx, nil), key, reloaded, reloadedTree, original)
 	if err != nil {
 		return nil, err
 	}

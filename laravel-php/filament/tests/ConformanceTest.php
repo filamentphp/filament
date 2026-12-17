@@ -147,11 +147,13 @@ it('passes the shared HTTP contract', function (string $name): void {
         if ($request->method === 'GET' && $request->path === '/admin/persistence') {
             $editBaseline = $response->json('props.page.schema.1.props.editBaseline');
             $detailsBaseline = $response->json('props.page.schema.2.props.editBaseline');
+        } elseif ($request->method === 'GET' && $request->path === '/admin/manual-edit') {
+            $editBaseline = $response->json('props.page.schema.0.props.editBaseline');
         } elseif (($request->json->component ?? null) === 'details') {
             $detailsBaseline = $response->json('editBaseline') ?? $detailsBaseline;
         }
 
-        if ($request->path === '/admin/persistence' && $response->json('conflict.fields.0.token') !== null) {
+        if (in_array($request->path, ['/admin/persistence', '/admin/manual-edit'], true) && $response->json('conflict.fields.0.token') !== null) {
             $comparison = $response->json('conflict.fields.0.token');
         }
 
@@ -404,7 +406,7 @@ class ConformanceFixture
             Page::make('fill-callback-errors')->content([Form::make('failing')->schema([
                 Repeater::make('rows')->defaultItems(0)->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
-            static::subjectPage(), static::persistencePage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(), static::textPresentationPage(),
+            static::subjectPage(), static::persistencePage(), static::manualEditPage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(), static::textPresentationPage(),
             Page::make('lock-resolution')->content([$lockResolution]),
             Page::make('protected-defaults')->content([static::recordingForm('form', [
                 Repeater::make('items')->defaultItems(0)->schema([
@@ -2001,6 +2003,24 @@ class ConformanceFixture
                 TextInput::make('confirmation')->required()->live()->submitted(false),
                 Section::make('Details')->schema(static fn (Get $get): array => $get('mode') === 'edit' ? [TextInput::make('headline')->attribute('title')] : []),
             ]),
+        ]);
+    }
+
+    protected static function manualEditPage(): Page
+    {
+        $project = (object) ['headline' => 'Original', 'summary' => 'Initial'];
+
+        return Page::make('manual-edit')->content([
+            Form::make('project')
+                ->subject(static fn (): stdClass => clone $project)
+                ->subjectKey('projects.7')
+                ->fillUsing(static fn (stdClass $subject): array => (array) $subject)
+                ->protectAgainstConflicts()
+                ->schema([TextInput::make('headline'), TextInput::make('summary')])
+                ->submitUsing(static function (array $data) use ($project): void {
+                    $project->headline = $data['headline'];
+                    $project->summary = $data['summary'];
+                }),
         ]);
     }
 

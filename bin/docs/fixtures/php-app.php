@@ -44,7 +44,15 @@ namespace App\Enums {
 namespace App\Data {
     class ContactData
     {
+        public int $accountId;
+
+        public int $id;
+
+        public string $etag;
+
         public string $name;
+
+        public string $email;
     }
 }
 
@@ -60,6 +68,11 @@ namespace App\Services {
         }
 
         public function save(array $data): void
+        {
+            throw new LogicException('Application service required.');
+        }
+
+        public function update(int $id, array $data, string $ifMatch): ContactData
         {
             throw new LogicException('Application service required.');
         }

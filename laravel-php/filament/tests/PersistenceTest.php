@@ -201,12 +201,6 @@ function postMapping(): ModelPersistence
     return ModelPersistence::make()->authorizeUsing(static fn (): bool => true);
 }
 
-it('requires persistence for `protectAgainstConflicts()`', function (): void {
-    $form = Form::make('form')->submitUsing(static fn () => null)->protectAgainstConflicts();
-
-    expect(fn () => $form->validate())->toThrow(LogicException::class, '`protectAgainstConflicts()` requires model persistence.');
-});
-
 it('protects only the forms that opt in, even when they share a mapping', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $mapping = postMapping();

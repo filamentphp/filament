@@ -301,6 +301,7 @@ fn fixture() -> Panel {
         .realtime(true)]),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
+        persistence::manual_edit(),
         item_defaults(),
         record_items(),
         Page::new("text-colors").content([text_colors()]),
@@ -4980,10 +4981,16 @@ async fn every_conformance_case_passes() {
                 );
                 break;
             }
-            if step["request"]["path"] == "/admin/persistence" && want["status"] == 200 {
+            if matches!(
+                step["request"]["path"].as_str(),
+                Some("/admin/persistence" | "/admin/manual-edit")
+            ) && want["status"] == 200
+            {
                 let body = response.json();
                 if step["request"]["method"] == "GET" {
-                    baseline = body["props"]["page"]["schema"][1]["props"]["editBaseline"].clone();
+                    let index = usize::from(step["request"]["path"] == "/admin/persistence");
+                    baseline =
+                        body["props"]["page"]["schema"][index]["props"]["editBaseline"].clone();
                     details_baseline =
                         body["props"]["page"]["schema"][2]["props"]["editBaseline"].clone();
                 } else if step["request"]["json"]["component"] == "details"

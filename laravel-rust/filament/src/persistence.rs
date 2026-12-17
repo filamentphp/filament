@@ -1,7 +1,6 @@
 //! Opt-in form persistence. Enable the `database` feature and a Laravel database
 //! driver to use native model mappings. Data-only forms need neither.
 
-#[cfg(feature = "database")]
 pub(crate) mod edit;
 #[cfg(feature = "database")]
 pub(crate) mod model;
@@ -15,6 +14,7 @@ use crate::forms::CallbackFuture;
 use crate::tree::Tree;
 use crate::{Context, Schema, Subject};
 
+pub use edit::EditConflict;
 #[cfg(feature = "database")]
 pub use model::{ModelPersistence, Operation, OrderColumn};
 

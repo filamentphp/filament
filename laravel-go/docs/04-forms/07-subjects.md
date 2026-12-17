@@ -148,6 +148,97 @@ forms.NewForm("contact").
 	})
 ```
 
+## Protecting manual edits
+
+Use `ProtectAgainstConflicts(true)` to [review conflicting edits](persistence#resolving-concurrent-edits) when saving through `SubmitUsing()`. Resolve and authorize the latest subject on each request. Give it a stable, nonblank `SubjectKey()` that distinguishes accounts and records, without including the version.
+
+<DynamicSetting language="go" methods="SubjectKey()" expressions="none" />
+
+For example, `FindForEdit()` below checks the user's access to the requested project. `UpdateIfVersion()` checks access and updates the project only if its version still matches, incrementing the version in the same atomic write:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+type ProjectInput struct {
+	Headline string `json:"headline"`
+	Summary  string `json:"summary"`
+}
+
+type Project struct {
+	AccountID string
+	ID        string
+	Version   int
+	ProjectInput
+}
+
+type ProjectService interface {
+	FindForEdit(ctx context.Context, id string) (*Project, error)
+	UpdateIfVersion(ctx context.Context, id string, version int, data ProjectInput) (bool, error)
+}
+
+func EditProject(projects ProjectService) *forms.Form {
+	return forms.NewForm("project").
+		Subject(filament.NewSubject[Project]().
+			ResolveUsing(func(ctx *filament.Context) (*Project, error) {
+				return projects.FindForEdit(ctx, ctx.Request().URL.Query().Get("project"))
+			})).
+		SubjectKey(func(ctx *filament.Context) (string, error) {
+			project, err := ctx.Subject[Project]()
+			if err != nil {
+				return "", err
+			}
+
+			return "projects." + project.AccountID + "." + project.ID, nil
+		}).
+		FillUsing(func(ctx *filament.Context) (ProjectInput, error) {
+			project, err := ctx.Subject[Project]()
+			if err != nil {
+				return ProjectInput{}, err
+			}
+
+			return project.ProjectInput, nil
+		}).
+		ProtectAgainstConflicts(true).
+		Schema([]filament.Component{
+			forms.NewTextInput("headline").
+				Required(true),
+			forms.NewTextInput("summary").
+				Required(true),
+		}).
+		SubmitUsing(func(ctx *filament.Context, data ProjectInput) error {
+			project, err := ctx.Subject[Project]()
+			if err != nil {
+				return err
+			}
+
+			saved, err := projects.UpdateIfVersion(ctx, project.ID, project.Version, data)
+			if err != nil {
+				return err
+			}
+			if !saved {
+				return filament.ErrEditConflict
+			}
+
+			return nil
+		})
+}
+```
+
+Filament compares the values from `FillUsing()` and passes the validated, merged data to `SubmitUsing()` with the subject it just compared. Your service must check that subject's version atomically with the write.
+
+Return `filament.ErrEditConflict` only when the service rejects a stale version without saving anything. Filament reloads the subject and compares the original draft again without retrying the write. A timeout doesn't tell you whether the write succeeded.
+
+After saving, Filament resolves the subject again unless you call `ReplaceSubject()` with the saved object. If its key changes, Filament reports the save but won't switch the editor to a different subject.
+
+Return the full editable values from `FillUsing()`. If a draft field is missing from the original or latest form, Filament stops the save. Filament compares a manual repeater as one ordered list. If both users change it differently, they must reconcile it manually.
+
+Manual conflict protection doesn't require model persistence or real-time updates. You can't combine it with `SubmitDirectly(true)`. Use `WithoutSubjectKey()` to remove a key after turning protection off.
+
 ## Inheriting and overriding context
 
 Components inherit the nearest subject around them, and each form starts with its own. Calling `Subject()` on a component replaces the inherited subject for it and the components inside it, and `WithoutSubject()` clears it. Callbacks may read the subject around that one with `ctx.ParentSubject[T]()`.

@@ -158,6 +158,11 @@ class EditSnapshot
         $this->raw[$binding] = $raw;
     }
 
+    public function subject(string $key): void
+    {
+        $this->identities[''] = self::hash(['subject', $key]);
+    }
+
     /**
      * @param  list<Model>|null  $records  `null` when reconstructing descendants for deletion only.
      * @param  list<Model>|null  $children
@@ -378,13 +383,14 @@ class EditSnapshot
         }
 
         $definitions = [];
+        $values = $tree->stateForComparison($state);
 
-        foreach ($tree->fields() as $entry) {
+        foreach ($tree->fieldsForComparison() as $entry) {
             $path = self::canonical($entry, $state);
             $definitions[$path] = self::definition($entry, $definitions[$path] ?? null);
 
-            if (! isset($this->checkedDefinitions[$path]) && isset($this->attributes[$path])) {
-                if (self::fieldHash($state->get($entry->path)) !== ($this->fields[$path] ?? null)) {
+            if (! isset($this->checkedDefinitions[$path]) && (! isset($this->raw['']) || isset($this->attributes[$path]))) {
+                if (self::fieldHash($values->get($entry->path)) !== ($this->fields[$path] ?? null)) {
                     return true;
                 }
                 $this->preserved[$entry->path] = true;
@@ -418,7 +424,7 @@ class EditSnapshot
     public function capture(Context $context, FormState $state, Tree $tree): void
     {
         // Defaults and transformed values can reveal a section after the initial model mapping.
-        if (isset($this->identities[''])) {
+        if (isset($this->raw[''])) {
             foreach ($tree->entries as $entry) {
                 if ($entry->isCollectionField() || ($binding = self::relationshipBinding($entry, $state)) === null || isset($this->relationships[$binding])) {
                     continue;
@@ -444,7 +450,9 @@ class EditSnapshot
             }
         }
 
-        foreach ($tree->fields() as $entry) {
+        $values = $tree->stateForComparison($state);
+
+        foreach ($tree->fieldsForComparison() as $entry) {
             /** @var Field $field */
             $field = $entry->component;
             $path = self::canonical($entry, $state);
@@ -469,9 +477,9 @@ class EditSnapshot
             }
             $this->siblings[$path][] = $entry;
             $this->definitions[$path] = self::definition($entry, $this->definitions[$path] ?? null);
-            $value = $state->get($entry->path);
+            $value = $values->get($entry->path);
 
-            if ($entry->isCollectionField() && $field->getRelationship() !== null) {
+            if ($entry->persistenceOwner !== null && $entry->isCollectionField() && $field->getRelationship() !== null) {
                 $this->items[$path] = self::itemKeys($path, $value);
                 $value = array_keys($this->items[$path]);
             }
@@ -518,7 +526,7 @@ class EditSnapshot
      */
     private static function reveals(Tree $tree, FormState $state, array $fields, array $relationships): bool
     {
-        foreach ($tree->fields() as $entry) {
+        foreach ($tree->fieldsForComparison() as $entry) {
             if (! $entry->isFromDynamicSchema()) {
                 continue;
             }
@@ -622,6 +630,11 @@ class EditSnapshot
     public function hasDifferentActor(): bool
     {
         return $this->original !== null && $this->original['scope']['actor'] !== $this->scope['actor'];
+    }
+
+    public function matchesOriginalSubject(self $current): bool
+    {
+        return ($this->original['scope'] ?? null) === $current->scope && ($this->original['identities'][''] ?? null) === $current->identities[''];
     }
 
     public function hadItem(ResolvedComponent $collection, FormState $state, string $selector, string | int $identifier): bool
@@ -741,6 +754,9 @@ class EditSnapshot
             }
 
             if (! isset($this->entries[$path], $original['fields'][$path])) {
+                if (! isset($this->raw[''])) {
+                    return $structure;
+                }
                 $owner = $this->owners[$path] ?? null;
 
                 if ($owner !== null && $this->records[$owner] !== ($original['records'][$owner] ?? null)) {
