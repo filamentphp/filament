@@ -27,7 +27,7 @@ func NewEmptyState[V filament.TextContent](heading V) *EmptyState {
 		headingLevel: filament.NewProp[HeadingLevel](HeadingLevelH2),
 		contained:    filament.NewProp[bool](true),
 	}
-	state.ComponentBase = filament.NewComponentBase(state)
+	state.ComponentBase = filament.NewLeafComponentBase(state, "empty-state", "footer")
 
 	return state
 }

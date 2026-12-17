@@ -146,15 +146,7 @@ impl From<Text> for Component {
             settings,
         } = text;
 
-        assert!(
-            component.slots.is_empty()
-                && component.columns.is_none()
-                && component.spacing == crate::schemas::Spacing::default()
-                && component.schema.value().is_some_and(
-                    |schema| schema.components.is_empty() && schema.layout.is_default()
-                ),
-            "text does not support child schemas"
-        );
+        component.assert_leaf(&[]);
 
         let component = if let Some(props) = settings.fixed() {
             component.props(props)

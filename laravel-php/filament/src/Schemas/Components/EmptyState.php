@@ -20,6 +20,8 @@ class EmptyState extends Component
 {
     use HasIcon;
 
+    protected const bool CAN_CONTAIN_CHILDREN = false;
+
     /** @var string | Htmlable | Expression<string | null> | Closure(mixed ...): (string | Htmlable | null) | null */
     protected string | Htmlable | Expression | Closure | null $description = null;
 
@@ -115,6 +117,13 @@ class EmptyState extends Component
         return $this->slot('footer', $components instanceof Closure
             ? static fn (Context $context, EmptyState $component): Schema => Slot::toContentSchema($component->evaluate($components, $context))
             : Slot::toContentSchema($components));
+    }
+
+    protected function assertCanUseSlot(string $name): void
+    {
+        if ($name !== 'footer') {
+            throw new LogicException("Unsupported slot [{$name}] on [empty-state].");
+        }
     }
 
     public function getType(): string

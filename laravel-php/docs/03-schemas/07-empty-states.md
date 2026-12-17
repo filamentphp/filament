@@ -37,7 +37,7 @@ EmptyState::make('No projects yet')
 
 ## Inserting actions and other components in the footer of an empty state
 
-Pass [actions](../actions/overview), text or any other schema components to `footer()`. You can also pass a `Schema` to control the layout:
+An empty state accepts child components only in its footer. Pass [actions](../actions/overview), text or other components to `footer()`, or pass a `Schema` to control their layout:
 
 ```php
 use Filament\Actions\Action;

@@ -9,7 +9,7 @@ use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
 use filament::infolists::TextEntry;
-use filament::schemas::{Breakpoint, Component, CustomComponent, Section, Span, Text};
+use filament::schemas::{Breakpoint, Component, CustomComponent, EmptyState, Section, Span, Text};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
@@ -235,6 +235,24 @@ async fn section_slot_removers_drop_only_their_own_slot() {
         .boot()
         .await
         .expect("the removed after-label slot no longer fails startup");
+}
+
+#[test]
+#[should_panic(expected = "empty-state does not support child schemas")]
+fn an_empty_state_rejects_children_outside_its_footer() {
+    let _ = Component::from(
+        EmptyState::new("No results").schema([TextInput::new("note").required(true)]),
+    );
+}
+
+#[test]
+#[should_panic(expected = "empty-state does not support child schemas")]
+fn an_empty_state_rejects_slots_other_than_its_footer() {
+    let _ = Component::from(
+        EmptyState::new("No results")
+            .footer("Try again")
+            .slot("header", [TextInput::new("note").required(true)]),
+    );
 }
 
 #[test]

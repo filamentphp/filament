@@ -860,6 +860,22 @@ impl CustomComponent {
         }
     }
 
+    fn assert_leaf(&self, allowed_slots: &[&str]) {
+        let valid_slots = self.slots.iter().all(|slot| {
+            matches!(&*slot.0, Inner::Node(node) if node.get_key().is_some_and(|name| allowed_slots.contains(&name)))
+        });
+        assert!(
+            valid_slots
+                && self.columns.is_none()
+                && self.spacing == Spacing::default()
+                && self.schema.value().is_some_and(
+                    |schema| schema.components.is_empty() && schema.layout.is_default()
+                ),
+            "{} does not support child schemas",
+            self.kind
+        );
+    }
+
     /// Runs every check that `validate_using()` added.
     pub(crate) fn validate(&self) -> Result<(), Vec<String>> {
         #[cfg_attr(not(feature = "database"), expect(unused_mut))]

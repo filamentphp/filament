@@ -120,6 +120,8 @@ impl From<EmptyState> for Component {
             settings,
         } = state;
 
+        component.assert_leaf(&["footer"]);
+
         if let Some(props) = settings.fixed() {
             return component.props(props).into();
         }

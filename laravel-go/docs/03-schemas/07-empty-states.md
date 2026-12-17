@@ -37,7 +37,7 @@ schemas.NewEmptyState("No projects yet").
 
 ## Inserting actions and other components in the footer of an empty state
 
-Pass [actions](../actions/overview), text or any other schema components to `Footer()`. You can also pass a `*filament.Schema` to control the layout:
+An empty state accepts child components only in its footer. Pass [actions](../actions/overview), text or other components to `Footer()`, or pass a `*filament.Schema` to control their layout:
 
 ```go
 import (

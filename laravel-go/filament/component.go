@@ -43,8 +43,9 @@ type componentSettings struct {
 type ComponentBase[Self any] struct {
 	componentSettings
 
-	self Self
-	leaf string
+	self      Self
+	leaf      string
+	leafSlots []string
 }
 
 // NewComponentBase returns the base of the component self.
@@ -64,10 +65,11 @@ func (c *ComponentBase[Self]) WithoutSurface(name string) Self {
 	return c.self
 }
 
-// NewLeafComponentBase rejects child schemas, slots and child layout on a component that renders no children.
-func NewLeafComponentBase[Self any](self Self, kind string) ComponentBase[Self] {
+// NewLeafComponentBase rejects child schemas and child layout. Only the named slots are allowed.
+func NewLeafComponentBase[Self any](self Self, kind string, allowedSlots ...string) ComponentBase[Self] {
 	base := NewComponentBase(self)
 	base.leaf = kind
+	base.leafSlots = allowedSlots
 
 	return base
 }
@@ -455,7 +457,8 @@ func (c *ComponentBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error)
 func (c *ComponentBase[Self]) componentBase() *componentSettings {
 	if c.leaf != "" {
 		children, fixed := c.schema.Value()
-		if !fixed || len(c.slots) > 0 || c.childLayout != (schemaLayoutOverrides{}) ||
+		if !fixed || c.childLayout != (schemaLayoutOverrides{}) ||
+			slices.ContainsFunc(c.slots, func(child *slot) bool { return !slices.Contains(c.leafSlots, child.name) }) ||
 			(children != nil && (len(children.components) > 0 || len(children.layout.Columns) > 0 || !children.layout.IsZero())) {
 			panic("filament: " + c.leaf + " cannot contain a schema")
 		}
