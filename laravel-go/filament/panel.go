@@ -33,6 +33,7 @@ const pageComponent = "node_modules/@filament-hq/ui/react/pages/page.tsx"
 // Panel is a set of pages under one path, such as /admin. Install each panel
 // with laravel.Options.Packages.
 type Panel struct {
+	actionRegistry
 	id              string
 	path            string
 	brandName       string

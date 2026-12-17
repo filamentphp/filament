@@ -49,6 +49,7 @@ type ActionBase[Self any] struct {
 	icon, url                                       Prop[string]
 	color                                           *Prop[Color]
 	handler                                         Method
+	shared                                          bool
 	submit                                          any
 	close                                           bool
 	parentForm                                      *string
@@ -254,6 +255,7 @@ func (a *ActionBase[Self]) FailureRedirectURL[V textSetting](url V) Self {
 // Action replaces the operation. Use NewWriteMethod for a draft edit, NewMethod
 // for a read. A form requires a write.
 func (a *ActionBase[Self]) Action(handler Method) Self {
+	a.shared = false
 	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
 
 	return a.self
@@ -340,6 +342,13 @@ func (a *ActionBase[Self]) Schema[V SchemaContent](schema V) Self {
 	return a.self
 }
 
+// WithoutSchema removes the modal schema without changing the operation.
+func (a *ActionBase[Self]) WithoutSchema() Self {
+	a.actionSchema = nil
+
+	return a.self
+}
+
 // InputDefaults returns a fresh map of the fixed schema's portable constraints
 // without resolving callbacks, authorizing or running the action.
 func (a *ActionBase[Self]) InputDefaults() (map[string]ActionInput, error) {
@@ -380,7 +389,7 @@ func (a *ActionBase[Self]) InputDefaults() (map[string]ActionInput, error) {
 // FillForm replaces browser bindings or loads initial values through the normal
 // form fill pipeline. The callback reads the opening owner's draft.
 func (a *ActionBase[Self]) FillForm[V map[string]any | func(ctx *Context) (any, error) | func(ctx *Context) (map[string]any, error)](fill V) Self {
-	a.fill, a.fillUsing = nil, nil
+	a.WithoutFillForm()
 	switch fill := any(fill).(type) {
 	case map[string]any:
 		a.fill = maps.Clone(fill)
@@ -391,6 +400,13 @@ func (a *ActionBase[Self]) FillForm[V map[string]any | func(ctx *Context) (any, 
 			a.fillUsing = func(ctx *Context) (any, error) { return fill(ctx) }
 		}
 	}
+
+	return a.self
+}
+
+// WithoutFillForm clears browser bindings or a fill callback without changing the schema.
+func (a *ActionBase[Self]) WithoutFillForm() Self {
+	a.fill, a.fillUsing = nil, nil
 
 	return a.self
 }
@@ -409,6 +425,10 @@ func (a *ActionBase[Self]) Methods() map[string]Method {
 		method := a.handler
 		method.call = func(ctx *Context, arguments map[string]any) (any, error) {
 			ctx.mount = arguments
+			// Only a modal form supplies validated input to a shared handler.
+			if a.shared {
+				arguments = map[string]any{}
+			}
 
 			return a.execute(ctx, arguments)
 		}

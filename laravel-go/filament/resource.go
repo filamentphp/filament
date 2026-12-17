@@ -23,6 +23,7 @@ type Record struct {
 
 // ResourceReader lets a panel look up resources for different model types by slug.
 type ResourceReader interface {
+	ActionSource
 	AuthorizeViewAny(ctx context.Context) error
 	CanViewAny(ctx context.Context) (bool, error)
 	Find(ctx context.Context, key any, only ...string) (*Record, error)
@@ -31,8 +32,9 @@ type ResourceReader interface {
 	lockSlug()
 }
 
-// Resource scopes reads of a Laravel Go model to the current caller.
+// Resource scopes reads and action lookups of a Laravel Go model to the current caller.
 type Resource[T any] struct {
+	actionRegistry
 	slug              string
 	slugLocked        bool
 	key               db.Field
@@ -188,22 +190,7 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 		return nil, err
 	}
 
-	value := reflect.ValueOf(key)
-	if !keys.IsScalar(value.Kind()) && reflect.TypeOf(key) != r.keyType {
-		return nil, errors.New("filament: expected a model key, integer or string")
-	}
-	// MySQL and MariaDB would otherwise compare a string key like "003" numerically with 3.
-	if r.keyType.Kind() == reflect.String && value.Kind() != reflect.String {
-		key = keys.String(value)
-	}
-
-	// Find parses string inputs into the native key type. A scope can't compare
-	// the original text when a custom key may normalize it first.
-	lookup := key
-	if _, text := key.(string); text && r.keyType != reflect.TypeFor[string]() {
-		lookup = nil
-	}
-	record, err := r.query(ctx, lookup).Find(ctx, key)
+	record, err := r.findModel(ctx, key)
 	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
 		return nil, nil
 	}
@@ -286,6 +273,28 @@ func resourceAllowed(err error) (bool, error) {
 	}
 
 	return err == nil, err
+}
+
+func (r *Resource[T]) findModel(ctx context.Context, key any) (T, error) {
+	value := reflect.ValueOf(key)
+	if !keys.IsScalar(value.Kind()) && reflect.TypeOf(key) != r.keyType {
+		var zero T
+
+		return zero, errors.New("filament: expected a model key, integer or string")
+	}
+	// MySQL and MariaDB would otherwise compare a string key like "003" numerically with 3.
+	if r.keyType.Kind() == reflect.String && value.Kind() != reflect.String {
+		key = keys.String(value)
+	}
+
+	// Find parses string inputs into the native key type. A scope can't compare
+	// the original text when a custom key may normalize it first.
+	lookup := key
+	if _, text := key.(string); text && r.keyType != reflect.TypeFor[string]() {
+		lookup = nil
+	}
+
+	return r.query(ctx, lookup).Find(ctx, key)
 }
 
 func (r *Resource[T]) query(ctx context.Context, lookup any) *model.Builder[T] {
