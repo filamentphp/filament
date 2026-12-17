@@ -5,7 +5,7 @@ use filament::{Heroicon, Panel};
 
 use crate::models::User;
 
-pub fn panel(upload_documents_to_s3: bool) -> Panel<User> {
+pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Panel<User> {
     Panel::new("admin")
         .brand_name("Admin")
         .login::<User>()
@@ -26,7 +26,7 @@ pub fn panel(upload_documents_to_s3: bool) -> Panel<User> {
             pages::contact::page(),
             pages::publishing::page(),
             pages::teams::page(),
-            pages::projects::page(),
+            pages::projects::page(shared_project_id),
             pages::file_uploads::page(upload_documents_to_s3),
             pages::site::page().navigation_group("Settings"),
             pages::billing::page().navigation_group("Settings"),

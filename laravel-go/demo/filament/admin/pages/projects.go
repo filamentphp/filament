@@ -7,18 +7,45 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
 
 	"app/models"
 )
 
-func Projects() *filament.Page {
-	return filament.NewPage("projects").Title("Projects").Content([]filament.Component{
-		schemas.NewSection("Your project").
-			Description("Create a project and its tasks. Changes are saved to the database for this browser session.").
-			Schema(projectForm),
-	})
+func Projects(shared int) []filament.Component {
+	var content []filament.Component
+	if shared > 0 {
+		content = append(content, schemas.NewSection("Shared project").Key("summary").
+			Subject(filament.NewSubject[models.Project]().ResolveUsing(func(ctx *filament.Context) (*models.Project, error) {
+				project, err := model.Find[models.Project](db.Writer(ctx), shared)
+				if db.IsNotFound(err) {
+					// A missing summary must not block the session's own project form.
+					return &models.Project{}, nil
+				}
+
+				return &project, err
+			})).
+			Visible(func(ctx *filament.Context) (bool, error) {
+				project, err := ctx.Subject[models.Project]()
+
+				return project != nil && project.ID != 0, err
+			}).
+			Realtime(true).
+			Schema([]filament.Component{schemas.NewText(func(ctx *filament.Context) (string, error) {
+				project, err := ctx.Subject[models.Project]()
+				if err != nil {
+					return "", err
+				}
+
+				return project.Name, nil
+			})}))
+	}
+
+	return append(content, schemas.NewSection("Your project").
+		Description("Create a project and its tasks. Changes are saved to the database for this browser session.").
+		Schema(projectForm))
 }
 
 func projectForm(ctx *filament.Context) ([]filament.Component, error) {
@@ -47,8 +74,21 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 
 			return nil
 		})
+	selected := session.Get("project-id")
+	if selected == nil {
+		ids, err := model.Query[models.Project]().Where("owner", "=", owner).Limit(2).Pluck[int64](ctx, "id")
+		if err != nil {
+			return nil, err
+		}
+		if len(ids) > 1 {
+			return nil, auth.DenyAsNotFound()
+		}
+		if len(ids) == 1 {
+			selected = ids[0]
+		}
+	}
 	subject := filament.NewSubject[models.Project]()
-	if selected := session.Get("project-id"); selected != nil {
+	if selected != nil {
 		subject.ResolveUsing(func(ctx *filament.Context) (*models.Project, error) {
 			project, err := model.Query[models.Project]().Where("owner", "=", owner).Find(ctx, selected)
 			if err != nil {

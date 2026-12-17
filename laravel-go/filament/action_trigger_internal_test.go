@@ -55,7 +55,7 @@ func TestDefaultTriggersReachOnlyTheActionsDirectlyInsideTheirOwner(t *testing.T
 	for key, want := range map[string]string{
 		"owner.direct": "badge", "owner.explicit": "link", "owner.deeper": "button", "owner.tools": "button", "owner.tools.item": "dropdownItem",
 	} {
-		node, err := resolved.render(ctx, resolved.indexOf(key), ctx.State)
+		node, err := resolved.render(ctx, resolved.indexOf(key), ctx.State, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", key, err)
 		}

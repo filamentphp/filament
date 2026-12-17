@@ -3,6 +3,7 @@
 namespace Filament\Schemas\Components;
 
 use Closure;
+use Filament\Actions\ActionTrigger;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
@@ -78,6 +79,11 @@ abstract class Component
     }
 
     protected ?string $key = null;
+
+    protected string | Closure | null $subjectKey = null;
+
+    /** @var bool | Closure(mixed ...): bool */
+    protected bool | Closure $isRealtime = false;
 
     /** @var string | Closure(mixed ...): (string | null) | null */
     protected string | Closure | null $id = null;
@@ -358,6 +364,55 @@ abstract class Component
     public function getKey(): ?string
     {
         return $this->key;
+    }
+
+    public function subjectKey(string | Closure | null $key): static
+    {
+        $this->subjectKey = $key;
+
+        return $this;
+    }
+
+    public function getSubjectKey(Context $context): ?string
+    {
+        if ($this->subjectKey === null) {
+            return null;
+        }
+
+        $key = $this->evaluate($this->subjectKey, $context->inside(''));
+
+        if (! is_string($key)) {
+            throw new LogicException('A subject key must be a nonempty string.');
+        }
+
+        return $key;
+    }
+
+    public function realtime(bool | Closure $condition = true): static
+    {
+        $this->isRealtime = $condition;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function hasRealtimeConfiguration(): bool
+    {
+        return $this->isRealtime !== false;
+    }
+
+    public function isRealtime(Context $context): bool
+    {
+        return $this->evaluateBoolean($this->isRealtime, $context->inside(''));
+    }
+
+    /** @internal */
+    public function allowsRealtime(): bool
+    {
+        return ! $this instanceof Form && ! $this instanceof Field && ! $this instanceof ActionTrigger
+            && $this->getUpload() === null
+            && $this->getSurfaces() === []
+            && array_all($this->getMethods(), static fn (Method $method): bool => $method->isReading());
     }
 
     /** @param array<string, int | 'full'> | int $span */

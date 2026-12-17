@@ -1,12 +1,203 @@
 mod common;
 
-use app::models::{Project, ProjectBrief, Task};
+use app::models::{Project, ProjectBrief, Task, User};
+use laravel::broadcast;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
+const SHARED_PROJECT_ID: u64 = 42;
+
+fn with_shared_project() -> Application {
+    app::testing::configure_with_shared_project(Some(SHARED_PROJECT_ID))
+        .with_envs([
+            ("BROADCAST_CONNECTION", "reverb"),
+            ("REVERB_APP_ID", "app"),
+            ("REVERB_APP_KEY", "key"),
+            ("REVERB_APP_SECRET", "secret"),
+        ])
+        .create()
+}
+
+async fn shared_project() -> laravel::Result<Project> {
+    create!(Project {
+        id: SHARED_PROJECT_ID,
+        name: "Published",
+        owner: "original-session"
+    })
+    .await
+}
+
 fn submit(state: Value) -> Value {
     json!({"component": "project", "method": "submit", "state": state})
+}
+
+#[laravel::test(app = with_shared_project)]
+async fn only_the_owner_can_edit_a_project_shared_with_other_admins(
+    app: Application,
+) -> laravel::Result<()> {
+    let _broadcasts = broadcast::fake();
+    let shared = shared_project().await?;
+    let owner = common::as_admin(&app).await;
+    let viewer = common::as_admin(&app).await;
+    let private = create!(Project {
+        name: "Unpublished",
+        owner: "another-session"
+    })
+    .await?;
+    let saved = owner
+        .post("/admin/projects")
+        .with_session(json!({"project-owner": shared.owner, "project-id": shared.id}))
+        .json(submit(json!({
+            "name": "Renamed", "tasks": ["new"], "tasks.new.name": "Private task",
+            "brief.summary": "Private brief"
+        })))
+        .await;
+    saved
+        .assert_ok()
+        .assert_json_missing_path("errors")
+        .assert_see("Private task")
+        .assert_see("Private brief");
+
+    viewer
+        .get("/admin/projects")
+        .await
+        .assert_ok()
+        .assert_dont_see(&private.name)
+        .assert_dont_see(&shared.owner)
+        .assert_dont_see("Private task")
+        .assert_dont_see("Private brief")
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.0.props.content", "Renamed")
+        .equals(
+            "page.schema.1.schema.0.schema.3.props.content",
+            "No project saved yet.",
+        );
+    viewer
+        .post("/admin/projects")
+        .with_session(json!({"project-id": shared.id}))
+        .json(submit(json!({"name": "Changed", "tasks": []})))
+        .await
+        .assert_not_found();
+    assert_eq!(Project::find_or_fail(shared.id).await?.name, "Renamed");
+    Ok(())
+}
+
+#[laravel::test(app = with_shared_project)]
+async fn shared_project_joins_and_refreshes_recheck_the_signed_in_admin(
+    app: Application,
+) -> laravel::Result<()> {
+    let _broadcasts = broadcast::fake();
+    let mut shared = shared_project().await?;
+    let mut viewer = User::factory().admin().create().await?;
+    let other = common::as_admin(&app).await;
+    app.get("/admin/projects")
+        .await
+        .assert_redirect_to("/admin/login")
+        .assert_dont_see(&shared.name);
+    let login = app
+        .post("/admin/login")
+        .json(json!({"email": viewer.email, "password": "password"}))
+        .await;
+    login.assert_authenticated_as(&viewer);
+    let page = app
+        .get("/admin/projects")
+        .with_cookies_from(&login)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let updates = page.prop("page.schema.0.schema.0.realtime").unwrap();
+    let read = |method: &str| {
+        json!({
+            "component": "summary", "method": method,
+            "arguments": {"scope": updates["scope"], "socketId": "41.2"}
+        })
+    };
+    let join = read("filament:authorizeRealtime");
+    let refresh = read("filament:refreshSubject");
+
+    app.post("/admin/projects")
+        .with_cookies_from(&login)
+        .json(&join)
+        .await
+        .assert_ok()
+        .assert_json_path_where("result.auth", |auth: String| auth.starts_with("key:"));
+    update!(shared { name: "Latest" }).await?;
+    app.post("/admin/projects")
+        .with_cookies_from(&login)
+        .json(&refresh)
+        .await
+        .assert_ok()
+        .assert_json_path("result.schema.0.props.content", "Latest")
+        .assert_json_path("result.realtime", updates);
+
+    for request in [&join, &refresh] {
+        app.post("/admin/projects")
+            .json(request)
+            .await
+            .assert_unauthorized();
+        other
+            .post("/admin/projects")
+            .json(request)
+            .await
+            .assert_not_found();
+        app.post("/admin/projects")
+            .acting_as(&viewer)
+            .json(request)
+            .await
+            .assert_ok();
+    }
+
+    update!(viewer { is_admin: false }).await?;
+    app.get("/admin/projects")
+        .with_cookies_from(&login)
+        .await
+        .assert_forbidden()
+        .assert_dont_see(&shared.name);
+    for request in [&join, &refresh] {
+        app.post("/admin/projects")
+            .with_cookies_from(&login)
+            .json(request)
+            .await
+            .assert_forbidden();
+    }
+
+    app.post("/admin/logout")
+        .with_cookies_from(&login)
+        .await
+        .assert_guest()
+        .assert_redirect_to("/admin/login");
+    for request in [&join, &refresh] {
+        app.post("/admin/projects")
+            .with_cookies_from(&login)
+            .json(request)
+            .await
+            .assert_unauthorized();
+    }
+    Ok(())
+}
+
+#[laravel::test(app = with_shared_project)]
+async fn removing_the_shared_project_does_not_block_another_admins_draft(
+    app: Application,
+) -> laravel::Result<()> {
+    let _broadcasts = broadcast::fake();
+    let shared = shared_project().await?;
+    let app = common::as_admin(&app).await;
+    let page = app.get("/admin/projects").await;
+    page.assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.0.props.content", "Published");
+    shared.delete().await?;
+
+    app.post("/admin/projects")
+        .with_cookies_from(&page)
+        .json(submit(json!({"name": "Mine", "tasks": []})))
+        .await
+        .assert_ok()
+        .assert_json_missing_path("errors");
+    assert_eq!(Project::query().first_or_fail().await?.name, "Mine");
+    Ok(())
 }
 
 #[laravel::test]
@@ -28,9 +219,10 @@ async fn a_session_continues_editing_its_project_and_orders_owned_tasks(app: App
     assert_eq!(task.project_id, project.id);
     assert_eq!(ProjectBrief::query().count().await.unwrap(), 0);
 
+    // A concurrent refresh can save the session as it was before the first save.
     let updated = app
         .post("/admin/projects")
-        .with_cookies_from(&created)
+        .with_session(json!({"project-owner": project.owner}))
         .json(submit(json!({
             "name": "Launch", "id": 999, "tasks": ["new", "retained"], "tasks.new.name": "Prepare",
             "tasks.retained._record": task.id, "tasks.retained.name": "Approve"
@@ -101,6 +293,33 @@ async fn clearing_a_brief_rolls_back_project_changes_while_locked(app: Applicati
         .assert_ok()
         .assert_json_missing_path("errors");
     assert_eq!(ProjectBrief::query().count().await.unwrap(), 0);
+}
+
+#[laravel::test]
+async fn a_session_without_a_selection_cannot_edit_an_ambiguous_project(
+    app: Application,
+) -> laravel::Result<()> {
+    let app = common::as_admin(&app).await;
+    for name in ["First", "Second"] {
+        create!(Project {
+            owner: "visitor",
+            name: name
+        })
+        .await?;
+    }
+    app.post("/admin/projects")
+        .with_session(json!({"project-owner": "visitor"}))
+        .json(submit(json!({"name": "Changed", "tasks": []})))
+        .await
+        .assert_not_found();
+    assert_eq!(
+        Project::query()
+            .order_by(Project::id.asc())
+            .pluck(Project::name)
+            .await?,
+        ["First", "Second"]
+    );
+    Ok(())
 }
 
 #[laravel::test]

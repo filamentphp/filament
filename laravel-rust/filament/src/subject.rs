@@ -292,18 +292,21 @@ impl Context {
             ));
         }
 
-        let replacement = self
-            .replacement
-            .as_ref()
-            .and_then(|replacement| lock(&replacement.0).clone());
-        replacement
-            .or_else(|| lock(&scope.instance).value.clone())
+        self.subject_instance()
             .map(|instance| {
                 instance
                     .downcast::<M>()
                     .map_err(|_| laravel::Error::msg("the bound instance has an invalid type"))
             })
             .transpose()
+    }
+
+    pub(crate) fn subject_instance(&self) -> Option<Instance> {
+        let scope = self.subject.as_ref()?;
+        self.replacement
+            .as_ref()
+            .and_then(|replacement| lock(&replacement.0).clone())
+            .or_else(|| lock(&scope.instance).value.clone())
     }
 
     /// Replaces this scope's instance after application code writes it. Only

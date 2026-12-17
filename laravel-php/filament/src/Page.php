@@ -197,6 +197,17 @@ class Page
         $component = $request instanceof UploadRequest ? $request->component : $request['component'];
         $form = $request instanceof UploadRequest ? $request->form : ($request['form'] ?? null);
 
+        if (is_array($request) && in_array($request['method'], ['filament:authorizeRealtime', 'filament:refreshSubject'], true)) {
+            $entry = $tree->find($component) ?? abort(404);
+            abort_if($form !== null || $entry->isHidden($context, $state), 404);
+            $updates = $tree->realtimeSubscription($entry, $entry->context($context, $state)) ?? abort(404);
+            abort_unless($updates['scope'] === ($request['arguments']['scope'] ?? null), 404);
+
+            return ['result' => $request['method'] === 'filament:refreshSubject'
+                ? $tree->renderNode($entry, $context, $state, updates: $updates)
+                : app(Realtime::class)->authorize($updates['channel'], $request['arguments']['socketId'] ?? null)];
+        }
+
         // Dotted keys can share a prefix across forms. Resolve only the requested form.
         if ($form !== null && $form !== '') {
             $entry = $tree->find($form);

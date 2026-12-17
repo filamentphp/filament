@@ -1,0 +1,138 @@
+---
+title: Real-time updates
+---
+
+## Introduction
+
+Use `realtime()` to refresh a read-only component when another user changes its [subject](../forms/subjects).
+
+Configure [Laravel broadcasting](https://laravel.com/docs/broadcasting) with Reverb or Pusher Channels and [connect your frontend](../../../ui/docs/02-pages-and-schemas.md#receiving-real-time-updates). Filament authorizes private channels and sends the signals directly, so you don't need custom channel routes or a queue worker.
+
+Give the component a [key](overview#setting-component-keys) and resolve an existing record on every request:
+
+```php
+use App\Models\Post;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+
+Section::make('Summary')
+    ->key('summary')
+    ->subject(static function (Request $request): Post {
+        $post = Post::onWriteConnection()->findOrFail($request->integer('post'));
+        Gate::authorize('view', $post);
+
+        return $post;
+    })
+    ->realtime()
+    ->schema([
+        Text::make(static fn (Post $subject): string => $subject->title),
+    ]);
+```
+
+[Panel access](../panels/authentication) doesn't grant access to the subject. Check tenant and record access in the subject resolver and render only fields the viewer may see. Filament runs the page's middleware and resolves the subject before joining the private channel and on every refresh.
+
+If you use read replicas, read from the writer with `onWriteConnection()` so a refresh sees the committed change.
+
+<DynamicSetting language="php" methods="realtime()" expressions="none" />
+
+Pass `false` to turn updates off. If a callback returns `false`, the component won't listen for changes until another render enables updates.
+
+You may refresh a whole repeatable entry, but not an individual item. Keep the component outside modals. The component, its children and its ancestors must be read-only, without forms, fields, actions, modal definitions, uploads or write methods.
+
+Refreshing a summary leaves a separate form's draft alone and doesn't check for conflicting saves. If the form must work after the record disappears, omit or hide the summary instead of failing the entire page with `findOrFail()`.
+
+## Observing model changes
+
+Register the model in a service provider's `boot()` method so the same listeners run for requests, commands and queue workers:
+
+```php
+use App\Models\Post;
+use Filament\Facades\FilamentRealtime;
+
+FilamentRealtime::observe(Post::class);
+```
+
+Filament listens for the registered class's `created`, `updated` and `deleted` events. It signals the record's private channel after the outer transaction commits, without sending any record values.
+
+Use the same application key, connection name, database, table and stable record key wherever you read and write the record. The model must have its key when the event fires.
+
+## Scoping updates to a viewer
+
+By default, Filament binds the component to the signed-in user. Use `scopeUsing()` to include additional context, such as the tenant your middleware authorized for this page, or supply a stable viewer identifier for a guest:
+
+```php
+use Filament\Facades\FilamentRealtime;
+use Illuminate\Http\Request;
+
+FilamentRealtime::scopeUsing(static fn (Request $request): string => $request->session()->getId());
+```
+
+Return a nonempty string. Use `scopeUsing(null)` to restore the signed-in user default.
+
+Return `403` or `404` when the viewer loses access. Filament removes the old content on the next check if the viewer, scope or subject changes, the condition becomes false, or the server redirects or returns `401`, `403`, `404`, `410` or `419`.
+
+Until then, a connected viewer may still see the old content and the timing of a change.
+
+## Signaling a change manually
+
+Bulk updates, quiet saves and raw SQL can skip model events. Call `broadcastChange()` with the observed model on the writing connection, including when you change only a related record:
+
+```php
+use App\Models\Post;
+use Filament\Facades\FilamentRealtime;
+
+function renamePost(Post $post, string $title): void
+{
+    $post->title = $title;
+    $post->saveQuietly();
+
+    FilamentRealtime::broadcastChange($post);
+}
+```
+
+For writes outside Laravel, have your application dispatch the signal after the writer commits. Filament doesn't watch the database or infer which related records your callbacks read.
+
+## Refreshing data from an API
+
+Use `subjectKey('shipments.42.7')` to identify a subject without observing a model. To derive the key from a shipment, pass a resolver that authorizes the viewer and fetches the latest shipment from your API:
+
+```php
+use Filament\Schemas\Components\Text;
+
+function shipmentStatus(Closure $resolveShipment): Text
+{
+    return Text::make(static fn (array $subject): string => $subject['status'])
+        ->key('status')
+        ->subject($resolveShipment)
+        ->subjectKey(static fn (array $subject): string => "shipments.{$subject['account']}.{$subject['id']}")
+        ->realtime();
+}
+```
+
+<DynamicSetting language="php" methods="subjectKey()" expressions="none" />
+
+The component key identifies what to refresh. The subject key identifies whose changes to listen for. Use a stable, nonempty string unique across your application, including the account when IDs repeat.
+
+After verifying the provider's webhook, broadcast the same key once the new data is available:
+
+```php
+use Filament\Facades\FilamentRealtime;
+
+FilamentRealtime::broadcastChange('shipments.42.7');
+```
+
+An explicit key replaces automatic model identification. Pass `null` to `subjectKey()` to restore it.
+
+When you broadcast a key inside a database transaction, Filament waits for the outer commit. If multiple connections have open transactions, call `broadcastChange()` after they finish, since the key doesn't identify the writing connection.
+
+## Refreshing a resource record
+
+In your subject resolver, [look up the record](../resources/overview#finding-a-record-and-listing-records) on the current panel for the signed-in user. Return a 404 if `find()` returns `null`.
+
+The resource returns a `Record` containing only readable attributes. Give it an explicit `subjectKey()` and broadcast the same key after writes, since model observers signal the model instead.
+
+## Recovering missed updates
+
+Filament refreshes the component when it joins or rejoins the channel and when the tab becomes visible. It retries temporary failures in the background up to three times. A missed signal can leave the component out of date until the next refresh.
