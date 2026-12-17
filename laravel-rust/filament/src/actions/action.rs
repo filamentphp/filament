@@ -9,10 +9,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(feature = "database")]
 use laravel::db;
+#[cfg(feature = "database")]
+use laravel::model::Model;
 use laravel::rate_limit::{self, Limit};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use super::{ActionHandle, Actions, Handler, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::context::ActionStop;
 use crate::expression::Operand;
@@ -36,7 +39,7 @@ struct Lifecycle {
 }
 
 impl Lifecycle {
-    fn wrap(self, method: Method, validated: bool) -> Method {
+    fn wrap(self, method: Method, validated: bool, call: Call) -> Method {
         let lifecycle = Arc::new(self);
         Method {
             mode: match method.mode {
@@ -47,11 +50,23 @@ impl Lifecycle {
             function: Arc::new(move |context, arguments| {
                 let lifecycle = Arc::clone(&lifecycle);
                 let method = method.clone();
+                let call = call.clone();
                 Box::pin(async move {
+                    if let Call::Shared(is_registered) = &call
+                        && !is_registered(&context.panel.shared_actions)
+                    {
+                        return Err(laravel::abort(404));
+                    }
                     let mut context = if validated {
                         context
                     } else {
                         context.with_arguments(arguments.clone())
+                    };
+                    // A shared handler only receives form data, never browser method arguments.
+                    let arguments = if matches!(call, Call::Shared(_)) && !validated {
+                        Map::new()
+                    } else {
+                        arguments
                     };
                     if let Some((key, limit)) = &lifecycle.limit {
                         rate_limit::attempt(&key.resolve(&context).await?, *limit).await??;
@@ -187,9 +202,29 @@ impl From<&str> for ParentForm {
     }
 }
 
+#[derive(Clone)]
+enum Call {
+    Method,
+    Shared(Arc<dyn Fn(&Actions) -> bool + Send + Sync>),
+    Repeater(&'static str),
+}
+
+impl fmt::Debug for Call {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Method => formatter.write_str("Method"),
+            Self::Shared(_) => formatter.write_str("Shared"),
+            Self::Repeater(operation) => {
+                formatter.debug_tuple("Repeater").field(operation).finish()
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 enum Operation {
-    Call(Method, Option<&'static str>),
+    Unbound,
+    Call(Method, Call),
     Navigate(Prop<String>),
     Submit(Option<String>),
     Close,
@@ -319,6 +354,44 @@ impl Action {
         .parent_form(true)
     }
 
+    pub(super) fn name(&self) -> &str {
+        self.component.key.as_deref().unwrap_or_default()
+    }
+
+    /// Attaches a typed handler for application code. This doesn't expose a browser method.
+    #[must_use]
+    pub fn handler<S, F: Handler<S>>(mut self, handler: F) -> ActionHandle<F, S> {
+        self.operation = Some(Operation::Unbound);
+        ActionHandle::new(self, handler)
+    }
+
+    /// Attaches a handler whose second argument is a scoped record, not application input.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn record_handler<A, M: Model, R, F>(
+        mut self,
+        handler: F,
+    ) -> ActionHandle<F, ((A, M), (), R)>
+    where
+        F: AsyncFn(&A, M) -> laravel::Result<R>,
+    {
+        self.operation = Some(Operation::Unbound);
+        ActionHandle::new(self, handler)
+    }
+
+    pub(super) fn bind(
+        &self,
+        method: Method,
+        is_registered: impl Fn(&Actions) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        let mut action = self.clone();
+        action.operation = Some(Operation::Call(
+            method,
+            Call::Shared(Arc::new(is_registered)),
+        ));
+        action
+    }
+
     /// Sets public defaults sent back by the browser. Never trust their values.
     #[must_use]
     pub fn arguments(
@@ -420,8 +493,10 @@ impl Action {
         action
     }
 
-    pub(crate) fn footer_key(mut self, key: &'static str) -> Self {
-        self.component.key = Some(key.to_owned());
+    /// Addresses this placement by a different key without changing its label.
+    #[must_use]
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.component = self.component.key(key);
         self
     }
 
@@ -547,7 +622,7 @@ impl Action {
     /// instead of untrusted method arguments and must be a [`Method::write`].
     #[must_use]
     pub fn action(mut self, method: Method) -> Self {
-        self.operation = Some(Operation::Call(method, None));
+        self.operation = Some(Operation::Call(method, Call::Method));
         self
     }
 
@@ -559,7 +634,7 @@ impl Action {
     }
 
     pub(crate) fn repeater_action(mut self, method: Method, operation: &'static str) -> Self {
-        self.operation = Some(Operation::Call(method, Some(operation)));
+        self.operation = Some(Operation::Call(method, Call::Repeater(operation)));
         self
     }
 
@@ -634,6 +709,13 @@ impl Action {
         self.form_schema(schema.into().0)
     }
 
+    /// Removes the action schema without changing the form fill or modal settings.
+    #[must_use]
+    pub fn without_schema(mut self) -> Self {
+        self.schema = None;
+        self
+    }
+
     pub(crate) fn form_schema(mut self, schema: Prop<Schema>) -> Self {
         self.schema = Some(schema);
         self
@@ -647,9 +729,21 @@ impl Action {
         self
     }
 
+    /// Removes the initial form fill without changing the action schema.
+    #[must_use]
+    pub fn without_fill_form(mut self) -> Self {
+        self.fill = None;
+        self
+    }
+
     fn validate(&self) -> Result<(), &'static str> {
         if self.component.key.as_deref().is_none_or(str::is_empty) {
             return Err("an action needs a key");
+        }
+        if matches!(self.operation, Some(Operation::Unbound)) {
+            return Err(
+                "bind a shared action with for_subject() or for_user() before placing it in a schema",
+            );
         }
         if self.reset_form_after_submit.is_some()
             && !matches!(self.operation, Some(Operation::Submit(_)))
@@ -729,7 +823,7 @@ impl Action {
     /// A repeater collapses and expands its items in the browser, which never calls the
     /// handler, so those actions can't open a modal.
     fn reject_browser_modal(&self) -> Result<(), &'static str> {
-        let Some(Operation::Call(_, Some(operation))) = &self.operation else {
+        let Some(Operation::Call(_, Call::Repeater(operation))) = &self.operation else {
             return Ok(());
         };
         let opens_modal = self.schema.is_some()
@@ -760,8 +854,12 @@ impl Action {
 
     fn configure_operation(&mut self) -> Result<(), &'static str> {
         self.reject_browser_modal()?;
-        if let Some(Operation::Call(method, _)) = &mut self.operation {
-            *method = mem::take(&mut self.lifecycle).wrap(method.clone(), self.schema.is_some());
+        if let Some(Operation::Call(method, call)) = &mut self.operation {
+            *method = mem::take(&mut self.lifecycle).wrap(
+                method.clone(),
+                self.schema.is_some(),
+                call.clone(),
+            );
         }
         if let Some(schema) = self.schema.take() {
             self.requires_confirmation = None;
@@ -837,6 +935,19 @@ impl Action {
             self.requires_confirmation = None;
         }
         Ok(())
+    }
+}
+
+impl<Owner> RegisteredAction<Owner> for Action {
+    fn definition(&self) -> Arc<Action> {
+        assert!(
+            !matches!(
+                self.operation,
+                Some(Operation::Unbound | Operation::Call(_, Call::Shared(_)))
+            ),
+            "register the shared handler, not a bound placement"
+        );
+        Arc::new(self.clone())
     }
 }
 
@@ -918,10 +1029,11 @@ impl From<Action> for Component {
                     }
                     props = optional.render(props, &context).await?;
                     Ok(match operation {
-                        Some(Operation::Call(method, repeater)) => {
+                        Some(Operation::Unbound) => unreachable!("validated before rendering"),
+                        Some(Operation::Call(method, call)) => {
                             let mut action =
                                 json!({"method":"action", "writing":method.mode.writes()});
-                            if let Some(operation) = repeater {
+                            if let Call::Repeater(operation) = call {
                                 action["repeaterOperation"] = json!(operation);
                             }
                             props.insert("action", action)

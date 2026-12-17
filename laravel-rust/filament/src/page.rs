@@ -417,7 +417,9 @@ impl Page {
             let Some(index) = tree.index_of(&request.component) else {
                 return Ok(None);
             };
-            if request.form.is_some() || !tree.usable(index, context, context.state(), false).await? {
+            if request.form.is_some()
+                || !tree.usable(index, context, context.state(), false).await?
+            {
                 return Ok(None);
             }
             let Some(updates) = tree.subscription(index, &tree.at(context, index)).await? else {

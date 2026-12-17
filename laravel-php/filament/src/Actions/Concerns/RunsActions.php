@@ -48,7 +48,7 @@ trait RunsActions
     public function isAuthorized(Context $context): bool
     {
         if (is_string($this->authorization)) {
-            return Gate::allows($this->authorization, $context->getSubject() ?? $context->getSubjectType() ?? []);
+            return Gate::forUser(Context::currentUser())->allows($this->authorization, $context->getSubject() ?? $context->getSubjectType() ?? []);
         }
 
         $response = $this->evaluate($this->authorization, $context);
@@ -157,6 +157,10 @@ trait RunsActions
      */
     protected function execute(Context $context, array $arguments, array $data = []): mixed
     {
+        if ($this->handler !== null) {
+            $this->ensureRegistered?->__invoke($context);
+        }
+
         if ($this->validatesParentForm && $context->getParentData() === null) {
             throw new LogicException('validateParentForm() requires a writing action inside a form.');
         }
@@ -179,11 +183,17 @@ trait RunsActions
 
         $run = static function () use ($action, $context, $arguments, $parameters): mixed {
             $action->evaluate($action->before, $context, $parameters);
+            $isShared = $action->handler !== null;
             $result = $action->action?->call($context, $arguments, $action, $parameters);
             $action->evaluate($action->after, $context, [...$parameters, 'result' => $result]);
 
             if ($action->feedback !== null) {
                 return $action->feedback;
+            }
+
+            // Shared handlers can return full models. Only the server-side hook sees them.
+            if ($isShared) {
+                $result = null;
             }
 
             return $action->replacement === null ? $result : new ActionResult($result, $action->replacement);

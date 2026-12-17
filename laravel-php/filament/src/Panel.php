@@ -3,6 +3,7 @@
 namespace Filament;
 
 use BackedEnum;
+use Filament\Actions\Concerns\HasActions;
 use Filament\Auth\Pages\AuthPage;
 use Filament\Http\AuthenticatePanel;
 use Filament\Http\MethodController;
@@ -19,6 +20,7 @@ use UnitEnum;
 
 class Panel
 {
+    use HasActions;
     use HasAuth;
 
     protected string $path;

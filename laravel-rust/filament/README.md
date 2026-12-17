@@ -19,6 +19,7 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 - [Real-time updates](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/07-realtime.md) for read-only components bound to models or explicitly keyed subjects
 - [Infolists](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/05-infolists/01-overview.md) with text entries and [repeatable entries](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/05-infolists/03-repeatable-entry.md)
 - [Actions](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/06-actions/01-overview.md), [modals](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/06-actions/02-modals.md) and [action groups](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/06-actions/03-grouping-actions.md)
+- [Shared actions](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) for typed handlers on panels and resources, with or without a page
 - [Resources](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/08-resources/01-overview.md) for scoped record lookups and paginated lists with caller-dependent attributes, filters, sorting and named lists that inherit defaults
 
 Model-backed sessions need a Laravel database driver such as `database-sqlite`. Model persistence, registration, resources and model change observers also need Filament's `database` feature. Direct uploads to S3 need its `s3` feature.

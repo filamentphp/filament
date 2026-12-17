@@ -75,7 +75,7 @@ impl DefaultAction {
         match self {
             Self::Default => Some(action),
             Self::Removed => None,
-            Self::Customized(customize) => Some(customize(action).footer_key(key)),
+            Self::Customized(customize) => Some(customize(action).key(key)),
         }
     }
 }

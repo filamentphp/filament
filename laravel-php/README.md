@@ -19,6 +19,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Real-time updates](docs/03-schemas/07-realtime.md) for read-only components
 - [Infolists](docs/05-infolists/01-overview.md) with text entries and [repeatable entries](docs/05-infolists/03-repeatable-entry.md)
 - [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md) and [action groups](docs/06-actions/03-grouping-actions.md)
+- [Shared actions](docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page
 - [Resources](docs/08-resources/01-overview.md) with scoped lookups, readable attributes, named lists, filtering, sorting and pagination
 
 Resource pages, tables, notifications, widgets, and belongs-to and many-to-many persistence aren't available yet.

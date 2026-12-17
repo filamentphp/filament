@@ -3,10 +3,10 @@
 namespace Filament\Resources\Concerns;
 
 use Closure;
+use Filament\Context;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Container\ContextualAttribute;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Reflector;
 use LogicException;
 use ReflectionAttribute;
@@ -35,7 +35,7 @@ trait EvaluatesResourceCallbacks
             $class = Reflector::getParameterClassName($parameter);
 
             if (($name === 'user') || (($class !== null) && is_a($class, Authenticatable::class, true))) {
-                $user = Auth::userResolver()(null);
+                $user = Context::currentUser();
 
                 if (($name !== 'user') && ($class !== null) && (($context['record'] ?? null) instanceof $class)) {
                     if (($user === null) || ($user instanceof $class)) {
