@@ -46,6 +46,47 @@ export function DisclosureScope({
     )
 }
 
+/** Return `true` from `requestOpen` when focus must wait for `completeReveal`. */
+export function useDisclosureReveal(
+    requestOpen: (content: HTMLDivElement) => boolean,
+) {
+    const reveals = useRef(new Set<() => void>()).current
+    const completeReveal = useCallback(() => {
+        for (const resolve of reveals) resolve()
+        reveals.clear()
+    }, [reveals])
+
+    const panel = useCallback(
+        (content: HTMLDivElement | null) => {
+            if (!content) return
+
+            const reveal = (event: Event) => {
+                const pending = new Promise<void>((resolve) =>
+                    reveals.add(resolve),
+                )
+                if (!requestOpen(content)) {
+                    completeReveal()
+                    return
+                }
+
+                const revealEvent = event as CustomEvent<
+                    Promise<void>[] | undefined
+                >
+                revealEvent.detail?.push(pending)
+            }
+            content.addEventListener('filament:reveal', reveal)
+
+            return () => {
+                content.removeEventListener('filament:reveal', reveal)
+                completeReveal()
+            }
+        },
+        [requestOpen, completeReveal, reveals],
+    )
+
+    return { panel, completeReveal }
+}
+
 /** A mounted disclosure with scoped, best-effort persistence and validation reveal. */
 export function Disclosure({
     collapsible = true,
@@ -74,7 +115,6 @@ export function Disclosure({
         collapsed: boolean
     } | null>(null)
     const [controller] = useState(createCollapsibleController)
-    const reveals = useRef(new Set<() => void>()).current
     const open =
         !canCollapse ||
         !(choice?.identity === identity ? choice.collapsed : collapsed)
@@ -101,39 +141,11 @@ export function Disclosure({
         }
     }, [identity, storageKey])
 
-    const panel = useCallback(
-        (content: HTMLDivElement | null) => {
-            if (!content) {
-                return
-            }
-
-            const reveal = (event: Event) => {
-                if (controller.isOpen() && fullyOpen.current) {
-                    return
-                }
-
-                const pending = new Promise<void>((resolve) =>
-                    reveals.add(resolve),
-                )
-                const revealEvent = event as CustomEvent<
-                    Promise<void>[] | undefined
-                >
-                revealEvent.detail?.push(pending)
-
-                if (!controller.isOpen() && !controller.open()) {
-                    for (const resolve of reveals) resolve()
-                    reveals.clear()
-                }
-            }
-            content.addEventListener('filament:reveal', reveal)
-
-            return () => {
-                content.removeEventListener('filament:reveal', reveal)
-                for (const resolve of reveals) resolve()
-                reveals.clear()
-            }
-        },
-        [controller, reveals],
+    const { panel, completeReveal } = useDisclosureReveal(
+        useCallback(() => {
+            if (controller.isOpen()) return !fullyOpen.current
+            return controller.open()
+        }, [controller]),
     )
 
     return (
@@ -162,8 +174,7 @@ export function Disclosure({
                 }}
                 onOpenChangeComplete={(opened) => {
                     fullyOpen.current = opened
-                    for (const resolve of reveals) resolve()
-                    reveals.clear()
+                    completeReveal()
                 }}
                 controller={controller}
             >
