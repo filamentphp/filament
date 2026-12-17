@@ -6,6 +6,56 @@ title: Layouts
 
 Schemas arrange their components in a responsive grid. You may set the [columns](#grid-system) of a component, how many columns each child [spans](#grid-column-spans), and the [spacing](#controlling-spacing-between-components) between them.
 
+## Grouping fields in a fieldset
+
+Use `Fieldset` to group components under a legend. Fieldsets have a border and [two columns](#grid-system) from 64rem wide by default, with one column on narrower screens:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewFieldset("Contact details").
+	Schema([]filament.Component{
+		forms.NewTextInput("name"),
+		forms.NewTextInput("email").
+			Email(),
+	})
+```
+
+The legend names the group for screen readers. Each field keeps its own label and validation messages. Keep a meaningful legend when the group needs an accessible name.
+
+Use `Label()` to replace the legend, or pass an empty string to remove it. `Columns()` updates only the breakpoints you set, retaining the default two columns at `lg` unless you override it.
+
+<DynamicSetting language="go" methods="Label() Contained()" expressions="browser" />
+
+### Removing the border from a fieldset
+
+Use `Contained(false)` to remove the border while keeping the semantic link between the legend and its components:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewFieldset("Address").
+	Contained(false).
+	Columns(1).
+	Schema([]filament.Component{
+		forms.NewTextInput("city"),
+	})
+```
+
+### Nesting fieldsets and state
+
+Fieldsets accept nested layouts, fields and entries through `Schema()`, including a [schema callback](overview#working-out-components-from-the-forms-state). Use `StatePath()` to [group child field values](overview#nesting-state), or configure an owned singular [relationship](../forms/persistence#saving-owned-relationships) through the inherited `Relationship()` methods.
+
+A fieldset does not submit a value of its own or save data automatically. Its child fields follow the form's normal validation, visibility, disabled and submission rules; entries display state without submitting it.
+
 ## Centering a schema
 
 Use `Center` to center a schema horizontally and vertically in the available space. By default, the schema uses the available width. You may limit it with `MaxWidth()`:

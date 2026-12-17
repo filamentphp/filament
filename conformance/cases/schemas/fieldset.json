@@ -1,0 +1,318 @@
+{
+    "description": "Fieldsets reuse container state paths, visibility, disabled protection and nested validation without adding values of their own. Legends and containment accept callbacks and expressions; the default grid is two columns and configured grids merge normally. Entries and nested borderless fieldsets render alongside fields.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/fieldsets",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "mode": "edit",
+                                            "contact.name": "Ada",
+                                            "contact.address.city": "Paris"
+                                        }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "type": "fieldset",
+                                            "key": "fieldsets.contact",
+                                            "props": {
+                                                "label": "Contact",
+                                                "contained": true
+                                            },
+                                            "schemaLayout": {
+                                                "columns": {
+                                                    "default": 1,
+                                                    "md": 3,
+                                                    "lg": 2
+                                                }
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text-input",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "name": "contact.name",
+                                                        "required": true
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text-entry",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "state": "Team"
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "fieldset",
+                                                    "key": "fieldsets.contact.address",
+                                                    "props": {
+                                                        "label": "Address",
+                                                        "contained": false
+                                                    },
+                                                    "expressions": {
+                                                        "label": {
+                                                            "if": [
+                                                                {
+                                                                    "eq": [
+                                                                        {
+                                                                            "state": "mode"
+                                                                        },
+                                                                        {
+                                                                            "value": "edit"
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                {
+                                                                    "value": "Address"
+                                                                },
+                                                                {
+                                                                    "value": "Location"
+                                                                }
+                                                            ]
+                                                        }
+                                                    },
+                                                    "schemaLayout": {
+                                                        "columns": { "lg": 1 }
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "contact.address.city"
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "fieldset",
+                                            "props": { "label": "Defaults" },
+                                            "schemaLayout": {
+                                                "columns": { "lg": 2 }
+                                            }
+                                        },
+                                        {
+                                            "type": "fieldset",
+                                            "key": "fieldsets.secret",
+                                            "hidden": true,
+                                            "props": {}
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/fieldsets",
+                "json": {
+                    "component": "fieldsets",
+                    "method": "submit",
+                    "state": {
+                        "mode": "edit",
+                        "contact.name": "",
+                        "contact.address.city": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "contact.name": "$any",
+                        "contact.address.city": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/fieldsets",
+                "json": {
+                    "component": "fieldsets",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "old": { "mode": "edit" },
+                    "state": {
+                        "mode": "view",
+                        "contact.name": "Grace",
+                        "contact.address.city": "York"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        "$any",
+                        {
+                            "$etc": true,
+                            "props": {
+                                "label": "Updated contact",
+                                "contained": false
+                            },
+                            "schema": [
+                                "$any",
+                                "$any",
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "label": "Location",
+                                        "contained": false
+                                    }
+                                }
+                            ]
+                        },
+                        "$any",
+                        "$any",
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/fieldsets",
+                "json": {
+                    "component": "fieldsets",
+                    "method": "submit",
+                    "state": {
+                        "mode": "edit",
+                        "contact.name": "Grace",
+                        "contact.address.city": "York",
+                        "secret.token": "forged"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "contact.address.city: \"York\", contact.name: \"Grace\", mode: \"edit\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/fieldsets",
+                "json": {
+                    "component": "fieldsets",
+                    "method": "submit",
+                    "state": {
+                        "mode": "locked",
+                        "contact.name": "",
+                        "contact.address.city": "",
+                        "secret.token": "forged"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "mode: \"locked\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/fieldsets",
+                "json": {
+                    "component": "fieldsets",
+                    "method": "submit",
+                    "state": {
+                        "mode": "hidden",
+                        "contact.name": "",
+                        "contact.address.city": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "mode: \"hidden\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

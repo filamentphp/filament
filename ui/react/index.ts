@@ -22,6 +22,7 @@ export type {
     EntryLabelProps,
     EntryProps,
     FieldProps,
+    FieldsetProps,
     FileUploadFieldProps,
     FileUploadImage,
     FormProps,
@@ -87,6 +88,7 @@ export { ActionGroup } from './action-group'
 export { Confirmation } from './confirmation'
 export { SurfaceOwner, useSurface } from './use-surface'
 export { Center } from './center'
+export { Fieldset } from './fieldset'
 export { Section } from './section'
 export { SimpleHeader } from './simple-header'
 export { sanitizeRichContent } from './rich-content'

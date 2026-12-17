@@ -595,6 +595,7 @@ func conformanceFixture() *filament.Panel {
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
 		schemaLayoutConformancePage(),
+		fieldsetsConformancePage(),
 		dynamicItemsConformancePage(),
 		sectionSlotsConformancePage(),
 		fieldSlotsConformancePage(),

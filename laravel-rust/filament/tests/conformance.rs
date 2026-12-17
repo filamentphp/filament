@@ -6,6 +6,8 @@ mod actions;
 mod common;
 #[path = "conformance/entries.rs"]
 mod entries;
+#[path = "conformance/fieldsets.rs"]
+mod fieldsets;
 #[path = "conformance/fill_callbacks.rs"]
 mod fill_callbacks;
 #[path = "conformance/persistence.rs"]
@@ -195,6 +197,7 @@ fn fixture() -> Panel {
         dynamic_items(),
         section_slots::page(),
         section_slots::labels(),
+        fieldsets::page(),
         actions::page(),
         actions::outcomes(),
         entries::page(),

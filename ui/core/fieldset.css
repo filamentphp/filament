@@ -1,0 +1,17 @@
+.fi-fieldset {
+    @apply rounded-fi-surface m-0 min-w-0;
+
+    border: var(--fi-border-width) solid var(--fi-divider-color);
+    padding: var(--fi-section-padding);
+
+    & > legend {
+        @apply text-fi-body text-fi-text px-2;
+
+        margin-inline-start: calc(var(--spacing, 0.25rem) * -2);
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    &.fi-fieldset-not-contained {
+        @apply rounded-none border-0 px-0 pb-0;
+    }
+}

@@ -35,6 +35,7 @@ use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Center;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
+use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -646,6 +647,7 @@ class ConformanceFixture
                 Form::make('locked')->disabled()->submitUsing(static fn (): null => null)->schema([TextInput::make('name')]),
             ]),
             static::fieldBasesPage(),
+            static::fieldsetsPage(),
             static::fieldWrapperPage(),
             static::entryWrapperPage(),
         ]);
@@ -714,6 +716,30 @@ class ConformanceFixture
                     UnorderedList::make()->id('removed')->id(null)->extraAttributes(['data-list' => 'terms'])->schema([Text::make('Terms')]),
                 ]),
         ]);
+    }
+
+    protected static function fieldsetsPage(): Page
+    {
+        return Page::make('fieldsets')->content([static::recordingForm('fieldsets', [
+            TextInput::make('mode')->default('edit')->live(),
+            Fieldset::make('Replaced')
+                ->label(static fn (Context $context): string => $context->getString('/mode') === 'edit' ? 'Contact' : 'Updated contact')
+                ->contained(static fn (Context $context): bool => $context->getString('/mode') === 'edit')
+                ->key('contact')->statePath('contact')
+                ->columns(['default' => 1, 'md' => 3])
+                ->disabled(Expression::state('/mode')->is('locked'))
+                ->hidden(Expression::state('/mode')->is('hidden'))
+                ->schema([
+                    TextInput::make('name')->required()->default('Ada'),
+                    TextEntry::make('plan')->state('Team'),
+                    Fieldset::make(Expression::when(Expression::state('/mode')->is('edit'), then: 'Address', otherwise: 'Location'))
+                        ->key('address')->statePath('address')->contained(false)->columns(1)
+                        ->schema([TextInput::make('city')->required()->default('Paris')]),
+                ]),
+            Fieldset::make('Defaults')->key('defaults')->schema([Text::make('Default columns')]),
+            Fieldset::make('Server hidden')->key('secret')->statePath('secret')->hidden()
+                ->schema([TextInput::make('token')->default('server')]),
+        ])]);
     }
 
     protected static function fieldBasesPage(): Page

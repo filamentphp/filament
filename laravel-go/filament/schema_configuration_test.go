@@ -235,6 +235,35 @@ func TestCenterOnlyAppliesItsLastWidthSetting(t *testing.T) {
 		AssertPropMissing("page.schema.3.schema.2.expressions.maxWidth")
 }
 
+func TestFieldsetOnlyAppliesItsLastLabelAndContainmentSettings(t *testing.T) {
+	label := func(*filament.Context) (string, error) { return "Contact", nil }
+	contained := func(*filament.Context) (bool, error) { return false, nil }
+	client := newPage(t,
+		schemas.NewFieldset(label).Label("").Contained(contained).Contained(true),
+		schemas.NewFieldset("Replaced").Label(label).Contained(false).Contained(contained),
+		forms.NewForm("project").Schema([]filament.Component{
+			forms.NewCheckbox("border").Default(true),
+			schemas.NewFieldset(label).
+				Label(filament.When(filament.State("border").Is(true), "Bordered", "Plain")).
+				Contained(filament.State("border").Is(true)),
+			schemas.NewFieldset(filament.When(filament.State("border").Is(true), "Bordered", "Plain")).
+				Label("").Contained(filament.State("border").Is(true)).Contained(false),
+		}),
+	)
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.label", nil).
+		AssertPropMissing("page.schema.0.props.contained").
+		AssertProp("page.schema.1.props.label", "Contact").
+		AssertProp("page.schema.1.props.contained", false).
+		AssertProp("page.schema.2.schema.1.props.label", "Bordered").
+		AssertProp("page.schema.2.schema.1.props.contained", true).
+		AssertProp("page.schema.2.schema.1.expressions.label.if.0.eq.0.state", "border").
+		AssertProp("page.schema.2.schema.1.expressions.contained.eq.0.state", "border").
+		AssertProp("page.schema.2.schema.2.props.label", nil).
+		AssertProp("page.schema.2.schema.2.props.contained", false).
+		AssertPropMissing("page.schema.2.schema.2.expressions")
+}
+
 func TestLayoutSettersMergeBreakpointsIndependentlyOfSpacing(t *testing.T) {
 	spans := filament.ColumnSpans{"default": {Full: true}, "md": {Count: 1}, "2xl": {Count: 2}}
 	card := newCard().ColumnSpan(3).ColumnSpan(spans).

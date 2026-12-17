@@ -44,6 +44,46 @@ SimpleHeader::make('Welcome back')
 
 <DynamicSetting language="php" methods="heading() logo()" expressions="browser" />
 
+## Grouping fields in a fieldset
+
+Use `Fieldset` to group related components under a legend. It has a border and two columns from 64rem wide by default. You may set a different grid with `columns()`:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Fieldset;
+
+Fieldset::make('Address')
+    ->columns(['default' => 1, 'md' => 2])
+    ->schema([
+        TextInput::make('city'),
+        TextInput::make('country'),
+    ]);
+```
+
+The legend names the group for screen readers. Each field keeps its own label and validation messages. A fieldset may contain fields, read-only entries and nested layouts, and does not submit or save data on its own.
+
+You may replace the legend with `label()`, or remove it with `label(null)`. Keep a meaningful legend when the group needs an accessible name. `columns()` updates only the breakpoints you set, retaining the default two columns at `lg` unless you override it.
+
+<DynamicSetting language="php" methods="label() contained()" expressions="browser" />
+
+### Removing the border from a fieldset
+
+Use `contained(false)` to remove the border without removing the legend or its association with the fields:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Fieldset;
+
+Fieldset::make('Address')
+    ->contained(false)
+    ->schema([
+        TextInput::make('city'),
+        TextInput::make('country'),
+    ]);
+```
+
+Use `contained()` or `contained(true)` to restore the border. Like other containers, fieldsets support [state paths](overview#nesting-state), visibility, disabling and [relationships](../forms/persistence).
+
 ## Grid system
 
 Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `columns()`. With `columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:

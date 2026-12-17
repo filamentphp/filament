@@ -23,7 +23,7 @@ use filament::forms::{
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::props::Props;
-use filament::schemas::{Component, Method, Modal, Section};
+use filament::schemas::{Component, Fieldset, Method, Modal, Section};
 use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::config::database::ConnectionConfig;
 use laravel::db;
@@ -118,60 +118,83 @@ fn mapping() -> ModelPersistence<Article> {
 
 #[laravel::test]
 async fn persistence_loads_and_writes_fields_in_root_and_related_section_slots() {
-    let selected = Arc::new(AtomicU64::new(0));
-    let editing = Arc::clone(&selected);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
-        Form::new("settings")
-            .subject(Subject::of::<Article>().resolve_using(move |_| {
-                let selected = editing.load(Ordering::SeqCst);
-                async move { Article::find_or_fail(selected).await }
-            }))
-            .persistence(
-                ModelPersistence::<Article>::new().authorize_using(|_, _| async { Ok(()) }),
-            )
-            .schema([Section::new("Billing")
-                .key("billing")
-                .after_header([TextInput::new("headline")
-                    .attribute(Article::title)
-                    .required(true)])
-                .footer([Section::new("Details")
-                    .key("details")
-                    .relationship(Article::details)
-                    .after_header([TextInput::new(Details::summary).required(true)])])]),
-    ])])])
-    .with_migrations(migrations())
-    .create();
-    app.scope(async || {
-        let article = Article::create()
-            .title("Original")
-            .owner("Trusted")
-            .await
-            .expect("article");
-        selected.store(article.id, Ordering::SeqCst);
-        Details::create()
-            .article_id(article.id)
-            .summary("Original summary")
-            .await
-            .expect("details");
-        app.get(PAGE).await.assert_ok().assert_inertia().equals(
-            "page.schema.0.props.state",
-            json!({"afterHeader.headline": "Original", "footer.details.afterHeader.summary": "Original summary"}),
-        );
-        app.post(METHODS)
-            .json(common::submit(json!({
-                "afterHeader.headline": "Changed", "footer.details.afterHeader.summary": "Changed summary"
-            })))
-            .await
-            .assert_submitted();
-        let article = Article::find_or_fail(article.id).await.expect("article");
-        assert_eq!(article.title, "Changed");
-        assert_eq!(article.owner, "Trusted");
-        assert_eq!(
-            Details::query().first().await.expect("query").expect("details").summary,
-            "Changed summary"
-        );
-    })
-    .await;
+    for fieldset in [false, true] {
+        let selected = Arc::new(AtomicU64::new(0));
+        let editing = Arc::clone(&selected);
+        let details: Component = if fieldset {
+            Fieldset::new("Details")
+                .key("details")
+                .relationship(Article::details)
+                .schema([TextInput::new(Details::summary).required(true)])
+                .into()
+        } else {
+            Section::new("Details")
+                .key("details")
+                .relationship(Article::details)
+                .after_header([TextInput::new(Details::summary).required(true)])
+                .into()
+        };
+        let app =
+            common::configure([Panel::new("admin").pages([Page::new("settings").content([
+                Form::new("settings")
+                    .subject(Subject::of::<Article>().resolve_using(move |_| {
+                        let selected = editing.load(Ordering::SeqCst);
+                        async move { Article::find_or_fail(selected).await }
+                    }))
+                    .persistence(
+                        ModelPersistence::<Article>::new().authorize_using(|_, _| async { Ok(()) }),
+                    )
+                    .schema([Section::new("Billing")
+                        .key("billing")
+                        .after_header([TextInput::new("headline")
+                            .attribute(Article::title)
+                            .required(true)])
+                        .footer([details])]),
+            ])])])
+            .with_migrations(migrations())
+            .create();
+        app.scope(async || {
+            let article = Article::create()
+                .title("Original")
+                .owner("Trusted")
+                .await
+                .expect("article");
+            selected.store(article.id, Ordering::SeqCst);
+            Details::create()
+                .article_id(article.id)
+                .summary("Original summary")
+                .await
+                .expect("details");
+            let summary_path = if fieldset {
+                "footer.details.summary"
+            } else {
+                "footer.details.afterHeader.summary"
+            };
+            app.get(PAGE).await.assert_ok().assert_inertia().equals(
+                "page.schema.0.props.state",
+                json!({"afterHeader.headline": "Original", (summary_path): "Original summary"}),
+            );
+            app.post(METHODS)
+                .json(common::submit(json!({
+                    "afterHeader.headline": "Changed", (summary_path): "Changed summary"
+                })))
+                .await
+                .assert_submitted();
+            let article = Article::find_or_fail(article.id).await.expect("article");
+            assert_eq!(article.title, "Changed");
+            assert_eq!(article.owner, "Trusted");
+            assert_eq!(
+                Details::query()
+                    .first()
+                    .await
+                    .expect("query")
+                    .expect("details")
+                    .summary,
+                "Changed summary"
+            );
+        })
+        .await;
+    }
 }
 
 #[laravel::test]

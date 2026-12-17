@@ -26,6 +26,66 @@ Center::new()
 
 Use `without_max_width()` to remove the limit. To align components in a row instead, use `Schema::center()`.
 
+## Grouping fields in a fieldset
+
+Use `Fieldset` to group components under a legend. Each fieldset has a border and a two-column grid from 64rem wide by default, with one column on narrower screens:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Fieldset;
+
+Fieldset::new("Contact")
+    .schema([
+        TextInput::new("name"),
+        TextInput::new("email")
+            .email(),
+    ])
+```
+
+The legend names the group for screen readers. Each field keeps its own label and validation messages. Keep a meaningful legend when the group needs an accessible name.
+
+Use `label()` to replace the legend, or `label("")` to clear it. `new()` accepts the same values as `label()`.
+
+<DynamicSetting language="rust" methods="label()" expressions="browser" />
+
+### Removing the border from a fieldset
+
+Use `contained(false)` to remove the border without removing the legend or its association with the fields:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Fieldset;
+
+Fieldset::new("Contact")
+    .contained(false)
+    .schema([TextInput::new("name")])
+```
+
+<DynamicSetting language="rust" methods="contained()" expressions="browser" />
+
+### Setting the fieldset columns
+
+Use `columns()` to override the default grid. Repeated calls merge only the breakpoints you set, so the default two columns at `Lg` remain unless you override them:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::{Breakpoint, Fieldset};
+
+Fieldset::new("Address")
+    .columns([(Breakpoint::Default, 1), (Breakpoint::Md, 3), (Breakpoint::Lg, 3)])
+    .schema([
+        TextInput::new("city"),
+        TextInput::new("region"),
+        TextInput::new("country"),
+    ])
+```
+
+### Nesting components and state
+
+A fieldset's `schema()` may contain fields, entries and other layouts, including nested fieldsets. Use `state_path("contact")` to [nest its children's state](overview#nesting-state), and `key("contact")` to address the component independently of that state.
+
+Fieldsets inherit the usual visibility, disabled state, schema callbacks and [relationship](../forms/persistence#saving-owned-relationships) configuration. They do not submit or save data themselves: fields inside them follow the form's submission rules, and relationship persistence requires its usual explicit configuration.
+
 ## Adding a simple header
 
 Use `SimpleHeader` for a centered page heading. You may add a text logo above it with `logo()` and components below it with `schema()`:

@@ -6,6 +6,7 @@ mod center;
 mod display_items;
 mod dropdown;
 mod dropdown_item;
+mod fieldset;
 mod hint;
 mod icon_button;
 mod layout;
@@ -44,6 +45,7 @@ pub use center::Center;
 pub use display_items::{DisplayItem, DisplayItems};
 pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};
 pub use dropdown_item::DropdownItem;
+pub use fieldset::Fieldset;
 #[doc(hidden)]
 pub use hint::Hint;
 pub use hint::IntoHintAction;
