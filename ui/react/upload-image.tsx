@@ -45,6 +45,7 @@ import { Button } from './button'
 import { FieldWrapper } from './field-wrapper'
 import { type IconAlias } from '../core/icon-aliases'
 import { Icon } from './icon'
+import { InputWrapper, inputClassName } from './input-wrapper'
 import { Modal } from './modal'
 
 const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const
@@ -162,9 +163,11 @@ function PrecisionInput({
                     if (next !== null && next !== value) onCommit(next)
                 }}
             >
-                <NumberInputGroup className="fi-input-wrp">
-                    <NumberInputControl className="fi-input" />
-                </NumberInputGroup>
+                <InputWrapper
+                    render={(props) => <NumberInputGroup {...props} />}
+                >
+                    <NumberInputControl className={inputClassName({})} />
+                </InputWrapper>
             </NumberInput>
         </FieldWrapper>
     )

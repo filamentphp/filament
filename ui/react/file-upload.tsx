@@ -26,7 +26,7 @@ import {
 import type { IconAlias } from '../core/icon-aliases'
 import { ImageExportError } from '../core/upload-image'
 import { useField } from './component-methods'
-import { FieldWrapper, fieldWrapperSettings } from './field-wrapper'
+import { FieldWrapper } from './field-wrapper'
 import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
 import { useUploadTarget } from './upload'
@@ -600,7 +600,6 @@ function FileUploadControl(
     const {
         label,
         multiple,
-        required,
         helperText,
         maxFiles,
         acceptedFileTypes,
@@ -638,13 +637,8 @@ function FileUploadControl(
 
     return (
         <FieldWrapper
-            {...fieldWrapperSettings(props, props.slots)}
-            name={props.name}
-            label={label}
-            helperText={helperText}
-            required={required}
+            {...props}
             disabled={disabled}
-            field={field}
             className={[
                 'fi-fo-file-upload',
                 avatar && 'fi-fo-file-upload-avatar',

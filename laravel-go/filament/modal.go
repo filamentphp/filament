@@ -16,6 +16,9 @@ type ActionGroupItem interface {
 	footerForm(primary string) string
 }
 
+// Modal is the dialog builder shared by schemas.NewModal and Action.Modal.
+type Modal struct{ ModalBase[*Modal, *Action] }
+
 // ModalBase shares the presentation, schema and footer of a mounted dialog.
 type ModalBase[Self, Button any] struct {
 	modalSettings
@@ -301,16 +304,24 @@ func footerActions[Button actionBuilder[Button]](newAction func(string) Button) 
 			} else {
 				base.Close()
 			}
-			if configure != nil {
-				configured := cmp.Or(configure(action), action)
-				// Keep the local key without mutating a shared replacement action.
-				*base = *configured.actionBase()
-				base.self, base.owner, base.key = action, action, key
-			}
 
-			return action
+			return configureFooterAction(action, configure)
 		}
 	}
+}
+
+func configureFooterAction[Button actionBuilder[Button]](action Button, configure func(Button) Button) Button {
+	if configure == nil {
+		return action
+	}
+	base := action.actionBase()
+	key := base.key
+	configured := cmp.Or(configure(action), action)
+	// Keep the local key without mutating a shared replacement action.
+	*base = *configured.actionBase()
+	base.self, base.owner, base.key = action, action, key
+
+	return action
 }
 
 func footerButton[Button any, V func(Button) Button | bool](build footerBuilder[Button], key string, action V) func(label string) ActionGroupItem {

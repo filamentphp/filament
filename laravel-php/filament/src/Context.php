@@ -44,6 +44,13 @@ class Context
     public ?stdClass $wireRequest = null;
 
     /**
+     * @var array<string, true>
+     *
+     * @internal
+     */
+    public array $laterUpdates = [];
+
+    /**
      * @var Closure(int): void | null
      *
      * @internal

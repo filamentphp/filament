@@ -1660,9 +1660,9 @@ class StatusCard extends Component
 
 class DuplicateKeysPage extends Page
 {
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()->components([
+        return $schema->components([
             Text::make('First')->key('settings.name'),
             Text::make('Second')->key('settings.name'),
         ]);

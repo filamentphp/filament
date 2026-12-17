@@ -1,13 +1,13 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use laravel::http::Request;
 use serde_json::{Map, Value, json};
 
-use crate::Panel;
 use crate::forms::{CallbackFuture, FormState, get_path, item_keys, relative};
 use crate::infolists::EntryScope;
+use crate::panel::Settings;
 use crate::schemas::Trigger;
 use crate::subject::{Replacement, Scope};
 use crate::tree::{Memo, lock};
@@ -174,7 +174,7 @@ impl ItemSelector {
 /// with values from the form.
 #[derive(Clone, Debug)]
 pub struct Context {
-    pub(crate) panel: Arc<Panel>,
+    pub(crate) panel: Arc<Settings>,
     pub(crate) form_key: Option<Arc<str>>,
     pub(crate) upload_target: Option<Arc<UploadTarget>>,
     pub(crate) form_uploads: Option<Arc<HashMap<String, Context>>>,
@@ -199,6 +199,7 @@ pub struct Context {
     pub(crate) fill_paths: Arc<HashMap<String, BTreeSet<String>>>,
     state: FormState,
     old: Value,
+    pub(crate) later_updates: Option<Arc<HashSet<String>>>,
     item: Option<(String, usize)>,
     pub(crate) parent_repeater: Option<Arc<ParentRepeater>>,
     pub(crate) item_state: Option<ItemStateResolver>,
@@ -221,7 +222,7 @@ pub struct Context {
 }
 
 impl Context {
-    pub(crate) fn new(request: impl Into<Arc<Request>>, panel: Arc<Panel>) -> Self {
+    pub(crate) fn new(request: impl Into<Arc<Request>>, panel: Arc<Settings>) -> Self {
         Self {
             panel,
             form_key: None,
@@ -247,6 +248,7 @@ impl Context {
             fill_paths: Arc::default(),
             state: FormState::default(),
             old: Value::Null,
+            later_updates: None,
             item: None,
             parent_repeater: None,
             item_state: None,

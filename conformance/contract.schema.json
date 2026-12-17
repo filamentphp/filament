@@ -13,6 +13,13 @@
                 "brandName": {
                     "type": "string"
                 },
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "Actions in the top bar or below a simple page."
+                },
                 "navigation": {
                     "type": "array",
                     "items": {
@@ -30,319 +37,6 @@
             "additionalProperties": false,
             "description": "The panel a page belongs to, sent as the `panel` prop."
         },
-        "NavigationGroup": {
-            "type": "object",
-            "properties": {
-                "label": {
-                    "type": "string",
-                    "description": "Absent for pages without a group."
-                },
-                "icon": {
-                    "type": "string"
-                },
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/NavigationItem"
-                    }
-                }
-            },
-            "required": [
-                "items"
-            ],
-            "additionalProperties": false,
-            "description": "Pages in the panel's navigation that share a group, or have none."
-        },
-        "NavigationItem": {
-            "type": "object",
-            "properties": {
-                "label": {
-                    "type": "string"
-                },
-                "url": {
-                    "type": "string"
-                },
-                "icon": {
-                    "type": "string",
-                    "description": "The page's active icon when it's active, otherwise its icon."
-                },
-                "active": {
-                    "type": "boolean"
-                }
-            },
-            "required": [
-                "label",
-                "url",
-                "active"
-            ],
-            "additionalProperties": false,
-            "description": "A link in the panel's navigation."
-        },
-        "UploadFile": {
-            "type": "object",
-            "properties": {
-                "reference": {
-                    "type": "string",
-                    "description": "A temporary reference starting with `tmp:` or an application identifier."
-                },
-                "size": {
-                    "type": "integer",
-                    "description": "Bytes.",
-                    "minimum": 0
-                },
-                "mimeType": {
-                    "type": "string"
-                },
-                "thumbnailUrl": {
-                    "type": "string",
-                    "description": "An optional display image, never used for opening or editing."
-                },
-                "previewUrl": {
-                    "type": "string"
-                },
-                "openUrl": {
-                    "type": "string",
-                    "description": "Overrides the preview destination for Open, without changing the editor source."
-                },
-                "downloadUrl": {
-                    "type": "string"
-                }
-            },
-            "required": [
-                "reference",
-                "size",
-                "mimeType"
-            ],
-            "additionalProperties": false,
-            "description": "Authorized metadata returned by an upload endpoint, never a storage path."
-        },
-        "UploadDestination": {
-            "type": "object",
-            "properties": {
-                "url": {
-                    "type": "string"
-                },
-                "headers": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                }
-            },
-            "required": [
-                "url",
-                "headers"
-            ],
-            "additionalProperties": false,
-            "description": "A signed PUT destination for one file or one multipart upload part."
-        },
-        "MultipartUploadTicket": {
-            "type": "object",
-            "properties": {
-                "ticket": {
-                    "type": "string"
-                }
-            },
-            "required": [
-                "ticket"
-            ],
-            "additionalProperties": false,
-            "description": "An opaque handle for one S3 multipart upload."
-        },
-        "UploadTicket": {
-            "type": "object",
-            "properties": {
-                "url": {
-                    "type": "string"
-                },
-                "headers": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    }
-                },
-                "ticket": {
-                    "type": "string"
-                }
-            },
-            "required": [
-                "headers",
-                "ticket",
-                "url"
-            ],
-            "additionalProperties": false,
-            "description": "Only the panel can exchange a whole-file upload ticket for a file."
-        },
-        "ColumnCount": {
-            "type": "integer",
-            "description": "A column count or numeric span.",
-            "minimum": 1
-        },
-        "SchemaLayout": {
-            "type": "object",
-            "properties": {
-                "columns": {
-                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
-                },
-                "gap": {
-                    "type": "string",
-                    "enum": [
-                        "compact",
-                        "none"
-                    ]
-                },
-                "alignment": {
-                    "type": "string",
-                    "enum": [
-                        "start",
-                        "center",
-                        "end",
-                        "between"
-                    ]
-                }
-            },
-            "additionalProperties": false,
-            "description": "The grid for a schema's immediate children.",
-            "minProperties": 1
-        },
-        "Responsive<ColumnCount>": {
-            "type": "object",
-            "properties": {
-                "default": {
-                    "$ref": "#/definitions/ColumnCount"
-                },
-                "sm": {
-                    "$ref": "#/definitions/ColumnCount"
-                },
-                "md": {
-                    "$ref": "#/definitions/ColumnCount"
-                },
-                "lg": {
-                    "$ref": "#/definitions/ColumnCount"
-                },
-                "xl": {
-                    "$ref": "#/definitions/ColumnCount"
-                },
-                "2xl": {
-                    "$ref": "#/definitions/ColumnCount"
-                }
-            },
-            "additionalProperties": false,
-            "description": "Each value applies from its viewport breakpoint until the next supplied value.",
-            "minProperties": 1
-        },
-        "ColumnSpan": {
-            "$ref": "#/definitions/Responsive%3C(ColumnCount%7C%22full%22)%3E"
-        },
-        "Responsive<(ColumnCount|\"full\")>": {
-            "type": "object",
-            "properties": {
-                "default": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ColumnCount"
-                        },
-                        {
-                            "type": "string",
-                            "const": "full"
-                        }
-                    ]
-                },
-                "sm": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ColumnCount"
-                        },
-                        {
-                            "type": "string",
-                            "const": "full"
-                        }
-                    ]
-                },
-                "md": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ColumnCount"
-                        },
-                        {
-                            "type": "string",
-                            "const": "full"
-                        }
-                    ]
-                },
-                "lg": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ColumnCount"
-                        },
-                        {
-                            "type": "string",
-                            "const": "full"
-                        }
-                    ]
-                },
-                "xl": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ColumnCount"
-                        },
-                        {
-                            "type": "string",
-                            "const": "full"
-                        }
-                    ]
-                },
-                "2xl": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ColumnCount"
-                        },
-                        {
-                            "type": "string",
-                            "const": "full"
-                        }
-                    ]
-                }
-            },
-            "additionalProperties": false,
-            "description": "Each value applies from its viewport breakpoint until the next supplied value.",
-            "minProperties": 1
-        },
-        "Page": {
-            "type": "object",
-            "properties": {
-                "title": {
-                    "type": "string"
-                },
-                "heading": {
-                    "type": "string"
-                },
-                "subheading": {
-                    "type": "string"
-                },
-                "methodsUrl": {
-                    "type": "string",
-                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any. Uploads POST to this same URL with `X-Filament-Upload`, the component key and current state. They don't submit changes or run update hooks."
-                },
-                "schema": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/SchemaComponent"
-                    }
-                },
-                "schemaLayout": {
-                    "$ref": "#/definitions/SchemaLayout"
-                }
-            },
-            "required": [
-                "title",
-                "heading",
-                "methodsUrl",
-                "schema"
-            ],
-            "additionalProperties": false,
-            "description": "The panel page being shown, sent as the `page` prop."
-        },
         "SchemaComponent": {
             "anyOf": [
                 {
@@ -359,6 +53,59 @@
         },
         "BuiltInSchemaComponent": {
             "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "center"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/CenterProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
                 {
                     "type": "object",
                     "properties": {
@@ -384,6 +131,59 @@
                         },
                         "props": {
                             "$ref": "#/definitions/SectionProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "simple-header"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/SimpleHeaderProps"
                         },
                         "expressions": {
                             "type": "object",
@@ -1028,6 +828,59 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "hidden"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/FieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "checkbox"
                         },
                         "key": {
@@ -1599,107 +1452,57 @@
             ],
             "description": "A field's value: any JSON value, such as text, a select's chosen value or values, a repeater's item keys in order, a custom field's number, or nothing."
         },
-        "SectionProps": {
+        "CenterProps": {
             "type": "object",
             "properties": {
-                "collapsible": {
-                    "type": "boolean",
-                    "description": "Enables a disclosure control. Defaults to false."
-                },
-                "collapsed": {
-                    "type": "boolean",
-                    "description": "Initial collapsed state, used until a user choice or stored preference exists. Defaults to false."
-                },
-                "persistCollapsed": {
-                    "type": "boolean",
-                    "description": "Remembers the user's choice in the browser, under the component's absolute key. Defaults to false."
-                },
-                "extraAttributes": {
-                    "$ref": "#/definitions/ExtraAttributes"
-                },
-                "heading": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "description": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "label": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "A label above the section, between the `beforeLabel` and `afterLabel` slots."
-                },
-                "headingLevel": {
-                    "$ref": "#/definitions/HeadingLevel",
-                    "description": "The semantic heading element, independent of its appearance. Defaults to `h2`."
-                },
-                "icon": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "iconColor": {
+                "maxWidth": {
                     "anyOf": [
                         {
-                            "$ref": "#/definitions/Color"
+                            "$ref": "#/definitions/Width"
                         },
                         {
                             "type": "null"
                         }
                     ]
                 },
-                "iconSize": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "enum": [
-                        "sm",
-                        "md",
-                        "lg",
-                        null
-                    ],
-                    "description": "Defaults to `lg`."
-                },
-                "aside": {
-                    "type": "boolean",
-                    "description": "Places the header beside the content when the section is at least `64rem` wide. Defaults to false."
-                },
-                "contentBefore": {
-                    "type": "boolean",
-                    "description": "Places the content before the header when it is aside. Defaults to false."
-                },
-                "compact": {
-                    "type": "boolean",
-                    "description": "Uses less padding. Defaults to false."
-                },
-                "secondary": {
-                    "type": "boolean",
-                    "description": "Uses a less contrasting background. Defaults to false."
-                },
-                "divided": {
-                    "type": "boolean",
-                    "description": "Divides the content's components from each other. Defaults to false."
-                },
-                "contained": {
-                    "type": "boolean",
-                    "description": "Draws the section as a card. Defaults to true."
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
                 }
             },
-            "required": [
-                "heading",
-                "description"
-            ],
             "additionalProperties": false,
-            "description": "The `props` of a `section` component. Its named positions are the `afterHeader`, `footer`, `beforeLabel`, `afterLabel`, `aboveContent` and `belowContent` slots."
+            "description": "A child schema centered in the available space."
+        },
+        "Width": {
+            "type": "string",
+            "enum": [
+                "3xs",
+                "2xs",
+                "xs",
+                "sm",
+                "md",
+                "lg",
+                "xl",
+                "2xl",
+                "3xl",
+                "4xl",
+                "5xl",
+                "6xl",
+                "7xl",
+                "none",
+                "full",
+                "min",
+                "max",
+                "fit",
+                "prose",
+                "container",
+                "screen-sm",
+                "screen-md",
+                "screen-lg",
+                "screen-xl",
+                "screen-2xl",
+                "screen"
+            ],
+            "description": "A maximum width on Tailwind's scale."
         },
         "ExtraAttributes": {
             "type": "object",
@@ -1715,23 +1518,6 @@
                 ]
             },
             "description": "HTML attributes by name, sent only when there are some. `true` adds an attribute without a value. A component's own attributes win, except `class`, which joins them, and event handler attributes are ignored."
-        },
-        "HeadingLevel": {
-            "type": "string",
-            "enum": [
-                "h1",
-                "h2",
-                "h3",
-                "h4",
-                "h5",
-                "h6"
-            ],
-            "description": "A semantic HTML heading level."
-        },
-        "Color": {
-            "type": "string",
-            "description": "A semantic, Tailwind or custom stylesheet color name.",
-            "pattern": "^[a-z][a-z0-9-]*$"
         },
         "ModalSurfaceDefinition": {
             "type": "object",
@@ -1860,38 +1646,6 @@
             "additionalProperties": false,
             "description": "The presentation and default footer labels of a modal."
         },
-        "Width": {
-            "type": "string",
-            "enum": [
-                "3xs",
-                "2xs",
-                "xs",
-                "sm",
-                "md",
-                "lg",
-                "xl",
-                "2xl",
-                "3xl",
-                "4xl",
-                "5xl",
-                "6xl",
-                "7xl",
-                "none",
-                "full",
-                "min",
-                "max",
-                "fit",
-                "prose",
-                "container",
-                "screen-sm",
-                "screen-md",
-                "screen-lg",
-                "screen-xl",
-                "screen-2xl",
-                "screen"
-            ],
-            "description": "A maximum width on Tailwind's scale."
-        },
         "Alignment": {
             "type": "string",
             "enum": [
@@ -1933,6 +1687,279 @@
             ],
             "additionalProperties": false,
             "description": "Separately mounted content. Explicit forms own any editable state."
+        },
+        "SchemaLayout": {
+            "type": "object",
+            "properties": {
+                "columns": {
+                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                },
+                "gap": {
+                    "type": "string",
+                    "enum": [
+                        "compact",
+                        "none"
+                    ]
+                },
+                "alignment": {
+                    "type": "string",
+                    "enum": [
+                        "start",
+                        "center",
+                        "end",
+                        "between"
+                    ]
+                }
+            },
+            "additionalProperties": false,
+            "description": "The grid for a schema's immediate children.",
+            "minProperties": 1
+        },
+        "Responsive<ColumnCount>": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "sm": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "md": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "lg": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "2xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                }
+            },
+            "additionalProperties": false,
+            "description": "Each value applies from its viewport breakpoint until the next supplied value.",
+            "minProperties": 1
+        },
+        "ColumnCount": {
+            "type": "integer",
+            "description": "A column count or numeric span.",
+            "minimum": 1
+        },
+        "ColumnSpan": {
+            "$ref": "#/definitions/Responsive%3C(ColumnCount%7C%22full%22)%3E"
+        },
+        "Responsive<(ColumnCount|\"full\")>": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "sm": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "md": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "lg": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "2xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                }
+            },
+            "additionalProperties": false,
+            "description": "Each value applies from its viewport breakpoint until the next supplied value.",
+            "minProperties": 1
+        },
+        "SectionProps": {
+            "type": "object",
+            "properties": {
+                "collapsible": {
+                    "type": "boolean",
+                    "description": "Enables a disclosure control. Defaults to false."
+                },
+                "collapsed": {
+                    "type": "boolean",
+                    "description": "Initial collapsed state, used until a user choice or stored preference exists. Defaults to false."
+                },
+                "persistCollapsed": {
+                    "type": "boolean",
+                    "description": "Remembers the user's choice in the browser, under the component's absolute key. Defaults to false."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "heading": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "description": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "label": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A label above the section, between the `beforeLabel` and `afterLabel` slots."
+                },
+                "headingLevel": {
+                    "$ref": "#/definitions/HeadingLevel",
+                    "description": "The semantic heading element, independent of its appearance. Defaults to `h2`."
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "iconColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "iconSize": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        null
+                    ],
+                    "description": "Defaults to `lg`."
+                },
+                "aside": {
+                    "type": "boolean",
+                    "description": "Places the header beside the content when the section is at least `64rem` wide. Defaults to false."
+                },
+                "contentBefore": {
+                    "type": "boolean",
+                    "description": "Places the content before the header when it is aside. Defaults to false."
+                },
+                "compact": {
+                    "type": "boolean",
+                    "description": "Uses less padding. Defaults to false."
+                },
+                "secondary": {
+                    "type": "boolean",
+                    "description": "Uses a less contrasting background. Defaults to false."
+                },
+                "divided": {
+                    "type": "boolean",
+                    "description": "Divides the content's components from each other. Defaults to false."
+                },
+                "contained": {
+                    "type": "boolean",
+                    "description": "Draws the section as a card. Defaults to true."
+                }
+            },
+            "required": [
+                "heading",
+                "description"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `section` component. Its named positions are the `afterHeader`, `footer`, `beforeLabel`, `afterLabel`, `aboveContent` and `belowContent` slots."
+        },
+        "HeadingLevel": {
+            "type": "string",
+            "enum": [
+                "h1",
+                "h2",
+                "h3",
+                "h4",
+                "h5",
+                "h6"
+            ],
+            "description": "A semantic HTML heading level."
+        },
+        "Color": {
+            "type": "string",
+            "description": "A semantic, Tailwind or custom stylesheet color name.",
+            "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "SimpleHeaderProps": {
+            "type": "object",
+            "properties": {
+                "heading": {
+                    "type": "string"
+                },
+                "logo": {
+                    "type": "string"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "heading"
+            ],
+            "additionalProperties": false,
+            "description": "A centered heading with optional logo text and a child schema for the subheading."
         },
         "TextProps": {
             "type": "object",
@@ -2983,6 +3010,11 @@
                         "null"
                     ]
                 },
+                "submitDirectly": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Send named controls only on submit, with the encoded form key in `X-Filament-Form`."
+                },
                 "localItems": {
                     "$ref": "#/definitions/LocalItems",
                     "description": "Absent when structural edits need a server render."
@@ -3369,6 +3401,128 @@
         "TextInputStep": {
             "type": "number",
             "exclusiveMinimum": 0
+        },
+        "FieldProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "name": {
+                    "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                }
+            },
+            "required": [
+                "name",
+                "label",
+                "helperText",
+                "required",
+                "disabled",
+                "live"
+            ],
+            "additionalProperties": false
         },
         "CheckboxFieldProps": {
             "type": "object",
@@ -4533,7 +4687,9 @@
                     "type": "string",
                     "not": {
                         "enum": [
+                            "center",
                             "section",
+                            "simple-header",
                             "slot",
                             "text",
                             "button",
@@ -4545,6 +4701,7 @@
                             "unordered-list",
                             "form",
                             "text-input",
+                            "hidden",
                             "checkbox",
                             "file-upload",
                             "select",
@@ -4631,11 +4788,199 @@
             "additionalProperties": false,
             "description": "A hidden component of any `type`. It keeps its place, so it shows again in it, but sends no props or components, since nothing inside it renders."
         },
+        "NavigationGroup": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "description": "Absent for pages without a group."
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/NavigationItem"
+                    }
+                }
+            },
+            "required": [
+                "items"
+            ],
+            "additionalProperties": false,
+            "description": "Pages in the panel's navigation that share a group, or have none."
+        },
+        "NavigationItem": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string",
+                    "description": "The page's active icon when it's active, otherwise its icon."
+                },
+                "active": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label",
+                "url",
+                "active"
+            ],
+            "additionalProperties": false,
+            "description": "A link in the panel's navigation."
+        },
+        "UploadFile": {
+            "type": "object",
+            "properties": {
+                "reference": {
+                    "type": "string",
+                    "description": "A temporary reference starting with `tmp:` or an application identifier."
+                },
+                "size": {
+                    "type": "integer",
+                    "description": "Bytes.",
+                    "minimum": 0
+                },
+                "mimeType": {
+                    "type": "string"
+                },
+                "thumbnailUrl": {
+                    "type": "string",
+                    "description": "An optional display image, never used for opening or editing."
+                },
+                "previewUrl": {
+                    "type": "string"
+                },
+                "openUrl": {
+                    "type": "string",
+                    "description": "Overrides the preview destination for Open, without changing the editor source."
+                },
+                "downloadUrl": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "reference",
+                "size",
+                "mimeType"
+            ],
+            "additionalProperties": false,
+            "description": "Authorized metadata returned by an upload endpoint, never a storage path."
+        },
+        "UploadDestination": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string"
+                },
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            },
+            "required": [
+                "url",
+                "headers"
+            ],
+            "additionalProperties": false,
+            "description": "A signed PUT destination for one file or one multipart upload part."
+        },
+        "MultipartUploadTicket": {
+            "type": "object",
+            "properties": {
+                "ticket": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "ticket"
+            ],
+            "additionalProperties": false,
+            "description": "An opaque handle for one S3 multipart upload."
+        },
+        "UploadTicket": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string"
+                },
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "ticket": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "headers",
+                "ticket",
+                "url"
+            ],
+            "additionalProperties": false,
+            "description": "Only the panel can exchange a whole-file upload ticket for a file."
+        },
+        "Page": {
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string"
+                },
+                "simple": {
+                    "type": "boolean",
+                    "description": "The schema fills the page without the panel's navigation and header."
+                },
+                "heading": {
+                    "type": "string"
+                },
+                "subheading": {
+                    "type": "string"
+                },
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "schemaLayout": {
+                    "$ref": "#/definitions/SchemaLayout"
+                },
+                "methodsUrl": {
+                    "type": "string",
+                    "description": "The URL that runs a component's method from a POST whose JSON body holds `component` (its absolute key, such as `settings.city`), `method`, `arguments`, and the `state` of the form around it by state path, and that responds with a  {@link  MethodResponse } . A component's own methods only read, except writing methods such as a repeater's `add`, which the form sends in turn with its own. A form's `afterStateUpdated` and `submit` methods, and writing methods, send the user's changes: their body also holds the state paths of the fields `updated` since the server last saw them, in the order of their last change, and the `old` value of each. The server runs the hooks of those that have any. Uploads POST to this same URL with `X-Filament-Upload`, the component key and current state. They don't submit changes or run update hooks."
+                }
+            },
+            "required": [
+                "title",
+                "heading",
+                "schema",
+                "methodsUrl"
+            ],
+            "additionalProperties": false,
+            "description": "The panel page being shown, sent as the `page` prop."
+        },
         "SchemaComponentProps": {
             "type": "object",
             "properties": {
+                "center": {
+                    "$ref": "#/definitions/CenterProps"
+                },
                 "section": {
                     "$ref": "#/definitions/SectionProps"
+                },
+                "simple-header": {
+                    "$ref": "#/definitions/SimpleHeaderProps"
                 },
                 "slot": {
                     "type": "object",
@@ -4698,6 +5043,9 @@
                 "text-input": {
                     "$ref": "#/definitions/TextInputFieldProps"
                 },
+                "hidden": {
+                    "$ref": "#/definitions/FieldProps"
+                },
                 "checkbox": {
                     "$ref": "#/definitions/CheckboxFieldProps"
                 },
@@ -4718,7 +5066,9 @@
                 }
             },
             "required": [
+                "center",
                 "section",
+                "simple-header",
                 "slot",
                 "text",
                 "button",
@@ -4730,6 +5080,7 @@
                 "unordered-list",
                 "form",
                 "text-input",
+                "hidden",
                 "checkbox",
                 "file-upload",
                 "select",
@@ -5195,128 +5546,6 @@
             },
             "additionalProperties": false,
             "description": "A hint beside a field's or entry's label, sent only when set. Its actions render in the `hintActions` slot."
-        },
-        "FieldProps": {
-            "type": "object",
-            "properties": {
-                "hint": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "hintIcon": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "A Heroicon name, or a custom icon's name."
-                },
-                "hintIconTooltip": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "hintColor": {
-                    "$ref": "#/definitions/Color",
-                    "description": "The color of the hint and its icon."
-                },
-                "name": {
-                    "type": "string"
-                },
-                "itemIdentity": {
-                    "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
-                },
-                "label": {
-                    "type": "string"
-                },
-                "helperText": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "required": {
-                    "type": "boolean"
-                },
-                "disabled": {
-                    "type": "boolean"
-                },
-                "live": {
-                    "anyOf": [
-                        {
-                            "type": "object",
-                            "properties": {
-                                "onBlur": {
-                                    "type": "boolean"
-                                },
-                                "debounce": {
-                                    "anyOf": [
-                                        {
-                                            "$ref": "#/definitions/LiveDebounce"
-                                        },
-                                        {
-                                            "type": "null"
-                                        }
-                                    ]
-                                }
-                            },
-                            "required": [
-                                "onBlur",
-                                "debounce"
-                            ],
-                            "additionalProperties": false
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
-                },
-                "extraInputAttributes": {
-                    "$ref": "#/definitions/ExtraAttributes",
-                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
-                },
-                "extraAttributes": {
-                    "$ref": "#/definitions/ExtraAttributes",
-                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
-                },
-                "extraFieldWrapperAttributes": {
-                    "$ref": "#/definitions/ExtraAttributes",
-                    "description": "HTML attributes for the field wrapper around the label and content."
-                },
-                "markedAsRequired": {
-                    "type": "boolean",
-                    "description": "Whether the label shows the required mark; follows `required` when absent."
-                },
-                "hiddenLabel": {
-                    "type": "boolean",
-                    "description": "Hides the label visually, keeping it for screen readers."
-                },
-                "inlineLabel": {
-                    "type": "boolean",
-                    "description": "Shows the label beside the content instead of above it."
-                },
-                "autofocus": {
-                    "type": "boolean",
-                    "description": "Focuses the field's control when the page loads."
-                },
-                "allowHtmlValidationMessages": {
-                    "type": "boolean",
-                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
-                }
-            },
-            "required": [
-                "name",
-                "label",
-                "helperText",
-                "required",
-                "disabled",
-                "live"
-            ],
-            "additionalProperties": false
         },
         "AffixProps": {
             "type": "object",

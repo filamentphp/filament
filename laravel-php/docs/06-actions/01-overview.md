@@ -125,6 +125,8 @@ To redirect instead, pass a trusted URL to `successRedirectUrl()` or `failureRed
 
 ### Authorizing and controlling execution
 
+Use `requiresEnabledOwner()` to make all server methods, including opening a modal, return `404` when the action or a component around it is disabled. This also applies to read-only methods.
+
 Use `authorize()` to hide an action and prevent unauthorized requests. You may pass a Laravel Gate ability, a boolean or a callback returning a boolean or authorization response. Hiding a trigger alone doesn't authorize the operation.
 
 ```php
@@ -418,7 +420,9 @@ function renameFromRow(Resource $projects, int $id, array $row): Project
 }
 ```
 
-`run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. Supply the same authenticated user and organization scope in a job as you would in a request. Registration doesn't create a route.
+`run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. Registration doesn't create a route.
+
+Direct calls don't run panel middleware or check [`canAccessPanel()`](../panels/authentication). In a job, supply the authenticated user and verified organization scope. Enforce permissions that apply to every caller in the handler.
 
 From a form's `submitUsing()` callback, map `$data` in the same way and [map validation errors](#associating-errors-with-inputs) back to the form fields. When calling `run()` yourself in a UI callback, return only what the browser may receive. Use a `void` callback to keep the result on the server.
 

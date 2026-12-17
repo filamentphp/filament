@@ -55,6 +55,8 @@ Registering a resource or naming a list doesn't create a page, tab or HTTP endpo
 
 ## Authorizing resource access
 
+Direct calls to a resource don't run panel middleware or check [`canAccessPanel()`](../panels/authentication). Check the caller's access before reading records outside the panel.
+
 Filament checks `viewAny()` on the [model policy](https://laravel.com/docs/authorization#creating-policies) before running either query. If access is denied, `find()` returns `null` and `paginate()` throws Laravel's `AuthorizationException` with the policy's message and status.
 
 Use `canViewAny()` to check access, `authorizeViewAny()` to throw on denial or `getViewAnyAuthorizationResponse()` to inspect or customize the decision. If a policy or policy method is missing, Filament allows the operation unless a `Gate::before()` callback denies it.
@@ -136,16 +138,16 @@ Filament omits hidden model attributes. Hiding a form field doesn't restrict a r
 
 ## Filtering and sorting a list
 
-Every resource starts with a default list. Override `getList()` to configure it. `Filter` compares an attribute with a scalar value, while `SelectFilter` accepts only keys from its options:
+Filament passes the resource's default list to `configureList()`. Use `Filter` to match a scalar value or `SelectFilter` to accept only keys from a set of options:
 
 ```php
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\RecordList;
 
-public function getList(): RecordList
+public function configureList(RecordList $list): RecordList
 {
-    return RecordList::make()
+    return $list
         ->filters([
             SelectFilter::make('status')
                 ->options(['open' => 'Open', 'closed' => 'Closed']),
@@ -212,7 +214,7 @@ Use `only(null)` to restore the inherited selection or `only([])` to return just
 
 To amend inherited filters, pass a callback to `filters()` that receives `array $filters` and returns the new list. Pass an array to replace them, including `[]` to remove them all.
 
-To offer only named lists, return `null` from `getList()` with a `?RecordList` return type. The resource's query restrictions still apply.
+To offer only named lists, declare `configureList(RecordList $list): ?RecordList` and return `null`. The resource's query restrictions still apply.
 
 ## Defining a resource inline
 
@@ -231,7 +233,9 @@ $projects = Resource::make(Project::class)
 
 Each `modifyQueryUsing()` adds a restriction. Add conditions to the supplied builder, without replacing it or applying limits, offsets or unions. To keep a resource class's existing restrictions, start with `ProjectResource::make()`.
 
-Use `slug('work')` to change the inferred slug or `slug(null)` to restore it. Use `list()` and `lists()` to configure lists on an instance, or `list(null)` to remove the default list. Overridden getters take precedence over instance settings.
+Use `slug('work')` to change the inferred slug or `slug(null)` to restore it.
+
+Use `list()` for the default list and `lists()` for named lists. On a resource class, `configureList()` receives a copy of the list you pass to `list()`. Use `list(null)` to disable the default list and skip `configureList()`.
 
 Use `authorizeResourceUsing()` to further restrict resource access or `authorizeRecordUsing()` to restrict individual lookups. Each callback runs after its policy check passes. Calling the same method again replaces the previous callback, keeping the policy check.
 
@@ -266,7 +270,7 @@ function projectNames(Panel $panel): array
 }
 ```
 
-Pass `app('filament.panels.admin')` to `projectNames()` after [checking access](../security/authorizing-users). Direct calls don't run panel middleware. Outside a request, establish the trusted user and any required membership for the duration of the operation.
+Pass `app('filament.panels.admin')` to `projectNames()` after [checking access](../security/authorizing-users). Outside a request, establish the trusted user and any required membership for the duration of the operation.
 
 `find()` returns a `Record` containing the model's `key` and readable `attributes`, or `null` for a missing or unavailable record. Omit `only` to receive all readable attributes.
 

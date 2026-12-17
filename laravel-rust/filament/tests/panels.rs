@@ -4,7 +4,7 @@ mod common;
 
 use filament::forms::{Form, Select, TextInput};
 use filament::navigation::NavigationGroup;
-use filament::schemas::Text;
+use filament::schemas::{Section, Text};
 use filament::{Context, Heroicon, Page, Panel, Subject};
 use laravel::cookie::EncryptCookies;
 use laravel::http::middleware::PreventRequestForgery;
@@ -13,7 +13,7 @@ use laravel::inertia;
 use laravel::session::StartSession;
 use laravel::testing::prelude::*;
 
-use common::Submission;
+use common::{Submission, Submitted};
 
 fn pages() -> [Page; 2] {
     [
@@ -31,6 +31,36 @@ async fn a_panel_redirects_to_its_first_page() {
     app.get("/admin")
         .await
         .assert_redirect_to("/admin/dashboard");
+}
+
+#[laravel::test]
+async fn simple_pages_only_appear_in_navigation_when_registered() {
+    let app = common::app([Panel::new("admin").pages([
+        Page::simple("onboarding"),
+        Page::new("dashboard"),
+        Page::simple("welcome").register_navigation(true),
+    ])]);
+
+    app.get("/admin")
+        .await
+        .assert_redirect_to("/admin/dashboard");
+    app.get("/admin/dashboard")
+        .await
+        .assert_inertia()
+        .missing("page.simple")
+        .equals("panel.navigation.0.items.0.url", "/admin/dashboard")
+        .equals("panel.navigation.0.items.1.url", "/admin/welcome")
+        .missing("panel.navigation.0.items.2");
+    app.get("/admin/welcome")
+        .await
+        .assert_inertia()
+        .equals("page.simple", true)
+        .equals("panel.navigation.0.items.1.active", true);
+    app.get("/admin/onboarding")
+        .await
+        .assert_inertia()
+        .equals("page.simple", true)
+        .equals("page.schema", json!([]));
 }
 
 #[laravel::test]
@@ -266,6 +296,63 @@ struct RoutedRecord {
 #[laravel::query]
 struct RoutedPageQuery {
     record: String,
+}
+
+#[laravel::test]
+async fn direct_submissions_use_the_absolute_key_and_redirect_with_the_original_query() {
+    let submitted = Submitted::default();
+    let app = common::app([Panel::new("admin").pages([
+        Page::new("preferences").content((
+            Form::new("other").submit_directly(true).hidden(true),
+            Section::new("Project")
+                .key("projet + été")
+                .schema([submitted
+                    .form()
+                    .submit_directly(true)
+                    .schema([TextInput::new("code").required(true).min_length(4)])]),
+        )),
+        Page::simple("edit").content([Form::new("settings")
+            .submit_directly(true)
+            .submit_directly(false)]),
+    ])]);
+    let url = "/admin/preferences?record=project%2F42&filters%5B%5D=open&filters%5B%5D=mine";
+    let key = "projet%20%2B%20%C3%A9t%C3%A9.settings";
+    app.get(url)
+        .await
+        .assert_inertia()
+        .component("filament/Page")
+        .missing("page.simple")
+        .equals("page.methodsUrl", url)
+        .equals("page.schema.1.schema.0.props.submitDirectly", true);
+    for invalid in ["other", "settings", "missing", ""] {
+        app.post(url)
+            .header("X-Filament-Form", invalid)
+            .json(json!({"code": "secret"}))
+            .await
+            .assert_not_found();
+    }
+    app.post(url)
+        .from(url)
+        .header("X-Filament-Form", key)
+        .header("X-Inertia", "true")
+        .form([("code", "abc")])
+        .await
+        .assert_redirect_back_with_errors(&["code"])
+        .assert_session_missing("_old_input");
+    assert!(submitted.get().is_none());
+    app.post(url)
+        .header("X-Inertia", "true")
+        .header("X-Filament-Form", key)
+        .form([("code", "secret"), ("form", "other")])
+        .await
+        .assert_redirect_to(url);
+    assert_eq!(submitted.get(), Some(json!({"code":"secret"})));
+    app.get("/admin/edit")
+        .await
+        .assert_inertia()
+        .missing("page.submitUrl")
+        .missing("page.schema.0.props.submitDirectly")
+        .equals("page.methodsUrl", "/admin/edit");
 }
 
 #[laravel::test]

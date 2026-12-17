@@ -4,7 +4,7 @@ title: Checkbox
 
 ## Introduction
 
-The checkbox allows you to interact with a boolean value. It holds `true` or `false`, starts unchecked, and submits `false` when unchecked:
+A checkbox starts unchecked. It submits `true` when checked and `false` when unchecked:
 
 ```php
 use Filament\Forms\Components\Checkbox;
@@ -12,13 +12,15 @@ use Filament\Forms\Components\Checkbox;
 Checkbox::make('is_admin');
 ```
 
-A loaded value checks the box unless it's blank, `false`, `0` or `'0'`, so `1`, `'1'` and `'true'` check it, and `null`, an empty string or an empty array leaves it unchecked. If you save the value with Eloquent, add a `boolean` cast to the model attribute.
+When filling the form, blank values, `false`, `0` and `'0'` leave the box unchecked. Other values, including the string `'false'`, check it.
+
+If you save the value with Eloquent, add a [`boolean` cast](https://laravel.com/docs/eloquent-mutators#attribute-casting) to the model attribute.
 
 See [forms](overview) for filling, submitting, visibility, labels and callbacks.
 
 ## Setting a default value
 
-You may check the box by default with the `default()` method:
+You may check the box with `default(true)` when the form has no value for the field:
 
 ```php
 use Filament\Forms\Components\Checkbox;
@@ -46,7 +48,7 @@ Checkbox::make('is_admin')
 
 ## Checkbox validation
 
-As well as the rules on the [validation](validation) page, a checkbox has rules for whether it must be checked. Because `false` is a value, `required()` accepts an unchecked box.
+An unchecked box has a value, `false`, so [`required()`](validation) accepts it. Use `accepted()` to require `true` or `declined()` to require `false`.
 
 ### Accepted validation
 
@@ -59,7 +61,7 @@ Checkbox::make('terms_of_service')
     ->accepted();
 ```
 
-You may pass a condition to apply the rule only sometimes:
+You may pass a condition to apply the rule only to business accounts:
 
 ```php
 use Filament\Expression;
@@ -73,7 +75,7 @@ Checkbox::make('terms_of_service')
 
 ### Declined validation
 
-You may require the box to be unchecked with the `declined()` method:
+You may require the box to be unchecked with `declined()`. Like `accepted()`, it takes an optional condition:
 
 ```php
 use Filament\Forms\Components\Checkbox;
@@ -86,7 +88,7 @@ Checkbox::make('is_under_18')
 
 ## Allowing one checked item in a repeater
 
-Inside a [repeater](repeater), `fixIndistinctState()` unchecks the box in the other items when the user checks it in one. It also makes the checkbox `distinct()` and `live()`:
+Inside a [repeater](repeater), `fixIndistinctState()` unchecks the box in the other items when the user checks it in one. It also makes the checkbox [`distinct()`](repeater#distinct-state-validation) and `live()`:
 
 ```php
 use Filament\Forms\Components\Checkbox;

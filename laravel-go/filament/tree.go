@@ -108,8 +108,6 @@ type entry struct {
 	entryScope   entryScope
 	// A callback anywhere above this component can replace it on a live update.
 	fromDynamicSchema bool
-	// Built-in suffix actions must be enabled even to open their modal.
-	requiresEnabled bool
 	// dynamic is whether the components inside it come from a
 	// [ComponentBase.Schema] callback.
 	dynamic     bool
@@ -209,6 +207,8 @@ func (e *entry) kind() string {
 // callback returned the components, which the startup checks couldn't check.
 type resolveMode struct {
 	live       bool
+	page       bool // Only the page schema can contain forms that submit directly.
+	direct     bool
 	dynamic    bool
 	ctx        context.Context
 	state      *FormState
@@ -295,12 +295,8 @@ func (t *tree) appendSuffixActions(mode resolveMode) error {
 			}
 			child.ctx = ctx
 		}
-		start := len(t.entries)
 		if err := t.walk(NewSchema(actions...), levels(t.entries[parent].key), owner.container, parent, child); err != nil {
 			return err
-		}
-		for added := start; added < len(t.entries); added++ {
-			t.entries[added].requiresEnabled = true
 		}
 	}
 	if len(t.entries) != before {
@@ -558,6 +554,12 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		switch component := component.(type) {
 		case formComponent:
 			form := component.formBase()
+			if form.submitDirectly && !mode.page {
+				return errors.New("filament: only page forms can use SubmitDirectly")
+			}
+			if form.submitDirectly && form.persistence != nil {
+				return errors.New("filament: use SubmitUsing instead of model persistence when submitting a form directly")
+			}
 			if len(surfaces) > 0 && form.key == "" {
 				return errors.New("filament: a surface owner needs a key")
 			}
@@ -570,8 +572,10 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			index := t.push(here)
 
 			if !mode.live {
+				mode.page = false
+				mode.direct = form.submitDirectly
 				mode.entryScope = entryScope{}
-				if err := t.walk(form.schema, innerKeys, nil, index, mode); err != nil {
+				if err := t.walk(form.schemaWithActions(), innerKeys, nil, index, mode); err != nil {
 					return err
 				}
 			}
@@ -595,6 +599,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			fieldState := with(statePath, component.base().name)
 			here.key = strings.Join(fieldKeys, ".")
 			here.path = strings.Join(fieldState, ".")
+			if mode.direct && (itemSchema != nil || here.upload != nil) {
+				return fmt.Errorf("filament: field %q needs an ordinary form for uploads or collections; remove SubmitDirectly", here.key)
+			}
 			index := t.push(here)
 			// Content slots read the field's siblings, as the field's own callbacks do.
 			if slots := slices.Concat(component.base().contentSlots, component.base().hints.hintSlots("")); len(slots) > 0 {
@@ -728,6 +735,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			if settings.key != "" {
 				innerKeys = with(keys, settings.key)
 				here.key = strings.Join(innerKeys, ".")
+			}
+			if mode.direct && here.upload != nil {
+				return fmt.Errorf("filament: component %q needs an ordinary form for uploads; remove SubmitDirectly", here.key)
 			}
 
 			innerState := statePath
@@ -1190,13 +1200,14 @@ func (t *tree) hiddenDisabled(ctx context.Context, index int, state *FormState) 
 }
 
 // usable reports whether the component at index can run a method. Hidden
-// components and disabled built-in suffix actions return 404. Other disabled
+// components and disabled actions requiring an enabled owner return 404. Other disabled
 // components reject writes with a 403.
 func (t *tree) usable(ctx context.Context, index int, state *FormState, writes bool) (usable, disabled bool, err error) {
 	hidden, disabled, _, err := t.hiddenDisabled(ctx, index, state)
+	action, isAction := t.entries[index].component.(actionComponent)
 
 	switch {
-	case err != nil || hidden || disabled && t.entries[index].requiresEnabled:
+	case err != nil || hidden || disabled && isAction && action.requiresEnabledOwner():
 		return false, false, err
 	case disabled && writes:
 		return false, true, errDisabledComponent()

@@ -45,7 +45,7 @@ pub use html_string::HtmlString;
 pub use icon_position::IconPosition;
 pub use icon_size::IconSize;
 pub use page::Page;
-pub use panel::Panel;
+pub use panel::{Panel, auth};
 pub use schemas::Schema;
 pub use size::Size;
 pub use slide_over_position::SlideOverPosition;

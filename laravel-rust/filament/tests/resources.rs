@@ -361,8 +361,12 @@ async fn shared_modal_placements_bind_the_current_user_and_subject_but_validate_
     assert!(projects.action("quick").is_err());
     let panel = Panel::new("studio")
         .resources([projects])
+        .can_access_panel::<User>(|user: &User| user.id != 3)
         .pages([Page::new("projects").content([normal, quick])]);
-    let app = common::configure([panel])
+    let app = common::configure([])
+        .with_providers(|providers| {
+            providers.add(panel);
+        })
         .with_auth(|auth, _| {
             auth.session::<Users<User>>();
         })
@@ -403,24 +407,17 @@ async fn shared_modal_placements_bind_the_current_user_and_subject_but_validate_
             );
             assert_eq!(Project::find_or_fail(1).await?.name, "x".repeat(limit));
         }
-        let viewer = User {
-            editor: false,
-            ..editor()
-        };
-        app.post("/studio/projects")
-            .acting_as(&viewer)
-            .json(submit(&case.name, "Viewer"))
-            .await
-            .assert_status(403);
-        let outsider = User {
-            organization_id: 9,
-            ..editor()
-        };
-        app.post("/studio/projects")
-            .acting_as(&outsider)
-            .json(submit(&case.name, "Outside"))
-            .await
-            .assert_status(404);
+        for (user, name, status) in [
+            (User { id: 3, ..editor() }, "Blocked", 403),
+            (User { editor: false, ..editor() }, "Viewer", 403),
+            (User { organization_id: 9, ..editor() }, "Outside", 404),
+        ] {
+            app.post("/studio/projects")
+                .acting_as(&user)
+                .json(submit(&case.name, name))
+                .await
+                .assert_status(status);
+        }
         assert_eq!(
             Project::find_or_fail(1).await?.name,
             "x".repeat(case.quick_limit)
@@ -509,7 +506,9 @@ async fn authenticated_recordless_placements_receive_only_validated_input_or_an_
         .fill_form([("category", "Books")])
         .handler(sync_category);
     let projects = Arc::new(scoped_projects().actions([&sync, &category]));
-    let panel = Panel::new("studio").actions([&sync, &category]);
+    let panel = Panel::new("studio")
+        .can_access_panel::<User>(true)
+        .actions([&sync, &category]);
     let actions = [
         sync.for_user(&panel).unwrap(),
         sync.for_user(&projects).unwrap().key("resourceSync"),
@@ -523,7 +522,11 @@ async fn authenticated_recordless_placements_receive_only_validated_input_or_an_
     ];
     // Placements keep their resource alive, so its registration cannot be replaced in place.
     assert!(Arc::try_unwrap(projects).is_err());
-    let app = common::app([panel.pages([Page::new("settings").content(actions)])]);
+    let app = common::configure([])
+        .with_providers(|providers| {
+            providers.add(panel.pages([Page::new("settings").content(actions)]));
+        })
+        .create();
     let user = editor();
     for key in ["sync", "resourceSync", "all"] {
         let response = app
@@ -636,7 +639,9 @@ async fn panel_and_resource_actions_accept_recordless_handlers_with_or_without_i
 #[laravel::test]
 async fn a_panel_scopes_lookups_and_lists_to_the_user_authenticated_on_each_request() {
     let projects = scoped_projects();
-    let panel = Panel::new("staff").resources([projects]);
+    let panel = Panel::new("staff")
+        .resources([projects])
+        .can_access_panel::<User>(|user: &User| user.id != 3);
     let staff = panel.clone();
     let summary = Text::new(move |context: Context| {
         let staff = staff.clone();
@@ -652,11 +657,18 @@ async fn a_panel_scopes_lookups_and_lists_to_the_user_authenticated_on_each_requ
             ))
         }
     });
-    let app = common::configure([panel.pages([Page::new("summary").content([summary])])])
+    let app = common::configure([])
+        .with_providers(|providers| {
+            providers.add(panel.pages([Page::new("summary").content([summary])]));
+        })
         .with_migrations(migrations())
         .create();
     app.scope(async || {
         seed().await?;
+        app.get("/staff/summary")
+            .acting_as(&User { id: 3, ..editor() })
+            .await
+            .assert_forbidden();
         for (id, organization_id, expected) in [
             (1, 7, "selected: true, total: 6"),
             (2, 9, "selected: false, total: 1"),

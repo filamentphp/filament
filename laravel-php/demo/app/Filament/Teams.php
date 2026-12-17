@@ -30,9 +30,9 @@ class Teams extends Page
         return 'Teams';
     }
 
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()->components([
+        return $schema->components([
             Section::make('Workspace teams')
                 ->description('Organize your teams and the people in each one.')
                 ->schema([

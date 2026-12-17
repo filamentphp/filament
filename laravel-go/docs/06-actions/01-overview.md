@@ -98,6 +98,8 @@ Filament runs pending field hooks before a writing action. Use `filament.NewMeth
 
 `Action()`, `URL()`, `Submit()` and `Close()` replace one another. Use `WithoutAction()` to clear the operation.
 
+Use `RequiresEnabledOwner(true)` to make all server methods, including opening a modal, return `404` when the action or a component around it is disabled. This also applies to read-only methods.
+
 ### Passing arguments
 
 Use `Arguments()` to set default arguments. Read them using `ctx.MountArguments()`.
@@ -429,7 +431,7 @@ Filament requires an authenticated caller and loads a fresh model through the [r
 
 ### Placing a shared action in a schema
 
-Use `actions.Lookup()` to customize a copy. The action takes its record key from the saved [subject](../forms/subjects) and its input from the validated modal form:
+Use `actions.Lookup()` to customize a copy. The action takes its record key from the saved [subject](../forms/subjects), the signed-in user from the request and its input from the validated modal form:
 
 ```go
 import (
@@ -466,6 +468,8 @@ Keep the action you registered so Go knows its input and result types. You can r
 For example, after validating an import row, call `project, err := rename.Run(ctx, projects, id, RenameInput{Name: row["display_name"]})`.
 
 `Run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. In a job, supply the same [verified scope](../resources/overview#reading-records-outside-a-request) and use `ctx = auth.WithUser(ctx, &user)` with a trusted user.
+
+Direct calls don't run panel middleware or check [`CanAccessPanel()`](../panels/authentication). Enforce permissions that apply to every caller in the handler.
 
 For a handler that needs a record but no input, use `RecordHandler()` and call `Run(ctx, projects, id)`.
 

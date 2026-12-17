@@ -206,6 +206,16 @@ func TestActionInputDefaultsRejectUnsupportedSchemasWithoutResolvingThem(t *test
 	}
 }
 
+func TestActionsCanRequireAnEnabledOwnerEvenForReads(t *testing.T) {
+	read := filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "details", nil })
+	client := newPage(t, schemas.NewSection("Project").Disabled(true).Schema(filament.NewSchema(
+		actions.NewAction("locked").Action(read).RequiresEnabledOwner(true),
+		actions.NewAction("preview").Action(read).RequiresEnabledOwner(true).RequiresEnabledOwner(false),
+	)))
+	client.PostJSON(methodsURL, call("locked", "action", nil, nil)).AssertNotFound()
+	client.PostJSON(methodsURL, call("preview", "action", nil, nil)).AssertOK().AssertJSONPath("result", "details")
+}
+
 func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *testing.T) {
 	dynamic := func(*filament.Context) ([]filament.Component, error) {
 		t.Error("startup evaluated a dynamic schema")
@@ -1462,6 +1472,28 @@ func TestNestedSavesSurviveHandoffAndEncodingFailuresWithoutReturningDrafts(t *t
 	}
 }
 
+func TestMountedSurfacesRejectDirectFormsAtStartupAndWhenResolvingDynamicSchemas(t *testing.T) {
+	const want = "only page forms can use SubmitDirectly"
+	body := []filament.Component{schemas.NewSection("Invitation").Schema(filament.NewSchema(
+		forms.NewForm("invitation").SubmitDirectly(true),
+	))}
+	open := actions.NewAction("open").Modal(schemas.NewModal().Schema(body))
+	panel := filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(open)))
+	if err := startupError(panel); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got %v, want error containing %q", err, want)
+	}
+
+	modal := schemas.NewModal().Schema(func(*filament.Context) ([]filament.Component, error) {
+		return body, nil
+	})
+	client := newPage(t, actions.NewAction("open").Modal(modal))
+	client.Get(editPage).AssertOK()
+	response := client.PostJSON(methodsURL, call("open", "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertInternalServerError()
+	if len(response.Reported) != 1 || !strings.Contains(response.Reported[0].Error(), want) {
+		t.Errorf("got %v, want error containing %q", response.Reported, want)
+	}
+}
+
 func TestOnlyThePrimaryFormClosesAModalWithAHandoff(t *testing.T) {
 	body := []filament.Component{forms.NewForm("editor"), forms.NewForm("secondary")}
 	client := newPage(t,
@@ -1654,7 +1686,8 @@ func TestOnlyUsedDefaultFooterActionsAreCustomizedAndKeepTheirKeys(t *testing.T)
 
 func TestModalFooterActionsUseTheChosenLocalFormWithoutChangingSharedSchemas(t *testing.T) {
 	editor := forms.NewForm("editor").Schema([]filament.Component{forms.NewTextInput("title").Required(true)})
-	other := forms.NewForm("other").Schema([]filament.Component{forms.NewTextInput("title").Default("Other").Required(true)})
+	other := forms.NewForm("other").Schema([]filament.Component{forms.NewTextInput("title").Default("Other").Required(true)}).
+		SubmitAction(func(action *actions.Action) *actions.Action { return action.Link() })
 	group := actions.NewActionGroup("tools").ParentForm(false).ParentForm("details.other").
 		Disabled(filament.State("title").Is("Locked")).Hidden(filament.State("title").Is("Hidden")).
 		Actions(func(ctx *filament.Context) ([]filament.Component, error) {
@@ -1689,6 +1722,7 @@ func TestModalFooterActionsUseTheChosenLocalFormWithoutChangingSharedSchemas(t *
 	client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil)).AssertOK().
 		AssertJSONPath("result.schema.0.schema.1.schema.0.key", "editor.modalFooter.reset").
 		AssertJSONPath("result.schema.1.schema.0.schema.1.schema.0.schema.0.props.label", "Other").
+		AssertJSONPath("result.schema.1.schema.0.schema.2.schema.0.key", "details.other.submitAction.submit").
 		AssertJSONPath("result.schema.2.schema.1.props.form", "editor").
 		AssertJSONPath("result.schema.2.schema.2.props.action", "details.other.modalFooter.tools").
 		AssertJSONPath("result.schema.2.schema.3.props.submit", true)

@@ -136,10 +136,13 @@ it('uses the panel request user for both the handler and its query, including di
     $rename = $this->projects->getAction('rename');
     $sync = Action::make('sync')->action(SyncCatalogue::class);
     $direct = Action::make('direct')->authorize('rename')->action(static fn () => $rename->run(42, ['name' => 'Direct'])->name);
-    Panel::make('studio')->middleware([ResolvePanelUser::class])->pages([
-        Page::make('projects')->content([$direct, $sync]),
-        Page::make('guest')->content([$sync]),
-    ])->register();
+    Panel::make('studio')
+        ->middleware([ResolvePanelUser::class])
+        ->canAccessPanel(static fn (User $user): bool => $user->organization === 7)
+        ->pages([
+            Page::make('projects')->content([$direct, $sync]),
+            Page::make('guest')->content([$sync]),
+        ])->register();
 
     $this->postJson('/studio/projects', ['component' => 'direct', 'method' => 'action'])
         ->assertOk()->assertJsonPath('result', 'Direct');
@@ -196,10 +199,13 @@ it('validates two modal placements separately and keeps the saved model off the 
     });
     $quick = (clone $normal)->link()->schema([TextInput::make('name')->required()->maxLength(40)]);
 
-    Panel::make('studio')->middleware([VerifyOrganization::class])->pages([
-        Page::make('projects')->content([$normal]),
-        Page::make('quick')->content([$quick]),
-    ])->register();
+    Panel::make('studio')
+        ->middleware([VerifyOrganization::class])
+        ->canAccessPanel(static fn (User $user): bool => $user->getAuthIdentifier() !== 3)
+        ->pages([
+            Page::make('projects')->content([$normal]),
+            Page::make('quick')->content([$quick]),
+        ])->register();
 
     $submit = fn (string $page, string $name) => $this->postJson('/studio/' . $page . '?organization=7', [
         'component' => 'rename', 'method' => 'applySurface',
@@ -209,6 +215,10 @@ it('validates two modal placements separately and keeps the saved model off the 
     ]);
 
     $submit('projects', 'Guest')->assertUnauthorized();
+    $blocked = new User(7, true);
+    $blocked->id = 3;
+    $this->actingAs($blocked);
+    $submit('projects', 'Blocked')->assertForbidden();
     $this->actingAs($this->editor);
 
     foreach (['projects' => $this->case['defaultLimit'], 'quick' => $this->case['quickLimit']] as $page => $limit) {

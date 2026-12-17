@@ -10,6 +10,7 @@
         <env name="APP_KEY" value="base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="/>
         <env name="DB_CONNECTION" value="sqlite"/>
         <env name="DB_DATABASE" value=":memory:"/>
+        <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="CACHE_STORE" value="array"/>
         <env name="FILAMENT_DEMO_S3" value="false" force="true"/>

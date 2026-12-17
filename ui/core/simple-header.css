@@ -1,0 +1,26 @@
+.fi-simple-header {
+    @apply gap-fi-field flex flex-col items-center text-center;
+
+    & .fi-logo {
+        @apply mb-fi-field text-balance;
+    }
+}
+
+.fi-simple-header-heading {
+    @apply text-fi-heading m-0 text-balance;
+
+    font-weight: var(--font-weight-semibold, 600);
+    letter-spacing: var(--fi-letter-spacing-heading);
+}
+
+.fi-simple-header-subheading {
+    @apply text-fi-label min-w-0 text-pretty;
+
+    & > .fi-sc:not([data-columns], [data-gap]) {
+        @apply gap-1;
+    }
+
+    & .fi-btn-link {
+        @apply min-h-0;
+    }
+}

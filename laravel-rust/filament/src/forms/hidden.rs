@@ -1,0 +1,46 @@
+use super::{BoxFuture, Field, FieldBase, FieldName, ResolvedField};
+use crate::Context;
+use crate::props::Props;
+
+/// A value submitted without a visible control. The user can still change it.
+#[derive(Clone, Debug)]
+pub struct Hidden {
+    field: FieldBase,
+}
+
+crate::field_builders!(Hidden);
+
+impl Hidden {
+    /// Creates a hidden input for the form value `name`.
+    #[must_use]
+    pub fn new(name: impl Into<FieldName>) -> Self {
+        Self {
+            field: FieldBase::new("hidden", name),
+        }
+    }
+}
+
+impl Field for Hidden {
+    fn base(&self) -> &FieldBase {
+        &self.field
+    }
+
+    fn base_mut(&mut self) -> &mut FieldBase {
+        &mut self.field
+    }
+
+    fn supports_local_items(&self) -> bool {
+        true
+    }
+
+    fn has_fixed_default(&self) -> bool {
+        self.field
+            .default
+            .as_ref()
+            .is_none_or(|default| default.value().is_some())
+    }
+
+    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async { Ok(Props::new()) })
+    }
+}

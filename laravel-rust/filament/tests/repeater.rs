@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{
-    BoxFuture, Field, FieldBase, Form, Repeater, ResolvedField, Select, TextInput,
+    BoxFuture, Field, FieldBase, Form, Hidden, Repeater, ResolvedField, Select, TextInput,
 };
 use filament::props::Props;
 use filament::schemas::{Component, CustomComponent, Section, TableColumn, Text, UnorderedList};
@@ -482,6 +482,7 @@ async fn only_the_collection_whose_new_items_need_server_defaults_defers_additio
     let app = common::form_app(
         Form::new("settings").schema([Repeater::new("teams").default_items(0_usize).schema((
             TextInput::new("team").default("New team"),
+            Hidden::new("source").default(json!("manual")),
             Repeater::new("members").default_items(0_usize).schema((
                 Section::new("Profile").state_path("data").schema([
                     TextInput::new("name")
@@ -511,6 +512,7 @@ async fn only_the_collection_whose_new_items_need_server_defaults_defers_additio
             "page.schema.0.props.localItems.state",
             json!({
                 "teams.__fi__.team": "New team",
+                "teams.__fi__.source": "manual",
                 "teams.__fi__.members": ["__fi__"],
                 "teams.__fi__.members.__fi__.tags": ["__fi__"],
                 "teams.__fi__.members.__fi__.tags.__fi__.tag": "New"

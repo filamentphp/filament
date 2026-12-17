@@ -15,4 +15,5 @@ var All = []db.Migration{
 	{Name: "2026_12_12_000001_create_projects_table", Run: createProjectsTable},
 	{Name: "2026_12_12_000002_create_tasks_table", Run: createTasksTable},
 	{Name: "2026_12_12_000003_create_project_briefs_table", Run: createProjectBriefsTable},
+	{Name: "2026_12_17_000001_add_is_admin_to_users", Run: addIsAdminToUsers},
 }

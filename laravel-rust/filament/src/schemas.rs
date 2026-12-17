@@ -2,6 +2,7 @@
 
 mod badge;
 mod button;
+mod center;
 mod display_items;
 mod dropdown;
 mod dropdown_item;
@@ -11,6 +12,7 @@ mod layout;
 mod link;
 mod modal;
 mod section;
+mod simple_header;
 mod surface;
 mod table_column;
 mod text;
@@ -38,6 +40,7 @@ use crate::{Alignment, Context, Subject, Upload};
 
 pub use badge::Badge;
 pub use button::Button;
+pub use center::Center;
 pub use display_items::{DisplayItem, DisplayItems};
 pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};
 pub use dropdown_item::DropdownItem;
@@ -50,8 +53,10 @@ pub(crate) use layout::SchemaLayout;
 pub(crate) use layout::Spacing;
 pub use layout::{Breakpoint, Responsive, Span};
 pub use link::Link;
+pub(crate) use modal::DefaultAction;
 pub use modal::{FooterAction, Modal, ModalConfiguration};
 pub use section::{HeadingLevel, Section};
+pub use simple_header::SimpleHeader;
 pub(crate) use surface::{Dispatch, Surface, Surfaces};
 pub use table_column::{TableColumn, TableColumnWidth};
 pub use text::{Text, TextContent};

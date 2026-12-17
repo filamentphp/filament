@@ -873,6 +873,8 @@ TextInput::make('slug')
     ->showAllValidationMessages();
 ```
 
+If you [submit the form directly](../panels/pages#submitting-a-form-directly), also set `protected $withAllErrors = true;` in `App\Http\Middleware\HandleInertiaRequests`. On every page that uses this middleware, Inertia then sends each field's errors as an array instead of a single string.
+
 ### Allowing HTML in validation messages
 
 By default, validation messages are rendered as plain text. To render them as HTML, such as to include a link, use the `allowHtmlValidationMessages()` method:

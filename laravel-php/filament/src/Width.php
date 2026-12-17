@@ -50,6 +50,10 @@ enum Width: string
                 $value = $value->value;
             }
 
+            if (is_string($value) && blank($value)) {
+                return null;
+            }
+
             if ($value !== null && (! is_string($value) || self::tryFrom($value) === null)) {
                 throw new LogicException(sprintf('Unsupported width [%s].', var_export($value, true)));
             }

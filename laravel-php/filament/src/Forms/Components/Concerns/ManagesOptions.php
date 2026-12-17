@@ -300,9 +300,7 @@ trait ManagesOptions
             $action = $result ?? $action;
         }
 
-        $action->requiresEnabled = true;
-
-        return $action;
+        return $action->requiresEnabledOwner();
     }
 
     public function getCreateOptionActionForm(Context $context, Schema $schema): Schema

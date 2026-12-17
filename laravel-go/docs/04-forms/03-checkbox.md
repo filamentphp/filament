@@ -4,7 +4,7 @@ title: Checkbox
 
 ## Introduction
 
-The checkbox allows you to interact with a boolean value. It holds `true` or `false`, starts unchecked, and submits `false` when unchecked, which decodes as a `bool`:
+A checkbox starts unchecked. It submits `true` when checked and `false` when unchecked:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -12,19 +12,21 @@ import "github.com/filamentphp/filament-laravel-go/forms"
 forms.NewCheckbox("is_admin")
 ```
 
+Use a `bool` in your submission type:
+
 ```go
 type settings struct {
 	IsAdmin bool `json:"is_admin"`
 }
 ```
 
-A loaded value checks the box unless it's blank, `false`, `0` or `"0"`, so `1`, `"1"` and `"true"` check it, and `nil`, an empty string or an empty list leaves it unchecked.
+When filling the form, blank values, `false`, `0` and `"0"` leave the box unchecked. Other values, including the string `"false"`, check it.
 
 See [forms](overview) for filling, submitting, visibility, labels and callbacks.
 
 ## Setting a default value
 
-You may check the box by default with the `Default()` method:
+You may check the box with `Default(true)` when the form has no value for the field:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -52,7 +54,7 @@ forms.NewCheckbox("is_admin").
 
 ## Checkbox validation
 
-As well as the rules on the [validation](validation) page, a checkbox has rules for whether it must be checked. Because `false` is a value, `Required(true)` accepts an unchecked box.
+An unchecked box has a value, `false`, so [`Required(true)`](validation) accepts it. Use `Accepted(true)` to require `true` or `Declined(true)` to require `false`.
 
 ### Accepted validation
 
@@ -65,7 +67,7 @@ forms.NewCheckbox("terms_of_service").
 	Accepted(true)
 ```
 
-You may pass a condition to apply the rule only sometimes:
+You may pass a condition to apply the rule only to business accounts:
 
 ```go
 import (
@@ -81,7 +83,7 @@ forms.NewCheckbox("terms_of_service").
 
 ### Declined validation
 
-You may require the box to be unchecked with the `Declined()` method:
+You may require the box to be unchecked with `Declined(true)`. Like `Accepted()`, it takes a condition:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -94,7 +96,7 @@ forms.NewCheckbox("is_under_18").
 
 ## Allowing one checked item in a repeater
 
-Inside a [repeater](repeater), `FixIndistinctState()` unchecks the box in the other items when the user checks it in one. It also makes the checkbox `Distinct()` and `Live()`:
+Inside a [repeater](repeater), `FixIndistinctState(true)` unchecks the box in the other items when the user checks it in one. It also makes the checkbox [`Distinct()`](repeater#distinct-state-validation) and `Live(true)`:
 
 ```go
 import (
@@ -104,7 +106,8 @@ import (
 
 forms.NewRepeater("members").
 	Schema([]filament.Component{
-		forms.NewCheckbox("is_owner").FixIndistinctState(true),
+		forms.NewCheckbox("is_owner").
+			FixIndistinctState(true),
 	})
 ```
 

@@ -56,6 +56,8 @@ Each call to `Resources()` adds to the panel. Slugs must be unique within it and
 
 ## Authorizing resource access
 
+Direct calls to a resource don't run panel middleware or check [`CanAccessPanel()`](../panels/authentication). Check the caller's access before reading records outside the panel.
+
 Use `AuthorizeResourceUsing()` to check access before `Find()` or `Paginate()` runs a query. Return `nil` to allow access or a Laravel `*auth.Denial` to deny it, for example with `auth.Authorize()` or `auth.Allow()`.
 
 On denial, `Find()` returns `nil, nil` and `Paginate()` returns the original denial with its message and status. Both return any other error to the caller.

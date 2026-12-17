@@ -156,7 +156,7 @@ class ResolvedComponent
 
     public function isHidden(Context $context, FormState $state): bool
     {
-        if ($this->component instanceof Action && $this->component->requiresEnabled && $this->isDisabled($context, $state)) {
+        if ($this->component instanceof Action && $this->component->doesRequireEnabledOwner() && $this->isDisabled($context, $state)) {
             return true;
         }
 

@@ -16,6 +16,8 @@ mod section_slots;
 mod select_defaults;
 #[path = "conformance/subjects.rs"]
 mod subjects;
+#[path = "common/user.rs"]
+mod user;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -36,12 +38,12 @@ use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Component, CustomComponent, HeadingLevel, Method, Section, Span, TableColumn, Text,
-    UnorderedList,
+    Breakpoint, Center, Component, CustomComponent, HeadingLevel, Method, Section, Span,
+    TableColumn, Text, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, Heroicon, HtmlString, IconPosition,
-    IconSize, Page, Panel, Schema, TextSize, Upload,
+    IconSize, Page, Panel, Schema, TextSize, Upload, Width,
 };
 use laravel::http::client::Attachment;
 use laravel::storage;
@@ -51,6 +53,8 @@ use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, Val
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+use user::User;
 
 /// The fixture panel, also built by `laravel-php/filament/tests/ConformanceTest.php` and
 /// `laravel-go/filament/conformance_test.go`. Its form fills
@@ -881,23 +885,51 @@ fn checkboxes() -> Page {
     Page::new("checkboxes").content([recording_into(
         "checkboxes",
         vec![
-            Checkbox::new("terms").accepted(true).into(),
-            Checkbox::new("newsletter").into(),
-            Checkbox::new("minor").declined(true).into(),
-            Checkbox::new("confirmed").required(true).into(),
-            Checkbox::new("stacked").inline(false).into(),
+            Checkbox::new("terms")
+                .one_of(["1"])
+                .same("locked")
+                .accepted(true)
+                .show_all_validation_messages(true)
+                .validation_messages([("accepted", "Accept the :attribute to continue.")])
+                .into(),
+            Checkbox::new("newsletter").accepted(true).accepted(false).into(),
+            Checkbox::new("minor")
+                .declined(true)
+                .declined(|context: Context| async move { Ok(context.get("strict") == true) })
+                .show_all_validation_messages(true)
+                .into(),
+            Checkbox::new("confirmed").required(true).show_all_validation_messages(true).into(),
+            Checkbox::new("stacked").inline(strict()).inline(false).into(),
             Checkbox::new("strict").into(),
             Checkbox::new("consent")
+                .accepted(true)
+                .same("strict")
                 .accepted(strict())
                 .inline(strict())
                 .into(),
             Checkbox::new("locked")
                 .default(value(true).is_true())
                 .disabled(true)
+                .inline_label(|_: Context| async { Ok(true) })
+                .inline(|_: Context| async {
+                    Err(laravel::Error::msg("an inline label overrides the checkbox layout"))
+                })
                 .into(),
             Repeater::new("members")
                 .default_items(0)
-                .schema([Checkbox::new("lead").fix_indistinct_state(true)])
+                .schema([
+                    Checkbox::new("lead")
+                        .fix_indistinct_state(false)
+                        .declined(state("active").is(false))
+                        .fix_indistinct_state(true)
+                        .after_state_updated(|context| async move {
+                            context.set("/strict", context.get("/members.a.lead") == false);
+                            Ok(())
+                        }),
+                    Checkbox::new("active")
+                        .fix_indistinct_state(true)
+                        .fix_indistinct_state(false),
+                ])
                 .into(),
         ],
         received,
@@ -4651,6 +4683,41 @@ fn navigation() -> Panel {
                 .navigation_icon(Heroicon::ChartBar)
                 .navigation_sort(2),
             Page::new("audit").register_navigation(false),
+            Page::new("join").register_navigation(false).content([
+                Form::new("invitation")
+                    .submit_directly(true)
+                    .schema([TextInput::new("code").required(true).min_length(5)])
+                    .submit_using(|_, data: Value| async move {
+                        if data["code"] == "expired" {
+                            return Err(InvalidInput::new()
+                                .with("code", "Invitation expired.")
+                                .into());
+                        }
+                        Ok(())
+                    }),
+                Form::new("contact")
+                    .submit_action(|action: Action| action.disabled(state("code").is_blank()))
+                    .submit_action_label("Send")
+                    .schema([TextInput::new("code").required(true)]),
+                Form::new("other")
+                    .submit_directly(true)
+                    .submit_action(false)
+                    .schema([TextInput::new("code").required(true)]),
+            ]),
+            Page::simple("welcome").content([Center::new().max_width(Width::Large).schema([
+                Form::new("project").schema((
+                    TextInput::new("name").required(true),
+                    Repeater::new("tasks")
+                        .default_items(0)
+                        .schema([Center::new()
+                            .max_width(when(
+                                state("title").is_filled(),
+                                Width::Medium,
+                                Width::Small,
+                            ))
+                            .schema([TextInput::new("title")])]),
+                )),
+            ])]),
             Page::new("overview")
                 .title("Overview")
                 .heading("Welcome back")
@@ -4662,6 +4729,48 @@ fn navigation() -> Panel {
                 .navigation_sort(-5),
             Page::new("posts").navigation_group("Content"),
         ])
+}
+
+fn projects() -> Panel<User> {
+    Panel::new("projects")
+        .brand_name("Projects")
+        .login::<User>()
+        .can_access_panel(true)
+        .revealable_passwords(false)
+        .login_page(|page| {
+            page.form(|fields| {
+                (
+                    fields
+                        .email
+                        .label("Work email")
+                        .helper_text("Use your company address."),
+                    fields.password,
+                )
+            })
+            .form_content_component(|form| {
+                form.submit_using(|_, data: Value| async move {
+                    if data["email"] != "asha@example.com" {
+                        return Err(InvalidInput::new()
+                            .with("email", "Use your company address.")
+                            .into());
+                    }
+                    Ok(())
+                })
+            })
+            .content(|header, form, _| {
+                Schema::new((
+                    header.heading("Welcome back"),
+                    Section::new("").schema((
+                        Text::new("Sign in to view your projects."),
+                        form.submit_action_label("Continue")
+                            .submit_action(|action: Action| {
+                                action.icon(Heroicon::ArrowRight).color(Color::Success)
+                            }),
+                    )),
+                ))
+                .columns(2)
+            })
+        })
 }
 
 #[laravel::test]
@@ -4686,7 +4795,17 @@ async fn every_conformance_case_passes() {
             .to_string();
         let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
-        let app = common::app([fixture(), navigation()]);
+        let app = user::configure([fixture(), navigation()])
+            .with_providers(|providers| {
+                providers.add(
+                    Panel::new("staff")
+                        .brand_name("Staff")
+                        .login::<User>()
+                        .can_access_panel(true),
+                );
+                providers.add(projects());
+            })
+            .create();
         let steps = case["steps"].as_array_mut().expect("steps");
         if steps
             .iter()

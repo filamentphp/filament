@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // itemCount validates how many items a field holds, unlike [filament.FieldBase.MaxItemsForProcessing],
@@ -17,8 +18,8 @@ type itemCount struct {
 // props returns the limits as the browser receives them.
 func (c itemCount) props() map[string]any {
 	return map[string]any{
-		"minItems": filament.MapProp(c.min, positiveOrNull),
-		"maxItems": filament.MapProp(c.max, positiveOrNull),
+		"minItems": filament.MapProp(c.min, wire.PositiveOrNull),
+		"maxItems": filament.MapProp(c.max, wire.PositiveOrNull),
 	}
 }
 

@@ -240,7 +240,7 @@ class Section extends Component
         }
 
         $this->slot($name, $components instanceof Closure
-            ? fn (Context $context): Schema => Slot::toContentSchema($this->evaluate($components, $context))
+            ? static fn (Context $context, Section $component): Schema => Slot::toContentSchema($component->evaluate($components, $context))
             : Slot::toContentSchema($components));
 
         if (! in_array($name, ['afterHeader', 'footer'], true)) {

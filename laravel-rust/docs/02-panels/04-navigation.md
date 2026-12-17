@@ -4,7 +4,7 @@ title: Navigation
 
 ## Introduction
 
-Filament adds each [page](pages) to the panel's navigation using its title as the label.
+Filament adds [pages](pages) to the panel's navigation using their titles as labels. [Simple pages](pages#using-a-simple-page) are hidden by default.
 
 ## Customizing the page navigation label
 

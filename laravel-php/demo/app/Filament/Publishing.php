@@ -23,7 +23,7 @@ class Publishing extends Page
         return 'Publishing';
     }
 
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
         $people = static function (Request $request): array {
             $reviewers = $request->session()->get('reviewers');
@@ -31,7 +31,7 @@ class Publishing extends Page
             return is_array($reviewers) ? array_filter($reviewers, is_string(...)) : [1 => 'Ada Lovelace', 2 => 'Alan Turing', 3 => 'Grace Hopper'];
         };
 
-        return Schema::make()->components([
+        return $schema->components([
             Section::make('Publication settings')
                 ->description('Choose where your publication appears and who reviews it.')
                 ->schema([

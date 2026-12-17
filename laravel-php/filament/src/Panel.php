@@ -4,9 +4,12 @@ namespace Filament;
 
 use BackedEnum;
 use Filament\Actions\Concerns\HasActions;
+use Filament\Auth\Pages\AuthPage;
+use Filament\Http\AuthenticatePanel;
 use Filament\Http\MethodController;
 use Filament\Http\PageController;
 use Filament\Navigation\NavigationGroup;
+use Filament\Panel\Concerns\HasAuth;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -18,6 +21,7 @@ use UnitEnum;
 class Panel
 {
     use HasActions;
+    use HasAuth;
 
     protected string $path;
 
@@ -42,12 +46,28 @@ class Panel
     public function __construct(protected string $id)
     {
         $this->path = '/' . trim($id, '/');
-        $this->pages = [Page::make('dashboard')];
+        $this->pages([Page::make('dashboard')]);
     }
 
     public static function make(string $id): static
     {
         return app(static::class, ['id' => $id]);
+    }
+
+    public function getId(): string
+    {
+        return $this->id;
+    }
+
+    /** @internal */
+    public static function fromRequest(Request $request): self
+    {
+        /** @var string $id */
+        $id = $request->route('filamentPanel');
+        /** @var self $panel */
+        $panel = app('filament.panels.' . $id);
+
+        return $panel;
     }
 
     public function path(string $path): static
@@ -89,7 +109,17 @@ class Panel
     /** @param list<Page | class-string<Page>> $pages */
     public function pages(array $pages): static
     {
-        $this->pages = array_map(static fn (Page | string $page): Page => is_string($page) ? app($page) : $page, $pages);
+        $this->pages = array_map(static function (Page | string $page): Page {
+            if (is_string($page) && ! is_a($page, AuthPage::class, true)) {
+                $page = app($page);
+            }
+
+            if (is_string($page) || $page instanceof AuthPage) {
+                throw new LogicException('Register account pages using their authentication methods instead of `pages()`.');
+            }
+
+            return $page;
+        }, $pages);
 
         return $this;
     }
@@ -129,7 +159,7 @@ class Panel
             throw new LogicException("More than one panel has the ID [{$this->id}]. Give one of them another ID.");
         }
 
-        $slugs = [];
+        $slugs = $this->validateAuth();
 
         foreach ($this->pages as $page) {
             if (isset($slugs[$page->getSlug()])) {
@@ -146,13 +176,25 @@ class Panel
             return;
         }
 
-        Route::middleware([$this->middlewareGroup, ...$this->middleware])
+        $middleware = [$this->middlewareGroup, ...$this->middleware];
+
+        if (isset($this->authPages['login'])) {
+            Route::middleware($middleware)->prefix($this->path)->name('filament.' . $this->id . '.auth.')->group($this->registerAuthRoutes(...));
+        }
+
+        if ($this->canAccessPanel !== null) {
+            $middleware[] = AuthenticatePanel::class;
+        }
+
+        Route::middleware($middleware)
             ->name('filament.' . $this->id)
             ->group(function (): void {
                 if ($this->pages !== []) {
                     // Like Classic, the panel's path goes to the first navigation item.
                     $first = $this->url($this->getNavigation()[0]['pages'][0] ?? $this->pages[0]);
-                    Route::get($this->path, static fn (): RedirectResponse => app(RedirectResponse::class, ['url' => $first]))->name('.home');
+                    Route::get($this->path, static fn (): RedirectResponse => app(RedirectResponse::class, ['url' => $first]))
+                        ->defaults('filamentPanel', $this->id)
+                        ->name('.home');
                 }
 
                 foreach ($this->pages as $page) {
@@ -171,27 +213,29 @@ class Panel
 
     public function render(Request $request, string $slug): Response
     {
-        foreach ($this->pages as $page) {
-            if ($page->getSlug() !== $slug) {
-                continue;
-            }
+        $page = $this->getPage($slug);
 
-            $methodsUrl = $this->url($page);
+        return $this->renderPage($request, $page, $this->pageUrl($request, $page), $this->getProps($page));
+    }
 
-            if (($queryString = $request->getQueryString()) !== null) {
-                $methodsUrl .= '?' . $queryString;
-            }
+    /** @internal */
+    public function pageUrl(Request $request, Page $page): string
+    {
+        $query = $request->getQueryString();
 
-            return Inertia::render('filament/Page', [
-                'panel' => $this->getProps($page),
-                'page' => $page->getProps(app(Context::class, ['request' => $request]), $methodsUrl),
-            ])->withViewData('filament', [
-                'theme' => $this->viteTheme,
-                'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
-            ]);
-        }
+        return $this->url($page) . ($query === null ? '' : '?' . $query);
+    }
 
-        abort(404);
+    /** @param array<string, mixed> $panel */
+    protected function renderPage(Request $request, Page $page, string $url, array $panel): Response
+    {
+        return Inertia::render('filament/Page', [
+            'panel' => $panel,
+            'page' => $page->getProps(app(Context::class, ['request' => $request]), $url),
+        ])->withViewData('filament', [
+            'theme' => $this->viteTheme,
+            'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
+        ]);
     }
 
     protected function url(Page $page): string
@@ -316,10 +360,10 @@ class Panel
         ];
     }
 
-    /** @return array{id: string, path: string, brandName: string, navigation: list<array{label?: string, icon?: string, items: list<array{label: string, url: string, icon?: string, active: bool}>}>} */
-    public function getProps(Page $current): array
+    /** @return array<string, mixed> */
+    public function getProps(?Page $current, bool $showActions = true): array
     {
-        $navigation = array_map(fn (array $group): array => [
+        $navigation = $current === null ? [] : array_map(fn (array $group): array => [
             ...($group['label'] === null ? [] : ['label' => $group['label']]),
             ...($group['icon'] === null ? [] : ['icon' => static::serializeIcon($group['icon'])]),
             'items' => array_map(function (Page $page) use ($current): array {
@@ -339,6 +383,7 @@ class Panel
             'id' => $this->id,
             'path' => $this->path,
             'brandName' => $this->getBrandName(),
+            ...($showActions && $this->logoutAction ? ['actions' => Schema::render([$this->logoutAction], app(Context::class))] : []),
             'navigation' => $navigation,
         ];
     }

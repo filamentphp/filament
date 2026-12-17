@@ -10,6 +10,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Tree;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Str;
+use ReflectionMethod;
 use UnitEnum;
 
 class Page
@@ -165,7 +166,19 @@ class Page
 
     public function getContent(): Schema
     {
-        return Schema::from($this->content);
+        // Only copy existing components when a page hook can modify them.
+        $schema = match (true) {
+            $this->content === [] => Schema::make(),
+            new ReflectionMethod($this, 'configureContent')->getDeclaringClass()->name === self::class => Schema::from($this->content),
+            default => Schema::forConfiguration($this->content),
+        };
+
+        return $this->configureContent($schema);
+    }
+
+    public function configureContent(Schema $schema): Schema
+    {
+        return $schema;
     }
 
     public function validate(): void
@@ -193,7 +206,7 @@ class Page
         }
 
         if ($entry?->component instanceof Form) {
-            abort_if($entry->isHidden($context, $state), 404);
+            abort_if($entry->component->shouldSubmitDirectly() || $entry->isHidden($context, $state), 404);
 
             return $entry->component->call($context, $entry->key, $request, $entry->isDisabled($context, $state));
         }
@@ -205,7 +218,7 @@ class Page
         return $tree->callComponent($context, $state, $request);
     }
 
-    /** @return array{title: string, heading: string, subheading?: string, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
+    /** @return array{title: string, simple?: true, heading: string, subheading?: string, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
     public function getProps(Context $context, string $url): array
     {
         $content = $this->getContent();
@@ -213,6 +226,7 @@ class Page
 
         return [
             'title' => $this->getTitle(),
+            ...($this instanceof SimplePage ? ['simple' => true] : []),
             'heading' => $this->getHeading(),
             ...($subheading === null ? [] : ['subheading' => $subheading]),
             'methodsUrl' => $url,

@@ -46,8 +46,7 @@ class Action extends ActionTrigger
 
     protected bool $hasHiddenTrigger = false;
 
-    /** @internal */
-    public bool $requiresEnabled = false;
+    protected bool $requiresEnabledOwner = false;
 
     protected string | Expression | Closure | null $url = null;
 
@@ -61,6 +60,18 @@ class Action extends ActionTrigger
     protected ?Closure $recordResolver = null;
 
     protected ?string $repeaterOperation = null;
+
+    public function requiresEnabledOwner(bool $condition = true): static
+    {
+        $this->requiresEnabledOwner = $condition;
+
+        return $this;
+    }
+
+    public function doesRequireEnabledOwner(): bool
+    {
+        return $this->requiresEnabledOwner;
+    }
 
     /** @param array<string, mixed> | Closure | null $arguments */
     public function arguments(array | Closure | null $arguments): static
@@ -287,7 +298,8 @@ class Action extends ActionTrigger
             $modal = $modal->withOperation();
         }
 
-        $surfaces['modal'] = $modal->withDefaultHeading($this->label);
+        $label = $this->label;
+        $surfaces['modal'] = $modal->withDefaultHeading($label instanceof Closure ? fn (Context $context): string => $this->evaluate($label, $context) : $label);
 
         return $surfaces;
     }
@@ -298,6 +310,31 @@ class Action extends ActionTrigger
         $this->submitsForm = $form ?? true;
 
         return $this;
+    }
+
+    /**
+     * @return ($callback is false ? null : self)
+     *
+     * @internal
+     */
+    public function configureFooterAction(Closure | false | null $callback): ?self
+    {
+        if ($callback === false) {
+            return null;
+        }
+
+        if ($callback === null) {
+            return $this;
+        }
+
+        $key = $this->getKey();
+        $result = $callback($this);
+
+        if ($result !== null && ! $result instanceof self) {
+            throw new LogicException('A footer action callback must return an action or nothing.');
+        }
+
+        return ($result === null ? $this : clone $result)->key($key);
     }
 
     public function close(bool $condition = true): static
@@ -427,6 +464,12 @@ class Action extends ActionTrigger
         }
 
         return $this;
+    }
+
+    /** @internal */
+    public function isUrlAction(): bool
+    {
+        return filled($this->url) && $this->getMethods() === [] && $this->getSurfaces() === [];
     }
 
     public function validate(): void

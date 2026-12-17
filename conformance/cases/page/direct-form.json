@@ -1,0 +1,74 @@
+{
+    "description": "An ordinary page can submit a form directly, preserving its query and running field validation before the submit handler.",
+    "steps": [
+        {
+            "request": { "method": "GET", "path": "/navigation/join?project=harbour", "headers": { "X-Inertia": "true" } },
+            "response": {
+                "status": 200,
+                "json": {
+                    "component": "filament/Page",
+                    "props": {
+                        "page": {
+                            "heading": "Join",
+                            "title": "Join",
+                            "methodsUrl": "/navigation/join?project=harbour",
+                            "schema": [
+                                {
+                                    "type": "form",
+                                    "key": "invitation",
+                                    "props": { "state": { "code": "" }, "submitDirectly": true, "submitActionLabel": "Save" },
+                                    "schema": [
+                                        { "type": "text-input", "key": "invitation.code", "props": { "name": "code", "required": true, "$etc": true } }
+                                    ]
+                                },
+                                {
+                                    "type": "form", "key": "contact", "props": { "state": { "code": "" }, "submitActionLabel": null },
+                                    "schema": [
+                                        { "type": "text-input", "key": "contact.code", "$etc": true },
+                                        {
+                                            "type": "slot", "key": "contact.submitAction", "props": { "slot": "submitAction" },
+                                            "schema": [
+                                                { "type": "button", "key": "contact.submitAction.submit", "props": { "label": "Send", "submit": true, "disabled": true, "$etc": true }, "expressions": { "disabled": { "not": { "filled": { "state": "code" } } } } }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                { "type": "form", "key": "other", "props": { "state": { "code": "" }, "submitDirectly": true, "submitActionLabel": null }, "schema": [{ "type": "text-input", "$etc": true }] }
+                            ]
+                        },
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": { "method": "POST", "path": "/navigation/join", "json": { "component": "contact", "method": "submit" } },
+            "response": { "status": 200, "json": { "result": null, "errors": { "code": "$any" }, "state": { "code": "" } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/navigation/join", "json": { "component": "invitation", "method": "submit", "state": { "code": "harbour" } } },
+            "response": { "status": 404 }
+        },
+        {
+            "request": { "method": "POST", "headers": { "X-Filament-Form": "contact" }, "path": "/navigation/join", "json": { "code": "no" } },
+            "response": { "status": 404 }
+        },
+        {
+            "request": { "method": "POST", "headers": { "X-Filament-Form": "oth%65r" }, "path": "/navigation/join", "json": { "code": "no" } },
+            "response": { "status": 302 }
+        },
+        {
+            "request": { "method": "POST", "headers": { "X-Filament-Form": "invitation" }, "path": "/navigation/join?project=harbour", "json": { "code": "no" } },
+            "response": { "status": 422 }
+        },
+        {
+            "request": { "method": "POST", "headers": { "X-Filament-Form": "invitation" }, "path": "/navigation/join?project=harbour", "json": { "code": "expired" } },
+            "response": { "status": 422 }
+        },
+        {
+            "request": { "method": "POST", "headers": { "X-Filament-Form": "invitation" }, "path": "/navigation/join?project=harbour", "json": { "code": "harbour" } },
+            "response": { "status": 302 }
+        }
+    ]
+}

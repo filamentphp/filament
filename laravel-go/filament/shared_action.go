@@ -65,22 +65,18 @@ func registerActions(source ActionSource, actions []RegisteredAction) actionRegi
 	return registry
 }
 
-// LookupAction lets the actions package supply its concrete UI builder.
-func LookupAction[A actionBuilder[A]](source ActionSource, name string, newAction func(string) A) (A, error) {
+// LookupAction returns a fresh UI placement of a resource or panel action.
+func LookupAction(source ActionSource, name string) (*Action, error) {
 	registered := source.action(name)
-	base, ok := registered.template.(*ActionBase[A])
+	base, ok := registered.template.(*ActionBase[*Action])
 	if !ok {
-		var zero A
-
-		return zero, fmt.Errorf("filament: unknown action %q", name)
+		return nil, fmt.Errorf("filament: unknown action %q", name)
 	}
-	action := newAction(name)
-	placement := action.actionBase()
-	*placement = *base.snapshot()
-	placement.self, placement.owner = action, action
+	action := &Action{ActionBase: *base.snapshot()}
+	action.self, action.owner = action, action
 	if registered.method.call != nil {
-		placement.Action(registered.method)
-		placement.shared = true
+		action.Action(registered.method)
+		action.shared = true
 	}
 
 	return action, nil

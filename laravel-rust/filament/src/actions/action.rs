@@ -425,8 +425,10 @@ impl Action {
         self
     }
 
-    pub(crate) fn require_enabled_owner(mut self) -> Self {
-        self.component.action_node().requires_enabled_owner = true;
+    /// Blocks even read-only methods, such as opening a modal, while the owner is disabled.
+    #[must_use]
+    pub fn requires_enabled_owner(mut self, condition: bool) -> Self {
+        self.component.action_node().requires_enabled_owner = condition;
         self
     }
 
@@ -581,6 +583,24 @@ impl Action {
     #[must_use]
     pub fn url(mut self, url: impl Into<Prop<String>>) -> Self {
         self.operation = Some(Operation::Navigate(url.into()));
+        self
+    }
+
+    /// Restricts a standalone trigger to navigation, without a component method endpoint.
+    pub(crate) fn url_only(mut self) -> Self {
+        let navigates = matches!(
+            &self.operation,
+            Some(Operation::Navigate(url)) if url.value().is_none_or(|url| !url.trim().is_empty())
+        );
+        self.component = self.component.validate_using(move |component| {
+            if navigates && component.methods.is_empty() && component.surfaces.is_empty() {
+                Ok(())
+            } else {
+                Err(vec![
+                    "use a URL action without methods or modals".to_owned(),
+                ])
+            }
+        });
         self
     }
 
@@ -905,7 +925,7 @@ impl Action {
                 }
             };
             modal.surface.apply = Some(("form".to_owned(), method));
-            let form = form.submit_action_label("");
+            let form = form.submit_action(false);
             modal.surface.schema = match schema.value() {
                 Some(fixed) => Prop::fixed(Schema::new([form.schema(fixed.clone())])),
                 None => Prop::from(move |context: Context| {

@@ -22,6 +22,8 @@ import { evaluate } from '../core/expression'
 import { ownValue, validationMessages } from '../core/object'
 import { Action } from './action'
 import { ActionGroup } from './action-group'
+import { Center } from './center'
+import { CheckboxField } from './checkbox'
 import {
     type ComponentRenderer,
     type ComponentRendererContext,
@@ -29,9 +31,10 @@ import {
     registerBuiltIns,
 } from './components'
 import { FileUpload } from './file-upload'
-import { Form, FormContext } from './form'
+import { Form, LocalFieldContext, useFieldState } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
+import { HiddenField } from './hidden'
 import { withAttributes } from './input-attributes'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
@@ -41,19 +44,36 @@ import { RepeaterField, RepeaterItem } from './repeater'
 import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
+import { SimpleHeader } from './simple-header'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
-import { CheckboxField } from './checkbox'
 import { UnorderedList } from './unordered-list'
 import { canCloneFiles } from './upload-queue'
 import { type SurfaceAnchor, SurfaceOwner, SurfaceTrigger } from './use-surface'
 
-registerBuiltIns({
+// These controls require a server-managed draft, not just local field state.
+function SyncedField({ children }: { children: ReactNode }) {
+    return useContext(LocalFieldContext) ? null : children
+}
+
+/** Filament's original renderers, including their value conversion and layout settings. */
+export const builtInRenderers: {
+    readonly [Type in keyof SchemaComponentProps]: ComponentRenderer<
+        SchemaComponentProps[Type]
+    >
+} = {
     slot: Object.assign(
         (
             _props: SchemaComponentProps['slot'],
             { children }: ComponentRendererContext,
         ) => children,
+        { layoutOnly: true },
+    ),
+    center: Object.assign(
+        (
+            props: SchemaComponentProps['center'],
+            { children }: ComponentRendererContext,
+        ) => <Center {...props}>{children}</Center>,
         { layoutOnly: true },
     ),
     section: Object.assign(
@@ -62,6 +82,13 @@ registerBuiltIns({
                 {children}
             </Section>
         )) satisfies ComponentRenderer<SchemaComponentProps['section']>,
+        { layoutOnly: true },
+    ),
+    'simple-header': Object.assign(
+        (
+            props: SchemaComponentProps['simple-header'],
+            { children }: ComponentRendererContext,
+        ) => <SimpleHeader {...props}>{children}</SimpleHeader>,
         { layoutOnly: true },
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
@@ -141,12 +168,15 @@ registerBuiltIns({
         )) satisfies ComponentRenderer<SchemaComponentProps['text-input']>,
         { convertValue: convertTextInputValue },
     ),
+    hidden: (props) => <HiddenField {...props} />,
     checkbox: ((props, { slots }) => (
         <CheckboxField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['checkbox']>,
     'file-upload': Object.assign(
         ((props, { key, slots }) => (
-            <FileUpload {...props} componentKey={key} slots={slots} />
+            <SyncedField>
+                <FileUpload {...props} componentKey={key} slots={slots} />
+            </SyncedField>
         )) satisfies ComponentRenderer<SchemaComponentProps['file-upload']>,
         { canCloneValue: canCloneFiles },
     ),
@@ -165,14 +195,16 @@ registerBuiltIns({
     ),
     repeater: Object.assign(
         ((props, { children, schema, key, slots }) => (
-            <RepeaterField
-                {...props}
-                componentKey={key}
-                schema={schema}
-                slots={slots}
-            >
-                {children}
-            </RepeaterField>
+            <SyncedField>
+                <RepeaterField
+                    {...props}
+                    componentKey={key}
+                    schema={schema}
+                    slots={slots}
+                >
+                    {children}
+                </RepeaterField>
+            </SyncedField>
         )) satisfies ComponentRenderer<SchemaComponentProps['repeater']>,
         { preserveEmptySlots: true },
     ),
@@ -184,7 +216,9 @@ registerBuiltIns({
         )) satisfies ComponentRenderer<SchemaComponentProps['repeater-item']>,
         { preserveEmptySlots: true, scopesIds: true },
     ),
-})
+}
+
+registerBuiltIns(builtInRenderers)
 
 const noValues: Record<string, FormValue> = {}
 const noSurfaces: Record<string, ModalSurfaceDefinition> = {}
@@ -368,7 +402,7 @@ export function gridStyle(
 
 /** Applies the same visibility rules to raw schema rows and ordinary components. */
 export function useSchemaVisibility() {
-    const values = useContext(FormContext)?.shownValues ?? noValues
+    const values = useFieldState()?.shownValues ?? noValues
 
     return function isVisible(node: SchemaComponent): node is Node {
         if (
@@ -407,7 +441,7 @@ export function Schema({
     /** Render directly into a parent that owns the layout, such as a table body. */
     unwrapped?: boolean
 }) {
-    const form = useContext(FormContext)
+    const form = useFieldState()
     const values = form?.shownValues ?? noValues
     const isVisible = useSchemaVisibility()
     const ids = useContext(IdScope)
@@ -515,6 +549,7 @@ export function Schema({
                         <p
                             key={index}
                             className="fi-fo-field-wrp-error-message"
+                            data-fi-error-for={group}
                         >
                             {message}
                         </p>
@@ -587,5 +622,5 @@ export function Schema({
                   )}
         </>
     )
-    return targets ? body : <FormTargets>{body}</FormTargets>
+    return targets ? body : <FormTargets schema={schema}>{body}</FormTargets>
 }

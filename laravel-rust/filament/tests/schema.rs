@@ -11,10 +11,10 @@ use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Component, CustomComponent, DisplayItem, DisplayItems, Section, Span, Text,
+    Breakpoint, Center, Component, CustomComponent, DisplayItem, DisplayItems, Section, Span, Text,
     UnorderedList,
 };
-use filament::{Context, Heroicon, HtmlString, IconSize, Page, Panel, Schema};
+use filament::{Context, Heroicon, HtmlString, IconSize, Page, Panel, Schema, Width};
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
@@ -23,6 +23,44 @@ use common::{METHODS, PAGE, Submission, Submitted};
 
 fn app(schema: impl Into<Schema>) -> Application {
     common::app([Panel::new("admin").pages([Page::new("home").content(schema)])])
+}
+
+#[laravel::test]
+async fn a_centered_schema_only_limits_its_width_when_configured() {
+    let app = app([Form::new("project").schema((
+        TextInput::new("layout").default("wide"),
+        Center::new().schema(["Welcome"]),
+        Center::new()
+            .max_width(Width::Medium)
+            .max_width(|context: Context| async move {
+                Ok(if context.get("layout") == "wide" {
+                    Width::Large
+                } else {
+                    Width::Small
+                })
+            }),
+        Center::new().max_width(when(state("layout").is("wide"), Width::Large, Width::Small)),
+        Center::new()
+            .max_width(|_| async { Err(laravel::Error::msg("replaced width ran")) })
+            .without_max_width(),
+    ))]);
+
+    app.get("/admin/home")
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.1.props", json!({}))
+        .equals("page.schema.0.schema.1.schema.0.props.content", "Welcome")
+        .equals("page.schema.0.schema.2.props.maxWidth", "lg")
+        .equals("page.schema.0.schema.3.props.maxWidth", "lg")
+        .equals(
+            "page.schema.0.schema.3.expressions.maxWidth",
+            json!({ "if": [
+                { "eq": [{ "state": "layout" }, { "value": "wide" }] },
+                { "value": "lg" },
+                { "value": "sm" },
+            ] }),
+        )
+        .equals("page.schema.0.schema.4.props", json!({}));
 }
 
 #[laravel::test]

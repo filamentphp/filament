@@ -1,6 +1,6 @@
 import { Button as ButtonRoot } from '@ui-sdk/react/button'
 import { mergeProps } from '@ui-sdk/react/primitive'
-import type { ComponentProps } from 'react'
+import { type ComponentProps, useMemo } from 'react'
 
 import type { ColorCombination, ColorMap, ColorSlot } from '../core/colors'
 import { badgeColors } from './badge'
@@ -129,11 +129,15 @@ export function Button({
                 : solidColors,
         { focus: buttonFocus },
     )
+    const references = useMemo(
+        () => mergeProps({ ref: colorReference }, { ref }),
+        [colorReference, ref],
+    )
 
     return (
         <ButtonRoot
             {...props}
-            {...mergeProps({ ref: colorReference }, { ref })}
+            {...references}
             className={(state) =>
                 [
                     'fi-btn',

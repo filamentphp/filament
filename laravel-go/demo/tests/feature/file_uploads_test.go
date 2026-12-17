@@ -14,7 +14,7 @@ import (
 )
 
 func TestSavedGalleryPhotosBelongToTheUploadingSession(t *testing.T) {
-	client := tests.New(t, laraveltest.FakeDisk("local"))
+	client := tests.AsAdmin(t, laraveltest.FakeDisk("local"))
 	file := webtest.FakeImage("file", "coast.png", 32, 18)
 	upload := client.WithHeader("X-Filament-Upload", "upload").Upload("/admin/file-uploads", url.Values{"component": {"profile.gallery"}}, file).AssertCreated().JSON[filament.UploadFile]()
 	client.Get(upload.PreviewURL).AssertOK().AssertHeader("Content-Type", "image/png")
@@ -35,11 +35,11 @@ func TestSavedGalleryPhotosBelongToTheUploadingSession(t *testing.T) {
 	}
 	metadata := map[string]string{"component": "profile.gallery", "reference": reference}
 	client.WithHeader("X-Filament-Upload", "metadata").PostJSON("/admin/file-uploads", metadata).AssertOK().AssertJSONStructure([]string{"previewUrl"})
-	client.NewBrowser().WithHeader("X-Filament-Upload", "metadata").PostJSON("/admin/file-uploads", metadata).AssertNotFound()
+	tests.AnotherBrowser(client).WithHeader("X-Filament-Upload", "metadata").PostJSON("/admin/file-uploads", metadata).AssertNotFound()
 }
 
 func TestSavedDocumentsKeepTheirNamesAndLinksSeparateFromPhotosAndOtherSessions(t *testing.T) {
-	client := tests.New(t, laraveltest.FakeDisk("local")).FreezeSecond()
+	client := tests.AsAdmin(t, laraveltest.FakeDisk("local")).FreezeSecond()
 	const endpoint = "/admin/file-uploads"
 	fields := url.Values{"component": {"documents.documents"}}
 	transfer := client.WithHeader("X-Filament-Upload", "upload")
@@ -66,7 +66,7 @@ func TestSavedDocumentsKeepTheirNamesAndLinksSeparateFromPhotosAndOtherSessions(
 	client.Get(saved.PreviewURL).AssertOK()
 	client.Get(saved.DownloadURL).AssertOK()
 	lookup.PostJSON(endpoint, map[string]string{"component": "profile.gallery", "reference": reference}).AssertNotFound()
-	client.NewBrowser().WithHeader("X-Filament-Upload", "metadata").PostJSON(endpoint, metadata).AssertNotFound()
+	tests.AnotherBrowser(client).WithHeader("X-Filament-Upload", "metadata").PostJSON(endpoint, metadata).AssertNotFound()
 
 	client.Travel(301 * time.Second)
 	client.Get(upload.PreviewURL).AssertNotFound()
@@ -79,7 +79,7 @@ func TestSavedDocumentsKeepTheirNamesAndLinksSeparateFromPhotosAndOtherSessions(
 }
 
 func TestOnlyDocumentsUseDirectMultipartTransfersWhenS3IsEnabled(t *testing.T) {
-	client := tests.New(t, laraveltest.Env(map[string]string{
+	client := tests.AsAdmin(t, laraveltest.Env(map[string]string{
 		"FILAMENT_DEMO_S3": "true", "AWS_BUCKET": "documents", "AWS_DEFAULT_REGION": "us-east-1",
 		"AWS_ENDPOINT": "https://storage.example.com", "AWS_USE_PATH_STYLE_ENDPOINT": "true",
 		"AWS_ACCESS_KEY_ID": "test", "AWS_SECRET_ACCESS_KEY": "test", "AWS_URL": "",

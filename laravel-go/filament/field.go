@@ -150,16 +150,17 @@ type liveProps struct {
 // and the form's state, with its state path. A field inside a hidden or
 // disabled component is hidden or disabled too.
 type ResolvedField struct {
-	path       string
-	label      string
-	helperText string
-	required   bool
-	disabled   bool
-	hidden     bool
-	attribute  string
-	messages   map[string]string
-	showAll    bool
-	rules      []validation.Rule
+	path             string
+	label            string
+	helperText       string
+	fixedInlineLabel bool
+	required         bool
+	disabled         bool
+	hidden           bool
+	attribute        string
+	messages         map[string]string
+	showAll          bool
+	rules            []validation.Rule
 }
 
 // StatePath returns the field's state path in its form, such as
@@ -243,6 +244,7 @@ type fieldSettings struct {
 	submitted                Prop[bool]
 	submittedHidden          Prop[bool]
 	submittedDisabled        Prop[bool]
+	typeRule                 validation.Rule
 	rules                    []Prop[[]validation.Rule]
 	in                       Prop[[]string]
 	regex                    validation.Rule

@@ -21,7 +21,7 @@ func submit(client *laraveltest.Client, state map[string]any) *webtest.Response 
 }
 
 func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 
 	client.Get(settingsPage).AssertOK().
 		AssertProp("page.schema.0.props.state.site_name", "Filament Demo").
@@ -107,7 +107,7 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 }
 
 func TestEachAppHasItsOwnSettings(t *testing.T) {
-	first := tests.New(t)
+	first := tests.AsAdmin(t)
 
 	submit(first, map[string]any{
 		"members":    []string{},
@@ -117,11 +117,11 @@ func TestEachAppHasItsOwnSettings(t *testing.T) {
 	}).AssertJSONMissingPath("errors")
 
 	first.Get(settingsPage).AssertProp("page.schema.0.props.state.site_name", "Changed")
-	tests.New(t).Get(settingsPage).AssertProp("page.schema.0.props.state.site_name", "Filament Demo")
+	tests.AsAdmin(t).Get(settingsPage).AssertProp("page.schema.0.props.state.site_name", "Filament Demo")
 }
 
 func TestTheSettingsReportEachInvalidField(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 
 	errors := submit(client, map[string]any{
 		"members":       []string{},
@@ -150,7 +150,7 @@ func TestTheSettingsReportEachInvalidField(t *testing.T) {
 }
 
 func TestChangingTheCountryClearsTheCityAndRendersItsCities(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	update := func(state map[string]any) map[string]any {
 		return map[string]any{"component": "settings", "method": "afterStateUpdated", "state": state, "updated": []string{"country"}}
 	}
@@ -173,7 +173,7 @@ func TestChangingTheCountryClearsTheCityAndRendersItsCities(t *testing.T) {
 }
 
 func TestTheOwnerSearchFindsPeople(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 
 	client.PostJSON(settingsMethods, map[string]any{"component": "settings.owner", "method": "search", "arguments": map[string]any{"search": "GRACE"}}).
 		AssertOK().
@@ -183,7 +183,7 @@ func TestTheOwnerSearchFindsPeople(t *testing.T) {
 }
 
 func TestAMemberIsAddedAndTheBillingFieldsFollowTheBillingType(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	state := func(billingType any) map[string]any {
 		return map[string]any{
 			"site_name": "Filament Demo", "support_email": nil, "satisfaction": nil, "country": nil, "city": nil, "owner": nil, "tags": []string{},

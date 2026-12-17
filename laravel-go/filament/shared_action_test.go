@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -199,6 +200,45 @@ func TestSharedActionPlacementsValidateIndependentlyAndKeepTheModelOffTheWire(t 
 	}
 	editor.PostJSON("/studio/projects", submit("Moved")).AssertNotFound()
 	client.AssertDatabaseHas("projects", db.Values{"id": 42, "name": "Import", "organization_id": 8})
+}
+
+func TestSharedActionUsesTheSignedInUserToAuthorizeChangesToAnotherUser(t *testing.T) {
+	suspend := actions.NewAction("suspend").RecordHandler(func(ctx context.Context, target *panelUser) (bool, error) {
+		if err := auth.Allow(auth.User[panelUser](ctx).Membership == "editor"); err != nil {
+			return false, err
+		}
+		target.Membership = "suspended"
+
+		return true, model.Save(ctx, target)
+	})
+	users := filament.NewResource[panelUser]().Actions(suspend)
+	action, err := actions.Lookup(users, "suspend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := panelUser{Name: "Sam", Email: "sam@example.com", Membership: "editor"}
+	action.Subject(filament.NewSubject[panelUser]().ResolveUsing(func(*filament.Context) (*panelUser, error) {
+		return &target, nil
+	}))
+	panel := loginPanel("staff").CanAccessPanel(true).Registration().Resources(users).
+		Pages(filament.NewPage("users").Content([]filament.Component{action}))
+	client := newClient(t, panel).WithoutRedirects()
+	if err := model.Create(client.Context(), &target); err != nil {
+		t.Fatal(err)
+	}
+	client.Post("/staff/register", url.Values{
+		"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"example password"},
+	}).AssertAuthenticated()
+	request := call("suspend", "action", nil, nil)
+	client.PostJSON("/staff/users", request).AssertForbidden()
+	client.AssertDatabaseHas("panel_users", db.Values{"id": target.ID, "membership": "editor"})
+
+	if _, err := db.Table("panel_users").WhereEq("email", "asha@example.com").Update(client.Context(), db.Values{"membership": "editor"}); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON("/staff/users", request).AssertOK()
+	client.AssertDatabaseHas("panel_users", db.Values{"id": target.ID, "membership": "suspended"})
+	client.AssertDatabaseHas("panel_users", db.Values{"email": "asha@example.com", "membership": "editor"})
 }
 
 func TestSharedActionsWithoutRecordsUseTheCallerAndRequireTheExactRegistration(t *testing.T) {

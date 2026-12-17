@@ -94,7 +94,7 @@ impl<F, A: Authenticatable, Input, R> ActionHandle<F, ((A,), Input, R)> {
         let is_registered = owner.registration(Arc::clone(&self.action));
         let handler = Arc::clone(&self.handler);
         Ok(self.action.bind(Method::write(move |context, input: Data| {
-            let registered = is_registered(&context.panel);
+            let registered = is_registered(&context.panel.shared_actions);
             let handler = Arc::clone(&handler);
             async move {
                 if !registered {
@@ -247,9 +247,9 @@ impl<Target, Owner: HasActions<Target>> HasActions<Target> for Arc<Owner> {
     }
 }
 
-impl<A> HasActions<(A,)> for Panel {
+impl<A, User> HasActions<(A,)> for Panel<User> {
     fn actions(&self) -> &Actions {
-        &self.actions
+        &self.settings.shared_actions
     }
 }
 
@@ -268,18 +268,27 @@ impl<A, M: Model> HasActions<(A, M)> for Resource<M, A> {
 }
 
 pub trait UserActionSource<A>: HasActions<(A,)> {
-    fn registration(&self, action: Arc<Action>) -> impl Fn(&Panel) -> bool + Send + Sync + 'static;
+    fn registration(
+        &self,
+        action: Arc<Action>,
+    ) -> impl Fn(&Actions) -> bool + Send + Sync + 'static;
 }
 
-impl<A> UserActionSource<A> for Panel {
-    fn registration(&self, action: Arc<Action>) -> impl Fn(&Panel) -> bool + Send + Sync + 'static {
-        move |panel| panel.actions.contains(&action)
+impl<A, User> UserActionSource<A> for Panel<User> {
+    fn registration(
+        &self,
+        action: Arc<Action>,
+    ) -> impl Fn(&Actions) -> bool + Send + Sync + 'static {
+        move |actions| actions.contains(&action)
     }
 }
 
 #[cfg(feature = "database")]
 impl<A: 'static, M: Model> UserActionSource<A> for Arc<Resource<M, A>> {
-    fn registration(&self, action: Arc<Action>) -> impl Fn(&Panel) -> bool + Send + Sync + 'static {
+    fn registration(
+        &self,
+        action: Arc<Action>,
+    ) -> impl Fn(&Actions) -> bool + Send + Sync + 'static {
         let resource = Arc::clone(self);
         move |_| resource.actions.contains(&action)
     }

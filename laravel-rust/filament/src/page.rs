@@ -1,8 +1,10 @@
+use laravel::OrAbort;
 use laravel::config::filesystems::Filesystems;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::context::ActionStop;
+use crate::forms::Form;
 use crate::panel::MethodRequest;
 use crate::schemas::{
     Component, Dispatch, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
@@ -14,6 +16,7 @@ use crate::{Context, Schema};
 #[derive(Clone, Debug)]
 pub struct Page {
     slug: String,
+    is_simple: bool,
     title: Option<String>,
     heading: Option<String>,
     subheading: Option<String>,
@@ -33,6 +36,7 @@ impl Page {
     pub fn new(slug: impl Into<String>) -> Self {
         Self {
             slug: slug.into(),
+            is_simple: false,
             title: None,
             heading: None,
             subheading: None,
@@ -43,6 +47,17 @@ impl Page {
             navigation_group: None,
             registers_navigation: true,
             schema: Schema::default(),
+        }
+    }
+
+    /// Creates a page whose schema fills the screen without panel navigation or a page header.
+    /// Use [`Page::register_navigation`] to link to it from the panel.
+    #[must_use]
+    pub fn simple(slug: impl Into<String>) -> Self {
+        Self {
+            is_simple: true,
+            registers_navigation: false,
+            ..Self::new(slug)
         }
     }
 
@@ -110,8 +125,8 @@ impl Page {
         self
     }
 
-    /// Whether the page appears in the panel's navigation, which it does by default. A page left
-    /// out is still served at its URL.
+    /// Whether the page appears in the panel's navigation. Only simple pages are left out by
+    /// default. A page left out is still served at its URL.
     #[must_use]
     pub fn register_navigation(mut self, condition: bool) -> Self {
         self.registers_navigation = condition;
@@ -130,7 +145,7 @@ impl Page {
         &self.slug
     }
 
-    fn title_text(&self) -> String {
+    pub(crate) fn title_text(&self) -> String {
         self.title.clone().unwrap_or_else(|| headline(&self.slug))
     }
 
@@ -160,28 +175,27 @@ impl Page {
     }
 
     async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
-        tree::resolve(
-            &self.schema,
-            &[],
-            &[],
-            Mode::Live {
-                context,
-                state: context.state(),
-                discover_hidden_schemas: false,
-                schemas_hidden: false,
-            },
-        )
-        .await
+        let tree = tree::root(&self.schema, context).await?;
+        if let Some(problem) = tree
+            .entries
+            .iter()
+            .filter_map(|entry| entry.form())
+            .find_map(Form::direct_submission_problem)
+        {
+            return Err(laravel::Error::msg(problem));
+        }
+        Ok(tree)
     }
 
-    pub(crate) async fn props(&self, url: &str, context: &Context) -> laravel::Result<PageProps> {
+    pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
         let tree = self.tree(context).await?;
         let title = self.title_text();
         Ok(PageProps {
+            simple: self.is_simple,
             heading: self.heading.clone().unwrap_or_else(|| title.clone()),
             title,
             subheading: self.subheading.clone(),
-            methods_url: url.to_owned(),
+            methods_url: url,
             schema: tree
                 .render_all(&tree.roots, context, context.state())
                 .await?,
@@ -301,6 +315,25 @@ impl Page {
         maximum(&self.schema.components)
     }
 
+    /// A direct submission addresses a single form by its absolute key.
+    pub(crate) async fn submit_once(
+        &self,
+        context: &Context,
+        key: &str,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<()> {
+        let tree = self.tree(context).await?;
+        let index = tree.index_of(key).or_abort(404)?;
+        let form = tree.entries[index]
+            .form()
+            .filter(|form| form.submits_directly)
+            .or_abort(404)?;
+        if !tree.usable(index, context, context.state(), true).await? {
+            return Err(laravel::abort(404));
+        }
+        form.submit_once(context, key, input).await
+    }
+
     // An explicit form takes precedence over overlapping dotted keys. Otherwise prefer
     // an exact page component, then the longest matching form prefix.
     fn target(tree: &Tree, component: &str, form: Option<&str>) -> Option<usize> {
@@ -309,21 +342,25 @@ impl Page {
                 .strip_prefix(key)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
         };
-        if let Some(key) = form.filter(|key| !key.is_empty()) {
-            return tree
-                .index_of(key)
-                .filter(|index| matches(key) && tree.entries[*index].form().is_some());
-        }
-        tree.index_of(component).or_else(|| {
-            tree.entries
-                .iter()
-                .enumerate()
-                .filter(|(_, entry)| entry.form().is_some())
-                .filter_map(|(index, entry)| Some((index, entry.key.as_deref()?)))
-                .filter(|(_, key)| matches(key))
-                .max_by_key(|(_, key)| key.len())
-                .map(|(index, _)| index)
-        })
+        let index = if let Some(key) = form.filter(|key| !key.is_empty()) {
+            tree.index_of(key)
+                .filter(|index| matches(key) && tree.entries[*index].form().is_some())
+        } else {
+            tree.index_of(component).or_else(|| {
+                tree.entries
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, entry)| entry.form().is_some())
+                    .filter_map(|(index, entry)| Some((index, entry.key.as_deref()?)))
+                    .filter(|(_, key)| matches(key))
+                    .max_by_key(|(_, key)| key.len())
+                    .map(|(index, _)| index)
+            })
+        }?;
+        tree.entries[index]
+            .form()
+            .is_none_or(|form| !form.submits_directly)
+            .then_some(index)
     }
 
     pub(crate) async fn upload_context(
@@ -357,11 +394,11 @@ impl Page {
     /// Runs a component's method, with protected browser state inside a form.
     pub(crate) async fn call(
         &self,
-        context: Context,
+        context: &Context,
         request: MethodRequest,
     ) -> laravel::Result<Option<Value>> {
-        let tree = self.tree(&context).await?;
-        let error = match Self::dispatch(&tree, &context, request, Dispatch::Page).await {
+        let tree = self.tree(context).await?;
+        let error = match Self::dispatch(&tree, context, request, Dispatch::Page).await {
             Ok(response) => return Ok(response),
             Err(error) => error,
         };
@@ -474,6 +511,8 @@ impl Page {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PageProps {
     title: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    simple: bool,
     heading: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     subheading: Option<String>,

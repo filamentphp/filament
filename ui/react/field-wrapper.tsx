@@ -82,8 +82,6 @@ export interface FieldWrapperProps
     group?: boolean
     /** Announces the required mark, for a control that can't expose its own required state. */
     announceRequired?: boolean
-    /** Content before the label's text, inside the label, such as an inline checkbox. */
-    labelPrefix?: ReactNode
     /** Content after the label's text, inside the label. */
     labelSuffix?: ReactNode
     className?: string
@@ -120,7 +118,6 @@ export function FieldWrapper({
     slots = {},
     group = false,
     announceRequired,
-    labelPrefix,
     labelSuffix,
     className,
     rootProps,
@@ -139,8 +136,10 @@ export function FieldWrapper({
         }
     }, [])
 
+    const errors = validationMessages(field.error)
     const root = withInputAttributes(extraFieldWrapperAttributes, {
         ...rootProps,
+        'data-fi-error-for': errors.length ? name : undefined,
         className: [
             'fi-fo-field',
             inlineLabel && 'fi-fo-field-has-inline-label',
@@ -155,7 +154,6 @@ export function FieldWrapper({
         : 'fi-fo-field-label'
     const labelContent = (
         <>
-            {labelPrefix}
             <span className="fi-fo-field-label-content">
                 {label}
                 {(markedAsRequired ?? required) && !disabled && (
@@ -174,7 +172,6 @@ export function FieldWrapper({
         </>
     )
     const hasHint = !!(hint || hintIcon || slots.hintActions)
-    const errors = validationMessages(field.error)
     // The server only allows HTML in messages it wrote, and the browser still sanitizes them.
     const errorMessage = (message: string) =>
         allowHtmlValidationMessages ? (

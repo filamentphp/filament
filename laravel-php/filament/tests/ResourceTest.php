@@ -83,9 +83,9 @@ class ActiveProjectResource extends Resource
         return $record->status === 'open' ? parent::getViewAuthorizationResponse($record) : Response::deny();
     }
 
-    public function getList(): RecordList
+    public function configureList(RecordList $list): RecordList
     {
-        return RecordList::make()->filters([Filter::make('name')]);
+        return $list->filters([Filter::make('name')]);
     }
 
     public function getLists(): array
@@ -208,6 +208,48 @@ it('keeps the model, attributes and query declared on a resource class', functio
         ->and($projects->paginate(list: 'closed', filters: ['name' => 'Fir'])->pluck('key')->all())->toBe([4])
         ->and($projects->paginate(list: 'closed', filters: ['name' => 'Ash'])->total())->toBe(0)
         ->and(ActiveProjectResource::make(ProjectBrief::class)->getModel())->toBe(ProjectBrief::class);
+});
+
+it('configures a fresh default list for each read without changing the supplied list', function (): void {
+    $list = RecordList::make()->paginated([2])->filters([Filter::make('match')->attribute('status')]);
+    $projects = new class(Project::class) extends Resource
+    {
+        public int $calls = 0;
+
+        public function configureList(RecordList $list): RecordList
+        {
+            $list->getFilters()[0]->attribute('name');
+
+            return $list->modifyQueryUsing(function (Builder $query): void {
+                $this->calls++;
+                $query->where('active', true);
+            });
+        }
+    };
+    $projects->attributes([Attribute::make('name')])->list($list)->lists(['summary' => RecordList::make()]);
+
+    expect($projects->paginate(filters: ['match' => 'Elm'])->total())->toBe(0)
+        ->and($projects->paginate(list: 'summary', filters: ['match' => 'Oak'])->pluck('key')->all())->toBe([1, 5])
+        ->and($projects->calls)->toBe(2)
+        ->and($list->getFilters()[0]->getAttribute())->toBe('status');
+
+    $projects->list(null);
+    expect(static fn () => $projects->paginate())->toThrow(InvalidArgumentException::class)
+        ->and($projects->paginate(list: 'summary')->total())->toBe(7);
+});
+
+it('allows `configureList()` to disable the default without removing named lists', function (): void {
+    $projects = new class(Project::class) extends Resource
+    {
+        public function configureList(RecordList $list): ?RecordList
+        {
+            return null;
+        }
+    };
+    $projects->lists(['summary' => RecordList::make()]);
+
+    expect(static fn () => $projects->paginate())->toThrow(InvalidArgumentException::class)
+        ->and($projects->paginate(list: 'summary')->total())->toBe(7);
 });
 
 it('keeps the registered slug and the same instance on both panels', function (): void {
@@ -369,19 +411,31 @@ it('checks the current user and the verified organization on every read', functi
 it('resolves the same Laravel user for page and resource callbacks, including guests', function (): void {
     $projects = ProjectResource::make()
         ->attributes([Attribute::make('budget')->readable(static fn (?GenericUser $user): bool => $user?->manager ?? false)]);
+    $summary = Page::make('summary')->content([
+        Text::make(static fn (#[CurrentUser] ?GenericUser $user): string => ($user?->name ?? 'Guest') . ': ' . ($projects->find(1)->attributes['budget'] ?? 'hidden')),
+    ]);
     Panel::make('staff')
         ->resources([$projects])
-        ->pages([Page::make('summary')->content([
-            Text::make(static fn (#[CurrentUser] ?GenericUser $user): string => ($user?->name ?? 'Guest') . ': ' . ($projects->find(1)->attributes['budget'] ?? 'hidden')),
-        ])])
+        ->pages([$summary])
+        ->register();
+    Panel::make('management')
+        ->canAccessPanel(static fn (GenericUser $user): bool => $user->manager)
+        ->resources([$projects])
+        ->pages([$summary])
         ->register();
 
     $this->get('/staff/summary', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.content', 'Guest: hidden');
+    $this->get('/management/summary')->assertUnauthorized();
 
     Auth::resolveUsersUsing(static fn (?string $guard): ?GenericUser => $guard === null ? new GenericUser(['name' => 'Ana', 'manager' => true]) : null);
     $this->get('/staff/summary', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.content', 'Ana: 60');
+    $this->get('/management/summary', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.content', 'Ana: 60');
+
+    Auth::resolveUsersUsing(static fn (): GenericUser => new GenericUser(['name' => 'Ana', 'manager' => false]));
+    $this->get('/management/summary')->assertForbidden();
 });
 
 it('distinguishes the caller from a record of the same type', function (): void {
