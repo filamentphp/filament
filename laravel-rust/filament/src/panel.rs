@@ -13,6 +13,8 @@ use laravel::http::{
     IntoMiddleware, IntoResponse, Json, MiddlewareGroup, Redirect, Request, Response,
 };
 use laravel::inertia::{self, props};
+#[cfg(feature = "database")]
+use laravel::model::Model;
 use laravel::routing::Router;
 use laravel::validation::InvalidInput;
 use percent_encoding::percent_decode_str;
@@ -22,6 +24,8 @@ use serde_json::{Map, Value};
 use self::auth::{Accounts, PanelAccess};
 use crate::navigation::NavigationGroup;
 use crate::page::{Page, PageProps, filled};
+#[cfg(feature = "database")]
+use crate::resources::{RegisteredResource, Resource};
 use crate::schemas::Node;
 use crate::tree::{self, Mode};
 use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
@@ -94,6 +98,8 @@ impl Panel {
                 middleware_group: None,
                 middleware: MiddlewareGroup::new(),
                 pages: vec![Arc::new(Page::new("dashboard"))],
+                #[cfg(feature = "database")]
+                resources: Vec::new(),
                 navigation_groups: Vec::new(),
                 actions: OnceLock::new(),
             },
@@ -176,6 +182,52 @@ impl<User> Panel<User> {
         self
     }
 
+    /// Adds resources to this panel without adding pages or routes.
+    ///
+    /// # Panics
+    ///
+    /// Panics if two resources have the same slug.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn resources(
+        mut self,
+        resources: impl IntoIterator<Item = impl Into<RegisteredResource>>,
+    ) -> Self {
+        self.settings
+            .resources
+            .extend(resources.into_iter().map(Into::into));
+        let mut slugs = BTreeSet::new();
+        for resource in &self.settings.resources {
+            assert!(
+                slugs.insert(&resource.slug),
+                "duplicate resource slug [{}] in panel [{}]",
+                resource.slug,
+                self.settings.id
+            );
+        }
+        self
+    }
+
+    /// Looks up a resource by slug for the given model and access type.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the slug isn't registered or either type differs.
+    #[cfg(feature = "database")]
+    pub fn resource<M: Model, A: 'static>(&self, slug: &str) -> laravel::Result<&Resource<M, A>> {
+        self.settings
+            .resources
+            .iter()
+            .find(|resource| resource.slug == slug)
+            .and_then(|resource| resource.definition.downcast_ref())
+            .ok_or_else(|| {
+                laravel::Error::msg(format!(
+                    "no matching resource [{slug}] in panel [{}]",
+                    self.settings.id
+                ))
+            })
+    }
+
     /// Registers groups for the panel's navigation, after any that earlier calls registered.
     /// They come after ungrouped pages, in this order, and before groups that aren't
     /// registered. A page joins one with [`Page::navigation_group`] and its label, and the
@@ -201,6 +253,8 @@ pub(crate) struct Settings {
     middleware_group: Option<MiddlewareGroup>,
     middleware: MiddlewareGroup,
     pages: Vec<Arc<Page>>,
+    #[cfg(feature = "database")]
+    resources: Vec<RegisteredResource>,
     navigation_groups: Vec<NavigationGroup>,
     actions: OnceLock<Schema>,
 }

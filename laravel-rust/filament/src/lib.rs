@@ -22,6 +22,8 @@ mod page;
 mod panel;
 pub mod persistence;
 pub mod props;
+#[cfg(feature = "database")]
+pub mod resources;
 pub mod schemas;
 mod size;
 mod slide_over_position;
