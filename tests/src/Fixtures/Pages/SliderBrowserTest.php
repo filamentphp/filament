@@ -20,6 +20,8 @@ class SliderBrowserTest extends Page
 
     public ?array $data = [];
 
+    public ?float $savedValue = null;
+
     public function mount(): void
     {
         $this->form->fill();
@@ -30,13 +32,15 @@ class SliderBrowserTest extends Page
         return $form
             ->schema([
                 Slider::make('value')
-                    ->label('Test Slider'),
+                    ->label('Test Slider')
+                    ->range(3, 10)
+                    ->step(2),
             ])
             ->statePath('data');
     }
 
     public function save(): void
     {
-        $this->form->getState();
+        $this->savedValue = $this->form->getState()['value'];
     }
 }

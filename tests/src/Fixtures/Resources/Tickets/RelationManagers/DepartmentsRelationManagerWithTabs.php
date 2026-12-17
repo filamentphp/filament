@@ -29,6 +29,9 @@ class DepartmentsRelationManagerWithTabs extends RelationManager
         return DepartmentForm::configure($schema);
     }
 
+    /**
+     * @return array<string, Tab>
+     */
     public function getTabs(): array
     {
         $namesStartingWithA = Tab::make('Names starting with A')

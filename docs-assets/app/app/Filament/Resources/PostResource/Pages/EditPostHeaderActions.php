@@ -12,6 +12,9 @@ class EditPostHeaderActions extends EditRecord
 {
     protected static string $resource = PostResource::class;
 
+    /**
+     * @return array<Actions\Action>
+     */
     protected function getHeaderActions(): array
     {
         return [

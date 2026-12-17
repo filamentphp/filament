@@ -137,6 +137,7 @@ abstract class Page extends BasePage
 
     /**
      * @param  array<string, mixed>  $urlParameters
+     * @return array<NavigationItem>
      */
     #[Unexposed]
     public static function getNavigationItems(array $urlParameters = []): array

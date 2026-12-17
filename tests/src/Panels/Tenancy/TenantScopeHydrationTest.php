@@ -36,6 +36,9 @@ beforeEach(function (): void {
     PostResource::registerTenancyModelGlobalScope($panel);
 });
 
+/**
+ * @return array{Team, Team, User, Post}
+ */
 function tenantScopeHydrationFixture(): array
 {
     $tenantA = Team::factory()->create();

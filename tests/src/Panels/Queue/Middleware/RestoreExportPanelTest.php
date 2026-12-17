@@ -364,6 +364,9 @@ class PanelUserExporter extends Exporter
         ];
     }
 
+    /**
+     * @return array<ExportColumn>
+     */
     public static function getColumns(): array
     {
         return [ExportColumn::make('name')->formatStateUsing(static function (string $state): string {
