@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -23,6 +25,7 @@ type SelectOption struct {
 	Label    string
 	Disabled bool
 	Options  []SelectOption
+	key      any
 	rich     *optionLabel
 }
 
@@ -31,16 +34,22 @@ type optionLabel struct {
 	Plain string `json:"plain"`
 }
 
-// NewSelectOption accepts literal text or an explicit [filament.HTMLString].
-// Label always holds the plain text, including for DisableOptionWhen.
-func NewSelectOption[V string | filament.HTMLString](value string, label V) SelectOption {
+// NewSelectOption keeps the original key for database comparisons. Forms
+// submit its string representation and use plain text for DisableOptionWhen.
+func NewSelectOption[K ~string | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64, V string | filament.HTMLString](value K, label V) SelectOption {
+	option := SelectOption{Label: string(label)}
+	if text, ok := any(value).(string); ok {
+		option.Value = text
+	} else {
+		option.Value = keys.String(reflect.ValueOf(value))
+		option.key = value
+	}
 	if markup, ok := any(label).(filament.HTMLString); ok {
-		plain := markup.Plain()
-
-		return SelectOption{Value: value, Label: plain, rich: &optionLabel{HTML: string(markup), Plain: plain}}
+		option.Label = markup.Plain()
+		option.rich = &optionLabel{HTML: string(markup), Plain: option.Label}
 	}
 
-	return SelectOption{Value: value, Label: string(label)}
+	return option
 }
 
 // NewSelectOptionGroup returns a group of options shown together under
@@ -48,6 +57,15 @@ func NewSelectOption[V string | filament.HTMLString](value string, label V) Sele
 // any other, and its label is never a value. Groups cannot contain groups.
 func NewSelectOptionGroup(label string, options ...SelectOption) SelectOption {
 	return SelectOption{Label: label, Options: append([]SelectOption{}, options...)}
+}
+
+// Key returns the original typed key unless Value has been replaced.
+func (o SelectOption) Key() any {
+	if o.key != nil && keys.String(reflect.ValueOf(o.key)) == o.Value {
+		return o.key
+	}
+
+	return o.Value
 }
 
 // MarshalJSON sends an option as `{"value", "label"}`, with `"disabled":

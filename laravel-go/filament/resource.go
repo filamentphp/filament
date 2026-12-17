@@ -6,8 +6,8 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strconv"
 
+	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -189,12 +189,12 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 	}
 
 	value := reflect.ValueOf(key)
-	if !integerOrString(value.Kind()) && reflect.TypeOf(key) != r.keyType {
+	if !keys.IsScalar(value.Kind()) && reflect.TypeOf(key) != r.keyType {
 		return nil, errors.New("filament: expected a model key, integer or string")
 	}
 	// MySQL and MariaDB would otherwise compare a string key like "003" numerically with 3.
 	if r.keyType.Kind() == reflect.String && value.Kind() != reflect.String {
-		key = resourceKeyString(value)
+		key = keys.String(value)
 	}
 
 	// Find parses string inputs into the native key type. A scope can't compare
@@ -393,20 +393,4 @@ func (r *Resource[T]) project(record T, fields map[string]resourceField) Record 
 	}
 
 	return Record{Key: r.key.Value(value).Interface(), Attributes: attributes}
-}
-
-func integerOrString(kind reflect.Kind) bool {
-	return kind == reflect.String || kind >= reflect.Int && kind <= reflect.Uint64
-}
-
-// A named key's String method may return a display label, not its database value.
-func resourceKeyString(key reflect.Value) string {
-	switch key.Kind() {
-	case reflect.String:
-		return key.String()
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return strconv.FormatInt(key.Int(), 10)
-	default:
-		return strconv.FormatUint(key.Uint(), 10)
-	}
 }

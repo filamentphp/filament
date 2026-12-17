@@ -3,7 +3,7 @@
 > [!WARNING]
 > Filament for Laravel Go is unreleased and experimental, with no compatibility guarantees.
 
-Filament for Laravel Go builds admin panels for [Laravel Go](https://laravel.com/go) applications. You describe each page in Go, and Filament renders it with React through [Inertia](https://inertiajs.com). The `github.com/filamentphp/filament-laravel-go` module's root package is `filament`, with components in its `schemas`, `forms`, `infolists` and `actions` packages.
+Filament for Laravel Go builds admin panels for [Laravel Go](https://laravel.com/go) applications. You describe each page in Go, and Filament renders it with React through [Inertia](https://inertiajs.com). The `github.com/filamentphp/filament-laravel-go` module's root package is `filament`, with components in `schemas`, `forms`, `infolists` and `actions`, and resource filters in `filters`.
 
 ## Getting started
 

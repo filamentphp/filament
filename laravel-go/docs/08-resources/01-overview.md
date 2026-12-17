@@ -172,17 +172,20 @@ Both the group and the attribute must allow access. The group's members appear a
 
 ## Filtering and sorting a list
 
-Use `List(ProjectList())` to configure the default list. `Filter` compares an attribute with a scalar value. `SelectFilter` accepts only keys from its options:
+Use `List(ProjectList())` to configure the default list. `Filter` compares an attribute with a scalar value. `SelectFilter` accepts only the values of enabled options:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/filters"
+)
 
 func ProjectList() *filament.RecordList {
 	return filament.NewRecordList().
 		Filters([]filament.ListFilter{
-			filament.NewSelectFilter("status").
-				Options(map[string]string{"open": "Open", "closed": "Closed"}),
-			filament.NewFilter("cost").
+			filters.NewSelectFilter("status").
+				Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
+			filters.NewFilter("cost").
 				Attribute("budget"),
 		}).
 		DefaultSort("name")
@@ -191,25 +194,28 @@ func ProjectList() *filament.RecordList {
 
 By default, a filter uses the attribute of the same name. In this example, `cost` filters `budget`. Use `WithoutAttribute()` to restore the original mapping. A record must match every supplied filter.
 
-`Options()` accepts a `map[K]string`, where `K` is a string or integer type. To vary the options by caller, build the map inside a `Filters()` callback. This alternative default list assumes your user model has an `IsAdmin` boolean:
+Like a [select field](../forms/select), `Options()` accepts value and label pairs or a `[]forms.SelectOption`. Use `forms.NewSelectOption(project.ID, project.Name)` to compare against the original string or integer ID, even when the caller supplies a string. Give each key a distinct string representation.
+
+To load options only when the caller uses the filter, pass a callback to `Options()`. This example assumes your user model has an `IsAdmin` boolean:
 
 ```go
 import (
 	"context"
 
 	"app/models"
-	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/filters"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/auth"
 )
 
-filament.NewRecordList().
-	Filters(func(ctx context.Context, filters []filament.ListFilter) ([]filament.ListFilter, error) {
-		options := map[string]string{"open": "Open"}
+filters.NewSelectFilter("status").
+	Options(func(ctx context.Context) ([]forms.SelectOption, error) {
+		options := []forms.SelectOption{forms.NewSelectOption("open", "Open")}
 		if user := auth.User[models.User](ctx); user != nil && user.IsAdmin {
-			options["closed"] = "Closed"
+			options = append(options, forms.NewSelectOption("closed", "Closed"))
 		}
 
-		return append(filters, filament.NewSelectFilter("status").Options(options)), nil
+		return options, nil
 	})
 ```
 
@@ -265,7 +271,7 @@ For more complex conditions, use `ModifyQueryUsing()` on the list with the same 
 
 Call `Only()` without arguments to return just the key or `WithoutOnly()` to restore the inherited selection. If `Only()` excludes the inherited default sort column, set a new `DefaultSort()` or call `WithoutDefaultSort()`.
 
-To amend inherited filters, pass `func(ctx context.Context, filters []filament.ListFilter) ([]filament.ListFilter, error)` to `Filters()`. Pass a slice to replace them, including `[]filament.ListFilter{}` to remove them all.
+To amend inherited filters, pass `func(ctx context.Context, inherited []filament.ListFilter) ([]filament.ListFilter, error)` to `Filters()`. Pass a slice to replace them, including `[]filament.ListFilter{}` to remove them all.
 
 `WithoutList()` removes the default list and its settings. Named lists still use the resource's restrictions.
 

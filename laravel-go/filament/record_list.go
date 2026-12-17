@@ -223,7 +223,7 @@ func (r *RecordList) resolvedFilters(ctx context.Context) ([]ListFilter, error) 
 	if r.amend != nil {
 		copies := make([]ListFilter, len(filters))
 		for index, filter := range filters {
-			copies[index] = filter.clone()
+			copies[index] = filter.Clone()
 		}
 		filters, err = r.amend(ctx, copies)
 		if err != nil {
@@ -308,20 +308,22 @@ func (r *RecordList) apply[T any](ctx context.Context, query *model.Builder[T], 
 	}
 	available := map[string]ListFilter{}
 	for _, filter := range filters {
-		if _, ok := fields[filter.column()]; ok {
-			available[filter.Name()] = filter
-		}
+		available[filter.Name()] = filter
 	}
 	for name, value := range options.Filters {
 		filter := available[name]
 		if filter == nil {
 			return nil, errors.New("filament: invalid filter")
 		}
-		value, ok := filter.resolveValue(value)
-		if !ok {
+		column := filter.Column()
+		if _, ok := fields[column]; !ok {
 			return nil, errors.New("filament: invalid filter")
 		}
-		query = query.WhereEq(filter.column(), value)
+		value, err := filter.ResolveValue(ctx, value)
+		if err != nil {
+			return nil, err
+		}
+		query = query.WhereEq(column, value)
 	}
 
 	sort := options.Sort
