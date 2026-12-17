@@ -39,6 +39,7 @@ struct Project {
 struct Access {
     tenant: i64,
     manager: bool,
+    blocked: bool,
 }
 
 impl Access {
@@ -46,6 +47,28 @@ impl Access {
         Self {
             tenant: case["tenant"].as_i64().expect("tenant"),
             manager: case["manager"] == true,
+            blocked: case["blocked"] == true,
+        }
+    }
+}
+
+struct ProjectPolicy;
+
+#[auth::policy]
+impl ProjectPolicy {
+    fn view_any(access: &Access) -> auth::Access {
+        if access.blocked {
+            auth::Access::deny_as_not_found()
+        } else {
+            auth::Access::allow()
+        }
+    }
+
+    fn view(access: &Access, record: &Project) -> auth::Access {
+        if access.manager || record.status != "closed" {
+            auth::Access::allow()
+        } else {
+            auth::Access::deny("Managers only.")
         }
     }
 }
@@ -55,9 +78,8 @@ fn panels() -> BTreeMap<&'static str, Panel> {
         .modify_query_using(|access: &Access, query| {
             query.filter(Project::organization_id.eq(access.tenant))
         })
-        .authorize_record_using(|access: &Access, record: &Project| {
-            access.manager || record.status != "closed"
-        })
+        .authorize_resource_using(ProjectPolicy::view_any)
+        .authorize_record_using(ProjectPolicy::view)
         .attributes([
             Attribute::new("name").sortable(true).into(),
             Attribute::new("status").into(),
@@ -75,6 +97,12 @@ fn panels() -> BTreeMap<&'static str, Panel> {
         )
         .lists([
             (
+                "summary",
+                RecordList::new()
+                    .paginated([10, 2])
+                    .default_pagination_page_option(2),
+            ),
+            (
                 "active",
                 RecordList::new()
                     .filter(Project::active.eq(true))
@@ -86,7 +114,7 @@ fn panels() -> BTreeMap<&'static str, Panel> {
                 "open",
                 RecordList::new()
                     .filter(Project::status.eq("open"))
-                    .filters(|_: &Access, mut filters: Vec<Filter>| {
+                    .filters(|_: &Access, mut filters: Vec<_>| {
                         filters.push(Filter::new("cost").attribute("budget"));
                         filters
                     }),
@@ -279,6 +307,7 @@ async fn shared_reads_apply_the_current_callers_access_to_each_panels_resource()
         let access = Access {
             tenant: 7,
             manager: false,
+            blocked: false,
         };
         for options in cases["invalidLists"].as_array().expect("invalid lists") {
             assert!(
@@ -290,6 +319,83 @@ async fn shared_reads_apply_the_current_callers_access_to_each_panels_resource()
     })
     .await
     .expect("shared resource reads");
+}
+
+#[laravel::test]
+async fn the_resource_policy_runs_before_both_queries_and_the_record_policy_is_independent() {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let open = Project::query().find(1).await?.expect("open project");
+        let closed = Project::query().find(4).await?.expect("closed project");
+        let projects = Resource::new(Project::query)
+            .authorize_resource_using(|_: &Access| true)
+            .authorize_resource_using(ProjectPolicy::view_any)
+            .authorize_record_using(ProjectPolicy::view);
+        let blocked = Access {
+            tenant: 7,
+            manager: false,
+            blocked: true,
+        };
+        let queries = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&queries);
+        db::listen(move |_| {
+            counter.fetch_add(1, Ordering::Relaxed);
+        });
+
+        assert_eq!(
+            projects.view_any_authorization_response(&blocked).await?,
+            auth::Access::deny_as_not_found()
+        );
+        assert!(!projects.can_view_any(&blocked).await?);
+        assert_eq!(
+            projects
+                .authorize_view_any(&blocked)
+                .await
+                .unwrap_err()
+                .status(),
+            404
+        );
+        assert!(projects.find(&blocked, 1).await?.is_none());
+        assert_eq!(
+            projects
+                .paginate(&blocked)
+                .list("unknown")
+                .await
+                .unwrap_err()
+                .status(),
+            404
+        );
+        assert!(projects.can_view(&blocked, &open).await?);
+        projects.authorize_view(&blocked, &open).await?;
+        assert_eq!(
+            projects
+                .view_authorization_response(&blocked, &closed)
+                .await?,
+            auth::Access::deny("Managers only.")
+        );
+        assert!(!projects.can_view(&blocked, &closed).await?);
+        assert_eq!(
+            projects
+                .authorize_view(&blocked, &closed)
+                .await
+                .unwrap_err()
+                .to_string(),
+            "Managers only."
+        );
+        assert_eq!(queries.load(Ordering::Relaxed), 0);
+
+        let member = Access {
+            blocked: false,
+            ..blocked
+        };
+        projects.authorize_view_any(&member).await?;
+        assert!(projects.find(&member, 4).await?.is_none());
+        assert_eq!(projects.paginate(&member).await?.total(), 7);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("resource and record policies");
 }
 
 async fn view_project(access: &Access, project: &Project) -> laravel::Result<auth::Access> {
@@ -309,9 +415,29 @@ async fn a_denied_record_is_unavailable_but_a_policy_error_propagates() {
         let access = Access {
             tenant: 7,
             manager: false,
+            blocked: false,
         };
         assert!(projects.find(&access, 1).await?.is_none());
         assert!(projects.find(&access, 2).await.is_err());
+        let projects = projects.authorize_resource_using(|_: &Access| async {
+            Err::<bool, _>(laravel::Error::msg("membership lookup failed"))
+        });
+        assert_eq!(
+            projects
+                .can_view_any(&access)
+                .await
+                .unwrap_err()
+                .to_string(),
+            "membership lookup failed"
+        );
+        assert_eq!(
+            projects.find(&access, 1).await.unwrap_err().to_string(),
+            "membership lookup failed"
+        );
+        assert_eq!(
+            projects.paginate(&access).await.unwrap_err().to_string(),
+            "membership lookup failed"
+        );
         Ok::<_, laravel::Error>(())
     })
     .await
@@ -356,6 +482,7 @@ async fn a_panel_uses_the_model_name_key_and_mapped_columns_and_keeps_earlier_re
         let access = Access {
             tenant: 7,
             manager: false,
+            blocked: false,
         };
         assert!(panel.resource::<Project, Access>("projects").is_ok());
         assert!(panel.resource::<Project, Access>("sales-regions").is_err());
@@ -576,7 +703,7 @@ struct AliasedProject {
 #[test]
 #[should_panic(expected = "column [status] maps to multiple model fields")]
 fn a_typed_filter_requires_a_unique_field_for_its_column() {
-    let _ = Filter::new(AliasedProject::state);
+    let _ = Filter::<()>::new(AliasedProject::state);
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, db::Embed)]
@@ -618,6 +745,7 @@ async fn named_lists_and_lookups_work_independently_of_the_default_list() {
         let access = Access {
             tenant: 7,
             manager: false,
+            blocked: false,
         };
         let projects = Resource::new(Project::query)
             .modify_query_using(|_, query| query.filter(Project::id.eq(1) | Project::id.eq(3)))
@@ -713,6 +841,165 @@ async fn named_lists_and_lookups_work_independently_of_the_default_list() {
 }
 
 #[laravel::test]
+async fn named_lists_resolve_inherited_sizes_sorts_and_options_for_each_caller() {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&calls);
+        let defaults = RecordList::new()
+            .paginated([50])
+            .pagination_page_options(move |access: &Access| {
+                counter.fetch_add(1, Ordering::Relaxed);
+                if access.manager { [10, 2] } else { [1, 3] }
+            })
+            .default_pagination_page_option(|access: &Access| if access.manager { 2 } else { 3 })
+            .default_sort(|access: &Access| if access.manager { "budget" } else { "name" })
+            .default_sort_direction(|access: &Access| {
+                if access.manager {
+                    Direction::Desc
+                } else {
+                    Direction::Asc
+                }
+            })
+            .filters([SelectFilter::new(Project::status)
+                .options([("draft", "Draft")])
+                .options(|access: &Access| {
+                    if access.manager {
+                        [("closed", "Closed")]
+                    } else {
+                        [("open", "Open")]
+                    }
+                })
+                .into()]);
+        let projects = Resource::new(Project::query)
+            .attributes([
+                Attribute::new(Project::status),
+                Attribute::new(Project::name),
+                Attribute::new(Project::budget),
+            ])
+            .list(defaults)
+            .lists([
+                (
+                    "summary",
+                    RecordList::new()
+                        .paginated([1])
+                        .without_pagination_page_options()
+                        .default_pagination_page_option(1)
+                        .without_default_pagination_page_option(),
+                ),
+                (
+                    "fixed",
+                    RecordList::new()
+                        .default_pagination_page_option(1)
+                        .pagination_page_options([1])
+                        .default_sort(|_: &Access| Project::budget),
+                ),
+                ("invalid", RecordList::new().paginated([5])),
+            ]);
+        let manager = Access {
+            tenant: 7,
+            manager: true,
+            blocked: false,
+        };
+        let page = projects.paginate(&manager).list("summary").await?;
+        assert_eq!(page.per_page(), 2);
+        assert_eq!([page.items()[0].key, page.items()[1].key], [8, 2]);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        let page = projects.paginate(&manager).list("fixed").await?;
+        assert_eq!(page.per_page(), 1);
+        assert_eq!(page.items()[0].key, 6);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        let closed = projects
+            .paginate(&manager)
+            .filter("status", "closed")
+            .await?;
+        assert_eq!(closed.total(), 1);
+        let invalid = projects.paginate(&manager).list("invalid").per_page(5);
+        assert!(invalid.await.is_err());
+
+        let member = Access {
+            manager: false,
+            ..manager
+        };
+        let page = projects
+            .paginate(&member)
+            .list("summary")
+            .filter(Project::status, "open")
+            .await?;
+        assert_eq!(page.per_page(), 3);
+        let keys = page.items().iter().map(|record| record.key);
+        assert!(keys.eq([2, 6, 3]));
+        let closed = projects.paginate(&member).filter("status", "closed");
+        assert!(closed.await.is_err());
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("caller-dependent list settings");
+}
+
+#[laravel::test]
+async fn a_new_default_sort_replaces_descending_order_and_can_fall_back_to_the_primary_key() {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let descending = || {
+            RecordList::new()
+                .default_sort(Project::name)
+                .default_sort_direction(Direction::Desc)
+        };
+        let projects = Resource::new(Project::query)
+            .attributes([
+                Attribute::new(Project::name),
+                Attribute::new(Project::budget).readable(|access: &Access| access.manager),
+            ])
+            .list(descending())
+            .lists([
+                (
+                    "replaced",
+                    descending()
+                        .default_sort(|access: &Access| access.manager.then_some(Project::budget)),
+                ),
+                (
+                    "inherited",
+                    RecordList::new()
+                        .default_sort(|access: &Access| access.manager.then_some("budget")),
+                ),
+            ]);
+        let member = Access {
+            tenant: 7,
+            manager: false,
+            blocked: false,
+        };
+        let manager = Access {
+            manager: true,
+            ..member
+        };
+        assert_eq!(projects.paginate(&member).await?.items()[0].key, 8);
+        for list in ["replaced", "inherited"] {
+            let page = projects.paginate(&member).list(list).await?;
+            assert_eq!(page.items()[0].key, 1);
+            assert_eq!(json!(page.items()[0].attributes), json!({"name": "Oak"}));
+            let page = projects.paginate(&manager).list(list).await?;
+            assert_eq!(page.items()[0].key, 6);
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("optional default sort");
+}
+
+#[laravel::test]
+async fn page_sizes_must_be_nonempty_positive_database_limits() {
+    for sizes in [vec![], vec![0, 10], vec![10, u64::MAX]] {
+        let projects = Resource::new(Project::query)
+            .list(RecordList::new().paginated(move |(): &()| sizes.clone()));
+        let error = projects.paginate(&()).await.unwrap_err();
+        assert_eq!(error.to_string(), "a list needs positive page sizes");
+    }
+}
+
+#[laravel::test]
 async fn a_list_rejects_excluded_options_before_querying_and_can_replace_its_settings() {
     let app = common::configure([]).with_migrations(migrations()).create();
     app.scope(async || {
@@ -720,6 +1007,7 @@ async fn a_list_rejects_excluded_options_before_querying_and_can_replace_its_set
         let access = Access {
             tenant: 7,
             manager: false,
+            blocked: false,
         };
         let list = || {
             RecordList::new()
@@ -805,7 +1093,7 @@ async fn select_filters_match_only_the_last_options_on_the_mapped_attribute() {
             )
             .lists([(
                 "paid",
-                RecordList::new().filters(|(): &(), mut filters: Vec<Filter>| {
+                RecordList::new().filters(|(): &(), mut filters: Vec<_>| {
                     let cost =
                         SelectFilter::try_from(filters.remove(0)).expect("inherited select filter");
                     [cost.options([(10, "Ten")]).into()]
@@ -871,6 +1159,7 @@ async fn named_lists_inherit_restrictions_and_can_amend_or_replace_filters_indep
         let access = Access {
             tenant: 7,
             manager: false,
+            blocked: false,
         };
         let projects = Resource::new(Project::query)
             .modify_query_using(|access: &Access, query| {
@@ -885,7 +1174,7 @@ async fn named_lists_inherit_restrictions_and_can_amend_or_replace_filters_indep
                     "featured",
                     RecordList::new()
                         .filter(Project::id.is_in([3, 4]) | Project::name.eq("Ash"))
-                        .filters(|_: &Access, mut filters: Vec<Filter>| {
+                        .filters(|_: &Access, mut filters: Vec<Filter<Access>>| {
                             [filters.remove(0).attribute("name")]
                         }),
                 ),
@@ -901,7 +1190,7 @@ async fn named_lists_inherit_restrictions_and_can_amend_or_replace_filters_indep
             .list(
                 RecordList::new()
                     .filter(Project::active.eq(true))
-                    .filters(|access: &Access, _: Vec<Filter>| {
+                    .filters(|access: &Access, _: Vec<_>| {
                         [Filter::new("match").attribute(if access.manager {
                             "name"
                         } else {
@@ -987,7 +1276,11 @@ async fn list_conditions_use_the_current_caller_and_intersect_with_inherited_res
             (7, true, vec![1, 6]),
             (9, true, vec![2]),
         ] {
-            let access = Access { tenant, manager };
+            let access = Access {
+                tenant,
+                manager,
+                blocked: false,
+            };
             let page = projects.paginate(&access).list("featured").await?;
             assert_eq!(
                 page.items()
@@ -1017,6 +1310,7 @@ async fn replacing_a_query_cannot_drop_prior_restrictions_or_duplicate_joined_re
         let access = Access {
             tenant: 7,
             manager: false,
+            blocked: false,
         };
         let projects = Resource::new(Project::query)
             .modify_query_using(|access: &Access, query| {
@@ -1070,6 +1364,7 @@ async fn group_and_member_rules_apply_together_and_duplicate_definitions_are_inv
         let manager = Access {
             tenant: 7,
             manager: true,
+            blocked: false,
         };
         let member = Access {
             manager: false,
@@ -1137,6 +1432,7 @@ async fn skipped_fields_and_values_that_differ_from_the_model_are_unavailable() 
         let access = Access {
             tenant: 7,
             manager: false,
+            blocked: false,
         };
         let projects = Resource::new(RenamedProject::query)
             .attributes([
@@ -1259,6 +1555,7 @@ async fn a_page_over_ten_thousand_tied_records_counts_once_and_loads_only_that_p
         let access = Access {
             tenant: 1,
             manager: false,
+            blocked: false,
         };
         let page = projects
             .paginate(&access)

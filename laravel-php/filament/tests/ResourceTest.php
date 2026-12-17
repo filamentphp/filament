@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Filament\Contracts\HasLabel;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Attribute;
@@ -19,6 +20,7 @@ use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
@@ -49,6 +51,16 @@ class Project extends Model
 }
 
 class Organization extends Model {}
+
+enum ProjectStatus: string implements HasLabel
+{
+    case Open = 'open';
+
+    public function getLabel(): string
+    {
+        return 'In progress';
+    }
+}
 
 class ProjectResource extends Resource {}
 
@@ -109,6 +121,7 @@ it('reads projects for each panel and caller without a page', function (): void 
         'staff' => Panel::make('staff')->pages([])->resources([
             Resource::make(Project::class)
                 ->modifyQueryUsing(static fn (Builder $query, GenericUser $user) => $query->where('organization_id', $user->tenant))
+                ->authorizeResourceUsing(static fn (GenericUser $user): bool => ! ($user->blocked ?? false))
                 ->authorizeRecordUsing(static fn (GenericUser $user, Project $record): bool => $user->manager || ($record->status !== 'closed'))
                 ->attributes([
                     Attribute::make('name')->sortable(),
@@ -122,6 +135,7 @@ it('reads projects for each panel and caller without a page', function (): void 
                     SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed']),
                 ]))
                 ->lists([
+                    'summary' => RecordList::make()->paginated([10, 2])->defaultPaginationPageOption(2),
                     'active' => RecordList::make()
                         ->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))
                         ->only(['name', 'status'])
@@ -146,7 +160,7 @@ it('reads projects for each panel and caller without a page', function (): void 
     $this->get('/staff/projects')->assertNotFound();
 
     foreach ($this->cases['records'] as $case) {
-        $this->actingAs(new GenericUser(['id' => 1, 'tenant' => $case['tenant'], 'manager' => $case['manager'] ?? false]));
+        $this->actingAs(new GenericUser(['id' => 1, 'tenant' => $case['tenant'], 'manager' => $case['manager'] ?? false, 'blocked' => $case['blocked'] ?? false]));
         $record = $panels[$case['panel']]->getResource('projects')->find($case['key'], only: $case['only'] ?? null);
         expect($record?->attributes)->toBe($case['attributes'])
             ->and($record?->key)->toBe($case['attributes'] === null ? null : $case['key']);
@@ -194,6 +208,43 @@ it('keeps the model, attributes and query declared on a resource class', functio
         ->and($projects->paginate(list: 'closed', filters: ['name' => 'Fir'])->pluck('key')->all())->toBe([4])
         ->and($projects->paginate(list: 'closed', filters: ['name' => 'Ash'])->total())->toBe(0)
         ->and(ActiveProjectResource::make(ProjectBrief::class)->getModel())->toBe(ProjectBrief::class);
+});
+
+it('keeps the registered slug and the same instance on both panels', function (): void {
+    $projects = ProjectResource::make()->slug('work');
+    $staff = Panel::make('staff')->resources([$projects]);
+    $customer = Panel::make('customer')->resources([$projects]);
+
+    expect(static fn () => $projects->slug(null))->toThrow(LogicException::class)
+        ->and($staff->getResource('work'))->toBe($projects)
+        ->and($customer->getResource('work')->getSlug())->toBe('work');
+});
+
+it('checks `viewAny()` before either read and retains the original denial', function (): void {
+    $policy = new class
+    {
+        public function viewAny(GenericUser $user): Response
+        {
+            return $user->manager ? Response::allow() : Response::denyWithStatus(403, 'Managers only.');
+        }
+    };
+    Gate::policy(Project::class, $policy::class);
+    $this->actingAs(new GenericUser(['id' => 1, 'manager' => false]));
+    $projects = ProjectResource::make()->authorizeResourceUsing(static fn (): bool => true);
+    DB::enableQueryLog();
+
+    expect($projects->canViewAny())->toBeFalse()
+        ->and($projects->find(1))->toBeNull()
+        ->and(static fn () => $projects->paginate(list: 'unknown'))->toThrow(AuthorizationException::class, 'Managers only.')
+        ->and(DB::getQueryLog())->toBeEmpty();
+
+    $this->actingAs(new GenericUser(['id' => 2, 'manager' => true]));
+    expect($projects->find(1)->key)->toBe(1)
+        ->and($projects->paginate()->total())->toBe(7);
+
+    $projects->authorizeResourceUsing(static fn (): Response => Response::denyAsNotFound());
+    expect($projects->getViewAnyAuthorizationResponse()->status())->toBe(404)
+        ->and(static fn () => $projects->authorizeViewAny())->toThrow(AuthorizationException::class);
 });
 
 it('preserves the current user’s `view` policy response and only narrows access with a callback', function (): void {
@@ -248,6 +299,27 @@ it('honors `Gate::before()` without a `view` method and leaves other gate checks
         ->and($evaluations)->toBe(0)
         ->and(Gate::allows('view', Project::findOrFail(1)))->toBeFalse()
         ->and($evaluations)->toBe(1);
+});
+
+it('keeps a gate’s configured denial and handles thrown authorization decisions without a policy', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $denial = Response::denyAsNotFound('Unavailable');
+    Gate::defaultDenialResponse($denial);
+    Gate::before(static fn (GenericUser $user): bool => match ($user->id) {
+        1 => false,
+        2 => throw new AuthorizationException('Blocked')->asNotFound(),
+        default => throw new LogicException('Check failed'),
+    });
+    $projects = ProjectResource::make();
+    expect($projects->getViewAnyAuthorizationResponse())->toBe($denial);
+
+    $this->actingAs(new GenericUser(['id' => 2]));
+    expect($projects->find(1))->toBeNull()
+        ->and($projects->getViewAnyAuthorizationResponse()->status())->toBe(404)
+        ->and(static fn () => $projects->paginate())->toThrow(AuthorizationException::class, 'Blocked');
+
+    $this->actingAs(new GenericUser(['id' => 3]));
+    expect(static fn () => $projects->find(1))->toThrow(LogicException::class, 'Check failed');
 });
 
 it('uses the model key for lookup and ordering and checks policy responses independently', function (): void {
@@ -416,11 +488,78 @@ it('compares numeric status codes as text for either representation of a select 
     }
 });
 
+it('uses the keys of enum and collection options without resolving unused options', function (): void {
+    $filter = SelectFilter::make('status')->options(ProjectStatus::class);
+    $projects = ProjectResource::make()->attributes([Attribute::make('status')])->list(RecordList::make()->filters([$filter]));
+    expect($filter->getOptions())->toBe(['open' => 'In progress'])
+        ->and($projects->paginate(filters: ['status' => 'open'])->total())->toBe(6);
+
+    $filter->options(static fn () => collect(['closed' => 'Finished']));
+    expect($projects->paginate(filters: ['status' => 'closed'])->pluck('key')->all())->toBe([4])
+        ->and(static fn () => $projects->paginate(filters: ['status' => 'open']))->toThrow(InvalidArgumentException::class);
+
+    $filter->options(static fn () => throw new LogicException('Unused options'));
+    expect($projects->paginate()->total())->toBe(7);
+});
+
 it('requires positive integer page sizes and uses the first available size when 10 is missing', function (): void {
     $list = RecordList::make()->paginated([1 => 25, 2 => 50]);
-    expect(Resource::make(Project::class)->list($list)->paginate()->perPage())->toBe(25)
+    expect($list->getDefaultPaginationPageOption())->toBe(25)
+        ->and(Resource::make(Project::class)->list($list)->paginate()->perPage())->toBe(25)
         ->and(static fn () => $list->paginated(['all']))->toThrow(LogicException::class)
         ->and(static fn () => $list->paginated([0]))->toThrow(LogicException::class);
+});
+
+it('resolves inherited pagination, sort and option settings once for the current caller', function (): void {
+    $calls = 0;
+    $defaults = RecordList::make()
+        ->paginated([50])
+        ->paginationPageOptions(static function (GenericUser $user) use (&$calls): array {
+            $calls++;
+
+            return $user->manager ? [10, 2] : [1, 3];
+        })
+        ->defaultPaginationPageOption(static fn (GenericUser $user): int => $user->manager ? 2 : 3)
+        ->defaultSort(static fn (GenericUser $user): string => $user->manager ? 'budget' : 'name', static fn (GenericUser $user): string => $user->manager ? 'desc' : 'asc')
+        ->filters([SelectFilter::make('status')->options(static fn (GenericUser $user): array => $user->manager ? ['closed' => 'Closed'] : ['open' => 'Open'])]);
+    $projects = ProjectResource::make()
+        ->attributes([Attribute::make('status'), Attribute::make('name'), Attribute::make('budget')])
+        ->list($defaults)
+        ->lists([
+            'summary' => RecordList::make()->defaultPaginationPageOption(1)->defaultPaginationPageOption(null),
+            'alphabetical' => RecordList::make()
+                ->defaultSort('budget', static fn () => throw new LogicException('Replaced sort'))
+                ->defaultSort('name'),
+            'fixed' => RecordList::make()->defaultPaginationPageOption(1)->paginated([1]),
+            'invalid' => RecordList::make()->paginated([5]),
+        ]);
+
+    $this->actingAs(new GenericUser(['id' => 1, 'manager' => true]));
+    expect($projects->paginate(list: 'summary')->pluck('key')->all())->toBe([8, 2])
+        ->and($calls)->toBe(1)
+        ->and($projects->paginate(list: 'fixed')->perPage())->toBe(1)
+        ->and($calls)->toBe(1)
+        ->and($projects->paginate(list: 'alphabetical')->pluck('key')->all())->toBe([2, 6])
+        ->and($projects->paginate(filters: ['status' => 'closed'])->total())->toBe(1)
+        ->and(static fn () => $projects->paginate(list: 'invalid', perPage: 5))->toThrow(LogicException::class);
+
+    $this->actingAs(new GenericUser(['id' => 2, 'manager' => false]));
+    expect($projects->paginate(list: 'summary', filters: ['status' => 'open'])->pluck('key')->all())->toBe([2, 6, 3])
+        ->and(static fn () => $projects->paginate(filters: ['status' => 'closed']))->toThrow(InvalidArgumentException::class);
+
+    $defaults->defaultPaginationPageOption(null)->paginationPageOptions(null)->defaultSort(null);
+    expect($projects->paginate()->perPage())->toBe(10);
+});
+
+it('restores inherited pagination when callbacks return `null`', function (): void {
+    $projects = ProjectResource::make()
+        ->list(RecordList::make()->paginated([2, 5])->defaultPaginationPageOption(5))
+        ->lists(['summary' => RecordList::make()
+            ->paginationPageOptions(static fn () => null)
+            ->defaultPaginationPageOption(static fn () => null)]);
+
+    expect($projects->paginate(list: 'summary')->perPage())->toBe(5)
+        ->and(static fn () => $projects->paginate(list: 'summary', perPage: 10))->toThrow(InvalidArgumentException::class);
 });
 
 it('restricts selection before querying and replaces earlier list settings', function (): void {
@@ -470,6 +609,114 @@ it('keeps eager loads from `getEloquentQuery()` for policies and accessors', fun
     $page = $projects->paginate(perPage: 5);
     expect($page->pluck('attributes.organization_name')->all())->toBe(['North', 'South', 'North', 'North', 'North'])
         ->and(DB::getQueryLog())->toHaveCount(3);
+});
+
+it('keeps model fields for policies and accessors alongside selected expressions', function (): void {
+    $projects = new class extends ProjectResource
+    {
+        protected ?string $model = Project::class;
+
+        protected function getEloquentQuery(): Builder
+        {
+            return parent::getEloquentQuery()->selectRaw('budget * ? as estimate', [2]);
+        }
+    };
+    $projects->attributes([Attribute::make('label'), Attribute::make('estimate')])
+        ->authorizeRecordUsing(static fn (Project $project): bool => $project->organization_id === 7);
+
+    expect($projects->find(1)?->attributes)->toBe(['label' => 'Oak (open)', 'estimate' => 120])
+        ->and($projects->find(2))->toBeNull()
+        ->and($projects->paginate()->first()->key)->toBe(1);
+});
+
+it('keeps aliased selections in their original scope for lookups and lists', function (): void {
+    Project::addGlobalScope('active', static fn (Builder $query) => $query
+        ->from('projects as p')
+        ->select('p.*')
+        ->where('p.active', true));
+    $projects = ProjectResource::make()
+        ->attributes([Attribute::make('name')])
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7));
+
+    expect($projects->find(1)?->attributes)->toBe(['name' => 'Oak'])
+        ->and($projects->find(2))->toBeNull()
+        ->and($projects->find(3))->toBeNull()
+        ->and($projects->paginate()->pluck('key')->all())->toBe([1, 4, 5, 6, 8]);
+});
+
+it('avoids a trailing `order by` inside SQL Server derived selections', function (): void {
+    $connection = DB::connection();
+    $connection->setQueryGrammar(new SqlServerGrammar($connection));
+    Project::addGlobalScope('active', static fn (Builder $query) => $query
+        ->from('projects as p')
+        ->select('p.*')
+        ->where('p.active', true));
+
+    $queries = $connection->pretend(static function (): void {
+        $projects = ProjectResource::make();
+        $projects->find(1);
+        $projects->paginate();
+    });
+
+    expect($queries)->toHaveCount(2);
+
+    foreach ($queries as $query) {
+        expect($query['query'])->not->toMatch('/order by \[laravel_row\]\s*\)/i');
+    }
+});
+
+it('keeps selected aggregates with their join and grouping for lookups and lists', function (): void {
+    DB::statement('create table tasks (id integer primary key, project_id integer)');
+    DB::statement('insert into tasks values (7, 1), (8, 1), (9, 2)');
+    Project::addGlobalScope('tasks', static fn (Builder $query) => $query
+        ->join('tasks', 'tasks.project_id', '=', 'projects.id')
+        ->selectRaw('count(tasks.id) as tasks_count')
+        ->groupBy('projects.id'));
+    $projects = ProjectResource::make()
+        ->attributes([Attribute::make('tasks_count')])
+        ->authorizeRecordUsing(static fn (Project $project): bool => $project->organization_id === 7);
+
+    expect($projects->find(1)?->attributes)->toBe(['tasks_count' => 2])
+        ->and($projects->find(2))->toBeNull();
+    DB::enableQueryLog();
+    $page = $projects->paginate();
+    expect($page->total())->toBe(2)
+        ->and($page->pluck('attributes.tasks_count', 'key')->all())->toBe([1 => 2, 2 => 1])
+        ->and(DB::getQueryLog())->toHaveCount(2);
+});
+
+it('keeps bound `withCount()` selections when a scope matches a project twice', function (): void {
+    DB::statement('create table organizations (id integer primary key, name text)');
+    DB::statement("insert into organizations values (7, 'North'), (9, 'South')");
+    DB::statement('create table memberships (project_id integer)');
+    DB::statement('insert into memberships values (1), (1), (2), (3)');
+    Project::addGlobalScope('member', static fn (Builder $query) => $query
+        ->join('memberships', 'memberships.project_id', '=', 'projects.id')
+        ->where('projects.active', true)
+        ->withCount(['organization' => static fn (Builder $query) => $query->where('name', 'North')]));
+    $projects = ProjectResource::make()->attributes([Attribute::make('organization_count')]);
+
+    expect($projects->find(1)->attributes)->toBe(['organization_count' => 1])
+        ->and($projects->find(3))->toBeNull();
+    DB::enableQueryLog();
+    $page = $projects->paginate();
+    expect($page->total())->toBe(2)
+        ->and($page->pluck('attributes.organization_count', 'key')->all())->toBe([1 => 1, 2 => 0])
+        ->and(DB::getQueryLog())->toHaveCount(2);
+});
+
+it('restricts projects by a bound aggregate alias in `having()`', function (): void {
+    DB::statement('create table organizations (id integer primary key, name text)');
+    DB::statement("insert into organizations values (7, 'North'), (9, 'South')");
+    Project::addGlobalScope('south', static fn (Builder $query) => $query
+        ->withCount(['organization' => static fn (Builder $query) => $query->where('name', 'South')])
+        ->groupBy('projects.id')
+        ->having('organization_count', '>', 0));
+    $projects = ProjectResource::make()->attributes([Attribute::make('organization_count')]);
+
+    expect($projects->find(1))->toBeNull()
+        ->and($projects->find(2)->attributes)->toBe(['organization_count' => 1])
+        ->and($projects->paginate()->total())->toBe(1);
 });
 
 it('applies the same global scope to totals and records before adding a key or list conditions', function (): void {
@@ -547,17 +794,34 @@ it('inherits the effective settings of a custom default list', function (): void
             {
                 return [Filter::make('name')];
             }
-        })
-        ->lists(['featured' => new class extends RecordList
-        {
-            protected function getQueryModifiers(): array
-            {
-                return [static fn (Builder $query) => $query->whereKey([1, 3])];
-            }
-        }]);
 
-    expect($projects->paginate(list: 'featured')->pluck('attributes', 'key')->all())->toBe([3 => ['name' => 'Elm']])
-        ->and($projects->paginate(list: 'featured', filters: ['name' => 'Oak'])->total())->toBe(0);
+            protected function getConfiguredDefaultPaginationPageOption(): ?int
+            {
+                return 25;
+            }
+        })
+        ->lists([
+            'featured' => new class extends RecordList
+            {
+                protected function getQueryModifiers(): array
+                {
+                    return [static fn (Builder $query) => $query->whereKey([1, 3])];
+                }
+
+                public function getPaginationPageOptions(): array
+                {
+                    return [10, 25];
+                }
+            },
+            'invalid' => RecordList::make()->paginated([10]),
+        ]);
+
+    $page = $projects->paginate(list: 'featured');
+    expect($page->pluck('attributes', 'key')->all())->toBe([3 => ['name' => 'Elm']])
+        ->and($page->perPage())->toBe(25)
+        ->and($projects->paginate(list: 'featured', filters: ['name' => 'Oak'])->total())->toBe(0)
+        ->and(static fn () => $projects->paginate(list: 'invalid'))->toThrow(LogicException::class)
+        ->and(static fn () => $projects->paginate(list: 'invalid', perPage: 10))->toThrow(LogicException::class);
 });
 
 it('inherits a list without sharing changed filters or resetting restrictions', function (): void {

@@ -31,7 +31,7 @@ class ProjectResource extends Resource
 
 Filament infers the model `App\Models\Project` from `ProjectResource` and the slug `projects` from the model. To change these defaults, set `protected ?string $model` or override `getModel()` or `getSlug()`.
 
-This example lists every project in the model's query. Without attributes, callers still receive each record's key.
+This example lists every project in the model's query for users who can access the resource. Without attributes, callers still receive each record's key.
 
 ## Registering a resource on a panel
 
@@ -49,9 +49,15 @@ Panel::make('admin')
     ->register();
 ```
 
-Filament resolves resource classes through Laravel's container. Each call to `resources()` adds to the panel. Slugs must be unique within it.
+Filament resolves resource classes through Laravel's container. Each call to `resources()` adds to the panel. Slugs must be unique within it and stay the same after registration.
 
 Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint. You may omit pages entirely with `pages([])`.
+
+## Authorizing resource access
+
+Filament checks `viewAny()` on the [model policy](https://laravel.com/docs/authorization#creating-policies) before running either query. If access is denied, `find()` returns `null` and `paginate()` throws Laravel's `AuthorizationException` with the policy's message and status.
+
+Use `canViewAny()` to check access, `authorizeViewAny()` to throw on denial or `getViewAnyAuthorizationResponse()` to inspect or customize the decision. If a policy or policy method is missing, Filament allows the operation unless a `Gate::before()` callback denies it.
 
 ## Restricting records
 
@@ -72,9 +78,11 @@ protected function getEloquentQuery(): Builder
 
 Panel admission alone doesn't establish membership. Use the verified organization, never a value taken directly from form state or the URL.
 
+If you alias the model table in `getEloquentQuery()`, include its primary key in the selection.
+
 ### Checking an individual record
 
-After finding a project in the resource query, `find()` checks the `view()` method on its [model policy](https://laravel.com/docs/authorization#creating-policies). If the policy or method is missing, Filament allows the lookup unless a `Gate::before()` callback denies it.
+After finding a project in the resource query, `find()` also checks the policy's `view()` method. A denial returns `null`, just like a missing project.
 
 This check doesn't filter lists or authorize writes. Restrict the [resource query](#restricting-records) to hide records from both lookups and lists.
 
@@ -96,7 +104,7 @@ public function getViewAuthorizationResponse(Model $record): Response
 }
 ```
 
-For a model already in scope, `canView($record)` returns a boolean. `authorizeView($record)` throws Laravel's `AuthorizationException` on denial, preserving the message and status. Neither method runs the resource query.
+For a model already in scope, `canView($record)` returns a boolean. `authorizeView($record)` throws Laravel's `AuthorizationException` on denial, preserving the message and status. Neither method checks resource access or runs the resource query.
 
 ## Restricting attributes
 
@@ -120,7 +128,9 @@ Filament injects Laravel's current `$user` when the callback runs. Use `?User $u
 
 Both the group and the attribute must allow access. The group keeps its attributes at the same level in the result. Filament omits unavailable attributes and rejects filters and sorts on them.
 
-You may include Eloquent accessors, but only use database columns for filtering and sorting. If an accessor needs a relationship, eager load it in `getEloquentQuery()` with `with('organization')`, for example.
+You may include Eloquent accessors and aggregate attributes. For example, call `withCount('tasks')` in `getEloquentQuery()` and add `Attribute::make('tasks_count')` to `getAttributes()`.
+
+If an accessor needs a relationship, eager load it in `getEloquentQuery()` with `with('organization')`, for example. Only use database columns for filtering and sorting.
 
 Filament omits hidden model attributes. Hiding a form field doesn't restrict a resource attribute.
 
@@ -142,18 +152,37 @@ public function getList(): RecordList
             Filter::make('cost')
                 ->attribute('budget'),
         ])
-        ->defaultSort('name')
-        ->paginated([10, 25]);
+        ->defaultSort('name');
 }
 ```
 
 By default, a filter uses the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter.
 
+You may also pass a collection of labels keyed by value or an enum class to `options()`. To load options only when the caller filters by that attribute, pass a callback such as `static fn () => Status::pluck('name', 'id')` for a `Status` model.
+
 Callers can sort by any `sortable()` attribute. Use `sorts(['name'])` to limit those choices, `sorts([])` to offer none or `sorts(null)` to restore the inherited choices.
 
 `defaultSort()` may use any readable column. Ties use the primary key in the same direction. Use `defaultSort(null, 'desc')` for descending key order or `defaultSort(null)` for ascending key order.
 
-`paginated()` replaces the page sizes of 5, 10, 25 and 50. The default is 10 when available, otherwise the first size.
+`options()` and both arguments to `defaultSort()` accept callbacks that can request the current `$user` and container services. The column callback may also request `$direction`.
+
+## Setting the page size
+
+By default, callers can request 5, 10, 25 or 50 records per page. Use `paginated()` to replace those choices and `defaultPaginationPageOption()` to select one of them:
+
+```php
+use Filament\Resources\RecordList;
+
+RecordList::make()
+    ->paginated([10, 25])
+    ->defaultPaginationPageOption(25);
+```
+
+`paginationPageOptions()` sets the same choices as `paginated()`. Pass `null` to `paginationPageOptions()` or `defaultPaginationPageOption()` to restore the inherited setting. Without an explicit default, Filament uses 10 if available or the first size otherwise.
+
+All three methods accept callbacks that can request the current `$user` and container services. Returning `null` restores the inherited setting.
+
+In a `RecordList` subclass, override `getConfiguredDefaultPaginationPageOption()` to choose a default that named lists inherit. `getDefaultPaginationPageOption()` returns the size Filament will use for that list.
 
 ## Defining named lists
 
@@ -173,7 +202,9 @@ public function getLists(): array
 }
 ```
 
-Named lists inherit the default list's query restrictions and settings. A list's query doesn't affect individual lookups, so you can still look up an inactive project by key.
+Named lists inherit the default list's query restrictions and settings. If you remove an explicitly selected default page size from a named list's choices, set a new default for that list.
+
+A list's query doesn't affect individual lookups, so you can still look up an inactive project by key.
 
 `only()` selects attributes by name, so several lists can share the same attribute. The `active` list still accepts the `status` filter, but excludes `budget` and its `cost` filter.
 
@@ -202,7 +233,7 @@ Each `modifyQueryUsing()` adds a restriction. Add conditions to the supplied bui
 
 Use `slug('work')` to change the inferred slug or `slug(null)` to restore it. Use `list()` and `lists()` to configure lists on an instance, or `list(null)` to remove the default list. Overridden getters take precedence over instance settings.
 
-To further restrict individual lookups on an instance, pass a callback to `authorizeRecordUsing()`. It runs after the policy check passes. Calling it again replaces the previous callback, not the policy check.
+Use `authorizeResourceUsing()` to further restrict resource access or `authorizeRecordUsing()` to restrict individual lookups. Each callback runs after its policy check passes. Calling the same method again replaces the previous callback, keeping the policy check.
 
 Return a boolean or a Laravel authorization response. Name the parameters `$user` and `$record` when both have the same type.
 

@@ -50,9 +50,17 @@ func StaffPanel(projects filament.ResourceReader) *filament.Panel {
 }
 ```
 
-Filament infers the slug `projects` from `Project`. Use `Slug("work")` to override it or `WithoutSlug()` to restore it. Each call to `Resources()` adds to the panel, and slugs must be unique within it.
+Filament infers the slug `projects` from `Project`. Before registering the resource, use `Slug("work")` to override it or `WithoutSlug()` to restore it.
 
-Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint.
+Each call to `Resources()` adds to the panel. Slugs must be unique within it and can't change after registration. Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint.
+
+## Authorizing resource access
+
+Use `AuthorizeResourceUsing()` to check access before `Find()` or `Paginate()` runs a query. Return `nil` to allow access or a Laravel `*auth.Denial` to deny it, for example with `auth.Authorize()` or `auth.Allow()`.
+
+On denial, `Find()` returns `nil, nil` and `Paginate()` returns the original denial with its message and status. Both return any other error to the caller.
+
+Use `projects.AuthorizeViewAny(ctx)` to get the decision directly or `projects.CanViewAny(ctx)` for a `(bool, error)` result. Without a callback, Filament allows access.
 
 ## Restricting records
 
@@ -98,30 +106,39 @@ func CanViewBudgets(ctx context.Context) (bool, error) {
 	return ok && membership.Manager, nil
 }
 
+func ViewAnyProject(ctx context.Context, user *models.User) error {
+	membership, ok := ctx.Value(membershipKey{}).(Membership)
+
+	return auth.Allow(ok && membership.UserID == user.ID)
+}
+
 func Projects() *filament.Resource[Project] {
 	return filament.NewResource[Project]().
+		AuthorizeResourceUsing(func(ctx context.Context) error {
+			return auth.Authorize(ctx, ViewAnyProject)
+		}).
 		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[Project]) *model.Builder[Project] {
-			user := auth.User[models.User](ctx)
-			membership, ok := ctx.Value(membershipKey{}).(Membership)
-			if user == nil || !ok || membership.UserID != user.ID {
-				return query.WhereIn("id", []int64{})
-			}
+			membership := ctx.Value(membershipKey{}).(Membership)
 
 			return query.WhereEq("organization_id", membership.OrganizationID)
 		}).
-		AuthorizeRecordUsing(func(ctx context.Context, record *Project) (bool, error) {
+		AuthorizeRecordUsing(func(ctx context.Context, record *Project) error {
 			membership, ok := ctx.Value(membershipKey{}).(Membership)
 
-			return ok && (membership.Manager || record.Status != "closed"), nil
+			return auth.Allow(ok && (membership.Manager || record.Status != "closed"))
 		})
 }
 ```
 
-In the middleware, call `next(request.WithContext(WithMembership(request.Context(), verified)))` once. Then pass `ctx` directly to each read. A missing membership or one for a different user matches no projects.
+In the middleware, call `next(request.WithContext(WithMembership(request.Context(), verified)))` once. Then pass `ctx` directly to each read. A missing membership or one for a different user denies access before the query runs.
 
 Each `ModifyQueryUsing()` call adds a restriction. Return the supplied builder with your conditions applied, without limits, offsets or unions.
 
-`AuthorizeRecordUsing()` checks `Find()` only, so non-managers can still see closed projects in lists. Calling it again replaces the previous check.
+### Checking an individual record
+
+`AuthorizeRecordUsing()` checks the model after `Find()` loads it. A denial returns `nil, nil`. This check doesn't filter lists or authorize writes, so non-managers can still see closed projects in lists.
+
+For a model already in scope, use `projects.AuthorizeView(ctx, record)` or `projects.CanView(ctx, record)` on the typed resource. Neither runs the resource check or query. Calling either authorization setter again replaces only its own check.
 
 ## Restricting attributes
 
@@ -168,12 +185,33 @@ func ProjectList() *filament.RecordList {
 			filament.NewFilter("cost").
 				Attribute("budget"),
 		}).
-		DefaultSort("name").
-		Paginated(10, 25)
+		DefaultSort("name")
 }
 ```
 
 By default, a filter uses the attribute of the same name. In this example, `cost` filters `budget`. Use `WithoutAttribute()` to restore the original mapping. A record must match every supplied filter.
+
+`Options()` accepts a `map[K]string`, where `K` is a string or integer type. To vary the options by caller, build the map inside a `Filters()` callback. This alternative default list assumes your user model has an `IsAdmin` boolean:
+
+```go
+import (
+	"context"
+
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+)
+
+filament.NewRecordList().
+	Filters(func(ctx context.Context, filters []filament.ListFilter) ([]filament.ListFilter, error) {
+		options := map[string]string{"open": "Open"}
+		if user := auth.User[models.User](ctx); user != nil && user.IsAdmin {
+			options["closed"] = "Closed"
+		}
+
+		return append(filters, filament.NewSelectFilter("status").Options(options)), nil
+	})
+```
 
 Callers can sort by any `Sortable(true)` attribute. Use `Sorts("name")` to limit those choices, `Sorts()` to offer none or `WithoutSorts()` to restore the inherited choices.
 
@@ -181,7 +219,25 @@ Callers can sort by any `Sortable(true)` attribute. Use `Sorts("name")` to limit
 
 Call `DefaultSortDirection(db.Desc)` after `DefaultSort("name")` to sort by name descending, using `db.Desc` from `go.laravel.com/db`. On its own, `DefaultSortDirection(db.Desc)` sorts by primary key descending instead of inheriting a sort column. Use `WithoutDefaultSort()` to restore ascending key order.
 
-`Paginated()` replaces the page sizes of 5, 10, 25 and 50. The default is 10 when available, otherwise the first size. Zero values for `Page` and `PerPage` use the defaults.
+To vary the default order by caller, pass `func(ctx context.Context) (string, error)` to `DefaultSort()` or `func(ctx context.Context) (db.Direction, error)` to `DefaultSortDirection()`.
+
+## Setting the page size
+
+By default, callers can request 5, 10, 25 or 50 records per page. Use `Paginated()` to replace those choices and `DefaultPaginationPageOption()` to select one of them:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewRecordList().
+	Paginated(10, 25).
+	DefaultPaginationPageOption(25)
+```
+
+`PaginationPageOptions()` sets the same choices as `Paginated()` using a slice such as `[]int{10, 25}` or `func(ctx context.Context) ([]int, error)`. `DefaultPaginationPageOption()` also accepts `func(ctx context.Context) (int, error)`.
+
+Use `WithoutPaginationPageOptions()` or `WithoutDefaultPaginationPageOption()` to restore each inherited setting independently. The default must be one of the list's permitted sizes, even when the caller supplies `PerPage`.
+
+Without an explicit default, Filament uses 10 if available or the first size otherwise. Zero values for `Page` and `PerPage` use the defaults.
 
 ## Defining named lists
 

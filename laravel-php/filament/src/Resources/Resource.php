@@ -3,16 +3,21 @@
 namespace Filament\Resources;
 
 use Closure;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use LogicException;
 use ReflectionMethod;
+use ReflectionProperty;
+use stdClass;
 
 class Resource
 {
@@ -23,8 +28,12 @@ class Resource
 
     protected ?string $slug = null;
 
+    private ?string $registeredSlug = null;
+
     /** @var list<Closure> */
     protected array $queryModifiers = [];
+
+    protected ?Closure $authorizeResourceUsing = null;
 
     protected ?Closure $authorizeRecordUsing = null;
 
@@ -63,6 +72,10 @@ class Resource
 
     public function slug(?string $slug): static
     {
+        if ($this->registeredSlug !== null) {
+            throw new LogicException('Set the resource slug before registering it on a panel.');
+        }
+
         $this->slug = $slug;
 
         return $this;
@@ -73,9 +86,26 @@ class Resource
         return $this->slug ?? Str::kebab(Str::pluralStudly(class_basename($this->getModel())));
     }
 
+    /** @internal */
+    final public function lockSlug(string $slug): void
+    {
+        if (($this->registeredSlug !== null) && ($this->registeredSlug !== $slug)) {
+            throw new LogicException('A registered resource must keep the same slug.');
+        }
+
+        $this->registeredSlug = $slug;
+    }
+
     public function modifyQueryUsing(Closure $callback): static
     {
         $this->queryModifiers[] = $callback;
+
+        return $this;
+    }
+
+    public function authorizeResourceUsing(Closure $callback): static
+    {
+        $this->authorizeResourceUsing = $callback;
 
         return $this;
     }
@@ -87,29 +117,61 @@ class Resource
         return $this;
     }
 
+    public function getViewAnyAuthorizationResponse(): Response
+    {
+        return $this->authorizationResponse('viewAny', $this->authorizeResourceUsing);
+    }
+
+    final public function canViewAny(): bool
+    {
+        return $this->getViewAnyAuthorizationResponse()->allowed();
+    }
+
+    final public function authorizeViewAny(): void
+    {
+        $this->getViewAnyAuthorizationResponse()->authorize();
+    }
+
     public function getViewAuthorizationResponse(Model $record): Response
+    {
+        return $this->authorizationResponse('view', $this->authorizeRecordUsing, $record);
+    }
+
+    private function authorizationResponse(string $ability, ?Closure $callback, ?Model $record = null): Response
     {
         $user = Auth::userResolver()(null);
         $gate = Gate::forUser($user);
-        $policy = $gate->getPolicyFor($record);
+        $subject = $record ?? $this->getModel();
+        $policy = $gate->getPolicyFor($subject);
 
-        if (is_object($policy) && method_exists($policy, 'view')) {
-            $response = $gate->inspect('view', $record);
+        if (is_object($policy) && method_exists($policy, $ability)) {
+            $response = $gate->inspect($ability, $subject);
         } else {
-            // Honor `Gate::before()` without reporting a policy evaluation when no `view()` method exists.
-            $result = new ReflectionMethod($gate, 'callBeforeCallbacks')->invoke($gate, $user, 'view', [$record]);
-            $response = match (true) {
-                $result instanceof Response => $result,
-                ($result === null) || $result => Response::allow(),
-                default => Response::deny(),
-            };
+            // Honor `Gate::before()` without reporting a policy evaluation when the method is missing.
+            try {
+                $result = new ReflectionMethod($gate, 'callBeforeCallbacks')->invoke($gate, $user, $ability, [$subject]);
+            } catch (AuthorizationException $exception) {
+                return $exception->toResponse();
+            }
+
+            if (($result !== null) && (! $result)) {
+                $denial = new ReflectionProperty($gate, 'defaultDenialResponse')->getValue($gate);
+
+                return $denial instanceof Response ? $denial : Response::deny();
+            }
+
+            $response = $result instanceof Response ? $result : Response::allow();
         }
 
-        if ($response->denied() || ($this->authorizeRecordUsing === null)) {
+        if ($response->denied() || ($callback === null)) {
             return $response;
         }
 
-        $result = $this->evaluate($this->authorizeRecordUsing, ['record' => $record]);
+        try {
+            $result = $this->evaluate($callback, $record === null ? [] : ['record' => $record]);
+        } catch (AuthorizationException $exception) {
+            return $exception->toResponse();
+        }
 
         if ($result instanceof Response) {
             return $result;
@@ -244,7 +306,7 @@ class Resource
     {
         $source = $this->getEloquentQuery()->applyScopes();
         $query = $source->getModel()->newModelQuery()->setEagerLoads($source->getEagerLoads());
-        $this->restrictQuery($query, $source);
+        $this->restrictQuery($query, $source, keepSelections: true);
 
         foreach ([...$this->queryModifiers, ...($list?->resolveQueryModifiers() ?? [])] as $modify) {
             $scope = $query->getModel()->newModelQuery();
@@ -264,7 +326,7 @@ class Resource
      * @param  Builder<Model>  $query
      * @param  Builder<Model>  $scope
      */
-    private function restrictQuery(Builder $query, Builder $scope): void
+    private function restrictQuery(Builder $query, Builder $scope, bool $keepSelections = false): void
     {
         $base = $scope->getQuery();
         $base->applyBeforeQueryCallbacks();
@@ -277,24 +339,69 @@ class Resource
             $query->useWritePdo();
         }
 
+        $key = $query->getModel()->getQualifiedKeyName();
+        $differentSource = $base->from !== $query->getQuery()->from;
+        $keepSelections = $keepSelections && $base->columns;
+
+        if (! ($differentSource || $base->joins || $base->groups || $base->havings || $query->getQuery()->joins)) {
+            $query->getQuery()->addNestedWhereQuery($base);
+
+            if ($keepSelections) {
+                $columns = $query->qualifyColumn('*');
+                $projections = array_filter($base->columns, static fn ($column): bool => ($column !== '*') && ($column !== $columns));
+                $query->select([...$projections, $columns]);
+                $query->getQuery()->setBindings($base->getRawBindings()['select'], 'select');
+            }
+
+            return;
+        }
+
+        // Keep joined columns and aggregates in the scope where they were selected.
+        $selected = $base->clone()->reorder();
+
+        if ((! $differentSource) && (! $keepSelections) && ! ($base->havings && $base->columns)) {
+            $query->whereIn($key, $selected->select($key));
+
+            return;
+        }
+
         // The model's table name may refer to the outer query when the source has an alias.
-        if ($base->from !== $query->getQuery()->from) {
-            $keys = $base->newQuery()->fromSub($base->reorder(), 'resource_scope')
-                ->select('resource_scope.' . $query->getModel()->getKeyName());
-            $query->whereIn($query->getModel()->getQualifiedKeyName(), $keys);
+        if ($differentSource) {
+            $selected = $base->newQuery()->fromSub($selected, 'source_records')->select('source_records.*');
+            $sourceKey = 'source_records.' . $query->getModel()->getKeyName();
+        } else {
+            $sourceKey = $key;
+        }
+
+        $selected->addSelect($sourceKey . ' as filament_resource_key');
+        $records = $base->newQuery()->fromSub($selected, 'selected_records');
+
+        if (! $keepSelections) {
+            $query->whereIn($key, $records->select('selected_records.filament_resource_key'));
 
             return;
         }
 
-        // Keep joins inside a key lookup so each model counts once.
-        if ($base->joins || $base->groups || $base->havings) {
-            $key = $query->getModel()->getQualifiedKeyName();
-            $query->whereIn($key, $base->reorder()->select($key));
-
-            return;
+        // Count each model once and let its original columns win for policies and accessors.
+        if ($records->getGrammar() instanceof SqlServerGrammar) {
+            // SQL Server rejects the trailing `order by` from `groupLimit()` inside a derived table.
+            $records->select('selected_records.*')->selectRaw('row_number() over (partition by filament_resource_key order by filament_resource_key) as laravel_row');
+            $query->where('resource_scope.laravel_row', 1);
+        } else {
+            $records->groupLimit(1, 'selected_records.filament_resource_key');
         }
 
-        $query->getQuery()->addNestedWhereQuery($base);
+        $query->joinSub($records, 'resource_scope', 'resource_scope.filament_resource_key', '=', $key)
+            ->select(['resource_scope.*', $query->qualifyColumn('*')]);
+        $query->getQuery()->afterQuery(self::removeScopeColumns(...));
+    }
+
+    /** @param Collection<int, stdClass> $records */
+    private static function removeScopeColumns(Collection $records): void
+    {
+        foreach ($records as $record) {
+            unset($record->filament_resource_key, $record->laravel_row);
+        }
     }
 
     protected function resolveRecord(int | string $key): ?Model
@@ -307,6 +414,10 @@ class Resource
     /** @param list<string> | null $only */
     public function find(int | string $key, ?array $only = null): ?Record
     {
+        if (! $this->canViewAny()) {
+            return null;
+        }
+
         $record = $this->resolveRecord($key);
 
         if (($record === null) || (! $this->canView($record))) {
@@ -328,6 +439,8 @@ class Resource
         int $page = 1,
         ?int $perPage = null,
     ): LengthAwarePaginator {
+        $this->authorizeViewAny();
+
         $definition = $this->resolveList($list);
         $perPage = $definition->getPageSize($page, $perPage);
 

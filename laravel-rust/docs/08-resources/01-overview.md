@@ -57,6 +57,18 @@ Filament infers the slug `projects` from `Project`. Use `slug("work")` to overri
 
 Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint.
 
+## Authorizing resource access
+
+Use `authorize_resource_using()` to check a Laravel policy before either query. On denial, `find()` returns `None` and `paginate()` returns the policy's error with its original status or message.
+
+The policy's first parameter must match the resource's caller type. For example, use `&User` for `Resource<Project, User>` or `&Membership` for the [verified membership example](#reading-records-with-a-verified-membership) below.
+
+Use `projects.can_view_any(&user).await?` to check access, `projects.authorize_view_any(&user).await?` to enforce it or `projects.view_any_authorization_response(&user).await?` to inspect Laravel's `Access` decision.
+
+Both resource and record checks accept synchronous or asynchronous policy methods. Each allows access unless configured, and calling the same setter again replaces its check.
+
+Errors evaluating a policy propagate instead of counting as denials.
+
 ## Restricting records
 
 Use `modify_query_using()` to restrict both lookups and lists before Filament counts or loads records. For example, if your `Post` model has `user_id` and `title` fields, you can restrict users to their own posts:
@@ -77,7 +89,13 @@ fn posts() -> Resource<Post, User> {
 
 Each call to `modify_query_using()` adds a restriction. Add conditions to the supplied builder, without applying limits, offsets or unions.
 
-`authorize_record_using()` accepts a synchronous or asynchronous Laravel policy method for `find()` only. Calling it again replaces the previous check. Put conditions that must also filter lists in `modify_query_using()`.
+### Checking an individual record
+
+Use `authorize_record_using()` to check a record after `find()` loads it. A denial returns `None`.
+
+This check doesn't filter lists or authorize writes. Put restrictions that apply to both reads in `modify_query_using()`.
+
+For a loaded model, use `can_view(&user, &project).await?`, `authorize_view(&user, &project).await?` or `view_authorization_response(&user, &project).await?` on the resource. These methods check the record policy independently of resource access and query restrictions.
 
 ## Restricting attributes
 
@@ -110,7 +128,6 @@ fn project_list<A>() -> RecordList<A> {
         ])
         .sorts([Project::name])
         .default_sort(Project::name)
-        .paginated([10, 25])
 }
 ```
 
@@ -124,11 +141,32 @@ After `paginate()`, request a declared filter by name, such as `.filter(Project:
 
 Callers can sort by any `sortable(true)` attribute. Use `sorts()` to limit those choices, `sorts([])` to offer none or `without_sorts()` to restore the inherited choices.
 
-`default_sort()` may use any readable field. Ties use the primary key in the same direction.
+`default_sort()` may use any readable field. It replaces the previous or inherited sort and starts in ascending order. Ties use the primary key in the same direction.
 
 Call `default_sort_direction(Direction::Desc)` after `default_sort()` for descending order. On its own, `default_sort_direction()` orders by primary key instead of inheriting a sort field. Use `without_default_sort()` to restore ascending primary key order.
 
-`paginated()` replaces the page sizes of 5, 10, 25 and 50. The default is 10 when available, otherwise the first size.
+`options()`, `default_sort()` and `default_sort_direction()` also accept callbacks receiving the caller. Returning `None` from a `default_sort()` callback orders by primary key alone, without requiring a key attribute.
+
+For example, with the [verified membership](#reading-records-with-a-verified-membership) below, use `.default_sort(|membership: &Membership| membership.manager.then_some(Project::budget))` on a list where managers can read the budget.
+
+## Setting the page size
+
+By default, callers can request 5, 10, 25 or 50 records per page. Use `paginated()` to replace those choices and `default_pagination_page_option()` to select one of them:
+
+```rust
+use filament::resources::RecordList;
+
+fn paginated_projects<A>(list: RecordList<A>) -> RecordList<A> {
+    list.paginated([10, 25])
+        .default_pagination_page_option(25)
+}
+```
+
+`pagination_page_options()` sets the same choices as `paginated()`. All three setters also accept callbacks receiving the caller.
+
+Use `without_pagination_page_options()` or `without_default_pagination_page_option()` to restore each inherited setting independently. The default must be among the list's permitted sizes even when the caller requests a different size with `per_page()`.
+
+Without an explicit default, Filament uses 10 if available or the first size otherwise.
 
 ## Defining named lists
 
@@ -154,7 +192,7 @@ Tuples and arrays of model columns accept up to 12 items. For longer selections,
 
 Use `only([])` to return just the key or `without_only()` to restore the inherited selection. If `only()` excludes the inherited default sort field, choose another with `default_sort()` or clear it with `without_default_sort()`.
 
-To amend inherited filters, pass a callback to `filters()` that receives the caller and a `Vec<Filter>` and returns the new list. Use `filter.name()` to identify each filter and `SelectFilter::try_from(filter)` to change a select filter's options without losing its attribute mapping.
+To amend inherited filters on a `RecordList<User>`, pass a callback to `filters()` that receives `&User` and `Vec<Filter<User>>` and returns the new list. Use `filter.name()` to identify each filter and `SelectFilter::try_from(filter)` to change a select filter's options without losing its attribute mapping.
 
 Pass an array to replace the inherited filters, including `[]` to remove them all.
 
@@ -200,7 +238,7 @@ For a `Project` with `organization_id: u64`, `budget: i64` and `spent: i64`, reg
 ```rust
 use filament::Panel;
 use filament::resources::{Attribute, AttributeGroup, Record, RecordList, Resource};
-use laravel::auth::Authenticate;
+use laravel::auth::{Authenticate, policy};
 use laravel::db::Direction;
 use laravel::pagination::Paginator;
 
@@ -209,17 +247,30 @@ use crate::models::Project;
 #[derive(Clone)]
 struct Membership {
     organization_id: u64,
+    can_read_projects: bool,
     manager: bool,
+}
+
+struct ProjectPolicy;
+
+#[policy]
+impl ProjectPolicy {
+    fn view_any(membership: &Membership) -> bool {
+        membership.can_read_projects
+    }
+
+    fn view(membership: &Membership, project: &Project) -> bool {
+        membership.manager || project.status != "closed"
+    }
 }
 
 fn organization_panel(default: RecordList<Membership>, active: RecordList<Membership>) -> Panel {
     let projects = Resource::new(Project::query)
+        .authorize_resource_using(ProjectPolicy::view_any)
         .modify_query_using(|membership: &Membership, query| {
             query.filter(Project::organization_id.eq(membership.organization_id))
         })
-        .authorize_record_using(|membership: &Membership, project: &Project| {
-            membership.manager || project.status != "closed"
-        })
+        .authorize_record_using(ProjectPolicy::view)
         .attributes([
             Attribute::new("name")
                 .sortable(true)

@@ -28,14 +28,14 @@ func (a *Attribute) Name() string { return a.name }
 
 // Readable controls whether this caller may read, filter or sort by the column.
 func (a *Attribute) Readable[V bool | func(context.Context) (bool, error)](condition V) *Attribute {
-	a.readable = resourceCondition(condition)
+	a.readable = resourceSetting[bool](condition)
 
 	return a
 }
 
 // Sortable allows callers to request this column as a sort.
 func (a *Attribute) Sortable[V bool | func(context.Context) (bool, error)](condition V) *Attribute {
-	a.sortable = resourceCondition(condition)
+	a.sortable = resourceSetting[bool](condition)
 
 	return a
 }
@@ -61,7 +61,7 @@ func (g *AttributeGroup) Name() string { return g.name }
 
 // Readable adds a check that must pass before each member's own check.
 func (g *AttributeGroup) Readable[V bool | func(context.Context) (bool, error)](condition V) *AttributeGroup {
-	g.readable = resourceCondition(condition)
+	g.readable = resourceSetting[bool](condition)
 
 	return g
 }
@@ -80,16 +80,4 @@ func (g *AttributeGroup) members(ctx context.Context) ([]*Attribute, bool, error
 	allowed, err := g.readable(ctx)
 
 	return g.attributes, allowed, err
-}
-
-func resourceCondition[V bool | func(context.Context) (bool, error)](condition V) func(context.Context) (bool, error) {
-	if fixed, ok := any(condition).(bool); ok {
-		return func(context.Context) (bool, error) { return fixed, nil }
-	}
-	callback := any(condition).(func(context.Context) (bool, error))
-	if callback == nil {
-		panic("filament: expected a resource condition, not nil")
-	}
-
-	return callback
 }

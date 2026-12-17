@@ -102,6 +102,7 @@ class Panel
                 throw new LogicException("Panel [{$this->id}] has more than one resource with the slug [{$slug}].");
             }
 
+            $resource->lockSlug($slug);
             $this->resources[$slug] = $resource;
         }
 
@@ -110,7 +111,13 @@ class Panel
 
     public function getResource(string $slug): Resources\Resource
     {
-        return $this->resources[$slug] ?? throw new LogicException("Panel [{$this->id}] has no resource with the slug [{$slug}].");
+        $resource = $this->resources[$slug] ?? throw new LogicException("Panel [{$this->id}] has no resource with the slug [{$slug}].");
+
+        if ($resource->getSlug() !== $slug) {
+            throw new LogicException("The slug of resource [{$slug}] changed after registration.");
+        }
+
+        return $resource;
     }
 
     public function register(): void

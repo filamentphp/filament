@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"strings"
@@ -49,9 +50,102 @@ var resourceMigration = db.Migration{Name: "2026_12_16_000000_create_projects", 
 type projectAccess struct {
 	Tenant  int64
 	Manager bool
+	Blocked bool
 }
 
 type projectAccessKey struct{}
+
+func TestResourceRegistrationKeepsTheSameInstanceAndSlugAcrossPanels(t *testing.T) {
+	projects := filament.NewResource[project]().Slug("work")
+	staff := filament.NewPanel("staff").Resources(projects)
+	for _, change := range []func(){func() { projects.Slug("other") }, func() { projects.WithoutSlug() }} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("changed a registered resource slug")
+				}
+			}()
+			change()
+		}()
+	}
+	for _, panel := range []*filament.Panel{staff, filament.NewPanel("customer").Resources(projects)} {
+		if reader, err := panel.Resource("work"); err != nil || reader != projects {
+			t.Fatalf("got %p, %v, want registered resource %p", reader, err, projects)
+		}
+	}
+}
+
+func TestResourceAuthorizationPrecedesEitherQueryAndPreservesDenialsAndFailures(t *testing.T) {
+	ctx := newClient(t).Context()
+	record := &project{ID: 1, Status: "closed"}
+	if err := model.Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	denial := fmt.Errorf("staff: %w", auth.DenyAsNotFound())
+	viewAny := func(_ context.Context, user *projectAccess) error {
+		if user.Blocked {
+			return denial
+		}
+
+		return nil
+	}
+	queries := 0
+	projects := filament.NewResource[project]().
+		AuthorizeResourceUsing(func(ctx context.Context) error { return auth.Authorize(ctx, viewAny) }).
+		AuthorizeRecordUsing(func(_ context.Context, record *project) error {
+			return auth.Allow(record.Status != "closed")
+		}).
+		ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
+			queries++
+
+			return query
+		})
+	blocked := auth.WithUser(ctx, &projectAccess{Blocked: true})
+	if allowed, err := projects.CanViewAny(blocked); allowed || err != nil {
+		t.Fatalf("got %v, %v, want a denial without a failure", allowed, err)
+	}
+	if err := projects.AuthorizeViewAny(blocked); !errors.Is(err, denial) {
+		t.Fatalf("got %v, want the original denial", err)
+	}
+	if found, err := projects.Find(blocked, 1); err != nil || found != nil {
+		t.Fatalf("got %+v, %v, want no record", found, err)
+	}
+	for _, options := range []filament.ListOptions{{}, {List: "unknown"}} {
+		_, err := projects.Paginate(blocked, options)
+		if reason, ok := errors.AsType[*auth.Denial](err); !ok || reason.Status != 404 || !errors.Is(err, denial) {
+			t.Fatalf("got %v, want the original 404 denial", err)
+		}
+	}
+	if allowed, err := projects.CanView(blocked, &project{Status: "open"}); !allowed || err != nil {
+		t.Fatalf("got %v, %v, want an independent record check", allowed, err)
+	}
+	if reason, ok := errors.AsType[*auth.Denial](projects.AuthorizeView(blocked, record)); !ok || reason.Status != 403 {
+		t.Fatal("expected the record's own 403 denial")
+	}
+	if queries != 0 {
+		t.Fatalf("got %d query callbacks, want none", queries)
+	}
+
+	member := auth.WithUser(ctx, &projectAccess{})
+	if found, err := projects.Find(member, 1); found != nil || err != nil {
+		t.Fatalf("got %+v, %v, want no record", found, err)
+	}
+	if page, err := projects.Paginate(member); err != nil || page.Total() != 1 || queries != 2 {
+		t.Fatalf("got %+v, %v, %d query callbacks, want one project and two callbacks", page, err, queries)
+	}
+
+	failure := errors.New("policy unavailable")
+	projects.AuthorizeResourceUsing(func(context.Context) error { return failure })
+	if allowed, err := projects.CanViewAny(member); allowed || !errors.Is(err, failure) {
+		t.Fatalf("got %v, %v, want the policy failure", allowed, err)
+	}
+	if _, err := projects.Find(member, 1); !errors.Is(err, failure) {
+		t.Fatalf("got %v, want the policy failure", err)
+	}
+	if _, err := projects.Paginate(member); !errors.Is(err, failure) {
+		t.Fatalf("got %v, want the policy failure", err)
+	}
+}
 
 func TestResourceReadsUseTheAuthenticatedUserInRequestsAndOutsidePages(t *testing.T) {
 	type User struct {
@@ -133,8 +227,11 @@ func TestResourceReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
 	}
 	staff := filament.NewResource[project]().
 		ModifyQueryUsing(forTenant).
-		AuthorizeRecordUsing(func(ctx context.Context, record *project) (bool, error) {
-			return ctx.Value(projectAccessKey{}).(projectAccess).Manager || record.Status != "closed", nil
+		AuthorizeResourceUsing(func(ctx context.Context) error {
+			return auth.Allow(!ctx.Value(projectAccessKey{}).(projectAccess).Blocked)
+		}).
+		AuthorizeRecordUsing(func(ctx context.Context, record *project) error {
+			return auth.Allow(ctx.Value(projectAccessKey{}).(projectAccess).Manager || record.Status != "closed")
 		}).
 		Attributes([]filament.ResourceAttribute{
 			filament.NewAttribute("name").Sortable(true),
@@ -149,7 +246,8 @@ func TestResourceReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
 			filament.NewSelectFilter("status").Options(map[string]string{"open": "Open", "closed": "Closed"}),
 		})).
 		Lists(map[string]*filament.RecordList{
-			"active": filament.NewRecordList().Where("active", true).Only("name", "status").DefaultSort("name").Paginated(2, 5),
+			"summary": filament.NewRecordList().Paginated(10, 2).DefaultPaginationPageOption(2),
+			"active":  filament.NewRecordList().Where("active", true).Only("name", "status").DefaultSort("name").Paginated(2, 5),
 			"open": filament.NewRecordList().Where("status", "open").
 				Filters(func(_ context.Context, filters []filament.ListFilter) ([]filament.ListFilter, error) {
 					return append(filters, filament.NewFilter("cost").Attribute("budget")), nil
@@ -223,10 +321,8 @@ func TestResourceReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
 func TestResourceReadsUseTheModelKeyForLookupAndOrderingAndCheckThePolicyIndependently(t *testing.T) {
 	briefs := filament.NewResource[projectBrief]().
 		Attributes([]filament.ResourceAttribute{filament.NewAttribute("published"), filament.NewAttribute("summary")}).
-		AuthorizeRecordUsing(func(ctx context.Context, record *projectBrief) (bool, error) {
-			return auth.Allows(ctx, &projectAccess{}, func(context.Context, *projectAccess) error {
-				return auth.Allow(record.Published)
-			})
+		AuthorizeRecordUsing(func(_ context.Context, record *projectBrief) error {
+			return auth.Allow(record.Published)
 		}).List(filament.NewRecordList().Filters([]filament.ListFilter{filament.NewFilter("published")}))
 	panel := filament.NewPanel("staff").Resources(briefs)
 	ctx := newClient(t, panel).Context()
@@ -507,6 +603,141 @@ type projectID int64
 
 func (projectID) String() string { return "Oak" }
 
+func TestResourceListsResolveInheritedSettingsOnceForTheCurrentCaller(t *testing.T) {
+	ctx := newClient(t).Context()
+	for _, row := range []project{{ID: 1, Name: "Oak", Budget: 10}, {ID: 2, Name: "Ash", Budget: 20}, {ID: 3, Name: "Elm", Budget: 30}} {
+		if err := model.Create(ctx, &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sizeCalls := 0
+	defaults := filament.NewRecordList().Paginated(50).
+		PaginationPageOptions(func(ctx context.Context) ([]int, error) {
+			sizeCalls++
+			if auth.User[projectAccess](ctx).Manager {
+				return []int{10, 2}, nil
+			}
+
+			return []int{1, 3}, nil
+		}).
+		DefaultPaginationPageOption(func(ctx context.Context) (int, error) {
+			if auth.User[projectAccess](ctx).Manager {
+				return 2, nil
+			}
+
+			return 3, nil
+		}).
+		DefaultSort(func(ctx context.Context) (string, error) {
+			if auth.User[projectAccess](ctx).Manager {
+				return "budget", nil
+			}
+
+			return "name", nil
+		}).
+		DefaultSortDirection(func(ctx context.Context) (db.Direction, error) {
+			if auth.User[projectAccess](ctx).Manager {
+				return db.Desc, nil
+			}
+
+			return db.Asc, nil
+		}).
+		Filters(func(ctx context.Context, filters []filament.ListFilter) ([]filament.ListFilter, error) {
+			options := map[projectID]string{2: "Ash"}
+			if auth.User[projectAccess](ctx).Manager {
+				options[1] = "Oak"
+			}
+
+			return append(filters, filament.NewSelectFilter("id").Options(options)), nil
+		})
+	projects := filament.NewResource[project]().
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), filament.NewAttribute("budget"), filament.NewAttribute("id")}).
+		List(defaults).
+		Lists(map[string]*filament.RecordList{
+			"summary": filament.NewRecordList().Paginated(1).WithoutPaginationPageOptions().DefaultPaginationPageOption(1).WithoutDefaultPaginationPageOption(),
+			"fixed":   filament.NewRecordList().DefaultPaginationPageOption(1).PaginationPageOptions([]int{1}),
+			"invalid": filament.NewRecordList().Paginated(5),
+			"alphabetical": filament.NewRecordList().DefaultSort("budget").
+				DefaultSortDirection(func(context.Context) (db.Direction, error) {
+					return db.Desc, errors.New("replaced direction")
+				}).DefaultSort("name"),
+		})
+	manager := auth.WithUser(ctx, &projectAccess{Manager: true})
+	member := auth.WithUser(ctx, &projectAccess{})
+	for _, test := range []struct {
+		ctx  context.Context
+		keys []int64
+	}{
+		{manager, []int64{3, 2}},
+		{member, []int64{2, 3, 1}},
+	} {
+		page, err := projects.Paginate(test.ctx, filament.ListOptions{List: "summary"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys []int64
+		for _, record := range page.Items() {
+			keys = append(keys, record.Key.(int64))
+		}
+		if diff := gocmp.Diff(test.keys, keys); diff != "" {
+			t.Fatalf("summary keys (-want +got): %s", diff)
+		}
+	}
+	if page, err := projects.Paginate(manager, filament.ListOptions{List: "fixed"}); err != nil || page.PerPage() != 1 {
+		t.Fatalf("got %+v, %v, want a fixed page size of 1", page, err)
+	}
+	if sizeCalls != 2 {
+		t.Fatalf("got %d page size calls, want 2", sizeCalls)
+	}
+	if page, err := projects.Paginate(manager, filament.ListOptions{List: "alphabetical"}); err != nil || page.Items()[0].Key != int64(2) {
+		t.Fatalf("got %+v, %v, want ascending name order", page, err)
+	}
+	if _, err := projects.Paginate(manager, filament.ListOptions{List: "invalid", PerPage: 5}); err == nil {
+		t.Fatal("accepted an inherited default outside the named list's page sizes")
+	}
+	filtered := filament.ListOptions{List: "summary", Filters: map[string]any{"id": "1"}}
+	if page, err := projects.Paginate(manager, filtered); err != nil || page.Total() != 1 {
+		t.Fatalf("got %+v, %v, want one project", page, err)
+	}
+	if _, err := projects.Paginate(member, filtered); err == nil {
+		t.Fatal("accepted a filter option restricted to managers")
+	}
+	defaults.WithoutPaginationPageOptions().WithoutDefaultPaginationPageOption().WithoutDefaultSort()
+	if page, err := projects.Paginate(member); err != nil || page.PerPage() != 10 || page.Items()[0].Key != int64(1) {
+		t.Fatalf("got %+v, %v, want a page size of 10 and ascending key order", page, err)
+	}
+}
+
+func TestResourceListsRejectInvalidSettingsAndPropagateCallbackFailures(t *testing.T) {
+	ctx := newClient(t).Context()
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name").Sortable(true)})
+	for _, list := range []*filament.RecordList{
+		filament.NewRecordList().PaginationPageOptions(func(context.Context) ([]int, error) { return nil, nil }),
+		filament.NewRecordList().PaginationPageOptions(func(context.Context) ([]int, error) { return []int{10, -1}, nil }),
+		filament.NewRecordList().DefaultPaginationPageOption(0),
+		filament.NewRecordList().DefaultSort(func(context.Context) (string, error) { return "budget", nil }),
+		filament.NewRecordList().DefaultSortDirection(func(context.Context) (db.Direction, error) { return db.Direction(9), nil }),
+	} {
+		if _, err := projects.List(list).Paginate(ctx); err == nil {
+			t.Fatalf("accepted invalid settings %+v", list)
+		}
+	}
+	failure := errors.New("settings unavailable")
+	for _, list := range []*filament.RecordList{
+		filament.NewRecordList().PaginationPageOptions(func(context.Context) ([]int, error) { return nil, failure }),
+		filament.NewRecordList().DefaultPaginationPageOption(func(context.Context) (int, error) { return 0, failure }),
+		filament.NewRecordList().DefaultSort(func(context.Context) (string, error) { return "", failure }),
+		filament.NewRecordList().DefaultSortDirection(func(context.Context) (db.Direction, error) { return db.Asc, failure }),
+	} {
+		if _, err := projects.List(list).Paginate(ctx); !errors.Is(err, failure) {
+			t.Fatalf("got %v, want the settings failure", err)
+		}
+	}
+	projects.List(filament.NewRecordList().DefaultSort(func(context.Context) (string, error) { return "", failure }))
+	if _, err := projects.Paginate(ctx, filament.ListOptions{Sort: "name"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestResourceSelectFiltersMatchTheUnderlyingKeyRatherThanItsLabel(t *testing.T) {
 	ctx := newClient(t).Context()
 	if err := model.Create(ctx, &project{ID: 1, Name: "Oak"}); err != nil {
@@ -658,11 +889,11 @@ func TestResourceReadsPropagateErrorsAndReplaceEarlierSettings(t *testing.T) {
 	if _, err := reader.Paginate(ctx); !errors.Is(err, failure) {
 		t.Fatalf("got %v, want the attributes error", err)
 	}
-	projects.Attributes([]filament.ResourceAttribute{}).AuthorizeRecordUsing(func(context.Context, *project) (bool, error) { return false, failure })
+	projects.Attributes([]filament.ResourceAttribute{}).AuthorizeRecordUsing(func(context.Context, *project) error { return failure })
 	if _, err := reader.Find(ctx, 1); !errors.Is(err, failure) {
 		t.Fatalf("got %v, want the authorization error", err)
 	}
-	projects.AuthorizeRecordUsing(func(context.Context, *project) (bool, error) { return true, nil })
+	projects.AuthorizeRecordUsing(func(context.Context, *project) error { return nil })
 	if record, err := reader.Find(ctx, 1); err != nil || record == nil {
 		t.Fatalf("got %+v, %v, want the new authorization check only", record, err)
 	}
@@ -738,6 +969,7 @@ func TestResourceDeclarationsRejectAmbiguousNamesAndInvalidSizes(t *testing.T) {
 		},
 		func() { filament.NewRecordList().Paginated() },
 		func() { filament.NewRecordList().Paginated(10, 0) },
+		func() { filament.NewRecordList().DefaultSortDirection(db.Direction(9)) },
 	} {
 		func() {
 			defer func() {

@@ -26,15 +26,16 @@ type ListOptions struct {
 
 // RecordList defines a paginated list within the resource's scope.
 type RecordList struct {
-	conditions []listCondition
-	modifiers  []any
-	only       []string
-	filters    func(context.Context) ([]ListFilter, error)
-	amend      func(context.Context, []ListFilter) ([]ListFilter, error)
-	sorts      []string
-	sort       *string
-	direction  db.Direction
-	sizes      []int
+	conditions  []listCondition
+	modifiers   []any
+	only        []string
+	filters     func(context.Context) ([]ListFilter, error)
+	amend       func(context.Context, []ListFilter) ([]ListFilter, error)
+	sorts       []string
+	sort        func(context.Context) (string, error)
+	direction   func(context.Context) (db.Direction, error)
+	sizes       func(context.Context) ([]int, error)
+	defaultSize func(context.Context) (int, error)
 }
 
 type listCondition struct {
@@ -119,21 +120,18 @@ func (r *RecordList) WithoutSorts() *RecordList {
 }
 
 // DefaultSort orders the list by a readable column, ascending, when no sort is requested.
-func (r *RecordList) DefaultSort(column string) *RecordList {
-	r.sort, r.direction = &column, db.Asc
+func (r *RecordList) DefaultSort[V string | func(context.Context) (string, error)](column V) *RecordList {
+	r.sort, r.direction = resourceSetting[string](column), nil
 
 	return r
 }
 
 // DefaultSortDirection sets the direction of the default order to db.Asc or db.Desc.
-func (r *RecordList) DefaultSortDirection(direction db.Direction) *RecordList {
-	if direction != db.Asc && direction != db.Desc {
+func (r *RecordList) DefaultSortDirection[V db.Direction | func(context.Context) (db.Direction, error)](direction V) *RecordList {
+	if fixed, ok := any(direction).(db.Direction); ok && fixed != db.Asc && fixed != db.Desc {
 		panic("filament: invalid default sort direction")
 	}
-	if r.sort == nil {
-		r.sort = new("")
-	}
-	r.direction = direction
+	r.direction = resourceSetting[db.Direction](direction)
 
 	return r
 }
@@ -143,13 +141,43 @@ func (r *RecordList) WithoutDefaultSort() *RecordList {
 	return r.DefaultSort("")
 }
 
-// Paginated replaces the permitted page sizes. The default size is 10 if
-// permitted, or the first size otherwise.
+// Paginated replaces the permitted page sizes with a fixed set.
 func (r *RecordList) Paginated(sizes ...int) *RecordList {
-	if len(sizes) == 0 || slices.Min(sizes) < 1 {
-		panic("filament: a list needs one or more positive page sizes")
+	return r.PaginationPageOptions(sizes)
+}
+
+// PaginationPageOptions sets the permitted page sizes, fixed or resolved per caller.
+func (r *RecordList) PaginationPageOptions[V []int | func(context.Context) ([]int, error)](sizes V) *RecordList {
+	if fixed, ok := any(sizes).([]int); ok {
+		if err := validatePageSizes(fixed); err != nil {
+			panic(err)
+		}
+		r.sizes = resourceSetting[[]int](slices.Clone(fixed))
+	} else {
+		r.sizes = resourceSetting[[]int](sizes)
 	}
-	r.sizes = slices.Clone(sizes)
+
+	return r
+}
+
+// WithoutPaginationPageOptions restores the inherited page sizes.
+func (r *RecordList) WithoutPaginationPageOptions() *RecordList {
+	r.sizes = nil
+
+	return r
+}
+
+// DefaultPaginationPageOption selects one of the permitted sizes when PerPage is omitted.
+func (r *RecordList) DefaultPaginationPageOption[V int | func(context.Context) (int, error)](size V) *RecordList {
+	r.defaultSize = resourceSetting[int](size)
+
+	return r
+}
+
+// WithoutDefaultPaginationPageOption restores the inherited default, otherwise
+// 10 when permitted or the first size.
+func (r *RecordList) WithoutDefaultPaginationPageOption() *RecordList {
+	r.defaultSize = nil
 
 	return r
 }
@@ -163,11 +191,14 @@ func (r RecordList) withDefaults(defaults *RecordList) *RecordList {
 	if r.sorts == nil {
 		r.sorts = defaults.sorts
 	}
-	if r.sort == nil {
+	if r.sort == nil && r.direction == nil {
 		r.sort, r.direction = defaults.sort, defaults.direction
 	}
 	if r.sizes == nil {
 		r.sizes = defaults.sizes
+	}
+	if r.defaultSize == nil {
+		r.defaultSize = defaults.defaultSize
 	}
 	if r.filters == nil {
 		if r.amend == nil {
@@ -210,15 +241,40 @@ func (r *RecordList) resolvedFilters(ctx context.Context) ([]ListFilter, error) 
 	return filters, nil
 }
 
-func (r *RecordList) page(options ListOptions) (pagination.Page, error) {
-	sizes := r.sizes
-	if sizes == nil {
-		sizes = []int{5, 10, 25, 50}
+func validatePageSizes(sizes []int) error {
+	if len(sizes) == 0 || slices.Min(sizes) < 1 {
+		return errors.New("filament: a list needs one or more positive page sizes")
 	}
-	page := pagination.Page{Number: cmp.Or(options.Page, 1), Size: cmp.Or(options.PerPage, 10)}
-	if options.PerPage == 0 && !slices.Contains(sizes, 10) {
-		page.Size = sizes[0]
+
+	return nil
+}
+
+func (r *RecordList) page(ctx context.Context, options ListOptions) (pagination.Page, error) {
+	sizes := []int{5, 10, 25, 50}
+	var err error
+	if r.sizes != nil {
+		sizes, err = r.sizes(ctx)
+		if err != nil {
+			return pagination.Page{}, err
+		}
+		if err := validatePageSizes(sizes); err != nil {
+			return pagination.Page{}, err
+		}
 	}
+
+	defaultSize := 10
+	if r.defaultSize != nil {
+		defaultSize, err = r.defaultSize(ctx)
+		if err != nil {
+			return pagination.Page{}, err
+		}
+		if !slices.Contains(sizes, defaultSize) {
+			return pagination.Page{}, errors.New("filament: the default page size must be one of the permitted page sizes")
+		}
+	} else if !slices.Contains(sizes, defaultSize) {
+		defaultSize = sizes[0]
+	}
+	page := pagination.Page{Number: cmp.Or(options.Page, 1), Size: cmp.Or(options.PerPage, defaultSize)}
 	// Reject requests that Laravel's paginator would silently clamp.
 	if !slices.Contains(sizes, page.Size) || page.Number < 1 || page.Number > math.MaxUint32 || page.Number > math.MaxInt/page.Size {
 		return pagination.Page{}, errors.New("filament: invalid page or page size")
@@ -278,9 +334,21 @@ func (r *RecordList) apply[T any](ctx context.Context, query *model.Builder[T], 
 		return nil, errors.New("filament: invalid sort direction")
 	}
 	if sort == "" {
-		direction = r.direction
+		direction = db.Asc
+		if r.direction != nil {
+			direction, err = r.direction(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if direction != db.Asc && direction != db.Desc {
+				return nil, errors.New("filament: invalid default sort direction")
+			}
+		}
 		if r.sort != nil {
-			sort = *r.sort
+			sort, err = r.sort(ctx)
+			if err != nil {
+				return nil, err
+			}
 		}
 	} else {
 		sortable := fields[sort].sortable

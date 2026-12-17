@@ -10,9 +10,9 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::AttributeName;
+use super::{AttributeName, IntoItems, Rule};
 
-type Options = BTreeMap<String, (Value, String)>;
+type Options = Arc<BTreeMap<String, (Value, String)>>;
 type Bind = fn(&Value) -> laravel::Result<Expr>;
 
 fn option_key(value: &Value) -> Option<String> {
@@ -49,14 +49,14 @@ impl<M: Model, T: DeserializeOwned + IntoExpr> From<Column<M, T>> for FilterAttr
 }
 
 /// Matches a readable attribute against a scalar value.
-#[derive(Clone, Debug)]
-pub struct Filter {
+#[derive(Debug)]
+pub struct Filter<A> {
     name: FilterAttribute,
     attribute: Option<FilterAttribute>,
-    options: Option<Arc<Options>>,
+    options: Option<Arc<Rule<A, laravel::Result<Options>>>>,
 }
 
-impl Filter {
+impl<A> Filter<A> {
     /// Matches the attribute of the same name. A column such as `Project::status`
     /// supplies both the Rust field name and the value type.
     #[must_use]
@@ -92,10 +92,17 @@ impl Filter {
         self.attribute.unwrap_or(self.name).field.name
     }
 
-    pub(super) fn bind<M: Model>(&self, field: &Field<M>, value: &Value) -> laravel::Result<Expr> {
+    pub(super) fn bind<M: Model>(
+        &self,
+        access: &A,
+        field: &Field<M>,
+        value: &Value,
+    ) -> laravel::Result<Expr> {
+        let resolved;
         let value = if let Some(options) = &self.options {
+            resolved = (options.0)(access)?;
             let (key, _) = option_key(value)
-                .and_then(|key| options.get(&key))
+                .and_then(|key| resolved.get(&key))
                 .ok_or_else(|| laravel::Error::msg("invalid resource filter option"))?;
             key
         } else {
@@ -122,16 +129,26 @@ impl Filter {
     }
 }
 
-/// An equality filter restricted to the string or integer keys of its options.
-#[derive(Clone, Debug)]
-pub struct SelectFilter(Filter);
+impl<A> Clone for Filter<A> {
+    fn clone(&self) -> Self {
+        Self {
+            name: self.name,
+            attribute: self.attribute,
+            options: self.options.clone(),
+        }
+    }
+}
 
-impl SelectFilter {
+/// An equality filter restricted to the string or integer keys of its options.
+#[derive(Debug)]
+pub struct SelectFilter<A>(Filter<A>);
+
+impl<A> SelectFilter<A> {
     /// Accepts a name or column as in [`Filter::new()`], with no permitted options yet.
     #[must_use]
     pub fn new(name: impl Into<FilterAttribute>) -> Self {
         Self(Filter {
-            options: Some(Arc::default()),
+            options: Some(Arc::new(Rule(Box::new(|_| Ok(Options::default()))))),
             ..Filter::new(name)
         })
     }
@@ -153,31 +170,41 @@ impl SelectFilter {
     ///
     /// # Panics
     ///
-    /// Panics if a key isn't a string or integer.
+    /// Panics if a fixed key isn't a string or integer.
     #[must_use]
-    pub fn options(
-        mut self,
-        options: impl IntoIterator<Item = (impl Into<Value>, impl Into<String>)>,
-    ) -> Self {
-        self.0.options = Some(Arc::new(
+    pub fn options<I, K, L, Kind>(mut self, options: impl IntoItems<A, I, Kind>) -> Self
+    where
+        I: IntoIterator<Item = (K, L)>,
+        K: Into<Value>,
+        L: Into<String>,
+    {
+        self.0.options = Some(Arc::new(options.collect_using(|options| {
             options
                 .into_iter()
                 .map(|(key, label)| {
                     let value = key.into();
-                    let key =
-                        option_key(&value).expect("select filter keys must be strings or integers");
-                    (key, (value, label.into()))
+                    let key = option_key(&value).ok_or_else(|| {
+                        laravel::Error::msg("select filter keys must be strings or integers")
+                    })?;
+                    Ok((key, (value, label.into())))
                 })
-                .collect(),
-        ));
+                .collect::<laravel::Result<_>>()
+                .map(Arc::new)
+        })));
         self
     }
 }
 
-impl TryFrom<Filter> for SelectFilter {
-    type Error = Filter;
+impl<A> Clone for SelectFilter<A> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
 
-    fn try_from(filter: Filter) -> Result<Self, Self::Error> {
+impl<A> TryFrom<Filter<A>> for SelectFilter<A> {
+    type Error = Filter<A>;
+
+    fn try_from(filter: Filter<A>) -> Result<Self, Self::Error> {
         if filter.options.is_some() {
             Ok(Self(filter))
         } else {
@@ -186,17 +213,17 @@ impl TryFrom<Filter> for SelectFilter {
     }
 }
 
-impl From<SelectFilter> for Filter {
-    fn from(filter: SelectFilter) -> Self {
+impl<A> From<SelectFilter<A>> for Filter<A> {
+    fn from(filter: SelectFilter<A>) -> Self {
         filter.0
     }
 }
 
-type Amend<A> = Box<dyn Fn(&A, Vec<Filter>) -> Vec<Filter> + Send + Sync>;
+type Amend<A> = Box<dyn Fn(&A, Vec<Filter<A>>) -> Vec<Filter<A>> + Send + Sync>;
 
 /// A replacement set of filters or a callback amending inherited filters.
 pub struct Filters<A> {
-    fixed: Vec<Filter>,
+    fixed: Vec<Filter<A>>,
     using: Option<Amend<A>>,
 }
 
@@ -205,7 +232,7 @@ impl<A> Filters<A> {
         &self,
         access: &A,
         defaults: Option<&Self>,
-    ) -> laravel::Result<Vec<Filter>> {
+    ) -> laravel::Result<Vec<Filter<A>>> {
         let filters = if let Some(amend) = &self.using {
             let inherited = defaults
                 .map(|filters| filters.resolve::<M>(access, None))
@@ -234,22 +261,22 @@ impl<A> fmt::Debug for Filters<A> {
     }
 }
 
-impl<A, const N: usize> From<[Filter; N]> for Filters<A> {
-    fn from(filters: [Filter; N]) -> Self {
+impl<A, const N: usize> From<[Filter<A>; N]> for Filters<A> {
+    fn from(filters: [Filter<A>; N]) -> Self {
         Vec::from(filters).into()
     }
 }
 
-impl<A> From<Vec<Filter>> for Filters<A> {
-    fn from(fixed: Vec<Filter>) -> Self {
+impl<A> From<Vec<Filter<A>>> for Filters<A> {
+    fn from(fixed: Vec<Filter<A>>) -> Self {
         Self { fixed, using: None }
     }
 }
 
 impl<A, F, I> From<F> for Filters<A>
 where
-    F: Fn(&A, Vec<Filter>) -> I + Send + Sync + 'static,
-    I: IntoIterator<Item = Filter>,
+    F: Fn(&A, Vec<Filter<A>>) -> I + Send + Sync + 'static,
+    I: IntoIterator<Item = Filter<A>>,
 {
     fn from(amend: F) -> Self {
         Self {

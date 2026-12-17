@@ -135,6 +135,7 @@ func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 		if p.resources[slug] != nil {
 			panic(fmt.Sprintf("filament: panel %q has more than one resource with slug %q", p.id, slug))
 		}
+		resource.lockSlug()
 		p.resources[slug] = resource
 	}
 

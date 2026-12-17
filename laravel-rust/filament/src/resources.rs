@@ -13,7 +13,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use laravel::auth::{Ability, Access};
-use laravel::db::{Builder, Condition, Value as DatabaseValue};
+use laravel::db::{Builder, Condition, Direction, Value as DatabaseValue};
 use laravel::model::{Field, Model};
 use laravel::str::Str;
 use serde::Serialize;
@@ -22,12 +22,14 @@ use serde_json::{Map, Value};
 use crate::forms::BoxFuture;
 pub use attribute::{Attribute, AttributeGroup, Attributes};
 pub use attribute_name::{AttributeName, IntoAttributeNames};
-pub use record_list::{Paginate, RecordList};
+pub use record_list::{IntoDefaultSort, Paginate, RecordList};
 
 type Scope<M, A> = Box<dyn Fn(&A, Builder<M>) -> Builder<M> + Send + Sync>;
-type Authorize<M, A> = Box<dyn for<'a> Fn(&'a A, &'a M) -> BoxFuture<'a, Access> + Send + Sync>;
+type AuthorizeResource<A> = Box<dyn Fn(&A) -> BoxFuture<'_, Access> + Send + Sync>;
+type AuthorizeRecord<M, A> =
+    Box<dyn for<'a> Fn(&'a A, &'a M) -> BoxFuture<'a, Access> + Send + Sync>;
 
-/// A fixed flag or query condition, or a callback evaluated for the current caller.
+/// A fixed value or a callback evaluated for the current caller.
 pub struct Rule<A, T>(Box<dyn Fn(&A) -> T + Send + Sync>);
 
 impl<A, T> fmt::Debug for Rule<A, T> {
@@ -39,6 +41,18 @@ impl<A, T> fmt::Debug for Rule<A, T> {
 impl<A> From<bool> for Rule<A, bool> {
     fn from(value: bool) -> Self {
         Self(Box::new(move |_| value))
+    }
+}
+
+impl<A> From<u64> for Rule<A, u64> {
+    fn from(value: u64) -> Self {
+        Self(Box::new(move |_| value))
+    }
+}
+
+impl<A> From<Direction> for Rule<A, Direction> {
+    fn from(direction: Direction) -> Self {
+        Self(Box::new(move |_| direction))
     }
 }
 
@@ -54,12 +68,43 @@ impl<A, T, F: Fn(&A) -> T + Send + Sync + 'static> From<F> for Rule<A, T> {
     }
 }
 
+/// A fixed or caller-dependent collection. `Kind` is inferred.
+pub trait IntoItems<A, I, Kind> {
+    #[doc(hidden)]
+    fn collect_using<T: Clone + Send + Sync + 'static>(
+        self,
+        collect: fn(I) -> laravel::Result<T>,
+    ) -> Rule<A, laravel::Result<T>>;
+}
+
+impl<A, I: IntoIterator> IntoItems<A, I, ()> for I {
+    fn collect_using<T: Clone + Send + Sync + 'static>(
+        self,
+        collect: fn(I) -> laravel::Result<T>,
+    ) -> Rule<A, laravel::Result<T>> {
+        let items = collect(self).unwrap_or_else(|error| panic!("{error}"));
+        Rule(Box::new(move |_| Ok(items.clone())))
+    }
+}
+
+impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoItems<A, I, (I,)>
+    for F
+{
+    fn collect_using<T: Clone + Send + Sync + 'static>(
+        self,
+        collect: fn(I) -> laravel::Result<T>,
+    ) -> Rule<A, laravel::Result<T>> {
+        Rule(Box::new(move |access| collect(self(access))))
+    }
+}
+
 /// A model query and the reads available to callers with verified application access `A`.
 pub struct Resource<M: Model, A> {
     slug: String,
     query: fn() -> Builder<M>,
     scopes: Vec<Scope<M, A>>,
-    authorize: Option<Authorize<M, A>>,
+    view_any: Option<AuthorizeResource<A>>,
+    view: Option<AuthorizeRecord<M, A>>,
     attributes: Attributes<A>,
     list: Option<RecordList<A>>,
     lists: BTreeMap<&'static str, RecordList<A>>,
@@ -76,7 +121,8 @@ impl<M: Model, A> Resource<M, A> {
             slug: M::META.name.plural().kebab(),
             query,
             scopes: Vec::new(),
-            authorize: None,
+            view_any: None,
+            view: None,
             attributes: Vec::<Attribute<A>>::new().into(),
             list: Some(RecordList::new()),
             lists: BTreeMap::new(),
@@ -106,16 +152,96 @@ impl<M: Model, A> Resource<M, A> {
         self
     }
 
+    /// Checks a policy method before either a lookup or a list query.
+    #[must_use]
+    pub fn authorize_resource_using<Marker: 'static>(
+        mut self,
+        authorize: impl Ability<A, (), Marker> + 'static,
+    ) -> Self {
+        self.view_any = Some(Box::new(move |access| {
+            Box::pin(authorize.check(Some(access), ()))
+        }));
+        self
+    }
+
     /// Checks a policy method for each lookup by key. This does not filter lists.
     #[must_use]
     pub fn authorize_record_using<Marker: 'static>(
         mut self,
         authorize: impl for<'a> Ability<A, &'a M, Marker> + 'static,
     ) -> Self {
-        self.authorize = Some(Box::new(move |access, model| {
+        self.view = Some(Box::new(move |access, model| {
             Box::pin(authorize.check(Some(access), model))
         }));
         self
+    }
+
+    /// Returns the resource policy's decision, allowing access if no policy was configured.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn view_any_authorization_response(&self, access: &A) -> laravel::Result<Access> {
+        match &self.view_any {
+            Some(authorize) => authorize(access).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether the caller may access this resource.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn can_view_any(&self, access: &A) -> laravel::Result<bool> {
+        Ok(self
+            .view_any_authorization_response(access)
+            .await?
+            .allowed())
+    }
+
+    /// Enforces the resource policy.
+    ///
+    /// # Errors
+    /// Returns the original denial or policy error.
+    pub async fn authorize_view_any(&self, access: &A) -> laravel::Result<()> {
+        self.view_any_authorization_response(access)
+            .await?
+            .authorize()
+    }
+
+    /// Returns the policy decision for a loaded record, independently of resource access.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn view_authorization_response(
+        &self,
+        access: &A,
+        record: &M,
+    ) -> laravel::Result<Access> {
+        match &self.view {
+            Some(authorize) => authorize(access, record).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether the record policy allows the caller to view this record.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn can_view(&self, access: &A, record: &M) -> laravel::Result<bool> {
+        Ok(self
+            .view_authorization_response(access, record)
+            .await?
+            .allowed())
+    }
+
+    /// Enforces the record policy independently of resource access.
+    ///
+    /// # Errors
+    /// Returns the original denial or policy error.
+    pub async fn authorize_view(&self, access: &A, record: &M) -> laravel::Result<()> {
+        self.view_authorization_response(access, record)
+            .await?
+            .authorize()
     }
 
     /// Replaces the attributes and groups with a fixed list or a callback evaluated per read.
@@ -244,13 +370,15 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
+            if !self.resource.can_view_any(self.access).await? {
+                return Ok(None);
+            }
+
             let query = self.resource.scoped(self.access, Some(&self.key));
             let Some(model) = query.find(self.key).await? else {
                 return Ok(None);
             };
-            if let Some(authorize) = &self.resource.authorize
-                && !authorize(self.access, &model).await?.allowed()
-            {
+            if !self.resource.can_view(self.access, &model).await? {
                 return Ok(None);
             }
 

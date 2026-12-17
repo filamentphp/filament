@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/pagination"
@@ -22,21 +23,26 @@ type Record struct {
 
 // ResourceReader lets a panel look up resources for different model types by slug.
 type ResourceReader interface {
+	AuthorizeViewAny(ctx context.Context) error
+	CanViewAny(ctx context.Context) (bool, error)
 	Find(ctx context.Context, key any, only ...string) (*Record, error)
 	Paginate(ctx context.Context, options ...ListOptions) (*pagination.Paginator[Record], error)
 	resourceSlug() string
+	lockSlug()
 }
 
 // Resource scopes reads of a Laravel Go model to the current caller.
 type Resource[T any] struct {
-	slug       string
-	key        db.Field
-	keyType    reflect.Type
-	modifiers  []func(context.Context, *model.Builder[T]) *model.Builder[T]
-	authorize  func(context.Context, *T) (bool, error)
-	attributes func(context.Context) ([]ResourceAttribute, error)
-	list       *RecordList
-	lists      map[string]*RecordList
+	slug              string
+	slugLocked        bool
+	key               db.Field
+	keyType           reflect.Type
+	modifiers         []func(context.Context, *model.Builder[T]) *model.Builder[T]
+	authorizeResource func(context.Context) error
+	authorizeRecord   func(context.Context, *T) error
+	attributes        func(context.Context) ([]ResourceAttribute, error)
+	list              *RecordList
+	lists             map[string]*RecordList
 }
 
 // NewResource starts with an unscoped query and a default list, returning keys only.
@@ -57,6 +63,9 @@ func NewResource[T any]() *Resource[T] {
 
 // Slug replaces the plural, kebab-case model name used by [Panel.Resource].
 func (r *Resource[T]) Slug(slug string) *Resource[T] {
+	if r.slugLocked {
+		panic("filament: set the resource slug before registering it on a panel")
+	}
 	r.slug = slug
 
 	return r
@@ -78,14 +87,52 @@ func (r *Resource[T]) ModifyQueryUsing(modify func(ctx context.Context, query *m
 	return r
 }
 
+// AuthorizeResourceUsing replaces the check before each lookup and list.
+func (r *Resource[T]) AuthorizeResourceUsing(authorize func(ctx context.Context) error) *Resource[T] {
+	if authorize == nil {
+		panic("filament: AuthorizeResourceUsing takes a callback, not nil")
+	}
+	r.authorizeResource = authorize
+
+	return r
+}
+
 // AuthorizeRecordUsing replaces the check on a record found by key. It doesn't filter lists.
-func (r *Resource[T]) AuthorizeRecordUsing(authorize func(ctx context.Context, record *T) (bool, error)) *Resource[T] {
+func (r *Resource[T]) AuthorizeRecordUsing(authorize func(ctx context.Context, record *T) error) *Resource[T] {
 	if authorize == nil {
 		panic("filament: AuthorizeRecordUsing takes a callback, not nil")
 	}
-	r.authorize = authorize
+	r.authorizeRecord = authorize
 
 	return r
+}
+
+// AuthorizeViewAny returns the resource check's original denial or failure.
+func (r *Resource[T]) AuthorizeViewAny(ctx context.Context) error {
+	if r.authorizeResource == nil {
+		return nil
+	}
+
+	return r.authorizeResource(ctx)
+}
+
+// CanViewAny reports whether the caller may access the resource.
+func (r *Resource[T]) CanViewAny(ctx context.Context) (bool, error) {
+	return resourceAllowed(r.AuthorizeViewAny(ctx))
+}
+
+// AuthorizeView checks a loaded record independently of the resource check and query.
+func (r *Resource[T]) AuthorizeView(ctx context.Context, record *T) error {
+	if r.authorizeRecord == nil {
+		return nil
+	}
+
+	return r.authorizeRecord(ctx, record)
+}
+
+// CanView reports whether a loaded record passes the record check.
+func (r *Resource[T]) CanView(ctx context.Context, record *T) (bool, error) {
+	return resourceAllowed(r.AuthorizeView(ctx, record))
 }
 
 // Attributes sets the resource's attributes and groups, fixed or resolved once per read.
@@ -137,6 +184,10 @@ func (r *Resource[T]) Lists(lists map[string]*RecordList) *Resource[T] {
 // names to narrow the readable attributes. An absent, out-of-scope or denied
 // record returns nil without an error.
 func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Record, error) {
+	if allowed, err := r.CanViewAny(ctx); err != nil || !allowed {
+		return nil, err
+	}
+
 	value := reflect.ValueOf(key)
 	if !integerOrString(value.Kind()) && reflect.TypeOf(key) != r.keyType {
 		return nil, errors.New("filament: expected a model key, integer or string")
@@ -159,11 +210,8 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 	if err != nil {
 		return nil, err
 	}
-	if r.authorize != nil {
-		allowed, err := r.authorize(ctx, &record)
-		if err != nil || !allowed {
-			return nil, err
-		}
+	if allowed, err := r.CanView(ctx, &record); err != nil || !allowed {
+		return nil, err
 	}
 
 	fields, err := r.fields(ctx, only)
@@ -177,6 +225,10 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 
 // Paginate counts the scoped list and loads only the requested page.
 func (r *Resource[T]) Paginate(ctx context.Context, options ...ListOptions) (*pagination.Paginator[Record], error) {
+	if err := r.AuthorizeViewAny(ctx); err != nil {
+		return nil, err
+	}
+
 	var request ListOptions
 	if len(options) == 1 {
 		request = options[0]
@@ -191,7 +243,7 @@ func (r *Resource[T]) Paginate(ctx context.Context, options ...ListOptions) (*pa
 	if len(options) > 1 || definition == nil {
 		return nil, errors.New("filament: unknown resource list")
 	}
-	page, err := definition.page(request)
+	page, err := definition.page(ctx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -213,6 +265,28 @@ func (r *Resource[T]) Paginate(ctx context.Context, options ...ListOptions) (*pa
 }
 
 func (r *Resource[T]) resourceSlug() string { return r.slug }
+
+func (r *Resource[T]) lockSlug() { r.slugLocked = true }
+
+func resourceSetting[T any](setting any) func(context.Context) (T, error) {
+	if fixed, ok := setting.(T); ok {
+		return func(context.Context) (T, error) { return fixed, nil }
+	}
+	callback := setting.(func(context.Context) (T, error))
+	if callback == nil {
+		panic("filament: expected a resource setting, not nil")
+	}
+
+	return callback
+}
+
+func resourceAllowed(err error) (bool, error) {
+	if _, denied := errors.AsType[*auth.Denial](err); denied {
+		return false, nil
+	}
+
+	return err == nil, err
+}
 
 func (r *Resource[T]) query(ctx context.Context, lookup any) *model.Builder[T] {
 	query := model.Query[T]()

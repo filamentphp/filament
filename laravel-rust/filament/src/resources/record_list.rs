@@ -1,5 +1,6 @@
 use std::future::IntoFuture;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use laravel::db::{self, Builder, Condition, Direction};
 use laravel::model::{Field, Model};
@@ -8,7 +9,39 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::filters::{Filter, Filters};
-use super::{AttributeName, IntoAttributeNames, Record, Resource, Rule, project};
+use super::{AttributeName, IntoAttributeNames, IntoItems, Record, Resource, Rule, project};
+
+/// A field name, model column or callback returning either or `None`. `Kind` is inferred.
+pub trait IntoDefaultSort<A, Kind> {
+    #[doc(hidden)]
+    fn into_default_sort(self) -> Rule<A, Option<AttributeName>>;
+}
+
+impl<A, N: Into<AttributeName>> IntoDefaultSort<A, ()> for N {
+    fn into_default_sort(self) -> Rule<A, Option<AttributeName>> {
+        let field = self.into();
+        Rule(Box::new(move |_| Some(field)))
+    }
+}
+
+impl<A, N: Into<AttributeName>, F: Fn(&A) -> N + Send + Sync + 'static> IntoDefaultSort<A, (N,)>
+    for F
+{
+    fn into_default_sort(self) -> Rule<A, Option<AttributeName>> {
+        Rule(Box::new(move |access| Some(self(access).into())))
+    }
+}
+
+impl<A, N: Into<AttributeName>, F: Fn(&A) -> Option<N> + Send + Sync + 'static>
+    IntoDefaultSort<A, Option<N>> for F
+{
+    fn into_default_sort(self) -> Rule<A, Option<AttributeName>> {
+        Rule(Box::new(move |access| self(access).map(Into::into)))
+    }
+}
+
+type DefaultSort<A> = (Rule<A, Option<AttributeName>>, Rule<A, Direction>);
+type PageSizes<A> = Rule<A, laravel::Result<Arc<[u64]>>>;
 
 /// A bounded list of records. Named lists inherit unspecified settings from the default list.
 #[derive(Debug)]
@@ -17,8 +50,9 @@ pub struct RecordList<A> {
     conditions: Vec<Rule<A, Condition>>,
     filters: Option<Filters<A>>,
     sorts: Option<Vec<AttributeName>>,
-    default_sort: Option<(Option<AttributeName>, Direction)>,
-    page_sizes: Option<Vec<u64>>,
+    default_sort: Option<DefaultSort<A>>,
+    page_sizes: Option<PageSizes<A>>,
+    default_page_size: Option<Rule<A, u64>>,
 }
 
 impl<A> RecordList<A> {
@@ -32,6 +66,7 @@ impl<A> RecordList<A> {
             sorts: None,
             default_sort: None,
             page_sizes: None,
+            default_page_size: None,
         }
     }
 
@@ -78,53 +113,119 @@ impl<A> RecordList<A> {
     }
 
     /// Sorts by a readable field when the caller doesn't request a sort.
+    /// A callback may return `None` to sort by primary key alone.
     #[must_use]
-    pub fn default_sort(mut self, name: impl Into<AttributeName>) -> Self {
-        self.default_sort = Some((Some(name.into()), Direction::Asc));
+    pub fn default_sort<Kind>(mut self, name: impl IntoDefaultSort<A, Kind>) -> Self {
+        self.default_sort = Some((name.into_default_sort(), Direction::Asc.into()));
         self
     }
 
     /// Sets the default direction, including the primary-key tie-breaker. Without a
     /// `default_sort()` on this list, this orders by primary key alone.
     #[must_use]
-    pub fn default_sort_direction(mut self, direction: Direction) -> Self {
-        self.default_sort.get_or_insert((None, Direction::Asc)).1 = direction;
+    pub fn default_sort_direction(mut self, direction: impl Into<Rule<A, Direction>>) -> Self {
+        let field = self
+            .default_sort
+            .map_or_else(|| Rule(Box::new(|_| None)), |(field, _)| field);
+        self.default_sort = Some((field, direction.into()));
         self
     }
 
     /// Restores ascending primary-key ordering when the caller doesn't request a sort.
     #[must_use]
     pub fn without_default_sort(mut self) -> Self {
-        self.default_sort = Some((None, Direction::Asc));
+        self.default_sort = Some((Rule(Box::new(|_| None)), Direction::Asc.into()));
         self
     }
 
-    /// Replaces the permitted page sizes. The default size is 10 if allowed, otherwise the first.
+    /// A shortcut for [`Self::pagination_page_options()`].
     ///
     /// # Panics
     ///
-    /// Panics if no sizes are given or a size isn't a positive database limit.
+    /// Panics if fixed sizes are empty or a size isn't a positive database limit.
     #[must_use]
-    pub fn paginated(mut self, sizes: impl IntoIterator<Item = u64>) -> Self {
-        let sizes = sizes.into_iter().collect::<Vec<_>>();
-        assert!(
-            !sizes.is_empty()
-                && sizes
+    pub fn paginated<I: IntoIterator<Item = u64>, Kind>(
+        self,
+        sizes: impl IntoItems<A, I, Kind>,
+    ) -> Self {
+        self.pagination_page_options(sizes)
+    }
+
+    /// Replaces the permitted page sizes with fixed or caller-dependent sizes.
+    ///
+    /// # Panics
+    ///
+    /// Panics if fixed sizes are empty or a size isn't a positive database limit.
+    #[must_use]
+    pub fn pagination_page_options<I: IntoIterator<Item = u64>, Kind>(
+        mut self,
+        sizes: impl IntoItems<A, I, Kind>,
+    ) -> Self {
+        self.page_sizes = Some(sizes.collect_using(|sizes| {
+            let sizes = sizes.into_iter().collect::<Arc<[_]>>();
+            if sizes.is_empty()
+                || sizes
                     .iter()
-                    .all(|size| (1..=i64::MAX as u64).contains(size)),
-            "a list needs positive page sizes"
-        );
-        self.page_sizes = Some(sizes);
+                    .any(|size| !(1..=i64::MAX as u64).contains(size))
+            {
+                return Err(laravel::Error::msg("a list needs positive page sizes"));
+            }
+            Ok(sizes)
+        }));
         self
     }
 
-    fn page_size(&self, defaults: &Self, page: u64, per_page: Option<u64>) -> laravel::Result<u64> {
+    /// Restores the inherited sizes or 5, 10, 25 and 50.
+    #[must_use]
+    pub fn without_pagination_page_options(mut self) -> Self {
+        self.page_sizes = None;
+        self
+    }
+
+    /// Chooses one of the permitted sizes as the default for this caller.
+    #[must_use]
+    pub fn default_pagination_page_option(mut self, size: impl Into<Rule<A, u64>>) -> Self {
+        self.default_page_size = Some(size.into());
+        self
+    }
+
+    /// Restores the inherited default, otherwise 10 if allowed or the first size.
+    #[must_use]
+    pub fn without_default_pagination_page_option(mut self) -> Self {
+        self.default_page_size = None;
+        self
+    }
+
+    fn page_size(
+        &self,
+        defaults: &Self,
+        access: &A,
+        page: u64,
+        per_page: Option<u64>,
+    ) -> laravel::Result<u64> {
         let sizes = self
             .page_sizes
-            .as_deref()
-            .or(defaults.page_sizes.as_deref())
-            .unwrap_or(&[5, 10, 25, 50]);
-        let size = per_page.unwrap_or_else(|| if sizes.contains(&10) { 10 } else { sizes[0] });
+            .as_ref()
+            .or(defaults.page_sizes.as_ref())
+            .map(|sizes| (sizes.0)(access))
+            .transpose()?;
+        let sizes = sizes.as_deref().unwrap_or(&[5, 10, 25, 50]);
+        let default = match self
+            .default_page_size
+            .as_ref()
+            .or(defaults.default_page_size.as_ref())
+        {
+            Some(size) => (size.0)(access),
+            None if sizes.contains(&10) => 10,
+            None => sizes[0],
+        };
+        if !sizes.contains(&default) {
+            return Err(laravel::Error::msg(
+                "the default page size must be one of the permitted page sizes",
+            ));
+        }
+
+        let size = per_page.unwrap_or(default);
         // Laravel would silently clamp the page number to its supported range.
         if !sizes.contains(&size)
             || page == 0
@@ -214,7 +315,7 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
     fn query<'s>(
         &self,
         mut query: Builder<M>,
-        filters: &[Filter],
+        filters: &[Filter<A>],
         sort: Option<&'s str>,
         direction: Direction,
         attributes: &[&Field<M>],
@@ -235,7 +336,8 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
                 .find(|filter| filter.name() == name)
                 .ok_or_else(|| laravel::Error::msg("invalid resource filter"))?;
             let field = column(filter.attribute_name())?;
-            query = query.filter(qualified(field.name).eq(filter.bind(field, value)?));
+            query =
+                query.filter(qualified(field.name).eq(filter.bind(self.access, field, value)?));
             required.push(field.field);
         }
 
@@ -259,6 +361,8 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Paginate<'a, M, A> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
+            self.resource.authorize_view_any(self.access).await?;
+
             let empty = RecordList::new();
             let default = self.resource.list.as_ref();
             let (list, defaults) = match self.list.as_deref() {
@@ -274,7 +378,7 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Paginate<'a, M, A> {
                     &empty,
                 ),
             };
-            let size = list.page_size(defaults, self.page, self.per_page)?;
+            let size = list.page_size(defaults, self.access, self.page, self.per_page)?;
             let requested = self
                 .sort
                 .as_ref()
@@ -295,13 +399,12 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Paginate<'a, M, A> {
                 .as_ref()
                 .or(defaults.default_sort.as_ref())
             {
-                (
-                    field
-                        .as_ref()
-                        .map(AttributeName::resolve::<M>)
-                        .transpose()?,
-                    *direction,
-                )
+                let direction = (direction.0)(self.access);
+                let field = (field.0)(self.access);
+                if let Some(field) = field {
+                    field.resolve::<M>()?;
+                }
+                (field.map(|field| field.name), direction)
             } else {
                 (None, Direction::Asc)
             };

@@ -27,11 +27,13 @@ class RecordList
     /** @var list<string> | null */
     protected ?array $sorts = null;
 
-    /** @var array{?string, 'asc' | 'desc'} | null */
+    /** @var array{string | Closure | null, string | Closure | null} | null */
     protected ?array $defaultSort = null;
 
-    /** @var non-empty-list<positive-int> | null */
-    protected ?array $paginationPageOptions = null;
+    /** @var non-empty-list<positive-int> | Closure | null */
+    protected array | Closure | null $paginationPageOptions = null;
+
+    protected int | Closure | null $defaultPaginationPageOption = null;
 
     public static function make(): static
     {
@@ -97,9 +99,9 @@ class RecordList
         return $this->sorts ?? $this->defaults?->getSorts();
     }
 
-    public function defaultSort(?string $column, string $direction = 'asc'): static
+    public function defaultSort(string | Closure | null $column, string | Closure | null $direction = 'asc'): static
     {
-        if (! in_array($direction, ['asc', 'desc'], true)) {
+        if (is_string($direction) && ! in_array($direction, ['asc', 'desc'], true)) {
             throw new LogicException('Invalid default sort direction.');
         }
 
@@ -108,34 +110,106 @@ class RecordList
         return $this;
     }
 
-    /** @param array<int, mixed> $condition */
-    public function paginated(array $condition): static
+    /** @param array<int, mixed> | Closure $condition */
+    public function paginated(array | Closure $condition): static
     {
-        foreach ($condition as $option) {
-            if ((! is_int($option)) || ($option < 1)) {
-                throw new LogicException('Page sizes must be positive integers.');
-            }
-        }
+        return $this->paginationPageOptions($condition);
+    }
 
-        if ($condition === []) {
-            throw new LogicException('A list needs at least one page size.');
-        }
-
-        $this->paginationPageOptions = array_values($condition);
+    /** @param array<int, mixed> | Closure | null $options */
+    public function paginationPageOptions(array | Closure | null $options): static
+    {
+        $this->paginationPageOptions = is_array($options) ? $this->validatePageOptions($options) : $options;
 
         return $this;
     }
 
     /** @return non-empty-list<positive-int> */
+    private function validatePageOptions(mixed $options): array
+    {
+        if ((! is_array($options)) || ($options === [])) {
+            throw new LogicException('A list needs at least one page size.');
+        }
+
+        foreach ($options as $option) {
+            if ((! is_int($option)) || ($option < 1)) {
+                throw new LogicException('Page sizes must be positive integers.');
+            }
+        }
+
+        return array_values($options);
+    }
+
+    /** @return non-empty-list<positive-int> */
     public function getPaginationPageOptions(): array
     {
-        return $this->paginationPageOptions ?? $this->defaults?->getPaginationPageOptions() ?? [5, 10, 25, 50];
+        $options = $this->paginationPageOptions;
+
+        if ($options instanceof Closure) {
+            $options = $this->evaluate($options);
+
+            if ($options !== null) {
+                return $this->validatePageOptions($options);
+            }
+        }
+
+        return $options ?? $this->defaults?->getPaginationPageOptions() ?? [5, 10, 25, 50];
+    }
+
+    public function defaultPaginationPageOption(int | Closure | null $option): static
+    {
+        if (is_int($option) && ($option < 1)) {
+            throw new LogicException('The default page size must be a positive integer.');
+        }
+
+        $this->defaultPaginationPageOption = $option;
+
+        return $this;
+    }
+
+    final public function getDefaultPaginationPageOption(): int
+    {
+        return $this->resolvePageSize(null);
+    }
+
+    protected function getConfiguredDefaultPaginationPageOption(): ?int
+    {
+        $option = $this->defaultPaginationPageOption;
+
+        if ($option instanceof Closure) {
+            $option = $this->evaluate($option);
+
+            if (($option !== null) && (! is_int($option))) {
+                throw new LogicException('The default page size must be an integer.');
+            }
+        }
+
+        return $option ?? $this->defaults?->getConfiguredDefaultPaginationPageOption();
     }
 
     /** @return array{?string, 'asc' | 'desc'} */
     public function getDefaultSort(): array
     {
-        return $this->defaultSort ?? $this->defaults?->getDefaultSort() ?? [null, 'asc'];
+        if ($this->defaultSort === null) {
+            return $this->defaults?->getDefaultSort() ?? [null, 'asc'];
+        }
+
+        [$column, $direction] = $this->defaultSort;
+        $direction = ($direction instanceof Closure ? $this->evaluate($direction) : $direction) ?? 'asc';
+
+        if (! in_array($direction, ['asc', 'desc'], true)) {
+            throw new LogicException('Invalid default sort direction.');
+        }
+
+        if ($column instanceof Closure) {
+            $column = $this->evaluate($column, ['direction' => $direction]);
+
+            if (($column !== null) && (! is_string($column))) {
+                throw new LogicException('The default sort must be a column name or null.');
+            }
+        }
+
+        return [$column, $direction];
     }
 
     /** @internal */
@@ -177,14 +251,29 @@ class RecordList
     /** @internal */
     public function getPageSize(int $page, ?int $perPage): int
     {
-        $options = $this->getPaginationPageOptions();
-        $perPage ??= in_array(10, $options, true) ? 10 : $options[0];
+        $perPage = $this->resolvePageSize($perPage);
 
-        if ((! in_array($perPage, $options, true)) || ($page < 1) || ($page > intdiv(PHP_INT_MAX, $perPage))) {
-            throw new InvalidArgumentException('Invalid page or page size.');
+        if (($page < 1) || ($page > intdiv(PHP_INT_MAX, $perPage))) {
+            throw new InvalidArgumentException('Invalid page.');
         }
 
         return $perPage;
+    }
+
+    private function resolvePageSize(?int $perPage): int
+    {
+        $options = $this->validatePageOptions($this->getPaginationPageOptions());
+        $default = $this->getConfiguredDefaultPaginationPageOption() ?? (in_array(10, $options, true) ? 10 : $options[0]);
+
+        if (! in_array($default, $options, true)) {
+            throw new LogicException('The default page size must be one of the permitted page sizes.');
+        }
+
+        if (($perPage !== null) && ! in_array($perPage, $options, true)) {
+            throw new InvalidArgumentException('Invalid page size.');
+        }
+
+        return $perPage ?? $default;
     }
 
     /**
