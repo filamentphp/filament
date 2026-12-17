@@ -17,13 +17,19 @@ Users can read and change this value in the browser. Do not store secrets in it,
 
 ## Updating the value in the browser
 
-In an ordinary form, dispatch a bubbling `input` event after changing the hidden input's value to update form state:
+In both ordinary and [direct forms](../panels/pages#submitting-a-form-directly), dispatch a bubbling `input` event after changing the hidden input's value to update form state:
 
 ```js
 input.value = 'updated';
 input.dispatchEvent(new Event('input', { bubbles: true }));
 ```
 
-The field's `Live()` settings control when that update reaches the server; assigning the DOM value alone or dispatching only `change` does not update state.
+Assigning `input.value` or dispatching only `change` does not update form state. Even a direct form may submit the previous value if it was a number or boolean.
 
-[Direct forms](../panels/pages#submitting-a-form-directly) read the hidden control when submitted and do not send live updates.
+In an ordinary form, the field's [live update settings](live-updates) control when the change reaches the server. Direct forms never send live updates.
+
+Hidden inputs cannot receive focus. If you use `LiveOnBlur(true)`, dispatch a bubbling `focusout` event after `input` to trigger the live update:
+
+```js
+input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+```
