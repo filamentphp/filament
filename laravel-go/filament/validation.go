@@ -393,14 +393,21 @@ type siblingField interface {
 func (f *FieldBase[Self]) distinctWhenCondition(condition Prop[bool]) { f.distinctWhen(condition) }
 
 func init() {
-	fields.SiblingRepeaterItemStates = func(ctx context.Context, field any) map[string]any {
+	fields.SiblingRepeaterItemStates = func(ctx context.Context, field any, skipLaterUpdates bool) map[string]any {
 		c, isContext := ctx.(*Context)
 		sibling, isField := field.(siblingField)
 		if !isContext || !isField {
 			return nil
 		}
 
-		return sibling.siblingRepeaterItemStates(c, c.State)
+		states := sibling.siblingRepeaterItemStates(c, c.State)
+		if skipLaterUpdates {
+			for _, path := range c.laterUpdates {
+				delete(states, path)
+			}
+		}
+
+		return states
 	}
 	fields.DistinctWhen = func(field any, condition any) {
 		sibling, isField := field.(siblingField)

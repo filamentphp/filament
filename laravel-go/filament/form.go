@@ -547,10 +547,8 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	persisted := map[int]bool{}
 	paths := submittedLists{}
 
-	// validating holds the values rules see: each field's after its
-	// SubmittedState, as the submit handler would receive it, including
-	// fields that aren't submitted, and the protected value of each hidden or
-	// disabled one.
+	// Rules see SubmittedState even for fields that aren't submitted, and
+	// the protected value of each hidden or disabled field.
 	validating := copyState(state)
 	converted := map[int]any{}
 
@@ -569,7 +567,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 
 	submitField := func(index int, here *Context) error {
 		entry := &resolved.entries[index]
-		value := converted[index]
+		value := entry.field.SubmitValue(converted[index])
 		// A validating action needs the draft's references, not permanent copies.
 		if field, ok := entry.component.(uploadStorage); ok && saving {
 			store, move, save, err := field.FileStorage(here)

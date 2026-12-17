@@ -24,7 +24,6 @@ test('review distinguishes repeated fields, withholds private values and keeps o
     }
     const schema = [
         surfaceField('settings'),
-        { type: 'radio-cards', key: 'settings.cards', props: {} },
         repeater(state.members, {
             itemLabel: (item) => (item === 'first' ? 'Author' : 'Reviewer'),
         }),
@@ -80,7 +79,6 @@ test('review distinguishes repeated fields, withholds private values and keeps o
         },
     )
     await addTheme(page)
-    await expect(page.getByText('Application radio cards')).toBeVisible()
     const save = page
         .locator('form')
         .getByRole('button', { name: 'Save', exact: true })
@@ -101,6 +99,7 @@ test('review distinguishes repeated fields, withholds private values and keeps o
     const group = review.getByRole('radiogroup', {
         name: 'Members › Reviewer › Member name',
     })
+    await expect(group).toHaveAttribute('data-application-radio')
     await expect(group).toHaveAccessibleDescription('Originally: Second')
     const privateDraft = review
         .getByRole('radiogroup', { name: 'Passcode' })
@@ -530,6 +529,12 @@ test('later typing stays focused and a changed refill needs explicit review befo
     await expect(input).toHaveValue('Concurrent')
     await page.getByRole('radio', { name: 'Your draft' }).click()
     await expect(input).toHaveValue('Typed while saving')
+    assert.deepEqual(
+        await page
+            .locator('form')
+            .evaluate((form) => new FormData(form).getAll('name')),
+        ['Typed while saving'],
+    )
     await save.click()
     await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
     assert.equal(requests[1].editBaseline, 'next')

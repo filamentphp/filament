@@ -45,6 +45,7 @@ Filament provides these fields:
 
 - [Text input](text-input)
 - [Checkbox](checkbox)
+- [Radio](radio)
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)

@@ -1026,7 +1026,9 @@ impl Form {
                     Box::pin(store.store_references(at.with_state(state.snapshot()), value, moves))
                         .await?;
             }
-            let value = field.apply_submit(&at, state, value).await?;
+            let value = field
+                .apply_submit(&at, state, field.submit_value(value))
+                .await?;
             set_path(&mut values, path, value);
         }
 

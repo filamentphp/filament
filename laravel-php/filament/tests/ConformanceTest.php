@@ -15,6 +15,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -381,6 +382,13 @@ class ConformanceFixture
                 TextInput::make('price')->numeric()->minValue(0)->step(0.01),
                 TextInput::make('weight')->numeric(),
             ])->fillUsing(static fn (): array => ['quantity' => '3', 'price' => '19.90', 'weight' => 2])]),
+            Page::make('radio')->content([Form::make('settings')->schema([
+                Radio::make('status')->options(['draft' => 'Draft', 'published' => 'Published', 'archived' => 'Archived'])
+                    ->descriptions(['draft' => 'Not visible'])
+                    ->disableOptionWhen(static fn (string $value): bool => $value === 'archived')
+                    ->cards()->required(),
+                Radio::make('notify')->boolean()->inline(),
+            ])]),
             static::checkboxesPage(), static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),

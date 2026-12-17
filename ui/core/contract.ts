@@ -144,6 +144,7 @@ export interface SchemaComponentProps {
     'text-input': TextInputFieldProps
     hidden: FieldProps
     checkbox: CheckboxFieldProps
+    radio: RadioFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
     'collection-item': CollectionItemProps
@@ -984,7 +985,18 @@ export interface CheckboxFieldProps extends FieldProps {
     inline: boolean
 }
 
-/** One option of a select. */
+/** The `props` of a `radio` component. Its state is one option value or `null`. */
+export interface RadioFieldProps extends FieldProps {
+    options: SelectOption[]
+    /** Supporting text keyed by option value. */
+    descriptions: Record<string, TextContent>
+    inline: boolean
+    cards: boolean
+    columns?: Responsive<ColumnCount>
+    gridDirection?: 'column' | 'row'
+}
+
+/** One option of a select or radio group. */
 export interface SelectOption {
     value: string
     label: TextContent

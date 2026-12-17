@@ -105,10 +105,38 @@
 
 .fi-fo-review-fields {
     @apply min-h-0 min-w-0 wrap-anywhere;
+
+    & .fi-fo-radio-label-text > span {
+        @apply text-fi-caption text-fi-label;
+    }
+
+    & .fi-fo-radio-label-description {
+        @apply text-fi-text;
+
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    & .fi-fo-field-label-ctn {
+        @apply items-baseline gap-y-0.5;
+
+        & .fi-fo-field-label {
+            @apply text-fi-text;
+
+            font-weight: var(--font-weight-semibold, 600);
+        }
+
+        & .fi-fo-field-wrp-hint {
+            @apply ms-0 min-w-0;
+        }
+
+        & .fi-fo-field-wrp-hint-content {
+            @apply text-fi-muted text-fi-tight whitespace-pre-wrap;
+        }
+    }
 }
 
 .fi-fo-review-fields > .fi-sc > .fi-sc-item + .fi-sc-item,
-.fi-fo-review > .fi-fo-radio-cards {
+.fi-fo-review > .fi-fo-field {
     @apply mt-fi-group pt-fi-group;
 
     border-top: var(--fi-border-width) solid var(--fi-divider-color);

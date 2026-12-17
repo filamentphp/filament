@@ -185,6 +185,22 @@ For a standalone control, use `Select` with `value` and `onValueChange`, or `def
 
 Pass the backend's option `label` and selected `optionLabels` through unchanged. Filament renders strings literally, sanitizes HTML without interactive links, and uses the accompanying plain text for filtering and accessible names. Keep both search results and selected labels restricted to records the user may see.
 
+## Reusing a radio group
+
+Use `builtInRenderers.radio` for a field that sends `RadioFieldProps`. Pass a flat list of `options` and a `descriptions` object keyed by option value. The field holds a string or `null`.
+
+For example, to show an existing radio field as cards in your own schema:
+
+```tsx
+import { builtInRenderers, type ComponentRenderer, type RadioFieldProps } from '@filament-hq/ui/react'
+
+export const plans: ComponentRenderer<RadioFieldProps> = (props, context) => (
+    builtInRenderers.radio({ ...props, cards: true }, context)
+)
+```
+
+The [conflict review modal](#reviewing-concurrent-edits) uses the registered `radio` renderer too. If you replace it, keep each option's description visible and bind the choice with `useField()`. The review stores choices separately from the draft.
+
 ## Sending changes to the server
 
 On pages that [submit a form directly](pages-and-schemas#submitting-a-form-directly), edits stay local until submission. Give your input the field's full `name` so the browser includes it in the form.

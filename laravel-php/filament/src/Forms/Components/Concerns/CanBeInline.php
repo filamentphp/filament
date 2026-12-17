@@ -8,14 +8,7 @@ use Filament\Expression;
 
 trait CanBeInline
 {
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $isInline = true;
-
-    /**
-     * Shows the label beside the control instead of above it. `inlineLabel()` takes precedence.
-     *
-     * @param  bool | Expression<bool> | Closure  $condition
-     */
+    /** @param bool | Expression<bool> | Closure $condition */
     public function inline(bool | Expression | Closure $condition = true): static
     {
         $this->isInline = $condition;

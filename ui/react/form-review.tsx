@@ -18,7 +18,6 @@ import {
 } from './form-updates'
 import { Icon } from './icon'
 import { ModalSurface } from './modal-surface'
-import type { RadioCardsProps } from './radio-cards'
 import { Schema } from './schema'
 import { componentProps } from './schema-values'
 
@@ -63,9 +62,15 @@ function labelsFor(
 }
 
 function display(value?: FormValue) {
-    if (value === undefined) return <em>Not set</em>
-    if (value === null) return <em>No value</em>
-    if (value === '') return <em>Empty text</em>
+    if (value === undefined) return 'Not set'
+    if (value === null) return 'No value'
+    if (value === '') return 'Empty text'
+    if (
+        typeof value === 'string' &&
+        (value.trim() !== value ||
+            /^(Not set|No value|Empty text|".*")$/s.test(value))
+    )
+        return JSON.stringify(value)
     if (typeof value !== 'object') return String(value)
 }
 
@@ -124,53 +129,49 @@ export function FormReview({
             {remaining ? `${remaining} to review` : 'Ready to save'}
         </Badge>
     )
-    const comparisons = fields.map(({ path, draft, saved }) => {
-        const label = labels.get(path)
-        const draftText = display(draft)
-        const savedText = display(saved)
-        const compare =
-            label &&
-            !refilled &&
-            draft !== undefined &&
-            saved !== undefined &&
-            draftText !== undefined &&
-            savedText !== undefined
-        const before =
-            compare &&
-            Object.hasOwn(original, path) &&
-            !replaced.some((prefix) => path.startsWith(prefix)) &&
-            display(ownValue(original, path))
-        return {
-            type: 'filament::review-radio-cards',
-            key: path,
-            props: {
-                name: path,
-                label: label?.at(-1) ?? 'Changed field',
-                prefix:
-                    label && label.length > 1
-                        ? `${label.slice(0, -1).join(' › ')} › `
-                        : undefined,
-                hint: before && (
-                    <bdi>
-                        Originally: <bdi>{before}</bdi>
-                    </bdi>
-                ),
-                disabled,
-                options: [
-                    {
-                        value: 'draft',
-                        label: 'Your draft',
-                        description: compare && draftText,
-                    },
-                    {
-                        value: 'saved',
-                        label: 'Saved version',
-                        description: compare && savedText,
-                    },
-                ],
-            } satisfies RadioCardsProps,
-        }
-    })
+    const comparisons = fields.map(
+        ({ path, draft, saved }): BuiltInSchemaComponent => {
+            const label = labels.get(path)
+            const draftText = display(draft)
+            const savedText = display(saved)
+            const compare =
+                label &&
+                !refilled &&
+                draft !== undefined &&
+                saved !== undefined &&
+                draftText !== undefined &&
+                savedText !== undefined
+            const before =
+                compare &&
+                Object.hasOwn(original, path) &&
+                !replaced.some((prefix) => path.startsWith(prefix)) &&
+                display(ownValue(original, path))
+            return {
+                type: 'radio',
+                key: path,
+                props: {
+                    name: path,
+                    label: label?.join(' › ') ?? 'Changed field',
+                    hint: before ? `Originally: ${before}` : null,
+                    helperText: null,
+                    live: null,
+                    required: false,
+                    cards: true,
+                    inline: false,
+                    // Inline review choices must not submit with the surrounding form.
+                    extraAttributes: { form: '' },
+                    disabled,
+                    options: [
+                        { value: 'draft', label: 'Your draft' },
+                        { value: 'saved', label: 'Saved version' },
+                    ],
+                    descriptions: compare
+                        ? { draft: draftText, saved: savedText }
+                        : {},
+                },
+            }
+        },
+    )
     const footer: BuiltInSchemaComponent[] = [
         {
             type: 'button',

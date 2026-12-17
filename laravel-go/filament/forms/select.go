@@ -16,10 +16,9 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
-// SelectOption is one option of a [Select]: the value the form submits and
-// the label the user sees. With Options, made by [NewSelectOptionGroup], it
-// is instead a group of options shown together under Label, which has no
-// value of its own.
+// SelectOption is one option of a [Select] or [Radio]: the value the form
+// submits and the label the user sees. For selects, [NewSelectOptionGroup]
+// makes a group of options shown under Label, with no value of its own.
 type SelectOption struct {
 	Value    string
 	Label    string
@@ -151,18 +150,15 @@ type Select struct {
 	options            filament.Prop[[]SelectOption]
 	search             func(ctx *filament.Context, search string) ([]SelectOption, error)
 	optionLabels       func(ctx *filament.Context, values []string) ([]SelectOption, error)
-	disableOption      func(ctx *filament.Context, value, label string) (bool, error)
-	// disablesSiblingChoices is whether options chosen in the repeater's other
-	// items are disabled.
-	disablesSiblingChoices bool
-	searchDebounce         filament.Prop[time.Duration]
-	optionsLimit           filament.Prop[int]
-	searchLabels           filament.Prop[bool]
-	searchValues           filament.Prop[bool]
-	wrapLabels             filament.Prop[bool]
-	selectable             filament.Prop[bool]
-	itemCount              itemCount
-	messages               selectMessages
+	disabling          optionDisabling
+	searchDebounce     filament.Prop[time.Duration]
+	optionsLimit       filament.Prop[int]
+	searchLabels       filament.Prop[bool]
+	searchValues       filament.Prop[bool]
+	wrapLabels         filament.Prop[bool]
+	selectable         filament.Prop[bool]
+	itemCount          itemCount
+	messages           selectMessages
 }
 
 // selectMessages holds the select's own text, each sent as Classic's English
@@ -233,27 +229,35 @@ func NewSelect(name string) *Select {
 // options when that field changes. Read values
 // with [filament.Context.Get]. They come from the browser without validation, so
 // authorize the user with ctx before querying with them.
-func (s *Select) Options[V []SelectOption | [][2]string | func(ctx *filament.Context) ([]SelectOption, error) | filament.Expression[[]SelectOption]](options V) *Select {
+func (s *Select) Options[V optionSetting](options V) *Select {
+	s.options = optionsProp(options)
+
+	return s
+}
+
+type optionSetting interface {
+	[]SelectOption | [][2]string | func(ctx *filament.Context) ([]SelectOption, error) | filament.Expression[[]SelectOption]
+}
+
+func optionsProp[V optionSetting](options V) filament.Prop[[]SelectOption] {
 	switch options := any(options).(type) {
 	case []SelectOption:
 		fixed := slices.Clone(options)
 		for index := range fixed {
 			fixed[index].Options = slices.Clone(fixed[index].Options)
 		}
-		s.options = filament.NewProp[[]SelectOption](fixed)
+
+		return filament.NewProp[[]SelectOption](fixed)
 	case [][2]string:
 		fixed := make([]SelectOption, len(options))
 		for index, pair := range options {
 			fixed[index] = NewSelectOption(pair[0], pair[1])
 		}
-		s.options = filament.NewProp[[]SelectOption](fixed)
-	case func(ctx *filament.Context) ([]SelectOption, error):
-		s.options = filament.NewProp[[]SelectOption](options)
-	case filament.Expression[[]SelectOption]:
-		s.options = filament.NewProp[[]SelectOption](options)
-	}
 
-	return s
+		return filament.NewProp[[]SelectOption](fixed)
+	default:
+		return filament.NewProp[[]SelectOption](options)
+	}
 }
 
 // Native uses the browser's own select by default. Searchable and multiple
@@ -359,7 +363,10 @@ func (s *Select) GetOptionLabelsUsing(optionLabels func(ctx *filament.Context, v
 // the exact option value and label. It replaces the previous predicate.
 // Options expressions resolve only on the server while this is configured.
 func (s *Select) DisableOptionWhen(disable func(ctx *filament.Context, value, label string) (bool, error)) *Select {
-	s.disableOption = disable
+	s.disabling.predicates = nil
+	if disable != nil {
+		s.disabling.predicates = []optionPredicate{disable}
+	}
 
 	return s
 }
@@ -371,32 +378,9 @@ func (s *Select) DisableOptionWhen(disable func(ctx *filament.Context, value, la
 // holds, it also makes the select [filament.FieldBase.Distinct] and
 // [filament.FieldBase.Live].
 func (s *Select) FixIndistinctState[V bool | func(ctx *filament.Context) (bool, error)](condition V) *Select {
-	fix := filament.NewProp[bool](condition)
-	fields.DistinctWhen(s, fix)
+	s.disabling.fixIndistinctChoices(&s.FieldBase, s.stateName, filament.NewProp[bool](condition))
 
-	return s.Live(condition).AfterStateUpdated(func(ctx *filament.Context) error {
-		if applies, err := fix.Resolve(ctx); err != nil || !applies {
-			return err
-		}
-
-		chosen := stateTexts(ctx.Get(s.stateName))
-		if len(chosen) == 0 {
-			return nil
-		}
-
-		for path, sibling := range fields.SiblingRepeaterItemStates(ctx, s) {
-			if list, ok := sibling.([]any); ok {
-				remaining := slices.DeleteFunc(slices.Clone(list), func(item any) bool { return slices.Contains(chosen, stateText(item)) })
-				if len(remaining) != len(list) {
-					ctx.Set("/"+path, remaining)
-				}
-			} else if slices.Contains(chosen, stateText(sibling)) {
-				ctx.Set("/"+path, nil)
-			}
-		}
-
-		return nil
-	})
+	return s.Live(condition)
 }
 
 // DisableOptionsWhenSelectedInSiblingRepeaterItems disables the options
@@ -405,7 +389,7 @@ func (s *Select) FixIndistinctState[V bool | func(ctx *filament.Context) (bool, 
 // [filament.FieldBase.Distinct] and [filament.FieldBase.Live]. The browser
 // asks the server to add or duplicate an item, so every item renders again.
 func (s *Select) DisableOptionsWhenSelectedInSiblingRepeaterItems() *Select {
-	s.disablesSiblingChoices = true
+	s.disabling.siblings = true
 
 	return s.Distinct().Live(true)
 }
@@ -624,7 +608,7 @@ func (s *Select) SubmittedState(ctx *filament.Context, value any) (any, error) {
 // must be fixed to convert a new item's default to its browser representation.
 func (s *Select) LocalItemSupport() filament.LocalItemSupport {
 	messages := &s.messages
-	if s.search != nil || s.optionLabels != nil || s.disableOption != nil || s.managesOptions() ||
+	if s.search != nil || s.optionLabels != nil || len(s.disabling.predicates) > 0 || s.managesOptions() ||
 		filament.HasCallbacks(s.options, s.placeholder, s.native, s.loadingPlaceholder, s.multiple, s.searchable, s.searchDebounce,
 			s.optionsLimit, s.searchLabels, s.searchValues, s.wrapLabels, s.selectable, s.itemCount.min, s.itemCount.max,
 			messages.noOptions, messages.noSearchResults, messages.searchPrompt, messages.searching,
@@ -637,7 +621,7 @@ func (s *Select) LocalItemSupport() filament.LocalItemSupport {
 }
 
 // DependsOnSiblingItems refreshes options disabled by other items' choices.
-func (s *Select) DependsOnSiblingItems() bool { return s.disablesSiblingChoices }
+func (s *Select) DependsOnSiblingItems() bool { return s.disabling.siblings }
 
 // DefaultState returns Default's value, or nothing chosen.
 func (s *Select) DefaultState(ctx *filament.Context) (any, error) {
@@ -869,7 +853,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	if s.search != nil {
 		props["searchable"] = true
 	}
-	if s.disableOption != nil || s.disablesSiblingChoices {
+	if s.disabling.configured() {
 		props["options"] = options
 	}
 
@@ -904,24 +888,71 @@ func (s *Select) checkedOptions(ctx *filament.Context, options []SelectOption) (
 	if hasNestedGroup(options) {
 		return nil, errNestedGroup
 	}
+
+	return s.disabling.apply(ctx, options, s.disabling.siblingChoices(ctx, s, s.stateName))
+}
+
+type optionPredicate func(ctx *filament.Context, value, label string) (bool, error)
+
+type optionDisabling struct {
+	predicates []optionPredicate
+	all        bool
+	siblings   bool
+	fix        *filament.Prop[bool]
+}
+
+func (d *optionDisabling) fixIndistinctChoices[Self any](field *filament.FieldBase[Self], name string, fix filament.Prop[bool]) {
+	registered := d.fix != nil
+	d.fix = &fix
+	if registered {
+		return
+	}
+
+	fields.DistinctWhen(field, filament.NewProp[bool](func(ctx *filament.Context) (bool, error) {
+		return d.fix.Resolve(ctx)
+	}))
+	field.AfterStateUpdated(func(ctx *filament.Context) error {
+		if applies, err := d.fix.Resolve(ctx); err != nil || !applies {
+			return err
+		}
+
+		chosen := stateTexts(ctx.Get(name))
+		if len(chosen) == 0 {
+			return nil
+		}
+
+		// The last selection wins when several edits arrive together.
+		for path, sibling := range fields.SiblingRepeaterItemStates(ctx, field, true) {
+			if list, ok := sibling.([]any); ok {
+				remaining := slices.DeleteFunc(slices.Clone(list), func(item any) bool { return slices.Contains(chosen, stateText(item)) })
+				if len(remaining) != len(list) {
+					ctx.Set("/"+path, remaining)
+				}
+			} else if slices.Contains(chosen, stateText(sibling)) {
+				ctx.Set("/"+path, nil)
+			}
+		}
+
+		return nil
+	})
+}
+
+func (d *optionDisabling) configured() bool {
+	return d.all || d.siblings || len(d.predicates) > 0
+}
+
+func (d *optionDisabling) apply(ctx *filament.Context, options []SelectOption, siblingChoices []string) ([]SelectOption, error) {
 	if options == nil {
 		return []SelectOption{}, nil
 	}
-
-	return s.disabledOptions(ctx, s.siblingChoices(ctx), options)
-}
-
-// disabledOptions applies DisableOptionWhen and the choices of the
-// repeater's other items to every option, including those in groups.
-func (s *Select) disabledOptions(ctx *filament.Context, siblingChoices []string, options []SelectOption) ([]SelectOption, error) {
-	if s.disableOption == nil && len(siblingChoices) == 0 {
+	if !d.all && len(d.predicates) == 0 && len(siblingChoices) == 0 {
 		return options, nil
 	}
 	options = slices.Clone(options)
 	for index := range options {
 		option := &options[index]
 		if option.isGroup() {
-			grouped, err := s.disabledOptions(ctx, siblingChoices, option.Options)
+			grouped, err := d.apply(ctx, option.Options, siblingChoices)
 			if err != nil {
 				return nil, err
 			}
@@ -937,14 +968,18 @@ func (s *Select) disabledOptions(ctx *filament.Context, siblingChoices []string,
 
 			continue
 		}
-		if s.disableOption == nil {
-			continue
+		option.Disabled = d.all
+		for _, disable := range d.predicates {
+			disabled, err := disable(ctx.Clone(), option.Value, option.Label)
+			if err != nil {
+				return nil, err
+			}
+			if disabled {
+				option.Disabled = true
+
+				break
+			}
 		}
-		disabled, err := s.disableOption(ctx.Clone(), option.Value, option.Label)
-		if err != nil {
-			return nil, err
-		}
-		option.Disabled = disabled
 	}
 
 	return options, nil
@@ -1015,7 +1050,7 @@ func flattenOptions(options []SelectOption) []SelectOption {
 	return flat
 }
 
-func defaultChoice[T string | []string](value any) (func(*filament.Context) (any, error), bool) {
+func defaultChoice[T string | []string | bool](value any) (func(*filament.Context) (any, error), bool) {
 	setting := filament.NewProp[T](value)
 	_, fixed := setting.Value()
 
@@ -1026,17 +1061,15 @@ func defaultChoice[T string | []string](value any) (func(*filament.Context) (any
 // renders, and the most a select that searches the server accepts.
 const maxLabels = 100
 
-// siblingChoices returns the values chosen in the select in its repeater's
-// other items, except this item's own, with
-// [Select.DisableOptionsWhenSelectedInSiblingRepeaterItems].
-func (s *Select) siblingChoices(ctx *filament.Context) []string {
-	if !s.disablesSiblingChoices {
+// siblingChoices omits the item's own choices so they stay enabled.
+func (d *optionDisabling) siblingChoices(ctx *filament.Context, field filament.Field, name string) []string {
+	if !d.siblings {
 		return nil
 	}
 
-	own := stateTexts(ctx.Get(s.stateName))
+	own := stateTexts(ctx.Get(name))
 	var choices []string
-	for _, sibling := range fields.SiblingRepeaterItemStates(ctx, s) {
+	for _, sibling := range fields.SiblingRepeaterItemStates(ctx, field, false) {
 		for _, choice := range stateTexts(sibling) {
 			if !slices.Contains(own, choice) {
 				choices = append(choices, choice)

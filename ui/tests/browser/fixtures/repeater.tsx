@@ -1,7 +1,9 @@
 import {
+    builtInRenderers,
     openAction,
     registerComponents,
     Schema,
+    type RadioFieldProps,
     type SchemaComponent,
     useComponentMethod,
     useField,
@@ -194,7 +196,17 @@ function ConditionalLayout({ children }: { children: ReactNode }) {
 }
 
 registerComponents({
-    'radio-cards': () => <span>Application radio cards</span>,
+    radio: (props: RadioFieldProps, context) =>
+        builtInRenderers.radio(
+            {
+                ...props,
+                extraAttributes: {
+                    ...props.extraAttributes,
+                    'data-application-radio': true,
+                },
+            },
+            context,
+        ),
     'editable-field': (props: { name: string; label: string }) => (
         <EditableField {...props} />
     ),

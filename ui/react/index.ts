@@ -33,6 +33,7 @@ export type {
     NavigationItem,
     Page,
     Panel,
+    RadioFieldProps,
     RepeatableEntryProps,
     RepeaterFieldProps,
     RepeaterItemProps,
@@ -107,4 +108,5 @@ export {
 } from './input-wrapper'
 export { TextInput, type TextInputProps } from './text-input'
 export { CheckboxField } from './checkbox'
+export { RadioField } from './radio'
 export { FieldWrapper, type FieldWrapperProps } from './field-wrapper'

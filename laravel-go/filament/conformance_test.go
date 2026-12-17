@@ -606,6 +606,13 @@ func conformanceFixture() *filament.Panel {
 		}),
 		persistenceConformancePage(),
 		manualEditConformancePage(),
+		filament.NewPage("radio").Content([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{
+			forms.NewRadio("status").Options([][2]string{{"draft", "Draft"}, {"published", "Published"}, {"archived", "Archived"}}).
+				Descriptions(map[string]string{"draft": "Not visible"}).
+				DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "archived", nil }).
+				Cards(true).Required(true),
+			forms.NewRadio("notify").Boolean().Inline(true),
+		})}),
 		conformanceSelects(),
 		conformanceSelectActions(),
 		conformanceSelectLabels(),

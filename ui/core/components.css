@@ -13,7 +13,6 @@
 @import './file-upload.css' layer(filament.components);
 @import './upload-image.css' layer(filament.components);
 @import './select.css' layer(filament.components);
-@import './radio-cards.css' layer(filament.components);
 @import './repeater.css' layer(filament.components);
 @import './modal.css' layer(filament.components);
 @import './width.css' layer(filament.components);
@@ -25,6 +24,7 @@
 @import './simple-layout.css' layer(filament.components);
 @import './center.css' layer(filament.components);
 @import './schema.css' layer(filament.components);
+@import './radio.css' layer(filament.components);
 @import './simple-header.css' layer(filament.components);
 @import './section.css' layer(filament.components);
 @import './text.css' layer(filament.components);

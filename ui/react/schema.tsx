@@ -44,7 +44,7 @@ import { withAttributes } from './input-attributes'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
-import { RadioCards, type RadioCardsProps } from './radio-cards'
+import { RadioField } from './radio'
 import { subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { RepeaterField, RepeaterItem } from './repeater'
@@ -180,6 +180,9 @@ export const builtInRenderers: {
     checkbox: ((props, { slots }) => (
         <CheckboxField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['checkbox']>,
+    radio: ((props, { slots }) => (
+        <RadioField {...props} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['radio']>,
     'file-upload': Object.assign(
         ((props, { key, slots }) => (
             <SyncedField>
@@ -226,12 +229,7 @@ export const builtInRenderers: {
     ),
 }
 
-registerBuiltIns({
-    ...builtInRenderers,
-    'filament::review-radio-cards': (props: RadioCardsProps) => (
-        <RadioCards {...props} />
-    ),
-})
+registerBuiltIns(builtInRenderers)
 
 const noValues: Record<string, FormValue> = {}
 const noSurfaces: Record<string, ModalSurfaceDefinition> = {}

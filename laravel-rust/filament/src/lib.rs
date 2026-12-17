@@ -8,6 +8,7 @@ pub mod expression;
 mod font_family;
 mod font_weight;
 pub mod forms;
+mod grid_direction;
 #[expect(
     clippy::too_many_lines,
     reason = "the generated icon key lookup matches every Heroicon variant"
@@ -41,6 +42,7 @@ pub use color::Color;
 pub use context::Context;
 pub use font_family::FontFamily;
 pub use font_weight::FontWeight;
+pub use grid_direction::GridDirection;
 pub use heroicon::Heroicon;
 pub use html_string::HtmlString;
 pub use icon_position::IconPosition;

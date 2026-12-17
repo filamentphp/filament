@@ -32,7 +32,7 @@ use filament::actions::{Action, ActionGroup};
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
     BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
-    InputType, Repeater, ResolvedField, Select, SelectOption, TextInput,
+    InputType, Radio, Repeater, ResolvedField, Select, SelectOption, TextInput,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
@@ -306,6 +306,19 @@ fn fixture() -> Panel {
         record_items(),
         Page::new("text-colors").content([text_colors()]),
         Page::new("custom-colors").content([custom_colors()]),
+        Page::new("radio").content([Form::new("settings").schema([
+            Radio::new("status")
+                .options([
+                    ("draft", "Draft"),
+                    ("published", "Published"),
+                    ("archived", "Archived"),
+                ])
+                .descriptions([("draft", "Not visible")])
+                .disable_option_when(|_, value, _| async move { Ok(value == "archived") })
+                .cards(true)
+                .required(true),
+            Radio::new("notify").boolean().inline(true),
+        ])]),
         checkboxes(),
         selects(),
         select_actions(),
