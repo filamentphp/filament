@@ -2,16 +2,21 @@ package filament
 
 import (
 	"cmp"
+	"fmt"
+	"maps"
 	"slices"
+
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // API selects the reads a resource exposes over HTTP.
 type API struct {
-	enabled     bool
-	record      bool
-	defaultList bool
-	lists       []string
-	only        []string
+	enabled          bool
+	record           bool
+	defaultList      bool
+	lists            []string
+	only             []string
+	attributeSchemas map[string]map[string]any
 }
 
 // NewAPI enables lookup by key and the default list, if present.
@@ -57,6 +62,34 @@ func (a *API) Only(columns ...string) *API {
 // WithoutOnly removes the API restriction, retaining resource and list restrictions.
 func (a *API) WithoutOnly() *API {
 	a.only = nil
+
+	return a
+}
+
+// AttributeSchema describes an attribute in OpenAPI without exposing it or
+// validating its values.
+func (a *API) AttributeSchema(name string, schema map[string]any) *API {
+	if schema == nil {
+		panic("filament: use WithoutAttributeSchema to remove an attribute schema")
+	}
+	snapshot, err := wire.Object(schema)
+	if err != nil {
+		panic(fmt.Errorf("filament: invalid API attribute schema for %q: %w", name, err))
+	}
+	// Registered panels and copies of the API retain their own settings.
+	a.attributeSchemas = maps.Clone(a.attributeSchemas)
+	if a.attributeSchemas == nil {
+		a.attributeSchemas = map[string]map[string]any{}
+	}
+	a.attributeSchemas[name] = snapshot
+
+	return a
+}
+
+// WithoutAttributeSchema restores type inference for an attribute.
+func (a *API) WithoutAttributeSchema(name string) *API {
+	a.attributeSchemas = maps.Clone(a.attributeSchemas)
+	delete(a.attributeSchemas, name)
 
 	return a
 }

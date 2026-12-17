@@ -33,7 +33,7 @@ Filament requires an authenticated user before running the panel's shared `Middl
 
 ## Choosing attributes and lists
 
-Pass a callback to `API()` to enable the API and adjust its settings. For example, publish the resource's `active` list alongside the default routes and keep `budget` out of the API even for staff who can see it in the panel:
+Pass a callback to `API()` to enable the API and adjust its settings. After [defining the `active` list](overview#defining-named-lists), publish it alongside the default routes and keep `budget` out of the API even for staff who can see it in the panel:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -49,6 +49,88 @@ func StaffProjects[T any](projects *filament.Resource[T]) *filament.Resource[T] 
 By default, new readable attributes appear automatically, subject to each list's selection. `Only()` narrows the result, sorts and filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `Only()` with no arguments for keys alone or `WithoutOnly()` to remove the API restriction.
 
 Only named lists you pass to `Lists()` get routes. Use `Record(false)` to disable lookups and `DefaultList(false)` to disable the default list independently. Pass `filament.NewAPI()` with new settings to replace the current ones or `false` to disable all routes. The panel keeps the settings it received at registration.
+
+## Generating an OpenAPI document
+
+Add `OpenAPI(true)` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+	"go.laravel.com/web"
+
+	"app/models"
+)
+
+func StaffPanel[T any](projects *filament.Resource[T], apiTokens func(*web.Request) (*models.User, error)) *filament.Panel {
+	return filament.NewPanel("staff").
+		Pages().
+		APIMiddleware(auth.Via(apiTokens)).
+		Resources(projects.API(true)).
+		OpenAPI(true)
+}
+```
+
+Pass `StaffProjects(projects)` to `StaffPanel()` to use the API restrictions above. The document describes the caller's available routes, attributes, filters, sorts and page sizes. Enabling the document doesn't enable any reads.
+
+Filament checks resource access and resolves settings, including select filter options, without running the resource query. Your callbacks may still query the database.
+
+### Generating TypeScript types
+
+Save the document as `openapi.json` using an account with the same permissions as your client. Keep the file private to that audience. For example, use [openapi-typescript](https://openapi-ts.dev/) to generate types for the available requests and responses:
+
+```bash
+npx openapi-typescript openapi.json -o api.d.ts
+```
+
+### Describing an attribute
+
+Filament infers types from simple Go model fields and leaves unknown types and custom encodings unrestricted. Use `AttributeSchema()` to supply a JSON Schema for an attribute, including one inferred from a table:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+func StaffProjects[T any](projects *filament.Resource[T]) *filament.Resource[T] {
+	return projects.API(func(api *filament.API) *filament.API {
+		return api.Lists("active").
+			Only("name", "status").
+			AttributeSchema("status", map[string]any{
+				"type":        "string",
+				"enum":        []string{"open", "closed"},
+				"description": "The project status.",
+			})
+	})
+}
+```
+
+This only describes the response. It doesn't expose the attribute or validate its values. Use `WithoutAttributeSchema("status")` to restore type inference.
+
+### Documenting authentication
+
+Filament can't infer a security scheme from middleware. Add `ModifyOpenAPIUsing()` to the panel above to describe your existing guard or change the API version:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+filament.NewPanel("staff").
+	OpenAPI(true).
+	ModifyOpenAPIUsing(func(ctx context.Context, document map[string]any) (map[string]any, error) {
+		document["info"].(map[string]any)["version"] = "2.0.0"
+		document["components"].(map[string]any)["securitySchemes"] = map[string]any{
+			"token": map[string]any{"type": "http", "scheme": "bearer"},
+		}
+		document["security"] = []map[string]any{{"token": []string{}}}
+
+		return document, nil
+	})
+```
+
+Use `WithoutModifyOpenAPIUsing()` to remove the callback.
 
 ## Reading a record
 
@@ -68,9 +150,9 @@ JSON:API reserves `type` for the resource slug and `id` for the record key as a 
 
 ## Selecting fields
 
-Use `fields[projects]=name,status` on a lookup or list to request specific attributes. Filament returns only the requested attributes you can read. Unknown fields are ignored. `fields[projects]=` returns an empty `attributes` object.
+Use `fields[projects]=name,status` on a lookup or list to request specific attributes. Filament ignores unknown field names and returns only attributes you can read. Invalid names and fieldsets for other resource types return `400`. Use `fields[projects]=` for an empty `attributes` object.
 
-Selecting fields doesn't change the available filters, sorts or pagination. For example, `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
+Selecting fields doesn't change the available filters, sorts or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
 
 ## Reading a list
 

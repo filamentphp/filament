@@ -6,6 +6,8 @@ The [resource API cases](api-reads.json) use the same projects over HTTP. Unless
 
 The API cases send `Accept: application/vnd.api+json` unless `accept` overrides it. `contentType` sets the request's `Content-Type`. Matched routes return JSON:API documents with `Vary: Accept`. `json` specifies the exact document and `field` identifies the invalid query parameter in `errors[0].source.parameter`. Cases marked `unmatched` assert only the host router's status.
 
+The [OpenAPI cases](openapi.json) request `/api/{panel}/openapi.json` on the same panels with OpenAPI enabled. Each successful case lists all documented paths, response attributes and selections for that caller. A `null` filter has no enumerated choices. Missing filters or sorts mean none are available.
+
 Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel PHP, Laravel Rust and Laravel Go discover and run every case. Native database tests in each implementation exercise actual persistence writes, authorization, ownership and rollback separately from the shared custom-save protocol fixture.
 
 - Laravel PHP runs them in `laravel-php/filament/tests/ConformanceTest.php` (`composer --working-dir=laravel-php/filament test -- --filter=ConformanceTest`).

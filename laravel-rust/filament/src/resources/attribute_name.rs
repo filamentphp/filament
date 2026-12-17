@@ -12,6 +12,8 @@ pub struct AttributeName<S = &'static str> {
     pub(crate) name: S,
     #[cfg(feature = "database")]
     model: Option<TypeId>,
+    #[cfg(feature = "database")]
+    pub(super) value_type: Option<TypeId>,
 }
 
 #[cfg(feature = "database")]
@@ -32,6 +34,8 @@ impl<'a, S: From<&'a str>> From<&'a str> for AttributeName<S> {
             name: name.into(),
             #[cfg(feature = "database")]
             model: None,
+            #[cfg(feature = "database")]
+            value_type: None,
         }
     }
 }
@@ -42,6 +46,8 @@ impl From<String> for AttributeName<String> {
             name,
             #[cfg(feature = "database")]
             model: None,
+            #[cfg(feature = "database")]
+            value_type: None,
         }
     }
 }
@@ -53,7 +59,7 @@ impl From<&String> for AttributeName<String> {
 }
 
 #[cfg(feature = "database")]
-impl<'a, M: Model, T, S: From<&'a str>> From<Column<M, T>> for AttributeName<S> {
+impl<'a, M: Model, T: 'static, S: From<&'a str>> From<Column<M, T>> for AttributeName<S> {
     fn from(column: Column<M, T>) -> Self {
         let mut fields = M::META
             .columns
@@ -71,6 +77,7 @@ impl<'a, M: Model, T, S: From<&'a str>> From<Column<M, T>> for AttributeName<S> 
         Self {
             name: field.field.into(),
             model: Some(TypeId::of::<M>()),
+            value_type: Some(TypeId::of::<T>()),
         }
     }
 }
@@ -89,15 +96,15 @@ impl<'a, I: IntoIterator<Item = &'a str>> IntoAttributeNames<'a, ()> for I {
 }
 
 #[cfg(feature = "database")]
-impl<'a, M: Model, T> IntoAttributeNames<'a, Column<M, T>> for Vec<Column<M, T>> {
+impl<'a, M: Model, T: 'static> IntoAttributeNames<'a, Column<M, T>> for Vec<Column<M, T>> {
     fn into_attribute_names(self) -> Vec<AttributeName<&'a str>> {
         self.into_iter().map(Into::into).collect()
     }
 }
 
 #[cfg(feature = "database")]
-impl<'a, M: Model, T, I: Iterator<Item = Column<M, T>>> IntoAttributeNames<'a, fn() -> Column<M, T>>
-    for I
+impl<'a, M: Model, T: 'static, I: Iterator<Item = Column<M, T>>>
+    IntoAttributeNames<'a, fn() -> Column<M, T>> for I
 {
     fn into_attribute_names(self) -> Vec<AttributeName<&'a str>> {
         self.map(Into::into).collect()
@@ -114,7 +121,7 @@ impl<'a> IntoAttributeNames<'a, AttributeName<&'a str>> for Vec<AttributeName<&'
 macro_rules! attribute_names {
     ($length:literal, $($item:ident $index:tt),+) => {
         #[cfg(feature = "database")]
-        impl<'a, M: Model, T> IntoAttributeNames<'a, Column<M, T>> for [Column<M, T>; $length] {
+        impl<'a, M: Model, T: 'static> IntoAttributeNames<'a, Column<M, T>> for [Column<M, T>; $length] {
             fn into_attribute_names(self) -> Vec<AttributeName<&'a str>> {
                 self.into_iter().map(Into::into).collect()
             }

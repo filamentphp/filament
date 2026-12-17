@@ -29,11 +29,11 @@ Configure your guard in `api_middleware()` for JSON:API authentication errors. L
 
 Filament requires an authenticated user before running the panel's shared `middleware()`. The panel's access and email verification requirements still apply.
 
-For a [resource scoped to a verified membership](overview#reading-records-with-a-verified-membership), use `api_from_extension(true)` instead. Middleware must verify the authenticated user's membership and insert it into the request extensions. A missing membership returns `403`.
+For a [resource scoped to a verified membership](overview#reading-records-with-a-verified-membership), use `api_from_extension(true)` instead. Middleware must verify the authenticated user's membership and insert it into the request extensions. A missing membership returns `403`, including for the whole OpenAPI document.
 
 ## Choosing attributes and lists
 
-Pass a closure to `api()` to enable the API and adjust its settings. For example, publish the resource's `active` list alongside the default routes and keep `budget` out of the API even for staff who can see it in the panel:
+Pass a closure to `api()` to enable the API and adjust its settings. After [defining the `active` list](overview#defining-named-lists), publish it alongside the default routes and keep `budget` out of the API even for staff who can see it in the panel:
 
 ```rust
 use filament::resources::{Api, Resource};
@@ -51,6 +51,91 @@ fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> 
 By default, new readable attributes appear automatically, subject to each list's selection. `only()` narrows the result, sorts and filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `without_only()` to remove the API restriction.
 
 Only named lists you pass to `lists()` get routes. Use `record(false)` to disable lookups and `default_list(false)` to disable the default list independently. Pass `Api::new()` with new settings to replace the current ones or `false` to disable all routes.
+
+## Generating an OpenAPI document
+
+Add `open_api(true)` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:
+
+```rust
+use filament::Panel;
+use filament::resources::Resource;
+use laravel::auth::{Authenticate, RequestGuard};
+
+use crate::models::{Project, User};
+
+fn staff_panel<ApiTokens: RequestGuard<User = User>>(projects: Resource<Project, User>) -> Panel {
+    Panel::new("staff")
+        .pages([])
+        .api_middleware(Authenticate::via::<ApiTokens>())
+        .resources([projects.api(true)])
+        .open_api(true)
+}
+```
+
+Pass `staff_projects(projects)` to `staff_panel()` to use the API restrictions above. The document describes the caller's available routes, attributes, filters, sorts and page sizes. Enabling the document doesn't enable any reads.
+
+Filament checks resource access and resolves settings, including select filter options, without running the resource query. Your callbacks may still query the database.
+
+### Generating TypeScript types
+
+Save the document as `openapi.json` using an account with the same permissions as your client. Keep the file private to that audience. For example, use [openapi-typescript](https://openapi-ts.dev/) to generate types for the available requests and responses:
+
+```bash
+npx openapi-typescript openapi.json -o api.d.ts
+```
+
+### Describing an attribute
+
+Filament infers simple types from typed model columns and leaves unknown types unrestricted. Use `attribute_schema()` to supply a JSON Schema for an attribute, including one inferred from a table:
+
+```rust
+use filament::resources::{Api, Resource};
+use serde_json::json;
+
+use crate::models::{Project, User};
+
+fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> {
+    projects.api(|api: Api| {
+        api.lists(["active"])
+            .only([Project::name, Project::status])
+            .attribute_schema(Project::status, json!({
+                "type": "string",
+                "enum": ["open", "closed"],
+                "description": "The project status."
+            }))
+    })
+}
+```
+
+You may also pass the Rust field name, such as `"status"`. Use `without_attribute_schema(Project::status)` to restore the inferred schema.
+
+This only describes the response. It doesn't expose the attribute or validate its values. Use `readable()` to restrict access, since Filament can't inspect Serde exclusions without a record.
+
+### Documenting authentication
+
+Filament can't infer a security scheme from middleware. Add `modify_open_api_using()` to the panel above to describe your existing guard or change the API version:
+
+```rust
+use filament::Panel;
+use serde_json::json;
+
+Panel::new("staff")
+    .open_api(true)
+    .modify_open_api_using(|_request, mut document| {
+        document["info"]["version"] = json!("2.0.0");
+        document["components"]["securitySchemes"]["token"] = json!({
+            "type": "http",
+            "scheme": "bearer"
+        });
+        document["security"] = json!([{"token": []}]);
+
+        document
+    })
+```
+
+The callback runs synchronously. For caller-specific changes, have middleware insert the verified membership into the request and read it with `request.extension::<Membership>()`.
+
+Use `without_modify_open_api_using()` to remove the callback.
 
 ## Reading a record
 
@@ -70,9 +155,9 @@ JSON:API reserves `type` for the resource slug and `id` for the record key as a 
 
 ## Selecting fields
 
-Use `fields[projects]=name,status` on a lookup or list to request specific attributes. Filament returns only the requested attributes you can read. Unknown fields are ignored. `fields[projects]=` returns an empty `attributes` object.
+Use `fields[projects]=name,status` on a lookup or list to request specific attributes. Filament ignores unknown field names and returns only attributes you can read. Invalid names and fieldsets for other resource types return `400`. Use `fields[projects]=` for an empty `attributes` object.
 
-Selecting fields doesn't change the available filters, sorts or pagination. For example, `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
+Selecting fields doesn't change the available filters, sorts or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
 
 ## Reading a list
 

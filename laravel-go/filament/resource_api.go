@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"encoding"
 	"errors"
 	"fmt"
 	"maps"
@@ -31,12 +32,8 @@ var (
 
 func (a resourceAPI) check(panel string) []error {
 	var problems []error
-	at := location{"panel", panel}
-	if !apiSegment.MatchString(panel) {
-		problems = append(problems, at.problem("invalid API panel ID"))
-	}
 	slug := a.resource.resourceSlug()
-	at = at.and("resource", slug)
+	at := location{"panel", panel}.and("resource", slug)
 	if !apiSegment.MatchString(slug) || !isJSONAPIMember(slug) {
 		problems = append(problems, at.problem("invalid API resource slug"))
 	}
@@ -51,29 +48,55 @@ func (a resourceAPI) check(panel string) []error {
 	return problems
 }
 
+type apiRoute struct {
+	path, operation, list string
+}
+
+func (a resourceAPI) routes() []apiRoute {
+	path := "/" + a.resource.resourceSlug()
+	var routes []apiRoute
+	if a.record {
+		routes = append(routes, apiRoute{path: path + "/{key}", operation: "show"})
+	}
+	if a.defaultList {
+		routes = append(routes, apiRoute{path: path, operation: "index"})
+	}
+	for _, name := range a.lists {
+		routes = append(routes, apiRoute{path + "/lists/" + name, "lists." + name, name})
+	}
+
+	return routes
+}
+
 func (p *Panel) registerAPIRoutes(route *routing.Router, _ *config.Config) {
-	route = route.Middleware(web.MiddlewareFunc(jsonAPIResponse)).Middleware(p.apiMiddleware...)
-	route = route.Middleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+	route = route.Prefix("/" + p.id)
+	requireUser := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
 		// Shared middleware may assume the session guard is installed on web routes.
 		if auth.ID(r) == "" {
 			return web.Abort(http.StatusUnauthorized)
 		}
 
 		return next(r)
-	})).Middleware(p.middleware...)
-	if p.auth != nil {
-		route = route.Middleware(p.auth.protect(""))
+	})
+	protected := func(response web.MiddlewareFunc) *routing.Router {
+		router := route.Middleware(response).Middleware(p.apiMiddleware...).Middleware(requireUser).Middleware(p.middleware...)
+		if p.auth != nil {
+			router = router.Middleware(p.auth.protect(""))
+		}
+
+		return router
 	}
+	if p.hasOpenAPI {
+		protected(openAPIResponse).Get(openAPIPath, p.openAPIDocument)
+	}
+	reads := protected(jsonAPIResponse)
 	for _, api := range p.apis {
-		path := "/" + p.id + "/" + api.resource.resourceSlug()
-		if api.record {
-			route.Get(path+"/{key}", api.find)
-		}
-		if api.defaultList {
-			route.Get(path, api.list(""))
-		}
-		for _, name := range api.lists {
-			route.Get(path+"/lists/"+name, api.list(name))
+		for _, endpoint := range api.routes() {
+			if endpoint.operation == "show" {
+				reads.Get(endpoint.path, api.find)
+			} else {
+				reads.Get(endpoint.path, api.list(endpoint.list))
+			}
 		}
 	}
 }
@@ -93,8 +116,12 @@ func (a resourceAPI) find(r *web.Request) *web.Response {
 	if record == nil {
 		return web.Abort(http.StatusNotFound)
 	}
+	data, err := a.object(*record, selection.fields)
+	if err != nil {
+		return web.Fail(err)
+	}
 
-	return web.JSON(map[string]any{"data": a.object(*record, selection.fields)})
+	return web.JSON(map[string]any{"data": data})
 }
 
 func (a resourceAPI) list(name string) web.Handler {
@@ -115,7 +142,10 @@ func (a resourceAPI) list(name string) web.Handler {
 		items := page.Items()
 		data := make([]apiObject, len(items))
 		for index, record := range items {
-			data[index] = a.object(record, selection.fields)
+			data[index], err = a.object(record, selection.fields)
+			if err != nil {
+				return web.Fail(err)
+			}
 		}
 
 		return web.JSON(map[string]any{
@@ -131,21 +161,37 @@ type apiObject struct {
 	Attributes map[string]any `json:"attributes"`
 }
 
-func (a resourceAPI) object(record Record, fields map[string]bool) apiObject {
+type apiTextKey interface {
+	encoding.TextMarshaler
+	encoding.TextUnmarshaler
+}
+
+func (a resourceAPI) object(record Record, fields map[string]bool) (apiObject, error) {
 	// Narrow the projected record, not the attributes available to sorts and filters.
 	maps.DeleteFunc(record.Attributes, func(name string, _ any) bool {
 		return !isJSONAPIAttribute(name) || fields != nil && !fields[name]
 	})
 
 	var id string
-	if key := reflect.Indirect(reflect.ValueOf(record.Key)); keys.IsScalar(key.Kind()) {
+	key := reflect.Indirect(reflect.ValueOf(record.Key))
+	switch {
+	case reflect.PointerTo(key.Type()).Implements(reflect.TypeFor[apiTextKey]()):
+		// Match Laravel's preference for UnmarshalText over the underlying scalar.
+		pointer := reflect.New(key.Type())
+		pointer.Elem().Set(key)
+		text, err := pointer.Interface().(apiTextKey).MarshalText()
+		if err != nil {
+			return apiObject{}, err
+		}
+		id = string(text)
+	case keys.IsScalar(key.Kind()):
 		id = keys.String(key)
-	} else {
+	default:
 		// Use Laravel's route formatting for non-scalar keys such as UUIDs.
 		id = fmt.Sprint(record.Key)
 	}
 
-	return apiObject{Type: a.resource.resourceSlug(), ID: id, Attributes: record.Attributes}
+	return apiObject{Type: a.resource.resourceSlug(), ID: id, Attributes: record.Attributes}, nil
 }
 
 type apiSelection struct {

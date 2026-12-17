@@ -2,8 +2,10 @@
 
 namespace Filament\Panel\Concerns;
 
+use Closure;
 use Filament\Http\AuthenticatePanel;
 use Filament\Http\JsonApi;
+use Filament\Http\OpenApiController;
 use Filament\Http\RequireApiUser;
 use Filament\Http\RequireJson;
 use Filament\Http\ResourceController;
@@ -22,6 +24,49 @@ trait HasResourceApi
 
     /** @var list<string> */
     private array $browserPathsUnderApi = [];
+
+    protected bool $hasOpenApi = false;
+
+    /** @var (Closure(array<string, mixed>): array<string, mixed>) | null */
+    protected ?Closure $modifyOpenApiUsing = null;
+
+    public function openApi(bool $condition = true): static
+    {
+        $this->hasOpenApi = $condition;
+
+        return $this;
+    }
+
+    /** @param (Closure(array<string, mixed>): array<string, mixed>) | null $callback */
+    public function modifyOpenApiUsing(?Closure $callback): static
+    {
+        $this->modifyOpenApiUsing = $callback;
+
+        return $this;
+    }
+
+    /**
+     * @return list<string>
+     *
+     * @internal
+     */
+    public function getOpenApiResourceSlugs(): array
+    {
+        abort_unless($this->hasOpenApi, 404);
+
+        return array_map(strval(...), array_keys($this->resourceApis));
+    }
+
+    /**
+     * @param  array<string, mixed>  $document
+     * @return array<string, mixed>
+     *
+     * @internal
+     */
+    public function modifyOpenApi(array $document): array
+    {
+        return $this->modifyOpenApiUsing === null ? $document : ($this->modifyOpenApiUsing)($document);
+    }
 
     /** @param list<string> $middleware */
     public function apiMiddleware(array $middleware): static
@@ -87,7 +132,11 @@ trait HasResourceApi
             }
         }
 
-        if (($this->browserPathsUnderApi === []) && ($this->resourceApis === [])) {
+        if ($this->hasOpenApi && ! preg_match('/\A[a-zA-Z0-9_-]+\z/', $this->id)) {
+            throw new LogicException("Invalid resource API path segment [{$this->id}].");
+        }
+
+        if ((! $this->hasOpenApi) && ($this->browserPathsUnderApi === []) && ($this->resourceApis === [])) {
             return;
         }
 
@@ -112,6 +161,10 @@ trait HasResourceApi
                 continue;
             }
 
+            if ($this->hasOpenApi && ($path === $prefix . 'openapi.json')) {
+                throw new LogicException("Panel path [{$path}] overlaps the OpenAPI document.");
+            }
+
             [$resource, $key, $list] = explode('/', substr($path, strlen($prefix)), 3) + [1 => null, 2 => null];
             $api = $this->resourceApis[$resource] ?? null;
 
@@ -133,31 +186,29 @@ trait HasResourceApi
 
     private function registerResourceApiRoutes(): void
     {
-        $middleware = [RequireJson::class, 'api', ...$this->apiMiddleware, RequireApiUser::class, ...$this->middleware];
+        $middleware = ['api', ...$this->apiMiddleware, RequireApiUser::class, ...$this->middleware];
 
         if ($this->canAccessPanel !== null) {
             $middleware[] = AuthenticatePanel::class . ':api';
         }
 
+        if ($this->hasOpenApi) {
+            Route::get("api/{$this->id}/openapi.json", OpenApiController::class)
+                ->middleware([RequireJson::class . ':openapi', ...$middleware])
+                ->defaults('filamentPanel', $this->id)
+                ->name("filament.{$this->id}.api.openapi");
+        }
+
         foreach ($this->resourceApis as $slug => $api) {
-            Route::middleware($middleware)
+            Route::middleware([RequireJson::class, ...$middleware])
                 ->prefix("api/{$this->id}/{$slug}")
                 ->name("filament.{$this->id}.api.{$slug}.")
                 ->group(function () use ($slug, $api): void {
                     $defaults = ['filamentPanel' => $this->id, 'filamentResource' => (string) $slug];
 
-                    if ($api->hasDefaultList()) {
-                        Route::get('/', ResourceController::class)->setDefaults($defaults)->name('index');
-                    }
-
-                    if ($api->hasRecord()) {
-                        Route::get('{key}', ResourceController::class)->setDefaults($defaults)->name('show');
-                    }
-
-                    foreach ($api->getLists() as $name) {
-                        Route::get("lists/{$name}", ResourceController::class)
-                            ->setDefaults([...$defaults, 'filamentList' => $name])
-                            ->name("lists.{$name}");
+                    foreach ($api->getRoutes() as $name => $route) {
+                        Route::get($route['path'], ['uses' => ResourceController::class, 'as' => $name])
+                            ->setDefaults(isset($route['list']) ? [...$defaults, 'filamentList' => $route['list']] : $defaults);
                     }
                 });
         }

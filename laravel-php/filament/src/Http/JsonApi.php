@@ -7,6 +7,8 @@ class JsonApi
 {
     public const MEDIA_TYPE = 'application/vnd.api+json';
 
+    public const MAX_PAGE_VALUE = 4294967295;
+
     public static function isMember(string $name): bool
     {
         // Spaces, hyphens and underscores may only appear between globally allowed characters.

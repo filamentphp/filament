@@ -5,20 +5,28 @@ use laravel_http::error::ErrorInternals;
 use laravel_http::errors::Handled;
 use serde_json::{Value, json};
 
-use crate::resources::InvalidSelection;
+use crate::resources::{InvalidSelection, MEDIA_TYPE};
 
-const MEDIA_TYPE: &str = "application/vnd.api+json";
+#[middleware]
+pub(super) async fn document(request: Request, next: Next) -> Response {
+    json_response(next.run(request).await)
+        .with_header(header::CONTENT_TYPE, "application/json")
+        .with_header(header::CACHE_CONTROL, "private, no-store")
+}
 
 #[middleware]
 pub(super) async fn negotiate(request: Request, next: Next) -> Response {
-    let mut response = if !supported_content_type(&request) {
+    let response = if !supported_content_type(&request) {
         Response::default().with_status(StatusCode::UNSUPPORTED_MEDIA_TYPE)
     } else if !acceptable(&request) {
         Response::default().with_status(StatusCode::NOT_ACCEPTABLE)
     } else {
         next.run(request).await
     };
+    json_response(response).with_header(header::CONTENT_TYPE, MEDIA_TYPE)
+}
 
+fn json_response(mut response: Response) -> Response {
     if response.status().is_client_error() || response.status().is_server_error() {
         // Laravel has already reported and rendered the error. Keep its headers and extensions,
         // but never forward the rendered body, which can include debugging information.
@@ -38,7 +46,7 @@ pub(super) async fn negotiate(request: Request, next: Next) -> Response {
     response
         .headers_mut()
         .append(header::VARY, HeaderValue::from_static("Accept"));
-    response.with_header(header::CONTENT_TYPE, MEDIA_TYPE)
+    response
 }
 
 fn error_object(response: &Response) -> Value {

@@ -262,11 +262,14 @@ type listRead struct {
 	only     []string
 	table    *Table
 	controls bool
+	describe bool
 }
 
-// A single read resolves the selection and, only for a table, the controls
-// for that selection. No resolved settings live on the shared declarations.
+// No resolved settings live on the shared declarations.
 type resolvedList struct {
+	definition *RecordList
+	fields     map[string]resourceField
+	filters    []ListFilter
 	options    ListOptions
 	sizes      []int
 	conditions []listCondition
@@ -275,14 +278,14 @@ type resolvedList struct {
 }
 
 func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields map[string]resourceField, read listRead) (*resolvedList, error) {
-	selection := &resolvedList{options: request, sortable: map[string]bool{}}
+	selection := &resolvedList{definition: r, fields: fields, options: request, sortable: map[string]bool{}}
 	if err := r.resolvePage(ctx, selection); err != nil {
 		return nil, err
 	}
-	if err := r.resolveOrder(ctx, selection, fields, read); err != nil {
+	if err := r.resolveOrder(ctx, selection, read); err != nil {
 		return nil, err
 	}
-	if err := r.resolveFilters(ctx, selection, fields, read.controls); err != nil {
+	if err := r.resolveFilters(ctx, selection, read); err != nil {
 		return nil, err
 	}
 
@@ -328,15 +331,18 @@ func (r *RecordList) resolvePage(ctx context.Context, selection *resolvedList) e
 	return nil
 }
 
-func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList, fields map[string]resourceField, controls bool) error {
+func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList, read listRead) error {
 	filters, err := r.resolvedFilters(ctx)
 	if err != nil {
 		return err
 	}
 	available := map[string]ListFilter{}
 	for _, filter := range filters {
-		if _, ok := fields[filter.Column()]; !ok {
+		if _, ok := selection.fields[filter.Column()]; !ok {
 			continue
+		}
+		if read.describe {
+			selection.filters = append(selection.filters, filter)
 		}
 		available[filter.Name()] = filter
 	}
@@ -352,7 +358,7 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 			continue
 		}
 		filterContext := ctx
-		if controls {
+		if read.controls {
 			display, ok := filter.(interface {
 				ForTable(context.Context) (context.Context, Field, error)
 			})
@@ -381,7 +387,8 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 	return nil
 }
 
-func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, fields map[string]resourceField, read listRead) error {
+func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, read listRead) error {
+	fields := selection.fields
 	options := &selection.options
 	requested := cmp.Or(options.Direction, "asc")
 	direction, err := db.ParseDirection(requested)

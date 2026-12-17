@@ -8,7 +8,7 @@ use std::sync::Arc;
 #[cfg(feature = "database")]
 use laravel::db::{self, Builder, Condition};
 #[cfg(feature = "database")]
-use laravel::model::{Field, Model};
+use laravel::model::Model;
 #[cfg(feature = "database")]
 use laravel::pagination::Paginator;
 #[cfg(feature = "database")]
@@ -19,7 +19,7 @@ use serde_json::Value;
 use super::filters::{Filter, Filters};
 use super::{AttributeName, IntoAttributeNames, IntoItems, Rule, invalid_selection};
 #[cfg(feature = "database")]
-use super::{Attributes, Record, Resource, project};
+use super::{Attributes, Record, Resource, SelectedField, project};
 use crate::tables::Direction;
 
 /// A field name, model column or callback returning either or `None`. `Kind` is inferred.
@@ -383,12 +383,13 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
         &self,
         mut query: Builder<M>,
         list: &mut ResolvedList<A>,
-        attributes: &[&Field<M>],
+        attributes: &[SelectedField<M>],
     ) -> laravel::Result<(Builder<M>, Vec<&'static str>)> {
         // Resolve names through the model, never through caller-supplied SQL identifiers.
         let column = |name: &str| {
             attributes
                 .iter()
+                .map(|field| field.column)
                 .find(|column| column.field == name)
                 .ok_or_else(|| laravel::Error::msg("unavailable resource attribute"))
         };
@@ -436,7 +437,7 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
 
 #[cfg(feature = "database")]
 impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
-    fn layers(&self) -> laravel::Result<Vec<&RecordList<A>>> {
+    pub(super) fn layers(&self) -> laravel::Result<Vec<&RecordList<A>>> {
         let mut layers = Vec::new();
         if let Some(name) = &self.list {
             layers.push(
@@ -457,11 +458,11 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         Ok(layers)
     }
 
-    fn selection(
+    pub(super) fn selection(
         &self,
         layers: &[&RecordList<A>],
         controls: Option<&(dyn Fn(&str) -> bool + Sync)>,
-    ) -> laravel::Result<(ResolvedList<A>, Vec<&'static Field<M>>)> {
+    ) -> laravel::Result<(ResolvedList<A>, Vec<SelectedField<M>>)> {
         let mut list = RecordList::resolve(
             layers,
             self.access,
@@ -498,7 +499,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         list.sortable = selected.sortable;
         if let Some(sort) = list.sort {
             let name = sort.resolve::<M>()?;
-            if !attributes.iter().any(|field| field.field == name) {
+            if !attributes.iter().any(|field| field.column.field == name) {
                 return Err(laravel::Error::msg("unavailable default resource sort"));
             }
             if !within_cap(name) {
@@ -506,18 +507,18 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 list.direction = Direction::Asc;
             }
         }
-        attributes.retain(|field| within_cap(field.field));
+        attributes.retain(|field| within_cap(field.column.field));
         for filter in &list.filters {
             filter.validate::<M>()?;
         }
         list.filters.retain(|filter| {
             attributes
                 .iter()
-                .any(|field| field.field == filter.attribute_name())
+                .any(|field| field.column.field == filter.attribute_name())
         });
         if let Some(can_sort) = controls {
             list.sortable.retain(|name| can_sort(name));
-            list.fields = Some(attributes.iter().map(|field| field.field).collect());
+            list.fields = Some(attributes.iter().map(|field| field.column.field).collect());
         }
         Ok((list, attributes))
     }

@@ -145,7 +145,7 @@ class ResourceController
             } elseif (in_array($field, ['page[number]', 'page[size]'], true)) {
                 $number = (int) $value;
 
-                if (! ctype_digit($value) || ($number < 1) || ($number > 4294967295)) {
+                if (! ctype_digit($value) || ($number < 1) || ($number > JsonApi::MAX_PAGE_VALUE)) {
                     throw new InvalidSelection($field);
                 }
 

@@ -18,7 +18,7 @@ use laravel::{
     auth::{Ability, Access, Authenticatable},
     db::{Builder, Condition, Value as DatabaseValue},
     http::Request,
-    model::{Field, Model},
+    model::Model,
     str::Str,
 };
 use serde::Serialize;
@@ -33,6 +33,10 @@ use crate::tables::Direction;
 use crate::tables::Table;
 #[cfg(feature = "database")]
 pub use api::Api;
+#[cfg(feature = "database")]
+pub(crate) use api::{MEDIA_TYPE, open_api, valid_segment};
+#[cfg(feature = "database")]
+use attribute::SelectedField;
 #[cfg(feature = "database")]
 pub use attribute::{Attribute, AttributeGroup, Attributes};
 pub use attribute_name::{AttributeName, IntoAttributeNames};
@@ -521,7 +525,7 @@ pub struct Record<K> {
 #[cfg(feature = "database")]
 fn project<M: Model + Serialize>(
     model: &M,
-    fields: &[&Field<M>],
+    fields: &[SelectedField<M>],
 ) -> laravel::Result<Record<M::Key>> {
     let key = M::META.key.get(model).clone();
     let mut attributes = Map::new();
@@ -529,7 +533,7 @@ fn project<M: Model + Serialize>(
         // Serde may skip a field or rename a different one to its name. Only return the
         // selected model column's own value, and only when the model also publishes it.
         let published = serde_json::to_value(model.__without_relations())?;
-        for field in fields {
+        for field in fields.iter().map(|field| field.column) {
             if let Some(value) = published.get(field.field) {
                 let native = attribute_value((field.value)(model))?;
                 if native == *value {

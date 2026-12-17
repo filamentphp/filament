@@ -1,5 +1,7 @@
 //! Equality filters for a resource's lists.
 
+#[cfg(feature = "database")]
+use std::any::TypeId;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
@@ -66,7 +68,7 @@ impl From<&'static str> for FilterAttribute {
 }
 
 #[cfg(feature = "database")]
-impl<M: Model, T: DeserializeOwned + IntoExpr> From<Column<M, T>> for FilterAttribute {
+impl<M: Model, T: DeserializeOwned + IntoExpr + 'static> From<Column<M, T>> for FilterAttribute {
     fn from(column: Column<M, T>) -> Self {
         Self {
             field: column.into(),
@@ -130,7 +132,7 @@ impl<A> Filter<A> {
         Ok(())
     }
 
-    fn options(&mut self, access: &A) -> laravel::Result<Option<&Options>> {
+    pub(super) fn options(&mut self, access: &A) -> laravel::Result<Option<&Options>> {
         if self.resolved.is_none()
             && let Some(options) = &self.options
         {
@@ -177,6 +179,15 @@ impl<A> Filter<A> {
     }
 
     #[cfg(feature = "database")]
+    pub(super) fn binding<M: Model>(&self, field: &Field<M>) -> Option<(Bind, TypeId)> {
+        let target = self.attribute.unwrap_or(self.name);
+        target.bind.zip(target.field.value_type).or_else(|| {
+            (field.name == M::META.key.name())
+                .then_some((bind_typed::<M::Key> as Bind, TypeId::of::<M::Key>()))
+        })
+    }
+
+    #[cfg(feature = "database")]
     pub(super) fn bind<M: Model>(
         &mut self,
         access: &A,
@@ -185,11 +196,9 @@ impl<A> Filter<A> {
     ) -> laravel::Result<Expr> {
         let name = self.name();
         let select = self.options.is_some();
-        let bind = self.attribute.unwrap_or(self.name).bind;
+        let binding = self.binding(field);
         let value = self.value(access, value)?;
-        if let Some(bind) =
-            bind.or_else(|| (field.name == M::META.key.name()).then_some(bind_typed::<M::Key>))
-        {
+        if let Some((bind, _)) = binding {
             return bind(value).map_err(|error| {
                 if select {
                     error

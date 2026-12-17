@@ -8,6 +8,7 @@
         "ext-dom": "*",
         "brick/math": "^1.0",
         "illuminate/database": "^13.0",
+        "illuminate/json-schema": "^13.0",
         "illuminate/support": "^13.0",
         "illuminate/validation": "^13.0",
         "inertiajs/inertia-laravel": "^3.0"

@@ -40,6 +40,10 @@ func jsonAPIResponse(r *web.Request, next web.Next) *web.Response {
 		response = next(r)
 	}
 
+	return apiResponse(response, jsonAPIMediaType)
+}
+
+func apiResponse(response *web.Response, mediaType string) *web.Response {
 	// Laravel has already rendered and reported failures, including panics.
 	// Keep the original cause, status and headers unrelated to the rendered body.
 	if status := response.Status; status >= 400 {
@@ -61,7 +65,7 @@ func jsonAPIResponse(r *web.Request, next web.Next) *web.Response {
 	}
 	response.Header.Add("Vary", "Accept")
 
-	return response.WithHeader("Content-Type", jsonAPIMediaType)
+	return response.WithHeader("Content-Type", mediaType)
 }
 
 func supportsJSONAPIContentType(headers []string) bool {

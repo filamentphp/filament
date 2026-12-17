@@ -162,7 +162,7 @@ public function configureList(RecordList $list): RecordList
 
 By default, a filter uses the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter.
 
-You may also pass a collection of labels keyed by value or an enum class to `options()`. To load options when the table displays the filter or a caller filters by that attribute, pass a callback such as `static fn () => Status::pluck('name', 'id')` for a `Status` model.
+You may also pass a collection of labels keyed by value or an enum class to `options()`. To load options when a caller uses the filter, a table displays it or Filament generates an OpenAPI document, pass a callback such as `static fn () => Status::pluck('name', 'id')` for a `Status` model.
 
 Callers can sort by any `sortable()` attribute. Use `sorts(['name'])` to limit those choices, `sorts([])` to offer none or `sorts(null)` to restore the inherited choices.
 

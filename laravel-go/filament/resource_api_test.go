@@ -18,6 +18,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/schema"
 	"go.laravel.com/web"
@@ -27,27 +28,8 @@ import (
 
 const apiMediaType = "application/vnd.api+json"
 
-func TestResourceAPIReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
-	var cases []struct {
-		Path        string
-		Caller      string
-		Status      int
-		Field       string
-		JSON        map[string]any
-		Accept      string
-		ContentType string
-		Unmatched   bool
-	}
-	var fixture struct{ Projects []db.Values }
-	for path, target := range map[string]any{"api-reads.json": &cases, "reads.json": &fixture} {
-		data, err := os.ReadFile("../../conformance/" + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(data, target); err != nil {
-			t.Fatal(err)
-		}
-	}
+func projectAPIClient(t *testing.T) func(caller string) *laraveltest.Client {
+	t.Helper()
 
 	type user struct {
 		ID int64
@@ -89,30 +71,61 @@ func TestResourceAPIReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
 		).DefaultSort("budget").Paginated(2)).
 		API(filament.NewAPI().Only("name"))
 	admit := func(caller *user) bool { return !caller.Outsider }
-	staff := filament.NewPanel("staff").Path("/admin").CanAccessPanel[user](admit).
+	staff := filament.NewPanel("staff").Path("/admin").CanAccessPanel[user](admit).OpenAPI(true).
 		Resources(projects.API(func(api *filament.API) *filament.API {
-			return api.Only("name", "status").Lists("active")
+			return api.Only("name", "status").Lists("active").
+				AttributeSchema("status", map[string]any{"type": "string", "enum": []string{"open", "closed"}})
 		}), directory)
-	office := filament.NewPanel("office").CanAccessPanel[user](admit).
-		Resources(projects.API(func(api *filament.API) { api.WithoutOnly().Lists() }))
+	office := filament.NewPanel("office").CanAccessPanel[user](admit).OpenAPI(true).
+		Resources(projects.API(func(api *filament.API) { api.WithoutOnly().Lists().WithoutAttributeSchema("status") }))
 	client := newClient(t, staff, office).WithoutRedirects()
-	if err := db.Table("projects").Insert(client.Context(), fixture.Projects...); err != nil {
+
+	return func(caller string) *laraveltest.Client {
+		if caller == "guest" {
+			return client
+		}
+
+		return client.ActingAs(&user{
+			ID:            1,
+			projectAccess: projectAccess{Tenant: 7, Manager: caller == "manager", Blocked: caller == "blocked"},
+			Outsider:      caller == "outsider",
+		})
+	}
+}
+
+func TestResourceAPIReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
+	var cases []struct {
+		Path        string
+		Caller      string
+		Status      int
+		Field       string
+		JSON        map[string]any
+		Accept      string
+		ContentType string
+		Unmatched   bool
+	}
+	var fixture struct{ Projects []db.Values }
+	for path, target := range map[string]any{"api-reads.json": &cases, "reads.json": &fixture} {
+		data, err := os.ReadFile("../../conformance/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, target); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	client := projectAPIClient(t)
+	if err := db.Table("projects").Insert(client("guest").Context(), fixture.Projects...); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, test := range cases {
 		caller := cmp.Or(test.Caller, "manager")
 		t.Log(caller, test.Path, test.Accept, test.ContentType)
-		request := client.WithHeader("Accept", cmp.Or(test.Accept, apiMediaType))
+		request := client(caller).WithHeader("Accept", cmp.Or(test.Accept, apiMediaType))
 		if test.ContentType != "" {
 			request = request.WithHeader("Content-Type", test.ContentType)
-		}
-		if caller != "guest" {
-			request = request.ActingAs(&user{
-				ID:            1,
-				projectAccess: projectAccess{Tenant: 7, Manager: caller == "manager", Blocked: caller == "blocked"},
-				Outsider:      caller == "outsider",
-			})
 		}
 		response := request.Get(test.Path).AssertStatus(test.Status)
 		if test.Unmatched {
@@ -187,15 +200,16 @@ func TestResourceAPIRunsTheRequestGuardBeforeCommonMiddlewareAndPanelChecksWitho
 	panel := filament.NewPanel("staff").Login[panelUser]().EmailVerification().
 		RequiresEmailVerification(func(user *panelUser) bool { return user.Membership == "unverified" }).
 		CanAccessPanel(func(user *panelUser) bool { return user.Membership != "outsider" }).
-		Middleware(auth.Authenticate{}).APIMiddleware(guard).
+		Middleware(auth.Authenticate{}).APIMiddleware(guard).OpenAPI(true).
 		Resources(filament.NewResource[project]().API(true))
 	client := newClient(t, panel).WithoutRedirects()
-	const path = "/api/staff/projects"
-	client.Get(path).AssertUnauthorized().AssertHeaderMissing("Location").AssertHeaderMissing("Set-Cookie")
-	client.WithToken("outsider").Get(path).AssertForbidden()
-	client.WithToken("unverified").Get(path).AssertForbidden().AssertHeaderMissing("Location").AssertHeaderMissing("Set-Cookie")
-	client.WithToken("verified").Get(path).AssertOK().AssertHeaderMissing("Set-Cookie")
-	client.WithToken("exempt").Get(path).AssertOK()
+	for _, path := range []string{"/api/staff/projects", "/api/staff/openapi.json"} {
+		client.Get(path).AssertUnauthorized().AssertHeaderMissing("Location").AssertHeaderMissing("Set-Cookie")
+		client.WithToken("outsider").Get(path).AssertForbidden()
+		client.WithToken("unverified").Get(path).AssertForbidden().AssertHeaderMissing("Location").AssertHeaderMissing("Set-Cookie")
+		client.WithToken("verified").Get(path).AssertOK().AssertHeaderMissing("Set-Cookie")
+		client.WithToken("exempt").Get(path).AssertOK()
+	}
 	client.ActingAs(&panelUser{ID: 1}).Get("/staff/dashboard").AssertOK()
 }
 
@@ -283,6 +297,33 @@ func TestResourceAPIRoundTripsPointerKeysAndOmitsReservedAndInvalidAttributesOnl
 	assertJSONEqual(t, record.Attributes, map[string]string{"id": "007", "type": "news", "_note": "Draft", "title": "Elm"})
 }
 
+type apiProjectID int64
+
+func (id apiProjectID) MarshalText() ([]byte, error) {
+	return []byte(fmt.Sprintf("project-%d", id)), nil
+}
+
+func (id *apiProjectID) UnmarshalText(text []byte) error {
+	_, err := fmt.Sscanf(string(text), "project-%d", id)
+
+	return err
+}
+
+func TestResourceAPIRoundTripsKeysWithACustomTextEncoding(t *testing.T) {
+	row := project{ID: 42, Name: "Elm"}
+	type project struct {
+		ID   apiProjectID
+		Name string
+	}
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).API(true)
+	client := newClient(t, filament.NewPanel("staff").Resources(projects)).ActingAs(&panelUser{ID: 1})
+	if err := model.Create(client.Context(), &row); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/api/staff/projects").AssertOK().AssertJSONPath("data.0.id", "project-42")
+	client.Get("/api/staff/projects/project-42").AssertOK().AssertJSONPath("data.id", "project-42").AssertJSONPath("data.attributes.name", "Elm")
+}
+
 func TestResourceAPIRejectsMalformedAndDuplicateParametersBeforeLoadingListSettings(t *testing.T) {
 	projects := filament.NewResource[project]().API(true).
 		List(filament.NewRecordList().Filters(func(context.Context, []filament.ListFilter) ([]filament.ListFilter, error) {
@@ -306,7 +347,8 @@ func TestResourceAPIReturnsNativeDenialsAndPropagatesPolicyAndListFailures(t *te
 	denial := fmt.Errorf("restricted: %w", auth.DenyWithStatus(http.StatusLocked))
 	projects := filament.NewResource[project]().API(true).
 		AuthorizeResourceUsing(func(context.Context) error { return denial })
-	client := newClient(t, filament.NewPanel("staff").Resources(projects)).ActingAs(&panelUser{ID: 1})
+	client := newClient(t, filament.NewPanel("staff").OpenAPI(true).Resources(projects)).ActingAs(&panelUser{ID: 1})
+	client.Get("/api/staff/openapi.json").AssertOK().AssertJSONPath("paths", map[string]any{})
 	client.Get("/api/staff/projects").AssertStatus(http.StatusLocked).AssertError(denial).
 		AssertExactJSON(map[string]any{"errors": []map[string]string{{"status": "423", "title": "Locked"}}})
 	denial = fmt.Errorf("restricted: %w", auth.Deny("Managers only."))
@@ -314,6 +356,7 @@ func TestResourceAPIReturnsNativeDenialsAndPropagatesPolicyAndListFailures(t *te
 		AssertExactJSON(map[string]any{"errors": []map[string]string{{"status": "403", "title": "Forbidden", "detail": "Managers only."}}})
 	client.Get("/api/staff/projects/1").AssertNotFound()
 	projects.AuthorizeResourceUsing(func(context.Context) error { return failure })
+	client.Get("/api/staff/openapi.json").AssertInternalServerError().AssertError(failure)
 	response := client.Get("/api/staff/projects/1").AssertInternalServerError().AssertError(failure).
 		AssertExactJSON(map[string]any{"errors": []map[string]string{{"status": "500", "title": "Internal Server Error"}}})
 	assertAPIHeaders(t, response)
@@ -322,6 +365,7 @@ func TestResourceAPIReturnsNativeDenialsAndPropagatesPolicyAndListFailures(t *te
 			return nil, failure
 		}))
 	client.Get("/api/staff/projects?filter[status]=open").AssertInternalServerError().AssertError(failure)
+	client.Get("/api/staff/openapi.json").AssertInternalServerError().AssertError(failure)
 }
 
 func TestResourceAPIRejectsInvalidRouteSegmentsAndAmbiguousOrMissingListsAtStartup(t *testing.T) {

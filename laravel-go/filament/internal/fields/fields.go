@@ -1,8 +1,11 @@
-// Package fields lets the forms package reach field behaviour that isn't part
-// of the public API.
+// Package fields shares field behaviour that isn't part of the public API.
 package fields
 
 import "context"
+
+// SelectFilterValues returns the enabled option keys in declaration order,
+// or nil for other filters. Package filters sets it when imported.
+var SelectFilterValues = func(context.Context, any) ([]string, error) { return nil, nil }
 
 // SiblingRepeaterItemStates returns field's value in each other item of the
 // repeater around it, keyed by the field's state path in that item, which

@@ -1,0 +1,325 @@
+use std::any::TypeId;
+use std::collections::BTreeSet;
+
+use laravel::db::Direction;
+use laravel::http::{Request, StatusCode};
+use laravel::model::Model;
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use super::{Endpoint, MEDIA_TYPE, is_json_api_attribute, is_json_api_member};
+use crate::resources::{Attributes, RegisteredResource, ResolvedList, Resource, SelectedField};
+
+pub(crate) async fn document(
+    request: &Request,
+    panel: &str,
+    resources: &[RegisteredResource],
+) -> laravel::Result<Value> {
+    // Use the matched template, including the application's configured API prefix.
+    let route = request.current_route().expect("matched route");
+    let (prefix, _) = route.uri().rsplit_once('/').expect("panel path");
+
+    // Route-model binding keys such as `{organization:slug}` aren't part of parameter names.
+    let mut prefix = prefix.replace("{{", "%7B").replace("}}", "%7D");
+    for (name, _) in route.params() {
+        if let Some(start) = prefix.find(&format!("{{{name}:"))
+            && let Some(end) = prefix[start..].find('}')
+        {
+            prefix.replace_range(start..=start + end, &format!("{{{name}}}"));
+        }
+    }
+
+    let mut paths = Map::new();
+    for resource in resources {
+        paths.extend(
+            resource
+                .definition
+                .open_api_paths(request, panel, &prefix)
+                .await?,
+        );
+    }
+    let mut document = json!({
+        "openapi": "3.1.0",
+        "info": {
+            "title": format!("{panel} API"),
+            "version": "1.0.0",
+            "description": format!("Requires an authenticated panel user. Send Accept: {MEDIA_TYPE}."),
+        },
+        "components": {"schemas": {"Errors": {
+            "type": "object", "required": ["errors"],
+            "properties": {"errors": {
+                "type": "array", "minItems": 1,
+                "items": {
+                    "type": "object", "required": ["status", "title"],
+                    "properties": {
+                        "status": {"type": "string"}, "title": {"type": "string"},
+                        "detail": {"type": "string"},
+                        "source": {"type": "object", "properties": {"parameter": {"type": "string"}}},
+                    },
+                },
+            }},
+        }}},
+    });
+    document["paths"] = Value::Object(paths);
+    Ok(document)
+}
+
+pub(super) async fn paths<M: Model + Serialize, A: Sync>(
+    resource: &Resource<M, A>,
+    access: &A,
+    panel: &str,
+    routes: Vec<(String, Endpoint)>,
+) -> laravel::Result<Map<String, Value>> {
+    let mut paths = Map::new();
+    if !resource.can_view_any(access).await? {
+        return Ok(paths);
+    }
+
+    let api = &resource.api.as_ref().expect("registered API").settings;
+    let slug = &resource.slug;
+    for (path, endpoint) in routes {
+        let (operation, list, fields) = match endpoint {
+            Endpoint::Record => {
+                let selected = Attributes::selected::<M>(
+                    resource.readable_attributes(),
+                    access,
+                    api.only.as_deref(),
+                    |_| false,
+                )?;
+                ("show".to_owned(), None, selected.fields)
+            }
+            Endpoint::List(name) => {
+                let mut query = resource.paginate(access).for_api(api.only.as_deref());
+                let operation = if let Some(name) = name {
+                    query = query.list(name);
+                    format!("lists.{name}")
+                } else {
+                    "index".to_owned()
+                };
+                let (list, fields) =
+                    query.selection(&query.layers()?, Some(&is_json_api_member))?;
+                (operation, Some(list), fields)
+            }
+        };
+        let mut properties = Map::new();
+        for field in &fields {
+            let name = field.column.field;
+            if is_json_api_attribute(name) {
+                let schema = api.attribute_schemas.get(name).map_or_else(
+                    || inferred_schema(field.value_type),
+                    |(_, schema)| schema.clone(),
+                );
+                properties.insert(name.to_owned(), schema);
+            }
+        }
+        let is_list = list.is_some();
+        let parameters = parameters(&path, slug, &properties, list, &fields, access)?;
+        let mut item = json!({"get": {"operationId": format!("{panel}.{slug}.{operation}")}});
+        item["get"]["parameters"] = Value::Array(parameters);
+        item["get"]["responses"] = responses(slug, &properties, is_list);
+        paths.insert(path, item);
+    }
+    Ok(paths)
+}
+
+fn inferred_schema(value_type: Option<TypeId>) -> Value {
+    let Some(value_type) = value_type else {
+        return json!({});
+    };
+    for (kind, direct, optional) in [
+        scalar::<String>("string"),
+        scalar::<bool>("boolean"),
+        scalar::<i8>("integer"),
+        scalar::<i16>("integer"),
+        scalar::<i32>("integer"),
+        scalar::<i64>("integer"),
+        scalar::<u8>("integer"),
+        scalar::<u16>("integer"),
+        scalar::<u32>("integer"),
+        scalar::<u64>("integer"),
+        scalar::<usize>("integer"),
+        scalar::<f32>("number"),
+        scalar::<f64>("number"),
+    ] {
+        // Serde JSON also emits null for non-finite floats.
+        if optional == value_type || (direct == value_type && kind == "number") {
+            return json!({"type": [kind, "null"]});
+        }
+        if direct == value_type {
+            return json!({"type": kind});
+        }
+    }
+    json!({})
+}
+
+fn scalar<T: 'static>(kind: &str) -> (&str, TypeId, TypeId) {
+    (kind, TypeId::of::<T>(), TypeId::of::<Option<T>>())
+}
+
+fn filter_schema(value_type: TypeId) -> Value {
+    macro_rules! integers {
+        ($($integer:ty),+) => {$(
+            if value_type == TypeId::of::<$integer>() || value_type == TypeId::of::<Option<$integer>>() {
+                return json!({"type": "integer", "minimum": <$integer>::MIN, "maximum": <$integer>::MAX});
+            }
+        )+};
+    }
+    integers!(i8, i16, i32, i64, u8, u16, u32, u64, usize);
+    if value_type == TypeId::of::<bool>() || value_type == TypeId::of::<Option<bool>>() {
+        return json!({"type": "string", "pattern": "^(true|false|0|1)$"});
+    }
+    if [
+        TypeId::of::<f32>(),
+        TypeId::of::<Option<f32>>(),
+        TypeId::of::<f64>(),
+        TypeId::of::<Option<f64>>(),
+    ]
+    .contains(&value_type)
+    {
+        return json!({"type": "number"});
+    }
+    json!({"type": "string"})
+}
+
+fn parameters<M: Model, A>(
+    path: &str,
+    slug: &str,
+    properties: &Map<String, Value>,
+    list: Option<ResolvedList<A>>,
+    fields: &[SelectedField<M>],
+    access: &A,
+) -> laravel::Result<Vec<Value>> {
+    let mut parameters = Vec::new();
+    for (name, _) in path
+        .split('{')
+        .skip(1)
+        .filter_map(|part| part.split_once('}'))
+    {
+        parameters.push(json!({
+            "name": name, "in": "path", "required": true, "schema": {"type": "string"},
+        }));
+    }
+    if !properties.is_empty() {
+        parameters.push(json!({
+            "name": format!("fields[{slug}]"), "in": "query", "style": "form",
+            "explode": false, "allowEmptyValue": true,
+            "schema": {"type": "array", "items": {"type": "string", "enum": properties.keys().collect::<Vec<_>>() }},
+        }));
+    }
+    let Some(list) = list else {
+        return Ok(parameters);
+    };
+    for mut filter in list.filters {
+        let name = filter.name();
+        if !is_json_api_member(name) {
+            continue;
+        }
+        let schema = if let Some(options) = filter.options(access)? {
+            if options.is_empty() {
+                continue;
+            }
+            let mut seen = BTreeSet::new();
+            let keys: Vec<_> = options
+                .iter()
+                .map(|(key, _, _)| key.as_str())
+                .filter(|key| seen.insert(*key))
+                .collect();
+            json!({"type": "string", "enum": keys})
+        } else {
+            fields
+                .iter()
+                .find(|field| field.column.field == filter.attribute_name())
+                .and_then(|field| filter.binding(field.column))
+                .map_or_else(
+                    || json!({"type": "string"}),
+                    |(_, value_type)| filter_schema(value_type),
+                )
+        };
+        parameters
+            .push(json!({"name": format!("filter[{name}]"), "in": "query", "schema": schema}));
+    }
+    let mut sorts = Vec::new();
+    for name in fields.iter().map(|field| field.column.field) {
+        if list.sortable.contains(name) {
+            sorts.push(name.to_owned());
+            sorts.push(format!("-{name}"));
+        }
+    }
+    if !sorts.is_empty() {
+        let mut schema = json!({"type": "string", "enum": sorts});
+        if let Some(field) = list.sort
+            && list.sortable.contains(field.name)
+        {
+            let prefix = if matches!(list.direction, Direction::Desc) {
+                "-"
+            } else {
+                ""
+            };
+            schema["default"] = json!(format!("{prefix}{}", field.name));
+        }
+        parameters.push(json!({"name": "sort", "in": "query", "schema": schema}));
+    }
+    let mut seen = BTreeSet::new();
+    let sizes: Vec<_> = list
+        .sizes
+        .iter()
+        .filter_map(|&size| u32::try_from(size).ok())
+        .filter(|size| seen.insert(*size))
+        .collect();
+    let smallest = sizes.iter().copied().min().map_or(list.size, u64::from);
+    let maximum = u64::from(u32::MAX).min(i64::MAX as u64 / smallest);
+    parameters.push(json!({
+        "name": "page[number]", "in": "query",
+        "schema": {"type": "integer", "minimum": 1, "maximum": maximum, "default": 1},
+    }));
+    if !sizes.is_empty() {
+        let mut schema = json!({"type": "integer", "enum": sizes});
+        if let Ok(default) = u32::try_from(list.size) {
+            schema["default"] = json!(default);
+        }
+        parameters.push(json!({"name": "page[size]", "in": "query", "schema": schema}));
+    }
+    Ok(parameters)
+}
+
+fn responses(slug: &str, properties: &Map<String, Value>, list: bool) -> Value {
+    let record = json!({
+        "type": "object", "required": ["type", "id", "attributes"],
+        "properties": {
+            "type": {"type": "string", "const": slug}, "id": {"type": "string"},
+            "attributes": {"type": "object", "properties": properties, "additionalProperties": false},
+        },
+    });
+    let schema = if list {
+        json!({
+            "type": "object", "required": ["data", "meta"],
+            "properties": {
+                "data": {"type": "array", "items": record},
+                "meta": {
+                    "type": "object", "required": ["page", "perPage", "total"],
+                    "properties": {
+                        "page": {"type": "integer", "minimum": 1},
+                        "perPage": {"type": "integer", "minimum": 1},
+                        "total": {"type": "integer", "minimum": 0},
+                    },
+                },
+            },
+        })
+    } else {
+        json!({"type": "object", "required": ["data"], "properties": {"data": record}})
+    };
+    let mut responses =
+        json!({"200": {"description": "OK", "content": {(MEDIA_TYPE): {"schema": schema}}}});
+    for status in ["400", "401", "403", "404", "406", "415", "default"] {
+        let description = status
+            .parse::<StatusCode>()
+            .ok()
+            .and_then(|status| status.canonical_reason())
+            .unwrap_or("Error");
+        responses[status] = json!({
+            "description": description,
+            "content": {(MEDIA_TYPE): {"schema": {"$ref": "#/components/schemas/Errors"}}},
+        });
+    }
+    responses
+}

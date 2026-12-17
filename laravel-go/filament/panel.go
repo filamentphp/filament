@@ -42,6 +42,8 @@ type Panel struct {
 	middlewareGroup          *web.Stack
 	middleware               []web.Middleware
 	apiMiddleware            []web.Middleware
+	hasOpenAPI               bool
+	modifyOpenAPI            func(context.Context, map[string]any) (map[string]any, error)
 	auth                     panelAuthentication
 	login                    bool
 	registration             bool
@@ -127,6 +129,31 @@ func (p *Panel) Middleware(middleware ...web.Middleware) *Panel {
 // resource routes, before the middleware shared with panel pages.
 func (p *Panel) APIMiddleware(middleware ...web.Middleware) *Panel {
 	p.apiMiddleware = append(p.apiMiddleware, middleware...)
+
+	return p
+}
+
+// OpenAPI registers the caller's OpenAPI document alongside the resource API.
+func (p *Panel) OpenAPI(enabled bool) *Panel {
+	p.hasOpenAPI = enabled
+
+	return p
+}
+
+// ModifyOpenAPIUsing replaces the callback that customizes each caller's
+// document before it is served.
+func (p *Panel) ModifyOpenAPIUsing(modify func(ctx context.Context, document map[string]any) (map[string]any, error)) *Panel {
+	if modify == nil {
+		panic("filament: use WithoutModifyOpenAPIUsing to remove the OpenAPI callback")
+	}
+	p.modifyOpenAPI = modify
+
+	return p
+}
+
+// WithoutModifyOpenAPIUsing restores the generated document unchanged.
+func (p *Panel) WithoutModifyOpenAPIUsing() *Panel {
+	p.modifyOpenAPI = nil
 
 	return p
 }
@@ -267,7 +294,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	} else {
 		app.Bare(register)
 	}
-	if len(p.apis) > 0 {
+	if p.hasOpenAPI || len(p.apis) > 0 {
 		app.API(p.registerAPIRoutes)
 	}
 	if registerAuthRoutes != nil {

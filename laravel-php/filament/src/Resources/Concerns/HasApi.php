@@ -4,6 +4,9 @@ namespace Filament\Resources\Concerns;
 
 use Closure;
 use Filament\Resources\Api;
+use Filament\Resources\Attribute;
+use Filament\Resources\ListSelection;
+use Illuminate\Database\Eloquent\Model;
 use LogicException;
 
 trait HasApi
@@ -54,5 +57,31 @@ trait HasApi
     final public function resolveApi(): Api
     {
         return clone ($this->api ?? $this->getApi());
+    }
+
+    /**
+     * @return array<string, Attribute>
+     *
+     * @internal
+     */
+    public function apiRecordAttributes(Model $model, Api $api): array
+    {
+        return $this->getReadableAttributes($model, $api->getOnly());
+    }
+
+    /** @internal */
+    public function apiListSelection(Model $model, Api $api, ?string $name): ListSelection
+    {
+        $previous = $this->readingTable;
+        $this->readingTable = $this->getTable();
+
+        try {
+            $list = $this->resolveList($name);
+            $attributes = $this->getReadableAttributes($model, $list->getOnly());
+        } finally {
+            $this->readingTable = $previous;
+        }
+
+        return $list->select($attributes, [], null, 'asc', 1, null, $api->getOnly(), includeAllSorts: true);
     }
 }

@@ -5,6 +5,8 @@ mod json_api;
 #[cfg(feature = "database")]
 use std::any::Any;
 use std::collections::BTreeSet;
+#[cfg(feature = "database")]
+use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use laravel::OrAbort;
@@ -30,7 +32,7 @@ use crate::actions::{Action, Actions, RegisteredAction};
 use crate::navigation::NavigationGroup;
 use crate::page::{Page, PageProps, filled};
 #[cfg(feature = "database")]
-use crate::resources::{RegisteredResource, Resource};
+use crate::resources::{RegisteredResource, Resource, open_api, valid_segment};
 use crate::schemas::Node;
 use crate::tree::{self, Mode};
 use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
@@ -104,6 +106,10 @@ impl Panel {
                 middleware: MiddlewareGroup::new(),
                 #[cfg(feature = "database")]
                 api_middleware: MiddlewareGroup::new(),
+                #[cfg(feature = "database")]
+                open_api: false,
+                #[cfg(feature = "database")]
+                modify_open_api: None,
                 pages: vec![Arc::new(Page::new("dashboard"))],
                 #[cfg(feature = "database")]
                 resources: Vec::new(),
@@ -216,11 +222,47 @@ impl<User> Panel<User> {
         self
     }
 
+    /// Publishes an `OpenAPI` document for the authenticated caller at `/api/{panel}/openapi.json`.
+    ///
+    /// # Panics
+    /// Panics if the panel ID isn't a valid API path segment.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn open_api(mut self, condition: bool) -> Self {
+        let id = &self.settings.id;
+        assert!(
+            !condition || valid_segment(id),
+            "invalid API panel ID [{id}]"
+        );
+        self.settings.open_api = condition;
+        self
+    }
+
+    /// Replaces the callback that adjusts each caller's generated `OpenAPI` document.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn modify_open_api_using(
+        mut self,
+        modify: impl Fn(&Request, Value) -> Value + Send + Sync + 'static,
+    ) -> Self {
+        self.settings.modify_open_api = Some(ModifyOpenApi(Arc::new(modify)));
+        self
+    }
+
+    /// Restores the unmodified `OpenAPI` document.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn without_modify_open_api_using(mut self) -> Self {
+        self.settings.modify_open_api = None;
+        self
+    }
+
     /// Adds resources and any API routes they enable without adding pages.
     ///
     /// # Panics
     ///
-    /// Panics for duplicate slugs, invalid API route segments or unknown or duplicate API lists.
+    /// Panics for duplicate slugs, invalid API route segments, unknown or duplicate API lists,
+    /// or attribute schemas for columns from another model.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn resources(
@@ -279,6 +321,10 @@ pub(crate) struct Settings {
     middleware: MiddlewareGroup,
     #[cfg(feature = "database")]
     api_middleware: MiddlewareGroup,
+    #[cfg(feature = "database")]
+    open_api: bool,
+    #[cfg(feature = "database")]
+    modify_open_api: Option<ModifyOpenApi>,
     pages: Vec<Arc<Page>>,
     #[cfg(feature = "database")]
     resources: Vec<RegisteredResource>,
@@ -494,13 +540,28 @@ impl Settings {
 }
 
 #[cfg(feature = "database")]
+type OpenApiModifier = dyn Fn(&Request, Value) -> Value + Send + Sync;
+
+#[cfg(feature = "database")]
+#[derive(Clone)]
+struct ModifyOpenApi(Arc<OpenApiModifier>);
+
+#[cfg(feature = "database")]
+impl fmt::Debug for ModifyOpenApi {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ModifyOpenApi")
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(feature = "database")]
 fn register_api_routes<User>(
     app: &mut Registrar,
     panel: Arc<Settings>,
     accounts: Option<&Arc<Accounts<User>>>,
 ) {
     let mut middleware = MiddlewareGroup::new()
-        .with(json_api::negotiate)
         .with(panel.api_middleware.clone())
         .with(auth::require_api_user)
         .with(panel.middleware.clone());
@@ -508,11 +569,29 @@ fn register_api_routes<User>(
         (accounts.protect_api)(&mut middleware, Arc::clone(&panel), Arc::clone(accounts));
     }
     app.routing().api(move |route| {
-        route.middleware(middleware).group(|route| {
-            for resource in &panel.resources {
-                Arc::clone(&resource.definition).api_routes(route, &panel.id);
-            }
-        });
+        if panel.open_api {
+            let path = format!("/{}/openapi.json", panel.id);
+            let panel = Arc::clone(&panel);
+            route
+                .get(&path, move |request: Request| async move {
+                    let mut document =
+                        open_api::document(&request, &panel.id, &panel.resources).await?;
+                    if let Some(modify) = &panel.modify_open_api {
+                        document = (modify.0)(&request, document);
+                    }
+                    Ok::<_, laravel::Error>(Json(document))
+                })
+                .middleware(json_api::document)
+                .middleware(middleware.clone());
+        }
+        route
+            .middleware(json_api::negotiate)
+            .middleware(middleware)
+            .group(|route| {
+                for resource in &panel.resources {
+                    Arc::clone(&resource.definition).api_routes(route, &panel.id);
+                }
+            });
     });
 }
 
@@ -545,7 +624,7 @@ impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
         let inherits_web_middleware = panel.middleware_group.is_none();
 
         #[cfg(feature = "database")]
-        if !panel.resources.is_empty() {
+        if panel.open_api || !panel.resources.is_empty() {
             register_api_routes(app, Arc::clone(&panel), accounts.as_ref());
         }
 

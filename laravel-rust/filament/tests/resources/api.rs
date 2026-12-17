@@ -1,13 +1,17 @@
+use std::collections::BTreeMap;
 use std::future::ready;
 use std::panic::catch_unwind;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::Panel;
 use filament::resources::filters::{Filter, SelectFilter};
-use filament::resources::{Api, Attribute, RecordList, Resource};
+use filament::resources::{Api, Attribute, AttributeGroup, RecordList, Resource};
 use filament::tables::{Table, TextColumn};
 use laravel::auth::{
     Access, Authenticatable, Authenticate, MustVerifyEmail, RememberToken, RequestGuard,
 };
+use laravel::db::{self, Direction};
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
@@ -43,7 +47,7 @@ impl RequestGuard for Tokens {
     type User = Caller;
 
     fn user(&self, request: &Request) -> impl Future<Output = laravel::Result<Option<Caller>>> {
-        let Some(role @ ("manager" | "member" | "blocked" | "outsider" | "unverified")) =
+        let Some(role @ ("manager" | "member" | "staff" | "blocked" | "outsider" | "unverified")) =
             request.bearer_token()
         else {
             return ready(Ok(None));
@@ -104,40 +108,49 @@ fn projects() -> Resource<Project, Caller> {
         ])
 }
 
+fn project_apis() -> Application {
+    configure()
+        .with_providers(|providers| {
+            let panel = |id| {
+                Panel::new(id)
+                    .open_api(true)
+                    .api_middleware(Authenticate::via::<Tokens>())
+                    .can_access_panel::<Caller>(|caller: &Caller| caller.role != "outsider")
+            };
+            let directory = Resource::new(Project::query)
+                .slug("directory")
+                .modify_query_using(|caller: &Caller, query| {
+                    query.filter(Project::organization_id.eq(caller.tenant))
+                })
+                .table(
+                    Table::new()
+                        .columns([
+                            TextColumn::new(Project::name),
+                            TextColumn::new(Project::budget).sortable(true),
+                        ])
+                        .default_sort(Project::budget)
+                        .paginated([2]),
+                )
+                .api(Api::new().only([Project::name]));
+            providers.add(panel("staff").path("work").resources([
+                projects().api(|api: Api| {
+                    api.lists(["active"])
+                        .only([Project::name, Project::status])
+                        .attribute_schema(
+                            Project::status,
+                            json!({"type":"string", "enum":["open", "closed"]}),
+                        )
+                }),
+                directory,
+            ]));
+            providers.add(panel("office").resources([projects().api(true)]));
+        })
+        .create()
+}
+
 #[laravel::test]
 async fn shared_api_reads_apply_panel_access_scopes_and_the_api_attribute_limit() {
-    let app =
-        configure()
-            .with_providers(|providers| {
-                let panel = |id| {
-                    Panel::new(id)
-                        .api_middleware(Authenticate::via::<Tokens>())
-                        .can_access_panel::<Caller>(|caller: &Caller| caller.role != "outsider")
-                };
-                let directory = Resource::new(Project::query)
-                    .slug("directory")
-                    .modify_query_using(|caller: &Caller, query| {
-                        query.filter(Project::organization_id.eq(caller.tenant))
-                    })
-                    .table(
-                        Table::new()
-                            .columns([
-                                TextColumn::new(Project::name),
-                                TextColumn::new(Project::budget).sortable(true),
-                            ])
-                            .default_sort(Project::budget)
-                            .paginated([2]),
-                    )
-                    .api(Api::new().only([Project::name]));
-                providers.add(panel("staff").path("work").resources([
-                    projects().api(|api: Api| {
-                        api.lists(["active"]).only([Project::name, Project::status])
-                    }),
-                    directory,
-                ]));
-                providers.add(panel("office").resources([projects().api(true)]));
-            })
-            .create();
+    let app = project_apis();
     app.scope(seed).await.expect("seed projects");
     let cases: Vec<Value> =
         serde_json::from_str(include_str!("../../../../conformance/api-reads.json"))
@@ -183,6 +196,482 @@ async fn shared_api_reads_apply_panel_access_scopes_and_the_api_attribute_limit(
     }
 }
 
+fn parameters(operation: &Value) -> BTreeMap<&str, &Value> {
+    let parameters = operation["parameters"].as_array().expect("parameters");
+    let named: BTreeMap<_, _> = parameters
+        .iter()
+        .map(|parameter| (parameter["name"].as_str().expect("name"), parameter))
+        .collect();
+    assert_eq!(named.len(), parameters.len());
+    named
+}
+
+fn response_schema(operation: &Value) -> &Value {
+    &operation["responses"]["200"]["content"][MEDIA_TYPE]["schema"]
+}
+
+fn assert_operation(panel: &str, path: &str, operation: &Value, expected: &Value) {
+    let parameters = parameters(operation);
+    let schema = response_schema(operation);
+    let data = &schema["properties"]["data"];
+    let record = data.get("items").unwrap_or(data);
+    let slug = path.split('/').nth(3).expect("slug");
+    let fields = format!("fields[{slug}]");
+    let attributes = &record["properties"]["attributes"];
+    assert_eq!(record["properties"]["type"]["const"], slug);
+    assert_eq!(record["properties"]["id"]["type"], "string");
+    assert_eq!(attributes["additionalProperties"], false);
+    assert_eq!(
+        json!(
+            attributes["properties"]
+                .as_object()
+                .expect("properties")
+                .keys()
+                .collect::<Vec<_>>()
+        ),
+        expected["fields"]
+    );
+    assert_eq!(
+        parameters[fields.as_str()]["schema"]["items"]["enum"],
+        expected["fields"]
+    );
+    assert_eq!(parameters[fields.as_str()]["explode"], false);
+    assert_eq!(parameters[fields.as_str()]["allowEmptyValue"], true);
+    for status in ["400", "401", "403", "404", "406", "415", "default"] {
+        assert_eq!(
+            operation["responses"][status]["content"][MEDIA_TYPE]["schema"]["$ref"],
+            "#/components/schemas/Errors"
+        );
+    }
+    if expected.get("sizes").is_none() {
+        assert_eq!(operation["operationId"], format!("{panel}.{slug}.show"));
+        assert_eq!(parameters.len(), 2);
+        assert_eq!(
+            parameters["key"],
+            &json!({"name":"key", "in":"path", "required":true, "schema":{"type":"string"}})
+        );
+        return;
+    }
+    let suffix = path
+        .split_once("/lists/")
+        .map_or_else(|| "index".to_owned(), |(_, name)| format!("lists.{name}"));
+    assert_eq!(operation["operationId"], format!("{panel}.{slug}.{suffix}"));
+    assert_eq!(schema["required"], json!(["data", "meta"]));
+    assert_eq!(parameters["page[number]"]["schema"]["maximum"], u32::MAX);
+    assert_eq!(
+        parameters["page[size]"]["schema"]["enum"],
+        expected["sizes"]
+    );
+    assert_eq!(
+        parameters["page[size]"]["schema"]["default"],
+        expected["defaultSize"]
+    );
+    let mut count = 3;
+    if let Some(filters) = expected["filters"].as_object() {
+        for (name, options) in filters {
+            assert_eq!(
+                &parameters[format!("filter[{name}]").as_str()]["schema"]["enum"],
+                options
+            );
+            count += 1;
+        }
+    }
+    if let Some(sort) = expected.get("sort") {
+        assert_eq!(&parameters["sort"]["schema"]["enum"], sort);
+        assert_eq!(
+            parameters["sort"]["schema"]["default"],
+            expected["defaultSort"]
+        );
+        count += 1;
+    }
+    assert_eq!(parameters.len(), count);
+}
+
+#[laravel::test]
+async fn the_document_describes_only_the_callers_api_without_querying_projects() {
+    let app = project_apis();
+    let queries = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&queries);
+    app.scope(async move || {
+        db::listen(move |_| {
+            counter.fetch_add(1, Ordering::Relaxed);
+        });
+    })
+    .await;
+
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../../../conformance/openapi.json"))
+            .expect("OpenAPI cases");
+    for case in cases {
+        let panel = case["panel"].as_str().expect("panel");
+        let response = app
+            .get(format!("/api/{panel}/openapi.json"))
+            .header("Accept", "application/json")
+            .token(case["caller"].as_str().expect("caller"))
+            .await;
+        assert_eq!(
+            response.status().as_u16(),
+            case["status"],
+            "{case}: {}",
+            response.text()
+        );
+        response
+            .assert_header("content-type", "application/json")
+            .assert_header_contains("cache-control", "no-store");
+        if case["status"] != 200 {
+            response.assert_json_path("errors.0.status", response.status().as_str());
+            continue;
+        }
+        let document = response.json();
+        assert_eq!(document["openapi"], "3.1.0");
+        assert_eq!(document["info"]["title"], format!("{panel} API"));
+        assert!(document.get("security").is_none());
+        let paths = document["paths"].as_object().expect("paths");
+        let expected = case["paths"].as_object().expect("expected paths");
+        assert_eq!(paths.len(), expected.len());
+        for (path, selection) in expected {
+            assert_operation(panel, path, &paths[path]["get"], selection);
+        }
+    }
+    assert_eq!(queries.load(Ordering::Relaxed), 0);
+    app.get("/api/staff/projects")
+        .token("manager")
+        .await
+        .assert_ok();
+    assert!(queries.load(Ordering::Relaxed) > 0);
+}
+
+#[laravel::test]
+async fn the_document_schemas_match_real_records_sparse_lists_and_errors() {
+    let app = project_apis();
+    app.scope(seed).await.expect("seed projects");
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("manager")
+        .await
+        .assert_ok()
+        .json();
+    for path in ["projects/{key}", "projects", "projects/lists/active"] {
+        let operation = &document["paths"][format!("/api/staff/{path}")]["get"];
+        let validator =
+            jsonschema::validator_for(response_schema(operation)).expect("response schema");
+        let request = format!("/api/staff/{}", path.replace("{key}", "3"));
+        let mut response = app.get(&request).token("manager").await.assert_ok().json();
+        validator.validate(&response).expect("valid response");
+        let data = &mut response["data"];
+        let record = if data.is_array() { &mut data[0] } else { data };
+        record["attributes"]["status"] = json!("unknown");
+        assert!(!validator.is_valid(&response));
+        let sparse = app
+            .get(format!("{request}?fields[projects]="))
+            .token("manager")
+            .await
+            .assert_ok()
+            .json();
+        validator.validate(&sparse).expect("valid sparse response");
+    }
+    let error = app
+        .get("/api/staff/projects?sort=budget")
+        .token("manager")
+        .await
+        .assert_status(400)
+        .json();
+    jsonschema::validate(&document["components"]["schemas"]["Errors"], &error)
+        .expect("valid error");
+}
+
+#[laravel::test]
+async fn publishing_the_document_and_publishing_reads_are_independent() {
+    let app = configure()
+        .with_providers(|providers| {
+            providers.add(Panel::new("staff").resources([projects().api(true)]));
+            providers.add(Panel::new("office").open_api(true).open_api(false));
+            providers.add(
+                Panel::new("empty")
+                    .open_api(true)
+                    .api_middleware(Authenticate::via::<Tokens>())
+                    .modify_open_api_using(|_, _| panic!("removed modifier"))
+                    .without_modify_open_api_using(),
+            );
+            providers.add(
+                Panel::new("directory")
+                    .open_api(true)
+                    .api_middleware(Authenticate::via::<Tokens>())
+                    .resources([projects(), projects().slug("disabled").api(false)]),
+            );
+        })
+        .create();
+    for path in [
+        "staff/openapi.json",
+        "office/openapi.json",
+        "directory/projects",
+    ] {
+        app.get(format!("/api/{path}")).await.assert_not_found();
+    }
+    for panel in ["directory", "empty"] {
+        app.get(format!("/api/{panel}/openapi.json"))
+            .token("manager")
+            .await
+            .assert_ok()
+            .assert_json_path("paths", json!({}));
+    }
+}
+
+#[model(table = "projects")]
+struct MappedProject {
+    id: u64,
+    #[column("name")]
+    title: String,
+    status: String,
+    active: bool,
+    budget: Option<i64>,
+}
+
+fn mapped_projects() -> Resource<MappedProject, Caller> {
+    Resource::new(MappedProject::query)
+        .slug("projects")
+        .table(
+            Table::new()
+                .columns([
+                    TextColumn::new(MappedProject::title).sortable(true),
+                    TextColumn::new("status"),
+                    TextColumn::new(MappedProject::active),
+                    TextColumn::new(MappedProject::budget),
+                ])
+                .filters([
+                    SelectFilter::new("cost")
+                        .attribute(MappedProject::budget)
+                        .options(|caller: &Caller| {
+                            if caller.role == "manager" {
+                                vec![(10, "Low"), (20, "Medium")]
+                            } else {
+                                vec![]
+                            }
+                        })
+                        .into(),
+                    Filter::new("_invalid").attribute("title"),
+                ]),
+        )
+        .list(
+            RecordList::new()
+                .default_sort("title")
+                .default_sort_direction(Direction::Desc)
+                .paginated(|caller: &Caller| {
+                    if caller.role == "manager" {
+                        [20, 10]
+                    } else {
+                        [5, 5]
+                    }
+                }),
+        )
+        .lists([("names", RecordList::new().only(["title"]))])
+        .api(
+            Api::new()
+                .record(false)
+                .lists(["names"])
+                .attribute_schema("title", json!({"type":"number"}))
+                .attribute_schema(
+                    MappedProject::title,
+                    json!({"type":"string", "description":"Title"}),
+                )
+                .attribute_schema(MappedProject::active, json!({"type":"integer"}))
+                .without_attribute_schema("active")
+                .attribute_schema("missing", json!({"type":"string"})),
+        )
+}
+
+#[laravel::test]
+async fn table_schemas_list_settings_and_document_modifications_are_local_to_the_caller() {
+    let app = configure()
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("staff")
+                    .open_api(true)
+                    .api_middleware(Authenticate::via::<Tokens>())
+                    .middleware(resolve_membership)
+                    .resources([mapped_projects()])
+                    .modify_open_api_using(|_, _| panic!("replaced modifier"))
+                    .modify_open_api_using(|request, mut document| {
+                        document["info"]["version"] = json!("2.0.0");
+                        if request.extension::<Caller>().expect("verified caller").role == "manager"
+                        {
+                            document["security"] = json!([{"token": []}]);
+                        }
+                        document
+                    }),
+            );
+        })
+        .with_routing(|routing, _| {
+            routing.api_prefix("/v2/{organization:slug}");
+        })
+        .create();
+    for (caller, manager) in [("manager", true), ("staff", false)] {
+        let document = app
+            .get("/v2/7/staff/openapi.json")
+            .token(caller)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(document["info"]["version"], "2.0.0");
+        assert_eq!(document.get("security").is_some(), manager);
+        let paths = document["paths"].as_object().expect("paths");
+        assert_eq!(paths.len(), 2);
+        let index = &paths["/v2/{organization}/staff/projects"]["get"];
+        let fields = &response_schema(index)["properties"]["data"]["items"]["properties"]["attributes"]
+            ["properties"];
+        assert_eq!(
+            fields,
+            &json!({
+                "title":{"type":"string", "description":"Title"}, "status":{},
+                "active":{"type":"boolean"}, "budget":{"type":["integer","null"]},
+            })
+        );
+        let query = parameters(index);
+        assert_eq!(query["organization"]["in"], "path");
+        assert_eq!(query["sort"]["schema"]["default"], "-title");
+        assert!(!query.contains_key("filter[_invalid]"));
+        assert_eq!(query.contains_key("filter[cost]"), manager);
+        if manager {
+            assert_eq!(query["filter[cost]"]["schema"]["enum"], json!(["10", "20"]));
+        }
+        assert_eq!(
+            query["page[size]"]["schema"]["enum"],
+            if manager { json!([20, 10]) } else { json!([5]) }
+        );
+        let names = parameters(&paths["/v2/{organization}/staff/projects/lists/names"]["get"]);
+        assert_eq!(
+            names["fields[projects]"]["schema"]["items"]["enum"],
+            json!(["title"])
+        );
+        assert!(!names.contains_key("filter[cost]"));
+    }
+}
+
+#[laravel::test]
+async fn the_document_uses_the_filter_binding_and_only_requestable_page_sizes() {
+    let maximum = u64::from(u32::MAX);
+    let oversized = maximum + 1;
+    let resource = Resource::<_, Caller>::new(Project::query)
+        .attributes([
+            Attribute::new("id"),
+            Attribute::new("active"),
+            Attribute::new(Project::budget),
+            Attribute::new(Project::name),
+        ])
+        .list(
+            RecordList::new()
+                .filters([
+                    Filter::new("identifier").attribute("id"),
+                    Filter::new(Project::active),
+                    Filter::new("cost").attribute(Project::budget),
+                    Filter::new("budget"),
+                    Filter::new(Project::name).attribute("budget"),
+                    SelectFilter::new("tier")
+                        .attribute(Project::budget)
+                        .options([(50, "Standard")])
+                        .into(),
+                ])
+                .paginated([oversized, maximum, 2]),
+        )
+        .lists([("large", RecordList::new().paginated([oversized]))])
+        .api(Api::new().lists(["large"]));
+    let app = configure()
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("staff")
+                    .open_api(true)
+                    .api_middleware(Authenticate::via::<Tokens>())
+                    .resources([resource]),
+            );
+        })
+        .create();
+    app.scope(seed).await.expect("seed projects");
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("manager")
+        .await
+        .assert_ok()
+        .json();
+    let query = parameters(&document["paths"]["/api/staff/projects"]["get"]);
+    assert_eq!(
+        query["filter[identifier]"]["schema"],
+        json!({"type":"integer", "minimum":0, "maximum":u64::MAX})
+    );
+    assert_eq!(
+        query["filter[cost]"]["schema"],
+        json!({"type":"integer", "minimum":i64::MIN, "maximum":i64::MAX})
+    );
+    assert_eq!(query["filter[budget]"]["schema"], json!({"type":"string"}));
+    assert_eq!(query["filter[name]"]["schema"], json!({"type":"string"}));
+    assert_eq!(
+        query["filter[tier]"]["schema"],
+        json!({"type":"string", "enum":["50"]})
+    );
+    assert_eq!(
+        query["page[size]"]["schema"],
+        json!({"type":"integer", "enum":[maximum, 2]})
+    );
+    let large = parameters(&document["paths"]["/api/staff/projects/lists/large"]["get"]);
+    assert!(!large.contains_key("page[size]"));
+    assert_eq!(query["page[number]"]["schema"]["maximum"], u32::MAX);
+    assert_eq!(large["page[number]"]["schema"]["maximum"], i32::MAX);
+
+    let boolean =
+        jsonschema::validator_for(&query["filter[active]"]["schema"]).expect("boolean schema");
+    for value in ["true", "false", "0", "1", "2", "yes"] {
+        let valid = matches!(value, "true" | "false" | "0" | "1");
+        assert_eq!(boolean.is_valid(&json!(value)), valid);
+        app.get(format!(
+            "/api/staff/projects?filter[active]={value}&page[size]=2"
+        ))
+        .token("manager")
+        .await
+        .assert_status(if valid { 200 } else { 400 });
+    }
+    app.get(format!("/api/staff/projects?page[size]={oversized}"))
+        .token("manager")
+        .await
+        .assert_status(400);
+}
+
+#[laravel::test]
+async fn hidden_groups_and_empty_selections_do_not_publish_attributes_or_query_controls() {
+    let app = configure()
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("staff")
+                    .open_api(true)
+                    .api_middleware(Authenticate::via::<Tokens>())
+                    .resources([
+                        projects().api(Api::new().only([])),
+                        projects()
+                            .slug("costs")
+                            .attributes([AttributeGroup::new("finance")
+                                .readable(|caller: &Caller| caller.role == "manager")
+                                .attributes([Attribute::new(Project::budget).sortable(true)])])
+                            .api(Api::new().attribute_schema("budget", json!({"minimum":0}))),
+                    ]),
+            );
+        })
+        .create();
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("staff")
+        .await
+        .assert_ok()
+        .json();
+    for slug in ["projects", "costs"] {
+        let list = &document["paths"][format!("/api/staff/{slug}")]["get"];
+        assert_eq!(parameters(list).len(), 2);
+        let record = &document["paths"][format!("/api/staff/{slug}/{{key}}")]["get"];
+        assert_eq!(parameters(record).len(), 1);
+        assert_eq!(
+            response_schema(record)["properties"]["data"]["properties"]["attributes"]["properties"],
+            json!({})
+        );
+    }
+}
+
 #[model(table = "projects")]
 struct TypedProject {
     id: u64,
@@ -198,6 +687,7 @@ async fn reserved_fields_can_select_records_but_are_not_json_api_attributes() {
         .with_providers(|providers| {
             providers.add(
                 Panel::new("staff")
+                    .open_api(true)
                     .api_middleware(Authenticate::via::<Tokens>())
                     .resources([Resource::<_, Caller>::new(TypedProject::query)
                         .slug("projects")
@@ -212,6 +702,16 @@ async fn reserved_fields_can_select_records_but_are_not_json_api_attributes() {
         })
         .create();
     app.scope(seed).await.expect("seed projects");
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("manager")
+        .await
+        .assert_ok()
+        .json();
+    let query = parameters(&document["paths"]["/api/staff/projects"]["get"]);
+    assert!(!query.contains_key("fields[projects]"));
+    assert_eq!(query["sort"]["schema"]["enum"], json!(["id", "-id"]));
+    assert!(query.contains_key("filter[type]"));
     let object = json!({"type": "projects", "id": "4", "attributes": {}});
     app.get("/api/staff/projects/4")
         .token("manager")
@@ -237,6 +737,7 @@ async fn resolve_membership(mut request: Request, next: Next) -> laravel::Result
         .expect("API middleware ran first");
     if caller.role != "outsider" {
         request.extensions_mut().insert(Membership(caller.tenant));
+        request.extensions_mut().insert(caller);
     }
     Ok(next.run(request).await)
 }
@@ -247,6 +748,7 @@ async fn a_named_list_can_be_the_only_route_and_use_membership_from_shared_middl
         .with_providers(|providers| {
             providers.add(
                 Panel::new("staff")
+                    .open_api(true)
                     .middleware(resolve_membership)
                     .api_middleware(Authenticate::via::<Tokens>())
                     .resources([Resource::new(Project::query)
@@ -265,6 +767,21 @@ async fn a_named_list_can_be_the_only_route_and_use_membership_from_shared_middl
         .create();
     app.scope(seed).await.expect("seed projects");
     let path = "/api/staff/projects/lists/active";
+    app.get("/api/staff/openapi.json")
+        .token("outsider")
+        .await
+        .assert_forbidden();
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("manager")
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(document["paths"].as_object().expect("paths").len(), 1);
+    assert_eq!(
+        document["paths"][path]["get"]["operationId"],
+        "staff.projects.lists.active"
+    );
     app.get(path).token("outsider").await.assert_forbidden();
     app.get(path)
         .token("manager")
@@ -367,6 +884,7 @@ async fn api_requests_enforce_verification_and_preserve_policy_denials_and_failu
         .with_providers(|providers| {
             providers.add(
                 Panel::new("staff")
+                    .open_api(true)
                     .login::<Caller>()
                     .can_access_panel(true)
                     .email_verification()
@@ -394,6 +912,17 @@ async fn api_requests_enforce_verification_and_preserve_policy_denials_and_failu
         })
         .create();
     app.scope(seed).await.expect("seed projects");
+    app.get("/api/staff/openapi.json")
+        .token("unverified")
+        .await
+        .assert_forbidden();
+    app.get("/api/staff/openapi.json")
+        .token("manager")
+        .await
+        .assert_status(500)
+        .assert_exact_json(
+            json!({"errors": [{"status": "500", "title": "Internal Server Error"}]}),
+        );
     app.get("/api/staff/projects/3")
         .token("manager")
         .await
@@ -425,6 +954,12 @@ async fn api_requests_enforce_verification_and_preserve_policy_denials_and_failu
 
 #[test]
 fn route_segments_and_explicit_list_names_must_be_valid_unique_and_registered() {
+    assert!(catch_unwind(|| Panel::new("bad/id").open_api(true)).is_err());
+    assert!(
+        catch_unwind(|| Panel::new("staff").resources([projects()
+            .api(Api::new().attribute_schema(MappedProject::status, json!({"type":"string"})))]))
+        .is_err()
+    );
     for (panel, slug, lists) in [
         ("bad/id", "projects", vec![]),
         ("staff", "{key}", vec![]),

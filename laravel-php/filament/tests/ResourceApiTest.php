@@ -21,11 +21,13 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\Request;
+use Illuminate\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use InvalidArgumentException;
 use LogicException;
+use Opis\JsonSchema\Validator;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class ApiProject extends Model
@@ -76,7 +78,8 @@ beforeEach(function (): void {
     DB::table('projects')->insert($projects);
 });
 
-it('serves only the selected reads through the API guard and panel middleware', function (): void {
+function registerProjectApis(): void
+{
     config(['auth.guards.api' => ['driver' => 'projects']]);
     Auth::viaRequest('projects', static fn (Request $request) => $request->bearerToken() === 'guest' ? null : new GenericUser([
         'id' => 1, 'role' => $request->bearerToken(), 'tenant' => 7,
@@ -105,13 +108,15 @@ it('serves only the selected reads through the API guard and panel middleware', 
         ]);
 
     $panel = static fn (string $id) => Panel::make($id)
+        ->openApi()
         ->apiMiddleware(['auth:api'])
         ->middleware([VerifyMembership::class])
         ->canAccessPanel(static fn (GenericUser $user): bool => $user->role !== 'outsider')
         ->pages([]);
     $office = $panel('office')->resources([$resource->api()]);
     $staff = $panel('staff')->path('internal')->resources([
-        $resource->api(static fn (Api $api) => $api->only(['name', 'status'])->lists(['active'])),
+        $resource->api(static fn (Api $api) => $api->only(['name', 'status'])->lists(['active'])
+            ->attributeSchema('status', JsonSchema::string()->enum(['open', 'closed']))),
         Resource::make(ApiProject::class)
             ->slug('directory')
             ->modifyQueryUsing(static fn (Builder $query, Request $request) => $query->where('organization_id', $request->attributes->get('organization')))
@@ -126,6 +131,219 @@ it('serves only the selected reads through the API guard and panel middleware', 
     $staff->register();
 
     expect($staff->getResource('projects'))->toBe($resource)->and($office->getResource('projects'))->toBe($resource);
+}
+
+it('describes only the caller’s API routes and selections without reading projects', function (): void {
+    registerProjectApis();
+    DB::enableQueryLog();
+
+    foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/openapi.json'), true, flags: JSON_THROW_ON_ERROR) as $case) {
+        Auth::forgetGuards();
+        $response = $this->withToken($case['caller'])->getJson("/api/{$case['panel']}/openapi.json")->assertStatus($case['status']);
+
+        if ($case['status'] !== 200) {
+            continue;
+        }
+
+        $response->assertHeader('Content-Type', 'application/json')->assertJsonPath('openapi', '3.1.0');
+        expect($response->headers->hasCacheControlDirective('no-store'))->toBeTrue();
+        $paths = $response->json('paths');
+        expect(array_keys($paths))->toEqualCanonicalizing(array_keys($case['paths']));
+
+        foreach ($case['paths'] as $path => $expected) {
+            $operation = $paths[$path]['get'];
+            $parameters = array_column($operation['parameters'], 'schema', 'name');
+            $schema = $operation['responses'][200]['content']['application/vnd.api+json']['schema'];
+            $data = $schema['properties']['data'];
+            $record = $data['items'] ?? $data;
+            $type = $record['properties']['type']['const'];
+            $fields = "fields[{$type}]";
+            expect(array_keys($record['properties']['attributes']['properties']))->toBe($expected['fields'])
+                ->and($parameters[$fields]['items']['enum'])->toBe($expected['fields']);
+
+            if (! isset($expected['sizes'])) {
+                expect(array_keys($parameters))->toEqualCanonicalizing(['key', $fields]);
+
+                continue;
+            }
+
+            $names = [$fields, 'page[number]', 'page[size]'];
+
+            foreach ($expected['filters'] ?? [] as $name => $options) {
+                $names[] = "filter[{$name}]";
+                expect($parameters["filter[{$name}]"]['enum'] ?? null)->toBe($options);
+            }
+
+            if (isset($expected['sort'])) {
+                $names[] = 'sort';
+            }
+
+            expect(array_keys($parameters))->toEqualCanonicalizing($names)
+                ->and($parameters['sort']['enum'] ?? null)->toBe($expected['sort'] ?? null)
+                ->and($parameters['sort']['default'] ?? null)->toBe($expected['defaultSort'] ?? null)
+                ->and($parameters['page[size]']['enum'])->toBe($expected['sizes'])
+                ->and($parameters['page[size]']['default'])->toBe($expected['defaultSize']);
+        }
+    }
+
+    expect(DB::getQueryLog())->toBeEmpty();
+});
+
+it('keeps documentation opt-in and separate from enabling reads', function (): void {
+    Panel::make('staff')->resources([ApiProjectResource::class])->register();
+    Panel::make('office')->openApi()->openApi(false)->register();
+    Panel::make('directory')->openApi()->resources([Resource::make(ApiProject::class)])->register();
+
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $this->get('/api/staff/openapi.json')->assertNotFound();
+    $this->get('/api/office/openapi.json')->assertNotFound();
+    $this->get('/api/directory/openapi.json')->assertOk()->assertSee('"paths":{}', false);
+    $this->get('/api/directory/api-projects')->assertNotFound();
+});
+
+it('uses the registered domain and URI templates for grouped API routes', function (): void {
+    Route::domain('{workspace}.example.test')->prefix('org/{organization:slug}')->name('org.')->group(static function (): void {
+        Panel::make('staff')->openApi()->resources([ApiProjectResource::class])->register();
+    });
+
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $response = $this->getJson('https://studio.example.test:8443/org/design/api/staff/openapi.json')->assertOk();
+    $response->assertJsonPath('servers.0.url', 'https://{workspace}.example.test:8443')
+        ->assertJsonPath('servers.0.variables.workspace.default', 'studio');
+    $parameters = $response->json('paths./org/{organization}/api/staff/api-projects/{key}.get.parameters');
+    expect(array_column($parameters, 'name'))->toBe(['organization', 'key']);
+});
+
+it('isolates nested schema changes across operations and requests', function (): void {
+    $option = (object) ['code' => 'open'];
+    $resource = Resource::make(ApiProject::class)->slug('projects')
+        ->attributes([Attribute::make('status'), Attribute::make('name')])
+        ->api(Api::make()->attributeSchema('status', JsonSchema::object()->enum([$option])));
+    $option->code = 'changed';
+
+    Panel::make('staff')->resources([$resource])->openApi()
+        ->modifyOpenApiUsing(static function (array $document): array {
+            if (auth()->id() === 1) {
+                $properties = &$document['paths']['/api/staff/projects/{key}']['get']['responses'][200]['content']['application/vnd.api+json']['schema']['properties']['data']['properties']['attributes']['properties'];
+                $properties['status']['enum'][0]['code'] = 'private';
+                $properties['name']['description'] = 'Private name';
+            }
+
+            return $document;
+        })->register();
+
+    foreach ([1, 2] as $id) {
+        $paths = $this->actingAs(new GenericUser(['id' => $id]))->getJson('/api/staff/openapi.json')->assertOk()->json('paths');
+        $show = $paths['/api/staff/projects/{key}']['get']['responses'][200]['content']['application/vnd.api+json']['schema']['properties']['data'];
+        $index = $paths['/api/staff/projects']['get']['responses'][200]['content']['application/vnd.api+json']['schema']['properties']['data']['items'];
+
+        expect($show['properties']['attributes']['properties']['status']['enum'][0]['code'])->toBe($id === 1 ? 'private' : 'open')
+            ->and($show['properties']['attributes']['properties']['name']['description'] ?? null)->toBe($id === 1 ? 'Private name' : null)
+            ->and($index['properties']['attributes']['properties']['status']['enum'][0]['code'])->toBe('open');
+    }
+});
+
+it('only advertises page sizes the HTTP API accepts', function (): void {
+    $resource = Resource::make(ApiProject::class)->slug('projects')
+        ->list(RecordList::make()->paginated([4294967296, 5, 5]))
+        ->lists(['large' => RecordList::make()->paginated([4294967296])])
+        ->api(Api::make()->lists(['large']));
+    Panel::make('staff')->resources([$resource])->openApi()->register();
+
+    $paths = $this->actingAs(new GenericUser(['id' => 1]))->getJson('/api/staff/openapi.json')->assertOk()->json('paths');
+    $default = array_column($paths['/api/staff/projects']['get']['parameters'], 'schema', 'name');
+    $large = array_column($paths['/api/staff/projects/lists/large']['get']['parameters'], 'schema', 'name');
+    expect($default['page[size]'])->toBe(['type' => 'integer', 'enum' => [5]])
+        ->and($default['page[number]']['maximum'])->toBe(4294967295)
+        ->and(array_keys($large))->toBe(['page[number]'])
+        ->and($large['page[number]']['maximum'])->toBe(2147483647);
+});
+
+it('resolves inferred attributes, list overrides and the document modifier for each caller', function (): void {
+    $model = new class extends Model
+    {
+        protected $table = 'projects';
+
+        protected $hidden = ['budget'];
+
+        protected $casts = ['active' => 'boolean', 'name' => 'integer'];
+
+        public function getNameAttribute(string $value): string
+        {
+            return strtoupper($value);
+        }
+    };
+    $status = JsonSchema::string()->enum(['open', 'closed']);
+    $resource = Resource::make($model::class)->slug('projects')
+        ->table(Table::make()->columns([
+            TextColumn::make('name'), TextColumn::make('status'), TextColumn::make('active'), TextColumn::make('budget'),
+        ])->filters([
+            SelectFilter::make('enabled')->attribute('active')->options(static fn (GenericUser $user) => $user->id === 1 ? [0 => 'No', 1 => 'Yes'] : []),
+        ]))
+        ->lists(['names' => RecordList::make()->only(['name'])])
+        ->api(Api::make()->record(false)->lists(['names'])
+            ->attributeSchema('status', $status)
+            ->attributeSchema('active', JsonSchema::integer())->attributeSchema('active', null)
+            ->attributeSchema('budget', JsonSchema::integer())
+            ->attributeSchema('missing', JsonSchema::string()));
+    $status->enum(['other']);
+
+    Panel::make('staff')->openApi()->resources([$resource])
+        ->modifyOpenApiUsing(static function (array $document): array {
+            $document['info']['version'] = '2.0.0';
+
+            if (auth()->id() === 1) {
+                $document['components']['securitySchemes']['token'] = ['type' => 'http', 'scheme' => 'bearer'];
+                $document['security'] = [['token' => []]];
+            }
+
+            return $document;
+        })->register();
+
+    $this->get('/api/staff/openapi.json')->assertUnauthorized()->assertHeaderMissing('Location');
+
+    foreach ([1, 2] as $id) {
+        $this->actingAs(new GenericUser(['id' => $id]));
+        $document = $this->get('/api/staff/openapi.json')->assertOk()->assertJsonPath('info.version', '2.0.0')->json();
+        $paths = $document['paths'];
+        $index = $paths['/api/staff/projects']['get'];
+        $parameters = array_column($index['parameters'], 'schema', 'name');
+        $data = $index['responses'][200]['content']['application/vnd.api+json']['schema']['properties']['data'];
+
+        expect(array_keys($paths))->toBe(['/api/staff/projects', '/api/staff/projects/lists/names'])
+            ->and($data['items']['properties']['attributes']['properties'])->toEqual([
+                'name' => [], 'status' => ['type' => 'string', 'enum' => ['open', 'closed']], 'active' => ['type' => ['boolean', 'null']],
+            ])
+            ->and($parameters['filter[enabled]']['enum'] ?? null)->toBe($id === 1 ? ['0', '1'] : null)
+            ->and($document['security'] ?? null)->toBe($id === 1 ? [['token' => []]] : null)
+            ->and(json_encode($paths['/api/staff/projects/lists/names']))->not->toContain('active', 'enabled', 'closed');
+    }
+});
+
+it('describes JSON:API records, sparse lists and errors with schemas that match the HTTP responses', function (): void {
+    registerProjectApis();
+    $document = $this->withToken('manager')->getJson('/api/staff/openapi.json')->assertOk()->getData();
+    $validator = new Validator;
+
+    foreach (['/api/staff/projects/{key}', '/api/staff/projects', '/api/staff/projects/lists/active'] as $path) {
+        $responses = $document->paths->{$path}->get->responses;
+        $url = str_replace('{key}', '3', $path);
+        $schema = $responses->{'200'}->content->{'application/vnd.api+json'}->schema;
+        $response = $this->get($url)->assertOk()->getData();
+        expect($validator->validate($response, $schema)->isValid())->toBeTrue()
+            ->and($validator->validate($this->get($url . '?fields[projects]=')->assertOk()->getData(), $schema)->isValid())->toBeTrue();
+        $record = is_array($response->data) ? $response->data[0] : $response->data;
+        $record->attributes->status = 'unknown';
+        expect($validator->validate($response, $schema)->isValid())->toBeFalse();
+
+        $error = $this->get($url . '?sort=budget')->assertBadRequest()->getData();
+        expect($responses->{'400'}->content->{'application/vnd.api+json'}->schema->{'$ref'})->toBe('#/components/schemas/Errors')
+            ->and($validator->validate($error, $document->components->schemas->Errors)->isValid())->toBeTrue();
+    }
+});
+
+it('serves only the selected reads through the API guard and panel middleware', function (): void {
+    registerProjectApis();
     $this->get('/internal/projects')->assertNotFound();
     $this->postJson('/api/staff/projects')->assertStatus(405);
 
@@ -292,7 +510,7 @@ it('preserves text keys through cached routes', function (): void {
 
         public $incrementing = false;
     };
-    Panel::make('staff')->resources([Resource::make($model::class)->slug('briefs')->api()])->register();
+    Panel::make('staff')->openApi()->resources([Resource::make($model::class)->slug('briefs')->api(Api::make()->only([]))])->register();
     $routes = Route::getRoutes();
 
     foreach ($routes as $route) {
@@ -301,6 +519,8 @@ it('preserves text keys through cached routes', function (): void {
     Route::setCompiledRoutes($routes->compile());
 
     $this->actingAs(new GenericUser(['id' => 1]));
+    $this->get('/api/staff/openapi.json')->assertOk()->assertSee('"properties":{}', false)
+        ->assertJsonPath('paths./api/staff/briefs/{key}.get.operationId', 'staff.briefs.show');
     $this->get('/api/staff/briefs/001')->assertOk()->assertJsonPath('data.id', '001');
     $this->get('/api/staff/briefs/1')->assertNotFound();
 });

@@ -8,6 +8,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 )
 
@@ -15,8 +16,13 @@ import (
 type SelectFilter struct {
 	Filter
 	choices []forms.SelectOption
-	options map[string]any
+	options map[string]optionKey
 	load    func(context.Context) ([]forms.SelectOption, error)
+}
+
+type optionKey struct {
+	value any
+	order int
 }
 
 var _ filament.ListFilter = (*SelectFilter)(nil)
@@ -39,7 +45,7 @@ func (f *SelectFilter) WithoutAttribute() *SelectFilter {
 }
 
 // Options replaces the choices with value and label pairs, select options or
-// a callback that runs only when comparing or displaying this filter.
+// a callback that runs when comparing, displaying or describing this filter.
 func (f *SelectFilter) Options[V [][2]string | []forms.SelectOption | func(context.Context) ([]forms.SelectOption, error)](options V) *SelectFilter {
 	switch value := any(options).(type) {
 	case [][2]string:
@@ -84,7 +90,7 @@ func (f *SelectFilter) ResolveValue(ctx context.Context, value any) (any, error)
 		return nil, filament.InvalidSelection("filters." + f.name)
 	}
 
-	return option, nil
+	return option.value, nil
 }
 
 // ForTable uses the same choices for the comparison and its local select.
@@ -102,6 +108,27 @@ func (f *SelectFilter) ForTable(ctx context.Context) (context.Context, filament.
 
 // Clone returns a copy for a list to customize.
 func (f *SelectFilter) Clone() filament.ListFilter { return new(*f) }
+
+func init() {
+	fields.SelectFilterValues = func(ctx context.Context, filter any) ([]string, error) {
+		selectFilter, ok := filter.(interface {
+			resolve(context.Context) (*SelectFilter, error)
+		})
+		if !ok {
+			return nil, nil
+		}
+		resolved, err := selectFilter.resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		values := make([]string, len(resolved.options))
+		for value, key := range resolved.options {
+			values[key.order] = value
+		}
+
+		return values, nil
+	}
+}
 
 type selectOptionsKey struct{ filter *SelectFilter }
 
@@ -124,8 +151,8 @@ func (f *SelectFilter) resolve(ctx context.Context) (*SelectFilter, error) {
 	return &SelectFilter{Filter: f.Filter, choices: choices, options: allowed}, nil
 }
 
-func optionKeys(options []forms.SelectOption) (map[string]any, error) {
-	allowed := make(map[string]any, len(options))
+func optionKeys(options []forms.SelectOption) (map[string]optionKey, error) {
+	allowed := make(map[string]optionKey, len(options))
 	for _, option := range options {
 		choices := option.Options
 		if choices == nil {
@@ -139,10 +166,11 @@ func optionKeys(options []forms.SelectOption) (map[string]any, error) {
 				continue
 			}
 			key := choice.Key()
-			if previous, exists := allowed[choice.Value]; exists && previous != key {
+			if previous, exists := allowed[choice.Value]; !exists {
+				allowed[choice.Value] = optionKey{key, len(allowed)}
+			} else if previous.value != key {
 				return nil, errors.New("filament: ambiguous select filter value")
 			}
-			allowed[choice.Value] = key
 		}
 	}
 

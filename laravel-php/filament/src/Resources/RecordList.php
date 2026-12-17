@@ -293,6 +293,7 @@ class RecordList
         ?int $perPage,
         ?array $only = null,
         ?array $columns = null,
+        bool $includeAllSorts = false,
     ): ListSelection {
         $options = $this->validatePageOptions($this->getPaginationPageOptions());
         $perPage = $this->resolvePageSize($options, $perPage);
@@ -319,13 +320,13 @@ class RecordList
 
         $sorts = [];
 
-        if (($columns !== null) || ($sort !== null)) {
+        if ($includeAllSorts || ($columns !== null) || ($sort !== null)) {
             $allowed = $this->getSorts();
 
             foreach ($attributes as $attribute) {
                 $name = $attribute->getName();
 
-                if (($columns === null) ? ($sort !== $name) : ! isset($columns[$name])) {
+                if ((! $includeAllSorts) && (($columns === null) ? ($sort !== $name) : ! isset($columns[$name]))) {
                     continue;
                 }
 

@@ -27,7 +27,7 @@ If you use custom API authentication middleware alongside shared `auth` middlewa
 
 ## Choosing attributes and lists
 
-To configure every registration of `ProjectResource`, override `configureApi()` and call `enabled()`. For example, publish the resource's `active` list alongside the default routes and keep `budget` out of the API even for staff who can see it in the panel:
+To configure every registration of `ProjectResource`, override `configureApi()` and call `enabled()`. After [defining the `active` list](overview#defining-named-lists), publish it alongside the default routes and keep `budget` out of the API even for staff who can see it in the panel:
 
 ```php
 use Filament\Resources\Api;
@@ -60,6 +60,76 @@ ProjectResource::make()
 
 `api()` and the callback form enable the current settings. Pass `Api::make()` with new settings to replace them or `false` to disable all routes. The panel keeps the settings it received at registration.
 
+## Generating an OpenAPI document
+
+Add `openApi()` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:
+
+```php
+use App\Filament\Resources\Projects\ProjectResource;
+use Filament\Panel;
+
+Panel::make('staff')
+    ->pages([])
+    ->apiMiddleware(['auth:api'])
+    ->resources([ProjectResource::make()->api()])
+    ->openApi()
+    ->register();
+```
+
+The document describes the caller's available routes, attributes, filters, sorts and page sizes. Enabling the document doesn't enable any reads.
+
+Filament checks resource access and resolves settings, including select filter options, without running the resource query. Your callbacks may still query the database.
+
+### Generating TypeScript types
+
+Save the document as `openapi.json` using an account with the same permissions as your client. Keep the file private to that audience. For example, use [openapi-typescript](https://openapi-ts.dev/) to generate types for the available requests and responses:
+
+```bash
+npx openapi-typescript openapi.json -o api.d.ts
+```
+
+### Describing an attribute
+
+Filament infers types from simple Eloquent casts where possible and leaves unknown types unrestricted. Use `attributeSchema()` to supply a Laravel JSON schema for an attribute, including one inferred from a table:
+
+```php
+use Filament\Resources\Api;
+use Illuminate\JsonSchema\JsonSchema;
+
+public function configureApi(Api $api): Api
+{
+    return $api
+        ->enabled()
+        ->lists(['active'])
+        ->only(['name', 'status'])
+        ->attributeSchema('status', JsonSchema::string()
+            ->enum(['open', 'closed'])
+            ->description('The project status.'));
+}
+```
+
+This only describes the response. It doesn't expose the attribute or validate its values. Use `attributeSchema('status', null)` to restore type inference.
+
+### Documenting authentication
+
+Filament can't infer a security scheme from middleware. Add `modifyOpenApiUsing()` to the panel above to describe your existing guard or change the API version:
+
+```php
+use Filament\Panel;
+
+Panel::make('staff')
+    ->openApi()
+    ->modifyOpenApiUsing(static function (array $document): array {
+        $document['info']['version'] = '2.0.0';
+        $document['components']['securitySchemes']['token'] = ['type' => 'http', 'scheme' => 'bearer'];
+        $document['security'] = [['token' => []]];
+
+        return $document;
+    });
+```
+
+Use `modifyOpenApiUsing(null)` to remove the callback.
+
 ## Reading a record
 
 Send `Accept: application/vnd.api+json` and the credentials your guard expects. For example, `GET /api/staff/projects/3` returns this [JSON:API 1.1](https://jsonapi.org/format/1.1/) document:
@@ -78,9 +148,9 @@ JSON:API reserves `type` for the resource slug and `id` for the record key as a 
 
 ## Selecting fields
 
-Use `fields[projects]=name,status` on a lookup or list to request specific attributes. Filament returns only the requested attributes you can read. Unknown fields are ignored. `fields[projects]=` returns an empty `attributes` object.
+Use `fields[projects]=name,status` on a lookup or list to request specific attributes. Filament ignores unknown field names and returns only attributes you can read. Invalid names and fieldsets for other resource types return `400`. Use `fields[projects]=` for an empty `attributes` object.
 
-Selecting fields doesn't change the available filters, sorts or pagination. For example, `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
+Selecting fields doesn't change the available filters, sorts or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
 
 ## Reading a list
 

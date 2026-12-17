@@ -1,0 +1,41 @@
+[
+    { "panel": "staff", "caller": "guest", "status": 401 },
+    { "panel": "staff", "caller": "outsider", "status": 403 },
+    { "panel": "office", "caller": "blocked", "status": 200, "paths": {} },
+    {
+        "panel": "office", "caller": "manager", "status": 200,
+        "paths": {
+            "/api/office/projects/{key}": { "fields": ["name", "status", "budget"] },
+            "/api/office/projects": {
+                "fields": ["name", "status", "budget"], "filters": { "cost": null, "status": ["open", "closed"] },
+                "sort": ["name", "-name", "budget", "-budget"], "sizes": [5, 10, 25, 50], "defaultSize": 10
+            }
+        }
+    },
+    {
+        "panel": "office", "caller": "staff", "status": 200,
+        "paths": {
+            "/api/office/projects/{key}": { "fields": ["name", "status"] },
+            "/api/office/projects": {
+                "fields": ["name", "status"], "filters": { "status": ["open", "closed"] },
+                "sort": ["name", "-name"], "sizes": [5, 10, 25, 50], "defaultSize": 10
+            }
+        }
+    },
+    {
+        "panel": "staff", "caller": "manager", "status": 200,
+        "paths": {
+            "/api/staff/projects/{key}": { "fields": ["name", "status"] },
+            "/api/staff/projects": {
+                "fields": ["name", "status"], "filters": { "status": ["open", "closed"] },
+                "sort": ["name", "-name"], "sizes": [5, 10, 25, 50], "defaultSize": 10
+            },
+            "/api/staff/projects/lists/active": {
+                "fields": ["name", "status"], "filters": { "status": ["open", "closed"] },
+                "sort": ["name", "-name"], "defaultSort": "name", "sizes": [2, 5], "defaultSize": 2
+            },
+            "/api/staff/directory/{key}": { "fields": ["name"] },
+            "/api/staff/directory": { "fields": ["name"], "sizes": [2], "defaultSize": 2 }
+        }
+    }
+]

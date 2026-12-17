@@ -28,7 +28,7 @@ fn an_api_cap_removes_sort_and_filter_targets_only_after_validating_the_list() -
     let query = projects.paginate(&()).for_api(Some(&only));
     let (list, fields) = query.selection(&query.layers()?, Some(&|_| true))?;
     assert_eq!(fields.len(), 1);
-    assert_eq!(fields[0].field, "status");
+    assert_eq!(fields[0].column.field, "status");
     assert!(list.filters.is_empty());
     assert!(list.sortable.is_empty());
     assert!(list.sort.is_none());

@@ -1,3 +1,4 @@
+use std::any::TypeId;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
@@ -95,8 +96,13 @@ pub struct Attributes<A> {
 }
 
 pub(super) struct Selected<M: Model> {
-    pub fields: Vec<&'static Field<M>>,
+    pub fields: Vec<SelectedField<M>>,
     pub sortable: BTreeSet<&'static str>,
+}
+
+pub(super) struct SelectedField<M: Model> {
+    pub column: &'static Field<M>,
+    pub value_type: Option<TypeId>,
 }
 
 impl<A> Attributes<A> {
@@ -153,7 +159,10 @@ impl<A> Attributes<A> {
                         "resource attribute [{name}] maps to multiple columns"
                     )));
                 }
-                fields.push(field);
+                fields.push(SelectedField {
+                    column: field,
+                    value_type: attribute.field.value_type,
+                });
             }
         }
         Ok(Selected { fields, sortable })

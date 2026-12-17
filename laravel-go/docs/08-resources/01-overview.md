@@ -198,7 +198,7 @@ By default, a filter uses the attribute of the same name. In this example, `cost
 
 Like a [select field](../forms/select), `Options()` accepts value and label pairs or a `[]forms.SelectOption`. Use `forms.NewSelectOption(project.ID, project.Name)` to compare against the original string or integer ID, even when the caller supplies a string. Give each key a distinct string representation.
 
-To load options only when the caller uses the filter or a table displays it, pass a callback to `Options()`. This example assumes your user model has an `IsAdmin` boolean:
+To load options when a caller uses the filter, a table displays it or Filament generates an OpenAPI document, pass a callback to `Options()`. This example assumes your user model has an `IsAdmin` boolean:
 
 ```go
 import (

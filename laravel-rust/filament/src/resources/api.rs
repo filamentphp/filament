@@ -1,5 +1,7 @@
+pub(crate) mod open_api;
+
 use std::any::Any;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -20,6 +22,8 @@ use super::{
 };
 use crate::forms::BoxFuture;
 
+pub(crate) const MEDIA_TYPE: &str = "application/vnd.api+json";
+
 /// The record and list reads a resource exposes over HTTP.
 #[derive(Clone, Debug)]
 pub struct Api {
@@ -28,6 +32,7 @@ pub struct Api {
     default_list: bool,
     lists: Vec<&'static str>,
     only: Option<Vec<AttributeName>>,
+    attribute_schemas: BTreeMap<&'static str, (AttributeName, Value)>,
 }
 
 impl Api {
@@ -40,6 +45,7 @@ impl Api {
             default_list: true,
             lists: Vec::new(),
             only: None,
+            attribute_schemas: BTreeMap::new(),
         }
     }
 
@@ -84,6 +90,42 @@ impl Api {
         self.only = None;
         self
     }
+
+    /// Describes a response attribute in `OpenAPI` without exposing or validating it.
+    ///
+    /// # Panics
+    /// Panics if the JSON Schema isn't an object or a boolean.
+    #[must_use]
+    pub fn attribute_schema(mut self, name: impl Into<AttributeName>, schema: Value) -> Self {
+        assert!(
+            schema.is_object() || schema.is_boolean(),
+            "invalid attribute schema"
+        );
+        let name = name.into();
+        self.attribute_schemas.insert(name.name, (name, schema));
+        self
+    }
+
+    /// Restores the inferred schema for an attribute.
+    #[must_use]
+    pub fn without_attribute_schema(mut self, name: impl Into<AttributeName>) -> Self {
+        self.attribute_schemas.remove(name.into().name);
+        self
+    }
+
+    fn routes(&self, base: &str, has_list: bool) -> Vec<(String, Endpoint)> {
+        let mut routes = Vec::new();
+        if self.default_list && has_list {
+            routes.push((base.to_owned(), Endpoint::List(None)));
+        }
+        if self.record {
+            routes.push((format!("{base}/{{key}}"), Endpoint::Record));
+        }
+        for &name in &self.lists {
+            routes.push((format!("{base}/lists/{name}"), Endpoint::List(Some(name))));
+        }
+        routes
+    }
 }
 
 impl Default for Api {
@@ -121,12 +163,19 @@ enum Endpoint {
 }
 
 type Read<M, A> = for<'a> fn(&'a Resource<M, A>, &'a Request, Endpoint) -> BoxFuture<'a, Response>;
+type Describe<M, A> = for<'a> fn(
+    &'a Resource<M, A>,
+    &'a Request,
+    &'a str,
+    Vec<(String, Endpoint)>,
+) -> BoxFuture<'a, Map<String, Value>>;
 
 // Capture the typed read before registration erases the model and caller. Direct reads
 // don't require an authenticated user type or a serializable model at registration.
 pub(super) struct Exposure<M: Model, A> {
     settings: Api,
     read: Read<M, A>,
+    describe: Describe<M, A>,
 }
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
@@ -137,31 +186,55 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     where
         A: Authenticatable,
     {
-        self.with_api(api, |resource, request, endpoint| {
-            Box::pin(async move {
-                let user = request_user(request).await?;
-                resource.read(&user, request, endpoint).await
-            })
-        })
+        self.with_api(
+            api,
+            |resource, request, endpoint| {
+                Box::pin(async move {
+                    let user = request_user(request).await?;
+                    resource.read(&user, request, endpoint).await
+                })
+            },
+            |resource, request, panel, routes| {
+                Box::pin(async move {
+                    let user = request_user(request).await?;
+                    open_api::paths(resource, &user, panel, routes).await
+                })
+            },
+        )
     }
 
     /// Configures HTTP reads using verified access added to the request by middleware.
     /// An authenticated user is still required.
     #[must_use]
     pub fn api_from_extension(self, api: impl ApiConfiguration) -> Self {
-        self.with_api(api, |resource, request, endpoint| {
-            Box::pin(async move {
-                let access = request_extension(request)?;
-                resource.read(access, request, endpoint).await
-            })
-        })
+        self.with_api(
+            api,
+            |resource, request, endpoint| {
+                Box::pin(async move {
+                    let access = request_extension(request)?;
+                    resource.read(access, request, endpoint).await
+                })
+            },
+            |resource, request, panel, routes| {
+                Box::pin(async move {
+                    let access = request_extension(request)?;
+                    open_api::paths(resource, access, panel, routes).await
+                })
+            },
+        )
     }
 
-    fn with_api(mut self, api: impl ApiConfiguration, read: Read<M, A>) -> Self {
+    fn with_api(
+        mut self,
+        api: impl ApiConfiguration,
+        read: Read<M, A>,
+        describe: Describe<M, A>,
+    ) -> Self {
         let current = self.api.map_or_default(|api| api.settings);
         self.api = Some(Exposure {
             settings: api.configure(current),
             read,
+            describe,
         });
         self
     }
@@ -246,6 +319,12 @@ struct Meta {
 pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
     fn validate_api(&self, panel: &str);
     fn api_routes(self: Arc<Self>, route: &mut Router, panel: &str);
+    fn open_api_paths<'a>(
+        &'a self,
+        request: &'a Request,
+        panel: &'a str,
+        prefix: &str,
+    ) -> BoxFuture<'a, Map<String, Value>>;
 }
 
 impl<M: Model, A: 'static> Definition for Resource<M, A> {
@@ -253,21 +332,20 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
         let Some(api) = self.api.as_ref().filter(|api| api.settings.enabled) else {
             return;
         };
-        let valid = |part: &str| {
-            !part.is_empty()
-                && part
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-        };
-        assert!(valid(panel), "invalid API panel ID [{panel}]");
+        assert!(valid_segment(panel), "invalid API panel ID [{panel}]");
         assert!(
-            valid(&self.slug) && is_json_api_member(&self.slug),
+            valid_segment(&self.slug) && is_json_api_member(&self.slug),
             "invalid API resource slug [{}]",
             self.slug
         );
+        for (attribute, _) in api.settings.attribute_schemas.values() {
+            attribute
+                .resolve::<M>()
+                .unwrap_or_else(|error| panic!("{error}"));
+        }
         let mut seen = BTreeSet::new();
         for &name in &api.settings.lists {
-            assert!(valid(name), "invalid API list name [{name}]");
+            assert!(valid_segment(name), "invalid API list name [{name}]");
             assert!(seen.insert(name), "duplicate API list [{name}]");
             assert!(self.lists.contains_key(name), "unknown API list [{name}]");
         }
@@ -278,23 +356,37 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
             return;
         };
         let read = api.read;
-        let mut register = |path: &str, endpoint| {
+        let base = format!("/{panel}/{}", self.slug);
+        for (path, endpoint) in api.settings.routes(&base, self.list.is_some()) {
             let resource = Arc::clone(&self);
-            route.get(path, move |request: Request| async move {
+            route.get(&path, move |request: Request| async move {
                 read(&resource, &request, endpoint).await
             });
-        };
-        let base = format!("/{panel}/{}", self.slug);
-        if api.settings.record {
-            register(&format!("{base}/{{key}}"), Endpoint::Record);
-        }
-        if api.settings.default_list && self.list.is_some() {
-            register(&base, Endpoint::List(None));
-        }
-        for &name in &api.settings.lists {
-            register(&format!("{base}/lists/{name}"), Endpoint::List(Some(name)));
         }
     }
+
+    fn open_api_paths<'a>(
+        &'a self,
+        request: &'a Request,
+        panel: &'a str,
+        prefix: &str,
+    ) -> BoxFuture<'a, Map<String, Value>> {
+        if let Some(api) = self.api.as_ref().filter(|api| api.settings.enabled) {
+            let base = format!("{prefix}/{}", self.slug);
+            let routes = api.settings.routes(&base, self.list.is_some());
+            if !routes.is_empty() {
+                return (api.describe)(self, request, panel, routes);
+            }
+        }
+        Box::pin(async { Ok(Map::new()) })
+    }
+}
+
+pub(crate) fn valid_segment(part: &str) -> bool {
+    !part.is_empty()
+        && part
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
 pub(crate) fn is_json_api_member(name: &str) -> bool {

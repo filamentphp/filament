@@ -30,6 +30,7 @@ type ResourceReader interface {
 	Paginate(ctx context.Context, options ...ListOptions) (*pagination.Paginator[Record], error)
 	resourceAPI() API
 	hasList(name string) bool
+	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
 	paginateForAPI(ctx context.Context, only []string, options ListOptions) (*pagination.Paginator[Record], error)
 	paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
 	resourceTable() *Table
@@ -247,6 +248,19 @@ func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...Li
 		return nil, nil, err
 	}
 
+	selection, err := r.resolveList(ctx, read, options...)
+	if err != nil {
+		return nil, nil, err
+	}
+	results, err := selection.definition.apply(ctx, r.query(ctx, nil), selection, r.key.Column)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return results.Map(func(record T) Record { return r.project(record, selection.fields) }), selection, nil
+}
+
+func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ...ListOptions) (*resolvedList, error) {
 	var request ListOptions
 	if len(options) == 1 {
 		request = options[0]
@@ -270,23 +284,15 @@ func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...Li
 		definition = named
 	}
 	if len(options) > 1 || definition == nil {
-		return nil, nil, errors.New("filament: unknown resource list")
+		return nil, errors.New("filament: unknown resource list")
 	}
 
 	fields, err := r.fields(ctx, definition.only)
 	if err != nil {
-		return nil, nil, err
-	}
-	selection, err := definition.resolve(ctx, request, fields, read)
-	if err != nil {
-		return nil, nil, err
-	}
-	results, err := definition.apply(ctx, r.query(ctx, nil), selection, r.key.Column)
-	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
-	return results.Map(func(record T) Record { return r.project(record, fields) }), selection, nil
+	return definition.resolve(ctx, request, fields, read)
 }
 
 func (r *Resource[T]) resourceTable() *Table { return r.table }
@@ -361,6 +367,7 @@ func restrictQuery[T any](ctx context.Context, query *model.Builder[T], key stri
 type resourceField struct {
 	db.Field
 	attribute *Attribute
+	order     int
 }
 
 func nilResourceDefinition(definition any) bool {
@@ -416,7 +423,7 @@ func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]res
 				return nil, err
 			}
 			if !hiddenColumn(reflect.TypeFor[T](), field) {
-				fields[column] = resourceField{field, attribute}
+				fields[column] = resourceField{field, attribute, len(fields)}
 			}
 		}
 	}

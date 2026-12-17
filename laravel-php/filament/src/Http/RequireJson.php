@@ -10,15 +10,17 @@ use Symfony\Component\HttpFoundation\Response;
 class RequireJson
 {
     /** @param Closure(Request): Response $next */
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next, ?string $mode = null): Response
     {
-        if (! $this->supportsContentType($request)) {
+        $mediaType = $mode === 'openapi' ? 'application/json' : JsonApi::MEDIA_TYPE;
+
+        if (($mode !== 'openapi') && ! $this->supportsContentType($request)) {
             $response = response('', 415);
-        } elseif (! $this->acceptsJsonApi($request)) {
+        } elseif (($mode !== 'openapi') && ! $this->acceptsJsonApi($request)) {
             $response = response('', 406);
         } else {
             // Laravel's authentication middleware must return a 401 even without an `Accept` header.
-            $request->headers->set('Accept', JsonApi::MEDIA_TYPE);
+            $request->headers->set('Accept', $mediaType);
             $response = $next($request);
         }
 
@@ -43,7 +45,12 @@ class RequireJson
             }
         }
 
-        $response->headers->set('Content-Type', JsonApi::MEDIA_TYPE);
+        $response->headers->set('Content-Type', $mediaType);
+
+        if ($mode === 'openapi') {
+            $response->headers->set('Cache-Control', 'private, no-store');
+        }
+
         $response->setVary('Accept', false);
 
         return $response;
