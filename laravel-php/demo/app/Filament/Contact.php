@@ -16,9 +16,9 @@ class Contact extends Page
         return 'Contact';
     }
 
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()->components([
+        return $schema->components([
             Form::make('contact')
                 ->submitActionLabel('Save contact')
                 ->fillUsing(static fn (Request $request): array => [

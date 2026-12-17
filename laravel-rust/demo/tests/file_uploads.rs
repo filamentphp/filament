@@ -1,3 +1,5 @@
+mod common;
+
 use laravel::http::client::Attachment;
 use laravel::storage;
 use laravel::testing::prelude::*;
@@ -7,6 +9,7 @@ const PAGE: &str = "/admin/file-uploads";
 
 #[laravel::test]
 async fn saved_gallery_photos_belong_to_the_uploading_session(app: Application) {
+    let app = common::as_admin(&app).await;
     let _disk = storage::fake("local").expect("local disk");
     let upload = app
         .post(PAGE)
@@ -63,8 +66,11 @@ async fn saved_gallery_photos_belong_to_the_uploading_session(app: Application) 
 }
 
 #[laravel::test]
-async fn saved_documents_have_private_links_and_are_separate_from_profile_photos(app: Application) {
-    app.freeze_second();
+async fn saved_documents_have_private_links_and_are_separate_from_profile_photos(
+    application: Application,
+) {
+    application.freeze_second();
+    let app = common::as_admin(&application).await;
     let disk = storage::fake("local").expect("local disk");
     let bytes = b"%PDF-1.7\n%%EOF".to_vec();
     let page = app.get("/admin/file-uploads").await;
@@ -131,7 +137,7 @@ async fn saved_documents_have_private_links_and_are_separate_from_profile_photos
         .await
         .assert_not_found();
 
-    app.travel(301.seconds());
+    application.travel(301.seconds());
     app.get(preview).await.assert_not_found();
     let refreshed = app
         .post(PAGE)

@@ -34,9 +34,9 @@ class Settings extends Page
         return 'Settings';
     }
 
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()->components([
+        return $schema->components([
             Form::make('settings')
                 ->fillUsing(static fn () => Cache::get(self::CACHE_KEY, [
                     'site_name' => 'Filament Demo',

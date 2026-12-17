@@ -1,13 +1,7 @@
 /// <reference path="./virtual-components.d.ts" />
 import type { ResolvedComponent } from '@inertiajs/react'
 
-import { ownValue } from '../core/object'
 import type { ComponentRenderer } from './components'
-
-// Filament's Inertia pages, which the server renders as `filament/<Name>`.
-const pages: Record<string, () => Promise<{ default: ResolvedComponent }>> = {
-    'filament/Page': () => import('./pages/page'),
-}
 
 interface PageObject {
     url: string
@@ -63,9 +57,7 @@ export function createPageResolver(
             }
         }
 
-        const filamentPage = ownValue(pages, name)
-
-        if (!filamentPage) {
+        if (name !== 'filament/Page') {
             return resolveAppPage(name)
         }
 
@@ -77,7 +69,7 @@ export function createPageResolver(
         ] = await Promise.all([
             import('./components'),
             import('virtual:filament/components'),
-            filamentPage(),
+            import('./pages/page'),
         ])
 
         registerComponents(packageComponents)

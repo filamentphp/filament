@@ -136,7 +136,7 @@ Action::make('edit-title')
                             ->required()
                             ->maxLength(80),
                     ])
-                    ->submitActionLabel(null),
+                    ->submitAction(false),
             ];
         })
         ->applyUsing(form: 'editor', callback: static function (array $data, Set $set): void {
@@ -185,7 +185,7 @@ Action::make('edit-title')
         ->fill(['editor' => ['title' => Expression::state('title')]])
         ->schema([
             Form::make('editor')
-                ->submitActionLabel(null)
+                ->submitAction(false)
                 ->schema([TextInput::make('title')->required()]),
         ])
         ->applyUsing(form: 'editor', callback: static function (array $data, Set $set): void {
@@ -255,7 +255,7 @@ Modal::make()
 
 `submit('editor')` targets the form named `editor` in this modal. Cancelling the confirmation leaves the draft open. `close()` dismisses only the current modal.
 
-If you hide the form's Save button with `submitActionLabel(null)`, give the replacement submit action the key `submit` so pressing Enter submits that form.
+If you remove the form's Save button with `submitAction(false)`, give the replacement submit action the key `submit` so pressing Enter submits that form.
 
 ### Working with the parent draft
 

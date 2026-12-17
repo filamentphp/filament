@@ -2,7 +2,7 @@ import { createContext } from 'react'
 
 import type { FormValue, MethodResponse } from '../core/contract'
 import { xsrfToken } from '../core/xsrf'
-import { MethodError } from './method-error'
+import { isMethodResponse, MethodError } from './method-error'
 
 /** The page's `methodsUrl`, which runs its components' methods. */
 export const MethodsUrlContext = createContext<string | null>(null)
@@ -58,7 +58,7 @@ export async function callMethod<Result>(
     }
 
     const data = await response.json().catch(() => null)
-    if (!data || typeof data !== 'object' || !Object.hasOwn(data, 'result')) {
+    if (!isMethodResponse(data)) {
         throw new MethodError('The server response was incomplete.', 0)
     }
 

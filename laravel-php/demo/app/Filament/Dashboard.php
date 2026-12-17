@@ -20,9 +20,9 @@ class Dashboard extends Page
         return 'Dashboard';
     }
 
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()->components([
+        return $schema->components([
             Section::make('Welcome')
                 ->description('Your workspace, built with Laravel PHP.')
                 ->schema([

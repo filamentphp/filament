@@ -25,6 +25,156 @@ function details(columns) {
     }
 }
 
+test('a `checkbox` updates a `simple-header` and sends booleans through a regular form', async (context) => {
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: { state: { weekly: true }, submitActionLabel: 'Save' },
+                schema: [
+                    {
+                        type: 'simple-header',
+                        props: { heading: 'Notifications' },
+                        schema: [
+                            {
+                                type: 'text',
+                                props: {
+                                    content: 'A summary arrives on Fridays.',
+                                },
+                                hiddenWhen: { not: { state: 'weekly' } },
+                            },
+                        ],
+                    },
+                    {
+                        type: 'checkbox',
+                        key: 'settings.weekly',
+                        props: {
+                            name: 'weekly',
+                            label: 'Weekly summary',
+                            inline: true,
+                            helperText: 'Delivered by email.',
+                            extraInputAttributes: { id: 'summary' },
+                            live: { onBlur: false, debounce: null },
+                        },
+                    },
+                ],
+            },
+        ],
+        (request) => {
+            calls.push(request)
+            return request.method === 'submit'
+                ? { result: null, errors: { weekly: 'Keep this enabled.' } }
+                : { result: null }
+        },
+    )
+    const checkbox = page.getByRole('checkbox', { name: 'Weekly summary' })
+    await expect(checkbox).toBeChecked()
+    await expect(checkbox).toHaveAttribute('id', 'summary')
+    await expect(checkbox).toHaveAccessibleDescription('Delivered by email.')
+    const subheading = page.getByText('A summary arrives on Fridays.')
+    await expect(subheading).toBeVisible()
+    await page.getByText('Weekly summary').click()
+    await expect(checkbox).not.toBeChecked()
+    await expect(subheading).toHaveCount(0)
+    await expect.poll(() => calls.length).toBe(1)
+    expect(calls[0]).toMatchObject({
+        method: 'afterStateUpdated',
+        state: { weekly: false },
+    })
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(checkbox).toBeFocused()
+    await expect(checkbox).toHaveAccessibleDescription(
+        'Delivered by email. Keep this enabled.',
+    )
+    await checkbox.press('Space')
+    await expect(subheading).toBeVisible()
+    await expect.poll(() => calls.length).toBe(3)
+    expect(calls[2]).toMatchObject({
+        method: 'afterStateUpdated',
+        state: { weekly: true },
+    })
+})
+
+test('custom types reuse built-in conversion, empty slots and schema visibility', async (context) => {
+    const members = repeater([])
+    members.type = 'members'
+    members.schema.push({
+        type: 'slot',
+        props: { slot: 'addButton' },
+        schema: [],
+    })
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: { mode: 'text', amount: '12.5', members: [] },
+                    submitActionLabel: 'Save',
+                },
+                schema: [
+                    field('mode', 'Mode'),
+                    {
+                        ...field('amount', 'Amount'),
+                        type: 'amount',
+                        expressions: { type: { state: 'mode' } },
+                    },
+                    members,
+                    {
+                        type: 'summary',
+                        props: {},
+                        schema: [
+                            {
+                                type: 'button',
+                                key: 'settings.preview',
+                                props: {
+                                    label: 'Preview',
+                                    hiddenTrigger: true,
+                                },
+                            },
+                            {
+                                type: 'group',
+                                props: {},
+                                schema: [
+                                    {
+                                        type: 'text',
+                                        props: { content: 'Numeric details' },
+                                        hiddenWhen: {
+                                            eq: [
+                                                { state: 'mode' },
+                                                { value: 'text' },
+                                            ],
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+        (request) => {
+            calls.push(request)
+            return { result: null }
+        },
+    )
+
+    await expect(page.getByText('No details')).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Members' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add member' })).toHaveCount(
+        0,
+    )
+    await page.getByLabel('Mode').fill('numeric')
+    await expect(page.getByText('Numeric details')).toBeVisible()
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect.poll(() => calls[0]?.state.amount).toBe(12.5)
+})
+
 test('the demo rating focuses the selected star and sends one update on leaving the group', async (context) => {
     const calls = []
     const page = await schemaPage(

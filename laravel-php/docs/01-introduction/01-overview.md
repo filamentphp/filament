@@ -4,27 +4,30 @@ title: Overview
 
 ## Introduction
 
-Filament for Laravel PHP builds admin panels for [Laravel](https://laravel.com) applications. You describe each page in PHP as a list of components, such as sections, forms and fields, and Filament renders it with React through [Inertia](https://inertiajs.com):
+Filament for Laravel PHP builds admin panels for [Laravel](https://laravel.com) applications. Extend `Page` and add components to the schema in `configureContent()`. Filament renders the page with React through [Inertia](https://inertiajs.com):
 
 ```php
+namespace App\Filament\Pages;
+
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
-use Filament\Panel;
+use Filament\Schema;
 
-Panel::make('admin')
-    ->pages([
-        Page::make('settings')
-            ->title('Settings')
-            ->content([
+class Settings extends Page
+{
+    public function configureContent(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
                 Form::make('settings')
                     ->schema([
                         TextInput::make('site_name')
                             ->required(),
                     ]),
-            ]),
-    ])
-    ->register();
+            ]);
+    }
+}
 ```
 
 > [!WARNING]
@@ -51,6 +54,10 @@ An [infolist](../infolists/overview) displays read-only values with entries, suc
 ## Actions
 
 An [action](../actions/overview) is a button or link in a schema. It can run a server callback, ask for confirmation or open a [modal](../actions/modals) that collects input.
+
+## Resources
+
+A [resource](../resources/overview) describes which records and attributes a caller may read. You can define filters, sorting and named lists without building a page or table.
 
 ## Writing the frontend
 

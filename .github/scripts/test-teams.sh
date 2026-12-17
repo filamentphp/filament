@@ -23,7 +23,7 @@ if [[ ! -f .env ]]; then
     cp .env.example .env
     "${app[@]}" key:generate --no-interaction
 fi
-"${app[@]}" migrate --no-interaction
+"${app[@]}" migrate --seed --no-interaction
 "${app[@]}" serve --host 127.0.0.1 --port 8000 &
 server=$!
 trap 'kill "$server" 2>/dev/null || true; wait "$server" || true' EXIT

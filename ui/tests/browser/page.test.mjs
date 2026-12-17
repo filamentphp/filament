@@ -42,6 +42,7 @@ test('preserved visits keep drafts only for the same methods URL', async (contex
                 },
                 page: {
                     title: name,
+                    simple: url === '?id=3',
                     heading: `${name} ${++visit}`,
                     methodsUrl: `/methods${url}`,
                     schema: [
@@ -88,4 +89,13 @@ test('preserved visits keep drafts only for the same methods URL', async (contex
     const submitted = page.waitForRequest('**/methods?id=2')
     await page.getByRole('button', { name: 'Save' }).click()
     expect((await submitted).postDataJSON().state).toEqual({ name: 'Grace' })
+
+    await page.evaluate(() => window.visit('/edit?id=3'))
+    await expect(page.locator('.fi-simple-main')).toBeVisible()
+    await expect(page.getByRole('navigation')).toHaveCount(0)
+    await expect(page.getByRole('heading')).toHaveCount(0)
+    await input.fill('Asha')
+    const saved = page.waitForRequest('**/methods?id=3')
+    await page.getByRole('button', { name: 'Save' }).click()
+    expect((await saved).postDataJSON().state).toEqual({ name: 'Asha' })
 })

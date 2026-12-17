@@ -4,36 +4,43 @@ namespace Filament\Forms\Components\Concerns;
 
 use Closure;
 use Filament\Context;
-use Filament\Forms\Components\Field;
 
-/**
- * Holds `true` or `false`. Loaded values become booleans as Classic's boolean state cast makes them; submitted values
- * that Laravel's `boolean` rule accepts, and blank ones, become booleans, and any other value fails validation.
- */
 trait HasBooleanState
 {
+    /** @var bool | Closure(mixed ...): bool | null */
+    private bool | Closure | null $shouldFixIndistinctState = null;
+
     /**
      * Inside a repeater item, checking the field unchecks it in the repeater's other items.
      * Also makes the field `distinct()` and `live()`.
      */
     public function fixIndistinctState(bool | Closure $condition = true): static
     {
-        $this->distinct($condition);
-        $this->live($condition);
+        if ($this->shouldFixIndistinctState === null) {
+            $shouldFix = static function (self $component, Context $context): bool {
+                $isolated = clone $context;
+                $isolated->state = clone $context->state;
 
-        $this->afterStateUpdated(static function (Field $component, Context $context, mixed $state) use ($condition): void {
-            if ($state !== true || ! $context->evaluateBoolean($condition, $component)) {
-                return;
-            }
-
-            foreach ($component->getSiblingRepeaterItemStates($context) as $path => $siblingState) {
-                if ($siblingState === true) {
-                    $context->set("/{$path}", false);
+                return $component->evaluateBoolean($component->shouldFixIndistinctState ?? false, $isolated);
+            };
+            $this->distinct($shouldFix);
+            $this->afterStateUpdated(static function (self $component, Context $context, mixed $state) use ($shouldFix): void {
+                if ($state !== true || ! $shouldFix($component, $context)) {
+                    return;
                 }
-            }
-        });
 
-        return $this;
+                foreach ($component->getSiblingRepeaterItemStates($context) as $path => $siblingState) {
+                    // The last selection wins when several clicks arrive together.
+                    if ($siblingState === true && ! isset($context->laterUpdates[$path])) {
+                        $context->set("/{$path}", false);
+                    }
+                }
+            });
+        }
+
+        $this->shouldFixIndistinctState = $condition;
+
+        return $this->live($condition);
     }
 
     public function toBrowser(Context $context, mixed $value): mixed
@@ -43,9 +50,13 @@ trait HasBooleanState
 
     public function toSubmitted(Context $context, mixed $value): mixed
     {
+        if ($value === null || (is_string($value) && blank($value))) {
+            return $this->isRequired($context) ? null : false;
+        }
+
         return match ($value) {
             true, 1, '1' => true,
-            false, 0, '0', '', null => false,
+            false, 0, '0' => false,
             default => $value,
         };
     }

@@ -385,6 +385,19 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	// Settings isolate their callbacks; only visible custom props need a copy.
 	ctx = newContext(ctx, ctx.State)
 
+	wrapper, err := f.wrapperProps(ctx)
+	if err != nil {
+		return wireNode{}, err
+	}
+	if err := f.hints.hintProps(ctx, wrapper); err != nil {
+		return wireNode{}, err
+	}
+	wrapperProps, wrapperExprs, err := resolveProps(ctx, wrapper)
+	if err != nil {
+		return wireNode{}, err
+	}
+	resolved.fixedInlineLabel = wrapperProps["inlineLabel"] == true && wrapperExprs["inlineLabel"] == nil
+
 	own, err := f.Props(ctx, resolved)
 	if err != nil {
 		return wireNode{}, err
@@ -469,17 +482,6 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		}
 	}
 
-	wrapper, err := f.wrapperProps(ctx)
-	if err != nil {
-		return wireNode{}, err
-	}
-	if err := f.hints.hintProps(ctx, wrapper); err != nil {
-		return wireNode{}, err
-	}
-	wrapperProps, wrapperExprs, err := resolveProps(ctx, wrapper)
-	if err != nil {
-		return wireNode{}, err
-	}
 	maps.Copy(props, wrapperProps)
 	for name, expr := range wrapperExprs {
 		exprs = withExpr(exprs, name, expr)

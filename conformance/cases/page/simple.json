@@ -1,0 +1,103 @@
+{
+    "description": "A simple page uses the ordinary panel's methods with the page query and a centered form. It has no navigation item by default.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/navigation/welcome?project=42",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "component": "filament/Page",
+                    "props": {
+                        "page": {
+                            "simple": true,
+                            "title": "Welcome",
+                            "heading": "Welcome",
+                            "methodsUrl": "/navigation/welcome?project=42",
+                            "schema": [
+                                {
+                                    "type": "center",
+                                    "props": { "maxWidth": "lg" },
+                                    "schema": [
+                                        {
+                                            "type": "form",
+                                            "key": "project",
+                                            "props": {
+                                                "localItems": {
+                                                    "fields": {
+                                                        "tasks": {
+                                                            "mode": "create",
+                                                            "limit": 100
+                                                        }
+                                                    },
+                                                    "schema": [
+                                                        "$any",
+                                                        {
+                                                            "type": "repeater",
+                                                            "schema": [
+                                                                {
+                                                                    "schema": [
+                                                                        {
+                                                                            "type": "center",
+                                                                            "expressions": {
+                                                                                "maxWidth": {
+                                                                                    "if": [
+                                                                                        {
+                                                                                            "filled": {
+                                                                                                "state": "tasks.__fi__.title"
+                                                                                            }
+                                                                                        },
+                                                                                        {
+                                                                                            "value": "md"
+                                                                                        },
+                                                                                        {
+                                                                                            "value": "sm"
+                                                                                        }
+                                                                                    ]
+                                                                                }
+                                                                            },
+                                                                            "$etc": true
+                                                                        }
+                                                                    ],
+                                                                    "$etc": true
+                                                                }
+                                                            ],
+                                                            "$etc": true
+                                                        }
+                                                    ],
+                                                    "$etc": true
+                                                },
+                                                "$etc": true
+                                            },
+                                            "$etc": true
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/navigation/welcome?project=42",
+                "json": {
+                    "component": "project",
+                    "method": "submit",
+                    "state": { "name": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "errors": { "name": "$any" }, "$etc": true }
+            }
+        }
+    ]
+}

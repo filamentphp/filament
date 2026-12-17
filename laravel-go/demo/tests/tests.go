@@ -6,6 +6,8 @@ import (
 	"go.laravel.com/laraveltest"
 
 	"app/bootstrap"
+	"app/database/factories"
+	"app/models"
 )
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
@@ -33,4 +35,17 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 	}, with...)
 
 	return laraveltest.New(t, bootstrap.Options(), with...)
+}
+
+func AsAdmin(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
+	t.Helper()
+
+	client := New(t, with...)
+	admin := client.Create(factories.User.State(factories.Admin))
+
+	return client.ActingAs(&admin)
+}
+
+func AnotherBrowser(client *laraveltest.Client) *laraveltest.Client {
+	return client.NewBrowser().ActingAs(models.CurrentUser(client.Context()))
 }

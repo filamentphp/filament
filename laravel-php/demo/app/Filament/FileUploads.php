@@ -60,9 +60,9 @@ class FileUploads extends Page
         return 'File uploads';
     }
 
-    public function getContent(): Schema
+    public function configureContent(Schema $schema): Schema
     {
-        return Schema::make()->components([
+        return $schema->components([
             Section::make('Profile photos')
                 ->description('Crop your avatar and arrange your gallery. Photos are saved for this browser session.')
                 ->schema([

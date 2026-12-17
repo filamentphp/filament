@@ -22,6 +22,8 @@ mod page;
 mod panel;
 pub mod persistence;
 pub mod props;
+#[cfg(feature = "database")]
+pub mod resources;
 pub mod schemas;
 mod size;
 mod slide_over_position;
@@ -43,7 +45,7 @@ pub use html_string::HtmlString;
 pub use icon_position::IconPosition;
 pub use icon_size::IconSize;
 pub use page::Page;
-pub use panel::Panel;
+pub use panel::{Panel, auth};
 pub use schemas::Schema;
 pub use size::Size;
 pub use slide_over_position::SlideOverPosition;

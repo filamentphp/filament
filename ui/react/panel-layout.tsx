@@ -3,12 +3,34 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu'
 import { type ReactNode, useState } from 'react'
 
 import type { Page, Panel } from '../core/contract'
+import { ButtonScopeContext } from './action'
 import { Icon } from './icon'
+import { Schema } from './schema'
 
 export interface PanelLayoutProps {
     panel: Panel
     page: Page
     children: ReactNode
+}
+
+export function PanelActions({
+    panel,
+    className,
+}: {
+    panel: Panel
+    className: string
+}) {
+    if (!panel.actions?.length) return null
+
+    return (
+        <ButtonScopeContext.Provider value={{ inertia: true }}>
+            <Schema
+                className={className}
+                schema={panel.actions}
+                layout={{ alignment: 'center', gap: 'compact' }}
+            />
+        </ButtonScopeContext.Provider>
+    )
 }
 
 function ItemContent({
@@ -138,6 +160,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                             )
                         })}
                     </ul>
+                    <PanelActions panel={panel} className="fi-topbar-end" />
                 </nav>
             </div>
             <div className="fi-main-ctn">

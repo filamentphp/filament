@@ -19,6 +19,8 @@ func TestLocalItemsRenderNestedPreviewsAndScopedExpressionsEvenWhenEmpty(t *test
 				forms.NewSelect("role").Options([]forms.SelectOption{forms.NewSelectOption("member", "Member")}).
 					Default("member").Required(filament.State("../../name").IsFilled()),
 			}),
+			forms.NewCheckbox("active").Default(true),
+			forms.NewHidden("source").Default("directory"),
 		}),
 		schemas.NewSection("Directory").Schema(filament.NewSchema(
 			infolists.NewRepeatableEntry("teams").Grid(2).Schema([]filament.Component{
@@ -45,6 +47,8 @@ func TestLocalItemsRenderNestedPreviewsAndScopedExpressionsEvenWhenEmpty(t *test
 		}).
 		AssertProp(local+"state", map[string]any{
 			"teams.__fi__.name":                "",
+			"teams.__fi__.active":              true,
+			"teams.__fi__.source":              "directory",
 			"teams.__fi__.members":             []string{"__fi__"},
 			"teams.__fi__.members.__fi__.role": "member",
 		}).
@@ -158,6 +162,7 @@ func TestLocalItemsKeepPositionsAndPreviewBindingsWithoutRenderingUnrelatedCompo
 
 func TestLocalItemsSkipServerDefaultsOnlyForTheCollectionAddingThatField(t *testing.T) {
 	for _, field := range []filament.Field{
+		forms.NewCheckbox("active").Default(func(*filament.Context) (bool, error) { panic("default") }),
 		forms.NewTextInput("name").Default(func(*filament.Context) (string, error) { panic("default") }),
 		forms.NewTextInput("name").FillUsing(func(*filament.Context, any) (any, error) { panic("fill") }),
 		forms.NewSelect("roles").Default(func(*filament.Context) ([]string, error) { panic("default") }),

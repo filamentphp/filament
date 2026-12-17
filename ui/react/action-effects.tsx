@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react'
 import {
     Toast,
     ToastRegion,
@@ -64,11 +65,30 @@ export function navigate(
         postToUrl,
         openUrlInNewTab,
     }: Pick<ActionProps, 'postToUrl' | 'openUrlInNewTab'>,
+    inertia = false,
 ) {
     if (postToUrl) {
         const destination = new URL(url, document.baseURI)
         if (destination.origin !== location.origin)
             throw new Error('POST navigation requires a same-origin URL.')
+        if (inertia && !openUrlInNewTab) {
+            return new Promise<void>((resolve) => {
+                let started = false
+                router.post(
+                    destination,
+                    {},
+                    {
+                        onStart: () => {
+                            started = true
+                        },
+                        onFinish: () => resolve(),
+                    },
+                )
+                // Cancelling `inertia:before` skips `onFinish`.
+                if (!started) resolve()
+            })
+        }
+
         const form = document.createElement('form')
         form.method = 'post'
         form.action = destination.href

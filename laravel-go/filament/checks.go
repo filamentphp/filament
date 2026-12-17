@@ -14,7 +14,7 @@ import (
 // the order they're defined, or nil when it can. Each problem is listed once,
 // however many times it repeats. laravel-go names the package in front of the
 // error, so the problems don't.
-func (p *Panel) check(filesystems config.Filesystems) (map[*Page]int64, error) {
+func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map[*Page]int64, error) {
 	var problems []error
 	uploadLimits := map[*Page]int64{}
 
@@ -28,16 +28,38 @@ func (p *Panel) check(filesystems config.Filesystems) (map[*Page]int64, error) {
 		}
 	}
 
+	pages := slices.Clip(p.pages)
 	slugs := map[string]int{}
+	if p.auth != nil {
+		list(p.auth.checkAuth()...)
+	}
+	if p.login {
+		actions, err := resolveTree(p.actions, nil, resolveMode{})
+		if err != nil {
+			return nil, err
+		}
+		actionProblems, err := actions.check(location{"panel", p.id})
+		if err != nil {
+			return nil, err
+		}
+		list(actionProblems...)
+		for _, screen := range screens {
+			pages = append(pages, screen.page)
+		}
+		slugs["logout"] = 1
+	} else if p.registration || p.passwordReset || p.verification || p.loginPage != nil || p.logoutAction != nil || p.registrationPage != nil ||
+		p.requestPasswordResetPage != nil || p.resetPasswordPage != nil || p.emailVerificationPage != nil {
+		list(location{"panel", p.id}.problem("built-in account pages require Login"))
+	}
 
-	for _, page := range p.pages {
+	for _, page := range pages {
 		pageAt := location{"panel", p.id}.and("page", page.slug)
 
 		if slugs[page.slug]++; slugs[page.slug] == 2 {
 			list(pageAt.problem("another page in the panel has the same slug"))
 		}
 
-		resolved, err := resolveTree(page.content, nil, resolveMode{})
+		resolved, err := resolveTree(page.content, nil, resolveMode{page: true})
 		if err != nil {
 			return nil, err
 		}
@@ -135,7 +157,7 @@ func (t *tree) check(pageAt location) ([]error, error) {
 // can't hold another's, except a repeater's, which holds its items'. A
 // repeater's items show as `*`.
 func (f *formSettings) check(formAt location, key string) ([]error, error) {
-	resolved, err := resolveTree(f.schema, levels(key), resolveMode{})
+	resolved, err := resolveTree(f.schemaWithActions(), levels(key), resolveMode{})
 	if err != nil {
 		return nil, err
 	}

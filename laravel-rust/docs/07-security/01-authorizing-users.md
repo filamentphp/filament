@@ -4,7 +4,7 @@ title: Authorizing users
 
 ## Introduction
 
-A panel's [middleware](../panels/overview#protecting-a-panel) decides who may open the panel and send its requests. It doesn't decide what each user may see or change inside it. Your callbacks decide that, from the request.
+A panel's [access policy](../panels/authentication) or [middleware](../panels/overview#protecting-a-panel) decides who may open the panel and send its requests. Your callbacks decide what each user may see or change inside it.
 
 ## Treating browser input as untrusted
 
@@ -16,7 +16,7 @@ Validation checks values against your fields' settings and [rules](../forms/vali
 
 ## Reading the user from the request
 
-Read the signed-in user from `context.request()`, and use it to authorize or scope what a callback returns, such as the records a select may search:
+Use the request to check the signed-in user's permissions. Both panel login and your application's middleware use [Laravel Rust's authentication guard](../panels/authentication):
 
 ```rust
 use filament::Context;
@@ -33,6 +33,10 @@ Section::new("Administration")
         context.request().can(PostPolicy::update, &*post).await
     })
 ```
+
+If you're editing another user, use `context.request().user::<User>().await?` for the signed-in user and `context.subject::<User>()?` for the [record being edited](../forms/subjects). The user lookup returns `None` for guests and fails if you haven't configured a guard for `User`.
+
+Root model persistence requires [`authorize_using()`](../forms/persistence#resolving-and-authorizing-records). Actions run without a permission check unless you [authorize them separately](../actions/overview#authorizing-and-controlling-execution).
 
 Never decide what a user may see or change from the form's state alone.
 

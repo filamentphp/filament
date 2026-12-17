@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strconv"
 	"unicode/utf8"
 
 	"go.laravel.com/validation"
@@ -23,6 +24,27 @@ func TextOrNull(text string) any {
 	}
 
 	return text
+}
+
+// PositiveOrNull sends nonpositive limits as null.
+func PositiveOrNull(number int) any {
+	if number <= 0 {
+		return nil
+	}
+
+	return number
+}
+
+// TextOf returns a filled number or bool as text and any other value as it is.
+func TextOf(value any) any {
+	switch value := value.(type) {
+	case json.Number:
+		return value.String()
+	case bool:
+		return strconv.FormatBool(value)
+	}
+
+	return value
 }
 
 // RequestError distinguishes a malformed request from correctable action input.

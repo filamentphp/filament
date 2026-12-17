@@ -361,17 +361,10 @@ func checkBreakpoints[V any](values map[string]V) {
 	}
 }
 
-// contentText renders the defaults of schemas.Text without importing the schemas package.
-type contentText[T string | HTMLString] struct{ content T }
-
-func (t contentText[T]) Node() Node {
-	return Node{Type: "text", Props: map[string]any{"content": t.content, "color": ColorGray, "size": nil, "weight": nil, "badge": false}}
-}
-
 func textComponents[T string | HTMLString](items []T) []Component {
 	components := make([]Component, len(items))
 	for index, item := range items {
-		components[index] = contentText[T]{item}
+		components[index] = NewText(item)
 	}
 
 	return components
@@ -384,9 +377,9 @@ func fixedSchema[V fixedSlotContent](value V) *Schema {
 func schemaSetting[V SlotContent](value V) Prop[*Schema] {
 	switch value := any(value).(type) {
 	case string:
-		return fixed(NewSchema(contentText[string]{value}))
+		return fixed(NewSchema(NewText(value)))
 	case HTMLString:
-		return fixed(NewSchema(contentText[HTMLString]{value}))
+		return fixed(NewSchema(NewText(value)))
 	case []string:
 		return fixed((&Schema{}).Components(value))
 	case []HTMLString:

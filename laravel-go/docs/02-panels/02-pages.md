@@ -24,9 +24,75 @@ filament.NewPage("dashboard").
 	})
 ```
 
-Filament renders every page with its shared `filament/Page` frontend page, so you don't need to write a React page.
+Filament renders pages registered through `Pages()` with `filament/Page`, so you don't need to write a React page.
 
 To [set the layout](../schemas/layouts#grid-system), pass a `*filament.Schema` to `Content()` instead of a slice, such as `filament.NewSchema(components...).Columns(2)`.
+
+## Using a simple page
+
+Use `NewSimplePage()` to fill the screen without the panel navigation or page header. Add it alongside other pages in `Pages()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+filament.NewPanel("admin").
+	Pages(
+		filament.NewPage("dashboard"),
+		filament.NewSimplePage("welcome").
+			Content([]filament.Component{
+				schemas.NewCenter().
+					MaxWidth(filament.WidthMedium).
+					Schema([]filament.Component{
+						schemas.NewSimpleHeader("Welcome to your workspace"),
+					}),
+			}),
+	)
+```
+
+Simple pages use the same middleware, access checks, forms and actions as other pages. To link to a simple page from the panel navigation, call `RegisterNavigation(true)` on it.
+
+The title sets the browser title. Instead of `Heading()` and `Subheading()`, use a [simple header](../schemas/layouts#adding-a-simple-header) and its child schema to place the heading and subheading.
+
+`NewSimplePage()` returns a `*filament.Page`, so you may also [define a page function](#defining-a-page-function). Register [authentication pages](authentication) through `Login[models.User]()` and the other authentication methods instead of `Pages()`.
+
+## Submitting a form directly
+
+Use `SubmitDirectly(true)` on a form to send its fields only when the user submits it. Filament validates the fields, applies their transformations and calls `SubmitUsing()` before redirecting to the same page with its query string:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+filament.NewPage("project-preferences").
+	Content([]filament.Component{
+		forms.NewForm("preferences").
+			SubmitDirectly(true).
+			Schema([]filament.Component{
+				forms.NewTextInput("project_name").
+					Required(true),
+			}).
+			SubmitUsing(func(ctx *filament.Context, data struct {
+				ProjectName string `json:"project_name"`
+			}) error {
+				ctx.Request().Session().Put("project_name", data.ProjectName)
+
+				return nil
+			}),
+	})
+```
+
+You may place multiple direct and ordinary forms on the same page. If validation fails, Filament returns the errors without flashing the directly submitted values to the session.
+
+By default, Inertia sends only the first error per field after the redirect. To [show every validation message](../forms/validation#showing-every-validation-message) on a direct form, call `ShowAllValidationMessages(true)` on the field and set `AllErrors: true` on your `inertia.Middleware`.
+
+Only page forms can submit directly. Use ordinary forms in mounted surfaces such as modals.
+
+Direct forms don't support live updates, component methods or submit action arguments. Use fixed options for selects. Use an ordinary form for model persistence, components with uploads and fields with item schemas, such as repeaters.
 
 ## Defining a page function
 
@@ -88,7 +154,7 @@ filament.NewPage("site-settings")
 
 ## Customizing the page heading
 
-The heading at the top of the page defaults to the title. To change it, use `Heading()`:
+On pages with a panel header, the heading defaults to the title. To change it, use `Heading()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"

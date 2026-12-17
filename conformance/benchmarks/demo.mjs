@@ -11,12 +11,13 @@ const ticks = Number(execFileSync('getconf', ['CLK_TCK']))
 const pages = [
     'dashboard',
     'sections',
-    'site',
     'contact',
     'publishing',
-    'billing',
     'teams',
     'projects',
+    'file-uploads',
+    'site',
+    'billing',
     'settings',
 ]
 
@@ -44,7 +45,7 @@ function browser() {
     const cookies = new Map()
     let version
     return async (page, payload) => {
-        const html = page === 'dashboard'
+        const html = page === 'dashboard' || page === 'login'
         const headers = {
             Cookie: [...cookies]
                 .map(([key, value]) => `${key}=${value}`)
@@ -72,7 +73,9 @@ function browser() {
                     method: payload ? 'POST' : 'GET',
                 },
                 (response) => {
-                    if (response.statusCode !== 200)
+                    const expected =
+                        page === 'login' && payload ? [302, 303] : [200]
+                    if (!expected.includes(response.statusCode))
                         return reject(
                             new Error(`${page}: HTTP ${response.statusCode}`),
                         )
@@ -97,6 +100,7 @@ function browser() {
             outgoing.on('error', reject).end(payload && JSON.stringify(payload))
         })
         const latency = performance.now() - start
+        if (page === 'login') return
         const data = JSON.parse(
             html
                 ? body.match(
@@ -107,8 +111,15 @@ function browser() {
         if (html) version = data.version
         if (!payload) {
             assert.equal(data.component, 'filament/Page')
+            const items = data.props.panel.navigation.flatMap(
+                (group) => group.items,
+            )
+            assert.deepEqual(
+                items.map((item) => item.url),
+                pages.map((name) => `/admin/${name}`),
+            )
             assert.equal(
-                data.props.panel.navigation.find((item) => item.active).url,
+                items.find((item) => item.active).url,
                 `/admin/${page}`,
             )
         }
@@ -164,12 +175,10 @@ const workloads = [
 
 const sessions = Array.from({ length: clients }, browser)
 for (const visit of sessions) {
+    await visit('login')
+    await visit('login', { email: 'admin@example.com', password: 'password' })
     for (const page of pages) {
-        const { data } = await visit(page)
-        assert.deepEqual(
-            data.props.panel.navigation.map((item) => item.url),
-            pages.map((name) => `/admin/${name}`),
-        )
+        await visit(page)
     }
     const { data } = await visit('projects', {
         component: 'project',

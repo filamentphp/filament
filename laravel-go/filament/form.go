@@ -10,11 +10,23 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
+
+// Form is the form builder shared by forms.NewForm and account pages.
+type Form struct{ FormBase[*Form] }
+
+// NewForm returns a form addressed by key in the surrounding schema.
+func NewForm(key string) *Form {
+	form := &Form{}
+	form.FormBase = NewFormBase(form, key)
+
+	return form
+}
 
 // FormBase lets a custom builder add settings to a form while keeping the
 // built-in form renderer, state and submission methods.
@@ -50,6 +62,10 @@ type formSettings struct {
 	schema                *Schema
 	childLayout           schemaLayoutOverrides
 	submitActionLabel     Prop[string]
+	submitAction          func(*Action) *Action
+	submitActionRemoved   bool
+	submitActionSlot      func() *slot
+	submitDirectly        bool
 	fillUsing             func(ctx *Context) (any, error)
 	submitUsing           func(ctx *Context) (any, error)
 	maxItemsForProcessing Prop[int]
@@ -253,12 +269,31 @@ func (f *FormBase[Self]) MaxItemsForProcessing[V int | func(ctx *Context) (int, 
 	return f.self
 }
 
-// SubmitActionLabel sets the label of the submit button: a string, or a
-// callback that works it out from ctx and the form's initial state each time
-// the page renders, such as "Create" or "Save" for a new or an existing
-// record.
+// SubmitActionLabel sets the submit button's label from a string, a callback
+// or an expression. An empty string hides the button.
 func (f *FormBase[Self]) SubmitActionLabel[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	f.submitActionLabel = NewProp[string](label)
+	f.prepareSubmitAction()
+
+	return f.self
+}
+
+// SubmitAction customizes a fresh submit action with the form's label.
+// The callback may return a replacement or nil to keep the modified action.
+// Pass false to remove the button or true to restore the default.
+func (f *FormBase[Self]) SubmitAction[V func(*Action) *Action | bool](action V) Self {
+	f.submitAction, _ = any(action).(func(*Action) *Action)
+	f.submitActionRemoved = any(action) == false
+	f.prepareSubmitAction()
+
+	return f.self
+}
+
+// SubmitDirectly posts a page form's fields only on submission, without
+// component methods, live updates or model persistence. Use SubmitUsing for
+// the operation. Forms in mounted surfaces must use ordinary submission.
+func (f *FormBase[Self]) SubmitDirectly(condition bool) Self {
+	f.submitDirectly = condition
 
 	return f.self
 }
@@ -328,7 +363,33 @@ type formProps struct {
 	ExtraAttributes   map[string]any `json:"extraAttributes,omitempty"`
 	State             map[string]any `json:"state"`
 	SubmitActionLabel any            `json:"submitActionLabel"`
+	SubmitDirectly    bool           `json:"submitDirectly,omitzero"`
 	LocalItems        *localItems    `json:"localItems,omitempty"`
+}
+
+func (f *formSettings) prepareSubmitAction() {
+	label, configure := f.submitActionLabel, f.submitAction
+	f.submitActionSlot = nil
+	if text, fixed := label.Value(); configure == nil || (fixed && text == "") {
+		return
+	}
+	// Only configure the final declaration, once across all resolutions of this form.
+	f.submitActionSlot = sync.OnceValue(func() *slot {
+		action := NewAction("submit").Submit()
+		action.label = label
+
+		return footerSlot("submitAction", NewSchema(configureFooterAction(action, configure)))
+	})
+}
+
+func (f *formSettings) schemaWithActions() *Schema {
+	if f.submitActionSlot == nil {
+		return f.schema
+	}
+	schema := f.schema.snapshot()
+	schema.components = append(schema.components, f.submitActionSlot())
+
+	return schema
 }
 
 // tree returns the form's components resolved for state, the values of the
@@ -341,11 +402,11 @@ func (f *formSettings) tree(ctx context.Context, key string, state *FormState) (
 		return resolved, nil
 	}
 
-	mode := resolveMode{live: true, ctx: ctx, state: state}
+	mode := resolveMode{live: true, direct: f.submitDirectly, ctx: ctx, state: state}
 	if f.persistence != nil {
 		mode.owner = ctx.(*Context).subject
 	}
-	resolved, err := resolveTree(f.schema, levels(key), mode)
+	resolved, err := resolveTree(f.schemaWithActions(), levels(key), mode)
 	if err != nil {
 		return nil, err
 	}
@@ -387,9 +448,12 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	around := whereOf(ctx)
 	around.tree = resolved
 
-	submitActionLabel, err := f.submitActionLabel.resolve(at(ctx, around, state), state)
-	if err != nil {
-		return wireNode{}, err
+	var submitActionLabel string
+	if !f.submitActionRemoved && f.submitAction == nil {
+		submitActionLabel, err = f.submitActionLabel.resolve(at(ctx, around, state), state)
+		if err != nil {
+			return wireNode{}, err
+		}
 	}
 
 	held, err := flat(ctx, resolved, state)
@@ -405,14 +469,32 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	surfaces, err := f.surfaces.render(at(ctx, around, state))
 
 	return wireNode{
-		Type:         "form",
-		Key:          key,
-		ColumnSpan:   f.columnSpan,
-		Props:        formProps{ExtraAttributes: attributes, State: held, SubmitActionLabel: wire.TextOrNull(submitActionLabel), LocalItems: f.localItems(ctx, resolved, children)},
+		Type:       "form",
+		Key:        key,
+		ColumnSpan: f.columnSpan,
+		Props: formProps{
+			ExtraAttributes: attributes, State: held, SubmitActionLabel: wire.TextOrNull(submitActionLabel),
+			SubmitDirectly: f.submitDirectly, LocalItems: f.localItems(ctx, resolved, children),
+		},
 		Schema:       children,
 		SchemaLayout: f.childLayout.apply(f.schema.wireLayout()),
 		Surfaces:     surfaces,
 	}, err
+}
+
+// A direct POST validates and submits without draft updates or a reload.
+func (f *formSettings) submitOnce(ctx context.Context, key string, input map[string]any) error {
+	bound, state, _, err := f.requestTree(ctx, key, f.submittedSource(input, true))
+	if err != nil {
+		return err
+	}
+
+	failure, err := f.handleSubmit(bound, key, state, NewFormState(nil), &methodRequest{State: input}, nil, nil, nil)
+	if failure != nil {
+		return failure.inputError(key)
+	}
+
+	return err
 }
 
 // handleSubmit validates state and passes the values of the enabled, visible
@@ -592,7 +674,11 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			}
 
 			if message != "" {
-				invalid[entry.path] = message
+				if fieldResolved.showAll {
+					invalid[entry.path] = []string{message}
+				} else {
+					invalid[entry.path] = message
+				}
 				if _, text := value.(string); text {
 					validating.Set(entry.path, value)
 				}
@@ -738,7 +824,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	}
 
 	// Parent validation collects the transformed values but never saves them.
-	if response == nil {
+	if response == nil && request.Method != "" {
 		return nil, nil
 	}
 
@@ -757,6 +843,11 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			writing.mount = arguments
 		}
 		result, err = f.submitUsing(writing)
+	}
+	// A direct POST needs the original validation errors, including the bag
+	// and every message, rather than a component method's response.
+	if response == nil {
+		return nil, err
 	}
 	// A failed handoff cannot undo a completed submission.
 	request.saved = err == nil && saving
@@ -803,6 +894,25 @@ type itemScope struct {
 // Each submitted list maps positions to item keys, including the field name
 // a simple repeater drops. Nested lists are keyed by their browser paths.
 type submittedLists map[string][]string
+
+func (s *submissionErrors) inputError(key string) error {
+	var invalid validation.Errors
+	for path, messages := range s.Errors {
+		switch messages := messages.(type) {
+		case string:
+			invalid.Add(path, messages)
+		case []string:
+			for _, message := range messages {
+				invalid.Add(path, message)
+			}
+		}
+	}
+	for _, message := range s.FormErrors {
+		invalid.Add(key, message)
+	}
+
+	return &web.InputError{Fields: invalid}
+}
 
 func (s submittedLists) validationErrors(err error) *submissionErrors {
 	inputError, ok := errors.AsType[*web.InputError](err)
@@ -1373,19 +1483,7 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 			return nil, err
 		}
 		if failure != nil {
-			var invalid validation.Errors
-			for path, messages := range failure.Errors {
-				switch messages := messages.(type) {
-				case string:
-					invalid.Add(path, messages)
-				case []string:
-					for _, message := range messages {
-						invalid.Add(path, message)
-					}
-				}
-			}
-
-			return nil, &web.InputError{Fields: invalid}
+			return nil, failure.inputError(key)
 		}
 		item, _ := values.Get(path).(map[string]any)
 		if item == nil {

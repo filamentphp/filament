@@ -24,7 +24,12 @@ impl Form {
         old: &Map<String, Value>,
     ) -> laravel::Result<HashMap<String, HashSet<String>>> {
         let mut ran = HashMap::new();
+        let mut later =
+            (updated.len() > 1).then(|| Arc::new(updated.iter().cloned().collect::<HashSet<_>>()));
         for path in updated {
+            if let Some(later) = &mut later {
+                Arc::make_mut(later).remove(path);
+            }
             // The hooks before may have changed which fields there are.
             let tree = self.tree(context, key, context.state()).await?;
             let indexes: Vec<usize> = tree.fields_at(path).map(|(index, _)| index).collect();
@@ -58,7 +63,9 @@ impl Form {
                         }
                         None => Value::Null,
                     };
-                    hook.run(here.with_old(old)).await?;
+                    let mut here = here.with_old(old);
+                    here.later_updates = later.clone();
+                    hook.run(here).await?;
                     ran.entry(path.clone())
                         .or_insert_with(HashSet::new)
                         .insert(entry.key.clone().expect("a field has a key"));

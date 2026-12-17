@@ -2,6 +2,7 @@ package filament_test
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -25,6 +26,50 @@ func TestAPanelRedirectsToItsFirstPage(t *testing.T) {
 
 	client.WithoutRedirects().Get("/admin").AssertRedirect("/admin/posts")
 	client.Get("/admin/users").AssertOK()
+}
+
+func TestSimplePagesOnlyAppearInNavigationWhenEnabled(t *testing.T) {
+	client := newClient(t, filament.NewPanel("admin").Pages(
+		filament.NewSimplePage("onboarding"),
+		filament.NewPage("dashboard"),
+		filament.NewSimplePage("welcome").RegisterNavigation(true),
+	))
+
+	client.WithoutRedirects().Get("/admin").AssertRedirect("/admin/dashboard")
+	client.Get("/admin/dashboard").AssertPropMissing("page.simple").
+		AssertProp("panel.navigation.0.items", []map[string]any{
+			{"label": "Dashboard", "url": "/admin/dashboard", "active": true},
+			{"label": "Welcome", "url": "/admin/welcome", "active": false},
+		})
+	client.Get("/admin/onboarding").AssertOK().AssertProp("page.simple", true)
+	client.Get("/admin/welcome").AssertOK().AssertProp("page.simple", true)
+}
+
+func TestADirectFormKeepsThePageQueryAndLeavesSiblingMethodsAlone(t *testing.T) {
+	var submissions []map[string]any
+	form := forms.NewForm("invitation + café").SubmitDirectly(true).Schema(filament.NewSchema(forms.NewTextInput("code").Required(true).MinLength(5))).
+		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
+			submissions = append(submissions, values)
+
+			return nil
+		})
+	client := newClient(t, filament.NewPanel("admin").Pages(
+		filament.NewPage("join").Content(filament.NewSchema(form, forms.NewForm("settings").SubmitDirectly(true).SubmitDirectly(false))),
+		filament.NewSimplePage("welcome"),
+	)).WithoutRedirects()
+
+	const path = "/admin/join?project=harbour&tab=1"
+	client.Get("/admin/welcome").AssertProp("page.methodsUrl", "/admin/welcome").AssertPropMissing("page.submitUrl")
+	client.Get(path).AssertInertia("filament/Page").AssertProp("page.methodsUrl", path).
+		AssertProp("page.schema.0.props.submitDirectly", true).AssertPropMissing("page.schema.1.props.submitDirectly").
+		AssertPropMissing("page.submitUrl").AssertPropMissing("page.simple").AssertPropMissing("panel.actions")
+	direct := client.WithHeader("X-Filament-Form", "invitation%20%2B%20caf%C3%A9")
+	direct.Post(path, url.Values{"code": {"no"}}).AssertInvalid("code").AssertSessionMissingInput("code")
+	client.PostJSON(path, call("invitation + café", "submit", nil, map[string]any{"code": "nested"})).AssertNotFound()
+	client.PostJSON(path, call("settings", "submit", nil, nil)).AssertOK()
+	client.WithHeader("X-Filament-Form", "%").PostJSON(path, nil).AssertNotFound()
+	direct.PostJSON(path, map[string]any{"code": "harbour", "component": "settings", "method": "submit"}).AssertRedirect(path)
+	assertJSONEqual(t, submissions, []map[string]any{{"code": "harbour"}})
 }
 
 func TestAPanelPathIsNormalized(t *testing.T) {

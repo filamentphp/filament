@@ -5,11 +5,17 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 
 	"app/filament/admin/pages"
+	"app/models"
 )
 
 func Panel(documents *filament.Upload) *filament.Panel {
 	return filament.NewPanel("admin").
 		BrandName("Admin").
+		Login[models.User]().
+		CanAccessPanel(func(user *models.User) bool { return user.IsAdmin }).
+		LoginPage(func(page *filament.LoginPage) {
+			page.Email.HelperText("Demo: admin@example.com / password")
+		}).
 		ViteTheme("resources/css/filament/admin/theme.css").
 		NavigationGroups(filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth)).
 		Pages(

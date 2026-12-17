@@ -1870,16 +1870,29 @@ func conformanceCheckboxes() *filament.Page {
 
 	return filament.NewPage("checkboxes").Content([]filament.Component{recordingConformanceFormWithFill("checkboxes",
 		map[string]any{"terms": "true", "newsletter": 1, "minor": "0", "confirmed": nil, "stacked": "1"},
-		forms.NewCheckbox("terms").Accepted(true),
-		forms.NewCheckbox("newsletter"),
-		forms.NewCheckbox("minor").Declined(true),
-		forms.NewCheckbox("confirmed").Required(true),
-		forms.NewCheckbox("stacked").Inline(false),
+		forms.NewCheckbox("terms").In([]string{"1"}).Same("locked").Accepted(true).ShowAllValidationMessages(true).
+			ValidationMessages(map[string]string{"accepted": "Accept the :attribute to continue."}),
+		forms.NewCheckbox("newsletter").Accepted(true).Accepted(false),
+		forms.NewCheckbox("minor").Declined(true).
+			Declined(func(ctx *filament.Context) (bool, error) { return ctx.Get("strict") == true, nil }).
+			ShowAllValidationMessages(true),
+		forms.NewCheckbox("confirmed").Required(true).ShowAllValidationMessages(true),
+		forms.NewCheckbox("stacked").Inline(strict).Inline(false),
 		forms.NewCheckbox("strict"),
-		forms.NewCheckbox("consent").Accepted(strict).Inline(strict),
-		forms.NewCheckbox("locked").Default(filament.Value(true).IsTrue()).Disabled(true),
+		forms.NewCheckbox("consent").Accepted(true).Same("strict").Accepted(strict).Inline(strict),
+		forms.NewCheckbox("locked").Default(filament.Value(true).IsTrue()).Disabled(true).
+			InlineLabel(func(*filament.Context) (bool, error) { return true, nil }).
+			Inline(func(*filament.Context) (bool, error) {
+				return false, errors.New("an inline label overrides the checkbox layout")
+			}),
 		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
-			forms.NewCheckbox("lead").FixIndistinctState(true),
+			forms.NewCheckbox("lead").FixIndistinctState(false).Declined(filament.State("active").Is(false)).FixIndistinctState(true).
+				AfterStateUpdated(func(ctx *filament.Context) error {
+					ctx.Set("/strict", ctx.Get("/members.a.lead") == false)
+
+					return nil
+				}),
+			forms.NewCheckbox("active").FixIndistinctState(true).FixIndistinctState(false),
 		}),
 	)})
 }
@@ -2931,7 +2944,31 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				t.Fatalf("the case isn't JSON: %v", err)
 			}
 
-			client := newApp(t, true, conformanceFixture(), navigationConformancePanel())
+			staff := loginPanel("staff").CanAccessPanel(true).BrandName("Staff")
+			projects := loginPanel("projects").CanAccessPanel(true).BrandName("Projects").RevealablePasswords(false).LoginPage(func(page *filament.LoginPage) {
+				page.Form.Schema(filament.NewSchema(
+					page.Email.Label("Work email").HelperText("Use your company address."),
+					page.Password,
+				))
+				page.Content(filament.NewSchema(
+					page.Header.Heading("Welcome back"),
+					page.Section.Schema(filament.NewSchema(
+						schemas.NewText("Sign in to view your projects."),
+						page.Form.SubmitActionLabel("Continue").
+							SubmitAction(func(action *actions.Action) *actions.Action {
+								return action.Icon(filament.HeroiconArrowRight).Color(filament.ColorSuccess)
+							}).
+							SubmitUsing(func(_ *filament.Context, values map[string]any) error {
+								if values["email"] != "asha@example.com" {
+									return &web.InputError{Fields: validation.Errors{{Field: "email", Messages: []string{"Use your company address."}}}}
+								}
+
+								return nil
+							}),
+					)),
+				).Columns(2))
+			})
+			client := newApp(t, true, conformanceFixture(), navigationConformancePanel(), staff, projects).WithoutRedirects()
 			var uploaded string
 
 			for index, step := range testCase.Steps {
@@ -3229,6 +3266,34 @@ func navigationConformancePanel() *filament.Panel {
 		filament.NewPage("billing").NavigationGroup("Settings").NavigationSort(-2),
 		filament.NewPage("reports").NavigationLabel("All reports").NavigationIcon(filament.HeroiconChartBar).NavigationSort(2),
 		filament.NewPage("audit").RegisterNavigation(false),
+		filament.NewPage("join").RegisterNavigation(false).Content(filament.NewSchema(
+			forms.NewForm("invitation").SubmitDirectly(true).Schema(filament.NewSchema(forms.NewTextInput("code").Required(true).MinLength(5))).
+				SubmitUsing(func(_ *filament.Context, values map[string]any) error {
+					if values["code"] == "expired" {
+						return &web.InputError{Fields: validation.Errors{{Field: "code", Messages: []string{"Invitation expired."}}}}
+					}
+
+					return nil
+				}),
+			forms.NewForm("contact").
+				SubmitAction(func(action *actions.Action) *actions.Action {
+					return action.Disabled(filament.State("code").IsBlank())
+				}).
+				SubmitActionLabel("Send").
+				Schema(filament.NewSchema(forms.NewTextInput("code").Required(true))),
+			forms.NewForm("other").SubmitDirectly(true).SubmitAction(false).Schema(filament.NewSchema(forms.NewTextInput("code").Required(true))),
+		)),
+		filament.NewSimplePage("welcome").Content(filament.NewSchema(
+			schemas.NewCenter().MaxWidth(filament.WidthLarge).Schema(filament.NewSchema(
+				forms.NewForm("project").Schema(filament.NewSchema(
+					forms.NewTextInput("name").Required(true),
+					forms.NewRepeater("tasks").DefaultItems(0).Schema(filament.NewSchema(
+						schemas.NewCenter().MaxWidth(filament.When(filament.State("title").IsFilled(), filament.WidthMedium, filament.WidthSmall)).
+							Schema(filament.NewSchema(forms.NewTextInput("title"))),
+					)),
+				)),
+			)),
+		)),
 		filament.NewPage("overview").Title("Overview").Heading("Welcome back").Subheading("Here is what changed.").NavigationSort(1),
 		filament.NewPage("help").Subheading("").NavigationIcon(""),
 		filament.NewPage("archive").NavigationGroup("Archive").NavigationSort(-5),

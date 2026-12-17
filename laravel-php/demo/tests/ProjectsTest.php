@@ -3,9 +3,6 @@
 use App\Models\Project;
 use App\Models\ProjectBrief;
 use App\Models\Task;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
-
-uses(DatabaseMigrations::class);
 
 it('creates a project with owned tasks and continues editing through a server session', function (): void {
     $this->withSession(['project-owner' => 'visitor']);

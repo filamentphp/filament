@@ -661,6 +661,10 @@ func (f *fieldSettings) resolveValidation(ctx context.Context, state *FormState,
 	}
 
 	resolved.rules = nil
+	if f.typeRule != nil {
+		resolved.rules = append(resolved.rules, f.typeRule)
+	}
+
 	if len(in) > 0 {
 		resolved.rules = append(resolved.rules, emptyListPasses{rule.In(in...)})
 	}

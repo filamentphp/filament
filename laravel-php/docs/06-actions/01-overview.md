@@ -125,6 +125,8 @@ To redirect instead, pass a trusted URL to `successRedirectUrl()` or `failureRed
 
 ### Authorizing and controlling execution
 
+Use `requiresEnabledOwner()` to make all server methods, including opening a modal, return `404` when the action or a component around it is disabled. This also applies to read-only methods.
+
 Use `authorize()` to hide an action and prevent unauthorized requests. You may pass a Laravel Gate ability, a boolean or a callback returning a boolean or authorization response. Hiding a trigger alone doesn't authorize the operation.
 
 ```php

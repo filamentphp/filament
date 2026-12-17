@@ -16,8 +16,13 @@ return [
 
             'label' => 'Групи',
 
+            'group' => [
+                'label' => 'Група',
+            ],
+
             'block' => [
-                'label' => "Дизґ'юнкція (OR)",
+                'label' => 'Умова АБО',
+                'picker_group' => 'Логіка',
                 'or' => 'АБО',
             ],
 
@@ -37,6 +42,8 @@ return [
 
     'no_rules' => '(Правила відсутні)',
 
+    'max_rules_reached_tooltip' => 'Досягнуто максимальної кількості правил: :count.',
+
     'item_separators' => [
         'and' => 'ТА',
         'or' => 'АБО',
@@ -48,12 +55,12 @@ return [
 
             'label' => [
                 'direct' => 'Заповнений',
-                'inverse' => 'Пустий',
+                'inverse' => 'Не заповнений',
             ],
 
             'summary' => [
                 'direct' => ':attribute заповнений',
-                'inverse' => ':attribute пустий',
+                'inverse' => ':attribute не заповнений',
             ],
 
         ],
@@ -81,13 +88,13 @@ return [
             'is_after' => [
 
                 'label' => [
-                    'direct' => 'Після того',
-                    'inverse' => 'Не після того',
+                    'direct' => 'Пізніше',
+                    'inverse' => 'Не пізніше',
                 ],
 
                 'summary' => [
-                    'direct' => ':attribute після :date',
-                    'inverse' => ':attribute не після :date',
+                    'direct' => ':attribute пізніше :date',
+                    'inverse' => ':attribute не пізніше :date',
                 ],
 
             ],
@@ -95,12 +102,12 @@ return [
             'is_before' => [
 
                 'label' => [
-                    'direct' => 'До того',
+                    'direct' => 'Раніше',
                     'inverse' => 'Не раніше',
                 ],
 
                 'summary' => [
-                    'direct' => ':attribute до :date',
+                    'direct' => ':attribute раніше :date',
                     'inverse' => ':attribute не раніше :date',
                 ],
 
@@ -148,10 +155,54 @@ return [
 
             ],
 
+            'unit_labels' => [
+                'second' => 'Секунди',
+                'minute' => 'Хвилини',
+                'hour' => 'Години',
+                'day' => 'Дні',
+                'week' => 'Тижні',
+                'month' => 'Місяці',
+                'quarter' => 'Квартали',
+                'year' => 'Роки',
+            ],
+
+            'presets' => [
+                'past_decade' => 'Останнє десятиліття',
+                'past_5_years' => 'Останні 5 років',
+                'past_2_years' => 'Останні 2 роки',
+                'past_year' => 'Останній рік',
+                'past_6_months' => 'Останні 6 місяців',
+                'past_quarter' => 'Останній квартал',
+                'past_month' => 'Останній місяць',
+                'past_2_weeks' => 'Останні 2 тижні',
+                'past_week' => 'Останній тиждень',
+                'past_hour' => 'Остання година',
+                'past_minute' => 'Остання хвилина',
+                'this_decade' => 'Поточне десятиліття',
+                'this_year' => 'Поточний рік',
+                'this_quarter' => 'Поточний квартал',
+                'this_month' => 'Поточний місяць',
+                'today' => 'Сьогодні',
+                'this_hour' => 'Поточна година',
+                'this_minute' => 'Поточна хвилина',
+                'next_minute' => 'Наступна хвилина',
+                'next_hour' => 'Наступна година',
+                'next_week' => 'Наступний тиждень',
+                'next_2_weeks' => 'Наступні 2 тижні',
+                'next_month' => 'Наступний місяць',
+                'next_quarter' => 'Наступний квартал',
+                'next_6_months' => 'Наступні 6 місяців',
+                'next_year' => 'Наступний рік',
+                'next_2_years' => 'Наступні 2 роки',
+                'next_5_years' => 'Наступні 5 років',
+                'next_decade' => 'Наступне десятиліття',
+                'custom' => 'Власний період',
+            ],
+
             'form' => [
 
                 'date' => [
-                    'label' => 'Число',
+                    'label' => 'Дата',
                 ],
 
                 'month' => [
@@ -160,6 +211,40 @@ return [
 
                 'year' => [
                     'label' => 'Рік',
+                ],
+
+                'mode' => [
+
+                    'label' => 'Тип дати',
+
+                    'options' => [
+                        'absolute' => 'Конкретна дата',
+                        'relative' => 'Ковзний період',
+                    ],
+
+                ],
+
+                'preset' => [
+                    'label' => 'Період',
+                ],
+
+                'relative_value' => [
+                    'label' => 'Кількість',
+                ],
+
+                'relative_unit' => [
+                    'label' => 'Одиниця часу',
+                ],
+
+                'tense' => [
+
+                    'label' => 'Напрямок часу',
+
+                    'options' => [
+                        'past' => 'Минуле',
+                        'future' => 'Майбутнє',
+                    ],
+
                 ],
 
             ],
@@ -185,12 +270,12 @@ return [
             'is_max' => [
 
                 'label' => [
-                    'direct' => 'Максимальний',
-                    'inverse' => 'Більше, ніж',
+                    'direct' => 'Не більше',
+                    'inverse' => 'Більше ніж',
                 ],
 
                 'summary' => [
-                    'direct' => ':attribute максимальний :number',
+                    'direct' => ':attribute не більше :number',
                     'inverse' => ':attribute більше ніж :number',
                 ],
 
@@ -199,13 +284,13 @@ return [
             'is_min' => [
 
                 'label' => [
-                    'direct' => 'Мінімальний',
-                    'inverse' => 'Менший, ніж',
+                    'direct' => 'Не менше',
+                    'inverse' => 'Менше ніж',
                 ],
 
                 'summary' => [
-                    'direct' => ':attribute мінімальний :number',
-                    'inverse' => ':attribute менший ніж :number',
+                    'direct' => ':attribute не менше :number',
+                    'inverse' => ':attribute менше ніж :number',
                 ],
 
             ],
@@ -218,13 +303,13 @@ return [
                 ],
 
                 'max' => [
-                    'label' => 'Максимальний',
-                    'summary' => 'Максимальний :attribute',
+                    'label' => 'Максимум',
+                    'summary' => 'Максимум :attribute',
                 ],
 
                 'min' => [
-                    'label' => 'Мінімальний',
-                    'summary' => 'Мінімальний :attribute',
+                    'label' => 'Мінімум',
+                    'summary' => 'Мінімум :attribute',
                 ],
 
                 'sum' => [
@@ -268,7 +353,7 @@ return [
 
                 'label' => [
                     'direct' => 'Має максимум',
-                    'inverse' => 'Має більше, ніж',
+                    'inverse' => 'Має більше ніж',
                 ],
 
                 'summary' => [
@@ -282,7 +367,7 @@ return [
 
                 'label' => [
                     'direct' => 'Має мінімум',
-                    'inverse' => 'Має менше, ніж',
+                    'inverse' => 'Має менше ніж',
                 ],
 
                 'summary' => [
@@ -348,7 +433,7 @@ return [
                     ],
 
                     'values' => [
-                        'label' => 'Декілька значеннь',
+                        'label' => 'Значення',
                     ],
 
                 ],
@@ -390,7 +475,7 @@ return [
                     ],
 
                     'values' => [
-                        'label' => 'Декілька значеннь',
+                        'label' => 'Значення',
                     ],
 
                 ],
@@ -472,7 +557,7 @@ return [
     'actions' => [
 
         'add_rule' => [
-            'label' => 'Додати правили',
+            'label' => 'Додати правило',
         ],
 
         'add_rule_group' => [

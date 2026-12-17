@@ -371,6 +371,10 @@ export function EnhancedSelect({
             disabled={disabled}
             field={{ id, descriptionId, errorId, error }}
             className="fi-fo-select"
+            rootProps={{
+                'data-fi-empty-multiple':
+                    multiple && !disabled && !choices.length ? name : undefined,
+            }}
         >
             {multiple && filterable ? (
                 <Combobox<string, true>

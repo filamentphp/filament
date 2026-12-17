@@ -85,13 +85,15 @@ export DATABASE_URL='sqlite:storage/baseline.sqlite?_pragma=synchronous(full)'
 ./app serve --host 127.0.0.1 --port 18103
 ```
 
-All three use separate local SQLite files with WAL, FULL synchronous mode and a 5 s busy timeout. Go sets WAL and the timeout in its driver. The seeders create Test User and Other Author with one distinct post each. `/app/posts` requires authentication and has no interactive login in these demos. It is tested through the hosts' HTTP suites, outside the timed workload.
+All three use separate local SQLite files with WAL, FULL synchronous mode and a 5 s busy timeout. Go sets WAL and the timeout in its driver. The seeders create a demo administrator and two authors with one distinct post each. The hosts' HTTP suites test `/app/posts` outside the timed workload.
 
 Check `ps` and pass only the benchmark server PIDs, including both masters and all workers for PHP. The commands assume no other matching processes. Run sequentially on an otherwise idle host. The short pass and full pass each create four sessions and projects. During measurement each database has eight sessions, eight projects, sixteen tasks and eight briefs.
 
 ```sh
 set -e
 for count in 3 250; do
+    # Each pass signs in four times per host. Login allows six attempts per minute.
+    if [ "$count" = 250 ]; then sleep 60; fi
     export CLIENTS=4 REQUESTS=$count
     node conformance/benchmarks/demo.mjs 18101 $(pgrep -x 'nginx|php-fpm8.4') > php-$count.jsonl
     node conformance/benchmarks/demo.mjs 18102 $(pgrep -x demo) > rust-$count.jsonl
@@ -103,7 +105,7 @@ Discard all output from a failed run. Stop the servers after measuring. Before r
 
 ## What each sample measures
 
-Each client visits all nine admin pages, checks navigation, and creates a session-owned project with two ordered tasks and a brief. Each of three rounds runs these workloads in order:
+Each client signs in as the seeded administrator, visits all ten admin pages, checks navigation, and creates a session-owned project with two ordered tasks and a brief. Login is outside the timed workload. The initial results above predate admin authentication and the file uploads page. Each of three rounds runs these workloads in order:
 
 | Request | Checked result |
 | --- | --- |

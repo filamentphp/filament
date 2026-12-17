@@ -943,8 +943,8 @@ func (f *FileUpload) imageProps(settings fileUploadSettings) any {
 		"automaticallyOpenImageEditorForAspectRatio": settings.openEditorForAspectRatio,
 		"imageEditorAspectRatioOptions":              options,
 		"automaticallyResizeImagesMode":              settings.resizeMode,
-		"automaticallyResizeImagesToWidth":           positiveOrNull(settings.resizeWidth),
-		"automaticallyResizeImagesToHeight":          positiveOrNull(settings.resizeHeight),
+		"automaticallyResizeImagesToWidth":           wire.PositiveOrNull(settings.resizeWidth),
+		"automaticallyResizeImagesToHeight":          wire.PositiveOrNull(settings.resizeHeight),
 		"automaticallyUpscaleImagesWhenResizing":     settings.upscale,
 		"imageEditorEmptyFillColor":                  wire.TextOrNull(settings.emptyFillColor),
 	}

@@ -779,7 +779,7 @@ func (p *Page) handleUpload(ctx context.Context, operations []string) *web.Respo
 			return web.Abort(http.StatusRequestEntityTooLarge)
 		}
 	}
-	resolved, err := resolveTree(p.content, nil, resolveMode{live: true, ctx: ctx, state: NewFormState(nil)})
+	resolved, err := p.tree(ctx, NewFormState(nil))
 	if err != nil {
 		return uploadFailure(request, err)
 	}
@@ -824,36 +824,43 @@ type multipartUploadState struct {
 // Register before Laravel's input middleware. When `ParseInput` reaches the
 // multipart `state` string, the remaining transforms then see the same nested
 // paths as they do for a method's JSON body, including configured exceptions.
-func (p *Panel) decodeUploadState(request *web.Request, next web.Next) *web.Response {
-	if request.Method != http.MethodPost || request.Header.Get("X-Filament-Upload") != "upload" {
-		return next(request)
-	}
-	mediaType, _, _ := mime.ParseMediaType(request.Header.Get("Content-Type"))
-	if mediaType != "multipart/form-data" || !slices.ContainsFunc(p.pages, func(page *Page) bool { return request.URL.Path == p.url(page) }) {
-		return next(request)
+func (p *Panel) decodeUploadState(limits map[*Page]int64) web.Middleware {
+	paths := make(map[string]bool, len(limits))
+	for page := range limits {
+		paths[p.url(page)] = true
 	}
 
-	// `Transform` also runs for query values. Cache those before routing so
-	// only the matched page's body can supply the embedded state.
-	if request.URL.RawQuery != "" {
-		if _, err := request.Query[struct{}](); err != nil {
-			return web.Fail(err)
+	return web.MiddlewareFunc(func(request *web.Request, next web.Next) *web.Response {
+		if request.Method != http.MethodPost || request.Header.Get("X-Filament-Upload") != "upload" {
+			return next(request)
 		}
-	}
-	input := &multipartUploadState{}
-	request.Transform(func(key string, value any) any {
-		if key != "state" || !request.RouteIs("filament."+p.id+".pages.*.methods") {
-			return value
+		mediaType, _, _ := mime.ParseMediaType(request.Header.Get("Content-Type"))
+		if mediaType != "multipart/form-data" || !paths[request.URL.Path] {
+			return next(request)
 		}
-		raw, _ := value.(string)
-		input.size = len(raw)
-		state, err := parseUploadState(request, raw)
-		input.err = err
 
-		return state
+		// `Transform` also runs for query values. Cache those before routing so
+		// only the matched page's body can supply the embedded state.
+		if request.URL.RawQuery != "" {
+			if _, err := request.Query[struct{}](); err != nil {
+				return web.Fail(err)
+			}
+		}
+		input := &multipartUploadState{}
+		request.Transform(func(key string, value any) any {
+			if key != "state" || !request.RouteIs("filament."+p.id+".*.methods") {
+				return value
+			}
+			raw, _ := value.(string)
+			input.size = len(raw)
+			state, err := parseUploadState(request, raw)
+			input.err = err
+
+			return state
+		})
+
+		return next(request.WithContext(context.WithValue(request.Context(), uploadInputKey{}, input)))
 	})
-
-	return next(request.WithContext(context.WithValue(request.Context(), uploadInputKey{}, input)))
 }
 
 func parseUploadState(request *web.Request, raw string) (map[string]any, error) {

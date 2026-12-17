@@ -1,7 +1,11 @@
+use std::future::ready;
+
+use laravel::validation::{Field as RuleField, InputValue, Rule, RuleError, ValidationRule};
 use serde_json::Value;
 
+use super::field::FieldRules;
 use super::rule_shortcut::{RuleShortcut, sibling_repeater_item_states};
-use super::{BoxFuture, Field, FieldBase, ResolvedField};
+use super::{AfterStateUpdated, BoxFuture, Field, FieldBase, ResolvedField};
 use crate::Context;
 use crate::props::{Prop, Props};
 
@@ -11,8 +15,7 @@ pub struct Checkbox {
     pub(super) field: FieldBase,
     pub(super) default: Prop<bool>,
     pub(super) inline: Prop<bool>,
-    pub(super) accepted: Prop<bool>,
-    pub(super) declined: Prop<bool>,
+    fix_indistinct_state: Option<Box<(RuleShortcut, AfterStateUpdated)>>,
 }
 
 crate::field_builders!(Checkbox, own_default);
@@ -27,8 +30,7 @@ impl Checkbox {
             field: FieldBase::new("checkbox", name),
             default: Prop::fixed(false),
             inline: Prop::fixed(true),
-            accepted: Prop::fixed(false),
-            declined: Prop::fixed(false),
+            fix_indistinct_state: None,
         }
     }
 
@@ -55,7 +57,11 @@ impl Checkbox {
     /// form validates, or an [`Expression`](crate::expression::Expression).
     #[must_use]
     pub fn accepted(mut self, accepted: impl Into<Prop<bool>>) -> Self {
-        self.accepted = accepted.into();
+        self.field.set_rule_shortcut(RuleShortcut::rule_when(
+            "accepted",
+            Rule::accepted,
+            accepted.into(),
+        ));
         self
     }
 
@@ -63,7 +69,11 @@ impl Checkbox {
     /// [`accepted()`](Self::accepted) takes it.
     #[must_use]
     pub fn declined(mut self, declined: impl Into<Prop<bool>>) -> Self {
-        self.declined = declined.into();
+        self.field.set_rule_shortcut(RuleShortcut::rule_when(
+            "declined",
+            Rule::declined,
+            declined.into(),
+        ));
         self
     }
 
@@ -74,16 +84,26 @@ impl Checkbox {
     pub fn fix_indistinct_state(mut self, condition: impl Into<Prop<bool>>) -> Self {
         let condition = condition.into();
         let name = self.field.name.clone();
-        self.field
-            .add_rule_shortcut(RuleShortcut::distinct_when(condition.clone()));
+        let fix = condition.clone();
+        let hook = AfterStateUpdated::new(move |context| {
+            let condition = fix.clone();
+            let name = name.clone();
 
-        self.live(condition.clone())
-            .after_state_updated(move |context: Context| {
-                let condition = condition.clone();
-                let name = name.clone();
-
-                async move { uncheck_sibling_items(&context, &name, &condition).await }
-            })
+            async move { uncheck_sibling_items(&context, &name, &condition).await }
+        });
+        let distinct = RuleShortcut::distinct_when(condition.clone());
+        if let Some(previous) = &self.fix_indistinct_state {
+            previous.0.replace(&mut self.field, distinct.clone());
+            if let Some(hooks) = &mut self.field.after_state_updated {
+                hooks.replace(&previous.1, &hook);
+            }
+        } else {
+            self.field.add_rule_shortcut(distinct.clone());
+            let hooks = &mut self.field.after_state_updated;
+            *hooks = AfterStateUpdated::add(hooks.take(), hook.clone());
+        }
+        self.fix_indistinct_state = Some(Box::new((distinct, hook)));
+        self.live(condition)
     }
 }
 
@@ -96,6 +116,14 @@ impl Field for Checkbox {
         &mut self.field
     }
 
+    fn configure(&mut self) {
+        // Type validation precedes even `one_of()` and `regex()`.
+        self.field.rules.insert(
+            0,
+            FieldRules::Shortcut(RuleShortcut::rule("boolean", Rule::custom(Boolean))),
+        );
+    }
+
     fn supports_local_items(&self) -> bool {
         self.inline.is_local()
     }
@@ -104,8 +132,13 @@ impl Field for Checkbox {
         self.default.value().is_some()
     }
 
-    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
-        Box::pin(async move { Props::new().prop("inline", &self.inline, context).await })
+    fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async move {
+            if field.fixed_inline_label == Some(true) {
+                return Ok(Props::new().insert("inline", false));
+            }
+            Props::new().prop("inline", &self.inline, context).await
+        })
     }
 
     fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
@@ -117,17 +150,18 @@ impl Field for Checkbox {
     }
 
     fn submitted_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
-        Box::pin(async move { Ok(submitted_boolean(value)) })
+        Box::pin(async move { Ok(submitted_boolean(&value).map_or(value, Value::Bool)) })
     }
+}
 
-    fn validate_state<'a>(
-        &'a self,
-        context: &'a Context,
-        value: &'a Value,
-        field: &'a ResolvedField,
-    ) -> BoxFuture<'a, Option<String>> {
-        Box::pin(async move {
-            boolean_error(context, value, field, &self.accepted, &self.declined).await
+struct Boolean;
+
+impl ValidationRule for Boolean {
+    fn validate(&self, field: &RuleField<'_>) -> impl Future<Output = Result<(), RuleError>> {
+        ready(if matches!(field.value, Some(InputValue::Bool(_))) {
+            Ok(())
+        } else {
+            Err(field.reject("The :attribute field must be true or false."))
         })
     }
 }
@@ -145,22 +179,19 @@ pub(super) fn loaded_boolean(value: &Value) -> bool {
     }
 }
 
-/// A submitted value Laravel's `boolean` rule accepts, or a blank one, as `true` or `false`.
-/// Anything else stays as it is, so it fails validation.
-pub(super) fn submitted_boolean(value: Value) -> Value {
-    match &value {
-        Value::Null => Value::Bool(false),
+/// The boolean to validate and submit, or `None` for an invalid value.
+pub(super) fn submitted_boolean(value: &Value) -> Option<bool> {
+    match value {
+        Value::Bool(checked) => Some(*checked),
+        Value::Null => Some(false),
         Value::Number(number) => match number.as_i64() {
-            Some(0) => Value::Bool(false),
-            Some(1) => Value::Bool(true),
-            _ => value,
+            Some(0) => Some(false),
+            Some(1) => Some(true),
+            _ => None,
         },
-        Value::String(text) => match text.as_str() {
-            "" | "0" => Value::Bool(false),
-            "1" => Value::Bool(true),
-            _ => value,
-        },
-        _ => value,
+        Value::String(text) if text == "0" || text.trim().is_empty() => Some(false),
+        Value::String(text) if text == "1" => Some(true),
+        _ => None,
     }
 }
 
@@ -173,43 +204,17 @@ pub(super) async fn uncheck_sibling_items(
 ) -> laravel::Result<()> {
     if context.get(name) == Value::Bool(true) && condition.resolve(context).await? {
         for (path, sibling) in sibling_repeater_item_states(context, name) {
-            if sibling == Value::Bool(true) {
+            // The last selection wins when several clicks arrive together.
+            if sibling == Value::Bool(true)
+                && !context
+                    .later_updates
+                    .as_ref()
+                    .is_some_and(|later| later.contains(&path))
+            {
                 context.set(&format!("/{path}"), false);
             }
         }
     }
 
     Ok(())
-}
-
-/// The message for a boolean `value` that isn't one, or that `accepted` or `declined` rejects.
-pub(super) async fn boolean_error(
-    context: &Context,
-    value: &Value,
-    field: &ResolvedField,
-    accepted: &Prop<bool>,
-    declined: &Prop<bool>,
-) -> laravel::Result<Option<String>> {
-    let Value::Bool(checked) = *value else {
-        return Ok(Some(field.validation_message(
-            "boolean",
-            "The :attribute field must be true or false.",
-        )));
-    };
-
-    if !checked && accepted.resolve(context).await? {
-        return Ok(Some(field.validation_message(
-            "accepted",
-            "The :attribute field must be accepted.",
-        )));
-    }
-
-    if checked && declined.resolve(context).await? {
-        return Ok(Some(field.validation_message(
-            "declined",
-            "The :attribute field must be declined.",
-        )));
-    }
-
-    Ok(None)
 }

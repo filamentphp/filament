@@ -29,6 +29,10 @@ for path in files(["laravel-php"]):
         if path == rating.path and source.startswith("public function validate("):
             source = rating.source.rstrip().removesuffix("}") + source + "}\n"
             contextual.append(example)
+        elif path.parent.name == "08-resources" and re.search(r"^(public|protected) function ", source, re.M):
+            imports, method = source.split("\n\n", 1)
+            source = imports + "\n\nclass ProjectResource extends \\Filament\\Resources\\Resource\n{\n" + method + "}\n"
+            contextual.append(example)
         elif "->withMiddleware(" in source and re.search(r"^->", source, re.M):
             source = source.replace(
                 "\n->withMiddleware(",
@@ -53,7 +57,9 @@ for path in files(["laravel-php"]):
 classes = {r"App\Filament\Forms\Rating": rating}
 origins = {snippet.name: example for example, snippet in sources}
 for name, (page, declaration) in {
-    r"App\Filament\Pages\Settings": ("02-panels/02-pages.md", r"namespace App\\Filament\\Pages"),
+    r"App\Filament\Pages\Dashboard": ("02-panels/02-pages.md", r"namespace App\\Filament\\Pages"),
+    r"App\Filament\Pages\Settings": ("01-introduction/03-quickstart.md", r"namespace App\\Filament\\Pages"),
+    r"App\Filament\Resources\Projects\ProjectResource": ("08-resources/01-overview.md", r"namespace App\\Filament\\Resources\\Projects"),
     "StatusCard": ("03-schemas/05-custom-components.md", "class StatusCard"),
     "MemberDirectory": ("03-schemas/05-custom-components.md", "class MemberDirectory"),
     r"App\Filament\Forms\Receipt": ("04-forms/11-upload-policies.md", "class Receipt"),

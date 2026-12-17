@@ -8,21 +8,23 @@ This guide builds a settings page with a form that loads the site's name and sup
 
 ## Building the settings page
 
-Replace the panel in your `FilamentServiceProvider` with one that has a settings page:
+Create `app/Filament/Pages/Settings.php`. In `configureContent()`, add the settings form to the page's [schema](../schemas/overview):
 
 ```php
+namespace App\Filament\Pages;
+
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
-use Filament\Panel;
+use Filament\Schema;
 use Illuminate\Support\Facades\Cache;
 
-Panel::make('admin')
-    ->middleware(['auth'])
-    ->pages([
-        Page::make('settings')
-            ->title('Settings')
-            ->content([
+class Settings extends Page
+{
+    public function configureContent(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
                 Form::make('settings')
                     ->fillUsing(static fn (): array => Cache::get('site.settings', []))
                     ->schema([
@@ -35,17 +37,29 @@ Panel::make('admin')
                     ->submitUsing(static function (array $data): void {
                         Cache::forever('site.settings', $data);
                     }),
-            ]),
-    ])
+            ]);
+    }
+}
+```
+
+The form's `fillUsing()` loads the saved settings, and `submitUsing()` saves the validated values. Each field's name matches a key in those values. Use durable storage for settings you can't afford to lose from the cache.
+
+## Registering the settings page
+
+Replace the panel in your `FilamentServiceProvider` with this one. `pages()` replaces the default dashboard, and the `auth` middleware requires users to sign in:
+
+```php
+use App\Filament\Pages\Settings;
+use Filament\Panel;
+
+Panel::make('admin')
+    ->middleware(['auth'])
+    ->pages([Settings::class])
     ->register();
 ```
 
-The `auth` middleware requires users to sign in. The panel's pages replace its default dashboard. The form's `fillUsing()` loads the saved settings, and `submitUsing()` saves the validated values. Each field's name matches a key in those values.
-
 > [!WARNING]
 > Every signed-in user can change these settings. To limit them to administrators, [check the user's permissions](../security/authorizing-users).
-
-The cache keeps this example short, but it can lose entries. Use durable storage for settings you can't afford to lose.
 
 ## Trying the form
 

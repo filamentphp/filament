@@ -3,6 +3,7 @@
 use Filament\Actions\Action;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -60,6 +61,20 @@ it('renders one example of each empty nested item and its `fromState()` preview 
         ->and($team[1]['itemsFrom'])->toBe('teams.__fi__.members')
         ->and($entry['props']['state'])->toBe('Member')
         ->and($entry['expressions']['state']['entryState'][0])->toBe($role->toArray('teams.__fi__.members.__fi__'));
+});
+
+it('fills checkbox values from database flags and uses unchecked defaults for new local items', function (): void {
+    $form = Form::make('edit')
+        ->fillUsing(static fn (): array => ['members' => [['active' => 1], ['active' => '1'], ['active' => '0']]])
+        ->schema([Repeater::make('members')->schema([Checkbox::make('active')])]);
+
+    $props = $form->render(new Context(Request::create('/')), 'edit')['props'];
+
+    expect($props['state']->{'members.0.active'})->toBeTrue()
+        ->and($props['state']->{'members.1.active'})->toBeTrue()
+        ->and($props['state']->{'members.2.active'})->toBeFalse()
+        ->and($props['localItems']['fields']->members['mode'])->toBe('create')
+        ->and($props['localItems']['state']->{'members.__fi__.active'})->toBeFalse();
 });
 
 it('includes live ancestors and descendants in mixed limits and uses browser defaults instead of loaded values', function (): void {

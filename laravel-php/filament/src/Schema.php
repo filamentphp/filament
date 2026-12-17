@@ -3,6 +3,7 @@
 namespace Filament;
 
 use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Components\Component;
@@ -217,6 +218,19 @@ class Schema
     }
 
     /**
+     * @internal
+     *
+     * @param  list<Component | string | Htmlable> | self  $schema
+     */
+    public static function forConfiguration(array | self $schema): self
+    {
+        $schema = static::from($schema);
+        $schema->components = array_map(static fn (Component $component): Component => $component->copyForConfiguration(), $schema->components);
+
+        return $schema;
+    }
+
+    /**
      * @param  list<Component | string | Htmlable> | self  $components
      * @return list<array<string, mixed>>
      */
@@ -240,7 +254,7 @@ class Schema
      * @param  list<Component>  $components
      * @param  array<string, true>  $keys
      */
-    protected static function validateComponents(array $components, string $parentKey, array &$keys, bool $displayOnly = false): void
+    protected static function validateComponents(array $components, string $parentKey, array &$keys, bool $displayOnly = false, bool $direct = false): void
     {
         foreach ($components as $component) {
             DisplayItems::validateComponent($component, $displayOnly);
@@ -254,7 +268,12 @@ class Schema
 
             $key = static::absoluteKey($parentKey, $component->getKey());
             static::checkKey($component->getKey() !== null && $component->getKey() !== '' ? $key : '', $keys);
-            static::validateComponents($component->getSlots(), $key, $keys, $displayOnly);
+
+            if ($direct) {
+                Form::validateDirectComponent($component, $key);
+            }
+
+            static::validateComponents($component->getSlots(), $key, $keys, $displayOnly, $direct);
 
             if ($component instanceof HasDisplayItems) {
                 // Each item gets its own key namespace, even when its owner has no key.
@@ -262,8 +281,10 @@ class Schema
                 static::validateComponents($component->getSchema()->getComponents(), '', $itemKeys, displayOnly: true);
             } elseif ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
                 static::validateComponents($schema->getComponents(), $key . '.*', $keys);
+            } elseif ($component instanceof Form) {
+                static::validateComponents($component->getSchemaWithActions()->getComponents(), $key, $keys, $displayOnly, $component->shouldSubmitDirectly());
             } else {
-                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $displayOnly);
+                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $displayOnly, $direct);
             }
         }
     }
