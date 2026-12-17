@@ -34,7 +34,6 @@ type registeredAction struct {
 
 type actionTemplate interface {
 	GetKey() string
-	InputDefaults() (map[string]ActionInput, error)
 }
 
 // Actions replaces the resource's named actions without adding routes.

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
@@ -22,8 +22,8 @@ use crate::expression::Operand;
 use crate::forms::Form;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
-    Component, ComponentSchema, CustomComponent, Inner, Method, MethodMode, ModalConfiguration,
-    NodeProps, NodeRole, Responsive, ResultSerializationError, Schema, Span, Triggers,
+    Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
+    Responsive, ResultSerializationError, Schema, Span, Triggers,
 };
 use crate::tree::lock;
 use crate::{Color, Context};
@@ -260,23 +260,6 @@ where
 enum Fill {
     Browser(BTreeMap<String, Operand>),
     Server(Box<Form>),
-}
-
-/// The portable constraints of one field from [`Action::input_defaults`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ActionInput {
-    /// The value type, `string` for plain text.
-    #[serde(rename = "type")]
-    pub kind: String,
-    /// Whether the field requires a value.
-    pub required: bool,
-    /// The minimum number of characters, if set.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub min_length: Option<usize>,
-    /// The maximum number of characters, if set.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_length: Option<usize>,
 }
 
 /// A named schema button. Its trigger, operation and modal settings are independent.
@@ -705,56 +688,6 @@ impl Action {
     pub(crate) fn form_schema(mut self, schema: Prop<Schema>) -> Self {
         self.schema = Some(schema);
         self
-    }
-
-    /// Copies the constraints of top-level plain text fields without evaluating callbacks.
-    /// Skips display text and fields that never submit. This neither validates nor authorizes.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for a missing or dynamic schema, unsupported components or settings,
-    /// or field names that aren't unique and flat, even on skipped fields.
-    pub fn input_defaults(&self) -> laravel::Result<BTreeMap<String, ActionInput>> {
-        let key = self.name();
-        let Some(schema) = self.schema.as_ref().and_then(Prop::value) else {
-            return Err(laravel::Error::msg(format!(
-                "define input explicitly for action [{key}] without a fixed schema"
-            )));
-        };
-
-        let mut names = HashSet::new();
-        let mut inputs = BTreeMap::new();
-        for component in schema.components.iter() {
-            let field = match &*component.0 {
-                Inner::Node(node) if node.role == NodeRole::Text => continue,
-                Inner::Field(field) => field,
-                _ => {
-                    return Err(laravel::Error::msg(format!(
-                        "define input explicitly for action [{key}] with a non-field component"
-                    )));
-                }
-            };
-
-            // Even a field excluded from submission can validate the same state.
-            let name = field.name();
-            let mut bytes = name.bytes();
-            if !names.insert(name)
-                || !bytes
-                    .next()
-                    .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
-                || !bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-            {
-                return Err(laravel::Error::msg(format!(
-                    "define input explicitly for action [{key}]: each field needs a unique, flat name, got [{name}]"
-                )));
-            }
-
-            if let Some(input) = field.action_input()? {
-                inputs.insert(name.to_owned(), input);
-            }
-        }
-
-        Ok(inputs)
     }
 
     /// Replaces the initial fill with browser bindings applied on opening, or with a loader

@@ -461,41 +461,6 @@ $panel = Panel::make('staff')
 
 Call `$panel->getAction('sync')->run()` to get the exit code. For a handler that accepts input, use `run(data: $data)`.
 
-## Reusing action input defaults
-
-Use `$projects->getAction('rename')->getInputDefaults()` to read the constraints of a registered action's fixed schema without rendering a page or running the action. For example, an import may collect the project's `name` in a `display_name` column with a shorter limit:
-
-```php
-use Filament\Actions\Action;
-use Filament\Forms\Components\TextInput;
-
-$rename = Action::make('rename')
-    ->schema([
-        TextInput::make('name')
-            ->required()
-            ->maxLength(80),
-    ]);
-
-$name = $rename->getInputDefaults()['name'];
-$name['maxLength'] = 60;
-
-$rules = [
-    'display_name' => [
-        $name['required'] ? 'required' : 'nullable',
-        $name['type'],
-        'max:' . $name['maxLength'],
-    ],
-];
-```
-
-Changing the copy leaves the action's 80-character limit intact. Validate the import, map `display_name` to `name` and check permissions and business rules in the shared operation. Reading defaults neither validates input nor authorizes a write.
-
-Filament infers `type` (`string`), `required` and any `minLength` and `maxLength` from editable plain `TextInput` fields. `length(6)` sets both bounds to 6.
-
-Use a flat schema containing only fields and `Text`. Filament skips `Text` and fields that never submit. Even skipped fields need unique names matching `^[a-zA-Z_][a-zA-Z0-9_-]*$` and cannot have content slots, prefix or suffix actions, or dynamic hint actions.
-
-If a submitted field has dynamic constraints, extra validation rules, a relationship or a submission transformation, define the input directly. `getInputDefaults()` throws a `LogicException` for unsupported schemas.
-
 ## Opening another action after success
 
 Use `$action->replace()` with a sibling action's key and opening arguments to open its modal without running its handler:

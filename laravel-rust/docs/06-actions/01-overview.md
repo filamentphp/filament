@@ -494,34 +494,6 @@ For a handler that accepts input, use `sync.run(&panel, user, input).await?`. To
 
 Each call to `actions()` replaces the previous registration. Use unique, nonblank names. A button bound to a panel handler only runs on panels where that handler is still registered.
 
-## Reusing action input defaults
-
-Use `input_defaults()` to read the constraints of a fixed action schema without rendering a page or running the action. For the [shared action above](#sharing-an-action-across-interfaces), `projects.action("rename")?.input_defaults()?` reads the registered schema, not a placement's overrides.
-
-For example, an import may collect the project's `name` in a `display_name` column with a shorter limit:
-
-```rust
-use filament::actions::Action;
-use filament::forms::TextInput;
-
-let rename = Action::new("rename")
-    .schema([TextInput::new("name")
-        .required(true)
-        .max_length(80)]);
-
-let mut inputs = rename.input_defaults().expect("fixed rename schema");
-let mut display_name = inputs.remove("name").expect("name input");
-display_name.max_length = Some(60);
-```
-
-Changing the copy leaves the action's 80-character limit intact. Validate the import, map `display_name` to `name` and check permissions and business rules in the shared operation. Reading defaults neither validates input nor authorizes a write.
-
-Filament infers `kind` (`"string"`), `required` and any `min_length` and `max_length` from editable plain `TextInput` fields. `length(6)` sets both bounds to `Some(6)`.
-
-Use a flat schema containing only fields and `Text`. Filament skips `Text` and fields that never submit. Even skipped fields need unique names matching `^[a-zA-Z_][a-zA-Z0-9_-]*$` and cannot have content slots, prefix or suffix actions, or dynamic hint actions.
-
-If a submitted field has dynamic constraints, extra validation rules, a relationship or a submission transformation, define the input directly. `input_defaults()` returns an error for unsupported schemas.
-
 ## Opening another action after success
 
 Use `context.replace_action()` with a sibling action's key and opening arguments to open its modal without running its handler:

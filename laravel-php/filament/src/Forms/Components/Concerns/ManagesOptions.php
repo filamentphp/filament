@@ -149,16 +149,6 @@ trait ManagesOptions
         return (bool) $this->editOptionActionForm;
     }
 
-    /** @internal */
-    public function getActionInput(): ?array
-    {
-        if ($this->hasCreateOptionActionFormSchema() || $this->hasEditOptionActionFormSchema()) {
-            throw new LogicException("Define input explicitly for field [{$this->name}] with option actions.");
-        }
-
-        return parent::getActionInput();
-    }
-
     public function validateFixedSchema(): void
     {
         foreach ([$this->createOptionActionForm, $this->editOptionActionForm] as $form) {

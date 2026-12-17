@@ -2,8 +2,6 @@
 
 mod common;
 
-use std::future::Ready;
-
 use filament::IconSize;
 use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::expression::{state, when};
@@ -22,7 +20,6 @@ use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
-use serde_json::Value;
 
 use common::{METHODS, PAGE, Submission, Submitted};
 
@@ -33,152 +30,6 @@ db::migrations!(fn migrations = "tests/fixtures/persistence");
 #[serde(deny_unknown_fields)]
 struct Rename {
     title: String,
-}
-
-fn unexpected<T>(_: Context) -> Ready<laravel::Result<T>> {
-    panic!("reading action input defaults called a callback")
-}
-
-#[test]
-fn action_input_defaults_are_independent_copies_of_fixed_constraints() {
-    let action = Action::new("rename")
-        .schema((
-            Text::new(unexpected::<String>),
-            TextInput::new("name")
-                .label(unexpected)
-                .required(true)
-                .min_length(2)
-                .max_length(80),
-            TextInput::new("reference").length(6).max_length(10),
-            TextInput::new("notes")
-                .required(true)
-                .required(false)
-                .one_of(unexpected)
-                .one_of(Vec::<String>::new())
-                .max_length(100)
-                .max_length(0),
-            TextInput::new("owner").disabled(true),
-            TextInput::new("internal").hidden(true),
-            Select::new("helper").submitted(false),
-        ))
-        .fill_form(unexpected::<Value>)
-        .authorize(unexpected)
-        .action(Method::write(|context, _: IgnoredAny| {
-            unexpected::<()>(context)
-        }));
-
-    let expected: Value =
-        serde_json::from_str(include_str!("../../../conformance/action-inputs.json")).unwrap();
-    let mut inputs = action.input_defaults().unwrap();
-    assert_eq!(json!(inputs), expected);
-
-    inputs.get_mut("name").unwrap().max_length = Some(60);
-    let compact = action
-        .clone()
-        .schema([TextInput::new("name").max_length(40)]);
-    assert_eq!(
-        compact.input_defaults().unwrap()["name"].max_length,
-        Some(40)
-    );
-    assert_eq!(json!(action.input_defaults().unwrap()), expected);
-}
-
-#[test]
-fn action_input_defaults_require_unique_flat_names_even_for_skipped_fields() {
-    let inputs = Action::new("rename")
-        .schema([
-            TextInput::new("_Name-2")
-                .key("label")
-                .hint_actions([Action::new("help")]),
-            TextInput::new("owner").disabled(true).required(unexpected),
-        ])
-        .input_defaults()
-        .unwrap();
-    assert_eq!(
-        json!(inputs),
-        json!({"_Name-2": {"type": "string", "required": false}})
-    );
-
-    for name in ["", "1name", "-name", "owner.name", "café", "name\n"] {
-        for submitted in [true, false] {
-            let action = Action::new("rename").schema([
-                TextInput::new("owner"),
-                TextInput::new(name).submitted(submitted),
-            ]);
-            assert!(action.input_defaults().is_err(), "{name:?}, {submitted}");
-        }
-    }
-
-    for (first, second) in [(true, true), (true, false), (false, true), (false, false)] {
-        let action = Action::new("rename").schema([
-            TextInput::new("name").submitted(first),
-            TextInput::new("name").key("other").submitted(second),
-        ]);
-        assert!(action.input_defaults().is_err(), "{first}, {second}");
-    }
-}
-
-#[test]
-fn action_input_defaults_reject_slots_that_can_contribute_inputs_even_on_excluded_fields() {
-    for submitted in [true, false] {
-        for field in vec![
-            TextInput::new("helper").below_content(TextInput::new("name")),
-            TextInput::new("helper").below_content(unexpected::<Schema>),
-            TextInput::new("helper").hint_action(unexpected::<Action>),
-            TextInput::new("helper").hint_actions([TextInput::new("name")]),
-            TextInput::new("helper").hint_actions(unexpected::<Schema>),
-            TextInput::new("helper").suffix_actions(unexpected::<Schema>),
-        ]
-        .into_boxed_slice()
-        {
-            let action = Action::new("rename").schema([field.submitted(submitted)]);
-            assert!(action.input_defaults().is_err(), "{action:?}");
-        }
-    }
-}
-
-#[test]
-fn action_input_defaults_reject_unsupported_schemas_without_evaluating_them() {
-    for action in [
-        Action::new("rename"),
-        Action::new("rename").schema(unexpected::<Schema>),
-        Action::new("rename").schema([Section::new("Project").schema(unexpected::<Schema>)]),
-        Action::new("rename").schema([CustomComponent::new("text", ())]),
-        Action::new("rename").schema((TextInput::new("name"), Select::new("team"))),
-    ] {
-        assert!(action.input_defaults().is_err(), "{action:?}");
-    }
-
-    for field in vec![
-        TextInput::new("name").max_length(unexpected),
-        TextInput::new("name").length(6).min_length(unexpected),
-        TextInput::new("name").required(state("draft").is(false)),
-        TextInput::new("name").hidden(unexpected),
-        TextInput::new("name")
-            .hidden(true)
-            .submitted_when_hidden(true),
-        TextInput::new("name")
-            .disabled(true)
-            .submitted_when_disabled(true),
-        TextInput::new("name").submitted(unexpected),
-        TextInput::new("name").read_only(true),
-        TextInput::new("name").trim(true),
-        TextInput::new("name").rules(unexpected),
-        TextInput::new("name")
-            .one_of(Vec::<String>::new())
-            .one_of(["Ada"]),
-        TextInput::new("name").one_of(unexpected),
-        TextInput::new("name").regex("^A"),
-        TextInput::new("name").submit_using(|context, _| unexpected(context)),
-        TextInput::new("name").email(),
-        TextInput::new("name").input_type(unexpected),
-        TextInput::new("name").prefix_action(Action::new("edit")),
-    ]
-    .into_boxed_slice()
-    {
-        let action = Action::new("rename").schema([field]);
-        assert!(action.input_defaults().is_err(), "{action:?}");
-    }
 }
 
 #[laravel::test]

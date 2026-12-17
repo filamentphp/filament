@@ -188,9 +188,6 @@ func TestSharedActionPlacementsValidateIndependentlyAndKeepTheModelOffTheWire(t 
 			t.Fatalf("got %+v, %v, want the %d-character name on the scoped model", fresh, err, test.limit)
 		}
 	}
-	if inputs, err := rename.InputDefaults(); err != nil || inputs["name"].MaxLength != example.DefaultLimit {
-		t.Fatalf("got %v, %v, want the original limit of %d", inputs, err, example.DefaultLimit)
-	}
 	if _, err := rename.Run(ctx, projects, 42, renameInput{Name: "Import"}); err != nil {
 		t.Fatal(err)
 	}

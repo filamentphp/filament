@@ -392,23 +392,6 @@ func (t *TextInput) Datalist[V []string | func(ctx *Context) ([]string, error) |
 	return t
 }
 
-// ActionInputConstraints describes editable plain text with fixed length settings.
-func (t *TextInput) ActionInputConstraints() (Field, ActionInput) {
-	inputType, fixedType := t.inputType.Value()
-	readOnly, fixedReadOnly := t.readOnly.Value()
-	length, fixedLength := t.length.Value()
-	minimum, fixedMinimum := t.minLength.Value()
-	maximum, fixedMaximum := t.maxLength.Value()
-	if !fixedType || inputType != InputTypeText || !fixedReadOnly || readOnly || !fixedLength || !fixedMinimum || !fixedMaximum {
-		return nil, ActionInput{}
-	}
-	if length > 0 {
-		minimum, maximum = length, length
-	}
-
-	return t, ActionInput{Type: "string", MinLength: max(0, minimum), MaxLength: max(0, maximum)}
-}
-
 // LocalItemSupport requires a fixed conversion and default for new items.
 func (t *TextInput) LocalItemSupport() LocalItemSupport {
 	if HasCallbacks(t.inputType, t.placeholder, t.length, t.maxLength, t.minLength, t.inputMode, t.autocomplete,

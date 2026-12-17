@@ -262,7 +262,6 @@ it('validates two modal placements separately and keeps the saved model off the 
         expect(DB::table('projects')->value('name'))->toBe(str_repeat('x', $limit));
     }
 
-    expect($rename->getInputDefaults()['name']['maxLength'])->toBe(80);
     $rename->run(42, ['name' => 'Import']);
     $this->actingAs(new User(7, false));
     $submit('projects', 'Viewer')->assertForbidden();

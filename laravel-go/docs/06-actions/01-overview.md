@@ -463,7 +463,7 @@ The browser receives the callback's return value. Use the returned model on the 
 
 ### Running an action without a page
 
-Keep the action you registered so Go knows its input and result types. You can read the registered schema's [input defaults](#reusing-action-input-defaults) with `rename.InputDefaults()` even if a modal uses a different schema.
+Keep the action you registered so Go knows its input and result types.
 
 For example, after validating an import row, call `project, err := rename.Run(ctx, projects, id, RenameInput{Name: row["display_name"]})`.
 
@@ -502,50 +502,6 @@ For an operation that accepts input but no record, use `InputHandler()` and call
 `Actions()` replaces the named actions without creating routes. Use unique, nonblank names and register the original handler on each panel or resource, not a copy from `actions.Lookup()`.
 
 To build the list separately, collect the actions in a `[]filament.RegisteredAction` slice and pass it to `panel.Actions(registered...)` or `projects.Actions(registered...)`.
-
-## Reusing action input defaults
-
-Use `InputDefaults()` to read the constraints of a fixed action schema without rendering a page or running the action. For example, an import may collect the project's `name` in a `display_name` column with a shorter limit:
-
-```go
-import (
-	"errors"
-
-	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/actions"
-	"github.com/filamentphp/filament-laravel-go/forms"
-)
-
-var rename = actions.NewAction("rename").
-	Schema([]filament.Component{
-		forms.NewTextInput("name").
-			Required(true).
-			MaxLength(80),
-	})
-
-func importInputs() (map[string]filament.ActionInput, error) {
-	inputs, err := rename.InputDefaults()
-	if err != nil {
-		return nil, err
-	}
-
-	name, ok := inputs["name"]
-	if !ok {
-		return nil, errors.New("rename action is missing the name input")
-	}
-	name.MaxLength = 60
-
-	return map[string]filament.ActionInput{"display_name": name}, nil
-}
-```
-
-Changing the copy leaves the action's 80-character limit intact. Validate the import, map `display_name` to `name` and check permissions and business rules in the shared operation. Reading defaults neither validates input nor authorizes a write.
-
-Filament infers `Type` (`"string"`), `Required`, `MinLength` and `MaxLength` from editable plain `TextInput` fields. `Length(6)` sets both bounds to 6. A zero length means no limit.
-
-Use a flat schema containing only fields and `Text`. Filament skips `Text` and fields that never submit. Even skipped fields need unique names matching `^[a-zA-Z_][a-zA-Z0-9_-]*$` and cannot have content slots, prefix or suffix actions, or dynamic hint actions.
-
-If a submitted field has dynamic constraints, extra validation rules, a relationship or a submission transformation, define the input directly. `InputDefaults()` returns an error for unsupported schemas.
 
 ## Opening another action after success
 

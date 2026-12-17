@@ -152,10 +152,6 @@ When validating one repeater item, [`distinct()`](repeater#distinct-state-valida
 
 Make `browser_state()` idempotent, since Filament also runs it on values already in that type.
 
-### Describing action inputs
-
-To support [action input defaults](../actions/overview#reusing-action-input-defaults), implement `action_input_constraints(&self, required: bool) -> Option<filament::actions::ActionInput>` on your plain text field. Set `kind`, `required` and any `min_length` and `max_length`. Return `None` if you cannot describe every constraint without running callbacks.
-
 ### Supporting local repeater edits
 
 By default, a custom field needs the server to [create or clone a repeater item](repeater#editing-items-without-a-request). Return `true` from `supports_local_items()` only when the browser can reuse your field's rendering for any item without application callbacks or server-only data. For a scalar field, also return `true` from `has_fixed_default()` only when `default_state()` returns a constant browser value without running application code. Filament can then send that value to the browser even when no items exist.

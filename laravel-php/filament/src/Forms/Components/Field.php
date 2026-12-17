@@ -3,8 +3,6 @@
 namespace Filament\Forms\Components;
 
 use Closure;
-use Filament\Actions\Action;
-use Filament\Actions\ActionGroup;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Concerns\CanBeValidated;
@@ -415,37 +413,6 @@ abstract class Field extends Component
     public function isSubmitted(Context $context): bool
     {
         return $this->evaluateBoolean($this->isSubmitted, $context);
-    }
-
-    /**
-     * @internal
-     *
-     * @return array{type: string, required: bool, minLength?: int, maxLength?: int} | null
-     */
-    public function getActionInput(): ?array
-    {
-        if ($this->slots !== [] || array_any($this->hintActions, static fn ($action): bool => ! $action instanceof Action && ! $action instanceof ActionGroup)) {
-            throw new LogicException("Define input explicitly for field [{$this->name}] with nested content.");
-        }
-
-        if ($this->isSubmitted === false || ($this->isHidden === true && $this->isSubmittedWhenHidden === false) || ($this->isDisabled === true && $this->isSubmittedWhenDisabled === false)) {
-            return null;
-        }
-
-        if ($this->isSubmitted !== true || $this->isHidden !== false || $this->isDisabled !== false || ! is_bool($this->isRequired)
-            || array_any($this->rules, static fn (array $rule): bool => $rule[1] !== false)
-            || filled($this->regexPattern) || is_object($this->inValidationRuleValues) || filled($this->inValidationRuleValues)
-            || $this->hasStateCleanup() || $this->submitUsing !== null || $this->relationship !== null) {
-            throw new LogicException("Define input explicitly for field [{$this->name}].");
-        }
-
-        return $this->getActionInputConstraints($this->isRequired);
-    }
-
-    /** @return array{type: string, required: bool, minLength?: int, maxLength?: int} */
-    protected function getActionInputConstraints(bool $required): array
-    {
-        throw new LogicException("Define input explicitly for field [{$this->name}].");
     }
 
     /** @param bool | Expression<bool> | Closure $condition */

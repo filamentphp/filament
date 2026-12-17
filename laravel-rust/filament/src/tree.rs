@@ -23,7 +23,7 @@ use crate::forms::{
 use crate::infolists::EntryScope;
 use crate::props::{Prop, Props, attributes};
 use crate::schemas::{
-    Component, CustomComponent, Inner, Method, Node, NodeProps, NodeRole, SchemaLayout, Surfaces,
+    Component, CustomComponent, Inner, Method, Node, NodeProps, SchemaLayout, Surfaces,
 };
 use crate::subject::{Scope, Subjects};
 use crate::upload::UploadTarget;
@@ -1147,7 +1147,7 @@ impl Tree {
                         props = props.insert("extraAttributes", attributes);
                     }
 
-                    if node.role == NodeRole::Action {
+                    if node.is_action {
                         props = props.insert("disabled", own.disabled || inherited.disabled);
                         if let Some(expression) = inherited.disabled_expression(&own) {
                             props.expressions.insert("disabled".to_owned(), expression);
@@ -1789,7 +1789,7 @@ fn check_component(
             "display items cannot contain fields or forms",
         ));
     };
-    if node.role == NodeRole::Action || !node.methods.is_empty() || !node.surfaces.is_empty() {
+    if node.is_action || !node.methods.is_empty() || !node.surfaces.is_empty() {
         return Err(laravel::Error::msg(
             "display items cannot contain actions, component methods or surfaces",
         ));

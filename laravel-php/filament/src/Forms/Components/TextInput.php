@@ -87,27 +87,6 @@ class TextInput extends Field
         return 'text-input';
     }
 
-    protected function getActionInputConstraints(bool $required): array
-    {
-        if (static::class !== self::class || $this->type !== 'text' || $this->isReadOnly !== false
-            || ($this->length !== null && ! is_int($this->length))
-            || ($this->minLength !== null && ! is_int($this->minLength))
-            || ($this->maxLength !== null && ! is_int($this->maxLength))) {
-            throw new LogicException("Define input explicitly for field [{$this->name}].");
-        }
-
-        $length = static::positiveLength($this->length);
-        $minimum = $length ?? static::positiveLength($this->minLength);
-        $maximum = $length ?? static::positiveLength($this->maxLength);
-
-        return [
-            'type' => 'string',
-            'required' => $required,
-            ...($minimum === null ? [] : ['minLength' => $minimum]),
-            ...($maximum === null ? [] : ['maxLength' => $maximum]),
-        ];
-    }
-
     public function supportsLocalItems(bool $fromState): bool
     {
         return static::class === self::class && $this->hasFixedItemSettings();

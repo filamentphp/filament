@@ -352,12 +352,6 @@ async fn shared_modal_placements_bind_the_current_user_and_subject_but_validate_
         .link()
         .modal(Modal::new().heading("Quick rename"))
         .schema([TextInput::new("name").required(true).max_length(40)]);
-    let defaults = projects
-        .action(&case.name)
-        .unwrap()
-        .input_defaults()
-        .unwrap();
-    assert_eq!(defaults["name"].max_length, Some(case.default_limit));
     assert!(projects.action("quick").is_err());
     let panel = Panel::new("studio")
         .resources([projects])

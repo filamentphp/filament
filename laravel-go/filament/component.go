@@ -452,18 +452,13 @@ func (c *ComponentBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error)
 	return c.self
 }
 
-func (c *ComponentBase[Self]) isDisplayText() bool { return c.leaf == "text" && !c.hasChildSchema() }
-
-func (c *ComponentBase[Self]) hasChildSchema() bool {
-	children, fixed := c.schema.Value()
-
-	return !fixed || len(c.slots) > 0 || c.childLayout != (schemaLayoutOverrides{}) ||
-		(children != nil && (len(children.components) > 0 || !children.layout.IsZero()))
-}
-
 func (c *ComponentBase[Self]) componentBase() *componentSettings {
-	if c.leaf != "" && c.hasChildSchema() {
-		panic("filament: " + c.leaf + " cannot contain a schema")
+	if c.leaf != "" {
+		children, fixed := c.schema.Value()
+		if !fixed || len(c.slots) > 0 || c.childLayout != (schemaLayoutOverrides{}) ||
+			(children != nil && (len(children.components) > 0 || len(children.layout.Columns) > 0 || !children.layout.IsZero())) {
+			panic("filament: " + c.leaf + " cannot contain a schema")
+		}
 	}
 
 	return &c.componentSettings
