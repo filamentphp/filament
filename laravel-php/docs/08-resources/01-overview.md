@@ -31,7 +31,7 @@ class ProjectResource extends Resource
 
 Filament infers the model `App\Models\Project` from `ProjectResource` and the slug `projects` from the model. To change these defaults, set `protected ?string $model` or override `getModel()` or `getSlug()`.
 
-This example allows every caller to read every project in the model's query. Without attributes, callers still receive each record's key.
+This example lists every project in the model's query. Without attributes, callers still receive each record's key.
 
 ## Registering a resource on a panel
 
@@ -74,19 +74,29 @@ Panel admission alone doesn't establish membership. Use the verified organizatio
 
 ### Checking an individual record
 
-Override `canView()` on `ProjectResource` to check the project's `view` policy when looking it up by key:
+After finding a project in the resource query, `find()` checks the `view()` method on its [model policy](https://laravel.com/docs/authorization#creating-policies). If the policy or method is missing, Filament allows the lookup unless a `Gate::before()` callback denies it.
+
+This check doesn't filter lists or authorize writes. Restrict the [resource query](#restricting-records) to hide records from both lookups and lists.
+
+To add a restriction on `ProjectResource`, override `getViewAuthorizationResponse()`. Keep any denial returned by the parent:
 
 ```php
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Gate;
 
-public function canView(Model $record): bool
+public function getViewAuthorizationResponse(Model $record): Response
 {
-    return Gate::allows('view', $record);
+    $response = parent::getViewAuthorizationResponse($record);
+
+    if ($response->denied()) {
+        return $response;
+    }
+
+    return $record->getAttribute('status') === 'archived' ? Response::denyAsNotFound() : $response;
 }
 ```
 
-By default, `canView()` allows any record in the resource query. It doesn't filter lists or authorize writes.
+For a model already in scope, `canView($record)` returns a boolean. `authorizeView($record)` throws Laravel's `AuthorizationException` on denial, preserving the message and status. Neither method runs the resource query.
 
 ## Restricting attributes
 
@@ -110,7 +120,9 @@ Filament injects Laravel's current `$user` when the callback runs. Use `?User $u
 
 Both the group and the attribute must allow access. The group keeps its attributes at the same level in the result. Filament omits unavailable attributes and rejects filters and sorts on them.
 
-You may include Eloquent accessors, but only use database columns for filtering and sorting. Filament leaves out hidden attributes and doesn't load relationships for you. Hiding a form field doesn't restrict a resource attribute.
+You may include Eloquent accessors, but only use database columns for filtering and sorting. If an accessor needs a relationship, eager load it in `getEloquentQuery()` with `with('organization')`, for example.
+
+Filament omits hidden model attributes. Hiding a form field doesn't restrict a resource attribute.
 
 ## Filtering and sorting a list
 
@@ -190,7 +202,9 @@ Each `modifyQueryUsing()` adds a restriction. Add conditions to the supplied bui
 
 Use `slug('work')` to change the inferred slug or `slug(null)` to restore it. Use `list()` and `lists()` to configure lists on an instance, or `list(null)` to remove the default list. Overridden getters take precedence over instance settings.
 
-To check individual records without overriding `canView()`, pass a callback to `authorizeRecordUsing()`. Return `true` or an allowed Laravel authorization response to permit the lookup. Name the parameters `$user` and `$record` when both have the same type.
+To further restrict individual lookups on an instance, pass a callback to `authorizeRecordUsing()`. It runs after the policy check passes. Calling it again replaces the previous callback, not the policy check.
+
+Return a boolean or a Laravel authorization response. Name the parameters `$user` and `$record` when both have the same type.
 
 Callbacks for `attributes()`, `readable()` and `sortable()` can request the current `$user` and services from Laravel's container.
 

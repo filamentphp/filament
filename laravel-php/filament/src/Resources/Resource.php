@@ -7,9 +7,12 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use LogicException;
+use ReflectionMethod;
 
 class Resource
 {
@@ -84,15 +87,45 @@ class Resource
         return $this;
     }
 
-    public function canView(Model $record): bool
+    public function getViewAuthorizationResponse(Model $record): Response
     {
-        if ($this->authorizeRecordUsing === null) {
-            return true;
+        $user = Auth::userResolver()(null);
+        $gate = Gate::forUser($user);
+        $policy = $gate->getPolicyFor($record);
+
+        if (is_object($policy) && method_exists($policy, 'view')) {
+            $response = $gate->inspect('view', $record);
+        } else {
+            // Honor `Gate::before()` without reporting a policy evaluation when no `view()` method exists.
+            $result = new ReflectionMethod($gate, 'callBeforeCallbacks')->invoke($gate, $user, 'view', [$record]);
+            $response = match (true) {
+                $result instanceof Response => $result,
+                ($result === null) || $result => Response::allow(),
+                default => Response::deny(),
+            };
+        }
+
+        if ($response->denied() || ($this->authorizeRecordUsing === null)) {
+            return $response;
         }
 
         $result = $this->evaluate($this->authorizeRecordUsing, ['record' => $record]);
 
-        return $result instanceof Response ? $result->allowed() : $result === true;
+        if ($result instanceof Response) {
+            return $result;
+        }
+
+        return $result === true ? $response : Response::deny();
+    }
+
+    final public function canView(Model $record): bool
+    {
+        return $this->getViewAuthorizationResponse($record)->allowed();
+    }
+
+    final public function authorizeView(Model $record): void
+    {
+        $this->getViewAuthorizationResponse($record)->authorize();
     }
 
     /** @param list<Attribute | AttributeGroup> | Closure $attributes */
@@ -209,8 +242,8 @@ class Resource
     /** @return Builder<Model> */
     private function scopedQuery(?RecordList $list = null): Builder
     {
-        $source = $this->getEloquentQuery();
-        $query = $source->getModel()->newModelQuery();
+        $source = $this->getEloquentQuery()->applyScopes();
+        $query = $source->getModel()->newModelQuery()->setEagerLoads($source->getEagerLoads());
         $this->restrictQuery($query, $source);
 
         foreach ([...$this->queryModifiers, ...($list?->resolveQueryModifiers() ?? [])] as $modify) {
@@ -221,7 +254,7 @@ class Resource
                 throw new LogicException('Modify the supplied resource query instead of replacing it.');
             }
 
-            $this->restrictQuery($query, $scope);
+            $this->restrictQuery($query, $scope->applyScopes());
         }
 
         return $query;
@@ -233,7 +266,7 @@ class Resource
      */
     private function restrictQuery(Builder $query, Builder $scope): void
     {
-        $base = $scope->toBase();
+        $base = $scope->getQuery();
         $base->applyBeforeQueryCallbacks();
 
         if (isset($base->limit) || isset($base->offset) || isset($base->groupLimit) || isset($base->unions)) {

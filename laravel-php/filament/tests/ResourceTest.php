@@ -11,16 +11,19 @@ use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Text;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
 use LogicException;
 use PDO;
@@ -33,7 +36,19 @@ class Project extends Model
     {
         return "{$this->name} ({$this->status})";
     }
+
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class);
+    }
+
+    public function getOrganizationNameAttribute(): string
+    {
+        return $this->organization->name;
+    }
 }
+
+class Organization extends Model {}
 
 class ProjectResource extends Resource {}
 
@@ -51,9 +66,9 @@ class ActiveProjectResource extends Resource
         return parent::getEloquentQuery()->where('active', true);
     }
 
-    public function canView(Model $record): bool
+    public function getViewAuthorizationResponse(Model $record): Response
     {
-        return $record->status === 'open';
+        return $record->status === 'open' ? parent::getViewAuthorizationResponse($record) : Response::deny();
     }
 
     public function getList(): RecordList
@@ -179,6 +194,60 @@ it('keeps the model, attributes and query declared on a resource class', functio
         ->and($projects->paginate(list: 'closed', filters: ['name' => 'Fir'])->pluck('key')->all())->toBe([4])
         ->and($projects->paginate(list: 'closed', filters: ['name' => 'Ash'])->total())->toBe(0)
         ->and(ActiveProjectResource::make(ProjectBrief::class)->getModel())->toBe(ProjectBrief::class);
+});
+
+it('preserves the current user’s `view` policy response and only narrows access with a callback', function (): void {
+    $policy = new class
+    {
+        public function view(GenericUser $user, Project $project): Response
+        {
+            return $user->manager || ($project->status === 'open')
+                ? Response::allow()
+                : Response::denyAsNotFound('Project unavailable.', 'closed');
+        }
+    };
+    Gate::policy(Project::class, $policy::class);
+    $this->actingAs(new GenericUser(['id' => 1, 'manager' => false]));
+    $projects = ProjectResource::make();
+    $closed = Project::findOrFail(4);
+
+    expect($projects->find(4))->toBeNull()
+        ->and($projects->find(1)->key)->toBe(1)
+        ->and($projects->canView($closed))->toBeFalse()
+        ->and($projects->getViewAuthorizationResponse($closed)->code())->toBe('closed')
+        ->and(static fn () => $projects->authorizeView($closed))->toThrow(function (AuthorizationException $exception): void {
+            expect($exception->status())->toBe(404)
+                ->and($exception->getMessage())->toBe('Project unavailable.');
+        });
+
+    $projects->authorizeRecordUsing(static fn (): bool => true);
+    expect($projects->find(4))->toBeNull();
+
+    $this->actingAs(new GenericUser(['id' => 2, 'manager' => true]));
+    expect($projects->find(4)->key)->toBe(4);
+
+    $denial = Response::deny('Staff only.');
+    $projects->authorizeRecordUsing(static fn (): Response => $denial);
+    expect($projects->getViewAuthorizationResponse($closed))->toBe($denial)
+        ->and($projects->find(4))->toBeNull();
+});
+
+it('honors `Gate::before()` without a `view` method and leaves other gate checks alone', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    Gate::policy(Project::class, (new class {})::class);
+    Gate::before(static fn (GenericUser $user, string $ability, array $arguments): ?Response => ($ability === 'view' && $arguments[0]->status === 'closed') ? Response::denyAsNotFound() : null);
+    $evaluations = 0;
+    Gate::after(static function () use (&$evaluations): void {
+        $evaluations++;
+    });
+
+    $projects = ProjectResource::make();
+    expect($projects->find(1)->key)->toBe(1)
+        ->and($projects->find(4))->toBeNull()
+        ->and($projects->getViewAuthorizationResponse(Project::findOrFail(4))->status())->toBe(404)
+        ->and($evaluations)->toBe(0)
+        ->and(Gate::allows('view', Project::findOrFail(1)))->toBeFalse()
+        ->and($evaluations)->toBe(1);
 });
 
 it('uses the model key for lookup and ordering and checks policy responses independently', function (): void {
@@ -378,6 +447,29 @@ it('restricts selection before querying and replaces earlier list settings', fun
     expect($projects->paginate(filters: ['budget' => 0])->first()->attributes)->toBe(['name' => 'Ash', 'budget' => 0])
         ->and($projects->paginate(perPage: 2)->pluck('key')->all())->toBe([1, 2])
         ->and(static fn () => $projects->paginate(sort: 'name'))->toThrow(InvalidArgumentException::class);
+});
+
+it('keeps eager loads from `getEloquentQuery()` for policies and accessors', function (): void {
+    DB::statement('create table organizations (id integer primary key, name text)');
+    DB::statement("insert into organizations values (7, 'North'), (9, 'South')");
+    $projects = new class extends ProjectResource
+    {
+        protected ?string $model = Project::class;
+
+        protected function getEloquentQuery(): Builder
+        {
+            return parent::getEloquentQuery()->with('organization');
+        }
+    };
+    $projects->attributes([Attribute::make('organization_name')])
+        ->authorizeRecordUsing(static fn (Project $project): bool => $project->relationLoaded('organization'));
+
+    expect($projects->find(2)?->attributes)->toBe(['organization_name' => 'South']);
+
+    DB::enableQueryLog();
+    $page = $projects->paginate(perPage: 5);
+    expect($page->pluck('attributes.organization_name')->all())->toBe(['North', 'South', 'North', 'North', 'North'])
+        ->and(DB::getQueryLog())->toHaveCount(3);
 });
 
 it('applies the same global scope to totals and records before adding a key or list conditions', function (): void {
