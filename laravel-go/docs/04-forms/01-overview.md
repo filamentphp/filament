@@ -311,6 +311,8 @@ forms.NewTextInput("company_name").
 
 A field hidden by a fixed value or a callback submits the value the server has for it, and one that an expression hides submits the browser's value. A field that is both hidden and disabled needs both methods.
 
+[Direct submission](../panels/pages#submitting-a-form-directly) omits controls that an expression hides. Use an ordinary form to keep the user's edits to those fields.
+
 ## Autofocusing a field when the page loads
 
 You may focus a field when its page loads using the `Autofocus()` method. Typically, you should autofocus only the first significant field on a page:
