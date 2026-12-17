@@ -126,6 +126,7 @@ export interface SchemaComponentProps {
     center: CenterProps
     section: SectionProps
     'simple-header': SimpleHeaderProps
+    'empty-state': EmptyStateProps
     /** A named child schema. Its key and state scope include the slot name. */
     slot: {
         /** @pattern ^[a-zA-Z][a-zA-Z0-9_-]*$ */
@@ -379,6 +380,24 @@ export interface SectionProps extends DisclosureProps {
     /** Divides the content's components from each other. Defaults to false. */
     divided?: boolean
     /** Draws the section as a card. Defaults to true. */
+    contained?: boolean
+}
+
+/** An `empty-state` can put actions and other components in its `footer` slot. */
+export interface EmptyStateProps {
+    extraAttributes?: ExtraAttributes
+    heading: TextContent
+    description: TextContent | null
+    /** Defaults to `h2`. */
+    headingLevel?: HeadingLevel
+    icon?: string | null
+    /** Defaults to `primary`. */
+    iconColor?: Color | null
+    /** Defaults to `lg`. */
+    iconSize?: 'sm' | 'md' | 'lg' | null
+    /** Places the icon beside the text. Defaults to false. */
+    compact?: boolean
+    /** Draws the empty state as a card. Defaults to true. */
     contained?: boolean
 }
 

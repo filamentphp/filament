@@ -20,6 +20,7 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Center;
+use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\SimplePage;
@@ -635,11 +636,12 @@ it('isolates fixed components when configuring a page for one panel', function (
     {
         public function configureContent(Schema $schema): Schema
         {
-            [$section, $form] = $schema->getComponents();
+            [$section, $form, $emptyState] = $schema->getComponents();
             $children = $section->getSchema()->getComponents();
             $children[0]->content('Staff summary');
             $section->schema([...$children, Text::make('Total')->key('total')]);
             $form->key('staff')->getSchema()->getComponents()[0]->default('Draft');
+            $emptyState->key('staffReports');
 
             return $schema;
         }
@@ -650,20 +652,24 @@ it('isolates fixed components when configuring a page for one panel', function (
         ->schema([
             TextInput::make('status')->default('Published')->belowContent(static fn (?string $state): ?string => $state),
         ]);
-    Panel::make('app')->pages([Page::make('reports')->content([$section, $form])])->register();
-    Panel::make('staff')->pages([$page->content([$section, $form])])->register();
+    $emptyState = EmptyState::make('No reports')->key('allReports')
+        ->footer(static fn (EmptyState $component): ?string => $component->getKey());
+    Panel::make('app')->pages([Page::make('reports')->content([$section, $form, $emptyState])])->register();
+    Panel::make('staff')->pages([$page->content([$section, $form, $emptyState])])->register();
 
     $this->get('/staff/reports', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonCount(2, 'props.page.schema.0.schema')
         ->assertJsonPath('props.page.schema.0.schema.0.props.content', 'Staff summary')
         ->assertJsonPath('props.page.schema.0.schema.1.props.content', 'Total')
         ->assertJsonPath('props.page.schema.1.schema.1.schema.0.props.label', 'Save staff')
-        ->assertJsonPath('props.page.schema.1.schema.0.schema.0.schema.0.props.content', 'Draft');
+        ->assertJsonPath('props.page.schema.1.schema.0.schema.0.schema.0.props.content', 'Draft')
+        ->assertJsonPath('props.page.schema.2.schema.0.schema.0.props.content', 'staffReports');
     $this->get('/app/reports', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonCount(1, 'props.page.schema.0.schema')
         ->assertJsonPath('props.page.schema.0.schema.0.props.content', 'Summary')
         ->assertJsonPath('props.page.schema.1.schema.1.schema.0.props.label', 'Save reports')
-        ->assertJsonPath('props.page.schema.1.schema.0.schema.0.schema.0.props.content', 'Published');
+        ->assertJsonPath('props.page.schema.1.schema.0.schema.0.schema.0.props.content', 'Published')
+        ->assertJsonPath('props.page.schema.2.schema.0.schema.0.props.content', 'allReports');
 });
 
 it('evaluates visibility and upload settings on the configured field', function (): void {

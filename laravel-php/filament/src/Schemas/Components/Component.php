@@ -583,13 +583,17 @@ abstract class Component
     /** @param list<Component | string | Htmlable> | Schema | Closure $components */
     public function slot(string $name, array | Schema | Closure $components): static
     {
-        if ($this instanceof Field || $this instanceof Form || ! static::CAN_CONTAIN_CHILDREN) {
-            throw new LogicException('Named slots are supported on layout and custom components.');
-        }
-
+        $this->assertCanUseSlot($name);
         $this->slots[$name] = app(Slot::class, ['name' => $name, 'owner' => $this])->schema($components);
 
         return $this;
+    }
+
+    protected function assertCanUseSlot(string $name): void
+    {
+        if ($this instanceof Field || $this instanceof Form || ! static::CAN_CONTAIN_CHILDREN) {
+            throw new LogicException('Named slots are supported on layout and custom components.');
+        }
     }
 
     /** @return list<Slot> */
