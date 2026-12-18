@@ -324,9 +324,9 @@
 .fi-in-text-item {
     @apply relative inline-flex max-w-full items-center gap-1.5 align-top;
 
-    /* Use the item's direction, not the feedback message's `dir="auto"`. */
+    /* The value's tooltip shows the copy feedback, which stays a live region for screen readers. */
     & > .fi-clipboard-feedback {
-        @apply inset-x-auto;
+        @apply sr-only;
     }
 
     /* A colored value keeps its color as a link, as in Classic. */

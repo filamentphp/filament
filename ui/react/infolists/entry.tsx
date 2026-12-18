@@ -1,5 +1,5 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import type { EntryLabelProps, EntryProps } from '../../core/contract'
 import { ButtonScope } from '../action'
@@ -27,6 +27,7 @@ export function EntryValue({
     tooltip,
     onCopy,
     copyLabel,
+    copyFeedback = '',
     action,
 }: {
     content: ReactNode
@@ -36,12 +37,18 @@ export function EntryValue({
     /** Makes the value a button that copies it, unless it is a link. */
     onCopy?: () => void
     copyLabel?: string
+    /** The copy result, which the value's tooltip shows in place of its text until it clears. */
+    copyFeedback?: string
     /** The entry's `action` slot, which renders its own button around the value, unless it is a link. */
     action?: ReactNode
 }) {
+    const [open, setOpen] = useState(false)
     const hasContent =
         typeof content === 'string' ? !!content.trim() : content != null
     const hasTooltip = hasContent && !!tooltip?.trim()
+    const copies = hasContent && !isSafeUrl(url) && !action && !!onCopy
+    const copied = copies ? copyFeedback : ''
+    const message = copied || (hasTooltip ? tooltip : '')
     const display =
         hasContent && isSafeUrl(url) ? (
             <a
@@ -72,14 +79,23 @@ export function EntryValue({
             <span tabIndex={hasTooltip ? 0 : undefined}>{content}</span>
         )
 
-    if (!hasTooltip) {
+    if (!hasTooltip && !copies) {
         return display
     }
 
+    // A copyable value's tooltip stays open on press and shows the result in place of its text.
     return (
-        <Tooltip type="description">
+        <Tooltip
+            type="description"
+            closeOnPress={!copies}
+            open={!!message && (open || !!copied)}
+            onOpenChange={setOpen}
+        >
             <TooltipTrigger render={display} />
-            <TooltipContent className="fi-tooltip">{tooltip}</TooltipContent>
+            {/* A `<span>`, since the value may sit inside a paragraph. */}
+            <TooltipContent className="fi-tooltip" render={<span />}>
+                {message}
+            </TooltipContent>
         </Tooltip>
     )
 }
