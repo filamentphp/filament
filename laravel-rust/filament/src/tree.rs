@@ -3,6 +3,7 @@
 //! repeater item's. Rendering, method calls, hooks, validation and the startup checks all walk
 //! it, so they agree on where every component is.
 
+use std::any::Any;
 #[cfg(feature = "database")]
 use std::collections::HashSet;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -2541,7 +2542,14 @@ pub(crate) struct Memo {
     forms: OnceLock<HashMap<String, bool>>,
     fills: Mutex<HashMap<String, Arc<Map<String, Value>>>>,
     trees: Mutex<HashMap<String, Arc<Tree>>>,
+    remembered: Mutex<HashMap<RememberKey, Remembered>>,
 }
+
+/// What a field loaded with [`Memo::remember`], with the form values it loaded it for.
+type Remembered = (Arc<Map<String, Value>>, Arc<dyn Any + Send + Sync>);
+
+/// The address of the field that remembers a value, and what it loaded the value for.
+pub(crate) type RememberKey = (usize, String);
 
 impl Memo {
     /// The filled values of the form whose absolute key is `form`, once loaded.
@@ -2566,10 +2574,38 @@ impl Memo {
         lock(&self.trees).insert(form.to_owned(), tree);
     }
 
+    /// What `load` returns, loading it once for `key` while the form values in `state` stay the
+    /// same, such as a field's options that validation resolved and submission needs again.
+    pub(crate) async fn remember<T, Fut>(
+        &self,
+        key: RememberKey,
+        state: &FormState,
+        load: impl FnOnce() -> Fut,
+    ) -> laravel::Result<T>
+    where
+        T: Clone + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<T>>,
+    {
+        let kept = lock(&self.remembered)
+            .get(&key)
+            .filter(|(values, _)| state.holds(values))
+            .and_then(|(_, value)| value.downcast_ref::<T>().cloned());
+        if let Some(value) = kept {
+            return Ok(value);
+        }
+
+        let values = state.snapshot();
+        let value = load().await?;
+        lock(&self.remembered).insert(key, (values, Arc::new(value.clone())));
+
+        Ok(value)
+    }
+
     /// Forgets everything, once a submit succeeded.
     pub(crate) fn forget(&self) {
         lock(&self.fills).clear();
         lock(&self.trees).clear();
+        lock(&self.remembered).clear();
     }
 }
 
