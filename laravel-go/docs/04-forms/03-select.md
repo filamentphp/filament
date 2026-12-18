@@ -298,9 +298,9 @@ forms.NewSelect("priority").
 	})
 ```
 
-A [multi-select](#multi-select) submits a list of the chosen options' values. A value that isn't one of the options fails validation.
+A [multi-select](#multi-select) submits a list of the chosen options' values. A value that isn't one of the options fails validation. Options returned by [`GetOptionLabelsUsing()`](#returning-custom-search-results) submit their keys the same way.
 
-### Using boolean options
+### Setting boolean options
 
 Use `Boolean()` for **Yes** and **No** options. The form submits `true`, `false` or `nil` if neither option is chosen. Use a `*bool` in a typed submit handler to distinguish `false` from `nil`:
 

@@ -97,7 +97,7 @@ class Select extends Field
     /**
      * The typed values of options the label callback returned, per request, so submission reuses what validation resolved.
      *
-     * @var WeakMap<Request, array<string, array<string, mixed>>> | null
+     * @var WeakMap<Request, array<string, array{state: array<array-key, mixed>, values: array<string, mixed>}>> | null
      */
     private static ?WeakMap $resolvedOptionValues = null;
 
@@ -373,7 +373,7 @@ class Select extends Field
         $resolved = $this->evaluate($this->getOptionLabelsUsing, $isolated, ['values' => $values]);
         $options = static::flattenOptions($this->normalizeOptions($resolved));
         $cache = self::$resolvedOptionValues ??= new WeakMap;
-        $cache[$context->request] = [...($cache[$context->request] ?? []), $this->getResolvedOptionValuesKey($context, $values) => $this->getOptionValues($context, $resolved)];
+        $cache[$context->request] = [...($cache[$context->request] ?? []), $this->getResolvedOptionValuesKey($context, $values) => ['state' => $context->state->all(), 'values' => $this->getOptionValues($context, $resolved)]];
         $requested = array_fill_keys($values, true);
         $matched = [];
 
@@ -514,18 +514,20 @@ class Select extends Field
     {
         $values = array_values(array_filter($values, is_string(...)));
         $key = $this->getResolvedOptionValuesKey($context, $values);
+        $resolved = self::$resolvedOptionValues[$context->request][$key] ?? null;
 
-        if (! isset(self::$resolvedOptionValues[$context->request][$key])) {
+        if (($resolved['state'] ?? null) !== $context->state->all()) {
             $this->resolveOptions($context, $values);
+            $resolved = self::$resolvedOptionValues[$context->request][$key] ?? null;
         }
 
-        return self::$resolvedOptionValues[$context->request][$key] ?? [];
+        return $resolved['values'] ?? [];
     }
 
     /** @param list<string> $values */
     private function getResolvedOptionValuesKey(Context $context, array $values): string
     {
-        return hash('xxh128', serialize([spl_object_id($this), $context->getContainer(), $this->getName(), $values, $context->state->all()]));
+        return implode("\0", [spl_object_id($this), $context->getContainer(), $this->getName(), ...$values]);
     }
 
     /**
@@ -537,19 +539,24 @@ class Select extends Field
     {
         $values = [];
         $options = $this->mapOptions($options, function (int | string $key, mixed $option): array {
-            $text = $this->normalizeOption($key, $option)['value'];
+            $normalized = $this->normalizeOption($key, $option);
 
-            return [$text, match (true) {
+            return [$normalized, match (true) {
                 $option instanceof SelectOption => $option->getValue(),
                 $option instanceof UnitEnum => $option,
-                default => $text,
+                default => $normalized['value'],
             }];
         });
+        // Label callback results are disabled after filtering to the requested values, and conflicting duplicates are rejected there.
+        $siblingValues = $this->searchesServer() ? null : $this->getSiblingRepeaterItemValues($context);
 
         foreach ($options as $option) {
-            foreach (array_key_exists('options', $option) ? $option['options'] : [$option] as [$text, $value]) {
-                if (! array_key_exists($text, $values)) {
-                    $values[$text] = $value;
+            $items = array_key_exists('options', $option) ? $option['options'] : [$option];
+            $normalizedItems = array_column($items, 0);
+
+            foreach ($siblingValues === null ? $normalizedItems : $this->disableOptions($context, $normalizedItems, $siblingValues) as $index => $normalized) {
+                if (! ($normalized['disabled'] ?? false) && ! array_key_exists($normalized['value'], $values)) {
+                    $values[$normalized['value']] = $items[$index][1];
                 }
             }
         }
