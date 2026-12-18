@@ -192,6 +192,7 @@ Surfaces, text and controls use their own color tokens:
 | `--fi-focus-ring-color`, `--fi-focus-halo-color` | Focus |
 | `--fi-danger-text-color`, `--fi-danger-ring-color`, `--fi-danger-halo-color` | Invalid fields |
 | `--fi-button-bg`, `--fi-button-hover-bg`, `--fi-button-color` | Solid button colors before Filament picks shades in the browser |
+| `--fi-toggle-bg` | Toggle track color before Filament picks shades in the browser |
 | `--fi-color-surface`, `--fi-color-mode` | The surface and mode that [colors](colors#defining-stylesheet-values-and-surfaces) contrast with |
 
 ### Using a monochrome primary color
