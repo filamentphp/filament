@@ -6,6 +6,12 @@ return [
 
     'builder' => [
 
+        'reordering' => [
+            'item' => 'Blok',
+            'position' => ':label, positie :position van :count',
+            'moved' => ':label verplaatst naar positie :position van :count',
+        ],
+
         'actions' => [
 
             'clone' => [
@@ -118,6 +124,8 @@ return [
 
     'checkbox_list' => [
 
+        'required_description' => 'Selecteer ten minste één optie.',
+
         'actions' => [
 
             'deselect_all' => [
@@ -132,9 +140,55 @@ return [
 
     ],
 
+    'color_picker' => [
+
+        'panel_label' => 'Kleurkiezer',
+
+    ],
+
+    'date_time_picker' => [
+
+        'month_select' => [
+            'label' => 'Maand',
+        ],
+
+        'year_input' => [
+            'label' => 'Jaar',
+        ],
+
+        'hour_input' => [
+            'label' => 'Uur',
+        ],
+
+        'minute_input' => [
+            'label' => 'Minuut',
+        ],
+
+        'second_input' => [
+            'label' => 'Seconde',
+        ],
+
+    ],
+
     'file_upload' => [
 
+        'placeholder' => 'Geen bestanden geüpload',
+
+        'actions' => [
+
+            'download' => [
+                'label' => 'Downloaden',
+            ],
+
+            'open' => [
+                'label' => 'Openen in nieuwe tab',
+            ],
+
+        ],
+
         'editor' => [
+
+            'label' => 'Afbeeldingseditor',
 
             'actions' => [
 
@@ -272,8 +326,28 @@ return [
                 'label' => 'Rij verwijderen',
             ],
 
+            'move_down' => [
+                'label' => 'Omlaag verplaatsen',
+            ],
+
+            'move_up' => [
+                'label' => 'Omhoog verplaatsen',
+            ],
+
             'reorder' => [
                 'label' => 'Rij herordenen',
+            ],
+
+        ],
+
+        'columns' => [
+
+            'actions' => [
+                'label' => 'Acties',
+            ],
+
+            'reorder' => [
+                'label' => 'Herordenen',
             ],
 
         ],
@@ -288,6 +362,12 @@ return [
                 'label' => 'Waarde',
             ],
 
+        ],
+
+        'reordering' => [
+            'row' => 'Rij',
+            'position' => ':label, positie :position van :count',
+            'moved' => ':label verplaatst naar positie :position van :count',
         ],
 
     ],
@@ -348,6 +428,24 @@ return [
     ],
 
     'repeater' => [
+
+        'reordering' => [
+            'item' => 'Item',
+            'position' => ':label, positie :position van :count',
+            'moved' => ':label verplaatst naar positie :position van :count',
+        ],
+
+        'columns' => [
+
+            'actions' => [
+                'label' => 'Acties',
+            ],
+
+            'reorder' => [
+                'label' => 'Herordenen',
+            ],
+
+        ],
 
         'actions' => [
 
@@ -435,6 +533,10 @@ return [
 
                 ],
 
+            ],
+
+            'close_panel' => [
+                'label' => 'Paneel sluiten',
             ],
 
             'custom_block' => [
@@ -558,6 +660,35 @@ return [
 
                         'color' => [
                             'label' => 'Kleur',
+
+                            'options' => [
+                                'slate' => 'Leisteen',
+                                'gray' => 'Grijs',
+                                'zinc' => 'Zink',
+                                'neutral' => 'Neutraal',
+                                'stone' => 'Steen',
+                                'mauve' => 'Mauve',
+                                'olive' => 'Olijf',
+                                'mist' => 'Mist',
+                                'taupe' => 'Taupe',
+                                'red' => 'Rood',
+                                'orange' => 'Oranje',
+                                'amber' => 'Amber',
+                                'yellow' => 'Geel',
+                                'lime' => 'Limoen',
+                                'green' => 'Groen',
+                                'emerald' => 'Smaragd',
+                                'teal' => 'Blauwgroen',
+                                'cyan' => 'Cyaan',
+                                'sky' => 'Hemelsblauw',
+                                'blue' => 'Blauw',
+                                'indigo' => 'Indigo',
+                                'violet' => 'Violet',
+                                'purple' => 'Paars',
+                                'fuchsia' => 'Fuchsia',
+                                'pink' => 'Roze',
+                                'rose' => 'Rozerood',
+                            ],
                         ],
 
                         'custom_color' => [
@@ -572,6 +703,28 @@ return [
 
         ],
 
+        'custom_blocks' => [
+
+            'actions' => [
+
+                'delete' => [
+                    'label' => 'Blok verwijderen',
+                ],
+
+                'edit' => [
+                    'label' => 'Blok bewerken',
+                ],
+
+            ],
+
+            'no_search_results_message' => 'Geen blokken komen overeen met je zoekopdracht.',
+
+            'search_label' => 'Blokken zoeken',
+
+            'search_prompt' => 'Blokken zoeken',
+
+        ],
+
         'file_attachments_accepted_file_types_message' => 'Geüploade bestanden moeten van het volgende type zijn: :values.',
 
         'file_attachments_max_size_message' => 'Geüploade bestanden mogen niet groter zijn dan :max kilobytes.',
@@ -583,6 +736,10 @@ return [
             'no_search_results_message' => 'Geen resultaten gevonden.',
             'search_prompt' => 'Begin met typen om te zoeken...',
             'searching_message' => 'Zoeken...',
+        ],
+
+        'toolbar' => [
+            'label' => 'Werkbalk van de editor',
         ],
 
         'tools' => [
@@ -645,6 +802,10 @@ return [
 
         'actions' => [
 
+            'clear' => [
+                'label' => 'Selectie wissen',
+            ],
+
             'create_option' => [
 
                 'label' => 'Aanmaken',
@@ -689,12 +850,18 @@ return [
 
             ],
 
+            'remove_option' => [
+                'label' => ':label verwijderen',
+            ],
+
         ],
 
         'boolean' => [
             'true' => 'Ja',
             'false' => 'Nee',
         ],
+
+        'error_message' => 'De opties konden niet worden geladen. Probeer het opnieuw.',
 
         'loading_message' => 'Laden...',
 
@@ -706,7 +873,11 @@ return [
 
         'placeholder' => 'Selecteer een optie',
 
+        'required_description' => 'Selecteer een optie.',
+
         'searching_message' => 'Zoeken...',
+
+        'search_label' => 'Zoeken',
 
         'search_prompt' => 'Begin met typen om te zoeken...',
 
@@ -723,6 +894,10 @@ return [
         ],
 
         'placeholder' => 'Nieuwe tag',
+
+        'tag_added' => 'Toegevoegd: :tag',
+
+        'tag_removed' => 'Verwijderd: :tag',
 
     ],
 
@@ -748,6 +923,8 @@ return [
     ],
 
     'toggle_buttons' => [
+
+        'required_description' => 'Selecteer ten minste één optie.',
 
         'boolean' => [
             'true' => 'Ja',

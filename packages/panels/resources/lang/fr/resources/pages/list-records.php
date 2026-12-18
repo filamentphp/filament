@@ -6,4 +6,8 @@ return [
 
     'breadcrumb' => 'Liste',
 
+    'tabs' => [
+        'label' => 'Filtrer les enregistrements',
+    ],
+
 ];

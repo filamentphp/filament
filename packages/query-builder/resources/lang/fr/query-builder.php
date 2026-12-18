@@ -16,8 +16,13 @@ return [
 
             'label' => 'Groupes',
 
+            'group' => [
+                'label' => 'Groupe',
+            ],
+
             'block' => [
                 'label' => 'Groupe (OU)',
+                'picker_group' => 'Logique',
                 'or' => 'OU',
             ],
 
@@ -36,6 +41,8 @@ return [
     ],
 
     'no_rules' => '(Aucune règle)',
+
+    'max_rules_reached_tooltip' => 'Vous avez atteint le maximum de :count règles.',
 
     'item_separators' => [
         'and' => 'ET',
@@ -148,6 +155,50 @@ return [
 
             ],
 
+            'unit_labels' => [
+                'second' => 'Secondes',
+                'minute' => 'Minutes',
+                'hour' => 'Heures',
+                'day' => 'Jours',
+                'week' => 'Semaines',
+                'month' => 'Mois',
+                'quarter' => 'Trimestres',
+                'year' => 'Années',
+            ],
+
+            'presets' => [
+                'past_decade' => 'Décennie passée',
+                'past_5_years' => '5 dernières années',
+                'past_2_years' => '2 dernières années',
+                'past_year' => 'Année passée',
+                'past_6_months' => '6 derniers mois',
+                'past_quarter' => 'Trimestre passé',
+                'past_month' => 'Mois passé',
+                'past_2_weeks' => '2 dernières semaines',
+                'past_week' => 'Semaine passée',
+                'past_hour' => 'Heure passée',
+                'past_minute' => 'Minute passée',
+                'this_decade' => 'Cette décennie',
+                'this_year' => 'Cette année',
+                'this_quarter' => 'Ce trimestre',
+                'this_month' => 'Ce mois-ci',
+                'today' => "Aujourd'hui",
+                'this_hour' => 'Cette heure-ci',
+                'this_minute' => 'Cette minute-ci',
+                'next_minute' => 'Minute suivante',
+                'next_hour' => 'Heure suivante',
+                'next_week' => 'Semaine prochaine',
+                'next_2_weeks' => '2 prochaines semaines',
+                'next_month' => 'Mois prochain',
+                'next_quarter' => 'Trimestre prochain',
+                'next_6_months' => '6 prochains mois',
+                'next_year' => 'Année prochaine',
+                'next_2_years' => '2 prochaines années',
+                'next_5_years' => '5 prochaines années',
+                'next_decade' => 'Décennie prochaine',
+                'custom' => 'Personnalisé',
+            ],
+
             'form' => [
 
                 'date' => [
@@ -160,6 +211,40 @@ return [
 
                 'year' => [
                     'label' => 'Année',
+                ],
+
+                'mode' => [
+
+                    'label' => 'Type de date',
+
+                    'options' => [
+                        'absolute' => 'Date précise',
+                        'relative' => 'Période glissante',
+                    ],
+
+                ],
+
+                'preset' => [
+                    'label' => 'Période',
+                ],
+
+                'relative_value' => [
+                    'label' => 'Combien',
+                ],
+
+                'relative_unit' => [
+                    'label' => 'Unité de temps',
+                ],
+
+                'tense' => [
+
+                    'label' => 'Sens',
+
+                    'options' => [
+                        'past' => 'Passé',
+                        'future' => 'Futur',
+                    ],
+
                 ],
 
             ],

@@ -9,4 +9,6 @@ return [
         'only_one_must_be_selected' => 'Slechts één :attribute veld mag worden geselecteerd.',
     ],
 
+    'tampered_file_path' => 'Het veld :attribute bevat een bestandspad dat niet is toegestaan.',
+
 ];

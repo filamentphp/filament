@@ -43,6 +43,10 @@ return [
                             'title' => 'Nous vous avons envoyé un nouveau code par email',
                         ],
 
+                        'throttled' => [
+                            'title' => 'Trop de tentatives de renvoi. Veuillez patienter avant de demander un autre code.',
+                        ],
+
                     ],
 
                 ],
