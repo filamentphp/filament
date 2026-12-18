@@ -96,7 +96,7 @@ func startsQuery(function *types.Func) bool {
 			}
 			name := strings.TrimPrefix(function.Name(), "Or")
 			switch name {
-			case "Has", "HasCount", "DoesntHave", "WhereHas", "WhereHasCount", "WhereDoesntHave",
+			case "Has", "HasCount", "DoesntHave", "HasWhere", "HasCountWhere", "DoesntHaveWhere",
 				"WhereRelation", "WhereRelationEq", "WhereDoesntHaveRelation", "WhereDoesntHaveRelationEq":
 				return true
 			}
@@ -107,7 +107,8 @@ func startsQuery(function *types.Func) bool {
 		case "Query", "Related", "Find", "FindAll", "FindMany", "FindMorph", "FromRoute", "FromRouteBy",
 			"Fresh", "Refresh", "Unique", "Exists", "FirstOrCreate", "UpdateOrCreate",
 			"Create", "CreateMany", "CreateRelated", "CreateManyRelated", "InsertMany", "Upsert", "Save",
-			"Update", "Increment", "Decrement", "Delete", "Destroy", "Attach", "AttachWith", "Detach",
+			"Update", "Increment", "Decrement", "Delete", "Destroy", "Attach", "AttachTo", "AttachWith",
+			"AttachMissing", "AttachMissingTo", "AttachMissingWith", "Detach", "DetachFrom",
 			"Sync", "SyncWith", "Toggle", "UpdateJoinRow":
 			return true
 		}

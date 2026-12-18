@@ -312,11 +312,11 @@ func (a *PanelLogin[U]) resolveEmailChange(r *web.Request, block bool) *web.Resp
 }
 
 func verificationValues[U any](ctx context.Context, user *U, verified bool) db.Values {
-	if reflect.ValueOf(user).Elem().FieldByName("EmailVerified").Kind() == reflect.Bool {
-		return db.Values{"email_verified": verified}
-	}
 	if _, supported := emailVerified(user); !supported {
 		return db.Values{}
+	}
+	if reflect.ValueOf(user).Elem().FieldByName("EmailVerified").Kind() == reflect.Bool {
+		return db.Values{"email_verified": verified}
 	}
 	if verified {
 		return db.Values{"email_verified_at": date.Now(ctx)}

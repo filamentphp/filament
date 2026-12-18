@@ -3,6 +3,7 @@ package filament_test
 import (
 	"context"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,8 +39,38 @@ type panelUser struct {
 	RememberToken   *string `json:"-"`
 }
 
+var _ auth.MustVerifyEmail = panelUser{}
+
+func (u panelUser) AuthIdentifier() string {
+	return strconv.FormatInt(u.ID, 10)
+}
+
+func (u panelUser) AuthPassword() string {
+	return u.Password
+}
+
+func (u panelUser) AuthRememberToken() string {
+	return stringValue(u.RememberToken)
+}
+
+func (u panelUser) HasVerifiedEmail() bool {
+	return u.EmailVerifiedAt != nil
+}
+
+func (u panelUser) EmailForVerification() string {
+	return u.Email
+}
+
 func (u panelUser) MailAddress() mail.Address {
 	return mail.Address{Name: u.Name, Email: u.Email}
+}
+
+func stringValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+
+	return *value
 }
 
 var userMigration = db.Migration{Name: "2026_12_16_000000_create_panel_users", Run: func(ctx context.Context) error {
@@ -80,9 +111,10 @@ func TestAccountPagesRequireLoginAnExplicitDecisionAndTheirOwnSlugs(t *testing.T
 		{filament.NewPanel("staff").LoginPage(func(page *filament.LoginPage) { page.Title("Staff") }), "require Login"},
 		{filament.NewPanel("staff").PasswordReset(), "require Login"},
 		{filament.NewPanel("staff").Registration(), "require Login"},
-		{filament.NewPanel("staff").EmailVerification(), "require Login"},
-		{filament.NewPanel("staff").Login[struct{}]().CanAccessPanel(true).PasswordReset(), "mail.Recipient"},
-		{loginPanel("staff").EmailVerification().RequiresEmailVerification((func(*panelUser) bool)(nil)).CanAccessPanel(true), "non-nil condition"},
+		{filament.NewPanel("staff").EmailVerification[panelUser](), "require Login"},
+		{filament.NewPanel("staff").Login[tenantMember]().CanAccessPanel(true).PasswordReset(), "mail.Recipient"},
+		{loginPanel("staff").CanAccessPanel(true).EmailVerification[profileMember](), "must name the panel's user type"},
+		{loginPanel("staff").EmailVerification[panelUser]().RequiresEmailVerification((func(*panelUser) bool)(nil)).CanAccessPanel(true), "non-nil condition"},
 		{filament.NewPanel("staff").Login[panelUser]().CanAccessPanel(true).Pages(filament.NewPage("login")), "same slug"},
 		{loginPanel("staff").CanAccessPanel(true).LoginPage(func(page *filament.LoginPage) {
 			page.Form.Schema(filament.NewSchema(page.Email, page.Email))
@@ -141,7 +173,7 @@ const (
 )
 
 func TestAccountPagesInheritTitlesAndKeepExplicitLabelsInEitherOrder(t *testing.T) {
-	panel := loginPanel("workspace").CanAccessPanel(true).Registration().PasswordReset().EmailVerification()
+	panel := loginPanel("workspace").CanAccessPanel(true).Registration().PasswordReset().EmailVerification[panelUser]()
 	panel.LogoutAction(func(action *filament.Action) {
 		action.Label("Leave workspace").Color(filament.ColorDanger)
 	})
@@ -226,10 +258,10 @@ func TestAccountPasswordsUseTheRequestDefaultUnlessOverridden(t *testing.T) {
 func TestAccountVerificationCanBeOptionalAndStillSendLinks(t *testing.T) {
 	var resends int
 	client := newClient(t,
-		loginPanel("projects").CanAccessPanel(true).Registration().EmailVerification().RequiresEmailVerification(false),
-		loginPanel("required").EmailVerification().RequiresEmailVerification(false).CanAccessPanel(true).EmailVerification(),
-		loginPanel("members").EmailVerification().RequiresEmailVerification(func(user *panelUser) bool { return user.Name != "Asha" }).CanAccessPanel(true),
-		loginPanel("staff").EmailVerification().
+		loginPanel("projects").CanAccessPanel(true).Registration().EmailVerification[panelUser]().RequiresEmailVerification(false),
+		loginPanel("required").EmailVerification[panelUser]().RequiresEmailVerification(false).CanAccessPanel(true).EmailVerification[panelUser](),
+		loginPanel("members").EmailVerification[panelUser]().RequiresEmailVerification(func(user *panelUser) bool { return user.Name != "Asha" }).CanAccessPanel(true),
+		loginPanel("staff").EmailVerification[panelUser]().
 			RequiresEmailVerification(func(user *panelUser) bool { return user.Name == "Asha" }).
 			CanAccessPanel(true).
 			EmailVerificationPage(func(page *filament.EmailVerificationPage) {
@@ -344,7 +376,7 @@ func TestRegistrationReportsAnEmailConflictAfterValidation(t *testing.T) {
 }
 
 func TestRegistrationDoesNotRedirectBackToSignUpWhenVerificationMailFails(t *testing.T) {
-	client := newClient(t, loginPanel("projects").CanAccessPanel(true).Registration().EmailVerification().RegistrationPage(func(page *filament.RegistrationPage) {
+	client := newClient(t, loginPanel("projects").CanAccessPanel(true).Registration().EmailVerification[panelUser]().RegistrationPage(func(page *filament.RegistrationPage) {
 		page.Email.SubmitUsing(func(*filament.Context, any) (any, error) { return "invalid-recipient", nil })
 	})).WithoutRedirects()
 	events := eventtest.New(client, eventtest.Only(model.Created[panelUser]{}))
@@ -634,8 +666,8 @@ func TestLoginAttemptsAreRateLimited(t *testing.T) {
 
 func TestOnlyTheRequestingPanelCanApproveItsRegistrationVerificationAndReset(t *testing.T) {
 	client := newClient(t,
-		loginPanel("staff").CanAccessPanel(false).PasswordReset().EmailVerification(),
-		loginPanel("account").CanAccessPanel(true).Registration().PasswordReset().EmailVerification(),
+		loginPanel("staff").CanAccessPanel(false).PasswordReset().EmailVerification[panelUser](),
+		loginPanel("account").CanAccessPanel(true).Registration().PasswordReset().EmailVerification[panelUser](),
 	).WithoutRedirects()
 	emails := mailtest.New(client)
 	form := url.Values{"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"example password"}}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +62,28 @@ type profileMember struct {
 	EmailVerified bool
 	Password      *string `json:"-"`
 	RememberToken *string `json:"-"`
+}
+
+var _ auth.MustVerifyEmail = profileMember{}
+
+func (m profileMember) AuthIdentifier() string {
+	return strconv.FormatInt(m.ID, 10)
+}
+
+func (m profileMember) AuthPassword() string {
+	return stringValue(m.Password)
+}
+
+func (m profileMember) AuthRememberToken() string {
+	return stringValue(m.RememberToken)
+}
+
+func (m profileMember) HasVerifiedEmail() bool {
+	return m.EmailVerified
+}
+
+func (m profileMember) EmailForVerification() string {
+	return stringValue(m.Email)
 }
 
 func (m profileMember) MailAddress() mail.Address {
@@ -367,8 +390,8 @@ func TestProfileDirectEmailChangesClearVerificationAndSendOrdinaryVerificationWh
 	}{
 		{loginPanel("staff").CanAccessPanel(true).Profile(), "/staff/profile", 0},
 		{loginPanel("staff").CanAccessPanel(true).Profile().ProfilePage(fixedRedirect), "/staff/dashboard", 0},
-		{loginPanel("staff").CanAccessPanel(true).Profile().ProfilePage(dynamicRedirect).EmailVerification().RequiresEmailVerification(false), "/staff/profile/Jo", 1},
-		{loginPanel("staff").CanAccessPanel(true).Profile().ProfilePage(fixedRedirect).EmailVerification(), "/staff/email-verification/prompt", 1},
+		{loginPanel("staff").CanAccessPanel(true).Profile().ProfilePage(dynamicRedirect).EmailVerification[panelUser]().RequiresEmailVerification(false), "/staff/profile/Jo", 1},
+		{loginPanel("staff").CanAccessPanel(true).Profile().ProfilePage(fixedRedirect).EmailVerification[panelUser](), "/staff/email-verification/prompt", 1},
 	} {
 		t.Run(test.redirect, func(t *testing.T) {
 			client := newClient(t, test.panel).WithoutRedirects()
@@ -456,7 +479,7 @@ func TestProfileDirectChangesSupersedePendingRequestsAcrossPanelsOnlyWhenTheAddr
 func TestProfileDirectChangesDoNotCancelRequestsMadeAfterCommit(t *testing.T) {
 	client := newClient(t,
 		loginPanel("staff").CanAccessPanel(true).Profile().EmailChangeVerification(true),
-		loginPanel("app").CanAccessPanel(true).Profile().EmailVerification().RequiresEmailVerification(false),
+		loginPanel("app").CanAccessPanel(true).Profile().EmailVerification[panelUser]().RequiresEmailVerification(false),
 	).WithoutRedirects()
 	user := profileUser(t, client, "asha@example.com")
 	client.PostJSON("/staff/login", map[string]any{"email": user.Email, "password": "old password"}).AssertAuthenticated()
@@ -491,7 +514,7 @@ func TestProfileDirectChangesDoNotCancelRequestsMadeAfterCommit(t *testing.T) {
 func TestProfileQueuesMailWhenTheRequestEndsBeforeCommit(t *testing.T) {
 	for _, confirm := range []bool{false, true} {
 		t.Run(fmt.Sprintf("confirm %t", confirm), func(t *testing.T) {
-			client := newClient(t, loginPanel("staff").CanAccessPanel(true).Profile().EmailVerification().RequiresEmailVerification(false).EmailChangeVerification(confirm)).WithoutRedirects()
+			client := newClient(t, loginPanel("staff").CanAccessPanel(true).Profile().EmailVerification[panelUser]().RequiresEmailVerification(false).EmailChangeVerification(confirm)).WithoutRedirects()
 			user := profileUser(t, client, "asha@example.com")
 			member := client.ActingAs(&user)
 			emails := mailtest.New(client)

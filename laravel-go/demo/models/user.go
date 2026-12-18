@@ -2,6 +2,7 @@ package models
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -22,6 +23,32 @@ type User struct {
 	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
+var _ auth.MustVerifyEmail = User{}
+
+func (u User) AuthIdentifier() string {
+	return strconv.FormatInt(u.ID, 10)
+}
+
+func (u User) AuthPassword() string {
+	return u.Password
+}
+
+func (u User) AuthRememberToken() string {
+	if u.RememberToken == nil {
+		return ""
+	}
+
+	return *u.RememberToken
+}
+
+func (u User) HasVerifiedEmail() bool {
+	return u.EmailVerifiedAt != nil
+}
+
+func (u User) EmailForVerification() string {
+	return u.Email
+}
+
 func (u User) MailAddress() mail.Address {
 	return mail.Address{Name: u.Name, Email: u.Email}
 }
@@ -33,9 +60,9 @@ func CurrentUser(ctx context.Context) *User {
 var _ filament.HasTenants[Organization] = (*User)(nil)
 
 func (u *User) GetTenants(ctx context.Context, _ *filament.Panel) ([]Organization, error) {
-	return model.Query[Organization]().WhereBelongsTo("user", u).OrderBy("slug").Get(ctx)
+	return model.Query[Organization]().WhereBelongsTo(u, "user").OrderBy("slug").Get(ctx)
 }
 
 func (u *User) CanAccessTenant(ctx context.Context, tenant *Organization) (bool, error) {
-	return model.Query[Organization]().WhereBelongsTo("user", u).WhereEq("id", tenant.ID).Exists(ctx)
+	return model.Query[Organization]().WhereBelongsTo(u, "user").WhereEq("id", tenant.ID).Exists(ctx)
 }

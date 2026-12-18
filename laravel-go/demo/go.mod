@@ -8,7 +8,7 @@ ignore ./node_modules
 
 require (
 	github.com/filamentphp/filament-laravel-go v0.0.0
-	go.laravel.com v0.2.0
+	go.laravel.com v0.4.0
 )
 
 require (

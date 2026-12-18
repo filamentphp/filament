@@ -29,29 +29,42 @@ import (
 
 const apiMediaType = "application/vnd.api+json"
 
+type apiCaller struct {
+	ID int64
+	projectAccess
+	Outsider bool
+}
+
+func (c apiCaller) AuthIdentifier() string {
+	return strconv.FormatInt(c.ID, 10)
+}
+
+func (apiCaller) AuthPassword() string {
+	return ""
+}
+
+func (apiCaller) AuthRememberToken() string {
+	return ""
+}
+
 func projectAPIClient(t *testing.T) func(caller string) *laraveltest.Client {
 	t.Helper()
 
-	type user struct {
-		ID int64
-		projectAccess
-		Outsider bool
-	}
 	projects := filament.NewResource[project]().
 		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[project]) *model.Builder[project] {
-			return query.WhereEq("organization_id", auth.User[user](ctx).Tenant)
+			return query.WhereEq("organization_id", auth.User[apiCaller](ctx).Tenant)
 		}).
 		AuthorizeResourceUsing(func(ctx context.Context) error {
-			return auth.Allow(!auth.User[user](ctx).Blocked)
+			return auth.Allow(!auth.User[apiCaller](ctx).Blocked)
 		}).
 		AuthorizeRecordUsing(func(ctx context.Context, record *project) error {
-			return auth.Allow(auth.User[user](ctx).Manager || record.Status != "closed")
+			return auth.Allow(auth.User[apiCaller](ctx).Manager || record.Status != "closed")
 		}).
 		Attributes([]filament.ResourceAttribute{
 			filament.NewAttribute("name").Sortable(true),
 			filament.NewAttribute("status"),
 			filament.NewAttribute("budget").Sortable(true).Readable(func(ctx context.Context) (bool, error) {
-				return auth.User[user](ctx).Manager, nil
+				return auth.User[apiCaller](ctx).Manager, nil
 			}),
 		}).
 		List(filament.NewRecordList().Filters([]filament.ListFilter{
@@ -64,7 +77,7 @@ func projectAPIClient(t *testing.T) func(caller string) *laraveltest.Client {
 		})
 	directory := filament.NewResource[project]().Slug("directory").
 		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[project]) *model.Builder[project] {
-			return query.WhereEq("organization_id", auth.User[user](ctx).Tenant)
+			return query.WhereEq("organization_id", auth.User[apiCaller](ctx).Tenant)
 		}).
 		Table(tables.NewTable().Columns(
 			tables.NewTextColumn("name"),
@@ -73,7 +86,7 @@ func projectAPIClient(t *testing.T) func(caller string) *laraveltest.Client {
 		API(filament.NewAPI().Only("name"))
 	catalog := filament.NewResource[project]().Slug("catalog").
 		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[project]) *model.Builder[project] {
-			return query.WhereEq("organization_id", auth.User[user](ctx).Tenant)
+			return query.WhereEq("organization_id", auth.User[apiCaller](ctx).Tenant)
 		}).
 		Attributes([]filament.ResourceAttribute{
 			filament.NewAttribute("name").Sortable(true), filament.NewAttribute("status"), filament.NewAttribute("budget").Sortable(true),
@@ -95,13 +108,13 @@ func projectAPIClient(t *testing.T) func(caller string) *laraveltest.Client {
 				return list.Only("name").Paginated(2, 3)
 			}).
 			ModifyListUsing("summary", func(*filament.RecordList) { panic("unexpected unpublished list read") }))
-	admit := func(caller *user) bool { return !caller.Outsider }
-	staff := filament.NewPanel("staff").Path("/admin").CanAccessPanel[user](admit).OpenAPI(true).
+	admit := func(caller *apiCaller) bool { return !caller.Outsider }
+	staff := filament.NewPanel("staff").Path("/admin").CanAccessPanel[apiCaller](admit).OpenAPI(true).
 		Resources(projects.API(func(api *filament.API) *filament.API {
 			return api.Only("name", "status").Lists("active").
 				AttributeSchema("status", map[string]any{"type": "string", "enum": []string{"open", "closed"}})
 		}), directory, catalog)
-	office := filament.NewPanel("office").CanAccessPanel[user](admit).OpenAPI(true).
+	office := filament.NewPanel("office").CanAccessPanel[apiCaller](admit).OpenAPI(true).
 		Resources(projects.API(func(api *filament.API) { api.WithoutOnly().Lists().WithoutAttributeSchema("status") }))
 	client := newClient(t, staff, office).WithoutRedirects()
 
@@ -110,7 +123,7 @@ func projectAPIClient(t *testing.T) func(caller string) *laraveltest.Client {
 			return client
 		}
 
-		return client.ActingAs(&user{
+		return client.ActingAs(&apiCaller{
 			ID:            1,
 			projectAccess: projectAccess{Tenant: 7, Manager: caller == "manager", Blocked: caller == "blocked"},
 			Outsider:      caller == "outsider",
@@ -222,7 +235,7 @@ func TestResourceAPIRunsTheRequestGuardBeforeCommonMiddlewareAndPanelChecksWitho
 
 		return nil, nil
 	})
-	panel := filament.NewPanel("staff").Login[panelUser]().EmailVerification().
+	panel := filament.NewPanel("staff").Login[panelUser]().EmailVerification[panelUser]().
 		RequiresEmailVerification(func(user *panelUser) bool { return user.Membership == "unverified" }).
 		CanAccessPanel(func(user *panelUser) bool { return user.Membership != "outsider" }).
 		Middleware(auth.Authenticate{}).APIMiddleware(guard).OpenAPI(true).

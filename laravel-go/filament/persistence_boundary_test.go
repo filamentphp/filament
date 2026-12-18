@@ -221,7 +221,7 @@ func TestRootDenialProtectsCustomAndPermissiveChildPersistence(t *testing.T) {
 			}
 			selected = record.ID
 			note := persistedNote{Body: "Original"}
-			if err := model.CreateRelated(client.Context(), &record, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), &record, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 			for _, state := range []map[string]any{
@@ -279,15 +279,15 @@ func TestOptionalChildDenialsRollBackTheWholeOwnedTree(t *testing.T) {
 			}
 			selected = record.ID
 			details := persistedDetails{Summary: "Original"}
-			if err := model.CreateRelated(client.Context(), &record, "details", &details); err != nil {
+			if err := model.CreateRelated(client.Context(), &record, &details, "details"); err != nil {
 				t.Fatal(err)
 			}
 			note := persistedNote{Body: "Original"}
-			if err := model.CreateRelated(client.Context(), &record, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), &record, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 			annotation := persistedAnnotation{Content: "Original"}
-			if err := model.CreateRelated(client.Context(), &note, "annotation", &annotation); err != nil {
+			if err := model.CreateRelated(client.Context(), &note, &annotation, "annotation"); err != nil {
 				t.Fatal(err)
 			}
 			state := map[string]any{"title": "Must roll back", "details.summary": "Must roll back", "notes": []string{"row"}, "notes.row._record": note.ID, "notes.row.body": "Must roll back", "notes.row.annotation.content": "Must roll back"}
@@ -330,7 +330,7 @@ func TestChildCustomSavesNeedNoAuthorizerAndDoNotAuthorizeAReusedRootPolicy(t *t
 		}
 		if record == nil {
 			record = &persistedNote{Body: "Custom " + input.Body}
-			return record, model.CreateRelated(ctx, parent, "notes", record)
+			return record, model.CreateRelated(ctx, parent, record, "notes")
 		}
 
 		return record, model.Update(ctx, record, db.Values{"body": "Custom " + input.Body})
@@ -421,7 +421,7 @@ func TestPassiveSubjectsScopeRelationshipsWithoutAutomaticallyFillingOrWritingTh
 			}
 			selected = record.ID
 			related := persistedDetails{Summary: "Protected"}
-			if err := model.CreateRelated(client.Context(), &record, "details", &related); err != nil {
+			if err := model.CreateRelated(client.Context(), &record, &related, "details"); err != nil {
 				t.Fatal(err)
 			}
 			client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{"details.summary": ""}).

@@ -27,16 +27,16 @@ func seedRecoveryTree(ctx context.Context, t *testing.T, title string) recoveryT
 	if err := model.Create(ctx, &tree.article); err != nil {
 		t.Fatal(err)
 	}
-	if err := model.CreateRelated(ctx, &tree.article, "details", &tree.details); err != nil {
+	if err := model.CreateRelated(ctx, &tree.article, &tree.details, "details"); err != nil {
 		t.Fatal(err)
 	}
 	for index := range tree.notes {
 		tree.notes[index].Body = title
-		if err := model.CreateRelated(ctx, &tree.article, "notes", &tree.notes[index]); err != nil {
+		if err := model.CreateRelated(ctx, &tree.article, &tree.notes[index], "notes"); err != nil {
 			t.Fatal(err)
 		}
 		tree.annotations[index].Content = title
-		if err := model.CreateRelated(ctx, &tree.notes[index], "annotation", &tree.annotations[index]); err != nil {
+		if err := model.CreateRelated(ctx, &tree.notes[index], &tree.annotations[index], "annotation"); err != nil {
 			t.Fatal(err)
 		}
 	}

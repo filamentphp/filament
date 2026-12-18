@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -23,6 +24,18 @@ import (
 type projectUser struct {
 	ID, OrganizationID int64
 	Editor             bool
+}
+
+func (p projectUser) AuthIdentifier() string {
+	return strconv.FormatInt(p.ID, 10)
+}
+
+func (projectUser) AuthPassword() string {
+	return ""
+}
+
+func (projectUser) AuthRememberToken() string {
+	return ""
 }
 
 type renameInput struct {
