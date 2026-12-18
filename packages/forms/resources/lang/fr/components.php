@@ -6,6 +6,12 @@ return [
 
     'builder' => [
 
+        'reordering' => [
+            'item' => 'Bloc',
+            'position' => ':label, position :position sur :count',
+            'moved' => ':label déplacé en position :position sur :count',
+        ],
+
         'actions' => [
 
             'clone' => [
@@ -106,9 +112,19 @@ return [
 
         ],
 
+        'block_picker' => [
+
+            'no_search_results_message' => 'Aucun bloc ne correspond à votre recherche.',
+
+            'search_prompt' => 'Rechercher des blocs',
+
+        ],
+
     ],
 
     'checkbox_list' => [
+
+        'required_description' => 'Sélectionnez au moins une option.',
 
         'actions' => [
 
@@ -124,9 +140,55 @@ return [
 
     ],
 
+    'color_picker' => [
+
+        'panel_label' => 'Sélecteur de couleur',
+
+    ],
+
+    'date_time_picker' => [
+
+        'month_select' => [
+            'label' => 'Mois',
+        ],
+
+        'year_input' => [
+            'label' => 'Année',
+        ],
+
+        'hour_input' => [
+            'label' => 'Heure',
+        ],
+
+        'minute_input' => [
+            'label' => 'Minute',
+        ],
+
+        'second_input' => [
+            'label' => 'Seconde',
+        ],
+
+    ],
+
     'file_upload' => [
 
+        'placeholder' => 'Aucun fichier téléversé',
+
+        'actions' => [
+
+            'download' => [
+                'label' => 'Télécharger',
+            ],
+
+            'open' => [
+                'label' => 'Ouvrir dans un nouvel onglet',
+            ],
+
+        ],
+
         'editor' => [
+
+            'label' => 'Éditeur d\'image',
 
             'actions' => [
 
@@ -264,8 +326,28 @@ return [
                 'label' => 'Supprimer une ligne',
             ],
 
+            'move_down' => [
+                'label' => 'Déplacer vers le bas',
+            ],
+
+            'move_up' => [
+                'label' => 'Déplacer vers le haut',
+            ],
+
             'reorder' => [
                 'label' => 'Réorganiser une ligne',
+            ],
+
+        ],
+
+        'columns' => [
+
+            'actions' => [
+                'label' => 'Actions',
+            ],
+
+            'reorder' => [
+                'label' => 'Réorganiser',
             ],
 
         ],
@@ -280,6 +362,12 @@ return [
                 'label' => 'Valeur',
             ],
 
+        ],
+
+        'reordering' => [
+            'row' => 'Ligne',
+            'position' => ':label, position :position sur :count',
+            'moved' => ':label déplacé en position :position sur :count',
         ],
 
     ],
@@ -340,6 +428,24 @@ return [
     ],
 
     'repeater' => [
+
+        'reordering' => [
+            'item' => 'Élément',
+            'position' => ':label, position :position sur :count',
+            'moved' => ':label déplacé en position :position sur :count',
+        ],
+
+        'columns' => [
+
+            'actions' => [
+                'label' => 'Actions',
+            ],
+
+            'reorder' => [
+                'label' => 'Réorganiser',
+            ],
+
+        ],
 
         'actions' => [
 
@@ -427,6 +533,10 @@ return [
 
                 ],
 
+            ],
+
+            'close_panel' => [
+                'label' => 'Fermer le panneau',
             ],
 
             'custom_block' => [
@@ -593,6 +703,28 @@ return [
 
         ],
 
+        'custom_blocks' => [
+
+            'actions' => [
+
+                'delete' => [
+                    'label' => 'Supprimer le bloc',
+                ],
+
+                'edit' => [
+                    'label' => 'Modifier le bloc',
+                ],
+
+            ],
+
+            'no_search_results_message' => 'Aucun bloc ne correspond à votre recherche.',
+
+            'search_label' => 'Rechercher des blocs',
+
+            'search_prompt' => 'Rechercher des blocs',
+
+        ],
+
         'file_attachments_accepted_file_types_message' => 'Les fichiers joints doivent être de type : :values.',
 
         'file_attachments_max_size_message' => 'Les fichiers joints ne doivent pas dépasser :max kilobytes.',
@@ -604,6 +736,10 @@ return [
             'no_search_results_message' => 'Aucun résultat ne correspond à votre recherche.',
             'search_prompt' => 'Commencez à taper pour rechercher...',
             'searching_message' => 'En recherche...',
+        ],
+
+        'toolbar' => [
+            'label' => 'Barre d\'outils de l\'éditeur',
         ],
 
         'tools' => [
@@ -658,11 +794,17 @@ return [
             'undo' => 'Annuler',
         ],
 
+        'uploading_file_message' => 'Chargement du fichier...',
+
     ],
 
     'select' => [
 
         'actions' => [
+
+            'clear' => [
+                'label' => 'Effacer la sélection',
+            ],
 
             'create_option' => [
 
@@ -708,12 +850,18 @@ return [
 
             ],
 
+            'remove_option' => [
+                'label' => 'Retirer :label',
+            ],
+
         ],
 
         'boolean' => [
             'true' => 'Oui',
             'false' => 'Non',
         ],
+
+        'error_message' => 'Les options n\'ont pas pu être chargées. Veuillez réessayer.',
 
         'loading_message' => 'En chargement...',
 
@@ -725,7 +873,11 @@ return [
 
         'placeholder' => 'Sélectionnez une option',
 
+        'required_description' => 'Sélectionnez une option.',
+
         'searching_message' => 'En recherche...',
+
+        'search_label' => 'Rechercher',
 
         'search_prompt' => 'Commencez à taper pour rechercher...',
 
@@ -740,7 +892,13 @@ return [
             ],
 
         ],
+
         'placeholder' => 'Nouveau tag',
+
+        'tag_added' => 'Ajouté : :tag',
+
+        'tag_removed' => 'Retiré : :tag',
+
     ],
 
     'text_input' => [
@@ -765,6 +923,8 @@ return [
     ],
 
     'toggle_buttons' => [
+
+        'required_description' => 'Sélectionnez au moins une option.',
 
         'boolean' => [
             'true' => 'Oui',

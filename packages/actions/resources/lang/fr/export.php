@@ -79,6 +79,11 @@ return [
             'body' => 'Vous ne pouvez pas exporter plus d’une ligne à la fois.|Vous ne pouvez pas exporter plus de :count lignes à la fois',
         ],
 
+        'no_columns' => [
+            'title' => 'Aucune colonne sélectionnée',
+            'body' => 'Veuillez sélectionner au moins une colonne à exporter.',
+        ],
+
         'started' => [
             'title' => 'L’exportation a commencé',
             'body' => 'Votre exportation a commencé et 1 ligne sera traitée en arrière-plan.|Votre exportation a commencé et :count lignes seront traitées en arrière-plan.',
