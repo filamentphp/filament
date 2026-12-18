@@ -16,19 +16,22 @@ use Symfony\Component\Console\Input\InputOption;
 
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-rich-content-custom-block', aliases: [
-    'filament:rich-content-custom-block',
-    'filament:rich-editor-custom-block',
-    'filament:custom-block',
-    'forms:rich-content-custom-block',
-    'forms:rich-editor-custom-block',
-    'forms:make-custom-block',
-    'make:filament-rich-editor-custom-block',
-    'make:filament-custom-block',
-    'make:rich-content-custom-block',
-    'make:rich-editor-custom-block',
-    'make:custom-block',
-])]
+#[AsCommand(
+    name: 'make:filament-rich-content-custom-block',
+    aliases: [
+        'filament:rich-content-custom-block',
+        'filament:rich-editor-custom-block',
+        'filament:custom-block',
+        'forms:rich-content-custom-block',
+        'forms:rich-editor-custom-block',
+        'forms:make-custom-block',
+        'make:filament-rich-editor-custom-block',
+        'make:filament-custom-block',
+        'make:rich-content-custom-block',
+        'make:rich-editor-custom-block',
+        'make:custom-block',
+    ],
+)]
 class MakeRichContentCustomBlockCommand extends Command
 {
     use CanAskForComponentLocation;

@@ -18,10 +18,13 @@ use function Filament\Support\is_path_within_vendor_directory;
 use function Laravel\Prompts\search;
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-cluster', aliases: [
-    'filament:cluster',
-    'filament:make-cluster',
-])]
+#[AsCommand(
+    name: 'make:filament-cluster',
+    aliases: [
+        'filament:cluster',
+        'filament:make-cluster',
+    ],
+)]
 class MakeClusterCommand extends Command
 {
     use CanCheckFileGenerationFlags;

@@ -19,9 +19,12 @@ use function Laravel\Prompts\select;
 use function Laravel\Prompts\suggest;
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-importer', aliases: [
-    'filament:importer',
-])]
+#[AsCommand(
+    name: 'make:filament-importer',
+    aliases: [
+        'filament:importer',
+    ],
+)]
 class MakeImporterCommand extends Command
 {
     use CanAskForComponentLocation;
