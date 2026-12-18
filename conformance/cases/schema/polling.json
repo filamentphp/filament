@@ -2,44 +2,236 @@
     "description": "Read-only polling refreshes only its target, uses form context without running hooks and rechecks visibility and configuration.",
     "steps": [
         {
-            "request": { "method": "GET", "path": "/admin/polling", "headers": { "X-Inertia": "true" } },
-            "response": { "status": 200, "json": { "$etc": true, "props": { "$etc": true, "page": { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "schema": ["$any", "$any", { "$etc": true, "hiddenWhen": { "eq": [{ "state": "period" }, { "value": "month" }] }, "schema": [{ "$etc": true, "key": "filters.conditional", "pollingInterval": 1000 }] }, "$any"] }, "$any", "$any"] } } } }
+            "request": {
+                "method": "GET",
+                "path": "/admin/polling",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                "$any",
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "hiddenWhen": {
+                                                "eq": [
+                                                    { "state": "period" },
+                                                    { "value": "month" }
+                                                ]
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "filters.conditional",
+                                                    "pollingInterval": 1000
+                                                }
+                                            ]
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                "$any",
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "total", "method": "filament:refresh" } },
-            "response": { "status": 200, "json": { "result": { "$etc": true, "type": "text", "key": "total", "pollingInterval": 10000, "props": { "$etc": true, "content": "Revenue" } } } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/polling",
+                "json": { "component": "total", "method": "filament:refresh" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "type": "text",
+                        "key": "total",
+                        "pollingInterval": 10000,
+                        "props": { "$etc": true, "content": "Revenue" }
+                    }
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "static", "method": "filament:refresh" } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/polling",
+                "json": { "component": "static", "method": "filament:refresh" }
+            },
             "response": { "status": 404 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "filters.amount", "method": "filament:refresh", "state": { "period": "year" }, "updated": ["period"], "old": { "period": "month" } } },
-            "response": { "status": 200, "json": { "result": { "$etc": true, "type": "text", "key": "filters.amount", "pollingInterval": 30000, "props": { "$etc": true, "content": "year" } } } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/polling",
+                "json": {
+                    "component": "filters.amount",
+                    "method": "filament:refresh",
+                    "state": { "period": "year" },
+                    "updated": ["period"],
+                    "old": { "period": "month" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "type": "text",
+                        "key": "filters.amount",
+                        "pollingInterval": 30000,
+                        "props": { "$etc": true, "content": "year" }
+                    }
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "filters.amount", "method": "filament:refresh", "state": { "period": "denied" } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/polling",
+                "json": {
+                    "component": "filters.amount",
+                    "method": "filament:refresh",
+                    "state": { "period": "denied" }
+                }
+            },
             "response": { "status": 404 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "filters.amount", "method": "filament:refresh", "state": { "period": "stopped" } } },
-            "response": { "status": 200, "json": { "result": { "type": "text", "key": "filters.amount", "props": { "$etc": true, "content": "stopped" } } } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/polling",
+                "json": {
+                    "component": "filters.amount",
+                    "method": "filament:refresh",
+                    "state": { "period": "stopped" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "type": "text",
+                        "key": "filters.amount",
+                        "props": { "$etc": true, "content": "stopped" }
+                    }
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "custom", "method": "filament:refresh" } },
-            "response": { "status": 200, "json": { "result": { "$etc": true, "type": "polling-card", "key": "custom", "props": {}, "pollingInterval": 250, "schema": [{ "$etc": true, "type": "text", "props": { "$etc": true, "content": "Service ready" } }] } } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/polling",
+                "json": { "component": "custom", "method": "filament:refresh" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "type": "polling-card",
+                        "key": "custom",
+                        "props": {},
+                        "pollingInterval": 250,
+                        "schema": [
+                            {
+                                "$etc": true,
+                                "type": "text",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "Service ready"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "filters.conditional", "method": "filament:refresh", "state": { "period": "month" } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/polling",
+                "json": {
+                    "component": "filters.conditional",
+                    "method": "filament:refresh",
+                    "state": { "period": "month" }
+                }
+            },
             "response": { "status": 404 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "filters.conditional", "method": "filament:refresh", "state": { "period": "year" } } },
-            "response": { "status": 200, "json": { "result": { "$etc": true, "type": "text", "key": "filters.conditional", "pollingInterval": 1000, "props": { "$etc": true, "content": "Conditional" } } } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/polling",
+                "json": {
+                    "component": "filters.conditional",
+                    "method": "filament:refresh",
+                    "state": { "period": "year" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "type": "text",
+                        "key": "filters.conditional",
+                        "pollingInterval": 1000,
+                        "props": { "$etc": true, "content": "Conditional" }
+                    }
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/polling", "json": { "component": "open", "method": "readSurface", "arguments": { "surface": "modal", "key": "modal", "request": { "component": "modalTotal", "method": "filament:refresh", "state": {}, "arguments": {} } } } },
-            "response": { "status": 200, "json": { "result": { "result": { "$etc": true, "type": "text", "key": "modalTotal", "pollingInterval": 1000, "props": { "$etc": true, "content": "Modal total" } } } } }
+            "request": {
+                "method": "POST",
+                "path": "/admin/polling",
+                "json": {
+                    "component": "open",
+                    "method": "readSurface",
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "modalTotal",
+                            "method": "filament:refresh",
+                            "state": {},
+                            "arguments": {}
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "result": {
+                            "$etc": true,
+                            "type": "text",
+                            "key": "modalTotal",
+                            "pollingInterval": 1000,
+                            "props": { "$etc": true, "content": "Modal total" }
+                        }
+                    }
+                }
+            }
         }
     ]
 }
