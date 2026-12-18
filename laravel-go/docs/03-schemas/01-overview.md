@@ -26,6 +26,7 @@ Filament provides these components:
 - [Actions](../actions/overview) navigate, run server methods or open modal editors.
 - [Infolist entries](../infolists/overview) display labelled, read-only values.
 - [Text](primes) shows a paragraph.
+- [Icons](primes#showing-an-icon) display a single icon with an optional tooltip.
 - [Unordered lists](primes#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 

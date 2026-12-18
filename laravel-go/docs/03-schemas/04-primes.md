@@ -4,7 +4,7 @@ title: Prime components
 
 ## Introduction
 
-Prime components display simple content. Use `schemas.NewText()` for plain, escaped text and [`schemas.NewUnorderedList()`](#showing-an-unordered-list) for a bulleted list of components:
+Prime components display simple content. Use `schemas.NewText()` for plain, escaped text, [`schemas.NewIcon()`](#showing-an-icon) for a standalone icon and [`schemas.NewUnorderedList()`](#showing-an-unordered-list) for a bulleted list of components:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/schemas"
@@ -222,6 +222,72 @@ schemas.NewText(`28o.-AK%D~xh*.:[4"3)zPiC`).
 Copying needs a secure (HTTPS) connection.
 
 <DynamicSetting language="go" methods="Copyable() CopyMessage()" expressions="browser" />
+
+## Showing an icon
+
+Pass a Heroicon constant or a registered [icon name or alias](../../../ui/docs/10-icons.md) to `schemas.NewIcon()`. The icon doesn't trigger an action or submit a form value:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewIcon(filament.HeroiconStar)
+```
+
+You may replace the icon using `Icon()`. An empty name hides it.
+
+<DynamicSetting language="go" methods="NewIcon() Icon()" expressions="browser" />
+
+### Providing an accessible label
+
+Screen readers ignore decorative icons. If the icon conveys information that isn't available as text, use `aria-label` to name it or `aria-labelledby` to reference existing text:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewIcon(filament.HeroiconCheckCircle).
+	ExtraAttributes(map[string]string{"aria-label": "Verified"})
+```
+
+### Setting the icon color and size
+
+Icons use `filament.ColorPrimary` and `filament.IconSizeMedium` by default. You may use the same [colors as text](#coloring-text), including [custom colors](#using-custom-colors):
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewIcon(filament.HeroiconStar).
+	Color(filament.ColorSuccess).
+	Size(filament.IconSizeLarge)
+```
+
+Choose `filament.IconSizeExtraSmall`, `filament.IconSizeSmall`, `filament.IconSizeMedium`, `filament.IconSizeLarge`, `filament.IconSizeExtraLarge` or `filament.IconSizeTwoExtraLarge`.
+
+<DynamicSetting language="go" methods="Color() Size()" expressions="browser" />
+
+### Adding a tooltip to the icon
+
+`Tooltip()` shows plain text on hover and keyboard focus. It also names the icon for screen readers unless you provide an accessible label:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewIcon(filament.HeroiconClock).
+	Tooltip("Awaiting review")
+```
+
+<DynamicSetting language="go" methods="Tooltip()" expressions="browser" />
 
 ## Showing an unordered list
 

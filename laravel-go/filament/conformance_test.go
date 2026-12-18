@@ -627,6 +627,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceUnorderedList(),
 		conformanceTextPresentation(),
 		conformanceEmptyStates(),
+		conformanceIcons(),
 		optionPredicatesConformancePage(),
 		fillCallbacksConformancePage(),
 		fillCallbackErrorsConformancePage(),
@@ -2219,6 +2220,30 @@ func conformanceEmptyStates() *filament.Page {
 				Description(func(ctx *filament.Context) (string, error) { return "Search: " + ctx.String("query"), nil }).
 				Compact(filament.State("query").IsFilled()),
 		}),
+	})
+}
+
+func conformanceIcons() *filament.Page {
+	filled := filament.State("name").IsFilled()
+
+	return filament.NewPage("icons").Content([]filament.Component{
+		schemas.NewIcon(filament.HeroiconClock),
+		schemas.NewIcon("old").Icon("modal.close-button").Color(filament.Color("brand")).Size(filament.IconSizeTwoExtraLarge).
+			ExtraAttributes(map[string]string{"aria-label": "Dismissed"}),
+		recordingConformanceForm("profile",
+			forms.NewTextInput("name").Default("Ada"),
+			schemas.NewIcon(filament.When(filled, filament.HeroiconCheckCircle, filament.HeroiconClock)).Key("status").
+				Color(filament.When(filled, filament.ColorSuccess, filament.ColorWarning)).
+				Size(filament.When(filled, filament.IconSizeLarge, filament.IconSizeExtraSmall)).
+				Tooltip(filament.When(filled, "Complete", "Missing name")),
+			schemas.NewIcon(func(ctx *filament.Context) (string, error) {
+				if ctx.String("name") == "Ada" {
+					return "brand-mark", nil
+				}
+
+				return "", nil
+			}).Tooltip(func(ctx *filament.Context) (string, error) { return "Member: " + ctx.String("name"), nil }),
+		),
 	})
 }
 

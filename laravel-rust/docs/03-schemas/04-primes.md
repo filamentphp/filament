@@ -4,7 +4,7 @@ title: Prime components
 
 ## Introduction
 
-Prime components display simple content. Use `Text` for plain, escaped text and [`UnorderedList`](#showing-an-unordered-list) for a bulleted list of components:
+Prime components display simple content. Use `Text` for plain, escaped text, [`Icon`](#showing-an-icon) for a standalone icon and [`UnorderedList`](#showing-an-unordered-list) for a bulleted list of components:
 
 ```rust
 use filament::schemas::Text;
@@ -245,6 +245,64 @@ Text::new("28o.-AK%D~xh*.:[4\"3)zPiC")
 Copying needs a secure (HTTPS) connection.
 
 <DynamicSetting language="rust" methods="copyable() copy_message()" expressions="browser" />
+
+## Showing an icon
+
+Pass a `Heroicon` or a registered [icon name or alias](../../../ui/docs/10-icons.md) to `Icon::new()`. The icon doesn't trigger an action or submit a form value:
+
+```rust
+use filament::Heroicon;
+use filament::schemas::Icon;
+
+Icon::new(Heroicon::Star)
+```
+
+You may replace the icon using `icon()`. An empty name hides it.
+
+<DynamicSetting language="rust" methods="new() icon()" expressions="browser" />
+
+### Providing an accessible label
+
+Screen readers ignore decorative icons. If the icon conveys information that isn't available as text, use `aria-label` to name it or `aria-labelledby` to reference existing text:
+
+```rust
+use filament::Heroicon;
+use filament::schemas::Icon;
+
+Icon::new(Heroicon::CheckCircle)
+    .extra_attributes([("aria-label", "Verified")])
+```
+
+### Setting the icon color and size
+
+Icons use `Color::Primary` and `IconSize::Medium` by default. You may use the same [colors as text](#coloring-text), including [custom colors](#using-custom-colors):
+
+```rust
+use filament::{Color, Heroicon, IconSize};
+use filament::schemas::Icon;
+
+Icon::new(Heroicon::Star)
+    .color(Color::Success)
+    .size(IconSize::Large)
+```
+
+Choose `IconSize::ExtraSmall`, `Small`, `Medium`, `Large`, `ExtraLarge` or `TwoExtraLarge`.
+
+<DynamicSetting language="rust" methods="color() size()" expressions="browser" />
+
+### Adding a tooltip to the icon
+
+`tooltip()` shows plain text on hover and keyboard focus. It also names the icon for screen readers unless you provide an accessible label:
+
+```rust
+use filament::Heroicon;
+use filament::schemas::Icon;
+
+Icon::new(Heroicon::Clock)
+    .tooltip("Awaiting review")
+```
+
+<DynamicSetting language="rust" methods="tooltip()" expressions="browser" />
 
 ## Showing an unordered list
 

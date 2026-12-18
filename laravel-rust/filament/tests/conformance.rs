@@ -42,7 +42,7 @@ use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Center, Component, CustomComponent, EmptyState, HeadingLevel, Method, Modal,
+    Breakpoint, Center, Component, CustomComponent, EmptyState, HeadingLevel, Icon, Method, Modal,
     Section, Span, TableColumn, Text, UnorderedList,
 };
 use filament::{
@@ -449,6 +449,7 @@ fn fixture() -> Panel {
         unordered_list(),
         text_presentation(),
         empty_states(),
+        icons(),
         Page::new("repeater-simple-invalid").content([Form::new("form").schema([Section::new(
             "Dynamic",
         )
@@ -2759,6 +2760,45 @@ fn empty_states() -> Page {
                 })
                 .compact(state("query").is_filled()),
         )),
+    ))
+}
+
+fn icons() -> Page {
+    let filled = state("name").is_filled();
+
+    Page::new("icons").content((
+        Icon::new(Heroicon::Clock),
+        Icon::new("old")
+            .icon("modal.close-button")
+            .color(Color::named("brand"))
+            .size(IconSize::TwoExtraLarge)
+            .extra_attributes([("aria-label", "Dismissed")]),
+        recording(
+            "profile",
+            vec![
+                TextInput::new("name").default("Ada").into(),
+                Icon::new(when(filled.clone(), Heroicon::CheckCircle, Heroicon::Clock))
+                    .key("status")
+                    .color(when(filled.clone(), Color::Success, Color::Warning))
+                    .size(when(filled.clone(), IconSize::Large, IconSize::ExtraSmall))
+                    .tooltip(when(filled, "Complete", "Missing name"))
+                    .into(),
+                Icon::new(|context: Context| async move {
+                    Ok(if context.get("name") == "Ada" {
+                        "brand-mark".to_owned()
+                    } else {
+                        String::new()
+                    })
+                })
+                .tooltip(|context: Context| async move {
+                    Ok(format!(
+                        "Member: {}",
+                        context.get_string("name").unwrap_or_default()
+                    ))
+                })
+                .into(),
+            ],
+        ),
     ))
 }
 
