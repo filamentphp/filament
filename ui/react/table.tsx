@@ -28,7 +28,7 @@ import { ownValue } from '../core/object'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
 import { FormContext, LocalFieldContext } from './form'
-import { hasValidationErrors } from './form-updates'
+import { hasValidationErrors, refused } from './form-updates'
 import { Icon } from './icon'
 import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
@@ -67,14 +67,12 @@ function filterField(node: SchemaComponent): SchemaComponent {
 
 function TableFilters({
     componentKey,
-    initial,
     schema,
     applied,
     loading,
     apply,
 }: {
     componentKey: string
-    initial: SchemaComponent[]
     schema: SchemaComponent[]
     applied: Filters
     loading: boolean
@@ -84,8 +82,6 @@ function TableFilters({
     const trigger = useRef<HTMLButtonElement>(null)
     const [values, setValues] = useState(emptyFilters)
     const shown = shownValues(values, fieldNames(schema))
-
-    useLayoutEffect(() => setValues(emptyFilters), [initial])
 
     function applyFilters(filters: Filters) {
         setOpen(false)
@@ -336,17 +332,35 @@ export function Table({
     const [status, setStatus] = useState('')
     const [error, setError] = useState('')
     const request = useRef<AbortController | null>(null)
+    const wanted = useRef<Selection | null>(null)
+    const shownKey = useRef(componentKey)
     const loading = !!status
     const table = loaded ?? initial
     const emptyState = form ? schema : (table.emptyState ?? schema)
 
     // Scoping IDs in a repeater copies the props, but only a new server
-    // render replaces the initial records array.
+    // render replaces the initial records array. A new render or a form reset
+    // reloads the selection the user chose instead of resetting it, so the
+    // records and the form's empty state slot stay current.
     useLayoutEffect(() => {
-        setLoaded(null)
-        setFilters(emptyFilters)
+        const selection =
+            shownKey.current === componentKey ? wanted.current : null
+        shownKey.current = componentKey
         setStatus('')
         setError('')
+
+        if (
+            selection &&
+            (Object.keys(selection.filters).length ||
+                selection.page !== initial.page ||
+                selection.perPage !== initial.perPage ||
+                selection.sort !== initial.sort ||
+                selection.direction !== initial.direction)
+        ) {
+            void requestRecords(selection, undefined, true)
+        } else {
+            showInitial()
+        }
 
         return () => {
             request.current?.abort()
@@ -357,7 +371,17 @@ export function Table({
     const { page, perPage, sort, direction, columns, records } = table
     const selection = { filters, sort, direction, page, perPage }
 
-    async function requestRecords(next: Selection, key?: string) {
+    function showInitial() {
+        wanted.current = null
+        setLoaded(null)
+        setFilters(emptyFilters)
+    }
+
+    async function requestRecords(
+        next: Selection,
+        key?: string,
+        reloading = false,
+    ) {
         if (request.current) return
         const controller = new AbortController()
         request.current = controller
@@ -365,6 +389,9 @@ export function Table({
         const finishSlotRead =
             key === undefined ? form?.beginSlotRead() : undefined
         let slot: SchemaComponent | undefined
+        let rejected = false
+        const previous = wanted.current
+        if (key === undefined) wanted.current = next
         setStatus(key === undefined ? 'Loading records…' : 'Opening record…')
         setError('')
 
@@ -375,8 +402,10 @@ export function Table({
                     : await read('openRecord', { ...next, key }, signal)
             if (signal.aborted) return
             const { result } = response
-            if (response.outcome || hasValidationErrors(response) || !result)
-                throw new Error()
+            rejected = Boolean(
+                response.outcome || hasValidationErrors(response) || !result,
+            )
+            if (rejected) throw new Error()
 
             if (key === undefined) {
                 const page = result as TableProps
@@ -388,8 +417,13 @@ export function Table({
                     throw new Error()
                 window.location.assign(result)
             }
-        } catch {
-            if (!signal.aborted)
+        } catch (error) {
+            if (signal.aborted) return
+            // The new render is current, so a reload falls back to it, and
+            // explains the fallback unless the server rejected the selection.
+            if (reloading) showInitial()
+            else wanted.current = previous
+            if (!reloading || !(rejected || refused(error)))
                 setError(
                     key === undefined
                         ? 'Could not load records. Try again.'
@@ -492,9 +526,8 @@ export function Table({
             <div className="fi-ta-ctn">
                 {table.filters.length > 0 && (
                     <TableFilters
-                        key={form?.resetVersion}
+                        key={componentKey}
                         componentKey={componentKey}
-                        initial={initial.filters}
                         schema={table.filters}
                         applied={filters}
                         loading={loading}

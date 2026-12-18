@@ -65,7 +65,7 @@ filament.NewPage("projects").
 
 The component key defaults to the resource slug, or `table` for a standalone table. Give each table a different `Key()` when displaying the same resource twice.
 
-To preserve pagination and unfinished filter edits, enable [real-time updates](../schemas/realtime) on a sibling component, not on the table or a parent containing it.
+When the surrounding form refreshes or saves, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters. You can't enable [real-time updates](../schemas/realtime) on a table or on a layout containing it. Enable them on a sibling component or on the surrounding edit form.
 
 ### Inferring resource attributes and lists
 

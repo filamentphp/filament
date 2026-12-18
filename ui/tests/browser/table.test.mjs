@@ -213,7 +213,7 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
     })
 })
 
-test('partial renders update the current empty state until a repeat submission resets the table', async (context) => {
+test('partial renders update the current empty state and a repeat submission keeps the table’s selection', async (context) => {
     const key = 'settings.projects.emptyState'
     const help = (content) => ({
         type: 'text',
@@ -269,6 +269,15 @@ test('partial renders update the current empty state until a repeat submission r
         ({ method, state }) => {
             if (method === 'submit')
                 return { result: null, submitted: { state, schema: [] } }
+            if (method === 'getRecords')
+                return {
+                    result: {
+                        ...table.props,
+                        records: [],
+                        total: 0,
+                        emptyState: [slot('No matches')],
+                    },
+                }
             return {
                 result: null,
                 nodes:
@@ -323,9 +332,10 @@ test('partial renders update the current empty state until a repeat submission r
     await status.press('Escape')
     await page.getByRole('button', { name: 'Save and repeat' }).click()
     await expect(team).toHaveValue('')
-    await expect(page.getByText('Oak')).toBeVisible()
+    await expect(page.getByText('No matches')).toBeVisible()
+    await expect(page.getByText('Oak')).toHaveCount(0)
     await filters.click()
-    await expect(status).toHaveValue('')
+    await expect(status).toHaveValue('closed')
 })
 
 test('a repeated table keeps its scoped attributes, selection and pending read across sibling edits', async (context) => {
@@ -409,10 +419,106 @@ test('a repeated table keeps its scoped attributes, selection and pending read a
     await expect(status).toHaveValue('closed')
     await status.press('Escape')
 
+    const reload = page.waitForRequest(
+        (request) => request.postDataJSON()?.method === 'getRecords',
+    )
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Oak')).toBeVisible()
+    expect((await reload).postDataJSON().arguments).toMatchObject({
+        filters: { status: 'closed' },
+        page: 2,
+    })
+    await expect(page.getByText('Elm')).toBeVisible()
+    await expect(page.getByText('Oak')).toHaveCount(0)
     await filters.click()
-    await expect(status).toHaveValue('')
+    await expect(status).toHaveValue('closed')
+})
+
+test('`refreshForm()` reloads the table’s page and keeps draft filters, falling back when the page is rejected', async (context) => {
+    const schema = [
+        { ...table, key: 'settings.projects' },
+        {
+            type: 'button',
+            key: 'settings.refresh',
+            props: { label: 'Refresh form', refreshForm: { form: true } },
+        },
+    ]
+    const reads = []
+    let refreshes = 0
+    let accept = true
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: {},
+                    editBaseline: 'original',
+                    submitActionLabel: null,
+                },
+                schema,
+            },
+        ],
+        ({ method, arguments: selection }) => {
+            if (method === 'filament:refreshForm') {
+                refreshes++
+                return { result: null, state: {}, schema, editBaseline: 'b' }
+            }
+            reads.push(selection.page)
+            if (!accept) return { result: null, formErrors: ['Gone'] }
+            return {
+                result: {
+                    ...table.props,
+                    page: selection.page,
+                    records: [record('2', 'Elm', 'closed')],
+                },
+            }
+        },
+    )
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect(page.getByText('Elm')).toBeVisible()
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    await filters.click()
+    const name = page.getByLabel('Project name')
+    await name.fill('Draft')
+    await name.press('Escape')
+
+    const refresh = page.getByRole('button', { name: 'Refresh form' })
+    await refresh.click()
+    await expect.poll(() => reads).toEqual([2, 2])
+    await expect(page.getByText('Elm')).toBeVisible()
+    await filters.click()
+    await expect(name).toHaveValue('Draft')
+    await name.press('Escape')
+
+    accept = false
+    await refresh.click()
+    await expect.poll(() => reads).toEqual([2, 2, 2])
+    await expect(page.getByText('Oak')).toBeVisible()
+    const error = page.locator('.fi-ta-error')
+    await expect(error).toHaveCount(0)
+
+    accept = true
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect(page.getByText('Elm')).toBeVisible()
+    await page.getByRole('button', { name: 'Previous' }).click()
+    await expect.poll(() => reads).toEqual([2, 2, 2, 2, 1])
+    await refresh.click()
+    await expect.poll(() => refreshes).toBe(3)
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect.poll(() => reads).toEqual([2, 2, 2, 2, 1, 2])
+
+    await page.route(
+        'http://filament.test/',
+        (route) =>
+            route.request().postDataJSON().method === 'getRecords'
+                ? route.abort()
+                : route.fallback(),
+        { times: 2 },
+    )
+    await refresh.click()
+    await expect(page.getByText('Oak')).toBeVisible()
+    await expect(error).toHaveText('Could not load records. Try again.')
 })
 
 test('refreshing a realtime summary preserves a sibling table’s page and draft filters', async (context) => {

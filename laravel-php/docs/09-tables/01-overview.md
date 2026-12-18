@@ -79,7 +79,7 @@ On a resource instance, `table()` supplies the table that `configureTable()` rec
 
 Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
 
-To preserve pagination and unfinished filter edits, enable real-time updates on a sibling component, not on the table or a parent containing it.
+When the surrounding form refreshes or saves, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters. You can't enable [real-time updates](../schemas/realtime) on a table or on a layout containing it. Enable them on a sibling component or on the surrounding edit form.
 
 `sortable()` makes an inferred attribute sortable. If you declare attributes explicitly, mark the attribute as sortable instead. Use `sortable(false)` on the column to hide sorting in the table.
 
