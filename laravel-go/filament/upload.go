@@ -110,9 +110,10 @@ func NewUpload(name string) *Upload {
 }
 
 // ScopeUsing checks access on every operation. Return an owner-specific scope,
-// including any tenant, record and row, or an empty string to deny access.
+// including any record and row, or an empty string to deny access.
 // By default, the scope is "user:" followed by the signed-in user's ID, and
-// guests are denied.
+// guests are denied. On tenant pages, temporary references and staging tickets
+// also require the original user and tenant, even with a custom scope.
 func (u *Upload) ScopeUsing(authorize func(ctx *Context) (string, error)) *Upload {
 	if authorize == nil {
 		panic("filament: ScopeUsing takes a callback, not nil")
@@ -834,8 +835,14 @@ func (p *Panel) decodeUploadState(limits map[*Page]int64) web.Middleware {
 		if request.Method != http.MethodPost || request.Header.Get("X-Filament-Upload") != "upload" {
 			return next(request)
 		}
+		path := request.URL.Path
+		if p.HasTenancy() && p.tenancy.domain == "" && strings.HasPrefix(path, p.tenantPrefix()) {
+			if _, page, ok := strings.Cut(strings.TrimPrefix(path, p.tenantPrefix()), "/"); ok {
+				path = strings.TrimSuffix(p.path, "/") + "/" + page
+			}
+		}
 		mediaType, _, _ := mime.ParseMediaType(request.Header.Get("Content-Type"))
-		if mediaType != "multipart/form-data" || !paths[request.URL.Path] {
+		if mediaType != "multipart/form-data" || !paths[path] {
 			return next(request)
 		}
 
@@ -1195,6 +1202,9 @@ func (u *Upload) binding(ctx *Context, scope, purpose string) string {
 	memo := memoOf(ctx)
 	form := strings.Join(ctx.where.tree.rootKeys, ".")
 	identity := fmt.Appendf(nil, "filament:%q:%q:%q:%q:%q:%q:%q:%q:%q:%q", purpose, memo.panel.id, memo.page.slug, form, ctx.where.key, u.name, scope, u.temporaryDisk, disk.Bucket, disk.Endpoint)
+	if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok {
+		identity = fmt.Appendf(identity, ":%q", tenant.signature)
+	}
 
 	return fmt.Sprintf("%x", sha256.Sum256(identity))
 }

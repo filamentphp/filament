@@ -5,6 +5,7 @@ namespace Filament\Resources;
 use Closure;
 use Filament\Actions\Concerns\HasActions;
 use Filament\Context;
+use Filament\Panel;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,6 +24,7 @@ use stdClass;
 
 class Resource
 {
+    use Concerns\BelongsToTenant;
     use Concerns\EvaluatesResourceCallbacks;
     use HasActions;
 
@@ -32,6 +34,9 @@ class Resource
     protected ?string $slug = null;
 
     private ?string $registeredSlug = null;
+
+    /** @var array<string, Panel> */
+    private array $panels = [];
 
     /** @var list<Closure> */
     protected array $queryModifiers = [];
@@ -90,13 +95,14 @@ class Resource
     }
 
     /** @internal */
-    final public function lockSlug(string $slug): void
+    final public function registerOnPanel(Panel $panel, string $slug): void
     {
         if (($this->registeredSlug !== null) && ($this->registeredSlug !== $slug)) {
             throw new LogicException('A registered resource must keep the same slug.');
         }
 
         $this->registeredSlug = $slug;
+        $this->panels[$panel->getId()] = $panel;
     }
 
     public function modifyQueryUsing(Closure $callback): static
@@ -306,18 +312,29 @@ class Resource
     /** @return Builder<Model> */
     protected function getEloquentQuery(): Builder
     {
+        // @phpstan-ignore filament.directQuery (`scopedQuery()` enforces resource-specific ownership after this overridable hook.)
         return $this->getModel()::query();
     }
 
     /** @return Builder<Model> */
     private function scopedQuery(?RecordList $list = null): Builder
     {
-        $source = $this->getEloquentQuery()->applyScopes();
+        $source = $this->getEloquentQuery();
+        $ownership = $this->prepareTenantQuery($source);
+        $source = $source->applyScopes();
+        // @phpstan-ignore filament.directQuery (Copy the applied scopes and add resource ownership without reapplying model scopes.)
         $query = $source->getModel()->newModelQuery()->setEagerLoads($source->getEagerLoads());
         $this->restrictQuery($query, $source, keepSelections: true);
+        $ownership?->scope($query);
 
         foreach ([...$this->queryModifiers, ...($list?->resolveQueryModifiers() ?? [])] as $modify) {
+            // @phpstan-ignore filament.directQuery (Isolate each modifier so it can only restrict the scoped query.)
             $scope = $query->getModel()->newModelQuery();
+
+            if ($ownership !== null) {
+                $scope->withGlobalScope(Panel::fromRequest(request())->getTenancyScopeName(), $ownership->scope(...));
+            }
+
             $result = $this->evaluate($modify, ['query' => $scope]);
 
             if (($result !== null) && ($result !== $scope)) {
@@ -412,7 +429,7 @@ class Resource
         }
     }
 
-    protected function resolveRecord(int | string $key): ?Model
+    private function resolveRecord(int | string $key): ?Model
     {
         $query = $this->scopedQuery();
 

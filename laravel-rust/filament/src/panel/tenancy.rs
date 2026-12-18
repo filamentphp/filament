@@ -1,0 +1,495 @@
+use std::any::{TypeId, type_name};
+use std::collections::HashMap;
+use std::fmt;
+use std::marker::PhantomData;
+use std::sync::{Arc, OnceLock};
+
+use laravel::OrAbort;
+use laravel::auth::Authenticatable;
+use laravel::db::Builder;
+use laravel::http::{IntoMiddleware, Middleware, MiddlewareGroup, Next, Request, Response};
+use laravel::model::Model;
+use laravel::routing::{__Parameter, RouteModel, Router};
+use laravel::str::Str;
+use laravel::url::RouteParam;
+use laravel_core::context::{Context as LaravelContext, Internals, RequestState};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use url::Url;
+
+use super::{Panel, Settings, TenantRoute, continuation};
+use crate::Context;
+use crate::forms::{BoxFuture, CallbackFuture};
+use crate::models::{TenantOwnership, TenantScope};
+use crate::resources::AttributeName;
+use crate::subject::Instance;
+
+const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'~');
+
+/// Memberships of a user authenticated by the panel's guard.
+pub trait HasTenants<Tenant>: Authenticatable {
+    /// The user's tenants in the order in which the panel should offer them.
+    fn get_tenants(&self, panel: &str)
+    -> impl Future<Output = laravel::Result<Vec<Tenant>>> + Send;
+
+    /// The preferred tenant, falling back to the first membership when absent.
+    fn get_default_tenant(
+        &self,
+        _panel: &str,
+    ) -> impl Future<Output = laravel::Result<Option<Tenant>>> + Send {
+        async { Ok(None) }
+    }
+
+    /// Whether the user may enter this tenant, checked on every request.
+    fn can_access_tenant(
+        &self,
+        tenant: &Tenant,
+    ) -> impl Future<Output = laravel::Result<bool>> + Send;
+}
+
+impl<User: Authenticatable, Current: 'static> Panel<User, Current> {
+    /// Resolves a tenant on each panel request, excluding account routes.
+    ///
+    /// # Panics
+    /// Configure tenancy before registering scoped resources. Changing the tenant type after
+    /// configuring a typed resolver or scoped models would invalidate their bindings.
+    #[must_use]
+    pub fn tenant<T: Model + RouteModel + RouteParam>(mut self) -> Panel<User, T>
+    where
+        User: HasTenants<T>,
+    {
+        self.settings.check_tenant_change();
+        let identify: Identify = |panel, request| Box::pin(identify::<User, T>(panel, request));
+        if let Some(tenancy) = &mut self.settings.tenancy {
+            assert!(
+                TypeId::of::<Current>() == TypeId::of::<T>()
+                    || (tenancy.models.is_empty() && tenancy.resolve.is_none()),
+                "choose the tenant type before configuring a resolver or scoped models"
+            );
+            tenancy.identify = identify;
+            tenancy.slug = None;
+            tenancy.relationship = T::META.name.snake();
+        } else {
+            self.settings.tenancy = Some(Tenancy {
+                identify,
+                slug: None,
+                relationship: T::META.name.snake(),
+                models: HashMap::new(),
+                resolve: None,
+            });
+        }
+        Panel {
+            settings: self.settings,
+            accounts: self.accounts,
+            tenant: PhantomData,
+        }
+    }
+}
+
+impl<User, T: Model> Panel<User, T> {
+    fn tenancy_mut(&mut self) -> &mut Tenancy {
+        self.settings.tenancy.as_mut().expect("tenant panel")
+    }
+
+    /// Removes tenancy and its model bindings, retaining authentication, route prefix,
+    /// domain and tenant middleware.
+    ///
+    /// # Panics
+    /// Remove tenancy before registering scoped resources.
+    #[must_use]
+    pub fn without_tenant(mut self) -> Panel<User> {
+        self.settings.check_tenant_change();
+        self.settings.tenancy = None;
+        Panel {
+            settings: self.settings,
+            accounts: self.accounts,
+            tenant: PhantomData,
+        }
+    }
+
+    /// Uses this model field instead of the tenant's route key.
+    #[must_use]
+    pub fn tenant_slug_attribute(mut self, attribute: impl Into<AttributeName<String>>) -> Self {
+        self.tenancy_mut().slug = Some(attribute.into());
+        self
+    }
+
+    /// Restores the domain's binding field or the model's route key.
+    #[must_use]
+    pub fn without_tenant_slug_attribute(mut self) -> Self {
+        self.tenancy_mut().slug = None;
+        self
+    }
+
+    /// Overrides the inferred `belongs_to` relationship on scoped models.
+    #[must_use]
+    pub fn tenant_ownership_relationship(mut self, name: impl Into<String>) -> Self {
+        self.tenancy_mut().relationship = name.into();
+        self
+    }
+
+    /// Restores the ownership relationship inferred from the tenant model.
+    #[must_use]
+    pub fn without_tenant_ownership_relationship(mut self) -> Self {
+        self.tenancy_mut().relationship = T::META.name.snake();
+        self
+    }
+
+    /// Scopes this model to the tenant using the panel's default ownership relationship.
+    #[must_use]
+    pub fn scope_model_to_tenant<M: Model>(mut self) -> Self {
+        self.tenancy_mut().scope_model::<M, T>(None);
+        self
+    }
+
+    /// Scopes this model using the given relationship for persistence and resource reads.
+    #[must_use]
+    pub fn scope_model_to_tenant_ownership_relationship<M: Model>(
+        mut self,
+        name: impl Into<String>,
+    ) -> Self {
+        self.tenancy_mut().scope_model::<M, T>(Some(name.into()));
+        self
+    }
+
+    /// Starts a query for this tenant even when `M` isn't registered on the panel.
+    /// This neither verifies membership nor changes the current tenant.
+    ///
+    /// # Errors
+    /// Fails if the configured ownership relationship is invalid.
+    pub fn new_query_for_tenant<M: Model>(&self, tenant: &T) -> laravel::Result<Builder<M>> {
+        let tenancy = self.settings.tenancy.as_ref().or_abort(403)?;
+        let relationship = tenancy
+            .scope::<M>()
+            .and_then(|scope| scope.relationship.as_deref())
+            .unwrap_or(&tenancy.relationship);
+        let ownership = TenantOwnership::<M>::resolve(tenant, relationship)?;
+        Ok(ownership.new_query())
+    }
+
+    /// Inserts a path prefix before the tenant parameter.
+    #[must_use]
+    pub fn tenant_route_prefix(mut self, prefix: impl AsRef<str>) -> Self {
+        prefix
+            .as_ref()
+            .trim_matches('/')
+            .clone_into(&mut self.settings.tenant_routes.prefix);
+        self
+    }
+
+    /// Removes the prefix before the tenant parameter.
+    #[must_use]
+    pub fn without_tenant_route_prefix(self) -> Self {
+        self.tenant_route_prefix("")
+    }
+
+    /// Uses a domain such as `{tenant}.example.com` instead of a path parameter.
+    ///
+    /// # Panics
+    /// The domain must contain a tenant placeholder.
+    #[must_use]
+    pub fn tenant_domain(mut self, domain: impl Into<String>) -> Self {
+        let mut domain = domain.into();
+        self.settings.tenant_routes.domain_field = if let Some(start) = domain.find("{tenant:") {
+            let end = start
+                + domain[start..]
+                    .find('}')
+                    .expect("unclosed tenant parameter");
+            let field = domain[start + "{tenant:".len()..end].to_owned();
+            domain.replace_range(start..=end, "{tenant}");
+            Some(field)
+        } else {
+            None
+        };
+        assert!(
+            domain.contains("{tenant}"),
+            "the tenant domain must contain a tenant parameter"
+        );
+        self.settings.tenant_routes.domain = Some(domain);
+        self
+    }
+
+    /// Restores path-based tenant routing.
+    #[must_use]
+    pub fn without_tenant_domain(mut self) -> Self {
+        self.settings.tenant_routes.domain = None;
+        self.settings.tenant_routes.domain_field = None;
+        self
+    }
+
+    /// Resolves explicit tenant keys from the request before membership verification.
+    #[must_use]
+    pub fn resolve_tenant_using<F, Fut>(mut self, resolve: F) -> Self
+    where
+        F: Fn(&Request, String) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Option<T>>> + Send + 'static,
+    {
+        self.tenancy_mut().resolve = Some(Arc::new(move |request, key| {
+            let tenant = resolve(request, key);
+            Box::pin(async move { Ok(Arc::new(tenant.await?.or_abort(404)?) as Instance) })
+        }));
+        self
+    }
+
+    /// Restores native route model binding.
+    #[must_use]
+    pub fn without_resolve_tenant_using(mut self) -> Self {
+        self.tenancy_mut().resolve = None;
+        self
+    }
+
+    /// Appends middleware after membership verification on tenant routes.
+    #[must_use]
+    pub fn tenant_middleware(mut self, middleware: impl IntoMiddleware) -> Self {
+        self.settings.tenant_routes.middleware.append(middleware);
+        self
+    }
+}
+
+impl Settings {
+    fn check_tenant_change(&self) {
+        assert!(
+            !self
+                .resources
+                .iter()
+                .any(|resource| resource.is_scoped_to_tenant),
+            "configure tenancy before registering tenant-scoped resources"
+        );
+    }
+}
+
+impl Context {
+    /// Returns the tenant that the guard's user may access on this request.
+    ///
+    /// # Errors
+    /// Fails outside tenant pages or when `T` isn't the panel's tenant type.
+    pub fn tenant<T: Model>(&self) -> laravel::Result<&T> {
+        self.request()
+            .extension::<Verified>()
+            .and_then(|tenant| tenant.model.downcast_ref())
+            .or_abort(403)
+    }
+}
+
+type Identify = for<'a> fn(&'a Arc<Settings>, &'a mut Request) -> BoxFuture<'a, ()>;
+type Resolve = dyn Fn(&Request, String) -> CallbackFuture<Instance> + Send + Sync;
+
+#[derive(Clone)]
+pub(super) struct Tenancy {
+    identify: Identify,
+    slug: Option<AttributeName<String>>,
+    relationship: String,
+    pub(super) models: HashMap<TypeId, Instance>,
+    resolve: Option<Arc<Resolve>>,
+}
+
+impl Tenancy {
+    fn scope<M: Model>(&self) -> Option<&TenantScope<M>> {
+        self.models.get(&TypeId::of::<M>())?.downcast_ref()
+    }
+
+    fn scope_model<M: Model, T: Model>(&mut self, relationship: Option<String>) {
+        self.models.insert(
+            TypeId::of::<M>(),
+            Arc::new(TenantScope::<M>::new::<T>(relationship)),
+        );
+    }
+}
+
+impl fmt::Debug for Tenancy {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Tenancy")
+            .field("relationship", &self.relationship)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct TenantRoutes {
+    prefix: String,
+    domain: Option<String>,
+    domain_field: Option<String>,
+    middleware: MiddlewareGroup,
+}
+
+impl TenantRoutes {
+    fn path(&self, panel: &Settings, key: &str) -> String {
+        if self.domain.is_some() {
+            return panel.path.clone();
+        }
+        let path = panel.path.trim_end_matches('/');
+        if self.prefix.is_empty() {
+            format!("{path}/{key}")
+        } else {
+            format!("{path}/{}/{key}", self.prefix)
+        }
+    }
+
+    pub(super) fn routes(
+        &self,
+        route: &mut Router,
+        panel: &Arc<Settings>,
+        middleware: MiddlewareGroup,
+        pages: impl FnOnce(&mut Router, &str),
+    ) {
+        let middleware = middleware.with(IdentifyTenant(Arc::clone(panel)));
+        let mut group = route.middleware(middleware.clone().with(self.middleware.clone()));
+        if let Some(domain) = &self.domain
+            && domain != "{tenant}"
+        {
+            group = group.domain(domain);
+        }
+        group.group(|route| pages(route, &self.path(panel, "{tenant}")));
+        if self.domain.as_deref() != Some("{tenant}") {
+            route
+                .middleware(middleware)
+                .group(|route| panel.home(route, &panel.path));
+        }
+    }
+}
+
+#[derive(Clone)]
+struct IdentifyTenant(Arc<Settings>);
+
+impl Middleware for IdentifyTenant {
+    async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
+        let tenancy = self.0.tenancy.as_ref().expect("tenant panel");
+        (tenancy.identify)(&self.0, &mut request).await?;
+        Ok(next.run(request).await)
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Verified {
+    pub(crate) panel: Arc<Settings>,
+    pub(crate) model: Instance,
+}
+
+impl Verified {
+    pub(crate) fn current() -> Option<Self> {
+        Self::slot()?.get().cloned()
+    }
+
+    fn slot() -> Option<Arc<OnceLock<Self>>> {
+        LaravelContext::current().and_then(|context| context.request().map(RequestState::local))
+    }
+
+    pub(crate) fn scope<M: Model>(&self) -> Option<&TenantScope<M>> {
+        self.panel.tenancy.as_ref()?.scope::<M>()
+    }
+
+    pub(crate) fn relationship(&self) -> &str {
+        &self
+            .panel
+            .tenancy
+            .as_ref()
+            .expect("verified tenant")
+            .relationship
+    }
+}
+
+async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
+    panel: &Arc<Settings>,
+    request: &mut Request,
+) -> laravel::Result<()> {
+    let tenancy = panel.tenancy.as_ref().expect("tenant panel");
+    let routes = &panel.tenant_routes;
+    let user = request.user::<User>().await?.or_abort(401)?;
+    let field = tenancy
+        .slug
+        .as_ref()
+        .map(AttributeName::resolve::<T>)
+        .transpose()?
+        .or(routes.domain_field.as_deref());
+    let key = if routes.domain.as_deref() == Some("{tenant}") {
+        Some(request.host())
+    } else {
+        request.route("tenant").map(str::to_owned)
+    };
+    let tenant = match key {
+        None => match user.get_default_tenant(&panel.id).await? {
+            Some(tenant) => tenant,
+            None => user
+                .get_tenants(&panel.id)
+                .await?
+                .into_iter()
+                .next()
+                .or_abort(404)?,
+        },
+        Some(key) => {
+            if let Some(resolve) = &tenancy.resolve {
+                resolve(request, key)
+                    .await?
+                    .downcast_ref::<T>()
+                    .or_abort(404)?
+                    .clone()
+            } else {
+                let parameter = __Parameter {
+                    name: "tenant".to_owned(),
+                    value: key,
+                    field: field.map(str::to_owned),
+                };
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "resolve the candidate tenant before checking membership"
+                )]
+                let tenant = T::__find_in_route(&parameter, &[]).await?;
+                tenant.or_abort(404)?
+            }
+        }
+    };
+    if !user.can_access_tenant(&tenant).await? {
+        return Err(laravel::abort(404));
+    }
+
+    let key = tenant
+        .__to_route_field(field)
+        .map_err(laravel::Error::msg)?;
+    if matches!(key.as_str(), "" | "." | "..") || key.contains(['/', '\\']) {
+        return Err(laravel::abort(404));
+    }
+    let origin = if let Some(domain) = &routes.domain {
+        let host = domain.replace("{tenant}", &key);
+        if !host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b".-_".contains(&byte))
+        {
+            return Err(laravel::abort(404));
+        }
+        let mut origin = Url::parse(&request.origin())?;
+        origin.set_host(Some(&host))?;
+        origin.origin().ascii_serialization()
+    } else {
+        String::new()
+    };
+    let key = utf8_percent_encode(&key, SEGMENT).to_string();
+    let path = routes.path(panel, &key);
+    let viewer = serde_json::to_string(&(
+        type_name::<User>(),
+        user.auth_id(),
+        type_name::<T>(),
+        T::META.key.get(&tenant),
+    ))?;
+    let methods_url = continuation(request, &panel.id, &viewer, 404)?;
+    let verified = Verified {
+        panel: Arc::clone(panel),
+        model: Arc::new(tenant.clone()),
+    };
+    Verified::slot()
+        .or_abort(403)?
+        .set(verified.clone())
+        .map_err(|_| laravel::abort(403))?;
+    request.extensions_mut().insert(verified);
+    request.extensions_mut().insert(tenant);
+    request.extensions_mut().insert(TenantRoute {
+        path,
+        methods_url,
+        origin,
+        viewer,
+    });
+    Ok(())
+}

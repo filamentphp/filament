@@ -17,9 +17,13 @@ For application setup, see the [installation guide](../docs/01-introduction/02-i
 
 ## Trying authentication
 
-Sign in at `/admin` with `admin@example.com` and `password`. The orb seeds this verified administrator on startup. Outside an orb, run `php artisan db:seed --class=AdminSeeder` after migrating.
+On first use, sign in at `/admin` with `admin@example.com` and `password`. The orb seeds this verified administrator on startup. Outside an orb, run `php artisan db:seed --class=AdminSeeder` after migrating.
 
-All three panels share one session. Only administrators can open `/admin`. The `/app` panel uses Laravel's `auth` middleware and accepts any signed-in user. The `/account` panel requires a verified email address.
+All panels share one session. Only administrators can open `/admin`. The `/app` panel uses Laravel's `auth` middleware and accepts any signed-in user. The `/account` panel requires a verified email address.
+
+Open `/admin/profile` to edit your name or request an email change. The mail log in `storage/logs/laravel.log` contains the confirmation and block links. Open `/account/profile` to try the full panel layout.
+
+If you change the administrator’s email address or password, use the new credentials instead of the defaults shown on the login page. Reseeding keeps the administrator who owns both `north` and `south` and does not reset the account.
 
 Sign out and open `/account/register` to try [registration](../docs/02-panels/05-authentication.md). Open the verification link from `storage/logs/laravel.log` in the same browser. To try password reset, sign out and request a link at `/account/login`.
 
@@ -34,6 +38,10 @@ Configure `BROADCAST_CONNECTION=reverb`, `REVERB_APP_ID`, `REVERB_APP_KEY`, `REV
 Rebuild the frontend and restart the demo. Reopen `/admin/projects` in two side-by-side windows of the same session. Repeat the edit with both windows visible. The name should update without clicking **Refresh** or switching tabs.
 
 In another administrator's session, only **Shared project** updates. Remove `FILAMENT_DEMO_SHARED_PROJECT_ID` and restart to stop sharing.
+
+## Trying tenancy
+
+Open `/workspace/north/projects` and `/workspace/south/projects` in separate tabs as the demo administrator. Save a different project and brief in each, then reload both tabs. The two organizations share a template catalogue but keep their projects separate.
 
 ## Trying direct uploads to private S3
 

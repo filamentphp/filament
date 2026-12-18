@@ -2,7 +2,7 @@ use laravel::db::seeder;
 use laravel::hash;
 use laravel::model::create;
 
-use crate::models::{Post, User};
+use crate::models::{Organization, Post, ProjectTemplate, User};
 
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
@@ -36,20 +36,56 @@ pub async fn database() -> laravel::Result<()> {
 #[seeder(without_events)]
 pub async fn admin() -> laravel::Result<()> {
     let email = "admin@example.com";
-    if let Some(user) = User::query().filter(User::email.eq(email)).first().await? {
-        if !user.is_admin
-            || user.email_verified_at.is_none()
-            || !hash::check("password", &user.password).await
-        {
+    let slugs = ["north", "south"];
+    let owner_ids = Organization::query()
+        .filter(Organization::slug.is_in(slugs))
+        .pluck(Organization::user_id)
+        .await?;
+    let has_both_workspaces = owner_ids.len() == slugs.len();
+    let mut user = User::query().filter(User::email.eq(email)).first().await?;
+    if has_both_workspaces && user.is_none() {
+        user = User::find(owner_ids[0]).await?;
+    }
+
+    let user_id = user.as_ref().map(|user| user.id);
+    if owner_ids.iter().any(|id| Some(*id) != user_id) {
+        return Err(laravel::Error::msg(
+            "resolve conflicting workspace ownership before seeding admin@example.com",
+        ));
+    }
+
+    let user = if let Some(user) = user {
+        let matches_demo = has_both_workspaces
+            || (user.email_verified_at.is_some() && hash::check("password", &user.password).await);
+        if !user.is_admin || !matches_demo {
             return Err(laravel::Error::msg(
-                "change the existing user’s email address before seeding admin@example.com",
+                "resolve the conflicting account before seeding admin@example.com",
             ));
         }
+        user
     } else {
         create!(User::factory().admin() {
             name: "Demo Admin",
             email: email,
         })
+        .await?
+    };
+
+    for slug in slugs {
+        Organization::first_or_create(
+            Organization::slug.eq(slug) & Organization::user_id.eq(user.id),
+            create!(Organization {
+                user_id: user.id,
+                slug
+            }),
+        )
+        .await?;
+    }
+    for name in ["Product launch", "Design review", "Team retreat"] {
+        ProjectTemplate::first_or_create(
+            ProjectTemplate::name.eq(name),
+            create!(ProjectTemplate { name }),
+        )
         .await?;
     }
 

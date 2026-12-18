@@ -2,7 +2,7 @@ use filament::Context;
 use filament::persistence::Operation;
 use laravel::auth::{Authenticatable, RememberToken, policy};
 use laravel::hash::PasswordHash;
-use laravel::model::{HasMany, HasOne, model};
+use laravel::model::{BelongsTo, HasMany, HasOne, model};
 
 #[model]
 #[derive(Authenticatable)]
@@ -18,14 +18,37 @@ pub struct User {
 }
 
 #[model]
+pub struct Organization {
+    pub id: u64,
+    pub user_id: u64,
+    pub slug: String,
+}
+
+#[model]
 pub struct Project {
     pub id: u64,
     pub organization_id: u64,
+    pub sponsor_id: Option<u64>,
     pub name: String,
     pub status: String,
     pub active: bool,
     pub budget: i64,
     pub spent: i64,
+    #[belongs_to]
+    pub organization: BelongsTo<Organization>,
+    #[belongs_to]
+    pub sponsor: BelongsTo<Option<Organization>>,
+    #[has_many]
+    pub tasks: HasMany<Task>,
+}
+
+#[model]
+pub struct Task {
+    pub id: u64,
+    pub project_id: u64,
+    pub organization_id: u64,
+    #[belongs_to]
+    pub organization: BelongsTo<Organization>,
 }
 
 #[model]
@@ -91,6 +114,23 @@ impl PostPolicy {
 
 // The guides require application-owned authorization. These compile-only
 // fixtures deny access; they do not stand in for a tested application policy.
+pub struct ProjectPolicy;
+
+#[policy]
+impl ProjectPolicy {
+    pub fn access_app(_user: &User) -> bool {
+        false
+    }
+
+    pub fn create(_user: &User) -> bool {
+        false
+    }
+
+    pub fn view(_user: &User, _project: &Project) -> bool {
+        false
+    }
+}
+
 pub async fn authorize_post(_: Context, _: Operation) -> laravel::Result<()> {
     Err(laravel::Error::msg("application policy required"))
 }

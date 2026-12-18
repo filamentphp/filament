@@ -130,7 +130,7 @@ class Realtime
         abort_if(($this->scopeUsing !== null || $identifier === null) && (! is_string($scope) || trim($scope) === ''), 403);
 
         $channel = $this->channel($key ?? $subject);
-        $binding = [Auth::getDefaultDriver(), $user instanceof Authenticatable ? $user::class : null, $identifier, $scope,
+        $binding = [Auth::getDefaultDriver(), $user instanceof Authenticatable ? $user::class : null, $identifier, $context->getTenantIdentity(), $scope,
             $request->route('filamentPanel'), $request->fullUrl(), $context->getComponentDefinitionPath(), $componentKey, $component->getType(), $channel];
 
         return ['channel' => $channel, 'scope' => hash_hmac('sha256', serialize($binding), Crypt::getKey())];

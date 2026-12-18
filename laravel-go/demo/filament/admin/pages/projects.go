@@ -20,7 +20,7 @@ func Projects(shared int) []filament.Component {
 	if shared > 0 {
 		content = append(content, schemas.NewSection("Shared project").Key("summary").
 			Subject(filament.NewSubject[models.Project]().ResolveUsing(func(ctx *filament.Context) (*models.Project, error) {
-				project, err := model.Find[models.Project](db.Writer(ctx), shared)
+				project, err := model.Query[models.Project]().WhereNull("organization_id").Find(db.Writer(ctx), shared)
 				if db.IsNotFound(err) {
 					// A missing summary must not block the session's own project form.
 					return &models.Project{}, nil
@@ -66,7 +66,7 @@ func projectForm(ctx *filament.Context, shared int) ([]filament.Component, error
 				return err
 			}
 
-			return auth.Allow(project == nil || project.Owner == owner)
+			return auth.Allow(project == nil || project.OrganizationID == nil && project.Owner == owner)
 		}).
 		AfterSave(func(ctx *filament.Context) error {
 			project, err := ctx.Subject[models.Project]()
@@ -78,8 +78,9 @@ func projectForm(ctx *filament.Context, shared int) ([]filament.Component, error
 			return nil
 		})
 	selected := session.Get("project-id")
+	owned := model.Query[models.Project]().WhereNull("organization_id").WhereEq("owner", owner)
 	if selected == nil {
-		ids, err := model.Query[models.Project]().Where("owner", "=", owner).Limit(2).Pluck[int64](ctx, "id")
+		ids, err := owned.Limit(2).Pluck[int64](ctx, "id")
 		if err != nil {
 			return nil, err
 		}
@@ -93,7 +94,7 @@ func projectForm(ctx *filament.Context, shared int) ([]filament.Component, error
 	subject := filament.NewSubject[models.Project]()
 	if selected != nil {
 		subject.ResolveUsing(func(ctx *filament.Context) (*models.Project, error) {
-			project, err := model.Query[models.Project]().Where("owner", "=", owner).Find(db.Writer(ctx), selected)
+			project, err := owned.Find(db.Writer(ctx), selected)
 			if err != nil {
 				return nil, err
 			}

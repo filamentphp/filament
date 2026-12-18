@@ -1,0 +1,89 @@
+use filament::forms::{Form, TextInput};
+use filament::persistence::ModelPersistence;
+use filament::schemas::{Component, Section, Text};
+use filament::{Context, Page, Panel, Subject};
+use laravel::OrAbort;
+use laravel::str::Str;
+
+use crate::models::{Organization, Project, ProjectBrief, ProjectTemplate, User};
+
+pub fn page(panel: Panel<User, Organization>) -> Page {
+    Page::new("projects").content([
+        Section::new(|context: Context| async move {
+            Ok(context.tenant::<Organization>()?.slug.headline())
+        })
+        .description("Only this organization can see the project and its brief.")
+        .schema(project_form),
+        Section::new("Shared templates")
+            .description("These templates are available to every organization.")
+            .schema([Text::new(move |context: Context| {
+                let panel = panel.clone();
+                async move {
+                    let user = context.request().user::<User>().await?.or_abort(401)?;
+                    let templates = panel
+                        .resource::<ProjectTemplate, User>("project-templates")?
+                        .paginate(&user)
+                        .await?;
+                    Ok(templates
+                        .items()
+                        .iter()
+                        .filter_map(|template| template.attributes["name"].as_str())
+                        .collect::<Vec<_>>()
+                        .join(" · "))
+                }
+            })]),
+    ])
+}
+
+async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
+    let owner = context
+        .request()
+        .user::<User>()
+        .await?
+        .or_abort(401)?
+        .id
+        .to_string();
+    let mut subject = Subject::of::<Project>();
+    if let Some(project) = context.new_query::<Project>()?.first().await? {
+        subject = subject.resolve_using(move |_| {
+            let project = project.clone();
+            async move { Ok(project) }
+        });
+    }
+    let persistence = ModelPersistence::<Project>::new()
+        .value(Project::owner, owner.clone())
+        .authorize_using(move |context: Context, _| {
+            let owner = owner.clone();
+            async move {
+                if context
+                    .subject::<Project>()?
+                    .is_some_and(|project| project.owner != owner)
+                {
+                    return Err(laravel::abort(403));
+                }
+                Ok(())
+            }
+        });
+
+    Ok(vec![
+        Form::new("project")
+            .subject(subject)
+            .persistence(persistence)
+            .submit_action_label("Save project")
+            .schema((
+                TextInput::new(Project::name)
+                    .label("Project name")
+                    .required(true)
+                    .max_length(100),
+                Section::new("")
+                    .state_path("brief")
+                    .relationship(Project::brief)
+                    .contained(false)
+                    .schema([TextInput::new(ProjectBrief::summary)
+                        .label("Brief summary")
+                        .required(true)
+                        .max_length(255)]),
+            ))
+            .into(),
+    ])
+}

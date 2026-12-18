@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -9,8 +10,11 @@ use Filament\Panel;
 use Filament\Schemas\Components\Section;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
 
 class ValidatedUser extends Model
 {
@@ -136,6 +140,30 @@ it('checks `unique()` against the subject model, ignoring the subject record', f
     $submit('admins', 'taylor@example.com')->assertJsonPath('errors.email', 'The email has already been taken.');
     $submit('lookup', 'dan@example.com')->assertJsonMissingPath('errors');
     $submit('lookup', 'nobody@example.com')->assertJsonPath('errors.email', 'The selected email is invalid.');
+});
+
+it('uses the tenant from the validation context only for `scopedExists()` and `scopedUnique()`', function (): void {
+    DB::statement('create table users (id integer primary key, email text)');
+    $tenant = ValidatedUser::create(['email' => 'tenant@example.com']);
+    ValidatedUser::create(['email' => 'other@example.com']);
+    Panel::make('admin')->tenant(ValidatedUser::class)->scopeModelToTenant(ValidatedUser::class)->register();
+
+    // The application request has no tenant, but this form's request does.
+    $request = Request::create('/admin');
+    $route = new Route('GET', 'admin', [])->defaults('filamentPanel', 'admin')->bind($request);
+    $request->setRouteResolver(static fn (): Route => $route);
+    $request->attributes->set('filament.tenant', $tenant);
+    $context = new Context($request);
+    $rules = [
+        'exists' => TextInput::make('email')->exists(ValidatedUser::class)->getRules($context),
+        'unique' => TextInput::make('email')->unique(ValidatedUser::class)->getRules($context),
+        'scopedExists' => TextInput::make('email')->scopedExists(ValidatedUser::class)->getRules($context),
+        'scopedUnique' => TextInput::make('email')->scopedUnique(ValidatedUser::class)->getRules($context),
+    ];
+    $errors = static fn (string $email): array => Validator::make(array_fill_keys(array_keys($rules), $email), $rules)->errors()->keys();
+
+    expect($errors('tenant@example.com'))->toBe(['unique', 'scopedUnique'])
+        ->and($errors('other@example.com'))->toBe(['unique', 'scopedExists']);
 });
 
 it('checks `distinct()` against the same field in the repeater\'s other items', function (): void {

@@ -3045,7 +3045,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			}
 
 			staff := loginPanel("staff").CanAccessPanel(true).BrandName("Staff")
-			projects := loginPanel("projects").CanAccessPanel(true).BrandName("Projects").RevealablePasswords(false).LoginPage(func(page *filament.LoginPage) {
+			projects := loginPanel("projects").CanAccessPanel(true).Profile().BrandName("Projects").RevealablePasswords(false).LoginPage(func(page *filament.LoginPage) {
 				page.Form.Schema(filament.NewSchema(
 					page.Email.Label("Work email").HelperText("Use your company address."),
 					page.Password,

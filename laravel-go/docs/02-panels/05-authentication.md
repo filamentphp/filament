@@ -18,7 +18,7 @@ filament.NewPanel("admin").
 	CanAccessPanel(func(user *models.User) bool { return user.IsAdmin })
 ```
 
-Call `CanAccessPanel()` after `Login[models.User]()` and before other panel settings, except when [configuring email verification per user](#making-email-verification-optional).
+Call `CanAccessPanel()` after `Login[models.User]()` and before other panel settings, except when configuring [email verification](#making-email-verification-optional) or [email changes](#verifying-a-new-email-address) per user.
 
 The built-in login and registration forms check access before signing the user in. Filament checks the signed-in user again before redirecting and on each protected panel request. [Authorize the records](../security/authorizing-users) a user may see or change separately.
 
@@ -34,7 +34,7 @@ If your application requires a custom sign-in flow, such as a second factor, kee
 
 ## Checking panel access without a login page
 
-Use `CanAccessPanel[models.User]()` without `Login()` to check users signed in through your application. Filament registers no account routes and returns `401` for guests and `403` for users who don't have access:
+Use `CanAccessPanel[models.User]()` without `Login()` to check users signed in through your application. Filament registers no login or logout routes and returns `401` for guests and `403` for users who don't have access:
 
 ```go
 import (
@@ -64,9 +64,43 @@ filament.NewPanel("app").
 	Registration()
 ```
 
-Filament creates a user with the session's model and signs them in. Give the `email` column a unique index. If the panel denies access, Filament rolls back the registration.
+Filament creates a user with the session's model and signs them in after the transaction commits. Give the `email` column a unique index. If the panel denies access, Filament rolls back the registration.
 
-Registration and password resets use your application's `rule.Password` policy.
+If your middleware wraps registration in a database transaction, commit it before Laravel's `middleware.StartSession` saves the session. Otherwise, the browser won't receive the signed-in session.
+
+Registration, profile updates and password resets use your application's `rule.Password` policy.
+
+### Saving additional registration fields
+
+The registration form uses [model persistence](../forms/persistence). To save the user's time zone, add a `timezone` column to your users table and a `Timezone string` field to your user model, then customize the form with `RegistrationPage()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/validation/rule"
+
+	"app/models"
+)
+
+filament.NewPanel("app").
+	Login[models.User]().
+	CanAccessPanel(true).
+	Registration().
+	RegistrationPage(func(page *filament.RegistrationPage) {
+		page.Form.Schema(filament.NewSchema(
+			page.Name,
+			page.Email,
+			page.Password,
+			page.PasswordConfirmation,
+			forms.NewTextInput("timezone").
+				Required(true).
+				Rule(rule.Timezone),
+		))
+	})
+```
+
+Only add fields visitors may set on their own account. Use `Submitted(false)` on fields you want to validate without saving, such as a terms checkbox.
 
 ## Enabling password resets
 
@@ -132,6 +166,130 @@ filament.NewPanel("projects").
 	CanAccessPanel(true)
 ```
 
+## Enabling a profile page
+
+Use `Profile()` to let users edit their name, email address and password. You may also enable it without `Login()` if your application signs users in:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+filament.NewPanel("app").
+	Login[models.User]().
+	CanAccessPanel(true).
+	Profile()
+```
+
+The profile belongs to the signed-in user. On tenant panels, it omits tenant navigation because no tenant is selected.
+
+Changing the email address or password requires the current password. Leaving the new password blank keeps the existing one.
+
+Filament allows five profile save attempts per minute per user and per IP address. Component requests and uploads don't count toward these limits.
+
+By default, Filament displays the profile on a simple page. To use the panel layout, call `SimpleProfilePage(false)` after `Profile()`. Use `ProfileURL()` to link to the page or `WithoutProfile()` to remove it. `ProfileURL()` returns an empty string when the page is disabled.
+
+To redirect users after saving, call `page.RedirectURL("/app/dashboard")` inside `ProfilePage()`. Required email verification takes precedence over the redirect.
+
+<DynamicSetting language="go" methods="RedirectURL()" expressions="none" />
+
+Use `page.WithoutRedirectURL()` to return users to their profile after saving.
+
+After a password change, the current session stays signed in. Existing remember-me cookies stop working, including the cookie on the current device.
+
+If middleware wraps the update in a transaction, commit it before Laravel's `middleware.StartSession` saves the session.
+
+### Saving additional profile fields
+
+Use `ProfilePage()` to customize the default form. If your users table has a `timezone` column and your model has a `Timezone string` field, [model persistence](../forms/persistence) loads and saves it with the other fields:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/validation/rule"
+
+	"app/models"
+)
+
+filament.NewPanel("app").
+	CanAccessPanel[models.User](true).
+	Profile().
+	ProfilePage(func(page *filament.ProfilePage) {
+		page.Form.Schema(filament.NewSchema(
+			page.Name,
+			page.Email,
+			page.Password,
+			page.PasswordConfirmation,
+			page.CurrentPassword,
+			forms.NewTextInput("timezone").
+				Required(true).
+				Rule(rule.Timezone),
+		))
+	})
+```
+
+Only add fields users may edit on their own account. Submit the profile email address and password unchanged, without field transformations.
+
+Use [`Unique[models.User]()`](../forms/validation#unique) on each additional field that must be unique. Filament reports a conflict on `email` only when another account has claimed that address.
+
+To [replace the layout](#customizing-the-page-layout), include `page.Form` and `page.Status` in `page.Content()`.
+
+### Verifying a new email address
+
+By default, changing the email address clears `email_verified_at`. If you enabled `EmailVerification()`, Filament sends a verification link to the new address.
+
+Use `EmailChangeVerification(true)` to keep the current address until the user verifies the new one. Give the `email` column a unique index, configure [account emails](#enabling-password-resets) and use a shared cache store with atomic locks:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+filament.NewPanel("app").
+	Login[models.User]().
+	CanAccessPanel(true).
+	Profile().
+	EmailChangeVerification(true)
+```
+
+<DynamicSetting language="go" methods="EmailChangeVerification()" expressions="none" />
+
+After `CanAccessPanel()`, use `ctx.Subject[models.User]()` in the callback to check the signed-in user, including when your application handles sign-in. Between `Login[models.User]()` and `CanAccessPanel()`, you may instead call `EmailChangeVerification(func(user *models.User) bool { return user.IsAdmin })`.
+
+Filament queues `filament.VerifyEmailChange` with a confirmation link for the new address and `filament.NoticeOfEmailChangeRequest` with a link to block the change for the old one. Both links expire after 60 minutes.
+
+Other profile changes take effect immediately. Only the latest request for that account across all panels remains valid, and changing the address directly cancels it.
+
+Run a queue worker if you use an asynchronous queue. Use `EmailChangeVerificationRoutePrefix()` and `EmailChangeVerificationRouteSlug()` to customize the `email-change-verification/verify` path.
+
+Listen for `filament.EmailChangeVerified[models.User]` after the change commits. Use `event.User` for the updated user and `event.PreviousEmail` for the old address.
+
+### Customizing the profile action
+
+Protected panel pages display the profile link alongside the sign-out action when `Login()` is enabled. Use `ProfileAction()` to customize the link, keeping it a URL action without a modal:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+filament.NewPanel("app").
+	CanAccessPanel[models.User](true).
+	Profile().
+	ProfileAction(func(action *filament.Action) {
+		action.Label("My account")
+	})
+```
+
+Use `WithoutProfileAction()` to restore the default link without changing the profile page.
+
 ## Keeping application email routes
 
 If your application already names `password.reset` and `verification.verify` routes, register them in `Routes.Web`. Keep `{token}` in the reset path and `{id}` and `{hash}` in the verification path. Otherwise, the first panel that enables each feature supplies its route name.
@@ -195,9 +353,9 @@ filament.NewPanel("projects").
 	})
 ```
 
-Each built-in account form uses `SubmitUsing()` for its operation. Customize the provided `page.Form` to keep that behavior.
+Customize the provided `page.Form` to keep the built-in operation.
 
-To replace the form, call `SubmitDirectly(true)` and `SubmitUsing()` on the new form and include it in the schema you pass to `page.Content()` or `page.Section.Schema()`. Reassigning `page.Form` alone doesn't change the page's schema.
+To replace the form, call `SubmitDirectly(true)` on the new form, give it its own handler and include it in the schema you pass to `page.Content()` or `page.Section.Schema()`. Reassigning `page.Form` alone doesn't change the page's schema.
 
 Use `page.Form.Schema()` to choose the fields. This example changes the email label and helper text, disables the password reveal button and omits the "Remember me" checkbox:
 
@@ -215,7 +373,7 @@ func login(page *filament.LoginPage) {
 }
 ```
 
-Built-in account forms [submit directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects, including the [hidden](../forms/hidden) `page.Token` field on the password reset page. Adding a field doesn't automatically save it.
+Built-in account forms [submit directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects, including the [hidden](../forms/hidden) `page.Token` field on the password reset page.
 
 The email verification prompt uses `page.ResendAction` instead of a form. Customize it as an [action](../actions/overview), for example with `page.ResendAction.Label("Send again")`.
 
@@ -245,7 +403,11 @@ func login(page *filament.LoginPage) {
 
 ### Replacing the submission handler
 
-Use `SubmitUsing()` on the form to replace the built-in operation. For example, use `RequestPasswordResetPage()` to send reset links through your application's `PasswordRecovery` service:
+Use `SubmitUsing()` on the form to replace the built-in operation. On the registration and profile forms, call `page.Form.WithoutPersistence()` first. Your handler then takes responsibility for saving the user, hashing passwords and handling email changes or sign-in.
+
+On a profile form, also use `FillUsing()` to load the editable values without the password hash or remember token. Keep the current password check for sensitive changes.
+
+For example, use `RequestPasswordResetPage()` to send reset links through your application's `PasswordRecovery` service:
 
 ```go
 import (
@@ -281,9 +443,9 @@ Filament keeps the panel's routes and redirects and skips the built-in success m
 
 ### Customizing the page layout
 
-Authentication pages use the [simple page](pages#using-a-simple-page) layout. By default, a [centered schema](../schemas/layouts#centering-a-schema) limits the card to `filament.WidthMedium`. You may [change the width across the panel](../../../ui/docs/08-themes.md#changing-the-width-of-authentication-cards) in your theme.
+Authentication pages use the [simple page](pages#using-a-simple-page) layout by default. A [centered schema](../schemas/layouts#centering-a-schema) limits the card to `filament.WidthMedium`. You may [change the width across the panel](../../../ui/docs/08-themes.md#changing-the-width-of-authentication-cards) in your theme.
 
-Use `page.Content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. Include `page.Status` to show password reset messages.
+Use `page.Content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. Include `page.Status` to show password reset and profile messages.
 
 This example puts the header above the card and leaves half the screen for a photo on larger screens:
 
@@ -342,3 +504,4 @@ Each callback configures the page when the panel is registered. Customizing a pa
 | `PasswordReset()` | `RequestPasswordResetPage()` | `*filament.RequestPasswordResetPage` |
 | `PasswordReset()` | `ResetPasswordPage()` | `*filament.ResetPasswordPage` |
 | `EmailVerification()` | `EmailVerificationPage()` | `*filament.EmailVerificationPage` |
+| `Profile()` | `ProfilePage()` | `*filament.ProfilePage` |

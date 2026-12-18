@@ -22,7 +22,9 @@ Settings that a `FileUpload` sets itself, such as `Disk()` or `MaxSize()`, repla
 
 ## Authorizing uploads
 
-Use `ScopeUsing()` to authorize each operation and return a stable string that identifies who may access the files, or `""` to deny it. Include the user and any tenant or record:
+On [tenant pages](../panels/tenancy), temporary upload references and staging tickets are bound to the verified tenant and signed-in user, even with a custom scope.
+
+Use `ScopeUsing()` to authorize each operation and return a stable string that identifies who may access the files, or `""` to deny it. Include the user and any additional restrictions, such as the record:
 
 ```go
 import (

@@ -2,6 +2,8 @@
 
 namespace Database\Seeders;
 
+use App\Models\Organization;
+use App\Models\ProjectTemplate;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -11,19 +13,42 @@ class AdminSeeder extends Seeder
 {
     public function run(): void
     {
-        $user = User::firstOrCreate(['email' => 'admin@example.com'], static fn (): array => [
-            'name' => 'Demo Admin',
-            'email_verified_at' => now(),
-            'password' => Hash::make('password'),
-            'is_admin' => true,
-        ]);
+        $email = 'admin@example.com';
+        $slugs = ['north', 'south'];
+        $ownerIds = Organization::whereIn('slug', $slugs)->pluck('user_id');
+        $hasBothWorkspaces = $ownerIds->count() === count($slugs);
+        $user = User::where('email', $email)->first();
 
-        if ($user->wasRecentlyCreated) {
-            return;
+        if ($hasBothWorkspaces && ! $user) {
+            $user = User::findOrFail($ownerIds->first());
         }
 
-        if (! $user->is_admin || ! $user->hasVerifiedEmail() || ! Hash::check('password', $user->getAuthPassword())) {
-            throw new RuntimeException('Change the existing user’s email address before seeding admin@example.com.');
+        if ($ownerIds->diff([$user?->id])->isNotEmpty()) {
+            throw new RuntimeException('Resolve conflicting workspace ownership before seeding admin@example.com.');
+        }
+
+        if ($user) {
+            $matchesDemo = $hasBothWorkspaces || ($user->hasVerifiedEmail() && Hash::check('password', $user->getAuthPassword()));
+
+            if (! $user->is_admin || ! $matchesDemo) {
+                throw new RuntimeException('Resolve the conflicting account before seeding admin@example.com.');
+            }
+        } else {
+            $user = User::create([
+                'email' => $email,
+                'name' => 'Demo Admin',
+                'email_verified_at' => now(),
+                'password' => Hash::make('password'),
+                'is_admin' => true,
+            ]);
+        }
+
+        foreach ($slugs as $slug) {
+            $user->organizations()->firstOrCreate(['slug' => $slug]);
+        }
+
+        foreach (['Product launch', 'Design review', 'Team retreat'] as $name) {
+            ProjectTemplate::firstOrCreate(['name' => $name]);
         }
     }
 }

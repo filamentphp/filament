@@ -1,6 +1,6 @@
 mod common;
 
-use app::models::{Project, ProjectBrief, Task, User};
+use app::models::{Organization, Project, ProjectBrief, Task, User};
 use laravel::broadcast;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -109,6 +109,39 @@ async fn only_the_owner_can_edit_a_project_shared_with_other_admins(
         .await
         .assert_not_found();
     assert_eq!(Project::find_or_fail(shared.id).await?.name, "Renamed");
+    Ok(())
+}
+
+#[laravel::test(app = with_shared_project)]
+async fn the_admin_panel_never_shares_or_edits_a_workspace_project(
+    app: Application,
+) -> laravel::Result<()> {
+    let _broadcasts = broadcast::fake();
+    let user = User::factory().create().await?;
+    let organization = create!(Organization {
+        user_id: user.id,
+        slug: "north"
+    })
+    .await?;
+    let project = create!(Project {
+        id: SHARED_PROJECT_ID,
+        organization_id: organization.id,
+        owner: user.id.to_string(),
+        name: "Workspace only"
+    })
+    .await?;
+    let admin = common::as_admin(&app).await;
+    admin
+        .get("/admin/projects")
+        .with_session(json!({"project-owner": project.owner}))
+        .await
+        .assert_ok()
+        .assert_dont_see(&project.name);
+    admin
+        .get("/admin/projects")
+        .with_session(json!({"project-owner": project.owner, "project-id": project.id}))
+        .await
+        .assert_not_found();
     Ok(())
 }
 

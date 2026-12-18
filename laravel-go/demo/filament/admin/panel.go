@@ -13,6 +13,8 @@ func Panel(documents *filament.Upload, projects *filament.Page) *filament.Panel 
 		BrandName("Admin").
 		Login[models.User]().
 		CanAccessPanel(func(user *models.User) bool { return user.IsAdmin }).
+		Profile().
+		EmailChangeVerification(true).
 		LoginPage(func(page *filament.LoginPage) {
 			page.Email.HelperText("Demo: admin@example.com / password")
 		}).

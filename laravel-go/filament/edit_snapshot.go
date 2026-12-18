@@ -274,7 +274,7 @@ func editActor(ctx *Context) string {
 		memo = memoOf(memo.owner)
 	}
 	// Laravel exposes the ID as text. A protected panel also binds the user type in PanelLogin[U].
-	return fingerprint([]string{fmt.Sprintf("%T", memo.panel.auth), auth.ID(ctx.Request())})
+	return fingerprint([]string{fmt.Sprintf("%T", memo.panel.auth), auth.ID(ctx.Request()), tenantSignature(ctx)})
 }
 
 // An outer transform can replace an inner list after that list's own
@@ -687,7 +687,7 @@ func openEdit(ctx *Context, baseline string, submitting bool) (*editProof, *edit
 
 		return nil, nil
 	}
-	// Never run draft hooks for a different user, even if both can edit this record.
+	// Never run draft hooks for a different user or tenant, even on a shared record.
 	if original.Actor != editActor(ctx) {
 		return nil, editFailure("unavailable")
 	}

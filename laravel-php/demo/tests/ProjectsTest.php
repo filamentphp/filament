@@ -45,6 +45,14 @@ it('rechecks the signed-in administrator on shared project joins and refreshes',
     $this->postJson('/admin/projects', $refresh)->assertForbidden();
 });
 
+it('keeps workspace projects out of the shared summary and the session editor', function (): void {
+    $workspace = Project::forceCreate(['name' => 'Workspace plan', 'owner' => 'visitor', 'organization_id' => User::sole()->organizations()->firstOrFail()->id]);
+    config(['app.shared_project' => $workspace->id]);
+    $this->withSession(['project-owner' => 'visitor']);
+    $this->get('/admin/projects')->assertOk()->assertDontSee('Workspace plan');
+    $this->withSession(['project-id' => $workspace->id])->get('/admin/projects')->assertNotFound();
+});
+
 it('can still save a private draft after the shared project disappears', function (): void {
     $shared = new Project;
     $shared->forceFill(['name' => 'Shared plan', 'owner' => 'other'])->saveOrFail();
@@ -77,6 +85,27 @@ function projectEdit(array $form): array
 {
     return ['component' => 'project', 'method' => 'submit', 'editBaseline' => $form['editBaseline']];
 }
+
+it('keeps the brief open in each organization while sharing the template catalogue', function (): void {
+    $this->get('/workspace')->assertRedirect('/workspace/north/projects');
+    $north = $this->get('/workspace/north/projects')->assertOk()->viewData('page')['props']['page'];
+    $south = $this->get('/workspace/south/projects')->assertOk()->viewData('page')['props']['page'];
+
+    foreach ([$north, $south] as $page) {
+        expect(data_get($page, 'schema.1.schema.0.props.content'))->toBe('Product launch · Design review · Team retreat');
+    }
+
+    $save = fn (array $page, string $name, string $summary) => $this->postJson($page['methodsUrl'], [
+        'component' => 'project', 'method' => 'submit', 'state' => ['name' => $name, 'brief.summary' => $summary],
+    ])->assertOk()->assertJsonMissingPath('errors');
+    $save($south, 'Orchard', 'Harvest');
+    $save($north, 'Harbour', 'Opening day');
+    $save($north, 'Harbour', 'Open the pier');
+
+    expect(Project::count())->toBe(2)
+        ->and(Project::whereRelation('organization', 'slug', 'north')->sole()->brief->summary)->toBe('Open the pier')
+        ->and(Project::whereRelation('organization', 'slug', 'south')->sole()->brief->summary)->toBe('Harvest');
+});
 
 it('creates a project with owned tasks and continues editing through a server session', function (): void {
     $this->withSession(['project-owner' => 'visitor']);

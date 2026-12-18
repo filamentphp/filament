@@ -205,6 +205,14 @@ func (f *FormBase[Self]) Persistence[T any](persistence *ModelPersistence[T]) Se
 	return f.self
 }
 
+// WithoutPersistence removes a form's model mapping, for example before
+// replacing the registration handler with SubmitUsing.
+func (f *FormBase[Self]) WithoutPersistence() Self {
+	f.persistence = nil
+
+	return f.self
+}
+
 // ProtectAgainstConflicts checks for concurrent changes to an existing record
 // or manually saved subject. With SubmitUsing, also set SubjectKey and FillUsing
 // and check the subject's version atomically when saving. See [ErrEditConflict].
@@ -221,11 +229,19 @@ func (f *FormBase[Self]) Realtime[V bool | func(ctx *Context) (bool, error)](con
 	return f.self
 }
 
+func (f *formSettings) checkHandlers() error {
+	if f.persistence != nil && (f.fillUsing != nil || f.submitUsing != nil) {
+		return errors.New("filament: Persistence cannot be combined with a form's FillUsing or SubmitUsing")
+	}
+
+	return nil
+}
+
 func (f *formSettings) bound(ctx context.Context, key string) (*Context, error) {
 	here := rootPersistenceContext(newContext(ctx, nil))
 	if f.persistence != nil {
-		if f.fillUsing != nil || f.submitUsing != nil {
-			return nil, errors.New("filament: persistence cannot be combined with a form's fill or submit handler")
+		if err := f.checkHandlers(); err != nil {
+			return nil, err
 		}
 		if err := f.persistence.check(); err != nil {
 			return nil, err
@@ -324,8 +340,8 @@ func (f *FormBase[Self]) SubmitAction[V func(*Action) *Action | bool](action V) 
 }
 
 // SubmitDirectly posts a page form's fields only on submission, without
-// component methods, live updates or model persistence. Use SubmitUsing for
-// the operation. Forms in mounted surfaces must use ordinary submission.
+// component methods or live updates. Use Persistence or SubmitUsing for the
+// operation. Forms in mounted surfaces must use ordinary submission.
 func (f *FormBase[Self]) SubmitDirectly(condition bool) Self {
 	f.submitDirectly = condition
 
@@ -572,7 +588,9 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	var leftOut, unvalidated, skipped, repeaters, pending []int
 	repeaterPositions := map[string]int{}
 	transforms := map[string][]int{}
-	saving := response != nil && (f.submitUsing != nil || f.persistence != nil)
+	// Direct posts submit without a method response. Parent validation only collects values.
+	submitting := response != nil || f.submitDirectly
+	saving := submitting && (f.submitUsing != nil || f.persistence != nil)
 
 	submitField := func(index int, here *Context) error {
 		entry := &resolved.entries[index]
@@ -802,7 +820,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	}
 
 	var declared []Component
-	if response != nil && f.persistence != nil {
+	if submitting && f.persistence != nil {
 		if err := resolved.checkRelationshipPaths(0); err != nil {
 			return nil, err
 		}
@@ -883,8 +901,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		values.Set(entry.path, submittedValue)
 	}
 
-	// Parent validation collects the transformed values but never saves them.
-	if response == nil && request.Method != "" {
+	if !submitting {
 		return nil, nil
 	}
 
@@ -894,7 +911,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	writing := newContext(ctx, values).writing()
 	writing.where.tree = resolved
 	if f.persistence != nil {
-		err = f.persistence.save(writing, declared)
+		err = f.persistence.save(writing, declared, f.submitDirectly)
 	} else if f.submitUsing != nil {
 		if len(request.Arguments) > 0 {
 			arguments := make(map[string]any, len(writing.mount)+len(request.Arguments))

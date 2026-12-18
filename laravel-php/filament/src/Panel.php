@@ -6,22 +6,29 @@ use BackedEnum;
 use Filament\Actions\Concerns\HasActions;
 use Filament\Auth\Pages\AuthPage;
 use Filament\Http\AuthenticatePanel;
+use Filament\Http\IdentifyTenant;
 use Filament\Http\MethodController;
 use Filament\Http\PageController;
 use Filament\Navigation\NavigationGroup;
 use Filament\Panel\Concerns\HasAuth;
+use Filament\Panel\Concerns\HasProfile;
+use Filament\Panel\Concerns\HasTenancy;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Inertia\Response;
 use LogicException;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 use UnitEnum;
 
 class Panel
 {
     use HasActions;
     use HasAuth;
+    use HasProfile;
+    use HasTenancy;
 
     protected string $path;
 
@@ -135,7 +142,7 @@ class Panel
                 throw new LogicException("Panel [{$this->id}] has more than one resource with the slug [{$slug}].");
             }
 
-            $resource->lockSlug($slug);
+            $resource->registerOnPanel($this, $slug);
             $this->resources[$slug] = $resource;
         }
 
@@ -160,6 +167,7 @@ class Panel
         }
 
         $slugs = $this->validateAuth();
+        $this->validateProfile($slugs);
 
         foreach ($this->pages as $page) {
             if (isset($slugs[$page->getSlug()])) {
@@ -171,6 +179,10 @@ class Panel
         }
 
         app()->instance('filament.panels.' . $this->id, $this);
+
+        if ($this->hasTenancy()) {
+            $this->bootTenancy();
+        }
 
         if (app()->routesAreCached()) {
             return;
@@ -186,29 +198,59 @@ class Panel
             $middleware[] = AuthenticatePanel::class;
         }
 
-        Route::middleware($middleware)
-            ->name('filament.' . $this->id)
-            ->group(function (): void {
-                if ($this->pages !== []) {
-                    // Like Classic, the panel's path goes to the first navigation item.
-                    $first = $this->url($this->getNavigation()[0]['pages'][0] ?? $this->pages[0]);
-                    Route::get($this->path, static fn (): RedirectResponse => app(RedirectResponse::class, ['url' => $first]))
-                        ->defaults('filamentPanel', $this->id)
-                        ->name('.home');
-                }
+        if ($this->hasProfile()) {
+            Route::middleware($middleware)->prefix($this->path)->name('filament.' . $this->id . '.auth.')->group($this->registerProfileRoutes(...));
+        }
 
-                foreach ($this->pages as $page) {
-                    Route::get($this->url($page), PageController::class)
-                        ->defaults('filamentPanel', $this->id)
-                        ->defaults('filamentPage', $page->getSlug())
-                        ->name('.pages.' . $page->getSlug());
+        if ($this->pages === []) {
+            return;
+        }
 
-                    Route::post($this->url($page), MethodController::class)
-                        ->defaults('filamentPanel', $this->id)
-                        ->defaults('filamentPage', $page->getSlug())
-                        ->name('.pages.' . $page->getSlug() . '.methods');
-                }
-            });
+        $routes = $this->tenantRoutes($middleware)->name('filament.' . $this->id);
+
+        $routes->prefix($this->tenantRoutePath($this->path))->group(function (): void {
+            Route::get('/', static fn (Request $request): HttpResponse => Panel::fromRequest($request)->redirectToFirstPage($request))
+                ->defaults('filamentPanel', $this->id)
+                ->name($this->hasTenancy() ? '.tenant' : '.home');
+
+            foreach ($this->pages as $page) {
+                Route::get($page->getSlug(), PageController::class)
+                    ->defaults('filamentPanel', $this->id)
+                    ->defaults('filamentPage', $page->getSlug())
+                    ->name('.pages.' . $page->getSlug());
+
+                Route::post($page->getSlug(), MethodController::class)
+                    ->defaults('filamentPanel', $this->id)
+                    ->defaults('filamentPage', $page->getSlug())
+                    ->name('.pages.' . $page->getSlug() . '.methods');
+            }
+        });
+
+        if ($this->hasTenancy()) {
+            Route::get($this->path, static fn (Request $request): HttpResponse => Panel::fromRequest($request)->redirectToFirstPage($request))
+                ->middleware([...$middleware, IdentifyTenant::class])
+                ->defaults('filamentPanel', $this->id)
+                ->name("filament.{$this->id}.home");
+        }
+    }
+
+    public function getHomeUrl(): ?string
+    {
+        return $this->pages === [] ? null : $this->path;
+    }
+
+    protected function redirectToFirstPage(Request $request): HttpResponse
+    {
+        $first = $this->getNavigation()[0]['pages'][0] ?? $this->pages[0];
+        $tenant = $request->attributes->get('filament.tenant');
+        $path = $tenant instanceof Model ? $this->tenantPath($tenant, $this->hasTenantDomain()) : $this->path;
+        $url = rtrim($path, '/') . '/' . $first->getSlug();
+
+        if ($this->hasTenantDomain() && ! str_starts_with($url, $request->getSchemeAndHttpHost() . '/')) {
+            return Inertia::location($url);
+        }
+
+        return app(RedirectResponse::class, ['url' => $url]);
     }
 
     public function render(Request $request, string $slug): Response
@@ -221,9 +263,13 @@ class Panel
     /** @internal */
     public function pageUrl(Request $request, Page $page): string
     {
-        $query = $request->getQueryString();
+        if ($this->hasTenancy()) {
+            return $request->attributes->getString('filament.pageUrl');
+        }
 
-        return $this->url($page) . ($query === null ? '' : '?' . $query);
+        $query = $request->getQueryString() ?? '';
+
+        return $this->url($page) . ($query === '' ? '' : '?' . $query);
     }
 
     /** @param array<string, mixed> $panel */
@@ -240,7 +286,14 @@ class Panel
 
     protected function url(Page $page): string
     {
-        return rtrim($this->path, '/') . '/' . $page->getSlug();
+        return rtrim($this->currentPath(), '/') . '/' . $page->getSlug();
+    }
+
+    private function currentPath(): string
+    {
+        $tenant = request()->attributes->get('filament.tenant');
+
+        return $this->hasTenancy() && $tenant instanceof Model ? $this->tenantPath($tenant) : $this->path;
     }
 
     public function getPage(string $slug): Page
@@ -379,11 +432,16 @@ class Panel
             }, $group['pages']),
         ], $this->getNavigation());
 
+        $actions = $showActions ? array_values(array_filter([
+            $current === null || $current instanceof Auth\Pages\EditProfile ? null : $this->profileAction,
+            $this->logoutAction,
+        ])) : [];
+
         return [
             'id' => $this->id,
-            'path' => $this->path,
+            'path' => $this->currentPath(),
             'brandName' => $this->getBrandName(),
-            ...($showActions && $this->logoutAction ? ['actions' => Schema::render([$this->logoutAction], app(Context::class))] : []),
+            ...($actions === [] ? [] : ['actions' => Schema::render($actions, app(Context::class))]),
             'navigation' => $navigation,
         ];
     }

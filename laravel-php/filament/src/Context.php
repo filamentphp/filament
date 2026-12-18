@@ -22,6 +22,8 @@ use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Reflector;
@@ -135,6 +137,44 @@ class Context
             : Auth::userResolver()(null);
 
         return $user;
+    }
+
+    /**
+     * @internal
+     *
+     * @return array{string, class-string<Model>, mixed} | null
+     */
+    public function getTenantIdentity(): ?array
+    {
+        $tenant = $this->request->attributes->get('filament.tenant');
+
+        return $tenant instanceof Model ? [Panel::fromRequest($this->request)->getId(), $tenant::class, $tenant->getKey()] : null;
+    }
+
+    /**
+     * @template TModel of Model
+     *
+     * @param  class-string<TModel> | TModel  $model
+     * @return Builder<TModel>
+     */
+    public function newQuery(string | Model $model): Builder
+    {
+        // Start from the resolved instance, so a custom table or connection is kept.
+        $instance = $model instanceof Model ? $model : new $model;
+        // @phpstan-ignore filament.directQuery (This is the query factory that binds the request's tenant below.)
+        $query = $instance->newQuery();
+
+        if ($this->request->attributes->has('filament.tenant')) {
+            $panel = Panel::fromRequest($this->request);
+            $ownership = $panel->getTenantOwnershipForModel($query->getModel()::class, $this->request);
+
+            if ($ownership !== null) {
+                // Bind the tenant now, even if the caller runs the query after the request ends.
+                $query->withGlobalScope($panel->getTenancyScopeName(), $ownership->scope(...));
+            }
+        }
+
+        return $query;
     }
 
     /**

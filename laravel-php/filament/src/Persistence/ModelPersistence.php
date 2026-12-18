@@ -10,6 +10,8 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\FormState;
+use Filament\Models\TenantOwnership;
+use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Contracts\HasDisplayItems;
@@ -21,10 +23,12 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DeadlockException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\ValidationException;
 use LogicException;
@@ -274,7 +278,7 @@ class ModelPersistence
         }
 
         foreach ($mapping['relationships'] as $configuration) {
-            $this->relationship($model, $configuration);
+            $this->validatedRelationship($model, $configuration);
         }
     }
 
@@ -307,7 +311,7 @@ class ModelPersistence
                 return null;
             }
             $this->validate(true, $parent->getConnection());
-            $query = $this->relationship($parent, ['name' => $relationship, 'many' => $selector !== null, 'mapping' => $this]);
+            $query = $this->relationship($context, $parent, ['name' => $relationship, 'many' => $selector !== null, 'mapping' => $this]);
 
             if ($selector !== null) {
                 $identifier = $context->get($selector);
@@ -322,7 +326,10 @@ class ModelPersistence
                 $record = $this->modifyQueryUsing === null && $this->modifyRecordsUsing === null
                     ? $context->editSnapshot?->lockedItem($parent, $relationship, $identifier)
                     : null;
-                $record ??= $query->whereKey($identifier)->first();
+                // Apply the selector outside any `orWhere()` clauses on the relationship.
+                $record ??= $query->getQuery()
+                    ->withGlobalScope('filament_record', static fn (Builder $query) => $query->whereKey($identifier))
+                    ->first();
 
                 if ($record === null) {
                     if ($collection !== null && $context->editSnapshot?->hadItem($collection, $context->state, $selector, $identifier)) {
@@ -332,7 +339,7 @@ class ModelPersistence
                     throw (new ModelNotFoundException)->setModel($this->model, [$identifier]);
                 }
             } elseif ($context->editSnapshot !== null && ! $context->editSnapshot->locking) {
-                $record = $context->editSnapshot->reveal('', $parent, $relationship, fn (): array => $this->loadedRecords($query))[0] ?? null;
+                $record = $context->editSnapshot->reveal('', $parent, $relationship, fn (): array => $this->loadedRecords($context, $query))[0] ?? null;
             } else {
                 if ($context->editSnapshot?->locking) {
                     $query->lockForUpdate();
@@ -371,7 +378,7 @@ class ModelPersistence
 
         try {
             return $this->transaction($context, $connection, function () use ($context, $record, $submit): array {
-                $fresh = $record->newQuery()->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
+                $fresh = $context->newQuery($record)->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
                 $writing = $context->writingSubjects();
                 $writing->replaceSubject($fresh);
                 $writing->publishSubjects();
@@ -409,7 +416,7 @@ class ModelPersistence
         if ($configuration !== null && $field->getItemSchema() !== null) {
             $mapping = $configuration['mapping']->withSchema($field, $entry->isServerHidden($context, $context->state));
             $mapping->maySubmitWhenHidden = $entry->maySubmitWhenHidden();
-            $relationship = $this->relationship($record, [...$configuration, 'many' => true, 'mapping' => $mapping]);
+            $relationship = $this->relationship($context, $record, [...$configuration, 'many' => true, 'mapping' => $mapping]);
             $exists = true;
             $items = [];
             $location = EditSnapshot::canonical($entry, $state);
@@ -417,7 +424,7 @@ class ModelPersistence
             if ($snapshot?->locking) {
                 $relationship->lockForUpdate();
             }
-            $load = static fn (): array => $mapping->loadedRecords($relationship);
+            $load = static fn (): array => $mapping->loadedRecords($context, $relationship);
             $records = $context->editSnapshot?->reveal($location, $record, $configuration['name'], $load) ?? $load();
 
             if ($snapshot !== null) {
@@ -454,7 +461,30 @@ class ModelPersistence
 
             if ($this->afterSave !== null) {
                 $after = $this->recordContext($context->withSubjectScope(null), $saved);
-                $connection->afterCommit(fn () => $after->evaluate($this->afterSave));
+                $tenant = $after->request->attributes->get('filament.tenant');
+                $connection->afterCommit(function () use ($after, $tenant): void {
+                    // An outer transaction may commit after the tenant middleware has returned.
+                    $restoreTenant = $tenant !== null && ! $after->request->attributes->has('filament.tenant');
+
+                    if ($restoreTenant) {
+                        abort_unless(request() === $after->request, 403);
+                        $after->request->attributes->set('filament.tenant', $tenant);
+                    }
+
+                    try {
+                        $after->evaluate($this->afterSave);
+                    } catch (ValidationException $exception) {
+                        if ($after->wireRequest !== null) {
+                            throw $exception;
+                        }
+
+                        throw new AfterSaveException('The record was saved but an after-commit callback failed.', previous: $exception);
+                    } finally {
+                        if ($restoreTenant) {
+                            $after->request->attributes->remove('filament.tenant');
+                        }
+                    }
+                });
             }
 
             return $saved;
@@ -488,6 +518,10 @@ class ModelPersistence
             if (! $committed) {
                 $context->request->attributes->remove('filament.savedForm');
 
+                throw $exception;
+            }
+
+            if ($exception instanceof AfterSaveException) {
                 throw $exception;
             }
 
@@ -538,14 +572,14 @@ class ModelPersistence
         }
 
         foreach ($mapping['relationships'] as $path => $configuration) {
-            $relationship = $this->relationship($record, $configuration);
+            $relationship = $this->relationship($context, $record, $configuration);
             $mapping = $configuration['mapping'];
             $location = FormState::relative($owner, $path);
 
             if ($snapshot?->locking) {
                 $relationship->lockForUpdate();
             }
-            $load = static fn (): array => $mapping->loadedRecords($relationship);
+            $load = static fn (): array => $mapping->loadedRecords($context, $relationship);
             $records = $context->editSnapshot?->reveal($configuration['many'] ? $location : '', $record, $configuration['name'], $load) ?? $load();
             $children = null;
 
@@ -555,7 +589,7 @@ class ModelPersistence
 
             if ($snapshot !== null && $owner !== '' && ($mapping->modifyQueryUsing !== null || $mapping->modifyRecordsUsing !== null)) {
                 // Removing the parent deletes even the rows its repeater filters out.
-                $all = $this->relationship($record, $configuration, modified: false);
+                $all = $this->relationship($context, $record, $configuration, modified: false);
 
                 if ($snapshot->locking) {
                     $all->lockForUpdate();
@@ -628,7 +662,7 @@ class ModelPersistence
      * @param  HasOne<Model, Model> | HasMany<Model, Model>  $relationship
      * @return list<Model>
      */
-    protected function loadedRecords(HasOne | HasMany $relationship): array
+    protected function loadedRecords(Context $context, HasOne | HasMany $relationship): array
     {
         if ($relationship instanceof HasOne) {
             $records = $relationship->limit(1)->get();
@@ -639,7 +673,17 @@ class ModelPersistence
             $records = $relationship->orderBy($relationship->getRelated()->getQualifiedKeyName())->get();
         }
 
+        $scopedKeys = null;
+
         if ($this->modifyRecordsUsing !== null) {
+            if ($this->tenantOwnership($context->request) !== null) {
+                $scopedKeys = [];
+
+                foreach ($records as $record) {
+                    $scopedKeys[$this->recordKey($this->checkedRecord($record))] = true;
+                }
+            }
+
             $records = app()->call($this->modifyRecordsUsing, ['records' => $records]);
         }
 
@@ -649,7 +693,9 @@ class ModelPersistence
         $loaded = [];
 
         foreach ($records as $record) {
-            $loaded[] = $this->checkedRecord($record);
+            $record = $this->checkedRecord($record);
+            abort_if($scopedKeys !== null && ! isset($scopedKeys[$this->recordKey($record)]), 404);
+            $loaded[] = $record;
         }
 
         return $loaded;
@@ -689,9 +735,9 @@ class ModelPersistence
 
                 // The submitted schema can select a different filter without changing the repeater's path.
                 if ($configuration['many'] && $configuration['mapping']->dynamicRelationship) {
-                    $relationship = $this->relationship($record, $configuration);
+                    $relationship = $this->relationship($context, $record, $configuration);
                     $relationship->lockForUpdate();
-                    $selected = $configuration['mapping']->loadedRecords($relationship);
+                    $selected = $configuration['mapping']->loadedRecords($context, $relationship);
                     $key = $configuration['mapping']->recordKey(...);
 
                     if (array_map($key, $selected) !== array_map($key, $checked)) {
@@ -708,6 +754,8 @@ class ModelPersistence
                 $conditions[$path] = $context->editSnapshot?->condition($configuration['mapping']->relationshipLocation) ?? $configuration['condition']();
             }
         }
+
+        $ownership = $this->tenantOwnership($context->request);
 
         if ($this->saveUsing !== null) {
             // The saver can mutate and return the very same model instance.
@@ -738,12 +786,19 @@ class ModelPersistence
             if ($this->orderColumn !== null && $position !== null) {
                 $saved->setAttribute($this->orderColumn, $position);
             }
+
+            if ($record !== null) {
+                $ownership?->associate($saved);
+            }
+
             $success = $record === null && $owner !== null ? $owner->save($saved) : $saved->save();
 
             if (! $success) {
-                throw new LogicException('The model rejected the persistence write.');
+                throw new SaveRejectedException('The model rejected the persistence write.');
             }
         }
+
+        $ownership?->check($saved);
 
         if ($owner !== null) {
             $owner->whereKey($saved->getKey())->firstOrFail();
@@ -755,6 +810,9 @@ class ModelPersistence
             if (! $saved->save()) {
                 throw new LogicException('The model rejected the persistence order write.');
             }
+
+            $ownership?->check($saved);
+            $owner?->whereKey($saved->getKey())->firstOrFail();
         }
         $context = $this->recordContext($parent->at(new FormState($data)), $saved);
 
@@ -768,7 +826,7 @@ class ModelPersistence
         foreach ($mapping['relationships'] as $path => $configuration) {
             if (Arr::has($data, $path)) {
                 $records = $context->editSnapshot?->loaded($saved, $configuration['name'], $path);
-                $pending[$path] = [$configuration, $records ?? $configuration['mapping']->loadedRecords($this->relationship($saved, $configuration))];
+                $pending[$path] = [$configuration, $records ?? $configuration['mapping']->loadedRecords($context, $this->relationship($context, $saved, $configuration))];
             }
         }
 
@@ -788,7 +846,7 @@ class ModelPersistence
                         $mapping->remove($context, $existing, $connection, $childSource);
                     }
                 } elseif (is_array($value)) {
-                    $mapping->write($context, $existing, $value, $connection, $tree, $this->relationship($saved, $configuration, modified: false), $childSource, $submitted);
+                    $mapping->write($context, $existing, $value, $connection, $tree, $this->relationship($context, $saved, $configuration, modified: false), $childSource, $submitted);
                 } else {
                     throw ValidationException::withMessages([$path => 'The relationship must be an object or null.']);
                 }
@@ -886,7 +944,7 @@ class ModelPersistence
                 if ($sourceKey === null) {
                     $childSource->state->set($childPath, $item);
                 }
-                $child = $mapping->write($context, $existing, $item, $connection, $sourceKey === null ? null : $tree, $this->relationship($saved, $configuration, modified: false), $childSource, $submitted, $index + 1);
+                $child = $mapping->write($context, $existing, $item, $connection, $sourceKey === null ? null : $tree, $this->relationship($context, $saved, $configuration, modified: false), $childSource, $submitted, $index + 1);
                 $retained[$mapping->recordKey($child)] = true;
             }
 
@@ -927,7 +985,7 @@ class ModelPersistence
         $context = $context->withoutItem();
 
         foreach ($relationships as $relative => $configuration) {
-            $query = $this->relationship($record, $configuration, modified: false);
+            $query = $this->relationship($context, $record, $configuration, modified: false);
 
             if ($snapshot->locking) {
                 $query->lockForUpdate();
@@ -984,7 +1042,7 @@ class ModelPersistence
                 throw new EditConflict;
             }
 
-            foreach ($children ?? $this->relationship($record, $configuration, modified: false)->get() as $index => $child) {
+            foreach ($children ?? $this->relationship($context, $record, $configuration, modified: false)->get() as $index => $child) {
                 $childPath = $path . ($configuration['many'] ? '._removed_' . $configuration['mapping']->recordKey($child) : '');
                 $here = $context->at($context->state, FormState::relative($context->getContainer(), $childPath));
 
@@ -1004,11 +1062,26 @@ class ModelPersistence
         }
     }
 
+    private function tenantOwnership(Request $request): ?TenantOwnership
+    {
+        return $request->attributes->has('filament.tenant')
+            ? Panel::fromRequest($request)->getTenantOwnershipForModel($this->model, $request)
+            : null;
+    }
+
     protected function authorize(Context $context, Operation $operation): void
     {
         if ($this->authorizeUsing === null) {
             throw new LogicException('ModelPersistence requires explicit authorization.');
         }
+
+        $record = $context->getSubject($this->model);
+
+        // Related reads already apply ownership to the whole relationship query.
+        if ($record instanceof Model && ($operation !== Operation::Read || $this->relationshipIdentity === null)) {
+            $this->tenantOwnership($context->request)?->check($record, lock: $operation !== Operation::Read);
+        }
+
         $childOperation = $context->editSnapshot !== null && $this->relationshipIdentity !== null && $operation !== Operation::Read;
         $headers = $childOperation ? ['X-Filament-Edit-Refusal' => 'operation'] : [];
 
@@ -1366,7 +1439,7 @@ class ModelPersistence
      * @param  array{name: string, many: bool, mapping: self}  $configuration
      * @return HasOne<Model, Model> | HasMany<Model, Model>
      */
-    protected function relationship(Model $record, array $configuration, bool $modified = true): HasOne | HasMany
+    private function validatedRelationship(Model $record, array $configuration): HasOne | HasMany
     {
         $relationship = static::resolveRelationship($record, $configuration['name']);
 
@@ -1385,8 +1458,36 @@ class ModelPersistence
             throw new LogicException('A singular relationship does not support `modifyQueryUsing()` or `modifyRecordsUsing()`.');
         }
 
+        return $relationship;
+    }
+
+    /**
+     * @param  array{name: string, many: bool, mapping: self}  $configuration
+     * @return HasOne<Model, Model> | HasMany<Model, Model>
+     */
+    protected function relationship(Context $context, Model $record, array $configuration, bool $modified = true): HasOne | HasMany
+    {
+        $relationship = $this->validatedRelationship($record, $configuration);
+        $ownership = $configuration['mapping']->tenantOwnership($context->request);
+
+        if ($ownership !== null) {
+            $scopeName = Panel::fromRequest($context->request)->getTenancyScopeName();
+            $relationship->getQuery()->withGlobalScope($scopeName, $ownership->scope(...));
+        }
+
         if ($modified && ($modify = $configuration['mapping']->modifyQueryUsing) !== null) {
             app()->call($modify, ['query' => $relationship]);
+
+            // Eloquent groups the modifier's `orWhere()` clauses before applying a scope.
+            $relationship->getQuery()->withGlobalScope('filament_relationship', static fn (Builder $query) => $query->where(
+                $relationship->getQualifiedForeignKeyName(),
+                $relationship->getParentKey(),
+            ));
+
+            // The modifier may have removed global scopes.
+            if ($ownership !== null) {
+                $relationship->getQuery()->withGlobalScope($scopeName, $ownership->scope(...));
+            }
         }
 
         return $relationship;

@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/hash"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/mailtest"
+	"go.laravel.com/model"
 	"go.laravel.com/routing"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -28,8 +29,12 @@ func TestTheDemoAdminReturnsToTheRequestedPageAndSharesTheLoginAcrossPanels(t *t
 	client.PostJSON("/admin/projects", nil).AssertUnauthorized()
 	client.Post("/admin/login", url.Values{"email": {"admin@example.com"}, "password": {"password"}}).
 		AssertAuthenticated().AssertRedirect("/admin/projects").AssertOK()
+	client.Get("/admin/profile").AssertOK().AssertProp("page.simple", true).
+		AssertProp("page.schema.0.schema.0.schema.1.props.state.email", "admin@example.com")
 	client.Get("/app/dashboard").AssertOK()
-	client.Get("/account/dashboard").AssertOK()
+	client.Get("/account/dashboard").AssertOK().AssertProp("panel.actions.0.props.url", "/account/profile")
+	client.Get("/account/profile").AssertOK().AssertPropMissing("page.simple").
+		AssertProp("page.schema.0.schema.0.props.state.email", "admin@example.com")
 	client.Post("/admin/logout", nil).AssertRedirect("/admin/login").AssertGuest()
 	client.Get("/account/dashboard").AssertRedirect("/account/login")
 }
@@ -42,7 +47,61 @@ func TestAConflictingDemoEmailIsReportedWithoutPromotingTheMember(t *testing.T) 
 	client.AssertDatabaseHas("users", db.Values{"id": member.ID, "is_admin": false})
 }
 
-func TestReseedingReportsAChangedDemoPasswordWithoutOverwritingIt(t *testing.T) {
+func TestReseedingPreservesTheWorkspaceAdministratorsProfileChanges(t *testing.T) {
+	client := tests.New(t)
+	client.Seed("admin")
+	ctx := client.Context()
+	admin, err := model.Query[models.User]().Sole(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	password, err := hash.Make(ctx, "changed password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Update(ctx, &admin, db.Values{"password": password}); err != nil {
+		t.Fatal(err)
+	}
+	client.Seed("admin")
+
+	if err := model.Update(ctx, &admin, db.Values{"email": "updated@example.com", "email_verified_at": nil}); err != nil {
+		t.Fatal(err)
+	}
+	client.Seed("admin")
+
+	client.AssertDatabaseCount("users", 1)
+	client.AssertDatabaseHas("users", db.Values{"id": admin.ID, "email": "updated@example.com", "email_verified_at": nil})
+	for _, slug := range []string{"north", "south"} {
+		client.AssertDatabaseHas("organizations", db.Values{"user_id": admin.ID, "slug": slug})
+	}
+	client.Post("/admin/login", url.Values{"email": {"updated@example.com"}, "password": {"changed password"}}).AssertAuthenticatedAs(&admin)
+}
+
+func TestConflictingWorkspaceOwnershipIsRejectedWithoutCreatingAnotherAdministrator(t *testing.T) {
+	client := tests.New(t)
+	client.Seed("admin")
+	ctx := client.Context()
+	admin, err := model.Query[models.User]().Sole(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Update(ctx, &admin, db.Values{"email": "updated@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+
+	member := client.Create(factories.User)
+	if _, err := model.Query[models.Organization]().WhereEq("slug", "south").Update(ctx, db.Values{"user_id": member.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	client.Command("db:seed admin").AssertFailed().AssertErrorOutputContains("before seeding admin@example.com")
+	client.AssertDatabaseCount("users", 2)
+	client.AssertDatabaseHas("organizations", db.Values{"slug": "south", "user_id": member.ID})
+	client.AssertDatabaseHas("users", db.Values{"id": member.ID, "is_admin": false})
+}
+
+func TestAnUnrelatedAdministratorsDifferentPasswordIsRejectedWithoutOverwritingIt(t *testing.T) {
 	client := tests.New(t)
 	password, err := hash.Make(client.Context(), "changed password")
 	if err != nil {

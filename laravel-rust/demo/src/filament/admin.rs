@@ -10,6 +10,8 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
         .brand_name("Admin")
         .login::<User>()
         .can_access_panel(|user: &User| user.is_admin)
+        .profile((User::name, User::email, User::email_verified_at))
+        .email_change_verification(true)
         .login_page(|page| {
             page.form(|fields| {
                 fields.email(|email| email.helper_text("Demo: admin@example.com / password"))

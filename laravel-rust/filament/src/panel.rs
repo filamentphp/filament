@@ -1,10 +1,15 @@
 pub mod auth;
+#[cfg(feature = "database")]
+pub(crate) mod tenancy;
 
 use std::collections::BTreeSet;
+use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
+#[cfg(feature = "database")]
+use laravel::axum::extract::OriginalUri;
 use laravel::config::filesystems::Filesystems;
 use laravel::container::{Container, Registrar};
 use laravel::foundation::ServiceProvider;
@@ -17,16 +22,21 @@ use laravel::inertia::{self, props};
 use laravel::model::Model;
 use laravel::routing::Router;
 use laravel::validation::InvalidInput;
+#[cfg(feature = "database")]
+use laravel_core::crypt::hmac;
+use laravel_http::http::identity::Identify;
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use serde_json::{Map, Value};
+#[cfg(feature = "database")]
+use url::form_urlencoded;
 
 use self::auth::{Accounts, PanelAccess};
 use crate::actions::{Action, Actions, RegisteredAction};
 use crate::navigation::NavigationGroup;
 use crate::page::{Page, PageProps, filled};
 #[cfg(feature = "database")]
-use crate::resources::{RegisteredResource, Resource};
+use crate::resources::{RegisteredResource, Registration, Resource};
 use crate::schemas::Node;
 use crate::tree::{self, Mode};
 use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
@@ -78,9 +88,10 @@ pub struct Public;
 /// When the app boots, the panel checks its pages, forms, and fields, and stops the app with a
 /// list of every mistake, such as two fields of a form with the same name.
 #[derive(Clone, Debug)]
-pub struct Panel<User = Public> {
+pub struct Panel<User = Public, Tenant = Public> {
     pub(crate) settings: Settings,
     accounts: Option<Accounts<User>>,
+    tenant: PhantomData<Tenant>,
 }
 
 impl Panel {
@@ -101,11 +112,17 @@ impl Panel {
                 pages: vec![Arc::new(Page::new("dashboard"))],
                 #[cfg(feature = "database")]
                 resources: Vec::new(),
+                #[cfg(feature = "database")]
+                tenancy: None,
+                #[cfg(feature = "database")]
+                tenant_routes: tenancy::TenantRoutes::default(),
                 navigation_groups: Vec::new(),
+                profile_action: OnceLock::new(),
                 actions: OnceLock::new(),
                 shared_actions: Actions::default(),
             },
             accounts: None,
+            tenant: PhantomData,
         }
     }
 
@@ -116,6 +133,7 @@ impl Panel {
         Panel {
             settings: self.settings,
             accounts: Some(Accounts::new(true)),
+            tenant: PhantomData,
         }
     }
 
@@ -128,12 +146,13 @@ impl Panel {
         Panel::<User> {
             settings: self.settings,
             accounts: Some(Accounts::new(false)),
+            tenant: PhantomData,
         }
         .can_access_panel(condition)
     }
 }
 
-impl<User> Panel<User> {
+impl<User, Tenant> Panel<User, Tenant> {
     /// Serves the panel at another path, such as `/` or `/app`. It gets a leading `/` and loses
     /// any trailing one.
     #[must_use]
@@ -206,16 +225,26 @@ impl<User> Panel<User> {
     ///
     /// # Panics
     ///
-    /// Panics if two resources have the same slug.
+    /// Panics if two resources have the same slug or the same resource instance is
+    /// registered both with and without tenant scoping.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn resources(
         mut self,
-        resources: impl IntoIterator<Item = impl Into<RegisteredResource>>,
+        resources: impl IntoIterator<Item = impl Into<RegisteredResource<Tenant>>>,
     ) -> Self {
-        self.settings
-            .resources
-            .extend(resources.into_iter().map(Into::into));
+        for resource in resources {
+            let resource = resource.into().registration;
+            if let Some(tenancy) = &mut self.settings.tenancy
+                && let Some((model, scope)) = &resource.tenant_scope
+            {
+                tenancy
+                    .models
+                    .entry(*model)
+                    .or_insert_with(|| Arc::clone(scope));
+            }
+            self.settings.resources.push(resource);
+        }
         let mut slugs = BTreeSet::new();
         for resource in &self.settings.resources {
             assert!(
@@ -274,18 +303,72 @@ pub(crate) struct Settings {
     middleware: MiddlewareGroup,
     pages: Vec<Arc<Page>>,
     #[cfg(feature = "database")]
-    resources: Vec<RegisteredResource>,
+    pub(crate) resources: Vec<Registration>,
+    #[cfg(feature = "database")]
+    tenancy: Option<tenancy::Tenancy>,
+    #[cfg(feature = "database")]
+    tenant_routes: tenancy::TenantRoutes,
     navigation_groups: Vec<NavigationGroup>,
+    profile_action: OnceLock<Schema>,
     actions: OnceLock<Schema>,
     pub(crate) shared_actions: Actions,
 }
 
 impl Settings {
+    #[cfg_attr(
+        not(feature = "database"),
+        expect(
+            clippy::unused_self,
+            reason = "only database-backed panels can have tenants"
+        )
+    )]
+    pub(crate) fn has_tenancy(&self) -> bool {
+        #[cfg(feature = "database")]
+        return self.tenancy.is_some();
+        #[cfg(not(feature = "database"))]
+        false
+    }
+
+    fn current_path<'a>(&'a self, request: &'a Request) -> &'a str {
+        if !self.has_tenancy() {
+            return &self.path;
+        }
+        request
+            .extension::<TenantRoute>()
+            .map_or(&self.path, |route| &route.path)
+    }
+
+    fn home(self: &Arc<Self>, route: &mut Router, path: &str) {
+        let first = self
+            .navigation()
+            .first()
+            .and_then(|group| group.pages.first().copied())
+            .or(self.pages.first());
+        if let Some(first) = first {
+            let slug = first.slug().to_owned();
+            let panel = Arc::clone(self);
+            route.get(path, move |request: Request| async move {
+                let origin = request
+                    .extension::<TenantRoute>()
+                    .map_or("", |route| &route.origin);
+                let path = panel.current_path(&request).trim_end_matches('/');
+                let destination = format!("{origin}{path}/{slug}");
+                if !origin.is_empty() && origin != request.origin() {
+                    return inertia::location(destination).map(IntoResponse::into_response);
+                }
+                Ok(Redirect::to(destination).into_response())
+            });
+        }
+    }
+
     fn url(&self, page: &Page) -> String {
         self.route(page.slug())
     }
 
     fn url_with_query(&self, page: &Page, request: &Request) -> String {
+        if let Some(route) = request.extension::<TenantRoute>() {
+            return route.methods_url.clone();
+        }
         let mut url = self.url(page);
         if let Some(query) = request.uri().query() {
             url.push('?');
@@ -340,7 +423,7 @@ impl Settings {
         groups
     }
 
-    fn navigation_props(&self, current: &Page) -> Vec<NavigationGroupProps> {
+    fn navigation_props(&self, current: &Page, path: &str) -> Vec<NavigationGroupProps> {
         self.navigation()
             .into_iter()
             .map(|group| NavigationGroupProps {
@@ -354,7 +437,7 @@ impl Settings {
 
                         NavigationItem {
                             label: page.navigation_label_text(),
-                            url: self.url(page),
+                            url: format!("{}/{}", path.trim_end_matches('/'), page.slug()),
                             icon: page.navigation_icon_name(active).map(str::to_owned),
                             active,
                         }
@@ -377,21 +460,29 @@ impl Settings {
         current: Option<&Page>,
         protected: bool,
     ) -> laravel::Result<Response> {
-        let actions = if protected && let Some(schema) = self.actions.get() {
+        let profile = self
+            .profile_action
+            .get()
+            .filter(|_| current.is_some_and(|page| page.slug() != auth::PROFILE));
+        let mut actions = Vec::new();
+        for schema in [profile, self.actions.get()]
+            .into_iter()
+            .flatten()
+            .filter(|_| protected)
+        {
             let tree = tree::root(schema, context).await?;
-            Some(
+            actions.extend(
                 tree.render_all(&tree.roots, context, context.state())
                     .await?,
-            )
-        } else {
-            None
-        };
+            );
+        }
+        let path = self.current_path(context.request());
         let panel = PanelProps {
             id: self.id.clone(),
-            path: self.path.clone(),
+            path: path.to_owned(),
             brand_name: self.brand_name(),
-            navigation: current.map_or_else(Vec::new, |page| self.navigation_props(page)),
-            actions,
+            navigation: current.map_or_else(Vec::new, |page| self.navigation_props(page, path)),
+            actions: (!actions.is_empty()).then_some(actions),
         };
         let mut response = inertia::render("filament/Page", props! { panel, page })
             .with_view_data("filament", self.view_data());
@@ -426,10 +517,14 @@ impl Settings {
         if accounts.is_some_and(|accounts| accounts.login) {
             slugs.insert("logout");
         }
-        if let Some(actions) = self.actions.get() {
+        for (name, actions) in [
+            ("profile_action", self.profile_action.get()),
+            ("logout_action", self.actions.get()),
+        ] {
+            let Some(actions) = actions else { continue };
             let tree = tree::resolve(actions, &[], &[], Mode::Static).await?;
             for problem in Page::tree_problems(&tree, None).await? {
-                problems.push(format!("{panel}, logout_action(){problem}"));
+                problems.push(format!("{panel}, {name}(){problem}"));
             }
         }
         if accounts.is_some_and(|accounts| accounts.access.is_none()) {
@@ -439,6 +534,10 @@ impl Settings {
         }
         if accounts.is_some_and(|accounts| !accounts.login && accounts.requires_login) {
             problems.push(format!("{panel}: built-in account pages require login()"));
+        }
+        #[cfg(feature = "database")]
+        if let Some(problem) = accounts.and_then(Accounts::profile_problem) {
+            problems.push(format!("{panel}: {problem}"));
         }
         if accounts.is_some_and(|accounts| accounts.revealable_passwords.is_expression()) {
             problems.push(format!(
@@ -469,7 +568,87 @@ impl Settings {
     }
 }
 
-impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
+#[derive(Clone)]
+struct TenantRoute {
+    path: String,
+    methods_url: String,
+    origin: String,
+    viewer: String,
+}
+
+// Sign the served path (not a resolver's canonical slug) and the original query bytes.
+// On POST, restore that exact URI before edit baselines, live updates or app callbacks see it.
+#[cfg(feature = "database")]
+fn continuation(
+    request: &mut Request,
+    panel: &str,
+    viewer: impl Serialize,
+    denied: u16,
+) -> laravel::Result<String> {
+    let query = request.uri().query();
+    let (query, signature) = if request.method() == "POST" {
+        let query = query.or_abort(denied)?;
+        let (query, last) = query
+            .rsplit_once('&')
+            .map_or((None, query), |(query, last)| (Some(query), last));
+        (
+            query,
+            Some(last.strip_prefix("_filament=").or_abort(denied)?),
+        )
+    } else {
+        (query, None)
+    };
+    if form_urlencoded::parse(query.unwrap_or_default().as_bytes())
+        .any(|(name, _)| name == "_filament")
+    {
+        return Err(laravel::abort(denied));
+    }
+    let mut url = request.path().to_owned();
+    if let Some(query) = query {
+        url.push('?');
+        url.push_str(query);
+    }
+    let payload = serde_json::to_vec(&(panel, viewer, &url))?;
+    let key = request.encrypter()?.key();
+    if let Some(signature) = signature {
+        if !hmac::verify(key, [payload], signature) {
+            return Err(laravel::abort(denied));
+        }
+        let mut uri = request.uri().clone().into_parts();
+        uri.path_and_query = Some(url.parse()?);
+        request
+            .extensions_mut()
+            .insert(OriginalUri(uri.try_into()?));
+    } else {
+        url.push(if query.is_some() { '&' } else { '?' });
+        url.push_str("_filament=");
+        url.push_str(&hmac::sign(key, [payload]));
+    }
+    Ok(url)
+}
+
+impl Context {
+    pub(crate) fn tenant_viewer(&self) -> Option<&str> {
+        self.request()
+            .extension::<TenantRoute>()
+            .map(|route| route.viewer.as_str())
+    }
+
+    pub(crate) async fn viewer_key(&self) -> laravel::Result<Option<String>> {
+        // A domain or slug can change owners while a draft or subscription is open.
+        if let Some(viewer) = self.tenant_viewer() {
+            return Ok(Some(viewer.to_owned()));
+        }
+        laravel::container::resolve::<dyn Identify>()
+            .await?
+            .user_key(self.request())
+            .await
+    }
+}
+
+impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static> ServiceProvider
+    for Panel<User, Tenant>
+{
     /// Registers the panel's routes.
     fn register(&self, app: &mut Registrar) {
         app.views().minijinja(|environment| {
@@ -481,6 +660,9 @@ impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
         let accounts = self.accounts.as_ref().map(|accounts| {
             // Build once so boot validates the same schemas the routes serve.
             accounts.pages(&self.settings);
+            if let Some(action) = accounts.profile_action(&self.settings) {
+                self.settings.profile_action.get_or_init(|| action);
+            }
             if accounts.login {
                 self.settings
                     .actions
@@ -510,35 +692,22 @@ impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
                 });
             }
 
-            route.middleware(middleware).group(|route| {
-                // The panel's path goes to the first navigation item, or the first page when
-                // every page is left out of the navigation.
-                let first = panel
-                    .navigation()
-                    .first()
-                    .and_then(|group| group.pages.first().copied())
-                    .or(panel.pages.first());
-                if let Some(first) = first {
-                    let url = panel.url(first);
-
-                    route.get(&panel.path, move || {
-                        let url = url.clone();
-
-                        async move { Redirect::to(url) }
-                    });
-                }
+            let register_pages = |route: &mut Router, path: &str| {
+                panel.home(route, path);
 
                 // Register only the first route for each slug. `problems()` reports collisions.
                 let mut posts = BTreeSet::new();
-                if let Some(accounts) = accounts.as_ref().filter(|accounts| accounts.login) {
-                    posts.insert("logout");
+                if let Some(accounts) = &accounts {
+                    if accounts.login {
+                        posts.insert("logout");
+                    }
                     posts.extend(accounts.pages(&panel).iter().map(|page| page.slug()));
                 }
                 for page in &panel.pages {
                     if !posts.insert(page.slug()) {
                         continue;
                     }
-                    let url = panel.url(page);
+                    let url = format!("{}/{}", path.trim_end_matches('/'), page.slug());
                     let post_page = Arc::clone(page);
                     let post_panel = Arc::clone(&panel);
                     route
@@ -566,7 +735,18 @@ impl<User: Clone + Send + Sync + 'static> ServiceProvider for Panel<User> {
                             .await
                     });
                 }
-            });
+            };
+
+            #[cfg(feature = "database")]
+            if panel.has_tenancy() {
+                panel
+                    .tenant_routes
+                    .routes(route, &panel, middleware, register_pages);
+                return;
+            }
+            route
+                .middleware(middleware)
+                .group(|route| register_pages(route, &panel.path));
         };
 
         if inherits_web_middleware {

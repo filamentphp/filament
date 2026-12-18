@@ -1,0 +1,198 @@
+use std::any::TypeId;
+
+use laravel::OrAbort;
+use laravel::db::{Builder, Condition, IntoExpr};
+use laravel::model::{self, AnyRelation, Column, CreateBuilder, Draft, ForeignKey, Model, Parent};
+
+use crate::Context;
+use crate::panel::tenancy::Verified;
+
+impl Context {
+    /// Starts a model query, scoped only when the panel scopes `M` and has verified a tenant.
+    ///
+    /// # Errors
+    /// Fails if the configured ownership relationship is invalid.
+    pub fn new_query<M: Model>(&self) -> laravel::Result<Builder<M>> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "apply the verified request's ownership to the native builder here"
+        )]
+        let query = model::__query::<M>();
+        self.scope_query(query)
+    }
+
+    /// Restricts a relationship query to the verified tenant when the panel scopes `M`.
+    ///
+    /// # Errors
+    /// Fails if the configured ownership relationship is invalid.
+    pub fn tenant_scope<M: Model>(
+        &self,
+    ) -> laravel::Result<impl FnOnce(Builder<M>) -> Builder<M> + use<M>> {
+        let ownership = TenantOwnership::<M>::for_model(self)?;
+        Ok(move |query| TenantOwnership::scope(query, ownership))
+    }
+
+    pub(crate) fn scope_query<M: Model>(&self, query: Builder<M>) -> laravel::Result<Builder<M>> {
+        let scope = self.tenant_scope()?;
+        Ok(scope(query))
+    }
+}
+
+/// Sets the foreign key in a model's `creating` hook to the verified tenant's owner key.
+/// Leaves the draft unchanged outside tenant requests and for models the panel doesn't scope.
+///
+/// # Errors
+/// Fails if the tenant type or foreign key doesn't match the panel's ownership relationship.
+pub fn associate_with_tenant<M, T, F, K>(
+    draft: &mut Draft<M>,
+    foreign_key: Column<M, F>,
+    owner_key: Column<T, K>,
+) -> laravel::Result<()>
+where
+    M: Model,
+    T: Model,
+    F: ForeignKey<K> + IntoExpr + Clone + Send + Sync + 'static,
+    K: Clone,
+{
+    let Some(verified) = Verified::current() else {
+        return Ok(());
+    };
+    let Some(scope) = verified.scope::<M>() else {
+        return Ok(());
+    };
+    let tenant = verified.model.downcast_ref::<T>().or_abort(403)?;
+    let ownership = scope.ownership(&verified, None)?;
+    if ownership.associate.is_none() || ownership.column != foreign_key.name() {
+        return Err(laravel::Error::msg(format!(
+            "[{}] is not the tenant foreign key for [{}]",
+            foreign_key.name(),
+            M::META.name
+        )));
+    }
+    draft.set(foreign_key, F::__from_key(owner_key.get(tenant).clone()));
+    Ok(())
+}
+
+pub(crate) struct TenantScope<M: Model> {
+    pub(crate) relationship: Option<String>,
+    ownership: fn(&Verified, &str) -> laravel::Result<TenantOwnership<M>>,
+}
+
+impl<M: Model> TenantScope<M> {
+    pub(crate) fn new<T: Model>(relationship: Option<String>) -> Self {
+        Self {
+            relationship,
+            ownership: |verified, name| {
+                let tenant = verified.model.downcast_ref::<T>().or_abort(403)?;
+                TenantOwnership::resolve(tenant, name)
+            },
+        }
+    }
+
+    pub(crate) fn ownership(
+        &self,
+        verified: &Verified,
+        relationship: Option<&str>,
+    ) -> laravel::Result<TenantOwnership<M>> {
+        let name = relationship
+            .or(self.relationship.as_deref())
+            .unwrap_or_else(|| verified.relationship());
+        (self.ownership)(verified, name)
+    }
+}
+
+type Associate<M> = Box<dyn FnOnce(CreateBuilder<M>) -> CreateBuilder<M> + Send + Sync>;
+
+pub(crate) struct TenantOwnership<M: Model> {
+    condition: Condition,
+    pub(crate) column: &'static str,
+    associate: Option<Associate<M>>,
+}
+
+impl<M: Model> TenantOwnership<M> {
+    pub(crate) fn scope(query: Builder<M>, ownership: Option<Self>) -> Builder<M> {
+        match ownership {
+            Some(ownership) => query.filter(ownership.condition),
+            None => query,
+        }
+    }
+
+    pub(crate) fn for_model(context: &Context) -> laravel::Result<Option<Self>> {
+        // Account pages remain outside tenancy, even when their model is registered.
+        let Some(verified) = context.request().extension::<Verified>() else {
+            return Ok(None);
+        };
+        verified
+            .scope::<M>()
+            .map(|scope| scope.ownership(verified, None))
+            .transpose()
+    }
+
+    pub(crate) fn resolve<T: Model>(tenant: &T, name: &str) -> laravel::Result<Self> {
+        let key = T::META.key.expr().eq(T::META.key.get(tenant).clone());
+        if TypeId::of::<M>() == TypeId::of::<T>() {
+            return Ok(Self {
+                condition: key,
+                column: M::META.key.name(),
+                associate: None,
+            });
+        }
+        let invalid = || {
+            laravel::Error::msg(format!(
+                "[{name}] must be a belongs_to relationship from [{}] to [{}]",
+                M::META.name,
+                T::META.name
+            ))
+        };
+        let field = M::META
+            .columns
+            .iter()
+            .find(|column| column.relations.contains(&name))
+            .ok_or_else(invalid)?;
+        // `__inverse` returns the first relationship when several share a foreign key.
+        let relation = M::__inverse(TypeId::of::<T>(), field.name)
+            .and_then(|relation| relation.downcast_ref::<&dyn AnyRelation<M, T>>())
+            .filter(|relation| relation.name().rsplit("::").next() == Some(name))
+            .ok_or_else(invalid)?;
+        let set = relation.parent_setter().ok_or_else(invalid)?;
+        let tenant = tenant.clone();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "match the specified tenant's own primary key, independent of the request"
+        )]
+        let target = model::__query::<T>().filter(key);
+        Ok(Self {
+            condition: relation.exists(target),
+            column: field.name,
+            associate: Some(Box::new(move |create| set(create, Parent::Model(tenant)))),
+        })
+    }
+
+    pub(crate) fn associate(
+        &mut self,
+        create: CreateBuilder<M>,
+    ) -> laravel::Result<CreateBuilder<M>> {
+        Ok(self.associate.take().or_abort(404)?(create))
+    }
+
+    pub(crate) fn new_query(&self) -> Builder<M> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "this query uses the ownership already resolved for a specific tenant"
+        )]
+        let query = model::__query::<M>();
+        query.filter(self.condition.clone())
+    }
+
+    pub(crate) async fn check(&self, record: &M, lock: bool) -> laravel::Result<()> {
+        let mut query = self.new_query();
+        if lock {
+            query = query.lock_for_update();
+        }
+        query
+            .find(M::META.key.get(record).clone())
+            .await?
+            .or_abort(404)?;
+        Ok(())
+    }
+}

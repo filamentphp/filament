@@ -22,6 +22,8 @@ To restrict access, pass a callback such as `.can_access_panel(|user: &User| use
 
 The built-in login and registration forms check access before signing the user in. Filament checks the signed-in user again before redirecting and on each protected panel request. [Authorize the records](../security/authorizing-users) a user may see or change separately.
 
+Use [tenancy](tenancy) to check which organizations each signed-in user may access. The panel's account pages stay outside the tenant routes.
+
 All panels use the application's session guard. For model-backed sessions, enable a Laravel database driver such as `database-sqlite` and register your `Authenticatable` user model with its email, password and remember token columns in `src/app.rs`:
 
 ```rust
@@ -54,20 +56,31 @@ Panel::new("projects")
     .can_access_panel::<User>(true)
 ```
 
-Only customize account pages and the logout action on panels that call `login()`. Filament checks this when the application boots.
+You may enable a [profile page](#enabling-a-profile-page) with your application's sign-in. The other account pages and the sign-out action require `login()`.
 
 Guests receive `401` and users denied access receive `403`. To redirect guests to your login page, add your [application's middleware](overview#protecting-a-panel).
 
 ## Enabling registration
 
-Use `registration()` to let visitors create an account. Enable Filament's `database` feature and return a `create!` builder or an async result from your callback:
+Enable Filament's `database` feature and call `.registration((User::name, User::email, User::password))` on your panel to let visitors create an account. Pass the `String` columns for the name and email address and the `PasswordHash` column for the password.
+
+Filament creates a user with the session's model and signs them in after the transaction commits. If the panel denies access, Filament rolls back the registration.
+
+The default email field checks for an existing account using your user provider's `find_for_login()`. Give the `email` column a unique index to catch concurrent registrations and addresses changed by field transformations.
+
+Laravel validates the confirmed password against the application's `PasswordRule` and hashes it when saving the user.
+
+### Saving additional registration fields
+
+The registration form uses [model persistence](../forms/persistence). To save the user's time zone, add a `timezone` column to your users table and model, then customize the form with `registration_page()`:
 
 ```rust
 use filament::Panel;
-use filament::auth::Registration;
+use filament::forms::TextInput;
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
-use laravel::model::{create, model};
+use laravel::model::model;
+use laravel::validation::Rule;
 
 #[model]
 #[derive(Authenticatable)]
@@ -75,6 +88,7 @@ pub struct User {
     pub id: u64,
     pub name: String,
     pub email: String,
+    pub timezone: String,
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]
@@ -84,34 +98,29 @@ pub struct User {
 Panel::new("account")
     .login::<User>()
     .can_access_panel(true)
-    .registration(|Registration { name, email, password }| create!(User { name, email, password }))
+    .registration((User::name, User::email, User::password))
+    .registration_page(|page| {
+        page.form(|fields| {
+            (
+                fields.name,
+                fields.email,
+                fields.password,
+                fields.password_confirmation,
+                TextInput::new(User::timezone)
+                    .required(true)
+                    .rule(Rule::timezone()),
+            )
+        })
+    })
 ```
 
-The default email field checks for an existing account using your user provider's `find_for_login()`. Use a unique index on `email` to catch concurrent registrations and addresses changed by field transformations.
-
-Create the user on the default database connection so Filament can roll back registration if the panel denies access. Laravel validates the confirmed password against the application's `PasswordRule` and hashes it for the `PasswordHash` column.
+Only add fields visitors may set on their own account. Use `submitted(false)` on fields you want to validate without saving, such as a terms checkbox.
 
 ## Enabling password resets
 
-Use `password_reset()` to add a link to the login page. For resets and verification, make your user a mail recipient, configure mail delivery and run your queue worker:
+Use `password_reset()` after `login::<User>()` to add a reset link to the login page. For password resets and verification, configure mail delivery and run your queue worker.
 
-```rust
-use filament::Panel;
-use laravel::mail::Address;
-
-use crate::models::User;
-
-impl From<&User> for Address {
-    fn from(user: &User) -> Self {
-        Address::new(&user.email)
-    }
-}
-
-Panel::new("account")
-    .login::<User>()
-    .can_access_panel(true)
-    .password_reset()
-```
+Implement `From<&User> for Address` once on your user model, as in the [email verification example](#requiring-email-verification). Password resets alone don't require `MustVerifyEmail`.
 
 Laravel stores reset tokens and rate limits in the default cache. Use a shared cache across servers. The link opens the panel that sent it, but changing a password changes it for the entire application.
 
@@ -190,6 +199,114 @@ Keep the verification route in the `web` group. To send signed-out visitors back
 
 Use `requires_email_verification(false)` after `email_verification()` to send verification links without blocking access to the panel. If your user model has an `is_admin` field, use `.requires_email_verification(|user: &User| user.is_admin)` to require verification only for administrators.
 
+## Enabling a profile page
+
+Enable Filament's `database` feature and call `.profile((User::name, User::email, User::email_verified_at))` to let users edit their name, email address and password.
+
+Use `.profile((User::name, User::email))` only for models that don't track email verification. Filament checks for the third column at startup if the model derives `MustVerifyEmail` or has a field or column named `email_verified_at`, even on panels without `email_verification()`.
+
+The profile belongs to the signed-in user. On tenant panels, it omits tenant navigation because no tenant is selected.
+
+Changing the email address or password requires the current password. Leaving the new password blank keeps the existing one.
+
+After a password change, the current session stays signed in. Other sessions and existing remember-me cookies stop working, including the cookie on the current device.
+
+By default, Filament displays the profile on a simple page. Call `simple_profile_page(false)` after `profile()` to use the panel layout. Use `profile_url()` to link to it or `without_profile()` to remove the page, clear its customizations and disable email change verification. If you re-enable verification later, Filament keeps your custom route prefix and slug.
+
+### Saving additional profile fields
+
+Use `profile_page()` to customize the default form. For example, if your users table has a `timezone` column, [model persistence](../forms/persistence) loads and saves it with the other fields:
+
+```rust
+use filament::Panel;
+use filament::forms::TextInput;
+use laravel::auth::{Authenticatable, RememberToken};
+use laravel::hash::PasswordHash;
+use laravel::model::model;
+use laravel::validation::Rule;
+
+#[model]
+#[derive(Authenticatable)]
+pub struct User {
+    pub id: u64,
+    pub name: String,
+    pub email: String,
+    pub timezone: String,
+    #[serde(skip)]
+    pub password: PasswordHash,
+    #[serde(skip)]
+    pub remember_token: Option<RememberToken>,
+}
+
+Panel::new("account")
+    .can_access_panel::<User>(true)
+    .profile((User::name, User::email))
+    .profile_page(|page| {
+        page.form(|fields| {
+            (
+                fields.name,
+                fields.email,
+                fields.password,
+                fields.password_confirmation,
+                fields.current_password,
+                TextInput::new(User::timezone)
+                    .required(true)
+                    .rule(Rule::timezone()),
+            )
+        })
+    })
+```
+
+Only add fields users may edit on their own account. Keep the email address and password unchanged during submission. The built-in profile operation rejects transformations of either value.
+
+To [replace the layout](#customizing-the-page-layout), include the `form` and `status` components in your `content()` schema.
+
+### Redirecting after a profile update
+
+By default, users return to their profile. Use `redirect_url()` to send them elsewhere after saving. If the new email address requires verification, the verification prompt takes precedence.
+
+```rust
+use filament::Panel;
+
+use crate::models::User;
+
+fn customize_profile(panel: Panel<User>) -> Panel<User> {
+    panel.profile_page(|page| page.redirect_url("/account/dashboard"))
+}
+```
+
+<DynamicSetting language="rust" methods="redirect_url()" expressions="none" />
+
+In a callback, use `context.subject::<User>()?` to read the saved user. A blank URL returns the user to their profile. Use `without_redirect_url()` to restore the default redirect.
+
+### Verifying a new email address
+
+By default, changing the email address clears the verification timestamp. If you enabled `email_verification()`, Filament sends a verification link to the new address.
+
+Use `email_change_verification(true)` to keep the current address until the user verifies the new one. Give the email column a unique index, [configure mail delivery](#enabling-password-resets) and use a shared cache store with atomic locks.
+
+You may pass a callback such as `.email_change_verification(|user: &User| user.is_admin)`. Passing `false` disables the routes and doesn't require a profile. To change the link paths, use `email_change_verification_route_prefix()` and `email_change_verification_route_slug()`.
+
+Filament queues `filament::auth::VerifyEmailChange` for the new address and `filament::auth::NoticeOfEmailChangeRequest` with a link to block the change for the old one. Both links expire after 60 minutes.
+
+Only the latest email change request for that account across all panels remains valid. Changing the address directly on another panel cancels any pending request. Other profile changes take effect immediately without cancelling it.
+
+Listen for `filament::auth::EmailChangeVerified<User>` after the change commits. Use `event.user` for the updated user and `event.previous_email` for the old address.
+
+### Customizing the profile action
+
+Use `profile_action()` to change the link to the profile page or `without_profile_action()` to restore the default link. Keep it a URL action without a modal, component method or form submission:
+
+```rust
+use filament::Panel;
+
+use crate::models::User;
+
+fn customize_profile(panel: Panel<User>) -> Panel<User> {
+    panel.profile_action(|action| action.label("My account"))
+}
+```
+
 ## Disabling password reveal buttons
 
 Use `revealable_passwords(false)` to hide the reveal buttons on the panel's built-in password fields. You may override this setting on an individual field with `revealable(true)`:
@@ -241,9 +358,9 @@ Panel::new("projects")
     })
 ```
 
-Built-in account forms [submit directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects, including the [hidden](../forms/hidden) `token` field on the password reset page. Adding a field doesn't automatically save it.
+Built-in account forms [submit directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects, including the [hidden](../forms/hidden) `token` field on the password reset page.
 
-Registration and password reset use `rule(Rule::password())` and `confirmed()` on the password field. To change the confirmation error, use `validation_messages([("confirmed", "Passwords must match.")])` on that field.
+Registration, profile updates and password reset use `rule(Rule::password())` and `confirmed()` on the password field. To change the confirmation error, use `validation_messages([("confirmed", "Passwords must match.")])` on that field.
 
 The confirmation field uses `submitted(false)`, so the handler receives only the password. Leave passwords unchanged when using the built-in operations.
 
@@ -276,9 +393,13 @@ Panel::new("projects")
 
 ### Replacing the submission handler
 
-Each built-in account form uses `submit_using()` to handle submissions. To keep the built-in operation, customize the form passed to `form_content_component()` or `content()`. If you return a new `Form` instead, call `submit_directly(true)` and give it its own handler.
+To keep the built-in operation, customize the form passed to `form_content_component()` or `content()`. If you return a new `Form` instead, call `submit_directly(true)` and give it its own handler or model persistence.
 
-Set `submit_using()` on the provided form to replace the built-in operation. For example, use `request_password_reset_page()` to send reset links through your application's `PasswordRecovery` service:
+Use `submit_using()` on the provided form to replace the built-in operation. On the registration and profile forms, call `without_persistence()` first. Your handler then takes responsibility for saving the user, hashing passwords and handling email changes or sign-in.
+
+When replacing profile persistence, also provide `fill_using()` to populate the form with editable values. Never fill password fields or include password hashes, remember tokens or other credentials in the form state.
+
+For example, after [enabling password resets](#enabling-password-resets), use `request_password_reset_page()` to send reset links through your application's `PasswordRecovery` service:
 
 ```rust
 use filament::Panel;
@@ -296,11 +417,8 @@ struct RequestPasswordReset {
     email: String,
 }
 
-Panel::new("projects")
-    .login::<User>()
-    .can_access_panel(true)
-    .password_reset()
-    .request_password_reset_page(|page| {
+fn customize_password_reset(panel: Panel<User>) -> Panel<User> {
+    panel.request_password_reset_page(|page| {
         page.form_content_component(|form| {
             form.submit_using(|_, data: RequestPasswordReset| async move {
                 let recovery = laravel::resolve::<dyn PasswordRecovery>().await?;
@@ -308,6 +426,7 @@ Panel::new("projects")
             })
         })
     })
+}
 ```
 
 Bind `dyn PasswordRecovery` to your implementation in Laravel's service container. Your handler receives validated form data and takes responsibility for the operation, including checking panel access before sending a link or signing a user in.
@@ -386,6 +505,7 @@ Customizing a page doesn't enable the feature. For example, enable `password_res
 | --- | --- | --- |
 | `login::<User>()` | `login_page()` | `email`, `password`, `remember` |
 | `registration()` | `registration_page()` | `name`, `email`, `password`, `password_confirmation` |
+| `profile()` | `profile_page()` | `name`, `email`, `password`, `password_confirmation`, `current_password` |
 | `password_reset()` | `request_password_reset_page()` | `email` |
 | `password_reset()` | `reset_password_page()` | `email`, `password`, `password_confirmation`, `token` |
 

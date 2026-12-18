@@ -8,18 +8,19 @@ mod user;
 use std::sync::{Arc, Mutex};
 
 use filament::actions::Action;
-use filament::auth::Registration;
-use filament::forms::{FileUpload, Form, Repeater, TextInput};
+use filament::forms::{Checkbox, FileUpload, Form, Repeater, TextInput};
 use filament::persistence::ModelPersistence;
 use filament::schemas::{Method, Section, Text};
 use filament::{Context, Heroicon, Page, Panel, Subject};
 use laravel::auth::{Auth, ResetPasswordEmail, VerificationEmail};
 use laravel::foundation::ApplicationBuilder;
+use laravel::hash::{self, Password};
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use laravel::{db, mail};
+use serde::Deserialize;
 use serde_json::Value;
 
 use common::Submission;
@@ -31,15 +32,6 @@ fn configure() -> ApplicationBuilder {
     user::configure([])
         .with_env("BCRYPT_ROUNDS", "4")
         .with_migrations(migrations())
-}
-
-async fn create_user(input: Registration) -> laravel::Result<User> {
-    create!(User {
-        name: input.name,
-        email: input.email,
-        password: input.password,
-    })
-    .await
 }
 
 fn app() -> Application {
@@ -55,7 +47,7 @@ fn app() -> Application {
                     })
                     .can_access_panel(|_: &User| true)
                     .can_access_panel(false)
-                    .registration(create_user)
+                    .registration((User::name, User::email, User::password))
                     .password_reset(),
             );
             providers.add(
@@ -87,7 +79,7 @@ fn app() -> Application {
                     .revealable_passwords(true)
                     .can_access_panel(false)
                     .can_access_panel(|user: &User| user.name == "Asha")
-                    .registration(create_user)
+                    .registration((User::name, User::email, User::password))
                     .password_reset()
                     .pages([Page::new("dashboard"), Page::simple("welcome")]),
             );
@@ -130,8 +122,8 @@ async fn registration_validates_and_transforms_the_configured_fields_before_crea
             providers.add(
                 Panel::new("team")
                     .login::<User>()
-                    .can_access_panel(true)
-                    .registration(create_user)
+                    .can_access_panel(|user: &User| user.membership == "member")
+                    .registration((User::name, User::email, User::password))
                     .registration_page(|page| {
                         page.form(|fields| {
                             (
@@ -141,7 +133,9 @@ async fn registration_validates_and_transforms_the_configured_fields_before_crea
                                 fields.email,
                                 fields.password,
                                 fields.password_confirmation,
-                                TextInput::new("invitation").required(true),
+                                TextInput::new(User::timezone).required(true),
+                                Checkbox::new("subscribe").attribute(User::newsletter),
+                                TextInput::new("invitation").required(true).submitted(false),
                             )
                         })
                     }),
@@ -152,18 +146,24 @@ async fn registration_validates_and_transforms_the_configured_fields_before_crea
     app.post("/team/register")
         .json(input.clone())
         .await
-        .assert_invalid(&["invitation"]);
+        .assert_invalid(&["timezone", "invitation"]);
     app.assert_database_count("users", 0).await;
     input["invitation"] = "Harbour".into();
+    input["timezone"] = "Europe/London".into();
+    input["membership"] = "staff".into();
+    input["subscribe"] = false.into();
     app.post("/team/register")
         .json(input)
         .await
+        .assert_authenticated()
         .assert_redirect_to("/team");
     app.scope(async || {
-        assert_eq!(
-            User::query().first_or_fail().await.expect("user").name,
-            "ASHA"
-        );
+        let user = User::query().first_or_fail().await.expect("user");
+        assert_eq!(user.name, "ASHA");
+        assert_eq!(user.timezone, "Europe/London");
+        assert_eq!(user.membership, "member");
+        assert!(!user.newsletter);
+        assert!(hash::check("example password", &user.password).await);
     })
     .await;
 }
@@ -179,7 +179,7 @@ async fn built_in_handlers_reject_missing_or_unusable_credentials_after_field_tr
                     .login::<User>()
                     .can_access_panel(true)
                     .login_page(|page| page.form(|fields| [fields.password]))
-                    .registration(create_user)
+                    .registration((User::name, User::email, User::password))
                     .registration_page(|page| {
                         page.form(move |fields| fields.password(change_password))
                     })
@@ -199,7 +199,7 @@ async fn built_in_handlers_reject_missing_or_unusable_credentials_after_field_tr
                 Panel::new("staff")
                     .login::<User>()
                     .can_access_panel(true)
-                    .registration(create_user)
+                    .registration((User::name, User::email, User::password))
                     .registration_page(|page| {
                         page.form(|fields| {
                             fields.name(|name| name.submit_using(|_, _| async { Ok("  ".into()) }))
@@ -304,6 +304,13 @@ async fn share_guard(
     Ok(next.run(request).await)
 }
 
+#[derive(Deserialize)]
+struct SignUp {
+    name: String,
+    email: String,
+    password: Password,
+}
+
 #[laravel::test]
 async fn a_custom_registration_that_signs_in_checks_access_and_returns_to_the_intended_page() {
     let app = configure()
@@ -313,15 +320,22 @@ async fn a_custom_registration_that_signs_in_checks_access_and_returns_to_the_in
                     .middleware(share_guard)
                     .login::<User>()
                     .can_access_panel(|user: &User| user.name == "Asha")
-                    .registration(create_user)
+                    .registration((User::name, User::email, User::password))
                     .registration_page(|page| {
                         page.form_content_component(|form| {
-                            form.submit_using(|context, input: Registration| async move {
-                                let auth =
-                                    context.request().extension::<Auth<User>>().expect("guard");
-                                let user = create_user(input).await?;
-                                auth.login(&user).await
-                            })
+                            form.without_persistence().submit_using(
+                                |context, input: SignUp| async move {
+                                    let auth =
+                                        context.request().extension::<Auth<User>>().expect("guard");
+                                    let user = create!(User {
+                                        name: input.name,
+                                        email: input.email,
+                                        password: input.password,
+                                    })
+                                    .await?;
+                                    auth.login(&user).await
+                                },
+                            )
                         })
                     }),
             );
@@ -369,10 +383,11 @@ async fn custom_registration_and_password_handlers_replace_the_operations_and_su
                 Panel::new("team")
                     .login::<User>()
                     .can_access_panel(true)
-                    .registration(create_user)
+                    .registration((User::name, User::email, User::password))
                     .registration_page(|page| {
+                        let handle = handle.clone();
                         page.form(move |fields| fields.password(password))
-                            .form_content_component(handle.clone())
+                            .form_content_component(move |form| handle(form.without_persistence()))
                     })
                     .password_reset()
                     .request_password_reset_page(|page| {
@@ -470,7 +485,7 @@ async fn a_replacement_form_without_a_handler_validates_but_does_not_register_a_
                 Panel::new("team")
                     .login::<User>()
                     .can_access_panel(true)
-                    .registration(create_user)
+                    .registration((User::name, User::email, User::password))
                     .registration_page(|page| {
                         page.form_content_component(|_| {
                             Form::new("replacement").submit_directly(true).schema([
@@ -521,7 +536,7 @@ async fn direct_forms_reject_uploads_and_collections_at_boot() {
 }
 
 #[laravel::test]
-async fn direct_forms_reject_persistence_before_resolving_the_model() {
+async fn direct_forms_reject_conflicting_handlers_and_resolve_only_the_submitted_model() {
     fn persistent(form: Form) -> Form {
         form.subject(
             Subject::of::<User>().resolve_using(|_| async { Err::<User, _>(laravel::abort(404)) }),
@@ -540,13 +555,13 @@ async fn direct_forms_reject_persistence_before_resolving_the_model() {
         })
         .create();
     let error = app.boot().await.expect_err("persistent login form");
-    assert!(error.to_string().contains("use submit_using()"));
+    assert!(error.to_string().contains("fill or submit handler"));
 
     let app = configure()
         .with_providers(|providers| {
             providers.add(Panel::new("public").pages([
                 Page::new("profile").content([
-                    persistent(Form::new("profile")),
+                    persistent(Form::new("profile")).submit_directly(true),
                     Form::new("preferences").submit_directly(true),
                 ]),
                 Page::new("direct").content([Section::new("").schema(|_: Context| async {
@@ -562,12 +577,12 @@ async fn direct_forms_reject_persistence_before_resolving_the_model() {
         .json(json!({}))
         .await
         .assert_redirect_to("/public/profile");
-    app.get("/public/direct").await.assert_status(500);
+    app.get("/public/direct").await.assert_not_found();
     app.post("/public/direct")
         .header("X-Filament-Form", "profile")
         .json(json!({}))
         .await
-        .assert_status(500);
+        .assert_not_found();
 }
 
 #[laravel::test]
@@ -632,7 +647,7 @@ async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_r
             providers.add(
                 panel("team")
                     .requires_email_verification(false)
-                    .registration(create_user),
+                    .registration((User::name, User::email, User::password)),
             );
             providers.add(
                 panel("staff")
@@ -716,7 +731,7 @@ async fn a_panel_can_check_the_application_session_without_registering_account_r
                 Panel::new("team")
                     .login::<User>()
                     .can_access_panel(true)
-                    .registration(create_user),
+                    .registration((User::name, User::email, User::password)),
             );
         })
         .create();
@@ -944,11 +959,12 @@ async fn registration_checks_the_provider_before_custom_handlers_and_handles_lat
                 Panel::new(id)
                     .login::<User>()
                     .can_access_panel(true)
-                    .registration(create_user)
+                    .registration((User::name, User::email, User::password))
             };
             providers.add(panel("team"));
-            providers
-                .add(panel("custom").registration_page(|page| page.form_content_component(handle)));
+            providers.add(panel("custom").registration_page(|page| {
+                page.form_content_component(move |form| handle(form.without_persistence()))
+            }));
             providers.add(panel("alias").registration_page(|page| {
                 page.form(|fields| {
                     fields.email(|email| {
@@ -985,6 +1001,46 @@ async fn registration_checks_the_provider_before_custom_handlers_and_handles_lat
         .assert_server_error()
         .assert_guest();
     app.assert_database_count("users", 1).await;
+}
+
+#[middleware]
+async fn roll_back_registration(
+    auth: Auth<User>,
+    request: Request,
+    next: Next,
+) -> laravel::Result<Response> {
+    db::transaction(async |_| {
+        let response = next.run(request).await;
+        assert!(response.status().is_redirection());
+        assert_eq!(User::query().count().await?, 1);
+        assert!(!auth.check().await?);
+        Err(laravel::abort(409))
+    })
+    .await
+}
+
+#[laravel::test]
+async fn registration_defers_verification_and_sign_in_until_the_outer_transaction_commits() {
+    let app = configure()
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("team")
+                    .middleware(roll_back_registration)
+                    .login::<User>()
+                    .can_access_panel(true)
+                    .registration((User::name, User::email, User::password))
+                    .email_verification(),
+            );
+        })
+        .create();
+    let mail = app.scope(async || mail::fake()).await;
+    app.post("/team/register")
+        .json(registration())
+        .await
+        .assert_status(409)
+        .assert_guest();
+    app.assert_database_count("users", 0).await;
+    assert!(mail.queued::<VerificationEmail>().is_empty());
 }
 
 #[laravel::test]

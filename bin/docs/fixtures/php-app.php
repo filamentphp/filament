@@ -24,6 +24,8 @@ namespace App\Models {
      */
     class Post extends Model {}
 
+    class Organization extends Model {}
+
     /** @property string $name */
     class Project extends Model {}
 

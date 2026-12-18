@@ -17,9 +17,13 @@ For application setup, see the [installation guide](../docs/01-introduction/02-i
 
 ## Trying authentication
 
-Sign in at `/admin` with `admin@example.com` and `password`. The orb seeds this verified administrator on startup. Outside an orb, run `cargo run -- db:seed admin` after migrating.
+On first use, sign in at `/admin` with `admin@example.com` and `password`. The orb seeds this verified administrator on startup. Outside an orb, run `cargo run -- db:seed admin` after migrating.
 
-All three panels share one session. Only administrators can open `/admin`. The `/app` panel uses Laravel's `Authenticate` middleware and accepts any signed-in user. The `/account` panel requires a verified email address.
+All four panels share one session. Only administrators can open `/admin`. The `/app` panel uses Laravel's `Authenticate` middleware and accepts any signed-in user. The `/account` panel requires a verified email address.
+
+Open `/admin/profile` to try the simple profile page or `/account/profile` to see the same account in the panel layout. An email change on the admin profile sends a confirmation link to the new address and a link to block the change to the old one.
+
+If you change the administrator’s email address or password, use the new credentials instead of the defaults shown on the login page. Reseeding keeps the administrator who owns both `north` and `south` and does not reset the account.
 
 Sign out and open `/account/register` to try [registration](../docs/02-panels/05-authentication.md). Open the verification link from the application log in the same browser. To try password reset, sign out and request a link at `/account/login`. The orb processes mail immediately. With the default database queue outside an orb, run `cargo run -- queue:work`.
 
@@ -36,6 +40,10 @@ Rebuild the frontend and restart the demo. Reopen `/admin/projects` in two side-
 In a separate browser session, register a second account at `/account/register` and set `is_admin` to `true` for that user in the demo database.
 
 Open `/admin/projects` as each administrator, keeping both windows visible. Rename the project and click **Save project** in the owner's original session. **Shared project** should update in the other window without reloading. Remove `FILAMENT_DEMO_SHARED_PROJECT_ID` and restart to stop sharing.
+
+## Trying tenancy
+
+As the demo administrator, open `/workspace/north/projects` and `/workspace/south/projects` in separate tabs. Save a project and brief in each. The two [organizations](../docs/02-panels/06-tenancy.md) share templates but keep their projects separate.
 
 ## Trying direct uploads to private S3
 

@@ -422,13 +422,17 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Paginate<'a, M, A> {
                 (None, None) => Vec::new(),
             };
 
-            let mut scope = self.resource.scoped(self.access, None).unordered();
+            let mut scope = self.resource.scoped(self.access, None)?.unordered();
             for condition in defaults.conditions.iter().chain(&list.conditions) {
                 scope = scope.filter((condition.0)(self.access));
             }
             // Paginate the model's keys once even if the source joins multiple matching rows.
             // Comparing or grouping whole rows isn't portable for columns like PostgreSQL JSON.
             let keys = scope.clone().select_column(M::META.key.expr());
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "restrict the outer query to keys from the tenant-scoped resource"
+            )]
             let models = Builder::new(scope.on.clone(), M::META.table.into())
                 .filter(M::META.key.expr().is_in(keys));
             let (query, required) = self.query(models, &filters, sort, direction, &attributes)?;

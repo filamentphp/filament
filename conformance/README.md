@@ -1,5 +1,11 @@
 # Filament conformance cases
 
+The [tenancy cases](tenancy.json) use a member of North and South visiting a tenant panel by slug. Three resources for the same project model show owned projects, sponsored projects and a shared catalogue. Each host checks membership, list keys, totals and individual lookups over HTTP. A query from the page context returns the owned projects regardless of the other resources' settings.
+
+`eagerLoads` groups projects by their owning organization in ID order, but scopes projects by sponsor. The same parent organizations appear on every request. Only the shared panel loads all three projects.
+
+`modifierMatches` lists the keys that match `id = 11 OR id = 12` on the builder passed to the resource's query modifier. Check that builder independently of the final results: Filament also restricts the outer query after the callback. For new model-backed features, exercise the same operation in both tenants and include a deliberately shared control.
+
 The database tests in all three packages share [resource read cases](reads.json) separately from HTTP. Staff see their tenant's projects, with budgets and closed project details reserved for managers. Blocked staff cannot access the resource. `only` narrows a lookup. The default list filters by budget and status (open or closed) and sorts by name or budget. The `active` list limits the selection to name and status, defaults to name order and offers page sizes 2 and 5. The `summary` list offers sizes 10 and 2 and defaults to 2. The `open` list adds a `cost` filter mapped to budget. Customers see only names of open projects in their tenant. Invalid list requests use non-manager staff access in tenant 7.
 
 Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel PHP, Laravel Rust and Laravel Go discover and run every case. Native database tests in each implementation exercise actual persistence writes, authorization, ownership and rollback separately from the shared custom-save protocol fixture.

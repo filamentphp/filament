@@ -28,7 +28,7 @@ If your application requires a custom sign-in flow, such as a second factor, kee
 
 ## Checking panel access without a login page
 
-Use `canAccessPanel()` without `login()` to check users signed in through your application. Filament registers no account routes and returns `401` for guests and `403` for users who don't have access:
+Use `canAccessPanel()` without `login()` to check users signed in through your application. Filament returns `401` for guests and `403` for users who don't have access:
 
 ```php
 use App\Models\User;
@@ -53,7 +53,38 @@ Panel::make('app')
     ->register();
 ```
 
-Filament creates a user with the guard's Eloquent model and signs them in. Give the `email` column a unique index. If the panel denies access, Filament rolls back the registration.
+Filament creates a user with the guard's Eloquent model and signs them in after the transaction commits. Give the `email` column a unique index. If the panel denies access, Filament rolls back the registration.
+
+If your middleware wraps registration in a database transaction, commit it before Laravel's `StartSession` middleware saves the session. Otherwise, the browser won't receive the signed-in session.
+
+### Saving additional registration fields
+
+The registration form uses [model persistence](../forms/persistence). To save the user's time zone, add a `timezone` column to your users table and pass this page to `registration(Register::class)`:
+
+```php
+namespace App\Filament\Pages;
+
+use Filament\Auth\Pages\Register as BaseRegister;
+use Filament\Forms\Components\TextInput;
+use Filament\Schema;
+
+class Register extends BaseRegister
+{
+    public function configureForm(Schema $schema): Schema
+    {
+        return $schema->components([
+            ...$schema->getComponents(),
+            TextInput::make('timezone')
+                ->required()
+                ->rule('timezone'),
+        ]);
+    }
+}
+```
+
+Only add fields visitors may set on their own account. Use `submitted(false)` on fields you want to validate without saving, such as a terms checkbox.
+
+To transform a value before saving it, use `submitUsing()` on the field.
 
 ## Enabling password resets
 
@@ -104,6 +135,101 @@ Panel::make('projects')
     ->canAccessPanel(true)
     ->emailVerification()
     ->requiresEmailVerification(static fn (User $user): bool => $user->can('manage-projects'))
+    ->register();
+```
+
+## Enabling a profile page
+
+Use `profile()` to let users edit their name, email address and password. Configure an Eloquent user model for the default session guard. You may enable the profile without `login()` if your application signs users in:
+
+```php
+use Filament\Panel;
+
+Panel::make('app')
+    ->login()
+    ->canAccessPanel(true)
+    ->profile()
+    ->register();
+```
+
+The profile belongs to the signed-in user. On tenant panels, it omits tenant navigation because no tenant is selected.
+
+Changing the email address or password requires the current password. Leaving the new password blank keeps the existing one.
+
+By default, Filament displays the profile on a simple page. To use the panel layout, call `profile(isSimple: false)`. Use `getProfileUrl()` to link to the page and `profile(false)` to remove it.
+
+To redirect users after saving, pass `EditProfile::make()->redirectUrl('/app/dashboard')` to `profile()` or override `getRedirectUrl()` on your page. Required email verification takes precedence over the redirect.
+
+<DynamicSetting language="php" methods="redirectUrl()" expressions="none" />
+
+### Saving additional profile fields
+
+Pass a page class to `profile(EditProfile::class)` to extend the default form. For example, if your users table has a `timezone` column, [model persistence](../forms/persistence) loads and saves it with the other fields:
+
+```php
+namespace App\Filament\Pages;
+
+use Filament\Auth\Pages\EditProfile as BaseEditProfile;
+use Filament\Forms\Components\TextInput;
+use Filament\Schema;
+
+class EditProfile extends BaseEditProfile
+{
+    public function configureForm(Schema $schema): Schema
+    {
+        return $schema->components([
+            ...$schema->getComponents(),
+            TextInput::make('timezone')
+                ->required()
+                ->rule('timezone'),
+        ]);
+    }
+}
+```
+
+Only add fields users may edit on their own account. Submit the profile email address and password unchanged, without field transformations.
+
+To [replace the layout](#customizing-the-page-layout), include `getFormContentComponent()` and `getStatusComponent()` in your `configureContent()` schema.
+
+### Verifying a new email address
+
+By default, changing the email address clears `email_verified_at`. If you enabled `emailVerification()`, Filament sends a verification link to the new address.
+
+Use `emailChangeVerification()` to keep the current address until the user verifies the new one. Give the `email` column a unique index, configure mail delivery and use a shared [cache store with atomic locks](https://laravel.com/docs/cache#atomic-locks):
+
+```php
+use Filament\Panel;
+
+Panel::make('app')
+    ->login()
+    ->canAccessPanel(true)
+    ->profile()
+    ->emailChangeVerification()
+    ->register();
+```
+
+<DynamicSetting language="php" methods="emailChangeVerification()" expressions="none" />
+
+Filament sends a confirmation link to the new address and a link to block the change to the old one. If your model normalizes email addresses in a mutator, Filament sends the link to the normalized address and requires the model to save that same address on confirmation.
+
+Other profile changes take effect immediately. Only the latest request for that account across all panels remains valid. Both links expire after 60 minutes by default, or after the number of minutes in `auth.verification.expire`.
+
+Run a queue worker if you use an asynchronous queue. Use `emailChangeVerificationRoutePrefix()` and `emailChangeVerificationRouteSlug()` to customize the `email-change-verification/verify` path.
+
+Listen for `Filament\Auth\Events\EmailChangeVerified` after the change commits. Use `$event->getUser()` for the updated user and `$event->getPreviousEmail()` for the old address.
+
+### Customizing the profile action
+
+Protected panel pages display the profile link alongside the sign-out action when `login()` is enabled. Use `profileAction()` to customize the link, keeping it a URL action without a modal:
+
+```php
+use Filament\Actions\Action;
+use Filament\Panel;
+
+Panel::make('app')
+    ->canAccessPanel(true)
+    ->profile()
+    ->profileAction(static fn (Action $action): Action => $action->label('My account'))
     ->register();
 ```
 
@@ -223,11 +349,13 @@ To keep the existing fields, include `...$schema->getComponents()` in the array.
 
 If you pass `->form([...])` on the page instance, `configureForm()` receives those fields instead. Use `->form(null)` to restore the defaults.
 
-Authentication pages [submit the form directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects. Adding a field doesn't automatically save it.
+Authentication pages [submit the form directly](pages#submitting-a-form-directly). Keep the field names the built-in operation expects.
 
 Registration and password reset use Laravel's default password rule and `confirmed()` on the password field. The confirmation field uses `submitted(false)`, so the handler receives only the password.
 
 If you replace a field, provide its validation rules on the replacement. Leave passwords unchanged when using the built-in operations.
+
+The default registration password field uses the column returned by your model's `getAuthPasswordName()`. If you replace that field, keep the password type and validation rules. For a custom password column, also set `attribute()` on the replacement, for example `->attribute('login_password')`.
 
 The email rule applies only to the login form. Use `canAccessPanel()` to restrict access for users who signed in elsewhere.
 
@@ -278,7 +406,11 @@ class Login extends BaseLogin
 
 ### Replacing the submission handler
 
-Use `submitUsing()` on the form to replace the built-in operation. If you return a new form instead of customizing the existing one, call `submitDirectly()` and give it its own handler.
+Use `submitUsing()` on the form to replace the built-in operation. On the registration and profile forms, call `persistence(null)` first. Your handler then takes responsibility for saving the user, hashing passwords and handling email changes or sign-in.
+
+On a profile form, also use `fillUsing()` to load the editable values without the password hash. Keep the current password check for sensitive changes.
+
+If you return a new form instead of customizing the existing one, call `submitDirectly()` and give it its own handler.
 
 For example, pass this page to `passwordReset(requestAction: RequestPasswordReset::class)` to send reset links through your application's `PasswordRecovery` service:
 
@@ -376,7 +508,8 @@ When changing the password reset form, keep the hidden `token` field in the supp
 | Panel method | Page class | Submission handler |
 | --- | --- | --- |
 | `login()` | `Filament\Auth\Pages\Login` | `authenticate()` |
-| `registration()` | `Filament\Auth\Pages\Register` | `register()` |
+| `registration()` | `Filament\Auth\Pages\Register` | [Model persistence](../forms/persistence) |
+| `profile()` | `Filament\Auth\Pages\EditProfile` | [Model persistence](../forms/persistence) |
 | `passwordReset(requestAction: ...)` | `Filament\Auth\Pages\PasswordReset\RequestPasswordReset` | `request()` |
 | `passwordReset(resetAction: ...)` | `Filament\Auth\Pages\PasswordReset\ResetPassword` | `resetPassword()` |
 | `emailVerification()` | `Filament\Auth\Pages\EmailVerification\EmailVerificationPrompt` | `resendNotification()` |

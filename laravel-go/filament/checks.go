@@ -33,7 +33,10 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 	if p.auth != nil {
 		list(p.auth.checkAuth()...)
 	}
-	if p.login {
+	if !p.profile && (p.profileAction != nil || p.profilePage != nil || p.hasEmailChangeRoutes()) {
+		list(location{"panel", p.id}.problem("profile settings require Profile"))
+	}
+	if p.login || p.profile {
 		actions, err := resolveTree(p.actions, nil, resolveMode{})
 		if err != nil {
 			return nil, err
@@ -46,6 +49,8 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 		for _, screen := range screens {
 			pages = append(pages, screen.page)
 		}
+	}
+	if p.login {
 		slugs["logout"] = 1
 	} else if p.registration || p.passwordReset || p.verification || p.loginPage != nil || p.logoutAction != nil || p.registrationPage != nil ||
 		p.requestPasswordResetPage != nil || p.resetPasswordPage != nil || p.emailVerificationPage != nil {
@@ -168,6 +173,9 @@ func (f *formSettings) check(formAt location, key string) ([]error, error) {
 
 	var problems []error
 
+	if err := f.checkHandlers(); err != nil {
+		return nil, err
+	}
 	if f.persistence != nil && f.subject.set && (f.subject.value == nil || f.subject.value.subjectType != f.persistence.subject.subjectType) {
 		problems = append(problems, formAt.problem("its Subject() doesn't have its Persistence() model's type"))
 	}

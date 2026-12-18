@@ -284,13 +284,6 @@ func (r *RecordList) page(ctx context.Context, options ListOptions) (pagination.
 }
 
 func (r *RecordList) apply[T any](ctx context.Context, query *model.Builder[T], options ListOptions, fields map[string]resourceField, key string) (*model.Builder[T], error) {
-	for _, modifier := range r.modifiers {
-		modify, ok := modifier.(func(context.Context, *model.Builder[T]) *model.Builder[T])
-		if !ok {
-			return nil, errors.New("filament: list query must use the resource model")
-		}
-		query = restrictQuery(ctx, query, key, nil, modify)
-	}
 	for _, condition := range r.conditions {
 		value := condition.value
 		if callback := reflect.ValueOf(value); callback.Kind() == reflect.Func {

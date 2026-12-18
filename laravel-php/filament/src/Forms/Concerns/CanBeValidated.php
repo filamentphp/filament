@@ -353,6 +353,7 @@ trait CanBeValidated
                 return [];
             }
 
+            // @phpstan-ignore filament.directQuery (`exists()` checks the Laravel table directly. Use `scopedExists()` for model scopes.)
             $rule = Rule::exists(static::toRuleTable($table), static::toRuleString($component->evaluate($column, $context)) ?? $component->getAttribute());
 
             if ($modifyRuleUsing !== null) {
@@ -374,6 +375,7 @@ trait CanBeValidated
             }
 
             $table = static::toRuleTable($table);
+            // @phpstan-ignore filament.directQuery (`unique()` enforces table-wide uniqueness. Use `scopedUnique()` for model scopes.)
             $rule = Rule::unique($table, static::toRuleString($component->evaluate($column, $context)) ?? $component->getAttribute());
             $ignorable = $component->getUniqueValidationIgnorable($context, $ignorable, $ignoreRecord, $table);
 
@@ -406,7 +408,7 @@ trait CanBeValidated
             $column = static::toRuleString($component->evaluate($column, $context)) ?? $component->getAttribute();
 
             return [static function (string $attribute, mixed $value, Closure $fail) use ($column, $component, $context, $model, $modifyQueryUsing): void {
-                $query = $component->modifyRuleQuery($model::query()->where($column, $value), $modifyQueryUsing, $context);
+                $query = $component->modifyRuleQuery($context->newQuery($model)->where($column, $value), $modifyQueryUsing, $context);
 
                 if (! $query->useWritePdo()->exists()) {
                     $component->failRule($fail, 'exists', $context);
@@ -433,7 +435,7 @@ trait CanBeValidated
             $ignorable = $component->getUniqueValidationIgnorable($context, $ignorable, $ignoreRecord, static::toRuleTable($model));
 
             return [static function (string $attribute, mixed $value, Closure $fail) use ($column, $component, $context, $ignorable, $model, $modifyQueryUsing): void {
-                $query = $model::query()->where($column, $value);
+                $query = $context->newQuery($model)->where($column, $value);
 
                 if ($ignorable !== null) {
                     $query->whereKeyNot($ignorable->getKey());

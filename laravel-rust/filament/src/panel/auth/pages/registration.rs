@@ -1,21 +1,29 @@
 use std::sync::Arc;
 
-use laravel::auth::{Auth, Authenticatable};
-use laravel::axum::RequestPartsExt;
-#[cfg(feature = "database")]
-use laravel::db;
-#[cfg(feature = "database")]
-use laravel::validation::InvalidInput;
+use laravel::auth::Authenticatable;
 use laravel::validation::{Field, InputValue, Rule, RuleError, ValidationRule};
+#[cfg(feature = "database")]
+use laravel::{
+    OrAbort,
+    auth::Auth,
+    axum::RequestPartsExt,
+    hash::{Password, PasswordHash},
+    model::{self, Column, FoundOrCreated, IntoCreate, Model},
+    validation::InvalidInput,
+};
 use laravel_http::auth::Provider;
-use serde_json::{Map, Value};
+#[cfg(feature = "database")]
+use serde::Deserialize;
 
 use super::{
-    Accounts, AuthPage, Settings, account_request, check_new_password, credentials, email, fields,
-    login_link, require, user_provider,
+    Accounts, AuthPage, Settings, account_request, email, fields, login_link, user_provider,
 };
-use crate::forms::TextInput;
-use crate::panel::auth::{REGISTER, Registration};
+#[cfg(feature = "database")]
+use super::{Panel, check_new_password, credentials, require};
+use crate::forms::{Form, TextInput};
+use crate::panel::auth::REGISTER;
+#[cfg(feature = "database")]
+use crate::persistence::{ModelPersistence, Operation};
 use crate::{Context, Page, Schema};
 
 fields!(RegistrationFields {
@@ -34,6 +42,7 @@ impl Default for AuthPage<RegistrationFields> {
 pub(super) fn page<User: Authenticatable>(
     accounts: &Accounts<User>,
     panel: &Settings,
+    configure: impl FnOnce(Form) -> Form,
 ) -> Arc<Page> {
     let fields = RegistrationFields {
         name: TextInput::new("name")
@@ -54,39 +63,86 @@ pub(super) fn page<User: Authenticatable>(
     accounts
         .pages
         .registration
-        .build(REGISTER, login_link(panel), fields, register::<User>)
+        .build_form(REGISTER, login_link(panel), fields, configure)
 }
 
-async fn register<User: Authenticatable>(
-    context: Context,
-    values: Map<String, Value>,
-) -> laravel::Result<()> {
-    let input: Registration = credentials(values)?;
-    require("name", &input.name)?;
-    check_new_password(&context, &input.password)?;
+#[cfg(feature = "database")]
+impl<User: Authenticatable + Model, Tenant> Panel<User, Tenant>
+where
+    User::Create: IntoCreate<User>,
+{
+    /// Enables public registration with the model's name, email and password columns.
+    /// Additional mapped fields are saved in the same transaction. Denying panel access
+    /// rolls back registration; verification and sign-in run only after commit.
+    #[must_use]
+    pub fn registration(
+        mut self,
+        (name, email, password): (
+            Column<User, String>,
+            Column<User, String>,
+            Column<User, PasswordHash>,
+        ),
+    ) -> Self {
+        let mut mapping = ModelPersistence::<User>::new()
+            .authorize_using(|context, operation| async move {
+                if operation != Operation::Create
+                    || context.request().user::<User>().await?.is_some()
+                {
+                    return Err(laravel::abort(403));
+                }
+                Ok(())
+            })
+            .after_create(|context, _| async move {
+                let user = context.subject::<User>()?.or_abort(403)?;
+                let (accounts, _) = account_request::<User>(&context);
+                accounts.authorize(&user)
+            })
+            .after_save(complete_registration::<User>);
+
+        mapping.create = Some(Arc::new(move |context, create| {
+            Box::pin(async move {
+                let input: Registration = credentials((*context.state().snapshot()).clone())?;
+                require("name", &input.name)?;
+                check_new_password(&context, &input.password)?;
+
+                // An address may have been transformed or taken since validation.
+                let address = email.eq(input.email.clone());
+                let create = create
+                    .set(name, input.name)
+                    .set(email, input.email)
+                    .set(password, input.password);
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "registration checks for an existing login address across tenants"
+                )]
+                let account = model::__first_or_create::<User>(address, User::Create::from(create));
+                match account.found_or_created().await? {
+                    FoundOrCreated::Created(user) => Ok(user),
+                    FoundOrCreated::Found(_) => Err(InvalidInput::new()
+                        .with("email", "The email has already been taken.")
+                        .into()),
+                }
+            })
+        }));
+        self.account_pages_mut().registration =
+            Some(Arc::new(move |form| form.persistence(mapping.clone())));
+        self
+    }
+}
+
+#[cfg(feature = "database")]
+#[derive(Deserialize)]
+struct Registration {
+    name: String,
+    email: String,
+    password: Password,
+}
+
+#[cfg(feature = "database")]
+async fn complete_registration<User: Authenticatable>(context: Context) -> laravel::Result<()> {
+    let user = context.subject::<User>()?.or_abort(403)?;
     let (accounts, mut parts) = account_request::<User>(&context);
     let auth = parts.extract::<Auth<User>>().await?;
-    let create = accounts.registration.as_ref().expect("registration route");
-    #[cfg(feature = "database")]
-    let email = input.email.clone();
-    let result = create(input, Arc::clone(accounts)).await;
-
-    // The application may have other unique columns. Check the email after rollback.
-    #[cfg(feature = "database")]
-    if let Err(error) = &result
-        && db::is_unique_violation(error)
-        && user_provider::<User>(&parts)
-            .await?
-            .find_for_login(&email)
-            .await?
-            .is_some()
-    {
-        return Err(InvalidInput::new()
-            .with("email", "The email has already been taken.")
-            .into());
-    }
-
-    let user = result?;
     if let Some(verification) = &accounts.verification
         && !(verification.verified)(&user)
     {

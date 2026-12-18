@@ -49,6 +49,34 @@ type OrderProduct struct {
 	Quantity  int64
 }
 
+type Organization struct {
+	ID   int64
+	Slug string
+}
+
+type Project struct {
+	ID             int64
+	Name           string
+	Owner          string
+	OrganizationID int64
+	Organization   *Organization `model:"belongs_to"`
+	SponsorID      int64
+	Sponsor        *Organization `model:"belongs_to"`
+	Tasks          []Task        `model:"has_many"`
+}
+
+type Task struct {
+	ID             int64
+	ProjectID      int64
+	OrganizationID int64
+	Organization   *Organization `model:"belongs_to"`
+}
+
+type ProjectTemplate struct {
+	ID   int64
+	Name string
+}
+
 type User struct {
 	ID      int64
 	Name    string
@@ -58,6 +86,14 @@ type User struct {
 
 // These compile-only application contracts deny access rather than pretending
 // that example compilation establishes an application's authorization policy.
+func (*User) GetTenants(context.Context, *filament.Panel) ([]Organization, error) {
+	return nil, errors.New("application membership required")
+}
+
+func (*User) CanAccessTenant(context.Context, *Organization) (bool, error) {
+	return false, errors.New("application membership required")
+}
+
 func CurrentUser(*filament.Context) *User {
 	return &User{}
 }

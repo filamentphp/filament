@@ -1,8 +1,6 @@
 package filament
 
 import (
-	"context"
-
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
@@ -25,7 +23,33 @@ func (a *PanelLogin[U]) buildRegistrationPage(brand string) authScreen {
 		LoginAction:          a.loginAction(),
 	}
 	register.AuthFormPage = a.newAuthFormPage(brand, "register", "Sign up", register.Name, register.Email, register.Password, register.PasswordConfirmation)
-	register.Form.SubmitUsing(a.register)
+	mapping := NewModelPersistence[U]().
+		AuthorizeUsing(func(ctx *Context, operation PersistenceOperation) error {
+			return auth.Allow(operation == PersistenceOperationCreate && !auth.Check(ctx))
+		}).
+		MutateDataBeforeCreateUsing(mutateFormDataBeforeRegister).
+		AfterCreate(func(_ *Context, _ map[string]any, user *U) error {
+			return auth.Allow(a.allows(user))
+		}).
+		AfterSave(a.afterRegister)
+
+	// FirstOrCreate handles concurrent registrations and preserves database
+	// defaults for omitted columns without dropping explicit zero values.
+	mapping.create = func(ctx *Context, user *U, attributes db.Values) error {
+		// tenantquery:allow model.FirstOrCreate: Registration must reject an existing login address in any tenant.
+		created, inserted, err := model.FirstOrCreate[U](ctx, db.Values{"email": attributes["email"]}, attributes)
+		if err != nil {
+			return err
+		}
+		if !inserted {
+			return accountError("email", "The email has already been taken.")
+		}
+		*user = created
+
+		return nil
+	}
+
+	register.Form.Persistence(mapping)
 	register.Header.Schema(Center(NewSchema(register.LoginAction)))
 	if a.registrationPage != nil {
 		a.registrationPage(&register)
@@ -34,50 +58,37 @@ func (a *PanelLogin[U]) buildRegistrationPage(brand string) authScreen {
 	return authScreen{name: "register", page: register.page}
 }
 
-func (a *PanelLogin[U]) register(ctx *Context, values map[string]any) error {
-	name, err := submittedString(values, "name")
-	if err != nil {
-		return err
+func mutateFormDataBeforeRegister(ctx *Context, values map[string]any) (map[string]any, error) {
+	if _, err := submittedString(values, "name"); err != nil {
+		return nil, err
 	}
-	email, err := submittedString(values, "email")
-	if err != nil {
-		return err
+	if _, err := submittedString(values, "email"); err != nil {
+		return nil, err
 	}
 	input, err := ctx.Request().Bind[map[string]any]()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	password, err := accountNewPassword(values, input)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	hashed, err := hash.Make(ctx, password)
-	if err != nil {
-		return err
-	}
+	values["password"], err = hash.Make(ctx, password)
 
-	var user U
-	err = db.Transaction(ctx, func(ctx context.Context) error {
-		created, inserted, err := model.FirstOrCreate[U](ctx, db.Values{"email": email}, db.Values{"name": name, "password": hashed})
-		if err != nil {
-			return err
-		}
-		if !inserted {
-			return accountError("email", "The email has already been taken.")
-		}
-		user = created
+	return values, err
+}
 
-		return auth.Allow(a.allows(&user))
-	})
+func (a *PanelLogin[U]) afterRegister(ctx *Context) error {
+	user, err := ctx.Subject[U]()
 	if err != nil {
 		return err
 	}
 
 	if a.verification {
-		if err := a.sendVerification(ctx.Request(), &user); err != nil {
+		if err := a.sendVerification(ctx.Request(), user); err != nil {
 			return err
 		}
 	}
 
-	return auth.Login(ctx.Request(), &user, false)
+	return auth.Login(ctx.Request(), user, false)
 }

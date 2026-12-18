@@ -54,6 +54,7 @@ use Filament\TextSize;
 use Filament\Upload;
 use Filament\Width;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -75,10 +76,11 @@ dataset('conformance cases', static function (): iterable {
 });
 
 it('passes the shared HTTP contract', function (string $name): void {
+    config(['auth.providers.users.model' => User::class]);
     ConformanceFixture::panel()->register();
     ConformanceFixture::navigationPanel()->register();
     Panel::make('staff')->brandName('Staff')->login()->canAccessPanel(true)->register();
-    Panel::make('projects')->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->revealablePasswords(false)->register();
+    Panel::make('projects')->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->profile()->revealablePasswords(false)->register();
     $contract = json_decode(file_get_contents(__DIR__ . '/../../../conformance/contract.schema.json'), flags: JSON_THROW_ON_ERROR);
     $validator = new Validator;
 
@@ -156,7 +158,7 @@ it('passes the shared HTTP contract', function (string $name): void {
             $detailsBaseline = $response->json('editBaseline') ?? $detailsBaseline;
         }
 
-        if (in_array($request->path, ['/admin/persistence', '/admin/manual-edit'], true) && $response->json('conflict.fields.0.token') !== null) {
+        if (in_array($request->path, ['/admin/persistence', '/admin/manual-edit'], true) && $response->isOk() && $response->json('conflict.fields.0.token') !== null) {
             $comparison = $response->json('conflict.fields.0.token');
         }
 
@@ -2072,6 +2074,7 @@ class ConformanceFixture
                 TextInput::make('confirmation')->required()->live()->submitted(false),
                 Section::make('Details')->schema(static fn (Get $get): array => $get('mode') === 'edit' ? [TextInput::make('headline')->attribute('title')] : []),
             ]),
+            Form::make('direct')->submitDirectly()->subject(ConformanceEloquentPost::class)->persistence($mapping())->schema($fields()),
         ]);
     }
 

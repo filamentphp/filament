@@ -20,7 +20,6 @@ use laravel::model::{Created, Deleted, Model, Updated};
 use laravel::{OrAbort, broadcast};
 use laravel_http::broadcast::{grant, validate_socket};
 use laravel_http::crypt::hmac;
-use laravel_http::http::identity::Identify;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -89,8 +88,9 @@ impl Realtime {
         self
     }
 
-    /// Adds a trusted viewer scope, such as a tenant ID or a guest's session ID.
-    /// Returning an empty string denies access. Signed-in viewers remain bound to their identity.
+    /// Adds a trusted viewer scope, such as a guest's session ID.
+    /// Returning an empty string denies access. The signed-in account and verified panel
+    /// tenant remain part of the viewer's identity.
     #[must_use]
     pub fn scope_using<F, Fut>(mut self, scope: F) -> Self
     where
@@ -134,10 +134,7 @@ impl Realtime {
         };
         let channel = format!("private-{channel}");
         let request = context.request();
-        let user = container::resolve::<dyn Identify>()
-            .await?
-            .user_key(request)
-            .await?;
+        let user = context.viewer_key().await?;
         let scope = match &realtime.scope {
             Some(resolve) => {
                 let scope = resolve(context.with_state(context.state().snapshot())).await?;

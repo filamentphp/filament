@@ -380,6 +380,10 @@ impl RuleShortcut {
         M: Model + Sync,
         C: DeserializeOwned + Into<laravel::db::Value<'static>>,
     {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Laravel checks uniqueness across the table unless the application narrows the rule"
+        )]
         let rule = Rule::unique(column);
 
         Self::new("unique", Vec::new(), move |context, target| {
@@ -430,6 +434,10 @@ impl RuleShortcut {
         M: Model,
         C: DeserializeOwned + Into<laravel::db::Value<'static>>,
     {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the application sets the scope of Laravel's exists rule with exists_modify_rule_using"
+        )]
         let rule = Rule::exists(column);
 
         Self::new("exists", Vec::new(), move |context, target| {

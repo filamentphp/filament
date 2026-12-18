@@ -96,7 +96,7 @@ Use the same application key, connection name, database, table prefix, table and
 
 ## Scoping updates to a viewer
 
-By default, Filament binds the component to the signed-in user. Use `scopeUsing()` to include additional context, such as the tenant your middleware authorized for this page, or supply a stable viewer identifier for a guest:
+Filament binds the component to the signed-in user and the verified [panel tenant](../panels/tenancy), if any. Use `scopeUsing()` to include additional context or supply a stable viewer identifier for a guest:
 
 ```php
 use Filament\Facades\FilamentRealtime;

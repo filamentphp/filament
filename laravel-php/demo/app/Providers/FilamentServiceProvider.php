@@ -17,13 +17,18 @@ use App\Filament\Sections;
 use App\Filament\Settings;
 use App\Filament\Site;
 use App\Filament\Teams;
+use App\Filament\WorkspaceProjects;
+use App\Models\Organization;
 use App\Models\Project;
+use App\Models\ProjectTemplate;
 use App\Models\User;
 use Filament\Facades\FilamentRealtime;
 use Filament\Heroicon;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Resources\Attribute;
+use Filament\Resources\Resource;
 use Illuminate\Support\ServiceProvider;
 
 class FilamentServiceProvider extends ServiceProvider
@@ -37,6 +42,8 @@ class FilamentServiceProvider extends ServiceProvider
         Panel::make('admin')
             ->brandName('Admin')
             ->login(Login::class)
+            ->profile()
+            ->emailChangeVerification()
             ->canAccessPanel(static fn (User $user): bool => $user->is_admin)
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->navigationGroups([NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth)])
@@ -61,9 +68,23 @@ class FilamentServiceProvider extends ServiceProvider
             ->pages([Page::make('dashboard'), Posts::class])
             ->register();
 
+        $templates = Resource::make(ProjectTemplate::class)
+            ->scopeToTenant(false)
+            ->attributes([Attribute::make('name')]);
+
+        Panel::make('workspace')
+            ->brandName('Workspace')
+            ->login(Login::class)
+            ->canAccessPanel(true)
+            ->tenant(Organization::class, slugAttribute: 'slug')
+            ->resources([Resource::make(Project::class), $templates])
+            ->pages([app(WorkspaceProjects::class, ['templates' => $templates])])
+            ->register();
+
         Panel::make('account')
             ->brandName('Workspace')
             ->login()
+            ->profile(isSimple: false)
             ->canAccessPanel(true)
             ->registration(Register::class)
             ->passwordReset()

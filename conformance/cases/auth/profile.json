@@ -1,0 +1,22 @@
+{
+    "description": "Personal profiles are opt-in and require an authenticated account for both reads and writes.",
+    "steps": [
+        {
+            "request": { "method": "GET", "path": "/staff/profile" },
+            "response": { "status": 404 }
+        },
+        {
+            "request": { "method": "GET", "path": "/projects/profile" },
+            "response": { "status": 401 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/projects/profile",
+                "headers": { "X-Filament-Form": "form" },
+                "json": { "name": "Sam" }
+            },
+            "response": { "status": 401 }
+        }
+    ]
+}

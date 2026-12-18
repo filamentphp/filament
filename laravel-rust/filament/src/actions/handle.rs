@@ -247,7 +247,7 @@ impl<Target, Owner: HasActions<Target>> HasActions<Target> for Arc<Owner> {
     }
 }
 
-impl<A, User> HasActions<(A,)> for Panel<User> {
+impl<A, User, Tenant> HasActions<(A,)> for Panel<User, Tenant> {
     fn actions(&self) -> &Actions {
         &self.settings.shared_actions
     }
@@ -274,7 +274,7 @@ pub trait UserActionSource<A>: HasActions<(A,)> {
     ) -> impl Fn(&Actions) -> bool + Send + Sync + 'static;
 }
 
-impl<A, User> UserActionSource<A> for Panel<User> {
+impl<A, User, Tenant> UserActionSource<A> for Panel<User, Tenant> {
     fn registration(
         &self,
         action: Arc<Action>,

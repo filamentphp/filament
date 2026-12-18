@@ -4904,6 +4904,7 @@ fn projects() -> Panel<User> {
         .brand_name("Projects")
         .login::<User>()
         .can_access_panel(true)
+        .profile((User::name, User::email, User::email_verified_at))
         .revealable_passwords(false)
         .login_page(|page| {
             page.form(|fields| {

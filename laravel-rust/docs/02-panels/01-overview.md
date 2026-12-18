@@ -89,7 +89,9 @@ The group replaces `web` for this panel only, so it needs what `web` provided: c
 
 ## Calling component methods
 
-Each panel page has a `GET` route that renders it and a `POST` route at the same URL that runs component methods, [direct submissions](pages#submitting-a-form-directly) and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.
+Each panel page has a `GET` route that renders it and a `POST` route at the same path that runs component methods, [direct submissions](pages#submitting-a-form-directly) and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.
+
+Use the supplied `methodsUrl` unchanged. On tenant and profile pages, its query string also identifies the account or tenant that opened the page.
 
 A client of your own sends JSON to the page's `methodsUrl`, with the CSRF token and without the `X-Inertia` header, and names the component by its absolute key, with its form's key as `form`. The URL keeps the page's query string, which is untrusted, so resolve and authorize records from it on every request. A request body may be up to 512 KiB, with 64 levels of nesting and as many values as the app's `server.max_input_vars`, 1,000 by default.
 

@@ -179,7 +179,9 @@ it('rejects incomplete manual conflict protection before resolving the subject',
         $form->submitUsing(static fn () => null);
     }
 
-    expect(fn () => $form->validate())->toThrow(LogicException::class, 'Without model persistence, `protectAgainstConflicts()` requires');
+    expect(fn () => $form->validate())->toThrow(LogicException::class, $missing === 'indirect submission'
+        ? 'A form cannot combine `submitDirectly()` with `protectAgainstConflicts()`.'
+        : 'Without model persistence, `protectAgainstConflicts()` requires');
 })->with(['resolver', 'key', 'fill', 'submit', 'indirect submission']);
 
 it('compares the original manual draft again after `EditConflict` without replaying `submitUsing()`', function (): void {

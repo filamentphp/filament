@@ -1,5 +1,7 @@
 mod email_verification_prompt;
 mod login;
+#[cfg(feature = "database")]
+mod profile;
 mod registration;
 mod request_password_reset;
 mod reset_password;
@@ -23,12 +25,16 @@ use crate::props::Prop;
 use crate::schemas::{Center, Component, Section, SimpleHeader, Text};
 use crate::{Context, Page, Schema, Width};
 pub use login::LoginFields;
+#[cfg(feature = "database")]
+pub use profile::{ProfileColumns, ProfileFields};
 pub use registration::RegistrationFields;
 pub use request_password_reset::RequestPasswordResetFields;
 pub use reset_password::ResetPasswordFields;
 
-/// The content of an account page. A form's `submit_using()` replaces the
-/// built-in operation after field validation and transformation.
+type Content<Body> = dyn Fn(SimpleHeader, Body, Text) -> Schema + Send + Sync;
+
+/// The content of an account page. To replace registration or profile updates with `submit_using()`,
+/// remove its model mapping with `without_persistence()` first.
 #[derive(Clone)]
 pub struct AuthPage<Fields, Body = Form> {
     title: String,
@@ -36,7 +42,10 @@ pub struct AuthPage<Fields, Body = Form> {
     form: Arc<dyn Fn(Fields) -> Schema + Send + Sync>,
     submit_action_label: Option<Prop<String>>,
     form_content_component: Arc<dyn Fn(Form) -> Form + Send + Sync>,
-    content: Arc<dyn Fn(SimpleHeader, Body, Text) -> Schema + Send + Sync>,
+    content: Option<Arc<Content<Body>>>,
+    simple: bool,
+    #[cfg(feature = "database")]
+    redirect_url: Option<Prop<String>>,
 }
 
 impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<Fields, Body> {
@@ -47,13 +56,10 @@ impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<F
             form: Arc::new(Into::into),
             submit_action_label: None,
             form_content_component: Arc::new(|form| form),
-            content: Arc::new(|header, body, status| {
-                Schema::new([Center::new()
-                    .max_width(Width::Medium)
-                    .schema([Section::new("")
-                        .extra_attributes([("class", "fi-simple-page-card")])
-                        .schema((header, body, status))])])
-            }),
+            content: None,
+            simple: true,
+            #[cfg(feature = "database")]
+            redirect_url: None,
         }
     }
 
@@ -82,12 +88,19 @@ impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<F
         mut self,
         configure: impl Fn(SimpleHeader, Body, Text) -> S + Send + Sync + 'static,
     ) -> Self {
-        self.content = Arc::new(move |header, body, status| configure(header, body, status).into());
+        self.content = Some(Arc::new(move |header, body, status| {
+            configure(header, body, status).into()
+        }));
         self
     }
 
     fn page(&self, slug: &str, subheading: Schema, body: impl FnOnce(String) -> Body) -> Arc<Page> {
-        let page = Page::simple(slug).title(self.title.clone());
+        let page = if self.simple {
+            Page::simple(slug)
+        } else {
+            Page::new(slug)
+        }
+        .title(self.title.clone());
         let title = page.title_text();
         let header = SimpleHeader::new(title.clone())
             .logo(|context: Context| async move { Ok(context.panel.brand_name()) })
@@ -95,7 +108,20 @@ impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<F
         let status = Text::new(|context: Context| async move { status_message(&context) })
             .visible(|context: Context| async move { Ok(!status_message(&context)?.is_empty()) })
             .extra_attributes([("role", "status")]);
-        Arc::new(page.content((self.content)((self.header)(header), body(title), status)))
+        let header = (self.header)(header);
+        let body = body(title);
+        let schema = match &self.content {
+            Some(content) => content(header, body, status),
+            None if !self.simple => Schema::new([Section::new("").schema((body, status))]),
+            None => {
+                Schema::new([Center::new()
+                    .max_width(Width::Medium)
+                    .schema([Section::new("")
+                        .extra_attributes([("class", "fi-simple-page-card")])
+                        .schema((header, body, status))])])
+            }
+        };
+        Arc::new(page.content(schema))
     }
 }
 
@@ -139,18 +165,27 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
     where
         Fut: Future<Output = laravel::Result<()>> + Send + 'static,
     {
+        self.build_form(slug, subheading, fields, |form| form.submit_using(submit))
+    }
+
+    fn build_form(
+        &self,
+        slug: &str,
+        subheading: Schema,
+        fields: Fields,
+        configure: impl FnOnce(Form) -> Form,
+    ) -> Arc<Page> {
         self.page(slug, subheading, |title| {
             let form = Form::new("form")
                 .submit_directly(true)
                 .schema((self.form)(fields))
-                .submit_using(submit)
                 .submit_action_label(
                     self.submit_action_label
                         .clone()
                         .unwrap_or_else(|| title.into()),
                 );
 
-            (self.form_content_component)(form)
+            (self.form_content_component)(configure(form))
         })
     }
 }
@@ -202,13 +237,15 @@ use fields;
 #[derive(Clone, Default)]
 pub(super) struct Pages {
     login: AuthPage<LoginFields>,
+    #[cfg(feature = "database")]
+    profile: AuthPage<ProfileFields>,
     registration: AuthPage<RegistrationFields>,
     request_password_reset: AuthPage<RequestPasswordResetFields>,
     reset_password: AuthPage<ResetPasswordFields>,
     email_verification_prompt: AuthPage<Schema, Action>,
 }
 
-impl<User: Authenticatable> Panel<User> {
+impl<User: Authenticatable, Tenant> Panel<User, Tenant> {
     /// Customizes the page enabled by `login()`.
     #[must_use]
     pub fn login_page(
@@ -282,9 +319,16 @@ impl<User: Authenticatable> Accounts<User> {
     }
 
     pub(super) fn build_pages(&self, panel: &Settings) -> ResolvedPages {
-        let mut pages = vec![login::page(self, panel)];
-        if self.registration.is_some() {
-            pages.push(registration::page(self, panel));
+        let mut pages = Vec::new();
+        if let Some(profile) = &self.profile {
+            pages.push((profile.page)(self, panel));
+        }
+        if !self.login {
+            return pages;
+        }
+        pages.push(login::page(self, panel));
+        if let Some(configure) = self.registration.as_deref() {
+            pages.push(registration::page(self, panel, configure));
         }
         if self.recipient.is_some() {
             pages.push(request_password_reset::page(self, panel));

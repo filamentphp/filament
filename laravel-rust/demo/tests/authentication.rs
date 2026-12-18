@@ -1,9 +1,10 @@
-use app::models::User;
+use app::models::{Organization, User};
 use app::seeders;
 use laravel::auth::VerificationEmail;
 use laravel::mail;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 
 #[laravel::test]
 async fn the_demo_admin_returns_to_the_requested_page_and_shares_the_login_across_panels(
@@ -29,6 +30,24 @@ async fn the_demo_admin_returns_to_the_requested_page_and_shares_the_login_acros
     for path in ["/admin/projects", "/app/dashboard", "/account/dashboard"] {
         app.get(path).with_cookies_from(&login).await.assert_ok();
     }
+    app.get("/admin/profile")
+        .with_cookies_from(&login)
+        .await
+        .assert_inertia()
+        .equals("page.simple", true)
+        .equals(
+            "page.schema.0.schema.0.schema.1.props.state.email",
+            "admin@example.com",
+        );
+    app.get("/account/profile")
+        .with_cookies_from(&login)
+        .await
+        .assert_inertia()
+        .missing("page.simple")
+        .equals(
+            "page.schema.0.schema.0.props.state.email",
+            "admin@example.com",
+        );
     let logout = app.post("/admin/logout").with_cookies_from(&login).await;
     logout.assert_redirect_to("/admin/login");
     app.get("/account/dashboard")
@@ -56,7 +75,77 @@ async fn a_conflicting_demo_email_is_reported_without_promoting_the_member(app: 
 }
 
 #[laravel::test]
-async fn reseeding_reports_a_changed_demo_password_without_overwriting_it(app: Application) {
+async fn reseeding_preserves_the_workspace_administrators_profile_changes(
+    app: Application,
+) -> laravel::Result<()> {
+    app.seed(seeders::admin).await;
+    let mut admin = User::query().first_or_fail().await?;
+    update!(admin {
+        password: "changed password"
+    })
+    .await?;
+    app.seed(seeders::admin).await;
+
+    update!(admin {
+        email: "updated@example.com",
+        email_verified_at: None::<Timestamp>,
+    })
+    .await?;
+    app.seed(seeders::admin).await;
+
+    app.assert_database_count("users", 1).await;
+    app.assert_database_has(
+        "users",
+        json!({"id": admin.id, "email": "updated@example.com", "email_verified_at": null}),
+    )
+    .await;
+    for slug in ["north", "south"] {
+        app.assert_database_has("organizations", json!({"user_id": admin.id, "slug": slug}))
+            .await;
+    }
+    app.post("/admin/login")
+        .json(json!({"email": "updated@example.com", "password": "changed password"}))
+        .await
+        .assert_authenticated_as(&admin);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn conflicting_workspace_ownership_is_rejected_without_creating_another_administrator(
+    app: Application,
+) -> laravel::Result<()> {
+    app.seed(seeders::admin).await;
+    let mut admin = User::query().first_or_fail().await?;
+    update!(admin {
+        email: "updated@example.com"
+    })
+    .await?;
+    let member = User::factory().create().await?;
+    update!(Organization::query().filter(Organization::slug.eq("south")) {
+        user_id: member.id,
+    })
+    .await?;
+
+    app.command("db:seed admin")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("before seeding admin@example.com");
+    app.assert_database_count("users", 2).await;
+    app.assert_database_has(
+        "organizations",
+        json!({"slug": "south", "user_id": member.id}),
+    )
+    .await;
+    assert!(!User::find_or_fail(member.id).await?.is_admin);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unrelated_administrators_different_password_is_rejected_without_overwriting_it(
+    app: Application,
+) {
     create!(User::factory().admin() {
         email: "admin@example.com",
         password: "changed password",

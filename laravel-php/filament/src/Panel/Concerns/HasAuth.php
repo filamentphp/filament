@@ -115,14 +115,14 @@ trait HasAuth
         return $this;
     }
 
-    public function isEmailVerificationRequired(): bool
+    public function isEmailVerificationRequired(?Authenticatable $user = null): bool
     {
         if (! $this->hasEmailVerification()) {
             return false;
         }
 
         $context = app(Context::class);
-        $user = $context->request->user();
+        $user ??= Context::currentUser();
 
         if ($user instanceof Authenticatable) {
             $context = $context->withSubjectScope(new SubjectScope($user::class, $user));

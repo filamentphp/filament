@@ -121,7 +121,7 @@ If multiple models share a table, give them distinct, stable morph names using `
 
 ## Scoping updates to a viewer
 
-By default, Filament binds the component to the signed-in user. Use `scope_using()` to include additional context, such as the tenant your middleware authorized for this page, or supply a stable viewer identifier for a guest:
+Filament binds the component to the signed-in user and the verified [panel tenant](../panels/tenancy), if any. Use `scope_using()` to include additional context or supply a stable viewer identifier for a guest:
 
 ```rust
 use filament::Realtime;

@@ -302,6 +302,11 @@ impl Form {
     }
 
     pub(crate) fn check_conflict_protection(&self) -> laravel::Result<()> {
+        if self.protects_against_conflicts && self.submits_directly {
+            return Err(laravel::Error::msg(
+                "protect_against_conflicts() requires an ordinary form without submit_directly()",
+            ));
+        }
         if self.realtime.as_deref().is_some_and(Prop::is_expression) {
             return Err(laravel::Error::msg(
                 "realtime() does not accept an expression",
@@ -328,8 +333,7 @@ impl Form {
                     .as_ref()
                     .is_none_or(|key| key.value().is_some_and(|key| key.trim().is_empty()))
                 || self.fill_using.is_none()
-                || self.submit_using.is_none()
-                || self.submits_directly)
+                || self.submit_using.is_none())
         {
             return Err(laravel::Error::msg(
                 "protect_against_conflicts() requires model persistence or a subject() resolver, a nonblank subject_key(), fill_using() and submit_using() without submit_directly()",
@@ -369,6 +373,19 @@ impl Form {
         Ok(snapshot.bind_subject(&key))
     }
 
+    /// Removes the form's model mapping before replacing it with a manual handler.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn without_persistence(mut self) -> Self {
+        self.persistence = None;
+        self
+    }
+
+    fn persistence_handler_problem(&self) -> Option<&'static str> {
+        (self.persistence.is_some() && (self.fill_using.is_some() || self.submit_using.is_some()))
+            .then_some("persistence cannot be combined with a form's fill or submit handler")
+    }
+
     async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
         let mut context = context
             .with_subject(None)
@@ -378,10 +395,8 @@ impl Form {
         context.persistence = PersistenceMode::None;
 
         if let Some(persistence) = &self.persistence {
-            if self.fill_using.is_some() || self.submit_using.is_some() {
-                return Err(laravel::Error::msg(
-                    "persistence cannot be combined with a form's fill or submit handler",
-                ));
+            if let Some(problem) = self.persistence_handler_problem() {
+                return Err(laravel::Error::msg(problem));
             }
 
             (persistence.check)()?;
@@ -489,7 +504,7 @@ impl Form {
 
     /// Posts the form directly and redirects instead of syncing its state or calling methods.
     /// Only page forms support direct submission, not forms in mounted surfaces.
-    /// Use [`Form::submit_using`] instead of model persistence.
+    /// Use an ordinary form for uploads and fields with item schemas.
     #[must_use]
     pub fn submit_directly(mut self, condition: bool) -> Self {
         self.submits_directly = condition;
@@ -1123,24 +1138,14 @@ impl Form {
             set_path(&mut values, path, value);
         }
 
-        let (dispatch, arguments) = match submit {
+        let (dispatch, arguments, direct) = match submit {
             None => return Ok(Submission::Accepted(Value::Object(values).into())),
-            Some(Submit::Direct) => {
-                if let Some(handler) = &self.submit_using {
-                    handler(
-                        submission.with_state(values.clone()).writing(),
-                        values,
-                        true,
-                    )
-                    .await?;
-                }
-                return Ok(Submission::Accepted(Value::Null.into()));
-            }
+            Some(Submit::Direct) => (Dispatch::Page, Map::new(), true),
             Some(Submit::Method {
                 dispatch,
                 arguments,
                 ..
-            }) => (dispatch, arguments),
+            }) => (dispatch, arguments, false),
         };
         let writing = submission.with_state(values.clone()).writing();
         let result = async {
@@ -1173,7 +1178,7 @@ impl Form {
                         merged.extend(arguments);
                         writing.with_arguments(merged)
                     };
-                    match submit(handler, data, false).await {
+                    match submit(handler, data, direct).await {
                         Err(error)
                             if self.protects_against_conflicts && error.is::<EditConflict>() =>
                         {
@@ -1195,8 +1200,9 @@ impl Form {
         .await;
 
         if let Err(error) = result {
+            // Direct submissions return the original validation messages without draft paths.
             // Handoff validation cannot undo a successful local write.
-            if context.saved.get().is_some() {
+            if direct || context.saved.get().is_some() {
                 return Err(error);
             }
             if error.downcast_ref::<ResultSerializationError>().is_some() {
@@ -1648,6 +1654,7 @@ impl Form {
         context.memo().keep_fill(key, fresh.snapshot());
         let (context, draft, tree) = self.resolve_bound(context, key, &input).await?;
         let refresh = snapshot
+            // tenantquery:allow refresh: Merge the saved form values into this draft.
             .refresh(
                 &context,
                 (&current, &fresh),
@@ -2183,6 +2190,7 @@ impl Form {
         self.subject
             .as_ref()
             .expect("manual edit")
+            // tenantquery:allow refresh: Resolve the manual subject again after a rejected write.
             .refresh(context)
             .await?;
         if !self.bind_edit_subject(context, snapshot).await? {
@@ -2342,6 +2350,7 @@ impl Form {
                     self.subject
                         .as_ref()
                         .expect("manual edit")
+                        // tenantquery:allow refresh: Resolve the manual subject again after saving.
                         .refresh(context)
                         .await?;
                 }
@@ -2413,12 +2422,6 @@ impl Form {
         Ok(())
     }
 
-    pub(crate) fn direct_submission_problem(&self) -> Option<&'static str> {
-        (self.submits_directly && self.persistence.is_some()).then_some(
-            "use submit_using() instead of model persistence when submitting a form directly",
-        )
-    }
-
     fn direct_component_problem(&self, tree: &Tree) -> Option<String> {
         if !self.submits_directly {
             return None;
@@ -2448,7 +2451,7 @@ impl Form {
         let fields: Vec<_> = tree.fields().collect();
         let mut problems = Vec::new();
 
-        if let Some(problem) = self.direct_submission_problem() {
+        if let Some(problem) = self.persistence_handler_problem() {
             problems.push(problem.to_owned());
         }
         if let Some(problem) = self.direct_component_problem(&tree) {

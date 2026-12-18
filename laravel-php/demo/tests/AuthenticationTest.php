@@ -3,6 +3,7 @@
 use App\Models\User;
 use Database\Seeders\AdminSeeder;
 use Filament\Actions\Action;
+use Filament\Auth\Events\Registered;
 use Filament\Auth\Notifications\ResetPassword;
 use Filament\Auth\Notifications\VerifyEmail;
 use Filament\Auth\Pages\EmailVerification\EmailVerificationPrompt;
@@ -63,9 +64,43 @@ it('reports a conflicting demo email without promoting the member', function ():
     expect(User::sole()->is_admin)->toBeFalse();
 });
 
-it('reports a changed demo password without overwriting it when reseeding', function (): void {
+it('preserves the workspace administrator’s profile changes when reseeding', function (): void {
     $this->seed(AdminSeeder::class);
-    User::sole()->forceFill(['password' => Hash::make('changed password')])->save();
+    $admin = User::sole();
+    $admin->forceFill(['password' => Hash::make('changed password')])->save();
+    $this->seed(AdminSeeder::class);
+
+    $admin->forceFill(['email' => 'updated@example.com', 'email_verified_at' => null])->save();
+    $this->seed(AdminSeeder::class);
+
+    $this->assertDatabaseCount('users', 1);
+    $this->assertDatabaseHas('users', ['id' => $admin->id, 'email' => 'updated@example.com', 'email_verified_at' => null]);
+    expect($admin->organizations()->orderBy('slug')->pluck('slug')->all())->toBe(['north', 'south']);
+    $this->post('/admin/login', ['email' => 'updated@example.com', 'password' => 'changed password']);
+    $this->assertAuthenticatedAs($admin);
+});
+
+it('rejects conflicting workspace ownership without creating another administrator', function (): void {
+    $this->seed(AdminSeeder::class);
+    $admin = User::sole();
+    $admin->forceFill(['email' => 'updated@example.com'])->save();
+    $member = User::forceCreate(['name' => 'Asha', 'email' => 'asha@example.com', 'password' => Hash::make('password')]);
+    $admin->organizations()->where('slug', 'south')->update(['user_id' => $member->id]);
+
+    expect(fn () => $this->seed(AdminSeeder::class))->toThrow(RuntimeException::class, 'before seeding admin@example.com');
+    $this->assertDatabaseCount('users', 2);
+    $this->assertDatabaseHas('organizations', ['slug' => 'south', 'user_id' => $member->id]);
+    expect($member->refresh()->is_admin)->toBeFalse();
+});
+
+it('rejects an unrelated administrator with a different password without overwriting it', function (): void {
+    User::forceCreate([
+        'name' => 'Other Admin',
+        'email' => 'admin@example.com',
+        'email_verified_at' => now(),
+        'password' => Hash::make('changed password'),
+        'is_admin' => true,
+    ]);
 
     expect(fn () => $this->seed(AdminSeeder::class))->toThrow(RuntimeException::class, 'before seeding admin@example.com');
     $this->post('/admin/login', ['email' => 'admin@example.com', 'password' => 'changed password']);
@@ -145,13 +180,30 @@ it('uses the configured login form with the current panel’s admission check af
 });
 
 it('validates the configured form and passes transformed fields to the default registration', function (): void {
+    Schema::table('users', static fn (Blueprint $table) => $table->string('timezone'));
     Panel::make('projects')->login()->canAccessPanel(true)->registration(ProjectRegistration::class)->register();
     $this->post('/projects/register', [...$this->registration, 'password_confirmation' => 'different'])
-        ->assertSessionHasErrors(['invitation', 'password' => 'Enter the same password twice.']);
+        ->assertSessionHasErrors(['timezone', 'invitation', 'password' => 'Enter the same password twice.']);
     $this->assertDatabaseCount('users', 0);
-    $this->post('/projects/register', [...$this->registration, 'invitation' => 'Harbour'])->assertRedirect('/projects');
-    expect(User::sole()->name)->toBe('ASHA');
+    $this->post('/projects/register', [...$this->registration, 'invitation' => 'Harbour', 'timezone' => 'Europe/London', 'is_admin' => true])->assertRedirect('/projects');
+    $user = User::sole();
+    expect($user->name)->toBe('ASHA')
+        ->and($user->getAttribute('timezone'))->toBe('Europe/London')
+        ->and($user->is_admin)->toBeFalse()
+        ->and(Hash::check($this->credentials['password'], $user->password))->toBeTrue();
 });
+
+it('writes the registration password to the column declared by the guard model', function (string $page): void {
+    Schema::table('users', static fn (Blueprint $table) => $table->renameColumn('password', 'login_password'));
+    config(['auth.providers.users.model' => Member::class]);
+    Panel::make('members')->login()->canAccessPanel(true)->registration($page)->register();
+
+    $this->post('/members/register', $this->registration)->assertRedirect('/members');
+
+    $member = Member::sole();
+    $this->assertAuthenticatedAs($member);
+    expect(Hash::check($this->credentials['password'], $member->getAuthPassword()))->toBeTrue();
+})->with([Register::class, MemberRegistration::class]);
 
 it('does not save a different password from the one confirmed on the form', function (): void {
     Panel::make('projects')->login()->canAccessPanel(true)->registration(TransformedPasswordRegistration::class)->register();
@@ -160,8 +212,8 @@ it('does not save a different password from the one confirmed on the form', func
     $this->assertDatabaseCount('users', 0);
 });
 
-it('keeps the registration field rules when replacing `submitUsing()`', function (): void {
-    Panel::make('projects')->login()->canAccessPanel(true)->registration(ReviewRegistration::class)->register();
+it('keeps the registration field rules when replacing the operation', function (string $page): void {
+    Panel::make('projects')->login()->canAccessPanel(true)->registration($page)->register();
     User::forceCreate(['name' => 'Asha', 'email' => $this->credentials['email'], 'password' => Hash::make(Str::random(20))]);
 
     $this->postJson('/projects/register', [
@@ -173,7 +225,7 @@ it('keeps the registration field rules when replacing `submitUsing()`', function
     $this->postJson('/projects/register', [...$this->registration, 'email' => 'ben@example.com'])
         ->assertRedirect('/projects/register')->assertSessionHas('review', ['name', 'email', 'password']);
     $this->assertGuest();
-});
+})->with([ReviewRegistration::class, ReplacementRegistration::class]);
 
 it('renders the configured `logoutAction()` on verification and protected pages only', function (): void {
     Panel::make('projects')->login()->canAccessPanel(true)->registration()->emailVerification()
@@ -248,7 +300,7 @@ it('does not sign in when a replacement form has no submission handler', functio
     $this->assertGuest();
 });
 
-it('rejects model persistence before an account page loads or submits its form', function (): void {
+it('rejects competing save handlers on a direct form', function (): void {
     expect(static fn () => Panel::make('projects')->login(PersistentLogin::class)->canAccessPanel(true)->register())
         ->toThrow(LogicException::class, 'submitUsing()');
 });
@@ -380,14 +432,52 @@ it('uses the application password broker and checks panel access again on reset'
 
 it('reports a validation error if another registration claims the email after validation', function (): void {
     DB::connection()->beforeStartingTransaction(function (): void {
-        User::forceCreate(['name' => 'First', 'email' => $this->credentials['email'], 'password' => Hash::make(Str::random(20))]);
+        if (DB::transactionLevel() === 0) {
+            User::forceCreate(['name' => 'First', 'email' => $this->credentials['email'], 'password' => Hash::make(Str::random(20))]);
+        }
     });
 
-    $this->post('/account/register', $this->registration)->assertSessionHasErrors('email');
+    $this->post('/account/register', $this->registration)->assertSessionHasErrors('email')->assertSessionMissing('_old_input');
     expect(User::sole()->name)->toBe('First');
     $this->assertGuest();
     Notification::assertNothingSent();
 });
+
+it('does not sign in or notify a user when the model cancels registration', function (): void {
+    User::creating(static fn (): bool => false);
+
+    $this->post('/account/register', $this->registration)->assertForbidden();
+    $this->assertDatabaseCount('users', 0);
+    $this->assertGuest();
+    Notification::assertNothingSent();
+});
+
+it('waits for the outer transaction to commit before completing registration', function (): void {
+    Panel::make('members')->login()->canAccessPanel(true)->registration()->emailVerification()
+        ->middleware([RegistrationTransaction::class])->register();
+    Route::getRoutes()->refreshNameLookups();
+
+    $response = $this->post('/members/register', $this->registration)->assertRedirect('/members/register');
+    Notification::assertSentTo(User::sole(), VerifyEmail::class);
+
+    $cookie = config('session.cookie');
+    Auth::forgetGuards();
+    session()->flush();
+    $this->withCookie($cookie, $response->getCookie($cookie)->getValue())
+        ->get('/members/register')->assertRedirect('/members/email-verification/prompt');
+    $this->assertAuthenticatedAs(User::sole());
+});
+
+it('does not return field errors for an account that was already created', function (bool $withTransaction): void {
+    Panel::make('members')->login()->canAccessPanel(true)->registration()
+        ->middleware($withTransaction ? [RegistrationTransaction::class] : [])->register();
+    Event::listen(Registered::class, static fn (): never => throw ValidationException::withMessages(['email' => 'Too late.']));
+
+    $this->postJson('/members/register', $this->registration)->assertServerError();
+    $this->assertDatabaseCount('users', 1);
+    $this->assertGuest();
+    Notification::assertNothingSent();
+})->with([false, true]);
 
 it('checks registration against database defaults and rolls back a denied account', function (): void {
     Schema::table('users', static fn (Blueprint $table) => $table->string('role')->default('member'));
@@ -402,6 +492,39 @@ it('checks registration against database defaults and rolls back a denied accoun
     $this->assertAuthenticatedAs(User::sole());
 });
 
+class RegistrationTransaction
+{
+    public function handle(Request $request, Closure $next): mixed
+    {
+        if (! $request->isMethod('POST')) {
+            return $next($request);
+        }
+
+        return DB::transaction(static function () use ($request, $next): mixed {
+            $response = $next($request);
+            expect(Auth::guest())->toBeTrue();
+            Notification::assertNothingSent();
+
+            return $response;
+        });
+    }
+}
+
+class Member extends User
+{
+    protected $table = 'users';
+
+    protected $authPasswordName = 'login_password';
+}
+
+class MemberRegistration extends Register
+{
+    protected function getPasswordFormComponent(): TextInput
+    {
+        return TextInput::make('password')->password()->required()->confirmed()->attribute('login_password');
+    }
+}
+
 class ProjectRegistration extends Register
 {
     public function configureForm(FilamentSchema $schema): FilamentSchema
@@ -411,7 +534,8 @@ class ProjectRegistration extends Register
             $this->getEmailFormComponent(),
             $this->getPasswordFormComponent()->validationMessages(['confirmed' => 'Enter the same password twice.']),
             $this->getPasswordConfirmationFormComponent(),
-            TextInput::make('invitation')->required(),
+            TextInput::make('timezone')->required(),
+            TextInput::make('invitation')->required()->submitted(false),
         ]);
     }
 }
@@ -428,9 +552,21 @@ class ReviewRegistration extends Register
 {
     public function getFormContentComponent(): Form
     {
-        return parent::getFormContentComponent()->submitUsing(static function (array $data): void {
-            session()->flash('review', array_keys($data));
-        });
+        return parent::getFormContentComponent()->persistence(null)->submitUsing($this->review(...));
+    }
+
+    /** @param array<string, mixed> $data */
+    protected function review(array $data): void
+    {
+        session()->flash('review', array_keys($data));
+    }
+}
+
+class ReplacementRegistration extends ReviewRegistration
+{
+    public function getFormContentComponent(): Form
+    {
+        return Form::make('form')->submitDirectly()->schema($this->getForm())->submitUsing($this->review(...));
     }
 }
 
@@ -504,7 +640,7 @@ class ReplacementLogin extends Login
     }
 }
 
-class PersistentLogin extends ReplacementLogin
+class PersistentLogin extends Login
 {
     public function getFormContentComponent(): Form
     {

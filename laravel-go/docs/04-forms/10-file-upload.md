@@ -12,7 +12,9 @@ import "github.com/filamentphp/filament-laravel-go/forms"
 forms.NewFileUpload("attachment")
 ```
 
-By default, only signed-in users can upload JPEG and PNG files of up to 12 MB. To authorize uploads differently, for example for a tenant or a record, pass an [upload policy](upload-policies) to `Upload()`. Transfers inside modals and slide-overs aren't supported.
+By default, only signed-in users can upload JPEG and PNG files of up to 12 MB. On [tenant pages](../panels/tenancy), temporary upload references are bound to the verified tenant and signed-in user.
+
+To authorize uploads for a specific record, pass an [upload policy](upload-policies) to `Upload()`. Transfers inside modals and slide-overs aren't supported.
 
 > [!CAUTION]
 > Restrict [accepted file types](#file-type-validation) to what you need, and configure your web server so uploaded files can't execute as code. The browser submits an opaque reference, and Filament denies any existing file you haven't [authorized](#showing-existing-files).
