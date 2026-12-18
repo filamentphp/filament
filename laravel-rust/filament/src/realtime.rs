@@ -193,7 +193,8 @@ impl Subscription {
             .or_abort(403)?;
         let config = laravel::config();
         let broadcasting = &config.broadcasting;
-        let Ok(ConnectionConfig::Reverb(settings)) = connection(broadcasting, &broadcasting.default)
+        let Ok(ConnectionConfig::Reverb(settings)) =
+            connection(broadcasting, &broadcasting.default)
         else {
             return Err(laravel::abort(403));
         };

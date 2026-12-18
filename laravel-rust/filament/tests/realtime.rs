@@ -110,7 +110,10 @@ async fn record_channels_distinguish_keys_with_the_same_display_text() -> larave
 }
 
 #[laravel::test]
-#[expect(clippy::large_futures, reason = "nested transactions run once in a test")]
+#[expect(
+    clippy::large_futures,
+    reason = "nested transactions run once in a test"
+)]
 async fn model_and_manual_signals_wait_for_the_outer_commit_and_skip_rollbacks()
 -> laravel::Result<()> {
     let app = configure([Page::new("settings")]).create();
@@ -172,7 +175,10 @@ async fn model_and_manual_signals_wait_for_the_outer_commit_and_skip_rollbacks()
 }
 
 #[laravel::test]
-#[expect(clippy::large_futures, reason = "nested transactions run once in a test")]
+#[expect(
+    clippy::large_futures,
+    reason = "nested transactions run once in a test"
+)]
 async fn each_signal_follows_only_its_models_connection() -> laravel::Result<()> {
     let app = configure([Page::new("settings")])
         .with_config(|config, _| {

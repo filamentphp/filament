@@ -958,13 +958,13 @@ where
     C: DeserializeOwned + Into<laravel::db::Value<'static>> + Send + Sync + 'static,
 {
     async fn validate(&self, field: &RuleField<'_>) -> Result<(), RuleError> {
-        let value: laravel::db::Value<'static> =
-            match field.value.map(InputValue::deserialize::<C>) {
-                Some(Ok(value)) => value.into(),
-                Some(Err(message)) => return Err(field.reject(message)),
-                None if self.unique => return Ok(()),
-                None => return Err(field.reject("The selected :attribute is invalid.")),
-            };
+        let value: laravel::db::Value<'static> = match field.value.map(InputValue::deserialize::<C>)
+        {
+            Some(Ok(value)) => value.into(),
+            Some(Err(message)) => return Err(field.reject(message)),
+            None if self.unique => return Ok(()),
+            None => return Err(field.reject("The selected :attribute is invalid.")),
+        };
         let mut query = self
             .context
             .new_query::<M>()?
