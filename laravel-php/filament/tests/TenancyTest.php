@@ -610,12 +610,12 @@ it('keeps protected edits and live refreshes on the original tenant when a slug 
     DB::table('projects')->insert(['id' => 1, 'name' => 'Shared']);
     Panel::make('app')->tenant(Organization::class, 'slug')
         ->resolveTenantUsing(static fn (string $key): Organization => Organization::where('slug', strtolower($key))->firstOrFail())->pages([
-        Page::make('projects')->content([
-            Form::make('project')->subject(static fn (): Project => Project::findOrFail(1))
-                ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
-                ->subjectKey('shared-project')->protectAgainstConflicts()->realtime()->schema([TextInput::make('name')]),
-        ]),
-    ])->register();
+            Page::make('projects')->content([
+                Form::make('project')->subject(static fn (): Project => Project::findOrFail(1))
+                    ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
+                    ->subjectKey('shared-project')->protectAgainstConflicts()->realtime()->schema([TextInput::make('name')]),
+            ]),
+        ])->register();
 
     expect(route('filament.app.pages.projects', ['tenant' => Organization::findOrFail(1)], absolute: false))->toBe('/app/north/projects');
     $visit = fn (): array => $this->get('/app/NORTH/projects?tab=brief', ['X-Inertia' => 'true'])->assertOk()->json('props.page');

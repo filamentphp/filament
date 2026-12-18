@@ -87,8 +87,10 @@ type tenantMember struct {
 	Preferred   *organization
 }
 
-var _ filament.HasTenants[organization] = (*tenantMember)(nil)
-var _ filament.HasDefaultTenant[organization] = (*tenantMember)(nil)
+var (
+	_ filament.HasTenants[organization]       = (*tenantMember)(nil)
+	_ filament.HasDefaultTenant[organization] = (*tenantMember)(nil)
+)
 
 func (m *tenantMember) GetTenants(ctx context.Context, _ *filament.Panel) ([]organization, error) {
 	return model.Query[organization]().WhereIn("id", m.Memberships).OrderBy("id").Get(ctx)
