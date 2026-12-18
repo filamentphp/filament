@@ -28,10 +28,7 @@ async function renderTextInput(context) {
     await page.setContent(
         '<!doctype html><html lang="en"><title>Text input test</title><body><div id="root"></div></body></html>',
     )
-    await page.addStyleTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
-            .text,
-    })
+    await addTheme(page)
     await page.addScriptTag({
         content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
             .text,
@@ -337,10 +334,7 @@ async function renderTextInputField(context, schema, respond) {
     await page.evaluate((schema) => {
         window.exampleSchema = schema
     }, schema)
-    await page.addStyleTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
-            .text,
-    })
+    await addTheme(page)
     await page.addScriptTag({
         content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
             .text,
