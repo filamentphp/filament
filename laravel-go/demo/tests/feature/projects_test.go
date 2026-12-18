@@ -44,7 +44,7 @@ func TestSharingOneProjectNameKeepsProjectEditorsAndRefreshScopesSeparate(t *tes
 	reader := client.NewBrowser().ActingAs(&admin)
 	path := "/admin/projects"
 	subscription := reader.Get(path).AssertOK().AssertProp("page.schema.0.schema.0.props.content", "Release").
-		AssertProp("page.schema.1.schema.0.schema.4.schema.1.hidden", true).AssertPropMissing("page.schema.1.schema.0.props.realtime").
+		AssertProp("page.schema.1.schema.0.schema.5.schema.1.hidden", true).AssertPropMissing("page.schema.1.schema.0.props.realtime").
 		Prop[map[string]string]("page.schema.0.realtime")
 	read := map[string]any{"method": "filament:refreshSubject", "component": "summary", "arguments": map[string]any{"scope": subscription["scope"]}}
 	owner.PostJSON(path, read).AssertNotFound()
@@ -52,7 +52,7 @@ func TestSharingOneProjectNameKeepsProjectEditorsAndRefreshScopesSeparate(t *tes
 	client.AssertDatabaseCount("projects", 2).AssertDatabaseHas("projects", db.Values{"id": project.ID, "name": "Release"})
 	ownerPage := owner.Get(path).AssertOK().AssertProp("page.schema.0.schema.0.props.content", "Release").AssertDontSee("Private").
 		AssertProp("page.schema.1.schema.0.props.realtime.channel", subscription["channel"]).
-		AssertProp("page.schema.1.schema.0.schema.4.schema.1.props.refreshForm.form", true)
+		AssertProp("page.schema.1.schema.0.schema.5.schema.1.props.refreshForm.form", true)
 
 	broadcasts := broadcasttest.New(client)
 	update := projectSubmission(map[string]any{"name": "Launch", "tasks": []string{}})
@@ -153,6 +153,12 @@ func TestProjectSessionContinuesEditingAndOrdersOwnedTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.AssertDatabaseHas("tasks", db.Values{"id": task.ID, "project_id": project.ID}).AssertDatabaseCount("project_briefs", 0)
+	client.PostJSON("/admin/projects", map[string]any{
+		"component": "project.savedTasks", "method": "filament:refresh",
+		"state": map[string]any{"name": "Unsaved", "tasks": []string{}},
+	}).AssertOK().AssertJSONPath("result.props.content", "Saved tasks: 1").
+		AssertJSONPath("result.pollingInterval", 10000).AssertJSONMissingPath("state").AssertJSONMissingPath("schema")
+	client.AssertDatabaseHas("projects", db.Values{"id": project.ID, "name": "Release"}).AssertDatabaseCount("tasks", 1)
 
 	// A concurrent refresh can save the session as it was before the first save.
 	client = tests.AnotherBrowser(client).WithSession(map[string]any{"project-owner": project.Owner})

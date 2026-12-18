@@ -38,6 +38,60 @@ fn edit(state: Value, baseline: &Value) -> Value {
     request
 }
 
+#[laravel::test]
+async fn polling_saved_tasks_counts_persisted_rows_without_saving_the_draft(
+    app: Application,
+) -> laravel::Result<()> {
+    let project = create!(Project {
+        name: "Release",
+        owner: "visitor"
+    })
+    .await?;
+    create!(Task {
+        project_id: project.id,
+        name: "Review"
+    })
+    .await?;
+    let admin = common::as_admin(&app).await;
+    let request = json!({
+        "component": "project.savedTasks", "method": "filament:refresh",
+        "state": {"name": "Unsaved", "tasks": []}, "updated": ["name"],
+        "old": {"name": "Release"}
+    });
+    let session = json!({"project-owner": project.owner, "project-id": project.id});
+    let fresh = admin
+        .post("/admin/projects")
+        .with_session(session.clone())
+        .json(request.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result.props.content", "Saved tasks: 1")
+        .assert_json_path("result.pollingInterval", 10_000)
+        .json();
+    assert_eq!(fresh.as_object().expect("response").len(), 1);
+    assert_eq!(Project::find_or_fail(project.id).await?.name, "Release");
+
+    create!(Task {
+        project_id: project.id,
+        name: "Publish"
+    })
+    .await?;
+    admin
+        .post("/admin/projects")
+        .with_session(session)
+        .json(request.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result.props.content", "Saved tasks: 2");
+    admin
+        .post("/admin/projects")
+        .with_session(json!({"project-owner": "another-session", "project-id": project.id}))
+        .json(request)
+        .await
+        .assert_not_found();
+    Ok(())
+}
+
 #[laravel::test(app = with_shared_project)]
 async fn only_the_owner_can_edit_a_project_shared_with_other_admins(
     app: Application,
@@ -66,7 +120,7 @@ async fn only_the_owner_can_edit_a_project_shared_with_other_admins(
             .clone()
     );
     assert_eq!(
-        editor["schema"][4]["schema"][1]["props"]["refreshForm"]["form"],
+        editor["schema"][5]["schema"][1]["props"]["refreshForm"]["form"],
         true
     );
     let saved = owner

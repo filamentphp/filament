@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use filament::actions::{Action, ActionGroup};
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
@@ -141,7 +143,18 @@ async fn project_form(
                         || "No project saved yet.".to_owned(),
                         |project| format!("Editing project {}", project.id),
                     ))
-                }),
+                })
+                .key("savedProject")
+                .poll(Duration::from_secs(10)),
+                Text::new(|context: Context| async move {
+                    let saved_tasks = match context.subject::<Project>()? {
+                        Some(project) => project.tasks().count().await?,
+                        None => 0,
+                    };
+                    Ok(format!("Saved tasks: {saved_tasks}"))
+                })
+                .key("savedTasks")
+                .poll(Duration::from_secs(10)),
                 ActionGroup::new("actions").without_dropdown().actions([
                     Action::new("save").label("Save project").submit(),
                     Action::new("refresh")

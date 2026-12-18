@@ -6,7 +6,7 @@ title: Overview
 
 A `Table` displays a [resource list](../resources/overview), [records from a query](#displaying-records-from-a-query) or [records you supply](#supplying-your-own-records). Add it to a page's schema where you want it to appear.
 
-When the surrounding form refreshes or saves, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters. You can't enable [real-time updates](../schemas/realtime) on a table or on a layout containing it. Enable them on a sibling component or on the surrounding edit form.
+When the surrounding form refreshes or saves, or [polling](../schemas/polling) or [real-time updates](../schemas/realtime) refresh the table or a layout containing it, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters.
 
 Use `table()` on the resource to configure its columns and list defaults. The callback receives a table without columns. This example uses the `Project` model and signed-in `User` from the [resources guide](../resources/overview#defining-a-resource), with an additional `active: bool` field on `Project`:
 

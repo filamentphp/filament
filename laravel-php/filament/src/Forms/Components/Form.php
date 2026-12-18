@@ -287,8 +287,8 @@ class Form extends Component
     /** @internal */
     public static function validateDirectComponent(Component $component, string $key): void
     {
-        if ($component->getUpload() !== null || ($component instanceof Field && $component->getItemSchema() !== null)) {
-            throw new LogicException("Component [{$key}] needs an ordinary form for uploads or collections. Remove `submitDirectly()`.");
+        if ($component->hasPollingConfiguration() || $component->getUpload() !== null || ($component instanceof Field && $component->getItemSchema() !== null)) {
+            throw new LogicException("Component [{$key}] needs an ordinary form for uploads, collections or polling. Remove `submitDirectly()`.");
         }
     }
 
@@ -1013,6 +1013,10 @@ class Form extends Component
 
         if ($request instanceof UploadRequest) {
             return $request->resolve($tree->find($request->component), $context, $state, $isDisabled);
+        }
+
+        if ($request['method'] === 'filament:refresh') {
+            return ['result' => $tree->refresh($request['component'], $context, $state, $request['arguments'])];
         }
 
         $isForm = $request['component'] === $key && in_array($request['method'], ['submit', 'afterStateUpdated'], true);

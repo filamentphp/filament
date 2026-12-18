@@ -71,6 +71,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -126,6 +129,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -183,6 +189,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -238,6 +247,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -295,6 +307,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -350,6 +365,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -418,6 +436,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -474,6 +495,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -529,6 +553,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -600,6 +627,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -655,6 +685,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -712,6 +745,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -767,6 +803,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -939,6 +978,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -994,6 +1036,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1051,6 +1096,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1106,6 +1154,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1163,6 +1214,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1218,6 +1272,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1275,6 +1332,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1330,6 +1390,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1387,6 +1450,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1443,6 +1509,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1498,6 +1567,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1563,6 +1635,12 @@
                 "scope"
             ],
             "additionalProperties": false
+        },
+        "PollingInterval": {
+            "type": "integer",
+            "description": "Milliseconds between completed read-only refreshes.",
+            "minimum": 1,
+            "maximum": 2147483647
         },
         "Expression": {
             "anyOf": [
@@ -5511,6 +5589,9 @@
                 "realtime": {
                     "$ref": "#/definitions/RealtimeSubscription"
                 },
+                "pollingInterval": {
+                    "$ref": "#/definitions/PollingInterval"
+                },
                 "hiddenWhen": {
                     "$ref": "#/definitions/Expression"
                 },
@@ -5903,6 +5984,34 @@
             ],
             "additionalProperties": false,
             "description": "Each built-in schema component `type` that Filament backends send, and the `props` of the React component that renders it. Custom components register their own with `registerComponents()`."
+        },
+        "RefreshResult": {
+            "type": "object",
+            "properties": {
+                "component": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "integer"
+                },
+                "result": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SchemaComponent"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "component",
+                "status",
+                "result"
+            ],
+            "additionalProperties": false,
+            "description": "One target's outcome in a read-only `filament:refresh` batch."
         },
         "ActionReplacement": {
             "type": "object",

@@ -337,13 +337,22 @@ abstract class Surface
         ])->validate();
         abort_unless($arguments['key'] === ($this->key ?? $name), 404);
 
-        /** @var array{component: string, method: string, state: array<string, mixed>, arguments: array<string, mixed>, updated?: list<string>, old?: array<string, mixed>} $request */
+        /** @var array{component: string, form?: ?string, method: string, state: array<string, mixed>, arguments: array<string, mixed>, updated?: list<string>, old?: array<string, mixed>} $request */
         $request = $arguments['request'];
         $request['updated'] ??= [];
         $request['old'] ??= [];
         $mount = $this->mountArguments($arguments);
         [$mounted, $tree] = $this->mount($context, $mount, $owner, $name);
-        $entry = $tree->formFor($request['component']);
+        $form = $request['form'] ?? null;
+
+        if ($form !== null && $form !== '') {
+            $entry = $tree->find($form);
+            abort_unless($entry?->component instanceof Form && ($request['component'] === $form || str_starts_with($request['component'], $form . '.')), 404);
+        } else {
+            $entry = $request['method'] === 'filament:refresh' && $form === ''
+                ? null
+                : $tree->formFor($request['component']);
+        }
 
         if ($entry?->component instanceof Form) {
             abort_if($entry->isHidden($mounted, $mounted->state), 404);
@@ -370,6 +379,10 @@ abstract class Surface
         }
 
         abort_if($applying, 403);
+
+        if ($request['method'] === 'filament:refresh') {
+            return ['result' => $tree->refresh($request['component'], $mounted, $mounted->state, $request['arguments'])];
+        }
 
         return $tree->callComponent($mounted, $mounted->state, $request, $readOnly);
     }

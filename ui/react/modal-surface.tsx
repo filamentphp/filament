@@ -1,5 +1,6 @@
 import {
     useLayoutEffect,
+    useMemo,
     useRef,
     type ReactElement,
     type ReactNode,
@@ -75,14 +76,20 @@ export function ModalSurface({
         }
     }, [content, definition.action, open, autofocus])
 
-    const body =
-        content?.schema.filter(
-            (node) => node.type !== 'slot' || node.props.slot !== 'footer',
-        ) ?? []
-    const footer =
-        content?.schema.filter(
-            (node) => node.type === 'slot' && node.props.slot === 'footer',
-        ) ?? []
+    const body = useMemo(
+        () =>
+            content?.schema.filter(
+                (node) => node.type !== 'slot' || node.props.slot !== 'footer',
+            ) ?? [],
+        [content?.schema],
+    )
+    const footer = useMemo(
+        () =>
+            content?.schema.filter(
+                (node) => node.type === 'slot' && node.props.slot === 'footer',
+            ) ?? [],
+        [content?.schema],
+    )
     return (
         <Modal
             open={open}

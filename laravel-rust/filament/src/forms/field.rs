@@ -1356,6 +1356,7 @@ impl dyn Field {
             hidden: true,
             hidden_when: None,
             realtime: None,
+            polling_interval: None,
             items_from: None,
             props: Map::new(),
             surfaces: Map::new(),

@@ -10,6 +10,7 @@ import {
     useEffect,
     useId,
     useMemo,
+    useRef,
     useState,
 } from 'react'
 
@@ -29,6 +30,7 @@ import { ActionGroup } from './action-group'
 import { MethodsUrlContext } from './call-method'
 import { Center } from './center'
 import { CheckboxField } from './checkbox'
+import { useComponentMethod } from './component-methods'
 import {
     type ComponentRenderer,
     type ComponentRendererContext,
@@ -38,7 +40,7 @@ import {
 import { EmptyState } from './empty-state'
 import { FileUpload } from './file-upload'
 import { Fieldset } from './fieldset'
-import { Form, LocalFieldContext, useFieldState } from './form'
+import { Form, FormContext, LocalFieldContext, useFieldState } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
 import { HiddenField } from './hidden'
@@ -46,6 +48,8 @@ import { withAttributes } from './input-attributes'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
+import { MethodError } from './method-error'
+import { nextRefreshSequence, poll } from './poll'
 import { RadioField } from './radio'
 import { subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
@@ -54,6 +58,7 @@ import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
 import { SimpleHeader } from './simple-header'
+import { RefreshScopeContext } from './surface-context'
 import { Table, TextColumn } from './table'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
@@ -264,10 +269,12 @@ type Node = Exclude<SchemaComponent, { hidden: true }> & {
 
 interface SubjectView {
     node: Node | null
+    definition: SchemaComponent
     sequence: number
 }
 
 const IdScope = createContext(new Map<string, string>())
+const RefreshAnchorsContext = createContext(new Map<string, Set<HTMLElement>>())
 const targets = [
     'extraAttributes',
     'extraFieldWrapperAttributes',
@@ -475,7 +482,15 @@ interface SchemaProps {
 
 /** Renders a schema, evaluating expressions against the surrounding form's shown values. */
 export function Schema(props: SchemaProps) {
-    if (useContext(FormTargetsContext)) return <SchemaContent {...props} />
+    const targets = useContext(FormTargetsContext)
+    const scope = useContext(RefreshScopeContext)
+    const form = useContext(FormContext)
+    if (targets)
+        return scope === (form?.componentKey ?? '') ? (
+            <SchemaContent {...props} />
+        ) : (
+            <PageSchema {...props} />
+        )
     return (
         <FormTargets schema={props.schema}>
             <PageSchema {...props} />
@@ -486,6 +501,9 @@ export function Schema(props: SchemaProps) {
 // An empty list may disappear from the layout, but still needs its first update.
 function PageSchema(props: SchemaProps) {
     const url = useContext(MethodsUrlContext)
+    const form = useContext(FormContext)
+    const values = form?.shownValues ?? noValues
+    const [anchors] = useState(() => new Map<string, Set<HTMLElement>>())
     const [views, setViews] = useState(() => new Map<string, SubjectView>())
     const [page, setPage] = useState(props.schema)
     if (page !== props.schema) {
@@ -503,30 +521,19 @@ function PageSchema(props: SchemaProps) {
         for (const [index, node] of nodes.entries()) {
             if (
                 node.hidden ||
-                (node.hiddenWhen &&
-                    evaluate(node.hiddenWhen, noValues) === true)
+                (node.hiddenWhen && evaluate(node.hiddenWhen, values) === true)
             )
                 continue
             let current: Node = node
             let sequence = parentSequence
-            if (node.realtime && node.key) {
-                const { channel, scope } = node.realtime
-                const snapshot = views.get(scope)
+            if (node.key) {
+                const snapshot = views.get(node.key)
                 const view =
-                    snapshot && snapshot.sequence > parentSequence
+                    snapshot &&
+                    (snapshot.node === null || snapshot.definition === node) &&
+                    snapshot.sequence > parentSequence
                         ? snapshot
                         : undefined
-                subscriptions.push(
-                    <SubjectSubscription
-                        key={scope}
-                        page={page}
-                        component={node.key}
-                        channel={channel}
-                        scope={scope}
-                        available={view?.node !== null}
-                        setViews={setViews}
-                    />,
-                )
                 if (view?.node === null) {
                     current = {
                         type: node.type,
@@ -537,6 +544,63 @@ function PageSchema(props: SchemaProps) {
                 } else if (view) {
                     current = view.node
                     sequence = view.sequence
+                }
+                const interval = current.pollingInterval
+                const visible = () => {
+                    let anchor: HTMLElement | undefined
+                    for (const candidate of anchors.get(node.key!) ?? []) {
+                        if (!candidate.isConnected) continue
+                        if (
+                            !anchor ||
+                            anchor.parentElement?.contains(
+                                candidate.parentElement,
+                            )
+                        )
+                            anchor = candidate
+                    }
+                    if (!anchor) return false
+                    for (
+                        let parent = anchor.parentElement;
+                        parent;
+                        parent = parent.parentElement
+                    ) {
+                        const style = getComputedStyle(parent)
+                        if (
+                            parent.hidden ||
+                            style.display === 'none' ||
+                            style.visibility === 'hidden'
+                        )
+                            return false
+                    }
+                    return true
+                }
+                if (current.realtime) {
+                    subscriptions.push(
+                        <SubjectSubscription
+                            key={node.key}
+                            page={page}
+                            definition={node}
+                            component={node.key}
+                            channel={current.realtime.channel}
+                            scope={current.realtime.scope}
+                            available={view?.node !== null}
+                            interval={interval}
+                            visible={visible}
+                            setViews={setViews}
+                        />,
+                    )
+                } else if (interval) {
+                    subscriptions.push(
+                        <PollingSubscription
+                            key={node.key}
+                            page={page}
+                            definition={node}
+                            component={node.key}
+                            interval={interval}
+                            visible={visible}
+                            setViews={setViews}
+                        />,
+                    )
                 }
             }
             if (current.schema && !components.get(current.type)?.ownsSurfaces) {
@@ -552,10 +616,52 @@ function PageSchema(props: SchemaProps) {
     }
     const schema = resolve(props.schema)
     return (
-        <>
-            {subscriptions}
-            <SchemaContent {...props} schema={schema} />
-        </>
+        <RefreshScopeContext.Provider value={form?.componentKey ?? ''}>
+            <RefreshAnchorsContext.Provider value={anchors}>
+                {subscriptions}
+                <SchemaContent {...props} schema={schema} />
+            </RefreshAnchorsContext.Provider>
+        </RefreshScopeContext.Provider>
+    )
+}
+
+function refreshAnchor(
+    node: SchemaComponent,
+    anchors: Map<string, Set<HTMLElement>>,
+    values: Record<string, FormValue>,
+) {
+    const keys: string[] = []
+    function visit(node: SchemaComponent) {
+        if (
+            node.hidden ||
+            (node.hiddenWhen && evaluate(node.hiddenWhen, values) === true)
+        )
+            return
+        if (node.key && node.pollingInterval) keys.push(node.key)
+        if (!components.get(node.type)?.ownsSurfaces)
+            node.schema?.forEach(visit)
+    }
+    visit(node)
+    if (!keys.length) return null
+    return (
+        <span
+            hidden
+            ref={(element) => {
+                if (!element) return
+                for (const key of keys) {
+                    const markers = anchors.get(key) ?? new Set<HTMLElement>()
+                    markers.add(element)
+                    anchors.set(key, markers)
+                }
+                return () => {
+                    for (const key of keys) {
+                        const markers = anchors.get(key)
+                        markers?.delete(element)
+                        if (!markers?.size) anchors.delete(key)
+                    }
+                }
+            }}
+        />
     )
 }
 
@@ -572,6 +678,7 @@ function SchemaContent({
     const isVisible = useSchemaVisibility()
     const ids = useContext(IdScope)
     const scope = useContext(OperationScopeContext)
+    const anchors = useContext(RefreshAnchorsContext)
     const Root = list ?? 'div'
     const Item = list ? 'li' : 'div'
 
@@ -591,13 +698,20 @@ function SchemaContent({
                 )
             }
 
-            if (!isVisible(component) || (list && component.type === 'slot')) {
-                return null
-            }
+            // An omitted empty body still needs a visible ancestor from which to start polling.
+            const marker = refreshAnchor(component, anchors, values)
+
+            if (!isVisible(component) || (list && component.type === 'slot'))
+                return marker && <Fragment key={key}>{marker}</Fragment>
 
             const wrap = (content: ReactNode) => {
                 if (unwrapped) {
-                    return <Fragment key={key}>{content}</Fragment>
+                    return (
+                        <Fragment key={key}>
+                            {marker}
+                            {content}
+                        </Fragment>
+                    )
                 }
 
                 const group =
@@ -621,6 +735,7 @@ function SchemaContent({
                             gridStyle(layout?.columns, component.columnSpan)
                         }
                     >
+                        {marker}
                         {content}
                         {errors.map((message, index) => (
                             <p
@@ -760,33 +875,47 @@ function SchemaContent({
 
 function SubjectSubscription({
     page,
+    definition,
     component,
     channel,
     scope,
     available,
+    interval,
+    visible,
     setViews,
 }: {
     page: SchemaComponent[]
+    definition: SchemaComponent
     component: string
     channel: string
     scope: string
     available: boolean
+    interval?: number
+    visible: () => boolean
     setViews: Dispatch<SetStateAction<Map<string, SubjectView>>>
 }) {
     const url = useContext(MethodsUrlContext)
+    const method = useComponentMethod(component)
+    const latest = useRef({ method, visible })
+    latest.current = { method, visible }
     // Only rejoin if a newer snapshot kept this component available despite a refusal.
     const [refusal, setRefusal] = useState(0)
 
     useEffect(
         () => () => {
             setViews((views) => {
-                if (!views.has(scope)) return views
+                const view = views.get(component)
+                if (
+                    view?.definition !== definition ||
+                    view.node?.realtime?.scope !== scope
+                )
+                    return views
                 const next = new Map(views)
-                next.delete(scope)
+                next.delete(component)
                 return next
             })
         },
-        [scope, setViews],
+        [component, definition, scope, setViews],
     )
 
     useEffect(() => {
@@ -797,12 +926,111 @@ function SubjectSubscription({
             { channel, scope },
             (node, sequence) =>
                 setViews((views) => {
-                    if ((views.get(scope)?.sequence ?? 0) > sequence)
+                    if ((views.get(component)?.sequence ?? 0) > sequence)
                         return views
-                    return new Map(views).set(scope, { node, sequence })
+                    return new Map(views).set(component, {
+                        node,
+                        sequence,
+                        definition,
+                    })
                 }),
             setRefusal,
+            interval
+                ? {
+                      interval,
+                      visible: () => latest.current.visible(),
+                      read: (signal) =>
+                          latest.current.method.call<SchemaComponent>(
+                              'filament:refresh',
+                              {},
+                              signal,
+                          ),
+                  }
+                : undefined,
         )
-    }, [page, component, channel, scope, url, available, refusal, setViews])
+    }, [
+        page,
+        definition,
+        component,
+        channel,
+        scope,
+        url,
+        available,
+        refusal,
+        interval,
+        setViews,
+    ])
+    return null
+}
+
+function PollingSubscription({
+    page,
+    definition,
+    component,
+    interval,
+    visible,
+    setViews,
+}: {
+    page: SchemaComponent[]
+    definition: SchemaComponent
+    component: string
+    interval: number
+    visible: () => boolean
+    setViews: Dispatch<SetStateAction<Map<string, SubjectView>>>
+}) {
+    const method = useComponentMethod(component)
+    const form = useContext(FormContext)
+    const latest = useRef({ method, form, visible })
+    latest.current = { method, form, visible }
+
+    useEffect(() => {
+        const controller = new AbortController()
+        async function refresh() {
+            const sent = latest.current.form?.currentValues()
+            const sequence = nextRefreshSequence()
+            let node: SchemaComponent | null
+            try {
+                node = await latest.current.method.call<SchemaComponent>(
+                    'filament:refresh',
+                    {},
+                    AbortSignal.any([
+                        controller.signal,
+                        AbortSignal.timeout(15000),
+                    ]),
+                )
+            } catch (error) {
+                if (
+                    !(error instanceof MethodError) ||
+                    (!error.redirected &&
+                        ![401, 403, 404, 410, 419].includes(error.status))
+                )
+                    return
+                node = null
+            }
+            if (
+                controller.signal.aborted ||
+                latest.current.form?.currentValues() !== sent
+            )
+                return
+            const current =
+                node && !node.hidden && node.key === component ? node : null
+            setViews((views) => {
+                if ((views.get(component)?.sequence ?? 0) > sequence)
+                    return views
+                return new Map(views).set(component, {
+                    node: current,
+                    definition,
+                    sequence,
+                })
+            })
+        }
+        poll(
+            interval,
+            refresh,
+            () => latest.current.visible(),
+            controller.signal,
+        )
+        return () => controller.abort()
+    }, [page, definition, component, interval, setViews])
     return null
 }

@@ -161,6 +161,22 @@ export interface RealtimeSubscription {
     scope: string
 }
 
+/** One target's outcome in a read-only `filament:refresh` batch. */
+export interface RefreshResult {
+    component: string
+    /** @asType integer */
+    status: number
+    result: SchemaComponent | null
+}
+
+/**
+ * Milliseconds between completed read-only refreshes.
+ * @asType integer
+ * @minimum 1
+ * @maximum 2147483647
+ */
+export type PollingInterval = number
+
 /**
  * One component of a schema: its `type`, which selects the React component
  * that renders it, that component's `props`, and any child components.
@@ -177,6 +193,7 @@ export type BuiltInSchemaComponent = {
         key?: string
         hidden?: false
         realtime?: RealtimeSubscription
+        pollingInterval?: PollingInterval
         /**
          * An expression that hides the component in the browser while it's
          * `true`, as the user changes the form. The server applies it too.
@@ -207,6 +224,7 @@ export interface CustomSchemaComponent {
     key?: string
     hidden?: false
     realtime?: RealtimeSubscription
+    pollingInterval?: PollingInterval
     hiddenWhen?: Expression
     itemsFrom?: string
     props: Record<string, unknown>

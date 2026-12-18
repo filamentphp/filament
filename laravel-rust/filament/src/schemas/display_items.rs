@@ -126,23 +126,26 @@ impl DisplayItems {
                 },
             )
             .await?;
+            if context.requires_read_only
+                && tree
+                    .roots
+                    .iter()
+                    .any(|&index| !tree.read_only_subtree(index))
+            {
+                return Err(laravel::Error::msg(
+                    "automatic refresh requires read-only display items",
+                ));
+            }
             nodes.push(Node {
                 kind: self.kind.clone(),
                 key: Some(keys.join(".")),
-                hidden: false,
-                hidden_when: None,
-                realtime: None,
-                items_from: None,
-                props: Map::new(),
-                expressions: Map::new(),
-                surfaces: Map::new(),
                 schema: tree
                     .render_all(&tree.roots, &inside, inside.state())
                     .await?,
                 schema_layout: schema
                     .layout
                     .with_overrides(component.columns.as_ref(), component.spacing),
-                column_span: Responsive::default(),
+                ..Node::default()
             });
             keys.pop();
         }

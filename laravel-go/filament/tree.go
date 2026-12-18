@@ -23,6 +23,8 @@ type tree struct {
 	fillTargets map[string]map[string]any
 	// Display rows resolve separately but preview fields from the original tree.
 	source *tree
+	// Separately resolved display rows inherit an automatic refresh's read-only boundary.
+	requiresReadOnly bool
 	// Only the synthetic tree annotates previews with their editable source.
 	template *itemTemplate
 	// rootKeys is the levels of the absolute key that the tree's keys start
@@ -108,6 +110,8 @@ type entry struct {
 	entryScope   entryScope
 	// A callback anywhere above this component can replace it on a live update.
 	fromDynamicSchema bool
+	// Direct-submit forms have no component-method endpoint.
+	direct bool
 	// dynamic is whether the components inside it come from a
 	// [ComponentBase.Schema] callback.
 	dynamic     bool
@@ -499,7 +503,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			location = t.entries[parent].location + "/" + location
 		}
 
-		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope}
+		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope, direct: mode.direct}
 		if child, ok := component.(*slot); ok && (child.name == "beforeLabel" || child.name == "afterLabel") {
 			if owner := settingsOf(t.entries[parent].component); owner != nil && owner.slotLabel != nil {
 				// Visibility reads the owner's scope. The slot schema still reads the child scope.
@@ -547,6 +551,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		}
 		place := where{container: statePath, entryScope: mode.entryScope}
 		if mode.entryScope.displayItem {
+			if settingsOf(component).hasPollingConfiguration() {
+				return errors.New("filament: poll the display collection instead of an individual display item")
+			}
 			switch component.(type) {
 			case Field, formComponent, MethodComponent, ActionGroupItem:
 				return errors.New("filament: display items cannot contain fields, forms, actions or component methods")
@@ -822,6 +829,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			if settings.key != "" {
 				innerKeys = with(keys, settings.key)
 				here.key = strings.Join(innerKeys, ".")
+			}
+			if mode.direct && settings.hasPollingConfiguration() {
+				return errors.New("filament: polling requires a keyed, read-only component in an ordinary page or form")
 			}
 			if mode.direct && here.upload != nil {
 				return fmt.Errorf("filament: component %q needs an ordinary form for uploads; remove SubmitDirectly", here.key)

@@ -2,6 +2,7 @@ package filament
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -109,7 +110,14 @@ func (t *tree) hasDisplayItems() bool {
 	return false
 }
 
-func renderDisplayItems(ctx *Context, owner *entry, component DisplayItemComponent, items DisplayItems) ([]wireNode, error) {
+func (t *tree) renderDisplayItems(ctx *Context, ownerIndex int, component DisplayItemComponent, items DisplayItems) ([]wireNode, error) {
+	owner := &t.entries[ownerIndex]
+	requiresReadOnly := t.requiresReadOnly
+	for ancestor := ownerIndex; ancestor >= 0 && !requiresReadOnly; ancestor = t.entries[ancestor].parent {
+		settings := settingsOf(t.entries[ancestor].component)
+		requiresReadOnly = settings.hasPollingConfiguration() || settings.hasRealtimeConfiguration()
+	}
+
 	var keys []reflect.Value
 	if items.values.Kind() == reflect.Map {
 		keys = items.values.MapKeys()
@@ -166,15 +174,22 @@ func renderDisplayItems(ctx *Context, owner *entry, component DisplayItemCompone
 		rowKeys := with(parentKeys, segment)
 		// Resolve only at render time, outside form discovery and persistence.
 		// Expressions still use the enclosing form's browser-visible fields.
-		row := &tree{source: ctx.where.tree, flags: map[int]ownFlags{}, hiddenUsing: map[int]bool{}, values: ctx.State, stale: true}
+		row := &tree{source: ctx.where.tree, requiresReadOnly: requiresReadOnly, flags: map[int]ownFlags{}, hiddenUsing: map[int]bool{}, values: ctx.State, stale: true}
 		mode := resolveMode{live: true, dynamic: true, ctx: inside, state: ctx.State, entryScope: inside.where.entryScope}
 		if err := row.walk(schema, rowKeys, inside.where.container, -1, mode); err != nil {
 			return nil, err
 		}
+		row.index()
+		if requiresReadOnly {
+			for _, root := range row.roots {
+				if !row.readOnlyBranch(root) {
+					return nil, errors.New("filament: automatic refresh requires read-only display items")
+				}
+			}
+		}
 		if repeated := row.duplicateKeys(); len(repeated) > 0 {
 			return nil, fmt.Errorf("filament: more than one component has the key %q", repeated[0])
 		}
-		row.index()
 		children, err := row.renderRoots(inside, ctx.State)
 		if err != nil {
 			return nil, err

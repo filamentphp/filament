@@ -32,6 +32,7 @@ export async function callMethod<Result>(
     redirect: RequestRedirect = [
         'filament:authorizeForm',
         'filament:refreshForm',
+        'filament:refresh',
         'readSurface',
     ].includes(body.method)
         ? 'manual'

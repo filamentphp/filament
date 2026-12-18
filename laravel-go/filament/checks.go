@@ -113,6 +113,9 @@ func (t *tree) check(pageAt location, isPage bool) ([]error, error) {
 		if settingsOf(entry.component).hasRealtimeConfiguration() && (!isPage || !t.realtimeTarget(index)) {
 			problems = append(problems, pageAt.problem("real-time updates require a keyed, read-only page component"))
 		}
+		if err := t.checkPolling(index); err != nil {
+			problems = append(problems, pageAt.problem(err.Error()))
+		}
 
 		// The startup tree already includes form descendants. Check each
 		// surface once, including its fixed footer when the body is dynamic.

@@ -655,7 +655,6 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
         );
         let mut component = table.component.clone();
         component.key.get_or_insert_with(|| "table".to_owned());
-        component.owns_data_state = true;
         component.field_restriction = Some("a table empty state");
         component.method_schema = Some(|method, result| {
             (method == "getRecords" && result["records"].as_array().is_some_and(Vec::is_empty))

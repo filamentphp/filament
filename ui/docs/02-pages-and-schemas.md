@@ -118,6 +118,14 @@ const resolve = createPageResolver(
 
 Enable real-time updates on the server for [Laravel PHP](../../laravel-php/docs/03-schemas/07-realtime.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/07-realtime.md) or [Laravel Go](../../laravel-go/docs/03-schemas/07-realtime.md).
 
+## Refreshing data at an interval
+
+Configure polling on the server for [Laravel PHP](../../laravel-php/docs/03-schemas/08-polling.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/08-polling.md) or [Laravel Go](../../laravel-go/docs/03-schemas/08-polling.md). Built-in and custom components use the same setting and need no polling code in their renderers.
+
+Polling pauses while offline, in a hidden tab or inside hidden content. It refreshes only its read-only target, leaving sibling input and form values unchanged. When combined with real-time updates, both triggers share the target's refresh queue.
+
+Components due together share a request within their page, form or mounted modal. Each target keeps its own result and access checks.
+
 ## Rendering schemas
 
 A page's `schema` is a list of component nodes. Each node has:
@@ -126,6 +134,7 @@ A page's `schema` is a list of component nodes. Each node has:
 - `props`, the component's settings. `SchemaComponentProps` maps each built-in `type` to its props type, such as `SectionProps` or `SelectFieldProps`.
 - `key`, when the component has one.
 - `realtime`, when the component [receives real-time updates](#receiving-real-time-updates). Filament uses its private channel and viewer scope to refresh just this component.
+- `pollingInterval`, when the component [refreshes at an interval](#refreshing-data-at-an-interval), in whole milliseconds.
 - `schema`, when the component has children.
 - `expressions`, when some props [follow other fields](custom-components#following-expressions).
 
@@ -135,7 +144,7 @@ A node hidden on the server keeps its place with `hidden: true`, empty `props` a
 
 ### Laying out a schema
 
-Outside a Filament page, use `<Schema>` for display only. Real-time updates, forms, uploads and actions that call server methods need the page's method URL. Pass the layout with the nodes:
+Outside a Filament page, use `<Schema>` for display only. Polling, real-time updates, forms, uploads and actions that call server methods need the page's method URL. Pass the layout with the nodes:
 
 ```tsx
 import { Schema, type Page } from '@filament-hq/ui/react'

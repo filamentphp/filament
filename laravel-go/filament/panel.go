@@ -601,8 +601,8 @@ func requireJSON(r *web.Request) error {
 type methodRequest struct {
 	// Component is the component's absolute key, such as `settings.city`.
 	Component string `json:"component"`
-	// Form is the owning form's absolute key, if supplied.
-	Form string `json:"form"`
+	// Form is the owning form's absolute key; an explicit empty key scopes a refresh to the page or surface.
+	Form *string `json:"form"`
 	// Method is the name of the method.
 	Method string `json:"method"`
 	// Arguments are the method's named arguments.

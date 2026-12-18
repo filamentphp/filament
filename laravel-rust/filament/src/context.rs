@@ -189,6 +189,8 @@ pub struct Context {
     pub(crate) action: Option<Arc<Mutex<ActionState>>>,
     pub(crate) entry_scope: EntryScope,
     pub(crate) entry_state: Option<Arc<Value>>,
+    /// Whether display projections are inside an automatic refresh's read-only subtree.
+    pub(crate) requires_read_only: bool,
     upload_scope: Option<Arc<str>>,
     request: Arc<Request>,
     arguments: Arc<Map<String, Value>>,
@@ -240,6 +242,7 @@ impl Context {
             action: None,
             entry_scope: EntryScope::default(),
             entry_state: None,
+            requires_read_only: false,
             upload_scope: None,
             request: request.into(),
             arguments: Arc::default(),
