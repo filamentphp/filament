@@ -384,7 +384,9 @@ class PanelUserExporter extends Exporter
 
 class ObserveExportMiddleware
 {
-    public function __construct(public string $name) {}
+    public function __construct(
+        public string $name,
+    ) {}
 
     public function handle(ExportCsv $job, Closure $next): mixed
     {

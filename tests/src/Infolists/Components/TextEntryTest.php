@@ -477,7 +477,9 @@ describe('formatting trust boundaries', function (): void {
     it('formats non-stringable labels according to their trust in rich modes', function (string $mode, string | Htmlable | null $label, string $expected): void {
         $state = new class($label) implements HasLabel
         {
-            public function __construct(protected string | Htmlable | null $label) {}
+            public function __construct(
+                protected string | Htmlable | null $label,
+            ) {}
 
             public function getLabel(): string | Htmlable | null
             {

@@ -674,7 +674,9 @@ describe('label formatting compatibility', function (): void {
     it('formats non-stringable labels according to their trust in rich modes', function (string $mode, string | Htmlable | null $label, string $expected): void {
         $state = new class($label) implements HasLabelContract
         {
-            public function __construct(protected string | Htmlable | null $label) {}
+            public function __construct(
+                protected string | Htmlable | null $label,
+            ) {}
 
             public function getLabel(): string | Htmlable | null
             {
@@ -1134,7 +1136,9 @@ enum TextColumnHasLabelEnum: string implements HasLabelContract
 
 class TextColumnHasIconState implements HasIconContract, Stringable
 {
-    public function __construct(protected string $value) {}
+    public function __construct(
+        protected string $value,
+    ) {}
 
     public function __toString(): string
     {

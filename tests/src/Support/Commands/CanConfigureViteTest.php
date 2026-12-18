@@ -38,8 +38,9 @@ class ViteInputSetupCommand extends Command
         registerViteInput as public;
     }
 
-    public function __construct(protected Filesystem $filesystem)
-    {
+    public function __construct(
+        protected Filesystem $filesystem,
+    ) {
         parent::__construct();
     }
 }
