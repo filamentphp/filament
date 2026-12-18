@@ -35,7 +35,7 @@ class Projects extends Page
         return $schema->components([
             ...($shared ? [Section::make('Shared project')
                 ->key('summary')
-                ->subject(static fn (): Project | string => Project::onWriteConnection()->whereNull('organization_id')->find($shared) ?? Project::class)
+                ->subject(static fn (): Project | string => Project::onWriteConnection()->where('organization_id', null)->find($shared) ?? Project::class)
                 ->hidden(static fn (?Project $subject): bool => $subject === null)
                 ->realtime()
                 ->schema([Text::make(static fn (Project $subject): string => $subject->name)])] : []),
@@ -53,7 +53,7 @@ class Projects extends Page
                         ->value('owner', $owner)
                         ->afterSave(static fn (Project $subject) => $request->session()->put('project-id', $subject->getKey()));
                     $selected = $request->session()->get('project-id');
-                    $projects = Project::onWriteConnection()->whereNull('organization_id')->where('owner', $owner);
+                    $projects = Project::onWriteConnection()->where('organization_id', null)->where('owner', $owner);
 
                     if ($selected === null) {
                         $ids = $projects->limit(2)->pluck('id');
@@ -62,7 +62,7 @@ class Projects extends Page
                     }
 
                     return [Form::make('project')
-                        ->subject($selected === null ? Project::class : static fn (): Project => $projects->clone()->findOrFail($selected))
+                        ->subject($selected === null ? Project::class : static fn (): Project => $projects->clone()->whereKey($selected)->firstOrFail())
                         ->submitAction(false)
                         ->persistence($mapping)
                         ->protectAgainstConflicts()

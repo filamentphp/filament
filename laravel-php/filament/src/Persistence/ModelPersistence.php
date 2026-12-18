@@ -45,6 +45,8 @@ class ModelPersistence
 
     protected ?Closure $saveUsing = null;
 
+    protected ?Closure $createUsing = null;
+
     protected ?Closure $afterSave = null;
 
     protected ?Closure $afterCreate = null;
@@ -169,6 +171,13 @@ class ModelPersistence
         return $this;
     }
 
+    public function createUsing(?Closure $callback): static
+    {
+        $this->createUsing = $callback;
+
+        return $this;
+    }
+
     /** @internal */
     public function withOrderColumn(?string $column): static
     {
@@ -257,6 +266,10 @@ class ModelPersistence
 
         if ($related && $this->afterSave !== null) {
             throw new LogicException('Related persistence cannot configure an afterSave() hook.');
+        }
+
+        if ($related && $this->createUsing !== null) {
+            throw new LogicException('Related persistence cannot configure a createUsing() hook.');
         }
 
         if (! isset($this->model)) {
@@ -791,9 +804,9 @@ class ModelPersistence
                 $ownership?->associate($saved);
             }
 
-            $success = $record === null && $owner !== null ? $owner->save($saved) : $saved->save();
-
-            if (! $success) {
+            if ($record === null && $this->createUsing !== null) {
+                $saved = $this->checkedRecord($context->evaluate($this->createUsing, parameters: ['data' => $data, 'subject' => $saved]), $connection);
+            } elseif (! ($record === null && $owner !== null ? $owner->save($saved) : $saved->save())) {
                 throw new SaveRejectedException('The model rejected the persistence write.');
             }
         }

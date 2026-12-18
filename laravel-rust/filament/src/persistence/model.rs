@@ -90,6 +90,12 @@ impl RelationshipBinding {
                         }
                     }
                 };
+                let problem = problem.or_else(|| {
+                    (persistence.after_save.is_some() || persistence.create.is_some()).then(|| {
+                        "related persistence cannot configure an after_save or create_using hook"
+                            .to_owned()
+                    })
+                });
                 // A filtered-out record would leave a singular relationship looking empty, so
                 // saving would add a second record.
                 let problem = problem.or_else(|| {
@@ -216,8 +222,7 @@ pub struct ModelPersistence<M: Model> {
     attributes: Vec<Arc<dyn Attribute<M>>>,
     related: Vec<Related<M>>,
     save: Option<Save<M>>,
-    // Registration needs the mapped builder to set a non-serializable `PasswordHash`.
-    pub(crate) create: Option<Create<M>>,
+    create: Option<Create<M>>,
     after_save: Option<AfterSave>,
     after_create: Option<AfterWrite>,
     after_update: Option<AfterWrite>,
@@ -749,6 +754,23 @@ impl<M: Model> ModelPersistence<M> {
         self
     }
 
+    /// Replaces the insert of a new record with `create`, which receives the builder that holds
+    /// its mapped attributes, server values and owning relationship, and returns the created
+    /// record. Use it to set a column that can't be form state, such as a `PasswordHash`, or to
+    /// find an existing record before inserting. It doesn't run when [`Self::save_using`]
+    /// replaces the write, and related mappings can't use it.
+    #[must_use]
+    pub fn create_using<F, Fut>(mut self, create: F) -> Self
+    where
+        F: Fn(Context, CreateBuilder<M>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<M>> + Send + 'static,
+    {
+        self.create = Some(Arc::new(move |context, builder| {
+            Box::pin(create(context, builder))
+        }));
+        self
+    }
+
     /// Runs after a root transaction commits, with its saved record available.
     /// Use it for an edit-route or server-session continuation. An error here
     /// cannot roll back committed data. Related mappings cannot use this hook.
@@ -1161,6 +1183,11 @@ impl<M: Model> ModelPersistence<M> {
         if self.after_save.is_some() {
             return Err(laravel::Error::msg(
                 "related persistence cannot configure an after_save hook",
+            ));
+        }
+        if self.create.is_some() {
+            return Err(laravel::Error::msg(
+                "related persistence cannot configure a create_using hook",
             ));
         }
         self.check()

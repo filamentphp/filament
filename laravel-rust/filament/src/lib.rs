@@ -72,7 +72,7 @@ pub use width::Width;
 pub mod __private {
     pub use crate::forms::{AfterStateUpdated, FieldTransform, RuleShortcut};
     #[cfg(feature = "database")]
-    pub use crate::forms::{DatabaseRuleSettings, ModifyRule};
+    pub use crate::forms::{DatabaseRuleSettings, ModifyQuery, ModifyRule};
     pub use laravel;
     pub use serde;
     pub use serde_json;

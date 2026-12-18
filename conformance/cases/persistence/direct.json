@@ -14,7 +14,10 @@
             "request": {
                 "method": "POST",
                 "path": "/admin/persistence",
-                "headers": { "X-Filament-Form": "direct", "X-Persistence-Access": "denied" },
+                "headers": {
+                    "X-Filament-Form": "direct",
+                    "X-Persistence-Access": "denied"
+                },
                 "json": { "headline": "Denied" }
             },
             "response": { "status": 403 }

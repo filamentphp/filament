@@ -271,7 +271,23 @@ forms.NewTextInput("post_id").
 	})
 ```
 
-Laravel Go models have no global scopes, so the rule checks every row of the table.
+Laravel Go models have no global scopes, so the rule checks every row of the table. To query the model through `ctx.NewQuery()`, which a [tenant panel](../panels/tenancy#querying-models-for-the-current-tenant) filters to the current tenant, use `ScopedExists()` instead. It searches the same column, and you may modify its query with `ScopedExistsModifyQueryUsing()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+forms.NewTextInput("title").
+	ScopedExists[models.Post]().
+	ScopedExistsModifyQueryUsing(func(ctx *filament.Context, query *model.Builder[models.Post]) *model.Builder[models.Post] {
+		return query.WhereEq("is_active", true)
+	})
+```
 
 ### Filled
 
@@ -741,7 +757,25 @@ forms.NewTextInput("email").
 	})
 ```
 
-Laravel Go models have no global scopes, so the rule checks every row of the table, including soft-deleted ones unless you filter them out.
+Laravel Go models have no global scopes, so the rule checks every row of the table, including soft-deleted ones unless you filter them out. To query the model through `ctx.NewQuery()`, which a [tenant panel](../panels/tenancy#querying-models-for-the-current-tenant) filters to the current tenant, use `ScopedUnique()` instead. It searches the same column and ignores the same record, and you may modify its query with `ScopedUniqueModifyQueryUsing()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+forms.NewTextInput("email").
+	ScopedUnique[models.User]().
+	ScopedUniqueModifyQueryUsing(func(ctx *filament.Context, query *model.Builder[models.User]) *model.Builder[models.User] {
+		return query.WhereNull("deleted_at")
+	})
+```
+
+Filament only counts the modified query's records that the tenant query also returns, so an `OrWhere()` or a union can't match another tenant's records.
 
 ### ULID
 
