@@ -6,6 +6,10 @@ return [
 
     'direction' => 'ltr',
 
+    'skip_to_content' => [
+        'label' => 'Перейти к содержимому',
+    ],
+
     'actions' => [
 
         'billing' => [
@@ -18,6 +22,7 @@ return [
 
         'open_database_notifications' => [
             'label' => 'Открыть уведомления',
+            'label_with_unread_count' => '{1} Уведомления, :count непрочитанное уведомление|[2,*] Уведомления, непрочитанных: :count',
         ],
 
         'open_user_menu' => [
@@ -38,6 +43,8 @@ return [
 
         'theme_switcher' => [
 
+            'label' => 'Тема',
+
             'dark' => [
                 'label' => 'Включить темный режим',
             ],
@@ -52,6 +59,13 @@ return [
 
         ],
 
+    ],
+    'navigation' => [
+        'label' => 'Навигация на боковой панели',
+    ],
+
+    'topbar' => [
+        'label' => 'Верхняя панель',
     ],
 
     'avatar' => [

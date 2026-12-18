@@ -16,8 +16,13 @@ return [
 
             'label' => 'Группы',
 
+            'group' => [
+                'label' => 'Группа',
+            ],
+
             'block' => [
                 'label' => 'Дизъюнкция (ИЛИ)',
+                'picker_group' => 'Логика',
                 'or' => 'ИЛИ',
             ],
 
@@ -36,6 +41,8 @@ return [
     ],
 
     'no_rules' => '(Нет правил)',
+
+    'max_rules_reached_tooltip' => 'Достигнуто максимальное количество правил: :count.',
 
     'item_separators' => [
         'and' => 'И',

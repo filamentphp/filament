@@ -8,10 +8,34 @@ return [
 
         'heading' => 'Столбцы',
 
+        'position' => 'Позиция :position из :count.',
+
+        'position_in_group' => 'Позиция :position из :count в группе :group.',
+
+        'reordered' => ':column перемещен на позицию :position из :count.',
+
+        'reordered_deferred' => ':column перемещен на позицию :position из :count. Примените столбцы, чтобы сохранить изменения.',
+
+        'reordered_in_group' => ':column перемещен на позицию :position из :count в группе :group.',
+
+        'reordered_in_group_deferred' => ':column перемещен на позицию :position из :count в группе :group. Примените столбцы, чтобы сохранить изменения.',
+
         'actions' => [
 
             'apply' => [
                 'label' => 'Применить столбцы',
+            ],
+
+            'move_up' => [
+                'label' => 'Переместить :column вверх',
+            ],
+
+            'move_down' => [
+                'label' => 'Переместить :column вниз',
+            ],
+
+            'reorder' => [
+                'label' => 'Переместить столбец',
             ],
 
             'reset' => [
@@ -26,6 +50,22 @@ return [
 
         'actions' => [
             'label' => 'Действие|Действия',
+        ],
+
+        'editable' => [
+            'saving' => 'Сохранение изменения...',
+            'saved' => 'Изменение сохранено.',
+            'failure' => 'Не удалось подтвердить сохранение. Обновите страницу, прежде чем пробовать снова.',
+            'unavailable' => 'Этот элемент больше нельзя изменить.',
+        ],
+
+        'icon' => [
+
+            'boolean' => [
+                'true' => 'Да',
+                'false' => 'Нет',
+            ],
+
         ],
 
         'select' => [
@@ -117,6 +157,18 @@ return [
             'label' => 'Изменить порядок',
         ],
 
+        'reorder_record' => [
+            'label' => 'Переместить элемент :key',
+        ],
+
+        'move_record_up' => [
+            'label' => 'Переместить :label вверх',
+        ],
+
+        'move_record_down' => [
+            'label' => 'Переместить :label вниз',
+        ],
+
         'filter' => [
             'label' => 'Фильтр',
         ],
@@ -131,6 +183,10 @@ return [
 
         'column_manager' => [
             'label' => 'Переключить столбцы',
+        ],
+
+        'toggle_record_content' => [
+            'label' => 'Развернуть/свернуть элемент :key',
         ],
 
     ],
@@ -222,7 +278,16 @@ return [
 
     ],
 
+    'loading' => 'Загрузка...',
+
     'reorder_indicator' => 'Перетягивайте записи, чтобы изменить порядок.',
+
+    'reordering' => [
+        'position' => ':label, позиция :position из :count.',
+        'moved' => ':label перемещено на позицию :position из :count.',
+    ],
+
+    'result_count' => '{0} Нет результатов|{1} :count результат|[2,*] Результатов: :count',
 
     'selection_indicator' => [
 

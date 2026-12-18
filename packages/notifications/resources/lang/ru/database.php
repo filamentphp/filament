@@ -8,6 +8,8 @@ return [
 
         'heading' => 'Уведомления',
 
+        'unread_label' => 'Непрочитанное уведомление',
+
         'actions' => [
 
             'clear' => [

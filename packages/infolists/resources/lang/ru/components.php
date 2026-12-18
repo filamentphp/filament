@@ -17,6 +17,11 @@ return [
 
         ],
 
+        'icon' => [
+            'true' => 'Да',
+            'false' => 'Нет',
+        ],
+
         'key_value' => [
 
             'columns' => [

@@ -6,6 +6,12 @@ return [
 
     'builder' => [
 
+        'reordering' => [
+            'item' => 'Блок',
+            'position' => ':label, позиция :position из :count',
+            'moved' => ':label перемещено на позицию :position из :count',
+        ],
+
         'actions' => [
 
             'clone' => [
@@ -106,9 +112,19 @@ return [
 
         ],
 
+        'block_picker' => [
+
+            'no_search_results_message' => 'Нет блоков, соответствующих вашему запросу.',
+
+            'search_prompt' => 'Поиск блоков',
+
+        ],
+
     ],
 
     'checkbox_list' => [
+
+        'required_description' => 'Выберите хотя бы один вариант.',
 
         'actions' => [
 
@@ -124,9 +140,55 @@ return [
 
     ],
 
+    'color_picker' => [
+
+        'panel_label' => 'Выбор цвета',
+
+    ],
+
+    'date_time_picker' => [
+
+        'month_select' => [
+            'label' => 'Месяц',
+        ],
+
+        'year_input' => [
+            'label' => 'Год',
+        ],
+
+        'hour_input' => [
+            'label' => 'Час',
+        ],
+
+        'minute_input' => [
+            'label' => 'Минута',
+        ],
+
+        'second_input' => [
+            'label' => 'Секунда',
+        ],
+
+    ],
+
     'file_upload' => [
 
+        'placeholder' => 'Файлы не загружены',
+
+        'actions' => [
+
+            'download' => [
+                'label' => 'Скачать',
+            ],
+
+            'open' => [
+                'label' => 'Открыть в новой вкладке',
+            ],
+
+        ],
+
         'editor' => [
+
+            'label' => 'Редактор изображений',
 
             'actions' => [
 
@@ -264,8 +326,28 @@ return [
                 'label' => 'Удалить строку',
             ],
 
+            'move_down' => [
+                'label' => 'Переместить вниз',
+            ],
+
+            'move_up' => [
+                'label' => 'Переместить вверх',
+            ],
+
             'reorder' => [
                 'label' => 'Переместить строку',
+            ],
+
+        ],
+
+        'columns' => [
+
+            'actions' => [
+                'label' => 'Действия',
+            ],
+
+            'reorder' => [
+                'label' => 'Изменить порядок',
             ],
 
         ],
@@ -280,6 +362,12 @@ return [
                 'label' => 'Значение',
             ],
 
+        ],
+
+        'reordering' => [
+            'row' => 'Строка',
+            'position' => ':label, позиция :position из :count',
+            'moved' => ':label перемещено на позицию :position из :count',
         ],
 
     ],
@@ -340,6 +428,24 @@ return [
     ],
 
     'repeater' => [
+
+        'reordering' => [
+            'item' => 'Элемент',
+            'position' => ':label, позиция :position из :count',
+            'moved' => ':label перемещено на позицию :position из :count',
+        ],
+
+        'columns' => [
+
+            'actions' => [
+                'label' => 'Действия',
+            ],
+
+            'reorder' => [
+                'label' => 'Изменить порядок',
+            ],
+
+        ],
 
         'actions' => [
 
@@ -427,6 +533,10 @@ return [
 
                 ],
 
+            ],
+
+            'close_panel' => [
+                'label' => 'Закрыть панель',
             ],
 
             'custom_block' => [
@@ -590,6 +700,29 @@ return [
                 ],
 
             ],
+
+        ],
+
+        'custom_blocks' => [
+
+            'actions' => [
+
+                'delete' => [
+                    'label' => 'Удалить блок',
+                ],
+
+                'edit' => [
+                    'label' => 'Изменить блок',
+                ],
+
+            ],
+
+            'no_search_results_message' => 'Нет блоков, соответствующих вашему запросу.',
+
+            'search_label' => 'Поиск блоков',
+
+            'search_prompt' => 'Поиск блоков',
+
         ],
 
         'file_attachments_accepted_file_types_message' => 'Загружаемые файлы должны быть типа: :values.',
@@ -603,6 +736,10 @@ return [
             'no_search_results_message' => 'Нет вариантов, соответствующих вашему запросу.',
             'search_prompt' => 'Введите текст для поиска...',
             'searching_message' => 'Поиск...',
+        ],
+
+        'toolbar' => [
+            'label' => 'Панель инструментов редактора',
         ],
 
         'tools' => [
@@ -665,6 +802,10 @@ return [
 
         'actions' => [
 
+            'clear' => [
+                'label' => 'Очистить выбор',
+            ],
+
             'create_option' => [
 
                 'label' => 'Создать',
@@ -709,12 +850,18 @@ return [
 
             ],
 
+            'remove_option' => [
+                'label' => 'Удалить :label',
+            ],
+
         ],
 
         'boolean' => [
             'true' => 'Да',
             'false' => 'Нет',
         ],
+
+        'error_message' => 'Не удалось загрузить варианты. Пожалуйста, попробуйте еще раз.',
 
         'loading_message' => 'Загрузка...',
 
@@ -726,7 +873,11 @@ return [
 
         'placeholder' => 'Выбрать вариант',
 
+        'required_description' => 'Выберите вариант.',
+
         'searching_message' => 'Поиск...',
+
+        'search_label' => 'Поиск',
 
         'search_prompt' => 'Введите текст для поиска...',
 
@@ -743,6 +894,11 @@ return [
         ],
 
         'placeholder' => 'Новый тег',
+
+        'tag_added' => 'Добавлено: :tag',
+
+        'tag_removed' => 'Удалено: :tag',
+
     ],
 
     'text_input' => [
@@ -767,6 +923,8 @@ return [
     ],
 
     'toggle_buttons' => [
+
+        'required_description' => 'Выберите хотя бы один вариант.',
 
         'boolean' => [
             'true' => 'Да',
