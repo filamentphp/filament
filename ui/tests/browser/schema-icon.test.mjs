@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { expect } from 'playwright/test'
 
 import { addTheme } from './fixtures/accessibility.mjs'
+import { heroiconPath } from './fixtures/icon.mjs'
 import { checkAccessibility, schemaPage } from './schema-page.mjs'
 
 test('standalone icons choose the matching artwork and stay decorative without a name', async (context) => {
@@ -142,16 +143,26 @@ test('a standalone icon follows form expressions without becoming a control', as
     await addTheme(page)
     await page.addStyleTag({ content: ':root { --brand: #1c398e; }' })
     const graphic = page.locator('.fi-sc-icon svg')
+    const path = graphic.locator('path')
+    const clock = heroiconPath('20/solid/clock')
+    await expect(path).toHaveAttribute('d', clock)
     await expect(graphic).toHaveCSS('width', '20px')
     await expect(page.getByRole('img')).toHaveCount(0)
+
     const name = page.getByRole('textbox')
     await name.fill('Ada')
     const complete = page.getByRole('img', { name: 'Complete' })
+    await expect(path).toHaveAttribute(
+        'd',
+        heroiconPath('24/solid/check-circle'),
+    )
     await expect(complete).toHaveCSS('color', 'rgb(28, 57, 142)')
     await expect(graphic).toHaveCSS('width', '32px')
     await page.keyboard.press('Tab')
     await expect(complete).toBeFocused()
+
     await name.clear()
+    await expect(path).toHaveAttribute('d', clock)
     await expect(page.locator('.fi-sc-icon[tabindex]')).toHaveCount(0)
     await expect(graphic).not.toHaveCSS('color', 'rgb(28, 57, 142)')
 })
