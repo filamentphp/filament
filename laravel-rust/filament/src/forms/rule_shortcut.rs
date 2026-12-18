@@ -824,16 +824,16 @@ pub(crate) fn sibling_repeater_item_states(context: &Context, name: &str) -> Vec
 /// A submitted scalar or list as JSON. Objects and files never match another item's value, so
 /// they become `null`.
 fn json(value: &InputValue) -> Value {
-    if let Some(boolean) = value.as_bool() {
-        Value::Bool(boolean)
-    } else if let Some(number) = value.as_number() {
-        serde_json::to_value(number).unwrap_or(Value::Null)
-    } else if let Some(text) = value.as_str() {
-        Value::String(text.to_owned())
-    } else if let Some(values) = value.as_array() {
-        Value::Array(values.iter().map(json).collect())
-    } else {
-        Value::Null
+    match value {
+        value if let Some(boolean) = value.as_bool() => Value::Bool(boolean),
+        value if let Some(number) = value.as_number() => {
+            serde_json::to_value(number).unwrap_or(Value::Null)
+        }
+        value if let Some(text) = value.as_str() => Value::String(text.to_owned()),
+        value if let Some(values) = value.as_array() => {
+            Value::Array(values.iter().map(json).collect())
+        }
+        _ => Value::Null,
     }
 }
 
