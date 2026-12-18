@@ -1738,15 +1738,21 @@ async fn upload_and_metadata_requests_need_same_origin_or_the_session_xsrf_token
             .clone()
             .header("sec-fetch-site", "cross-site")
             .await
-            .assert_status(419);
+            .assert_status(403)
+            .assert_header("x-csrf-error", "token-mismatch");
 
         let without_metadata = request.header("sec-fetch-site", "");
-        without_metadata.clone().await.assert_status(419);
+        without_metadata
+            .clone()
+            .await
+            .assert_status(403)
+            .assert_header("x-csrf-error", "token-mismatch");
         without_metadata
             .clone()
             .header("x-xsrf-token", "invalid")
             .await
-            .assert_status(419);
+            .assert_status(403)
+            .assert_header("x-csrf-error", "token-mismatch");
         without_metadata
             .header("x-xsrf-token", &token)
             .await
@@ -1797,7 +1803,8 @@ async fn the_advertised_route_preserves_query_context_and_uses_panel_middleware_
         .header("x-pass", "1")
         .header("sec-fetch-site", "cross-site")
         .await
-        .assert_status(419);
+        .assert_status(403)
+        .assert_header("x-csrf-error", "token-mismatch");
     request()
         .header("x-pass", "1")
         .header("x-owner", "member")

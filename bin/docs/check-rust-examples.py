@@ -27,7 +27,7 @@ edition = "2024"
 
 [dependencies]
 filament-laravel = {{ path = "{repository / "laravel-rust/filament"}", features = ["database"] }}
-laravel = {{ version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite"] }}
+laravel = {{ version = "0.4", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite"] }}
 serde = {{ version = "1", features = ["derive"] }}
 serde_json = "1"
 ''')

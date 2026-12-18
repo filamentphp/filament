@@ -487,6 +487,8 @@ async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
                     name: "tenant".to_owned(),
                     value: key,
                     field: field.map(str::to_owned),
+                    // Extractors only matter when parent parameters scope the lookup.
+                    extractors: Arc::from([]),
                 };
                 #[expect(
                     clippy::disallowed_methods,

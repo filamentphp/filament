@@ -548,7 +548,7 @@ async fn a_panel_replaces_only_its_base_group_and_retains_additions_and_native_p
         .header("sec-fetch-site", "cross-site")
         .json(body.clone())
         .await
-        .assert_status(419);
+        .assert_status(403);
     let submitted = app
         .post("/staff/settings")
         .header("x-pass", "1")

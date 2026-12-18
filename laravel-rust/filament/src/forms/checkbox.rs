@@ -158,7 +158,7 @@ struct Boolean;
 
 impl ValidationRule for Boolean {
     fn validate(&self, field: &RuleField<'_>) -> impl Future<Output = Result<(), RuleError>> {
-        ready(if matches!(field.value, Some(InputValue::Bool(_))) {
+        ready(if field.value.is_some_and(InputValue::is_bool) {
             Ok(())
         } else {
             Err(field.reject("The :attribute field must be true or false."))
