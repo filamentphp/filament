@@ -747,7 +747,8 @@ func TestPersistenceSaveUsingTakesPrecedenceOverCreateUsing(t *testing.T) {
 		CreateUsing(func(*filament.Context, *persistedArticle, db.Values) error { return errors.New("replaced insert") }).
 		SaveUsing(func(ctx *filament.Context, input struct {
 			Title string `json:"title"`
-		}) (*persistedArticle, error) {
+		},
+		) (*persistedArticle, error) {
 			article := &persistedArticle{Title: input.Title, Owner: "custom"}
 
 			return article, model.Create(ctx, article)
