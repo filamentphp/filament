@@ -160,6 +160,18 @@ export const ButtonGroup: Story = {
                     { buttonGroup: true },
                 ),
                 actionGroup(
+                    'View',
+                    [
+                        button('List', {
+                            outlined: true,
+                            icon: 'heroicon-list-bullet',
+                        }),
+                        button('Board', { outlined: true }),
+                        button('Calendar', { outlined: true }),
+                    ],
+                    { buttonGroup: true },
+                ),
+                actionGroup(
                     'Export',
                     [
                         button('CSV', { icon: 'heroicon-arrow-down-tray' }),

@@ -2,14 +2,16 @@
     @apply flex flex-wrap items-center gap-3;
 }
 
-/* Joined buttons share one outline and elevation, with square inner corners and a divider between neighbors. */
+/* Joined buttons have square inner corners and a single edge between neighbors. Solid buttons share the group's outline and elevation, while outlined buttons keep their own borders. */
 .fi-btn-group {
     @apply flex;
 
     & > .fi-sc {
         @apply rounded-fi isolate flex-nowrap gap-0;
 
-        box-shadow: var(--fi-control-shadow);
+        &:has(.fi-btn-solid) {
+            box-shadow: var(--fi-control-shadow);
+        }
 
         /* Secondary buttons share one outline. Solid fills have none, like a single solid button. */
         &:has(.fi-btn-secondary) {
@@ -17,7 +19,7 @@
         }
 
         /* Solid fills share one inner edge, drawn over the group rather than around each button. */
-        &:not(:has(.fi-btn-secondary)) {
+        &:has(.fi-btn-solid):not(:has(.fi-btn-secondary)) {
             @apply relative;
 
             &::after {
@@ -35,7 +37,9 @@
 
         & > .fi-btn {
             @apply flex-1 rounded-none;
+        }
 
+        & > .fi-btn-solid {
             box-shadow: none;
             outline-color: transparent;
         }
@@ -48,24 +52,31 @@
             @apply rounded-e-fi;
         }
 
-        &:not(:first-child) > .fi-btn {
-            border-inline-start: var(--fi-border-width) solid
-                var(--fi-surface-ring-color);
-        }
+        &:not(:first-child) {
+            & > .fi-btn-solid {
+                border-inline-start: var(--fi-border-width) solid
+                    var(--fi-surface-ring-color);
+            }
 
-        /* A solid fill takes a divider in its own label color. */
-        &:not(:first-child) > .fi-btn-solid:not(.fi-btn-secondary) {
-            border-inline-start-color: color-mix(
-                in oklab,
-                var(--fi-button-color) 25%,
-                transparent
-            );
+            /* A solid fill takes a divider in its own label color. */
+            & > .fi-btn-solid:not(.fi-btn-secondary) {
+                border-inline-start-color: color-mix(
+                    in oklab,
+                    var(--fi-button-color) 25%,
+                    transparent
+                );
+            }
+
+            /* Neighboring borders overlap into one. */
+            &:has(> .fi-btn-outlined) {
+                margin-inline-start: calc(var(--fi-border-width) * -1);
+            }
         }
     }
 
     /* The group moves and lifts as one, and a focused button's ring shows above its neighbors. */
     & .fi-btn {
-        &:hover:not(:disabled, [aria-disabled='true']) {
+        &.fi-btn-solid:hover:not(:disabled, [aria-disabled='true']) {
             box-shadow: none;
             outline-color: transparent;
         }
