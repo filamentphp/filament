@@ -7,7 +7,9 @@ use Filament\Support\Commands\Concerns\CanCachePanelComponents;
 use Illuminate\Console\Command;
 use Symfony\Component\Console\Attribute\AsCommand;
 
-#[AsCommand(name: 'filament:optimize')]
+#[AsCommand(
+    name: 'filament:optimize',
+)]
 class OptimizeCommand extends Command
 {
     use CanCachePanelComponents;

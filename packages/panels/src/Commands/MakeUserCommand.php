@@ -18,10 +18,13 @@ use Symfony\Component\Console\Input\InputOption;
 use function Laravel\Prompts\password;
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-user', aliases: [
-    'filament:make-user',
-    'filament:user',
-])]
+#[AsCommand(
+    name: 'make:filament-user',
+    aliases: [
+        'filament:make-user',
+        'filament:user',
+    ],
+)]
 class MakeUserCommand extends Command
 {
     use HasPanel;

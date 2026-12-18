@@ -36,10 +36,13 @@ use function Laravel\Prompts\info;
 use function Laravel\Prompts\suggest;
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-resource', aliases: [
-    'filament:make-resource',
-    'filament:resource',
-])]
+#[AsCommand(
+    name: 'make:filament-resource',
+    aliases: [
+        'filament:make-resource',
+        'filament:resource',
+    ],
+)]
 class MakeResourceCommand extends Command
 {
     use CanAskForResource;

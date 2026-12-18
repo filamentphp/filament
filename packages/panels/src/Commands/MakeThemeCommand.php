@@ -17,10 +17,13 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputOption;
 
-#[AsCommand(name: 'make:filament-theme', aliases: [
-    'filament:make-theme',
-    'filament:theme',
-])]
+#[AsCommand(
+    name: 'make:filament-theme',
+    aliases: [
+        'filament:make-theme',
+        'filament:theme',
+    ],
+)]
 class MakeThemeCommand extends Command
 {
     use CanConfigureVite;

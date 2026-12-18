@@ -14,13 +14,16 @@ use Symfony\Component\Console\Input\InputOption;
 
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-livewire-schema', aliases: [
-    'filament:infolist-schema',
-    'filament:livewire-schema',
-    'make:filament-infolist-schema',
-    'make:infolist-schema',
-    'make:livewire-schema',
-])]
+#[AsCommand(
+    name: 'make:filament-livewire-schema',
+    aliases: [
+        'filament:infolist-schema',
+        'filament:livewire-schema',
+        'make:filament-infolist-schema',
+        'make:infolist-schema',
+        'make:livewire-schema',
+    ],
+)]
 class MakeLivewireSchemaCommand extends Command
 {
     use CanAskForLivewireComponentLocation;

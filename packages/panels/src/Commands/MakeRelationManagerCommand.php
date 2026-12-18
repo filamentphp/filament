@@ -36,10 +36,13 @@ use function Laravel\Prompts\select;
 use function Laravel\Prompts\suggest;
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-relation-manager', aliases: [
-    'filament:make-relation-manager',
-    'filament:relation-manager',
-])]
+#[AsCommand(
+    name: 'make:filament-relation-manager',
+    aliases: [
+        'filament:make-relation-manager',
+        'filament:relation-manager',
+    ],
+)]
 class MakeRelationManagerCommand extends Command
 {
     use CanAskForRelatedModel;
