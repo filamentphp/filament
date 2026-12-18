@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import { expect } from 'playwright/test'
 
-import { addTheme } from './fixtures/accessibility.mjs'
 import { heroiconPath } from './fixtures/icon.mjs'
 import { checkAccessibility, schemaPage } from './schema-page.mjs'
 
@@ -37,7 +36,6 @@ test('standalone icons choose the matching artwork and stay decorative without a
             props: { icon: 'unknown', color: 'primary', tooltip: 'Unknown' },
         },
     ])
-    await addTheme(page)
 
     const decorative = page.locator('.fi-sc-icon[aria-hidden="true"] svg')
     await expect(decorative).toHaveCount(sizes.length)
@@ -88,7 +86,6 @@ test('a standalone icon uses its tooltip as a name or adds it to the existing de
             },
         },
     ])
-    await addTheme(page)
 
     const account = page.getByRole('img', { name: 'Account' })
     const pending = page.getByRole('img', { name: 'Pending' })
@@ -140,7 +137,6 @@ test('a standalone icon follows form expressions without becoming a control', as
             ],
         },
     ])
-    await addTheme(page)
     await page.addStyleTag({ content: ':root { --brand: #1c398e; }' })
     const graphic = page.locator('.fi-sc-icon svg')
     const path = graphic.locator('path')
