@@ -13,7 +13,9 @@ use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputOption;
 
-#[AsCommand(name: 'filament:upgrade-directory-structure-to-v4')]
+#[AsCommand(
+    name: 'filament:upgrade-directory-structure-to-v4',
+)]
 class UpgradeDirectoryStructureToV4Command extends Command
 {
     protected $description = 'Upgrade Filament directory structure from v3 to v4';

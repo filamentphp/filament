@@ -13,11 +13,14 @@ use Symfony\Component\Console\Input\InputOption;
 
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-schema', aliases: [
-    'filament:infolist',
-    'filament:schema',
-    'make:filament-infolist',
-])]
+#[AsCommand(
+    name: 'make:filament-schema',
+    aliases: [
+        'filament:infolist',
+        'filament:schema',
+        'make:filament-infolist',
+    ],
+)]
 class MakeSchemaCommand extends Command
 {
     use CanAskForComponentLocation;

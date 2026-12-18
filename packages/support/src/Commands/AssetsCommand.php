@@ -8,7 +8,9 @@ use Illuminate\Console\Command;
 use Illuminate\Filesystem\Filesystem;
 use Symfony\Component\Console\Attribute\AsCommand;
 
-#[AsCommand(name: 'filament:assets')]
+#[AsCommand(
+    name: 'filament:assets',
+)]
 class AssetsCommand extends Command
 {
     use CanManipulateFiles;

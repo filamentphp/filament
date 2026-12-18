@@ -17,9 +17,12 @@ use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\suggest;
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-form', aliases: [
-    'filament:form',
-])]
+#[AsCommand(
+    name: 'make:filament-form',
+    aliases: [
+        'filament:form',
+    ],
+)]
 class MakeFormCommand extends Command
 {
     use CanAskForComponentLocation;

@@ -16,11 +16,14 @@ use Symfony\Component\Console\Input\InputOption;
 use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-table-column', aliases: [
-    'filament:column',
-    'filament:table-column',
-    'make:table-column',
-])]
+#[AsCommand(
+    name: 'make:filament-table-column',
+    aliases: [
+        'filament:column',
+        'filament:table-column',
+        'make:table-column',
+    ],
+)]
 class MakeColumnCommand extends Command
 {
     use CanAskForComponentLocation;

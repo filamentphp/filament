@@ -15,14 +15,17 @@ use Symfony\Component\Console\Input\InputOption;
 
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-form-field', aliases: [
-    'filament:field',
-    'filament:form-field',
-    'forms:field',
-    'forms:make-field',
-    'make:filament-field',
-    'make:form-field',
-])]
+#[AsCommand(
+    name: 'make:filament-form-field',
+    aliases: [
+        'filament:field',
+        'filament:form-field',
+        'forms:field',
+        'forms:make-field',
+        'make:filament-field',
+        'make:form-field',
+    ],
+)]
 class MakeFieldCommand extends Command
 {
     use CanAskForComponentLocation;

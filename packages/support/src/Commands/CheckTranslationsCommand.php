@@ -19,7 +19,9 @@ use function Laravel\Prompts\info;
 use function Laravel\Prompts\table;
 use function Laravel\Prompts\warning;
 
-#[AsCommand(name: 'filament:check-translations')]
+#[AsCommand(
+    name: 'filament:check-translations',
+)]
 class CheckTranslationsCommand extends Command implements PromptsForMissingInput
 {
     protected $description = 'Check for missing and removed translations';

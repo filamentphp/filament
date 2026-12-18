@@ -17,9 +17,12 @@ use function Filament\Support\discover_app_classes;
 use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\suggest;
 
-#[AsCommand(name: 'make:filament-exporter', aliases: [
-    'filament:exporter',
-])]
+#[AsCommand(
+    name: 'make:filament-exporter',
+    aliases: [
+        'filament:exporter',
+    ],
+)]
 class MakeExporterCommand extends Command
 {
     use CanAskForComponentLocation;

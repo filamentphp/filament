@@ -18,10 +18,13 @@ use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\suggest;
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-livewire-table', aliases: [
-    'filament:livewire-table',
-    'make:livewire-table',
-])]
+#[AsCommand(
+    name: 'make:filament-livewire-table',
+    aliases: [
+        'filament:livewire-table',
+        'make:livewire-table',
+    ],
+)]
 class MakeLivewireTableCommand extends Command
 {
     use CanAskForLivewireComponentLocation;

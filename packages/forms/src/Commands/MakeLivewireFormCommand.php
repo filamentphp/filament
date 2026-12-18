@@ -19,10 +19,13 @@ use function Laravel\Prompts\select;
 use function Laravel\Prompts\suggest;
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-livewire-form', aliases: [
-    'filament:livewire-form',
-    'make:livewire-form',
-])]
+#[AsCommand(
+    name: 'make:filament-livewire-form',
+    aliases: [
+        'filament:livewire-form',
+        'make:livewire-form',
+    ],
+)]
 class MakeLivewireFormCommand extends Command
 {
     use CanAskForLivewireComponentLocation;

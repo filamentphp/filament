@@ -15,9 +15,12 @@ use Symfony\Component\Console\Input\InputOption;
 
 use function Laravel\Prompts\confirm;
 
-#[AsCommand(name: 'filament:install', aliases: [
-    'install:filament',
-])]
+#[AsCommand(
+    name: 'filament:install',
+    aliases: [
+        'install:filament',
+    ],
+)]
 class InstallCommand extends Command
 {
     use CanGeneratePanels;
