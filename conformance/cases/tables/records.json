@@ -2,7 +2,11 @@
     "description": "A standalone table displays custom cells, reloads the selected page and opens a record by stable key, never by position.",
     "steps": [
         {
-            "request": { "method": "GET", "path": "/admin/tables", "headers": { "X-Inertia": "true" } },
+            "request": {
+                "method": "GET",
+                "path": "/admin/tables",
+                "headers": { "X-Inertia": "true" }
+            },
             "response": {
                 "status": 200,
                 "json": {
@@ -18,15 +22,33 @@
                                     "key": "recent",
                                     "props": {
                                         "columns": [
-                                            { "name": "name", "label": "Name", "sortable": false },
-                                            { "name": "status", "label": "Status", "sortable": false }
+                                            {
+                                                "name": "name",
+                                                "label": "Name",
+                                                "sortable": false
+                                            },
+                                            {
+                                                "name": "status",
+                                                "label": "Status",
+                                                "sortable": false
+                                            }
                                         ],
                                         "records": [
                                             {
                                                 "key": "p7",
                                                 "cells": [
-                                                    { "type": "text-column", "props": { "state": "Oak" } },
-                                                    { "type": "status-column", "props": { "state": "open" } }
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "Oak"
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "status-column",
+                                                        "props": {
+                                                            "state": "open"
+                                                        }
+                                                    }
                                                 ]
                                             }
                                         ],
@@ -69,28 +91,87 @@
             "request": {
                 "method": "POST",
                 "path": "/admin/tables",
-                "json": { "component": "recent", "method": "getRecords", "arguments": { "page": 1, "filters": {}, "sort": null, "direction": "asc", "perPage": 10 } }
+                "json": {
+                    "component": "recent",
+                    "method": "getRecords",
+                    "arguments": {
+                        "page": 1,
+                        "filters": {},
+                        "sort": null,
+                        "direction": "asc",
+                        "perPage": 10
+                    }
+                }
             },
-            "response": { "status": 200, "json": { "result": { "$etc": true, "total": 1, "records": [{ "$etc": true, "key": "p7" }] } } }
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "total": 1,
+                        "records": [{ "$etc": true, "key": "p7" }]
+                    }
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/admin/tables", "json": { "component": "recent", "method": "openRecord", "arguments": { "key": "p7" } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/tables",
+                "json": {
+                    "component": "recent",
+                    "method": "openRecord",
+                    "arguments": { "key": "p7" }
+                }
+            },
             "response": { "status": 200, "json": { "result": "/projects/p7" } }
         },
         {
-            "request": { "method": "POST", "path": "/admin/tables", "json": { "component": "recent", "method": "openRecord", "arguments": { "key": "0" } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/tables",
+                "json": {
+                    "component": "recent",
+                    "method": "openRecord",
+                    "arguments": { "key": "0" }
+                }
+            },
             "response": { "status": 404 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/tables", "json": { "component": "recent", "method": "getRecords", "arguments": { "sort": "status" } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/tables",
+                "json": {
+                    "component": "recent",
+                    "method": "getRecords",
+                    "arguments": { "sort": "status" }
+                }
+            },
             "response": { "status": 422 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/tables", "json": { "component": "recent", "method": "getRecords", "arguments": { "filters": { "status": "open" } } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/tables",
+                "json": {
+                    "component": "recent",
+                    "method": "getRecords",
+                    "arguments": { "filters": { "status": "open" } }
+                }
+            },
             "response": { "status": 422 }
         },
         {
-            "request": { "method": "POST", "path": "/admin/tables", "json": { "component": "recent", "method": "getRecords", "arguments": { "page": 2 } } },
+            "request": {
+                "method": "POST",
+                "path": "/admin/tables",
+                "json": {
+                    "component": "recent",
+                    "method": "getRecords",
+                    "arguments": { "page": 2 }
+                }
+            },
             "response": { "status": 422 }
         }
     ]

@@ -400,8 +400,14 @@ func TestTableControlsAndRowsShareAnAuthorizedListResolutionEvenOnEmptyPages(t *
 		t.Fatalf("got %d size, %d sort, %d option and %d scope calls, want two each", sizes, sorts, choices, restrictions)
 	}
 	for _, arguments := range []map[string]any{
-		{"sort": "budget"}, {"sort": "status"}, {"sort": "summary"}, {"direction": "random"}, {"page": 0}, {"perPage": 10},
-		{"filters": map[string]any{"cost": "1"}}, {"filters": map[string]any{"stage": "unknown"}},
+		{"sort": "budget"},
+		{"sort": "status"},
+		{"sort": "summary"},
+		{"direction": "random"},
+		{"page": 0},
+		{"perPage": 10},
+		{"filters": map[string]any{"cost": "1"}},
+		{"filters": map[string]any{"stage": "unknown"}},
 	} {
 		client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil)).AssertStatus(422)
 	}
