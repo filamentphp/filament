@@ -43,7 +43,7 @@ Reusing a definition must preserve access restrictions and each interface's rule
 
 An order's total might appear in an edit form, a refund dialog, a table, an import, and an agent tool. Instead of repeating its label, validation rules, and access checks in each place, you can describe it once as an **attribute** of the order.
 
-Attributes belong to the subject a form or table works with, not to a resource or panel. Models, settings, and other data structures can all define them. Every resource, page, and action working with orders uses the same attributes, including two resources for the same model in different panels.
+You define the attributes of one kind of record together, apart from any form, table, resource, or panel. Models, settings, and other data structures can all have them, and the record doesn't need to know where its attributes are defined. Every resource, page, and action working with orders can use the same attributes, including two resources for the same model in different panels.
 
 An attribute holds the facts that stay true wherever the field appears:
 
@@ -58,15 +58,15 @@ An attribute holds the facts that stay true wherever the field appears:
 
 Each component still decides how to present the field: its layout, which control it shows, when it updates, and when it's visible. Filament infers what it can, such as a field's type, whether it can be empty, and the options of an enumeration, so an attribute only needs facts that can't be inferred. An attribute with no extra facts is still valid.
 
-Components don't use attributes unless you ask them to. A component built in the usual way has only the settings you give it. A component built from an attribute starts from the attribute's facts, and anything you set on the component overrides them for that component only. Building from an attribute that doesn't exist, or without a subject that defines attributes, is a configuration error, never a silent fallback. A misspelled name can't quietly lose its validation rules.
+Components don't use attributes unless you point them at one. A component built from a field name has only the settings you give it, even when an attribute with that name exists. A component built from an attribute refers to it directly, never through a name, so a misspelled attribute can't quietly lose its validation rules. The component keeps the attribute: anything you set on the component wins, the attribute supplies whatever you didn't set, and Filament infers the rest. Validation rules add up rather than replace each other, so a refund dialog can require a smaller total than the edit form allows.
 
-Access is the exception. Restrictions on who can view or update an attribute apply wherever its value is [read](reading-data.md#field-access-and-representation) or written, including through components built without the attribute.
+This includes access. Restrictions on who can view or update an attribute apply to components built from it and to the resource's API and agent tools. A column built from the field name doesn't know about them, so restrictions that must hold everywhere belong in the record's access rules too, as [field access](reading-data.md#field-access-and-representation) describes.
 
-Each implementation decides how you refer to an attribute, whether by name or by a reference its language can check.
+Each implementation decides how you define attributes and refer to them, using a reference its language can check.
 
 ### Resource APIs and agent tools
 
-A resource's API and agent tools take their fields from the attributes of its records, not from its tables, forms, or infolists. Adding a column to a table or a step to a form never changes what API clients rely on. A resource whose records define no attributes has no derived API, though you can still build one yourself.
+A resource's API and agent tools take their fields from the attributes the resource names for its records, not from its tables, forms, or infolists. Adding a column to a table or a step to a form never changes what API clients rely on. A resource that names no attributes has no derived API, though you can still build one yourself.
 
 By default, the API and agent tools work like the UI. Reads include every attribute the caller can view, and creates and updates accept every attribute the caller can update. The resource's existing access rules decide whether the caller can create or update a record at all. You restrict individual attributes only where you need to, and you can choose a narrower set for any endpoint, such as fewer attributes in a list than in a single record.
 
