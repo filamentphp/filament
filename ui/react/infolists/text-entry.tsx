@@ -346,6 +346,7 @@ function TextEntryValue({
                         : undefined
                 }
                 copyLabel={copyable ? `Copy ${plain}` : undefined}
+                copyFeedback={feedback}
             />
             {copyable && (
                 <span

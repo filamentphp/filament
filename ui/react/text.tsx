@@ -118,6 +118,7 @@ export function Text({
                         tooltip={tooltip ?? null}
                         onCopy={() => void copy(plain)}
                         copyLabel={`Copy ${plain}`}
+                        copyFeedback={feedback}
                     />
                     <span
                         role="status"
