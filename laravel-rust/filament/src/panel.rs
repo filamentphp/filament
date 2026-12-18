@@ -668,28 +668,50 @@ fn register_api_routes<User>(
         (accounts.protect_api)(&mut middleware, Arc::clone(&panel), Arc::clone(accounts));
     }
     app.routing().api(move |route| {
+        // On a tenant panel, the API follows the same tenant route, domain and middleware as
+        // pages, outside page routing and its continuation signing.
+        let mount = |route: &mut Router, routes: &dyn Fn(&mut Router, &str)| {
+            if panel.has_tenancy() {
+                panel.tenant_routes.api_routes(route, &panel, routes);
+            } else {
+                routes(route, &format!("/{}", panel.id));
+            }
+        };
         if panel.open_api {
-            let path = format!("/{}/openapi.json", panel.id);
-            let panel = Arc::clone(&panel);
             route
-                .get(&path, move |request: Request| async move {
-                    let mut document =
-                        open_api::document(&request, &panel.id, &panel.resources).await?;
-                    if let Some(modify) = &panel.modify_open_api {
-                        document = (modify.0)(&request, document);
-                    }
-                    Ok::<_, laravel::Error>(Json(document))
-                })
                 .middleware(json_api::document)
-                .middleware(middleware.clone());
+                .middleware(middleware.clone())
+                .group(|route| {
+                    mount(route, &|route, prefix| {
+                        let panel = Arc::clone(&panel);
+                        route.get(
+                            &format!("{prefix}/openapi.json"),
+                            move |request: Request| async move {
+                                let mut document = open_api::document(
+                                    &request,
+                                    &panel.id,
+                                    &panel.resources,
+                                    panel.tenant_routes.domain(),
+                                )
+                                .await?;
+                                if let Some(modify) = &panel.modify_open_api {
+                                    document = (modify.0)(&request, document);
+                                }
+                                Ok::<_, laravel::Error>(Json(document))
+                            },
+                        );
+                    });
+                });
         }
         route
             .middleware(json_api::negotiate)
             .middleware(middleware)
             .group(|route| {
-                for resource in &panel.resources {
-                    Arc::clone(&resource.definition).api_routes(route, &panel.id);
-                }
+                mount(route, &|route, prefix| {
+                    for resource in &panel.resources {
+                        Arc::clone(&resource.definition).api_routes(route, prefix);
+                    }
+                });
             });
     });
 }

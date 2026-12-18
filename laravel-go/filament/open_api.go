@@ -66,6 +66,15 @@ func (p *Panel) openAPIDocument(r *web.Request) *web.Response {
 		"paths":      paths,
 		"components": map[string]any{"schemas": map[string]any{"Errors": openAPIErrors()}},
 	}
+	if p.HasTenancy() && p.tenancy.domain != "" {
+		// Paths are relative to the tenant's domain, which the route URI omits.
+		scheme, _, _ := strings.Cut(r.Root(), "://")
+		port := strings.TrimPrefix(r.Host, r.Hostname())
+		document["servers"] = []any{map[string]any{
+			"url":       scheme + "://" + tenantParameter.ReplaceAllString(p.tenancy.domain, "{tenant}") + port,
+			"variables": map[string]any{"tenant": map[string]any{"default": r.PathValue("tenant")}},
+		}}
+	}
 	if p.modifyOpenAPI != nil {
 		var err error
 		document, err = p.modifyOpenAPI(r, document)

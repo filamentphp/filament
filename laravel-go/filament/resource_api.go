@@ -66,7 +66,6 @@ func (a resourceAPI) routes() []apiRoute {
 }
 
 func (p *Panel) registerAPIRoutes(route *routing.Router, _ *config.Config) {
-	route = route.Prefix("/" + p.id)
 	requireUser := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
 		// Shared middleware may assume the session guard is installed on web routes.
 		if auth.ID(r) == "" {
@@ -80,8 +79,11 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, _ *config.Config) {
 		if p.auth != nil {
 			router = router.Middleware(p.auth.protect(""))
 		}
+		// On a tenant panel, the API follows the tenant route, domain and
+		// middleware that pages do, outside page routing and its signing.
+		router, prefix := p.tenantGroup(router, "/"+p.id)
 
-		return router
+		return router.Prefix(prefix)
 	}
 	if p.hasOpenAPI {
 		protected(openAPIResponse).Get(openAPIPath, p.openAPIDocument)

@@ -4,7 +4,7 @@ use filament::actions::Action;
 use filament::navigation::NavigationGroup;
 use filament::resources::{RecordList, Resource};
 use filament::schemas::EmptyState;
-use filament::tables::{Table, TextColumn};
+use filament::tables::TextColumn;
 use filament::{Heroicon, Panel};
 use laravel::session::Session;
 use laravel::time::Timestamp;
@@ -56,8 +56,8 @@ fn projects() -> Resource<Project, Session> {
                 Project::owner.eq(session.get::<String>("project-owner").unwrap_or_default()),
             )
         })
-        .table(
-            Table::new()
+        .table(|table| {
+            table
                 .columns([
                     TextColumn::new(Project::name).sortable(true),
                     TextColumn::new(Project::updated_at)
@@ -78,8 +78,8 @@ fn projects() -> Resource<Project, Session> {
                                 .icon(Heroicon::Plus)
                                 .url("/admin/projects"),
                         ))
-                }),
-        )
+                })
+        })
         .lists([(
             "saved",
             RecordList::new().filter(|session: &Session| {

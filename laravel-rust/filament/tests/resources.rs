@@ -866,55 +866,51 @@ fn a_query_table_rejects_custom_records() {
 }
 
 #[test]
-fn a_resource_page_table_rejects_records_and_list_settings() {
-    type Configure = fn(Table) -> Table;
-    let projects = Resource::<Project, User>::new(Project::query);
-    let settings: [(&str, Configure); 7] = [
-        ("records", |table| table.query(Project::query())),
-        ("records", |table| {
-            table.records(|_, _| async { Ok(Vec::new()) })
-        }),
-        ("filters", |table| {
-            table.filters([Filter::new(Project::status)])
-        }),
-        ("sorting", |table| table.default_sort(Project::name)),
-        ("sorting", |table| {
-            table.default_sort_direction(Direction::Desc)
-        }),
-        ("page sizes", |table| table.paginated([5, 10])),
-        ("page sizes", |table| {
-            table.default_pagination_page_option(5)
-        }),
-    ];
-    for (setting, configure) in settings {
-        let table = projects.get_table();
-        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| configure(table)))
-            .expect_err(setting);
-        let message = panic
-            .downcast_ref::<String>()
-            .expect("formatted panic message");
-        assert_eq!(
-            message,
-            &format!(
-                "configure {setting} in the resource's `table()`, not on the table `get_table()` returns"
-            )
-        );
-    }
-}
-
-#[test]
 #[should_panic(expected = "a resource supplies its table's records and list")]
 fn a_resource_table_definition_rejects_a_query() {
-    let _ = Resource::new(Project::query).table(Table::new().query(Project::query()));
+    let _ =
+        Resource::<Project, User>::new(Project::query).table(|table| table.query(Project::query()));
+}
+
+#[laravel::test]
+async fn a_page_may_change_a_resource_tables_list_settings_and_replace_its_query() {
+    let projects = Resource::<Project, User>::new(Project::query).table(|table| {
+        table
+            .columns([TextColumn::new(Project::name)])
+            .paginated([2])
+    });
+    let content = [
+        projects
+            .get_table()
+            .paginated([5])
+            .default_sort_direction(Direction::Desc),
+        projects
+            .get_table()
+            .key("replaced")
+            .query(Project::query().filter(Project::id.eq(3_u64))),
+    ];
+    let panel = Panel::new("admin")
+        .resources([projects])
+        .pages([Page::new("settings").content(content)]);
+    let app = table_app(panel);
+    app.scope(seed).await.expect("seed projects");
+    app.get(common::PAGE)
+        .acting_as(&member(1, 7))
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.paginationPageOptions", json!([5]))
+        .equals("page.schema.0.props.records.0.key", "8")
+        .equals("page.schema.1.props.total", 1)
+        .equals("page.schema.1.props.records.0.key", "3");
 }
 
 #[laravel::test]
 async fn a_mounted_table_can_disable_or_replace_the_resources_record_url() {
-    let projects = Resource::<_, User>::new(Project::query).table(
-        Table::new()
+    let projects = Resource::<_, User>::new(Project::query).table(|table| {
+        table
             .columns([TextColumn::new(Project::name)])
-            .record_url("/projects"),
-    );
+            .record_url("/projects")
+    });
     let table = || projects.get_table();
     let page = Page::new("settings").content([
         table(),
@@ -958,16 +954,19 @@ async fn a_mounted_table_can_disable_or_replace_the_resources_record_url() {
 
 #[laravel::test]
 async fn a_resource_page_table_reads_through_the_registered_resource_with_its_slug() {
-    let registered = scoped_projects().table(
-        Table::new()
+    let registered =
+        scoped_projects().table(|table| table.columns([TextColumn::new(Project::name)]));
+    // The page's table and its URL come from this resource; its records from the registered one.
+    let unscoped = Resource::<Project, User>::new(Project::query).table(|table| {
+        table
             .columns([TextColumn::new(Project::name)])
-            .record_url("/projects"),
-    );
-    let unscoped = Resource::<Project, User>::new(Project::query)
-        .table(Table::new().columns([TextColumn::new(Project::name)]));
+            .record_url("/projects")
+    });
     let other_access = Resource::<Project, Access>::new(Project::query)
-        .table(Table::new().columns([TextColumn::new(Project::name)]));
-    let missing = Resource::<Project, User>::new(Project::query).slug("missing");
+        .table(|table| table.columns([TextColumn::new(Project::name)]));
+    let missing = Resource::<Project, User>::new(Project::query)
+        .slug("missing")
+        .table(|table| table.columns([TextColumn::new(Project::name)]));
     let pages = [
         Page::new("settings").content([unscoped.get_table()]),
         Page::new("other").content([other_access.get_table_from_extension()]),
@@ -1011,7 +1010,7 @@ async fn a_resource_page_table_reads_through_the_registered_resource_with_its_sl
 }
 
 #[laravel::test]
-async fn a_bound_table_resolves_its_named_list_once_and_rechecks_access_when_opening_a_row() {
+async fn a_bound_table_resolves_its_named_list_once_and_rechecks_the_page_when_opening_a_row() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&calls);
     let projects = Resource::new(Project::query)
@@ -1022,8 +1021,9 @@ async fn a_bound_table_resolves_its_named_list_once_and_rechecks_access_when_ope
         })
         .list(RecordList::new().default_pagination_page_option(2))
         .lists([("active", RecordList::new().filter(Project::active.eq(true)))])
-        .table(
-            Table::new()
+        .table(move |table| {
+            let counter = Arc::clone(&counter);
+            table
                 .columns((
                     TextColumn::new(Project::name).sortable(true),
                     Column::custom(Project::status, "status-column"),
@@ -1039,9 +1039,9 @@ async fn a_bound_table_resolves_its_named_list_once_and_rechecks_access_when_ope
                 .record_url(|_, record: Record<String>| async move {
                     assert_eq!(record.attributes.len(), 2);
                     Ok(format!("/projects/{}", record.key))
-                }),
-        );
-    let table = projects.get_table_from_extension().list("active");
+                })
+        });
+    let table = projects.get_table_for_list_from_extension("active");
     let panel = Panel::new("admin")
         .middleware(membership)
         .resources([projects])
@@ -1081,13 +1081,20 @@ async fn a_bound_table_resolves_its_named_list_once_and_rechecks_access_when_ope
             .assert_json_path("result.columns.0.sortable", true)
             .assert_json_path("result.paginationPageOptions", json!([5, 2]));
         assert_eq!(calls.load(Ordering::Relaxed), 2);
-        for key in ["1", "2", "3", "4", "06"] {
+        for key in ["1", "2", "3", "06"] {
             app.post(common::PAGE)
                 .acting_as(&user)
                 .json(call("openRecord", json!({"key":key})))
                 .await
                 .assert_not_found();
         }
+        // The table checks the page, not the record policy, before opening a row.
+        app.post(common::PAGE)
+            .acting_as(&user)
+            .json(call("openRecord", json!({"key":"4"})))
+            .await
+            .assert_ok()
+            .assert_json_path("result", "/projects/4");
         app.post(common::PAGE)
             .acting_as(&user)
             .json(call("openRecord", json!({"key":"1", "page":2})))
@@ -1106,15 +1113,15 @@ async fn a_bound_table_resolves_its_named_list_once_and_rechecks_access_when_ope
 }
 
 #[laravel::test]
-async fn a_mounted_table_overrides_the_resource_empty_state_and_heading_independently() {
-    let projects = Resource::<Project, User>::new(Project::query).table(
-        Table::new()
+async fn a_page_table_overrides_or_clears_the_resource_empty_state_and_heading_independently() {
+    let projects = Resource::<Project, User>::new(Project::query).table(|table| {
+        table
             .columns([TextColumn::new(Project::name)])
             .empty_state_heading("No projects")
             .empty_state(|_, empty_state: EmptyState| async move {
                 Ok(empty_state.description("Create a project."))
-            }),
-    );
+            })
+    });
     let content = [
         projects
             .get_table()
@@ -1142,7 +1149,7 @@ async fn a_mounted_table_overrides_the_resource_empty_state_and_heading_independ
         )
         .equals(
             "page.schema.0.schema.0.schema.0.props.description",
-            "Create a project.",
+            Value::Null,
         )
         .equals(
             "page.schema.1.schema.0.schema.0.props.heading",
@@ -1160,8 +1167,8 @@ async fn only_direct_bindings_infer_attributes_and_explicit_lists_override_table
     app.scope(async || {
         seed().await?;
         let projects = Resource::new(Project::query)
-            .table(
-                Table::new()
+            .table(|table| {
+                table
                     .columns((
                         TextColumn::new(Project::name)
                             .sortable(true)
@@ -1173,8 +1180,8 @@ async fn only_direct_bindings_infer_attributes_and_explicit_lists_override_table
                     ))
                     .filters([Filter::new(Project::status)])
                     .default_sort("name")
-                    .paginated([2]),
-            )
+                    .paginated([2])
+            })
             .list(RecordList::new().filters(|(): &(), filters: Vec<_>| {
                 assert_eq!(filters.len(), 1);
                 filters
@@ -1230,7 +1237,7 @@ async fn only_direct_bindings_infer_attributes_and_explicit_lists_override_table
 }
 
 #[laravel::test]
-async fn page_columns_cannot_expand_the_users_projection_and_text_filters_keep_the_column_type() {
+async fn a_resource_table_reads_its_bound_columns_and_text_filters_keep_the_column_type() {
     let projects = Resource::<Project, User>::new(Project::query)
         .attributes([
             Attribute::new("name").sortable(true),
@@ -1238,8 +1245,8 @@ async fn page_columns_cannot_expand_the_users_projection_and_text_filters_keep_t
             Attribute::new("budget"),
             Attribute::new("status").readable(false),
         ])
-        .table(
-            Table::new()
+        .table(|table| {
+            table
                 .columns((
                     TextColumn::new(Project::name),
                     TextColumn::new("budget"),
@@ -1250,8 +1257,8 @@ async fn page_columns_cannot_expand_the_users_projection_and_text_filters_keep_t
                     Filter::new(Project::budget),
                     Filter::new(Project::active),
                     Filter::new("stage").attribute("status"),
-                ]),
-        );
+                ])
+        });
     let content = [
         projects.get_table(),
         projects.get_table().key("custom").columns((
@@ -1272,10 +1279,14 @@ async fn page_columns_cannot_expand_the_users_projection_and_text_filters_keep_t
             .acting_as(&user)
             .await
             .assert_inertia()
-            .equals("page.schema.0.props.columns.0.sortable", true)
+            .equals("page.schema.0.props.columns.0.sortable", false)
+            .equals("page.schema.0.props.columns.3.sortable", true)
             .equals(
                 "page.schema.1.props.columns",
-                json!([{"name":"name", "label":"Name", "sortable":false}]),
+                json!([
+                    {"name":"name", "label":"Name", "sortable":false},
+                    {"name":"status", "label":"Status", "sortable":false},
+                ]),
             );
         let call =
             |component, arguments| common::call(component, "getRecords", arguments, json!({}));
@@ -1292,12 +1303,7 @@ async fn page_columns_cannot_expand_the_users_projection_and_text_filters_keep_t
             .assert_json_path("result.filters.1.props.name", "active");
         for (component, arguments, field) in [
             ("custom", json!({"sort":"name"}), "sort"),
-            ("projects", json!({"sort":"status"}), "sort"),
-            (
-                "projects",
-                json!({"filters":{"stage":"open"}}),
-                "filters.stage",
-            ),
+            ("projects", json!({"sort":"name"}), "sort"),
             (
                 "projects",
                 json!({"filters":{"active":"wrong"}}),

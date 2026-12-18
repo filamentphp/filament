@@ -8,7 +8,7 @@ A `Table` displays a [resource list](../resources/overview), [records from a que
 
 When the surrounding form refreshes or saves, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters. You can't enable [real-time updates](../schemas/realtime) on a table or on a layout containing it. Enable them on a sibling component or on the surrounding edit form.
 
-Use `table()` on the resource to define its columns and list defaults. This example uses the `Project` model and signed-in `User` from the [resources guide](../resources/overview#defining-a-resource), with an additional `active: bool` field on `Project`:
+Use `table()` on the resource to configure its columns and list defaults. The callback receives a table without columns. This example uses the `Project` model and signed-in `User` from the [resources guide](../resources/overview#defining-a-resource), with an additional `active: bool` field on `Project`:
 
 ```rust
 use filament::resources::filters::SelectFilter;
@@ -19,7 +19,7 @@ use crate::models::{Project, User};
 
 fn projects() -> Resource<Project, User> {
     Resource::new(Project::query)
-        .table(Table::new()
+        .table(|table: Table<User>| table
             .columns((
                 TextColumn::new(Project::name)
                     .sortable(true),
@@ -40,51 +40,48 @@ This example lets every caller read all projects. [Restrict the resource](../res
 
 ## Displaying a resource table
 
-Register the resource on the panel, then add its `get_table()` to a [page](../panels/pages). Use `list()` to select a [named list](../resources/overview#defining-named-lists) instead of the default:
+Register the resource on the panel, then add its `get_table()` to a [page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `get_table_for_list()`:
 
 ```rust
 use filament::resources::Resource;
 use filament::{Page, Panel};
-use laravel::auth::Authenticate;
 
 use crate::models::{Project, User};
 
-fn panel(projects: Resource<Project, User>) -> Panel {
+fn panel(projects: Resource<Project, User>) -> Panel<User> {
     let overview = Page::new("overview")
-        .content([projects
-            .get_table()
-            .list("active")]);
+        .content([projects.get_table_for_list("active")]);
 
     Panel::new("admin")
-        .middleware(Authenticate)
+        .login::<User>()
         .resources([projects])
         .pages([overview])
 }
 ```
 
-If middleware provides a [verified membership](../resources/overview#reading-records-with-a-verified-membership), use `get_table_from_extension()` instead. Filament reads the signed-in user or membership again on each request.
+The resource fills the table's `query()` with the list's records from the resource registered on the current panel, so that panel's restrictions and tenancy apply. If the panel has no resource with the same slug, model and caller types, the read fails.
 
-The table reads records through the resource registered on the current panel, so that panel's restrictions and tenancy apply. If the panel has no resource with the same slug, model and caller types, the read fails.
+If middleware provides a [verified membership](../resources/overview#reading-records-with-a-verified-membership), use `get_table_from_extension()` or `get_table_for_list_from_extension()` instead. Filament reads the signed-in user or membership again on each request.
 
-Naming a list doesn't add a page or tab. The table uses the resource slug as its key, or `table` for a standalone table. Use `key("active-projects")` to distinguish tables for the same resource on one page.
+Naming a list doesn't add a page or tab. The table uses the resource slug as its key. Use `key("active-projects")` to distinguish tables for the same resource on one page.
 
-A page may change the table's columns, key, list, empty state and record URL. Configure records, filters, sorting and page sizes on the resource; setting them on the table `get_table()` returns panics.
+The returned table is an ordinary table, so a page may change any of its settings. Replacing its `query()` replaces the resource's records.
 
 Use the schema's [visibility settings](../schemas/overview#hiding-components) and [column spans](../schemas/layouts#grid-column-spans) on the mounted table. Set `id()` and `extra_attributes()` to customize its outer element.
 
 ### Inferring resource attributes and lists
 
-`TextColumn::new("name")` and `TextColumn::new(Project::name)` display the same attribute. Unless you declare [attributes](../resources/overview#restricting-attributes), the resource's bound columns supply the readable attributes for both `find()` and `paginate()`.
+`TextColumn::new("name")` and `TextColumn::new(Project::name)` display the same attribute. Unless you declare [attributes](../resources/overview#restricting-attributes), the resource's bound columns supply the readable attributes for both `find()` and `paginate()`. An explicit declaration, even an empty list or a callback, replaces that inference.
 
-The bound column names also supply the list's default `only()` selection. Calling `columns()` on the page replaces the displayed columns without declaring new resource attributes. Filament omits bound columns outside the list's readable selection.
+The bound column names also supply the list's default `only()` selection. If you declare `budget` for individual lookups but leave it out of the table, add it to `only()` to include it in a list.
 
 ### Filtering and sorting records
 
-`Filter` displays a text input and `SelectFilter` displays a select. The controls keep their state separate from a surrounding form. Configure [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) on the resource, not the page.
+`filters()` displays a select for `SelectFilter` and a text input for `Filter`. The controls keep their state separate from a surrounding form. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
 
 Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
 
-With inferred attributes, `sortable(true)` allows sorting by a bound column. With explicit attributes, the attribute must allow sorting. Use `sortable(false)` on a column to disable sorting in the table without changing that attribute's permissions for other readers.
+`sortable(true)` makes the column sortable in the table. For `find()`, `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
 
 ## Customizing headings
 
@@ -93,7 +90,7 @@ Use `label()` to change a column heading and `empty_state_heading()` to replace 
 ```rust
 use filament::tables::{Table, TextColumn};
 
-fn projects<A>() -> Table<A> {
+fn projects() -> Table {
     Table::new()
         .columns([TextColumn::new("name")
             .label("Project")])
@@ -114,7 +111,7 @@ use filament::tables::Table;
 
 use crate::models::{Project, User};
 
-fn projects_table(projects: &Resource<Project, User>) -> Table {
+fn projects_table(projects: &Resource<Project, User>) -> Table<User> {
     projects
         .get_table()
         .empty_state(|_, empty_state: EmptyState| async move {
@@ -134,7 +131,7 @@ use filament::tables::Table;
 
 use crate::models::{Project, User};
 
-fn projects_table(projects: &Resource<Project, User>) -> Table {
+fn projects_table(projects: &Resource<Project, User>) -> Table<User> {
     projects
         .get_table()
         .empty_state(Text::new("No matching projects."))
@@ -143,7 +140,7 @@ fn projects_table(projects: &Resource<Project, User>) -> Table {
 
 If the table is inside a form, use an action with a modal form to collect input. The empty state can't contain a nested form or fields bound to the surrounding form.
 
-Use `without_empty_state()` to remove a customization and restore the resource or table default.
+Use `without_empty_state()` to remove a customization and restore the default.
 
 ## Formatting a column
 
@@ -185,7 +182,7 @@ Callbacks receive the original integers. Filament sends integers outside JavaScr
 
 ## Opening records
 
-Use `record_url("/projects")` to open the same URL for every row, or pass a callback to choose a URL for each record. Filament reloads the selected page and checks resource record access before passing the projected row to the callback:
+Use `record_url("/projects")` to open the same URL for every row, or pass a callback to choose a URL for each record. Filament checks that the record still belongs to the selected page before passing the projected row to the callback:
 
 ```rust
 use filament::resources::Record;
@@ -202,7 +199,7 @@ fn link_projects<A>(table: Table<A>) -> Table<A> {
 
 The key is a string, including for numeric model keys. Validate untrusted destinations and authorize the destination independently.
 
-Use `without_record_url()` on a mounted table to disable navigation, including a URL inherited from the resource.
+Use `without_record_url()` on a page's table to disable a link inherited from the resource.
 
 ## Displaying records from a query
 

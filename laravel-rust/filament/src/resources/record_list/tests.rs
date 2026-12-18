@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::resources::filters::{Filter, SelectFilter};
 use crate::resources::{Api, Attribute, InvalidSelection, RecordList, Resource};
-use crate::tables::{Direction, Table, TextColumn};
+use crate::tables::{Direction, TextColumn};
 
 #[model]
 struct Project {
@@ -53,16 +53,16 @@ fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> laravel::Res
 fn an_api_cap_removes_sort_and_filter_targets_only_after_validating_the_list() -> laravel::Result<()>
 {
     // tenantquery:allow query: An unregistered resource reads no tenant-owned records.
-    let projects = Resource::new(Project::query).table(
-        Table::new()
+    let projects = Resource::new(Project::query).table(|table| {
+        table
             .columns([
                 TextColumn::new(Project::name).sortable(true),
                 TextColumn::new(Project::status),
             ])
             .filters([Filter::new("title").attribute(Project::name)])
             .default_sort(Project::name)
-            .default_sort_direction(Direction::Desc),
-    );
+            .default_sort_direction(Direction::Desc)
+    });
     let api = Api::new().only([Project::status]);
     let query = projects.paginate(&()).for_api(&api);
     let (list, fields) = query.selection(&query.layers()?, Some(&|_| true))?;
@@ -92,11 +92,8 @@ fn an_api_cap_removes_sort_and_filter_targets_only_after_validating_the_list() -
 #[test]
 fn an_api_list_needs_compatible_page_sizes_and_a_permitted_default() -> laravel::Result<()> {
     // tenantquery:allow query: An unregistered resource reads no tenant-owned records.
-    let projects = Resource::new(Project::query).table(
-        Table::new()
-            .paginated([5, 10])
-            .default_pagination_page_option(5),
-    );
+    let projects = Resource::new(Project::query)
+        .table(|table| table.paginated([5, 10]).default_pagination_page_option(5));
     let api = Api::new().default_list(RecordList::new().paginated([25, 50]));
     let query = projects.paginate(&()).for_api(&api).per_page(25);
     assert!(query.selection(&query.layers()?, None).is_err());

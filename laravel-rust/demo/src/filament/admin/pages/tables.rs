@@ -72,7 +72,7 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
             }),
         Section::new("Your saved project")
             .contained(false)
-            .schema([projects.get_table_from_extension().list("saved")]),
+            .schema([projects.get_table_for_list_from_extension("saved")]),
         Section::new("Project tasks")
             .contained(false)
             .schema([Table::new()

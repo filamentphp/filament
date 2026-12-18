@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use filament::actions::Action;
 use filament::forms::{FileUpload, Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation};
-use filament::resources::Resource;
+use filament::resources::{Record, Resource};
 use filament::schemas::{Method, Section, Text};
 use filament::tables::{Table, TextColumn};
 use filament::{Context, HasTenants, Page, Panel, Realtime, Subject, Upload};
@@ -758,30 +758,142 @@ async fn an_action_reads_the_original_project_through_the_panels_current_scope()
 }
 
 #[laravel::test]
-async fn a_resource_table_reads_only_the_current_tenants_records() {
-    let projects = Arc::new(
+async fn scopes_resource_tables_to_the_current_tenant_unless_the_resource_opts_out() {
+    fn table(table: Table<User>) -> Table<User> {
+        table.columns([TextColumn::new(Project::id)]).record_url(
+            |_, record: Record<String>| async move { Ok(format!("/projects/{}", record.key)) },
+        )
+    }
+    let projects = Resource::<_, User>::new(Project::query).table(table);
+    let sponsored = Resource::<_, User>::new(Project::query)
+        .slug("sponsored")
+        .tenant_ownership_relationship_name("sponsor")
+        .table(table);
+    let shared = Resource::<_, User>::new(Project::query)
+        .slug("catalogue")
+        .scope_to_tenant(false)
+        .table(table);
+    let page = Page::new("projects").content([
+        projects.get_table(),
+        sponsored.get_table(),
+        shared.get_table(),
+    ]);
+    let app = app([panel()
+        .resources([projects, sponsored, shared])
+        .pages([page])]);
+    let cases = app.scope(seed_projects).await.unwrap();
+    for visit in cases["visits"].as_array().unwrap() {
+        if visit["status"] != 200 {
+            continue;
+        }
+        let url = methods_url(&app, visit["path"].as_str().unwrap()).await;
+        let read = |table: &str, method: &str, arguments: Value| {
+            app.post(&url).acting_as(&member()).json(common::call(
+                table,
+                method,
+                arguments,
+                json!({}),
+            ))
+        };
+        let keys = |body: Value| -> Value {
+            body["result"]["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|record| json!(record["key"].as_str().unwrap().parse::<u64>().unwrap()))
+                .collect()
+        };
+        let response = read("projects", "getRecords", json!({})).await;
+        response.assert_ok();
+        assert_eq!(keys(response.json()), visit["projects"]);
+        let response = read("sponsored", "getRecords", json!({})).await;
+        response.assert_ok();
+        assert_eq!(keys(response.json()), visit["sponsored"]);
+        read("catalogue", "getRecords", json!({}))
+            .await
+            .assert_ok()
+            .assert_json_path("result.total", visit["catalogue"].clone());
+        let key = |list: &str| visit[list][0].to_string();
+        read("projects", "openRecord", json!({"key": key("projects")}))
+            .await
+            .assert_ok();
+        read("projects", "openRecord", json!({"key": key("sponsored")}))
+            .await
+            .assert_not_found();
+    }
+}
+
+#[laravel::test]
+async fn serves_the_resource_api_and_its_open_api_document_under_the_tenant_route() {
+    fn table(table: Table<User>) -> Table<User> {
+        table.columns([TextColumn::new(Project::sponsor_id)])
+    }
+    let app = app([panel().open_api(true).resources([
         Resource::<_, User>::new(Project::query)
-            .table(Table::new().columns([TextColumn::new(Project::name)])),
-    );
-    let page = Page::new("projects").content([projects.get_table()]);
-    let app = app([panel().resources([projects]).pages([page])]);
-    app.scope(seed_projects).await.unwrap();
-    for (tenant, keys) in [("north", json!(["11", "13"])), ("south", json!(["12"]))] {
-        let response = app
-            .get(format!("/app/{tenant}/projects"))
+            .table(table)
+            .api(true),
+        Resource::<_, User>::new(Project::query)
+            .slug("catalogue")
+            .scope_to_tenant(false)
+            .table(table)
+            .api(true),
+    ])]);
+    let cases = app.scope(seed_projects).await.unwrap();
+    let get = |path: String| {
+        app.get(path)
             .acting_as(&member())
-            .await;
-        let page = response.assert_ok().assert_inertia();
-        let found: Vec<_> = page
-            .prop("page.schema.0.props.records")
-            .unwrap()
+            .header("Accept", "application/vnd.api+json")
+    };
+    for visit in cases["visits"].as_array().unwrap() {
+        let path = visit["path"].as_str().unwrap();
+        let tenant = path.trim_start_matches("/app/").split('/').next().unwrap();
+        let status = u16::try_from(visit["status"].as_u64().unwrap()).unwrap();
+        let response = get(format!("/api/app/{tenant}/projects")).await;
+        response.assert_status(status);
+        if status != 200 {
+            continue;
+        }
+        let ids: Value = response.json()["data"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|record| record["key"].clone())
+            .map(|record| json!(record["id"].as_str().unwrap().parse::<u64>().unwrap()))
             .collect();
-        assert_eq!(Value::from(found), keys, "{tenant}");
+        assert_eq!(ids, visit["projects"]);
+        get(format!("/api/app/{tenant}/catalogue"))
+            .await
+            .assert_ok()
+            .assert_json_count_at(
+                "data",
+                usize::try_from(visit["catalogue"].as_u64().unwrap()).unwrap(),
+            );
+        get(format!(
+            "/api/app/{tenant}/projects/{}",
+            visit["projects"][0]
+        ))
+        .await
+        .assert_ok();
+        get(format!(
+            "/api/app/{tenant}/projects/{}",
+            visit["sponsored"][0]
+        ))
+        .await
+        .assert_not_found();
     }
+
+    get("/api/app/projects".to_owned()).await.assert_not_found();
+    let response = app
+        .get("/api/app/north/openapi.json")
+        .acting_as(&member())
+        .header("Accept", "application/json")
+        .await;
+    response.assert_ok();
+    let paths = &response.json()["paths"];
+    assert!(paths.get("/api/app/{tenant}/projects/{key}").is_some());
+    assert_eq!(
+        paths["/api/app/{tenant}/projects"]["get"]["parameters"][0],
+        json!({"name": "tenant", "in": "path", "required": true, "schema": {"type": "string"}})
+    );
 }
 
 #[laravel::test]
@@ -1082,6 +1194,45 @@ async fn drafts_and_live_subscriptions_keep_the_served_alias_but_not_a_new_viewe
         Ok(())
     })
     .await
+}
+
+#[laravel::test]
+async fn the_open_api_document_names_the_tenant_domain_as_a_server_variable() {
+    let app = app([
+        panel()
+            .tenant_domain("{tenant:slug}.example.com")
+            .open_api(true),
+        Panel::new("office")
+            .login::<User>()
+            .can_access_panel(true)
+            .tenant::<Organization>()
+            .tenant_domain("{tenant:slug}")
+            .open_api(true),
+    ]);
+    app.scope(seed).await.unwrap();
+    let document = async |url: &str| {
+        let response = app
+            .get(url)
+            .acting_as(&member())
+            .header("Accept", "application/json")
+            .await;
+        response.assert_ok();
+        response.json()
+    };
+    let servers =
+        document("http://north.example.com:8080/api/app/openapi.json").await["servers"].clone();
+    assert_eq!(
+        servers,
+        json!([{
+            "url": "http://{tenant}.example.com:8080",
+            "variables": {"tenant": {"default": "north"}},
+        }])
+    );
+    let servers = document("http://south/api/office/openapi.json").await["servers"].clone();
+    assert_eq!(
+        servers,
+        json!([{"url": "http://{tenant}", "variables": {"tenant": {"default": "south"}}}])
+    );
 }
 
 #[laravel::test]

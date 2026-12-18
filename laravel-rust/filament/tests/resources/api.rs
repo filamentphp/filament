@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::Panel;
 use filament::resources::filters::{Filter, SelectFilter};
 use filament::resources::{Api, Attribute, AttributeGroup, RecordList, Resource};
-use filament::tables::{Table, TextColumn};
+use filament::tables::TextColumn;
 use laravel::auth::{
     Access, Authenticatable, Authenticate, MustVerifyEmail, RememberToken, RequestGuard,
 };
@@ -138,16 +138,16 @@ fn catalog() -> Resource<Project, Caller> {
             Attribute::new(Project::status),
             Attribute::new(Project::budget).sortable(true),
         ])
-        .table(
-            Table::new()
+        .table(|table| {
+            table
                 .columns([
                     TextColumn::new(Project::name),
                     TextColumn::new(Project::budget),
                 ])
                 .default_sort(Project::budget)
                 .default_sort_direction(Direction::Desc)
-                .paginated([10]),
-        )
+                .paginated([10])
+        })
         .lists([
             (
                 "active",
@@ -190,15 +190,15 @@ fn project_apis() -> Application {
                 .modify_query_using(|caller: &Caller, query| {
                     query.filter(Project::organization_id.eq(caller.tenant))
                 })
-                .table(
-                    Table::new()
+                .table(|table| {
+                    table
                         .columns([
                             TextColumn::new(Project::name),
                             TextColumn::new(Project::budget).sortable(true),
                         ])
                         .default_sort(Project::budget)
-                        .paginated([2]),
-                )
+                        .paginated([2])
+                })
                 .api(Api::new().only([Project::name]));
             providers.add(panel("staff").path("work").resources([
                 projects().api(|api: Api<Caller>| {
@@ -717,8 +717,8 @@ struct MappedProject {
 fn mapped_projects() -> Resource<MappedProject, Caller> {
     Resource::new(MappedProject::query)
         .slug("projects")
-        .table(
-            Table::new()
+        .table(|table| {
+            table
                 .columns([
                     TextColumn::new(MappedProject::title).sortable(true),
                     TextColumn::new("status"),
@@ -737,8 +737,8 @@ fn mapped_projects() -> Resource<MappedProject, Caller> {
                         })
                         .into(),
                     Filter::new("_invalid").attribute("title"),
-                ]),
-        )
+                ])
+        })
         .list(
             RecordList::new()
                 .default_sort("title")

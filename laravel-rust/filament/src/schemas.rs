@@ -469,8 +469,8 @@ macro_rules! component_builders {
             }
         }
     };
-    (@scope $type:ty) => {
-        impl $type {
+    (@scope [$($generics:tt)*] $type:ty) => {
+        impl<$($generics)*> $type {
             /// Sets the outer element's HTML ID, as [`CustomComponent::id`]($crate::schemas::CustomComponent::id) does.
             #[must_use]
             pub fn id(mut self, id: impl Into<$crate::props::Prop<String>>) -> Self {
@@ -514,10 +514,10 @@ macro_rules! component_builders {
             }
         }
     };
-    (@leaf $type:ty) => {
-        $crate::component_builders!(@scope $type);
-        $crate::component_builders!(@attributes $type);
-        impl $type {
+    (@leaf [$($generics:tt)*] $type:ty) => {
+        $crate::component_builders!(@scope [$($generics)*] $type);
+        $crate::component_builders!(@attributes [$($generics)*] $type);
+        impl<$($generics)*> $type {
             /// Sets the key that addresses the component on its page and nests the keys of the
             /// components inside it, as [`CustomComponent::key`]($crate::schemas::CustomComponent::key)
             /// does.
@@ -600,8 +600,8 @@ macro_rules! component_builders {
             }
         }
     };
-    (@attributes $type:ty) => {
-        impl $type {
+    (@attributes [$($generics:tt)*] $type:ty) => {
+        impl<$($generics)*> $type {
             /// Sets HTML attributes for the component's outer element, replacing those set
             /// before, as [`CustomComponent::extra_attributes`]($crate::schemas::CustomComponent::extra_attributes)
             /// takes them.
@@ -651,6 +651,15 @@ macro_rules! component_builders {
                 self
             }
         }
+    };
+    (@scope $type:ty) => {
+        $crate::component_builders!(@scope [] $type);
+    };
+    (@attributes $type:ty) => {
+        $crate::component_builders!(@attributes [] $type);
+    };
+    (@leaf $type:ty) => {
+        $crate::component_builders!(@leaf [] $type);
     };
 }
 

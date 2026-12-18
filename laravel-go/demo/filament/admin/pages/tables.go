@@ -70,7 +70,7 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 				return "/admin/tables?project=" + url.QueryEscape(record.Key.(string)), nil
 			}),
 		schemas.NewSection("Your saved project").Contained(false).Schema([]filament.Component{
-			projectResource.GetTable().List("saved"),
+			projectResource.GetTableForList("saved"),
 		}),
 		schemas.NewSection("Project tasks").Contained(false).Schema([]filament.Component{
 			tables.NewTable().Query[models.Task](func(ctx *filament.Context) (*model.Builder[models.Task], error) {

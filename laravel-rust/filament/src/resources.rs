@@ -32,6 +32,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 #[cfg(feature = "database")]
+use crate::Context;
+#[cfg(feature = "database")]
 use crate::actions::{Action, Actions, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::forms::BoxFuture;
@@ -45,7 +47,7 @@ use crate::panel::tenancy::Verified;
 use crate::subject::Instance;
 use crate::tables::Direction;
 #[cfg(feature = "database")]
-use crate::tables::Table;
+use crate::tables::{Caller, ResolveAccess, Table};
 #[cfg(feature = "database")]
 pub use api::Api;
 #[cfg(feature = "database")]
@@ -90,7 +92,21 @@ pub(crate) fn request_extension<A: Send + Sync + 'static>(
 }
 
 #[cfg(feature = "database")]
+fn request_user_access<A: Authenticatable>(context: &Context) -> BoxFuture<'_, Caller<'_, A>> {
+    Box::pin(async move { Ok(Caller::Owned(request_user(context.request()).await?)) })
+}
+
+#[cfg(feature = "database")]
+fn request_extension_access<A: Send + Sync + 'static>(
+    context: &Context,
+) -> BoxFuture<'_, Caller<'_, A>> {
+    Box::pin(async move { Ok(Caller::Borrowed(request_extension(context.request())?)) })
+}
+
+#[cfg(feature = "database")]
 type Scope<M, A> = Box<dyn Fn(&A, Builder<M>) -> Builder<M> + Send + Sync>;
+#[cfg(feature = "database")]
+type ConfigureTable<A> = Arc<dyn Fn(Table<A>) -> Table<A> + Send + Sync>;
 #[cfg(feature = "database")]
 type AuthorizeResource<A> = Box<dyn Fn(&A) -> BoxFuture<'_, Access> + Send + Sync>;
 #[cfg(feature = "database")]
@@ -179,9 +195,9 @@ pub struct Resource<M: Model, A> {
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
     attributes: Option<Attributes<A>>,
-    table: Option<Table<A>>,
-    list: Option<RecordList<A>>,
-    lists: BTreeMap<&'static str, RecordList<A>>,
+    table: Option<(Arc<Table<A>>, ConfigureTable<A>)>,
+    list: Option<Arc<RecordList<A>>>,
+    lists: BTreeMap<&'static str, Arc<RecordList<A>>>,
     pub(crate) actions: Actions,
     api: Option<api::Exposure<M, A>>,
 }
@@ -205,7 +221,7 @@ impl<M: Model, A> Resource<M, A> {
             view: None,
             attributes: None,
             table: None,
-            list: Some(RecordList::new()),
+            list: Some(Arc::new(RecordList::new())),
             lists: BTreeMap::new(),
             actions: Actions::default(),
             api: None,
@@ -355,58 +371,115 @@ impl<M: Model, A> Resource<M, A> {
         self
     }
 
-    /// Sets the table and its defaults for attributes and the default list.
+    /// Configures the table that [`get_table()`](Self::get_table) returns, which also supplies
+    /// the default attributes and list settings. The callback receives a table without columns.
     ///
     /// # Panics
-    /// Panics when the table supplies its own source or names a list.
+    /// Panics when the table supplies its own records.
     #[must_use]
-    pub fn table(mut self, table: Table<A>) -> Self {
+    pub fn table(
+        mut self,
+        configure: impl Fn(Table<A>) -> Table<A> + Send + Sync + 'static,
+    ) -> Self {
+        let table = configure(Table::default());
         table.validate_definition();
-        self.table = Some(table);
+        self.table = Some((Arc::new(table), Arc::new(configure)));
         self
     }
 
-    /// Returns a page table for this resource, keyed by its slug, as the authenticated request
-    /// user. Each read goes through the resource registered with this slug on the request's
-    /// panel, which supplies its columns, list settings, empty state and record URL.
+    /// Removes the table, restoring key-only attributes unless they're declared.
     #[must_use]
-    pub fn get_table(&self) -> Table
+    pub fn without_table(mut self) -> Self {
+        self.table = None;
+        self
+    }
+
+    /// Returns the resource's table for its default list, reading as the authenticated request
+    /// user. The table's query reads through the resource registered with this slug on the
+    /// request's panel, so its restrictions and tenancy apply.
+    ///
+    /// # Panics
+    /// Panics if the resource has no default list.
+    #[must_use]
+    pub fn get_table(&self) -> Table<A>
     where
         M: Serialize,
         A: Authenticatable,
     {
-        Table::for_resource::<M, A>(&self.slug)
+        self.table_for(None, request_user_access::<A>)
     }
 
-    /// Returns a page table like [`get_table()`](Self::get_table), using verified access added
-    /// to the request by middleware.
+    /// Returns the resource's table like [`get_table()`](Self::get_table), for a named list.
+    ///
+    /// # Panics
+    /// Panics if the list isn't defined.
     #[must_use]
-    pub fn get_table_from_extension(&self) -> Table
+    pub fn get_table_for_list(&self, name: &str) -> Table<A>
+    where
+        M: Serialize,
+        A: Authenticatable,
+    {
+        self.table_for(Some(name), request_user_access::<A>)
+    }
+
+    /// Returns the resource's table like [`get_table()`](Self::get_table), using verified
+    /// access added to the request by middleware.
+    ///
+    /// # Panics
+    /// Panics if the resource has no default list.
+    #[must_use]
+    pub fn get_table_from_extension(&self) -> Table<A>
     where
         M: Serialize,
         A: Send + Sync + 'static,
     {
-        Table::for_resource_from_extension::<M, A>(&self.slug)
+        self.table_for(None, request_extension_access::<A>)
     }
 
-    pub(crate) fn table_definition(&self) -> Option<&Table<A>> {
-        self.table.as_ref()
+    /// Returns the resource's table like [`get_table_for_list()`](Self::get_table_for_list),
+    /// using verified access added to the request by middleware.
+    ///
+    /// # Panics
+    /// Panics if the list isn't defined.
+    #[must_use]
+    pub fn get_table_for_list_from_extension(&self, name: &str) -> Table<A>
+    where
+        M: Serialize,
+        A: Send + Sync + 'static,
+    {
+        self.table_for(Some(name), request_extension_access::<A>)
     }
 
-    pub(crate) fn infers_attributes(&self) -> bool {
-        self.attributes.is_none()
+    fn table_for(&self, list: Option<&str>, access: ResolveAccess<A>) -> Table<A>
+    where
+        M: Serialize,
+        A: Send + Sync + 'static,
+    {
+        if let Err(error) = self.list_layers(list) {
+            panic!("{error}");
+        }
+        let mut table = match &self.table {
+            Some((_, configure)) => configure(Table::default()),
+            None => Table::default(),
+        };
+        table.component.key.get_or_insert_with(|| self.slug.clone());
+        table.resource_defaults = Some(Arc::new(std::mem::take(&mut table.defaults)));
+        table.named = list.map(|name| Arc::clone(&self.lists[name]));
+        table.default_list.clone_from(&self.list);
+        table.access = Some(access);
+        table.read_resource::<M>(self.slug.clone(), list.map(str::to_owned))
     }
 
     fn readable_attributes(&self) -> Option<&Attributes<A>> {
         self.attributes
             .as_ref()
-            .or_else(|| self.table.as_ref().map(|table| &table.attributes))
+            .or_else(|| self.table.as_ref().map(|(table, _)| &table.attributes))
     }
 
     /// Configures the default list, whose settings named lists inherit.
     #[must_use]
     pub fn list(mut self, list: RecordList<A>) -> Self {
-        self.list = Some(list);
+        self.list = Some(Arc::new(list));
         self
     }
 
@@ -428,7 +501,7 @@ impl<M: Model, A> Resource<M, A> {
         for (name, list) in lists {
             assert!(!name.is_empty(), "a list name cannot be empty");
             assert!(
-                self.lists.insert(name, list).is_none(),
+                self.lists.insert(name, Arc::new(list)).is_none(),
                 "duplicate list [{name}]"
             );
         }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -14,6 +15,8 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/realtime"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	gocmp "github.com/google/go-cmp/cmp"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
@@ -1123,4 +1126,122 @@ func TestTenantPersistenceRollsBackACustomSaveOutsideTheTenant(t *testing.T) {
 	methods := client.Get("/app/1/projects").AssertOK().Prop[string]("page.methodsUrl")
 	client.WithHeader("X-Filament-Form", "project").PostJSON(methods, nil).AssertNotFound()
 	client.AssertDatabaseCount("tenant_projects", 0)
+}
+
+func TestTenantResourceTablesScopeRecordsUnlessTheResourceOptsOut(t *testing.T) {
+	table := tables.NewTable().Columns(tables.NewTextColumn("id")).RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
+		return fmt.Sprint("/projects/", record.Key), nil
+	})
+	projects := filament.NewResource[tenantProject]().Slug("projects").Table(table)
+	sponsored := filament.NewResource[tenantProject]().Slug("sponsored").TenantOwnershipRelationshipName("Sponsor").Table(table)
+	shared := filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).Table(table)
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).
+		Resources(projects, sponsored, shared).Tenant[organization]().TenantSlugAttribute("slug").
+		Pages(filament.NewPage("projects").Content([]filament.Component{projects.GetTable(), sponsored.GetTable(), shared.GetTable()}))
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	cases := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	type read struct {
+		Result struct {
+			Records []struct {
+				Key string `json:"key"`
+			} `json:"records"`
+		} `json:"result"`
+	}
+	for _, visit := range cases.Visits {
+		if visit.Status != 200 {
+			continue
+		}
+		methods := client.Get(visit.Path).AssertOK().Prop[string]("page.methodsUrl")
+		keys := func(component string) []string {
+			page := client.PostJSON(methods, call(component, "getRecords", map[string]any{"page": 1}, nil)).AssertOK().JSON[read]()
+			var keys []string
+			for _, record := range page.Result.Records {
+				keys = append(keys, record.Key)
+			}
+
+			return keys
+		}
+		if diff := gocmp.Diff(tenantKeys(visit.Projects), keys("projects")); diff != "" {
+			t.Errorf("%s projects (-want +got):\n%s", visit.Path, diff)
+		}
+		if diff := gocmp.Diff(tenantKeys(visit.Sponsored), keys("sponsored")); diff != "" {
+			t.Errorf("%s sponsored (-want +got):\n%s", visit.Path, diff)
+		}
+		if got := len(keys("catalogue")); got != visit.Catalogue {
+			t.Errorf("%s: got %d catalogue records, want %d", visit.Path, got, visit.Catalogue)
+		}
+		client.PostJSON(methods, call("projects", "openRecord", map[string]any{"key": fmt.Sprint(visit.Projects[0])}, nil)).AssertOK()
+		client.PostJSON(methods, call("projects", "openRecord", map[string]any{"key": fmt.Sprint(visit.Sponsored[0])}, nil)).AssertNotFound()
+	}
+}
+
+func TestTenantResourceAPIAndOpenAPIDocumentUseTheTenantRoute(t *testing.T) {
+	table := tables.NewTable().Columns(tables.NewTextColumn("sponsor_id"))
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").OpenAPI(true).
+		Resources(
+			filament.NewResource[tenantProject]().Slug("projects").Table(table).API(true),
+			filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).Table(table).API(true),
+		)
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}}).WithHeader("Accept", apiMediaType)
+	cases := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	type document struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	ids := func(path string) []string {
+		var ids []string
+		for _, resource := range client.Get(path).AssertOK().JSON[document]().Data {
+			ids = append(ids, resource.ID)
+		}
+
+		return ids
+	}
+	for _, visit := range cases.Visits {
+		tenant := strings.Split(visit.Path, "/")[2]
+		response := client.Get("/api/app/" + tenant + "/projects").AssertStatus(visit.Status)
+		if visit.Status != 200 {
+			continue
+		}
+		var got []string
+		for _, resource := range response.JSON[document]().Data {
+			got = append(got, resource.ID)
+		}
+		if diff := gocmp.Diff(tenantKeys(visit.Projects), got); diff != "" {
+			t.Errorf("%s (-want +got):\n%s", tenant, diff)
+		}
+		if got := len(ids("/api/app/" + tenant + "/catalogue")); got != visit.Catalogue {
+			t.Errorf("%s: got %d catalogue records, want %d", tenant, got, visit.Catalogue)
+		}
+		client.Get(fmt.Sprint("/api/app/", tenant, "/projects/", visit.Projects[0])).AssertOK()
+		client.Get(fmt.Sprint("/api/app/", tenant, "/projects/", visit.Sponsored[0])).AssertNotFound()
+	}
+	client.Get("/api/app/projects").AssertNotFound()
+	openAPI := client.WithHeader("Accept", "application/json").Get("/api/app/north/openapi.json").AssertOK().
+		AssertJSONPath("paths./api/app/{tenant}/projects.get.parameters.0", map[string]any{
+			"name": "tenant", "in": "path", "required": true, "schema": map[string]any{"type": "string"},
+		})
+	paths := openAPI.JSON[struct {
+		Paths map[string]any `json:"paths"`
+	}]().Paths
+	for _, path := range []string{"/api/app/{tenant}/projects", "/api/app/{tenant}/projects/{key}"} {
+		if paths[path] == nil {
+			t.Errorf("got paths %v, want %s", slices.Collect(maps.Keys(paths)), path)
+		}
+	}
+}
+
+func tenantKeys(keys []int64) []string {
+	texts := make([]string, len(keys))
+	for index, key := range keys {
+		texts[index] = fmt.Sprint(key)
+	}
+
+	return texts
 }

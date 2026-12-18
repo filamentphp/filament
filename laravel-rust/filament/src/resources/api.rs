@@ -436,7 +436,7 @@ struct Meta {
 
 pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
     fn validate_api(&self, panel: &str);
-    fn api_routes(self: Arc<Self>, route: &mut Router, panel: &str);
+    fn api_routes(self: Arc<Self>, route: &mut Router, prefix: &str);
     fn open_api_paths<'a>(
         &'a self,
         request: &'a Request,
@@ -469,12 +469,12 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
         }
     }
 
-    fn api_routes(self: Arc<Self>, route: &mut Router, panel: &str) {
+    fn api_routes(self: Arc<Self>, route: &mut Router, prefix: &str) {
         let Some(api) = self.api.as_ref().filter(|api| api.settings.enabled) else {
             return;
         };
         let read = api.read;
-        let base = format!("/{panel}/{}", self.slug);
+        let base = format!("{prefix}/{}", self.slug);
         for (path, endpoint) in api.settings.routes(&base, self.list.is_some()) {
             let resource = Arc::clone(&self);
             route.get(&path, move |request: Request| async move {

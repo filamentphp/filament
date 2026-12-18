@@ -47,7 +47,7 @@ This example lets every caller read all projects. [Restrict the resource](../res
 
 ## Displaying a resource table
 
-Register `Projects()` with `Resources()` on the panel, then add its `GetTable()` to a [page](../panels/pages), for example by registering `Overview(Projects())` with `Pages()`. Pass a [named list](../resources/overview#defining-named-lists) to `List()` or omit it to display the default list:
+Register `Projects()` with `Resources()` on the panel, then add its `GetTable()` to a [page](../panels/pages), for example by registering `Overview(Projects())` with `Pages()`. To display a [named list](../resources/overview#defining-named-lists), use `GetTableForList()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -56,31 +56,30 @@ func Overview[T any](projects *filament.Resource[T]) *filament.Page {
 	return filament.NewPage("overview").
 		Content(filament.NewSchema(
 			projects.
-				GetTable().
-				List("active"),
+				GetTableForList("active"),
 		))
 }
 ```
 
-The table reads records through the resource registered on the current panel, so that panel's restrictions and tenancy apply. If the panel has no resource with the same slug and model type, the read fails. Use `panel.Resource("projects")` to retrieve the registered resource.
+The resource fills the table's `Query()` with the list's records from the resource registered on the current panel, so that panel's restrictions and tenancy apply. If the panel has no resource with the same slug and model type, the read fails. Use `panel.Resource("projects")` to retrieve the registered resource.
 
 Naming a list doesn't add a page or tab. The table uses the resource slug as its key. Use `Key("active-projects")` to distinguish tables for the same resource on one page.
 
-A page may change the table's columns, key, list, empty state and record URL. Configure records, filters, sorting and page sizes on the resource; setting them on the table `GetTable()` returns panics.
-
-When the surrounding form refreshes or saves, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters. You can't enable [real-time updates](../schemas/realtime) on a table or on a layout containing it. Enable them on a sibling component or on the surrounding edit form.
+The returned table is an ordinary table, so a page may change any of its settings. Replacing its `Query()` replaces the resource's records.
 
 ### Inferring resource attributes and lists
 
-By default, `Find()` and `Paginate()` return the attributes bound to the resource's columns. An explicit `Attributes()` replaces those attributes, even when empty. Overriding `Columns()` on the page can change the presentation but can't make another attribute readable.
+By default, `Find()` and `Paginate()` return the attributes bound to the resource's columns. An explicit `Attributes()` replaces those attributes, even when empty. A resource table instead reads the attributes bound to its own columns, limited to the list's `Only()` selection.
 
 The default list takes its `Only()` selection, filters, order and page sizes from the table. `List()` overrides individual settings, so the example still offers 10 and 25 records per page but starts at 25. Named lists inherit the resulting default unless you call `WithoutList()`.
 
 ### Filtering and sorting records
 
-`Filters()` displays a select for `NewSelectFilter()` and a text input for `NewFilter()`. Configure [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) on the resource, not the page.
+`Filters()` displays a select for `NewSelectFilter()` and a text input for `NewFilter()`. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `Paginate()` and the API. Changing them on a page's table affects only that table.
 
 Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+
+When the surrounding form refreshes or saves, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters. You can't enable [real-time updates](../schemas/realtime) on a table or on a layout containing it. Enable them on a sibling component or on the surrounding edit form.
 
 If you embed `filters.Filter` or `filters.SelectFilter`, override `ResolveValue()` to validate or convert the caller's value. Whenever a default or named list amends inherited filters, implement `Clone() filament.ListFilter` on your custom filter to return a copy of the same concrete type, not the embedded filter.
 
@@ -145,7 +144,7 @@ func ProjectsTable[T any](projects *filament.Resource[T]) *tables.Table {
 
 If the table is inside a form, use an action with a modal form to collect input. The empty state can't contain a nested form or fields bound to the surrounding form.
 
-Use `WithoutEmptyState()` to remove a customization and restore the resource or table default.
+Use `WithoutEmptyState()` to remove a customization and restore the default empty state.
 
 ## Formatting a column
 
@@ -185,7 +184,7 @@ tables.NewTextColumn("reference").
 
 ## Opening records
 
-Use `RecordURL()` to make rows open a fixed URL or a URL calculated from the list record. Filament checks that the record is still on the selected page and, for a resource, that `Find()` allows access before calling your callback:
+Use `RecordURL()` to make rows open a fixed URL or a URL calculated from the list record. Filament checks that the record is still on the selected page before calling your callback:
 
 ```go
 import (
@@ -204,7 +203,7 @@ func ProjectsTable[T any](projects *filament.Resource[T]) *tables.Table {
 }
 ```
 
-Authorize access independently at the destination URL. Use `WithoutRecordURL()` to disable navigation, even when the resource defines a URL.
+Authorize access independently at the destination URL. Use `WithoutRecordURL()` to disable navigation, including a URL from the resource's table.
 
 ## Displaying records from a query
 

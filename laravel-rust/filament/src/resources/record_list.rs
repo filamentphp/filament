@@ -22,10 +22,6 @@ use super::filters::{Filter, Filters};
 #[cfg(feature = "database")]
 use super::{Api, Attributes, Record, Resource, SelectedField, project};
 use super::{AttributeName, IntoAttributeNames, IntoItems, Rule, invalid_selection};
-#[cfg(feature = "database")]
-use crate::Context;
-#[cfg(feature = "database")]
-use crate::props::Prop;
 use crate::tables::Direction;
 #[cfg(feature = "database")]
 use crate::tables::Table;
@@ -217,13 +213,6 @@ impl<A> RecordList<A> {
         self.default_page_size = None;
         self
     }
-
-    pub(crate) fn has_list_settings(&self) -> bool {
-        self.filters.is_some()
-            || self.page_sizes.is_some()
-            || self.default_page_size.is_some()
-            || self.default_sort.is_some()
-    }
 }
 
 impl<A> Default for RecordList<A> {
@@ -232,23 +221,20 @@ impl<A> Default for RecordList<A> {
     }
 }
 
+/// A resource's named list, if any, and its default list.
+type NamedAndDefault<'a, A> = (Option<&'a RecordList<A>>, Option<&'a RecordList<A>>);
+
 pub(crate) struct ListLayers<'a, A> {
-    api: Option<Arc<RecordList<A>>>,
-    named: Option<&'a RecordList<A>>,
-    default: Option<&'a RecordList<A>>,
-    table: Option<&'a RecordList<A>>,
+    pub(crate) api: Option<Arc<RecordList<A>>>,
+    // Settings a page made on a table. Its columns only infer the attributes when neither
+    // a list nor the resource's table selects them.
+    pub(crate) page: Option<&'a RecordList<A>>,
+    pub(crate) named: Option<&'a RecordList<A>>,
+    pub(crate) default: Option<&'a RecordList<A>>,
+    pub(crate) table: Option<&'a RecordList<A>>,
 }
 
-impl<'a, A> ListLayers<'a, A> {
-    pub(crate) fn table(defaults: &'a RecordList<A>) -> Self {
-        Self {
-            api: None,
-            named: None,
-            default: None,
-            table: Some(defaults),
-        }
-    }
-
+impl<A> ListLayers<'_, A> {
     fn explicit(&self) -> impl DoubleEndedIterator<Item = &RecordList<A>> {
         self.named.into_iter().chain(self.default)
     }
@@ -257,6 +243,7 @@ impl<'a, A> ListLayers<'a, A> {
         self.api
             .as_deref()
             .into_iter()
+            .chain(self.page)
             .chain(self.explicit())
             .chain(self.table)
     }
@@ -366,7 +353,7 @@ pub(crate) struct ResolvedList<A> {
 #[derive(Debug)]
 pub(crate) enum ListSource<'a, M: Model, A> {
     Resource(&'a Resource<M, A>),
-    Query(&'a Table<A>, &'a Prop<Builder<M>>, &'a Context),
+    Query(&'a Table<A>, Box<Builder<M>>),
 }
 
 /// A pending list read from [`Resource::paginate`].
@@ -505,33 +492,21 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
 #[cfg(feature = "database")]
 impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
     pub(super) fn layers(&self) -> laravel::Result<ListLayers<'_, A>> {
-        let resource = match self.source {
+        let resource = match &self.source {
             ListSource::Resource(resource) => resource,
-            ListSource::Query(table, ..) => return Ok(ListLayers::table(&table.defaults)),
+            ListSource::Query(table, _) => return Ok(table.layers()),
         };
-        let default = resource.list.as_ref();
-        let named = self
-            .list
-            .as_deref()
-            .map(|name| {
-                resource
-                    .lists
-                    .get(name)
-                    .ok_or_else(|| laravel::Error::msg("unknown resource list"))
-            })
-            .transpose()?;
-        if default.is_none() && named.is_none() {
-            return Err(laravel::Error::msg("resource has no default list"));
-        }
+        let (named, default) = resource.list_layers(self.list.as_deref())?;
         Ok(ListLayers {
             api: self
                 .api
                 .and_then(|api| api.list_settings(self.access, self.list.as_deref())),
+            page: None,
             named,
             default,
             table: default
                 .and(resource.table.as_ref())
-                .map(|table| &table.defaults),
+                .map(|(table, _)| &table.defaults),
         })
     }
 
@@ -556,7 +531,10 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             .or_else(|| {
                 // A route may replace inferred columns, but the inherited default sort
                 // must be validated against the source before narrowing the response.
-                let inferred = layers.table?.only.as_deref()?;
+                let inferred = layers
+                    .table
+                    .and_then(|table| table.only.as_deref())
+                    .or_else(|| layers.page?.only.as_deref())?;
                 Some(match route_only {
                     Some(fields) => Cow::Owned([inferred, fields].concat()),
                     None => Cow::Borrowed(inferred),
@@ -578,7 +556,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         let selected = Attributes::selected::<M>(
             match self.source {
                 ListSource::Resource(resource) => resource.readable_attributes(),
-                ListSource::Query(table, ..) => Some(&table.attributes),
+                ListSource::Query(table, _) => Some(&table.attributes),
             },
             self.access,
             only.as_deref(),
@@ -621,20 +599,24 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         self,
         controls: Option<&(dyn Fn(&str) -> bool + Sync)>,
     ) -> laravel::Result<(Paginator<Record<M::Key>>, ResolvedList<A>)> {
-        if let ListSource::Resource(resource) = self.source {
+        if let ListSource::Resource(resource) = &self.source {
             resource.authorize_view_any(self.access).await?;
         }
         let layers = self.layers()?;
         let (mut list, attributes) = self.selection(&layers, controls)?;
 
-        let mut scope = match self.source {
-            ListSource::Resource(resource) => resource.scoped(self.access, None)?,
-            ListSource::Query(_, query, context) => query.resolve(context).await?,
+        // A table's query already contains its records' restrictions.
+        let scope = match &self.source {
+            ListSource::Resource(resource) => {
+                let mut scope = resource.scoped(self.access, None)?;
+                for condition in layers.all().rev().flat_map(|list| &list.conditions) {
+                    scope = scope.filter((condition.0)(self.access));
+                }
+                scope
+            }
+            ListSource::Query(_, query) => (**query).clone(),
         }
         .unordered();
-        for condition in layers.all().rev().flat_map(|list| &list.conditions) {
-            scope = scope.filter((condition.0)(self.access));
-        }
         // Paginate the model's keys once even if the source joins multiple matching rows.
         // Comparing or grouping whole rows isn't portable for columns like PostgreSQL JSON.
         let keys = scope.clone().select_column(M::META.key.expr());
@@ -675,6 +657,47 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             Paginator::new(records, page.total(), list.size, self.page),
             list,
         ))
+    }
+}
+
+#[cfg(feature = "database")]
+impl<M: Model, A> Resource<M, A> {
+    pub(super) fn list_layers(
+        &self,
+        name: Option<&str>,
+    ) -> laravel::Result<NamedAndDefault<'_, A>> {
+        let default = self.list.as_deref();
+        let named = name
+            .map(|name| {
+                self.lists
+                    .get(name)
+                    .map(Arc::as_ref)
+                    .ok_or_else(|| laravel::Error::msg("unknown resource list"))
+            })
+            .transpose()?;
+        if default.is_none() && named.is_none() {
+            return Err(laravel::Error::msg("resource has no default list"));
+        }
+        Ok((named, default))
+    }
+
+    /// The caller's records in a list, after checking resource access.
+    pub(crate) async fn list_query(
+        &self,
+        access: &A,
+        name: Option<&str>,
+    ) -> laravel::Result<Builder<M>> {
+        self.authorize_view_any(access).await?;
+        let (named, default) = self.list_layers(name)?;
+        let mut query = self.scoped(access, None)?;
+        for condition in default
+            .into_iter()
+            .chain(named)
+            .flat_map(|list| &list.conditions)
+        {
+            query = query.filter((condition.0)(access));
+        }
+        Ok(query)
     }
 }
 

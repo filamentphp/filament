@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"net/http"
 	"reflect"
@@ -19,20 +18,18 @@ import (
 )
 
 // Table is a resource's column and list definition or a schema component
-// that displays a resource list, a model query or custom records.
+// that displays a model query or custom records.
 type Table struct {
 	ComponentBase[*Table]
 	keySet           bool
-	resource, list   string
-	resourceModel    reflect.Type
 	columns          []Column
 	defaults         RecordList
 	query            func(*Context, listRead, ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
 	records          func(*Context, ListOptions) (*pagination.Paginator[Record], error)
 	paginatedRecords bool
 	recordURL        func(*Context, Record) (string, error)
-	recordURLSet     bool
 	emptyState       func(*Context, *EmptyState) (Component, error)
+	fixedEmptyState  bool
 	emptyHeading     *Prop[string]
 }
 
@@ -47,18 +44,11 @@ func NewTable() *Table {
 	return table.WithoutEmptyState()
 }
 
-// Key overrides the resource slug or the standalone key "table".
+// Key overrides the default key "table", or the resource slug on a resource's table.
 func (t *Table) Key(key string) *Table {
 	t.keySet = true
 
 	return t.ComponentBase.Key(key)
-}
-
-// List selects a named list instead of the resource's default list.
-func (t *Table) List(name string) *Table {
-	t.list = name
-
-	return t
 }
 
 // Query selects the models the caller may see. The table applies its own
@@ -67,7 +57,6 @@ func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builde
 	if query == nil {
 		panic("filament: use WithoutQuery to remove the table query")
 	}
-	t.ensureNotFromResource("records")
 	source := NewProp[*model.Builder[T]](query)
 	key, _ := modelKey[T]()
 	t.query = func(ctx *Context, read listRead, request ListOptions) (*pagination.Paginator[Record], *resolvedList, error) {
@@ -79,7 +68,7 @@ func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builde
 			return nil, nil, errors.New("filament: expected a table query, not nil")
 		}
 
-		fields, err := modelFields[T](ctx, read.table.boundAttributes(), nil)
+		fields, err := modelFields[T](ctx, read.table.boundAttributes(), read.table.defaults.only)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -108,7 +97,6 @@ func (t *Table) Records[T []Record | *pagination.Paginator[Record]](load func(ct
 	if load == nil {
 		panic("filament: Records takes a callback, not nil")
 	}
-	t.ensureNotFromResource("records")
 	switch callback := any(load).(type) {
 	case func(*Context, ListOptions) (*pagination.Paginator[Record], error):
 		t.records, t.paginatedRecords = callback, true
@@ -147,7 +135,6 @@ func (t *Table) Columns(columns ...Column) *Table {
 
 // Filters sets the filters offered by the table and its inferred list.
 func (t *Table) Filters[V []ListFilter | func(context.Context, []ListFilter) ([]ListFilter, error)](filters V) *Table {
-	t.ensureNotFromResource("filters")
 	t.defaults.Filters(filters)
 
 	return t
@@ -155,7 +142,6 @@ func (t *Table) Filters[V []ListFilter | func(context.Context, []ListFilter) ([]
 
 // DefaultSort orders records by a readable attribute when no sort is requested.
 func (t *Table) DefaultSort[V string | func(context.Context) (string, error)](column V) *Table {
-	t.ensureNotFromResource("sorting")
 	t.defaults.DefaultSort(column)
 
 	return t
@@ -163,7 +149,6 @@ func (t *Table) DefaultSort[V string | func(context.Context) (string, error)](co
 
 // DefaultSortDirection sets the direction for the default order.
 func (t *Table) DefaultSortDirection[V db.Direction | func(context.Context) (db.Direction, error)](direction V) *Table {
-	t.ensureNotFromResource("sorting")
 	t.defaults.DefaultSortDirection(direction)
 
 	return t
@@ -176,7 +161,6 @@ func (t *Table) Paginated(sizes ...int) *Table {
 
 // PaginationPageOptions accepts fixed page sizes or a callback for each read.
 func (t *Table) PaginationPageOptions[V []int | func(context.Context) ([]int, error)](sizes V) *Table {
-	t.ensureNotFromResource("page sizes")
 	t.defaults.PaginationPageOptions(sizes)
 
 	return t
@@ -184,7 +168,6 @@ func (t *Table) PaginationPageOptions[V []int | func(context.Context) ([]int, er
 
 // DefaultPaginationPageOption selects the initial page size.
 func (t *Table) DefaultPaginationPageOption[V int | func(context.Context) (int, error)](size V) *Table {
-	t.ensureNotFromResource("page sizes")
 	t.defaults.DefaultPaginationPageOption(size)
 
 	return t
@@ -201,14 +184,13 @@ func (t *Table) RecordURL[V string | func(ctx *Context, record Record) (string, 
 		}
 		t.recordURL = value
 	}
-	t.recordURLSet = true
 
 	return t
 }
 
-// WithoutRecordURL disables navigation even when the resource supplies a URL.
+// WithoutRecordURL disables navigation.
 func (t *Table) WithoutRecordURL() *Table {
-	t.recordURL, t.recordURLSet = nil, true
+	t.recordURL = nil
 
 	return t
 }
@@ -222,14 +204,14 @@ func (t *Table) EmptyState(state any) *Table {
 		if nilResourceDefinition(value) {
 			panic("filament: EmptyState takes a component, not nil")
 		}
-		t.emptyState = func(*Context, *EmptyState) (Component, error) { return value, nil }
+		t.emptyState, t.fixedEmptyState = func(*Context, *EmptyState) (Component, error) { return value, nil }, true
 
 		return t.Slot("emptyState", []Component{value})
 	case func(*Context, *EmptyState) (Component, error):
 		if value == nil {
 			panic("filament: EmptyState takes a callback, not nil")
 		}
-		t.emptyState = value
+		t.emptyState, t.fixedEmptyState = value, false
 
 		return t.Slot("emptyState", t.emptyStateSchema)
 	default:
@@ -237,9 +219,9 @@ func (t *Table) EmptyState(state any) *Table {
 	}
 }
 
-// WithoutEmptyState removes the customization, restoring the resource or table default.
+// WithoutEmptyState removes the customization, restoring the default empty state.
 func (t *Table) WithoutEmptyState() *Table {
-	t.emptyState = nil
+	t.emptyState, t.fixedEmptyState = nil, false
 
 	return t.Slot("emptyState", t.emptyStateSchema)
 }
@@ -256,11 +238,8 @@ func (t *Table) Validate() error {
 	if err := t.ComponentBase.Validate(); err != nil {
 		return err
 	}
-	if t.resource != "" {
-		return nil
-	}
-	if (t.query == nil) == (t.records == nil) || t.list != "" || len(t.columns) == 0 {
-		return errors.New("filament: a standalone table needs columns and either a query or custom records")
+	if (t.query == nil) == (t.records == nil) || len(t.columns) == 0 {
+		return errors.New("filament: a table needs columns and either a query or custom records")
 	}
 	if t.records != nil && t.paginatedRecords != (t.defaults.sizes != nil) {
 		return errors.New("filament: return a paginator for a paginated table and a slice otherwise")
@@ -308,25 +287,19 @@ func (t *Table) Methods() map[string]Method {
 	}
 }
 
-func (t *Table) ensureNotFromResource(setting string) {
-	if t.resource != "" {
-		panic("filament: configure " + setting + " on the table passed to the resource's Table method, not on the table GetTable returns")
-	}
-}
-
-// registeredResource reads through the resource on the request's panel, which
-// carries the panel's restrictions and tenancy, never through the resource
-// that returned the table.
-func (t *Table) registeredResource(ctx *Context) (ResourceReader, error) {
-	resource, err := memoOf(ctx).panel.Resource(t.resource)
-	if err != nil {
-		return nil, err
-	}
-	if resource.resourceModel() != t.resourceModel {
-		return nil, fmt.Errorf("filament: the panel's %q resource isn't for the %s model this table belongs to", t.resource, t.resourceModel)
+// clone copies a table so that changing the copy leaves the original unchanged.
+func (t *Table) clone() *Table {
+	table := *t
+	table.self = &table
+	table.surfaces = maps.Clone(t.surfaces)
+	table.slots = slices.Clone(t.slots)
+	table.extraAttributes = slices.Clip(t.extraAttributes)
+	if !table.fixedEmptyState {
+		// The default slot reads the original table's settings.
+		table.Slot("emptyState", table.emptyStateSchema)
 	}
 
-	return resource, nil
+	return &table
 }
 
 func (t *Table) emptyStateSchema(ctx *Context) ([]Component, error) {
@@ -335,19 +308,6 @@ func (t *Table) emptyStateSchema(ctx *Context) ([]Component, error) {
 		ctx.where.container, _ = relativeScope(ctx.where.container, nil, "../")
 	}
 	configure, heading := t.emptyState, t.emptyHeading
-	if t.resource != "" {
-		resource, err := t.registeredResource(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if defaults := resource.resourceTable(); defaults != nil {
-			if configure == nil {
-				configure = defaults.emptyState
-			}
-			heading = cmp.Or(heading, defaults.emptyHeading)
-		}
-	}
-
 	state := NewEmptyState("No records").Icon("tables::empty-state").IconColor(ColorGray).Contained(false)
 	if heading != nil {
 		state.Heading(func(*Context) (string, error) { return heading.Resolve(ctx) })
@@ -414,23 +374,7 @@ func (a tableArguments) options() (ListOptions, error) {
 	return options, nil
 }
 
-func (t Table) read(ctx *Context, arguments tableArguments, operation tableRead) (any, error) {
-	var resource ResourceReader
-	if t.resource != "" {
-		var err error
-		resource, err = t.registeredResource(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if defaults := resource.resourceTable(); defaults != nil {
-			if t.columns == nil {
-				t.columns = defaults.columns
-			}
-			if !t.recordURLSet {
-				t.recordURL = defaults.recordURL
-			}
-		}
-	}
+func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead) (any, error) {
 	if len(t.columns) == 0 {
 		return nil, errors.New("filament: a table needs columns")
 	}
@@ -441,8 +385,7 @@ func (t Table) read(ctx *Context, arguments tableArguments, operation tableRead)
 	if err != nil {
 		return nil, wire.InvalidArguments("arguments", "The table selection is invalid.")
 	}
-	request.List = t.list
-	page, selection, err := t.load(ctx, resource, request, operation != openRecord)
+	page, selection, err := t.load(ctx, request, operation != openRecord)
 	if field, invalid := errors.AsType[InvalidSelection](err); invalid {
 		return nil, wire.InvalidArguments("arguments."+string(field), "The table selection is invalid.")
 	}
@@ -470,24 +413,7 @@ func (t Table) read(ctx *Context, arguments tableArguments, operation tableRead)
 		if index < 0 {
 			return nil, web.Errorf(http.StatusNotFound, "Not found")
 		}
-		row := rows[index]
-		if resource != nil {
-			found, err := resource.Find(ctx, row.Key, []string{}...)
-			if err != nil {
-				return nil, err
-			}
-			if found == nil {
-				return nil, web.Errorf(http.StatusNotFound, "Not found")
-			}
-			key, err := keys.Model(found.Key)
-			if err != nil {
-				return nil, err
-			}
-			if key != arguments.Key {
-				return nil, web.Errorf(http.StatusNotFound, "Not found")
-			}
-		}
-		url, err := t.recordURL(ctx.Clone(), row)
+		url, err := t.recordURL(ctx.Clone(), rows[index])
 		if err == nil && url == "" {
 			return nil, web.Errorf(http.StatusNotFound, "Not found")
 		}
@@ -521,11 +447,8 @@ func (t *Table) recordKey(key any) (string, error) {
 	return keys.String(value), nil
 }
 
-func (t *Table) load(ctx *Context, resource ResourceReader, request ListOptions, controls bool) (*pagination.Paginator[Record], *resolvedList, error) {
+func (t *Table) load(ctx *Context, request ListOptions, controls bool) (*pagination.Paginator[Record], *resolvedList, error) {
 	read := listRead{table: t, controls: controls}
-	if resource != nil {
-		return resource.paginate(ctx, read, request)
-	}
 	if t.query != nil {
 		return t.query(ctx, read, request)
 	}

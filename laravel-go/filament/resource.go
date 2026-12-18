@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"reflect"
@@ -35,8 +36,6 @@ type ResourceReader interface {
 	hasList(name string) bool
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
 	paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
-	resourceTable() *Table
-	resourceModel() reflect.Type
 	resourceSlug() string
 	registerPanel(*Panel)
 	tenantScopedModel() reflect.Type
@@ -190,35 +189,66 @@ func (r *Resource[T]) Attributes[V []ResourceAttribute | func(context.Context) (
 // Table supplies default attributes and list settings. Explicit resource
 // attributes and list settings take precedence regardless of call order.
 func (r *Resource[T]) Table(table *Table) *Resource[T] {
-	if table == nil || table.resource != "" || table.query != nil || table.records != nil || table.list != "" {
-		panic("filament: a resource supplies its table's records and list")
+	if table == nil || table.query != nil || table.records != nil {
+		panic("filament: a resource supplies its table's records")
 	}
 	r.table = table
 
 	return r
 }
 
-// GetTable returns a table to mount on a page, with the columns, list
-// settings, empty state and record URL from [Resource.Table]. Its key defaults
-// to the slug. Reads go through the resource registered with this slug on the
-// request's panel, so its restrictions apply even when this resource isn't the
-// registered one.
+// GetTable returns a copy of [Resource.Table] that displays the default list.
+// See [Resource.GetTableForList].
 func (r *Resource[T]) GetTable() *Table {
-	table := NewTable()
-	if definition := r.table; definition != nil {
-		table.columns, table.defaults = definition.columns, definition.defaults
-		table.recordURL, table.recordURLSet = definition.recordURL, definition.recordURLSet
-		table.emptyState, table.emptyHeading = definition.emptyState, definition.emptyHeading
-		if definition.keySet {
-			table.Key(definition.key)
-		}
+	return r.GetTableForList("")
+}
+
+// GetTableForList returns a copy of [Resource.Table] that displays a named
+// list, with the list's settings as its defaults and the slug as its default
+// key. Its query reads the list's records through the resource registered
+// with this slug on the request's panel, so that panel's restrictions and
+// tenancy apply. The read fails if that resource is for another model.
+func (r *Resource[T]) GetTableForList(name string) *Table {
+	definition := r.listDefinition(name)
+	if definition == nil {
+		panic("filament: unknown resource list")
 	}
-	table.resource, table.resourceModel = r.slug, reflect.TypeFor[T]()
+	table := NewTable()
+	if r.table != nil {
+		table = r.table.clone()
+	}
 	if !table.keySet {
 		table.ComponentBase.Key(r.slug)
 	}
+	table.defaults = *definition
+	// The registered resource's conditions apply in the query instead.
+	table.defaults.conditions = nil
+	slug := r.slug
 
-	return table
+	return table.Query[T](func(ctx *Context) (*model.Builder[T], error) {
+		registered, err := memoOf(ctx).panel.Resource(slug)
+		if err != nil {
+			return nil, err
+		}
+		resource, ok := registered.(*Resource[T])
+		if !ok {
+			return nil, fmt.Errorf("filament: the panel's %q resource isn't for the %s model this table belongs to", slug, reflect.TypeFor[T]())
+		}
+		if err := resource.AuthorizeViewAny(ctx); err != nil {
+			return nil, err
+		}
+		list := resource.listDefinition(name)
+		if list == nil {
+			return nil, errors.New("filament: unknown resource list")
+		}
+
+		query, err := resource.query(ctx, nil, list.modifiers)
+		if err != nil {
+			return nil, err
+		}
+
+		return applyListConditions(ctx, query, list.conditions)
+	})
 }
 
 // List replaces the default list that named lists inherit from.
@@ -317,24 +347,7 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 	if len(options) == 1 {
 		request = options[0]
 	}
-	definition := r.list
-	if definition != nil && r.table != nil {
-		defaults := r.table.defaults
-		if r.table.columns != nil {
-			defaults.only = make([]string, 0, len(r.table.columns))
-			for attribute := range r.table.bindings {
-				defaults.only = append(defaults.only, attribute.name)
-			}
-		}
-		definition = definition.withDefaults(&defaults)
-	}
-	if request.List != "" {
-		named := r.lists[request.List]
-		if named != nil && definition != nil {
-			named = named.withDefaults(definition)
-		}
-		definition = named
-	}
+	definition := r.listDefinition(request.List)
 	if len(options) > 1 || definition == nil {
 		return nil, errors.New("filament: unknown resource list")
 	}
@@ -357,9 +370,29 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 	return definition.resolve(ctx, request, fields, read)
 }
 
-func (r *Resource[T]) resourceTable() *Table { return r.table }
+// Named lists inherit the default list, which inherits the table's settings.
+func (r *Resource[T]) listDefinition(name string) *RecordList {
+	definition := r.list
+	if definition != nil && r.table != nil {
+		defaults := r.table.defaults
+		if r.table.columns != nil {
+			defaults.only = make([]string, 0, len(r.table.columns))
+			for attribute := range r.table.bindings {
+				defaults.only = append(defaults.only, attribute.name)
+			}
+		}
+		definition = definition.withDefaults(&defaults)
+	}
+	if name == "" {
+		return definition
+	}
+	named := r.lists[name]
+	if named != nil && definition != nil {
+		named = named.withDefaults(definition)
+	}
 
-func (r *Resource[T]) resourceModel() reflect.Type { return reflect.TypeFor[T]() }
+	return named
+}
 
 func (r *Resource[T]) resourceSlug() string { return r.slug }
 

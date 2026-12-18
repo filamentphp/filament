@@ -628,16 +628,9 @@ func (r *RecordList) canSort(ctx context.Context, attribute *Attribute) (bool, e
 
 // List modifiers are applied by the resource's tenant-aware query.
 func (r *RecordList) apply[T any](ctx context.Context, query *model.Builder[T], selection *resolvedList, key string) (*pagination.Paginator[T], error) {
-	for _, condition := range r.conditions {
-		value := condition.value
-		if callback := reflect.ValueOf(value); callback.Kind() == reflect.Func {
-			results := callback.Call([]reflect.Value{reflect.ValueOf(ctx)})
-			if err, _ := results[1].Interface().(error); err != nil {
-				return nil, err
-			}
-			value = results[0].Interface()
-		}
-		query = query.WhereEq(condition.column, value)
+	query, err := applyListConditions(ctx, query, r.conditions)
+	if err != nil {
+		return nil, err
 	}
 	if len(selection.conditions) > 0 {
 		// Apply filters to every branch of a source query containing OR.
@@ -662,4 +655,20 @@ func (r *RecordList) apply[T any](ctx context.Context, query *model.Builder[T], 
 	}
 
 	return query.Paginate(ctx, pagination.Page{Number: options.Page, Size: options.PerPage})
+}
+
+func applyListConditions[T any](ctx context.Context, query *model.Builder[T], conditions []listCondition) (*model.Builder[T], error) {
+	for _, condition := range conditions {
+		value := condition.value
+		if callback := reflect.ValueOf(value); callback.Kind() == reflect.Func {
+			results := callback.Call([]reflect.Value{reflect.ValueOf(ctx)})
+			if err, _ := results[1].Interface().(error); err != nil {
+				return nil, err
+			}
+			value = results[0].Interface()
+		}
+		query = query.WhereEq(condition.column, value)
+	}
+
+	return query, nil
 }

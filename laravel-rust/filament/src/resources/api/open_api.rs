@@ -14,6 +14,7 @@ pub(crate) async fn document(
     request: &Request,
     panel: &str,
     resources: &[Registration],
+    tenant_domain: Option<&str>,
 ) -> laravel::Result<Value> {
     // Use the matched template, including the application's configured API prefix.
     let route = request.current_route().expect("matched route");
@@ -61,6 +62,25 @@ pub(crate) async fn document(
         }}},
     });
     document["paths"] = Value::Object(paths);
+    // A tenant domain names the tenant in the host, so declare it as a server variable.
+    if let Some(domain) = route.domain().or(tenant_domain) {
+        let origin = url::Url::parse(&request.origin())?;
+        let port = origin
+            .port()
+            .map_or_else(String::new, |port| format!(":{port}"));
+        let mut server = json!({"url": format!("{}://{domain}{port}", origin.scheme())});
+        for (name, _) in domain
+            .split('{')
+            .skip(1)
+            .filter_map(|part| part.split_once('}'))
+        {
+            let current = route
+                .param(name)
+                .map_or_else(|| request.host(), str::to_owned);
+            server["variables"][name] = json!({"default": current});
+        }
+        document["servers"] = json!([server]);
+    }
     Ok(document)
 }
 

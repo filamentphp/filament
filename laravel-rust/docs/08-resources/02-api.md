@@ -25,7 +25,7 @@ fn staff_panel<ApiTokens: RequestGuard<User = User>>(projects: Resource<Project,
 }
 ```
 
-This registers `GET /api/staff/projects/{key}` and `GET /api/staff/projects`. The URL uses the panel ID regardless of the panel's browser path. Use letters `a` to `z` or `A` to `Z`, digits, hyphens and underscores in IDs, resource slugs and exposed list names.
+This registers `GET /api/staff/projects/{key}` and `GET /api/staff/projects`. The URL uses the panel ID regardless of the panel's browser path. On a panel with [tenancy](../panels/tenancy), the URL includes the tenant the same way page URLs do, such as `GET /api/staff/{tenant}/projects`. An unknown tenant, or one the user can't access, returns 404. Use letters `a` to `z` or `A` to `Z`, digits, hyphens and underscores in IDs, resource slugs and exposed list names.
 
 Configure your guard in `api_middleware()` for JSON:API authentication errors. Laravel's global and API group middleware run first and format their own errors.
 
@@ -122,7 +122,7 @@ fn staff_panel<ApiTokens: RequestGuard<User = User>>(projects: Resource<Project,
 }
 ```
 
-Pass `staff_projects(projects)` to `staff_panel()` to use the API restrictions above. The document describes the caller's available routes, attributes, filters, sorts and page sizes. Enabling the document doesn't enable any reads.
+Pass `staff_projects(projects)` to `staff_panel()` to use the API restrictions above. On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts and page sizes. Enabling the document doesn't enable any reads.
 
 Filament checks resource access and resolves settings, including select filter options, without running the resource query. Your callbacks may still query the database.
 
