@@ -51,4 +51,23 @@
             @apply size-3;
         }
     }
+
+    @media (forced-colors: active) {
+        outline: var(--fi-border-width) solid ButtonText;
+        outline-offset: 0;
+
+        &:focus-visible {
+            outline-width: var(--fi-focus-width);
+            outline-offset: var(--fi-focus-offset);
+        }
+
+        &[data-checked] {
+            background-color: Highlight;
+        }
+
+        & .fi-toggle-thumb {
+            forced-color-adjust: none;
+            background-color: ButtonText;
+        }
+    }
 }
