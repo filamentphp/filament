@@ -15,7 +15,7 @@ pub struct Checkbox {
     pub(super) field: FieldBase,
     pub(super) default: Prop<bool>,
     pub(super) inline: Prop<bool>,
-    fix_indistinct_state: Option<Box<(RuleShortcut, AfterStateUpdated)>>,
+    fix_indistinct_state: IndistinctStateFix,
 }
 
 crate::field_builders!(Checkbox, own_default);
@@ -83,26 +83,7 @@ impl Checkbox {
     #[must_use]
     pub fn fix_indistinct_state(mut self, condition: impl Into<Prop<bool>>) -> Self {
         let condition = condition.into();
-        let name = self.field.name.clone();
-        let fix = condition.clone();
-        let hook = AfterStateUpdated::new(move |context| {
-            let condition = fix.clone();
-            let name = name.clone();
-
-            async move { uncheck_sibling_items(&context, &name, &condition).await }
-        });
-        let distinct = RuleShortcut::distinct_when(condition.clone());
-        if let Some(previous) = &self.fix_indistinct_state {
-            previous.0.replace(&mut self.field, distinct.clone());
-            if let Some(hooks) = &mut self.field.after_state_updated {
-                hooks.replace(&previous.1, &hook);
-            }
-        } else {
-            self.field.add_rule_shortcut(distinct.clone());
-            let hooks = &mut self.field.after_state_updated;
-            *hooks = AfterStateUpdated::add(hooks.take(), hook.clone());
-        }
-        self.fix_indistinct_state = Some(Box::new((distinct, hook)));
+        set_fix_indistinct_state(&mut self.field, &mut self.fix_indistinct_state, &condition);
         self.live(condition)
     }
 }
@@ -154,7 +135,7 @@ impl Field for Checkbox {
     }
 }
 
-struct Boolean;
+pub(super) struct Boolean;
 
 impl ValidationRule for Boolean {
     fn validate(&self, field: &RuleField<'_>) -> impl Future<Output = Result<(), RuleError>> {
@@ -193,6 +174,38 @@ pub(super) fn submitted_boolean(value: &Value) -> Option<bool> {
         Value::String(text) if text == "1" => Some(true),
         _ => None,
     }
+}
+
+/// What [`set_fix_indistinct_state()`] added to a boolean field, which its next call replaces.
+pub(super) type IndistinctStateFix = Option<Box<(RuleShortcut, AfterStateUpdated)>>;
+
+/// Makes `field` distinct and unchecks it in its repeater's other items while `condition`
+/// holds, replacing what an earlier call added.
+pub(super) fn set_fix_indistinct_state(
+    field: &mut FieldBase,
+    fix: &mut IndistinctStateFix,
+    condition: &Prop<bool>,
+) {
+    let name = field.name.clone();
+    let unchecks = condition.clone();
+    let hook = AfterStateUpdated::new(move |context| {
+        let condition = unchecks.clone();
+        let name = name.clone();
+
+        async move { uncheck_sibling_items(&context, &name, &condition).await }
+    });
+    let distinct = RuleShortcut::distinct_when(condition.clone());
+    if let Some(previous) = fix {
+        previous.0.replace(field, distinct.clone());
+        if let Some(hooks) = &mut field.after_state_updated {
+            hooks.replace(&previous.1, &hook);
+        }
+    } else {
+        field.add_rule_shortcut(distinct.clone());
+        let hooks = &mut field.after_state_updated;
+        *hooks = AfterStateUpdated::add(hooks.take(), hook.clone());
+    }
+    *fix = Some(Box::new((distinct, hook)));
 }
 
 /// Unchecks the field `name` in its repeater's other items once it's checked and `condition`
