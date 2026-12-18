@@ -31,6 +31,18 @@ return [
 
     ],
 
+    'tabs' => [
+
+        'actions' => [
+
+            'more' => [
+                'label' => 'その他のタブ',
+            ],
+
+        ],
+
+    ],
+
     'wizard' => [
 
         'actions' => [
