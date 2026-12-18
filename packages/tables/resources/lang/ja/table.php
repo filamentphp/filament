@@ -8,10 +8,30 @@ return [
 
         'heading' => 'カラム',
 
+        'position' => ':count件中:position番目。',
+
+        'position_in_group' => ':group内の:count件中:position番目。',
+
+        'reordered' => ':columnを:count件中:position番目に移動しました。',
+
+        'reordered_deferred' => ':columnを:count件中:position番目に移動しました。変更を保存するには列を適用してください。',
+
+        'reordered_in_group' => ':columnを:group内の:count件中:position番目に移動しました。',
+
+        'reordered_in_group_deferred' => ':columnを:group内の:count件中:position番目に移動しました。変更を保存するには列を適用してください。',
+
         'actions' => [
 
             'apply' => [
                 'label' => 'カラムに適用',
+            ],
+
+            'move_up' => [
+                'label' => ':columnを上に移動',
+            ],
+
+            'move_down' => [
+                'label' => ':columnを下に移動',
             ],
 
             'reorder' => [
@@ -30,6 +50,13 @@ return [
 
         'actions' => [
             'label' => 'アクション',
+        ],
+
+        'editable' => [
+            'saving' => '変更を保存中...',
+            'saved' => '変更を保存しました。',
+            'failure' => '保存を確認できませんでした。もう一度試す前にページを再読み込みしてください。',
+            'unavailable' => 'この項目は編集できなくなりました。',
         ],
 
         'icon' => [
@@ -134,6 +161,14 @@ return [
             'label' => '項目:keyを並び替え',
         ],
 
+        'move_record_up' => [
+            'label' => ':labelを上に移動',
+        ],
+
+        'move_record_down' => [
+            'label' => ':labelを下に移動',
+        ],
+
         'filter' => [
             'label' => 'フィルタ',
         ],
@@ -196,6 +231,7 @@ return [
         ],
 
         'select' => [
+
             'placeholder' => '全件',
 
             'relationship' => [
@@ -244,6 +280,11 @@ return [
     'loading' => '読み込み中...',
 
     'reorder_indicator' => 'ドラッグ＆ドロップでレコードを並び替え。',
+
+    'reordering' => [
+        'position' => ':label、:count件中:position番目。',
+        'moved' => ':labelを:count件中:position番目に移動しました。',
+    ],
 
     'result_count' => '{0} 結果がありません|{1} :count件の結果|[2,*] :count件の結果',
 
