@@ -133,14 +133,17 @@ export const ButtonGroup: Story = {
                     'Alignment',
                     [
                         button('Align left', {
+                            color: 'gray',
                             icon: 'heroicon-bars-3-bottom-left',
                             hiddenLabel: true,
                         }),
                         button('Center', {
+                            color: 'gray',
                             icon: 'heroicon-bars-3',
                             hiddenLabel: true,
                         }),
                         button('Align right', {
+                            color: 'gray',
                             icon: 'heroicon-bars-3-bottom-right',
                             hiddenLabel: true,
                         }),
@@ -153,6 +156,15 @@ export const ButtonGroup: Story = {
                         button('Day', { color: 'gray' }),
                         button('Week', { color: 'gray' }),
                         button('Month', { color: 'gray' }),
+                    ],
+                    { buttonGroup: true },
+                ),
+                actionGroup(
+                    'Export',
+                    [
+                        button('CSV', { icon: 'heroicon-arrow-down-tray' }),
+                        button('Excel'),
+                        button('PDF'),
                     ],
                     { buttonGroup: true },
                 ),
