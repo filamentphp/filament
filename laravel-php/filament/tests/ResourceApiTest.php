@@ -771,6 +771,15 @@ it('checks browser paths against the tenant segment of a tenant panel\'s API', f
     'under a tenant' => ['api/staff/acme/projects', true],
 ]);
 
+it('rejects a tenant panel page that would share a tenant panel\'s API route', function (): void {
+    Panel::make('staff')->tenant(ApiProject::class)->pages([])
+        ->resources([Resource::make(ApiProject::class)->slug('projects')->scopeToTenant(false)->api(Api::make())])
+        ->register();
+
+    expect(static fn () => Panel::make('office')->path('api/staff')->tenant(ApiProject::class)->pages([Page::make('projects')])->register())
+        ->toThrow(LogicException::class, 'overlaps a resource API route');
+});
+
 it('preserves text keys through cached routes', function (): void {
     DB::statement('create table briefs (code text primary key)');
     DB::table('briefs')->insert(['code' => '001']);

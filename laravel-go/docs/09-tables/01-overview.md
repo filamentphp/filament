@@ -85,7 +85,7 @@ If you embed `filters.Filter` or `filters.SelectFilter`, override `ResolveValue(
 
 Pass `ctx` through to `SelectFilter.ResolveValue()` to reuse the choices displayed by the select. Opening a record loads choices only for selected filters.
 
-`Sortable(true)` makes an inferred attribute sortable. With explicit attributes, set `Sortable(true)` on the attribute instead. `Sortable(false)` on the column removes its sort control without changing an explicit attribute. An unreadable attribute has no column, filter or sort control.
+`Sortable(true)` makes the column sortable in the table. For `Find()`, `Paginate()` and the API, explicitly declared attributes decide sorting instead. `Sortable(false)` on the column hides sorting in the table.
 
 ## Customizing headings
 

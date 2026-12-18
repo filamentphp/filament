@@ -9,6 +9,7 @@ use Filament\Http\OpenApiController;
 use Filament\Http\RequireApiUser;
 use Filament\Http\RequireJson;
 use Filament\Http\ResourceController;
+use Filament\Page;
 use Filament\Resources\Api;
 use Filament\Resources\Resource;
 use Illuminate\Support\Facades\Route;
@@ -124,11 +125,20 @@ trait HasResourceApi
             $slugs[''] = true;
         }
 
-        foreach (array_keys($slugs) as $slug) {
-            $path = rtrim($this->path, '/') . ($slug === '' ? '' : "/{$slug}");
+        $pages = array_flip(array_map(static fn (Page $page): string => $page->getSlug(), $this->pages));
 
-            if (str_starts_with($path, '/api/')) {
-                $this->browserPathsUnderApi[] = $path;
+        foreach (array_keys($slugs) as $slug) {
+            $paths = [rtrim($this->path, '/') . ($slug === '' ? '' : "/{$slug}")];
+
+            // Pages on a tenant panel also live under the tenant route.
+            if (($slug === '' || isset($pages[$slug])) && $this->hasTenancy() && ! $this->hasTenantDomain()) {
+                $paths[] = rtrim($this->tenantRoutePath($this->path), '/') . ($slug === '' ? '' : "/{$slug}");
+            }
+
+            foreach ($paths as $path) {
+                if (str_starts_with($path, '/api/')) {
+                    $this->browserPathsUnderApi[] = $path;
+                }
             }
         }
 
