@@ -11,9 +11,22 @@
 
         box-shadow: var(--fi-control-shadow);
 
-        /* Solid fills have no outline of their own. */
+        /* Secondary buttons share one outline. Solid fills have none, like a single solid button. */
         &:has(.fi-btn-secondary) {
             outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+        }
+
+        /* Solid fills share one inner edge, drawn over the group rather than around each button. */
+        &:not(:has(.fi-btn-secondary)) {
+            @apply relative;
+
+            &::after {
+                @apply pointer-events-none absolute inset-0 z-2;
+
+                content: '';
+                border-radius: inherit;
+                box-shadow: var(--fi-button-edge-shadow);
+            }
         }
     }
 
@@ -25,10 +38,6 @@
 
             box-shadow: none;
             outline-color: transparent;
-        }
-
-        & > .fi-btn-solid:not(.fi-btn-secondary) {
-            box-shadow: var(--fi-button-edge-shadow);
         }
 
         &:first-child > .fi-btn {
@@ -59,13 +68,6 @@
         &:hover:not(:disabled, [aria-disabled='true']) {
             box-shadow: none;
             outline-color: transparent;
-        }
-
-        &.fi-btn-solid:not(.fi-btn-secondary):hover:not(
-                :disabled,
-                [aria-disabled='true']
-            ) {
-            box-shadow: var(--fi-button-edge-shadow);
         }
 
         &:active:not(:disabled, [aria-disabled='true']) {
