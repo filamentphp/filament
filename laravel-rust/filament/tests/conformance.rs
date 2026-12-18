@@ -1153,6 +1153,12 @@ fn toggles() -> Page {
                 .into(),
             Toggle::new("terms").accepted(true).into(),
             Toggle::new("minor").declined(true).into(),
+            Toggle::new("owner").inline_label(true).into(),
+            Toggle::new("consent")
+                .accepted(state("admin").is_true())
+                .into(),
+            Toggle::new("confirmed").required(true).into(),
+            Toggle::new("locked").default(true).disabled(true).into(),
             Repeater::new("members")
                 .default_items(0)
                 .schema([Toggle::new("lead").fix_indistinct_state(true)])

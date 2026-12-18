@@ -2025,6 +2025,10 @@ func conformanceToggles() *filament.Page {
 			OnColor(filament.When(filament.State("admin").IsTrue(), filament.ColorWarning, filament.ColorPrimary)),
 		forms.NewToggle("terms").Accepted(true),
 		forms.NewToggle("minor").Declined(true),
+		forms.NewToggle("owner").InlineLabel(true),
+		forms.NewToggle("consent").Accepted(filament.State("admin").IsTrue()),
+		forms.NewToggle("confirmed").Required(true),
+		forms.NewToggle("locked").Default(true).Disabled(true),
 		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
 			forms.NewToggle("lead").FixIndistinctState(true),
 		}),

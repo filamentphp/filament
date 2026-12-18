@@ -1,5 +1,5 @@
 {
-    "description": "A toggle validates as a checkbox does: `accepted()` needs it on, `declined()` needs it off, and a value Laravel's `boolean` rule rejects fails. A valid value submits as `true` or `false`.",
+    "description": "A toggle validates as a checkbox does: a toggle that's off passes `required()`, `accepted()` needs it on, also when an expression works out the condition, `declined()` needs it off, and a value Laravel's `boolean` rule rejects fails. A valid value submits as `true` or `false`, and a disabled toggle keeps its server value.",
     "steps": [
         {
             "request": {
@@ -14,6 +14,10 @@
                         "beta": false,
                         "terms": false,
                         "minor": true,
+                        "owner": false,
+                        "consent": false,
+                        "confirmed": false,
+                        "locked": true,
                         "members": []
                     }
                 }
@@ -39,11 +43,47 @@
                     "component": "toggles",
                     "method": "submit",
                     "state": {
+                        "admin": true,
+                        "alerts": false,
+                        "beta": false,
+                        "terms": true,
+                        "minor": false,
+                        "owner": false,
+                        "consent": false,
+                        "confirmed": false,
+                        "locked": true,
+                        "members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "consent": "The consent field must be accepted."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/toggles",
+                "json": {
+                    "component": "toggles",
+                    "method": "submit",
+                    "state": {
                         "admin": "1",
                         "alerts": 0,
                         "beta": " ",
                         "terms": true,
                         "minor": false,
+                        "owner": false,
+                        "consent": true,
+                        "confirmed": false,
+                        "locked": false,
                         "members": []
                     }
                 }
@@ -55,7 +95,15 @@
                     "result": null,
                     "submitted": {
                         "$etc": true,
+                        "state": {
+                            "$etc": true,
+                            "locked": true
+                        },
                         "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
                             "$any",
                             "$any",
                             "$any",
@@ -67,7 +115,7 @@
                                 "key": "toggles.received",
                                 "props": {
                                     "$etc": true,
-                                    "content": "admin: true, alerts: false, beta: false, members: [], minor: false, terms: true"
+                                    "content": "admin: true, alerts: false, beta: false, confirmed: false, consent: true, members: [], minor: false, owner: false, terms: true"
                                 }
                             }
                         ]
