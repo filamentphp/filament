@@ -26,12 +26,17 @@ const config: StorybookConfig = {
     ],
     core: {
         disableTelemetry: true,
+        disableWhatsNewNotifications: true,
         allowedHosts,
         // `ui/vite.config.ts` only configures linting.
         builder: {
             name: '@storybook/builder-vite',
             options: { viteConfigPath: null },
         },
+    },
+    features: {
+        sidebarOnboardingChecklist: false,
+        menuOnboardingChecklist: false,
     },
     // Stories render through the same copied package, compiled CSS and icon modules as a panel.
     viteFinal: (viteConfig) =>
