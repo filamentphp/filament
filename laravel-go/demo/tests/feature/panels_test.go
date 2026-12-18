@@ -18,6 +18,7 @@ func TestTheAdminPanelListsItsPages(t *testing.T) {
 			{"items": []map[string]any{
 				{"label": "Dashboard", "url": "/admin/dashboard", "icon": "heroicon-home", "active": true},
 				{"label": "Sections", "url": "/admin/sections", "active": false},
+				{"label": "Empty states", "url": "/admin/empty-states", "active": false},
 				{"label": "Contact", "url": "/admin/contact", "active": false},
 				{"label": "Publishing", "url": "/admin/publishing", "active": false},
 				{"label": "Teams", "url": "/admin/teams", "active": false},

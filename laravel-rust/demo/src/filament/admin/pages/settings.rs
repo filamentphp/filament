@@ -297,7 +297,8 @@ pub fn page() -> Page {
                             InputType::Password,
                         ))
                         .revealable(true)
-                        .disabled(state("mail_authentication").is("none")),
+                        .disabled(state("mail_authentication").is("none"))
+                        .submitted(false),
                 )),
             ])])
 }

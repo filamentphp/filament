@@ -2,6 +2,7 @@ package pages
 
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
@@ -44,9 +45,30 @@ func Sections() *filament.Page {
 			Aside(true).
 			Schema([]filament.Component{
 				schemas.NewText("Updates are sent to your notification address."),
-				schemas.NewSection("Delivery").HeadingLevel(schemas.HeadingLevelH3).Schema([]filament.Component{
+				schemas.NewSection("Delivery").HeadingLevel(schemas.HeadingLevelH3).Compact(true).Secondary(true).Schema([]filament.Component{
 					schemas.NewText("Nested sections keep their own heading semantics."),
 				}),
+			}),
+		schemas.NewSection("Cart").
+			Description("The items you have selected for purchase.").
+			Icon(filament.HeroiconShoppingBag).
+			IconColor(filament.ColorPrimary).
+			AfterHeader([]filament.Component{actions.NewAction("clearCart").Link()}).
+			Schema([]filament.Component{schemas.NewText("Your cart is empty.")}).
+			Footer([]filament.Component{schemas.NewText("Prices exclude tax.")}),
+		schemas.NewSection("Advanced").
+			Key("advanced").
+			Collapsed(true).
+			PersistCollapsed(true).
+			Schema([]filament.Component{schemas.NewText("Collapsed sections remember the choice in this browser.")}),
+		schemas.NewSection("").
+			Label("Shipping address").
+			AfterLabel([]filament.Component{schemas.NewText("Optional").Badge(true)}).
+			Contained(false).
+			Divided(true).
+			Schema([]filament.Component{
+				schemas.NewText("12 Market Street"),
+				schemas.NewText("Leeds, LS1 6DT"),
 			}),
 	})
 }

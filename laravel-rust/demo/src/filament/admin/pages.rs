@@ -1,6 +1,7 @@
 pub mod billing;
 pub mod contact;
 pub mod dashboard;
+pub mod empty_states;
 pub mod file_uploads;
 pub mod projects;
 pub mod publishing;

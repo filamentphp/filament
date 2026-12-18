@@ -72,6 +72,7 @@ async fn teams_preview_the_submitted_email_unless_preparing_another_invitation(a
         .await
         .assert_ok()
         .assert_json_path("result.submitted.state.email", "ada@example.com")
+        .assert_json_path("result.result", "ada@example.com")
         .assert_json_missing_path("result.replacement");
 
     let response = app.post(TEAMS).json(invite(json!({}))).await;

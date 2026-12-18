@@ -38,6 +38,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page) *filament.Pa
 				ActiveNavigationIcon(filament.HeroiconHome).
 				Subheading("Your workspace at a glance."),
 			pages.Sections(),
+			pages.EmptyStates(),
 			pages.Contact(),
 			pages.Publishing(),
 			pages.Teams(),
@@ -82,7 +83,7 @@ func projects() *filament.Resource[models.Project] {
 					Icon(filament.HeroiconOutlinedFolderOpen).
 					Description("Save a project to see it here.").
 					Footer([]filament.Component{
-						actions.NewAction("create-project").Icon(filament.HeroiconPlus).URL("/admin/projects"),
+						actions.NewAction("createProject").Icon(filament.HeroiconPlus).URL("/admin/projects"),
 					}), nil
 			})).
 		Lists(map[string]*filament.RecordList{
