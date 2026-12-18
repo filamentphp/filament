@@ -1423,3 +1423,103 @@ async fn an_out_of_tenant_custom_save_rolls_back() {
         .assert_not_found();
     app.assert_database_count("projects", 0).await;
 }
+
+#[laravel::test]
+async fn scoped_rules_only_find_the_current_tenants_records() {
+    let widened = |_: Context, _: db::Builder<Project>| async {
+        Ok(Project::query().filter(Project::name.eq("Harbour") | Project::id.gt(0)))
+    };
+    let form = Form::new("check")
+        .submit_directly(true)
+        .subject(
+            Subject::of::<Project>().resolve_using(|context| async move {
+                context.new_query::<Project>()?.find_or_fail(15_u64).await
+            }),
+        )
+        .schema((
+            TextInput::new("scoped").scoped_unique(Project::name),
+            TextInput::new("table").unique(Project::name),
+            TextInput::new("unignored")
+                .scoped_unique(Project::name)
+                .unique_ignore_record(false),
+            TextInput::new("widened")
+                .scoped_unique(Project::name)
+                .scoped_unique_modify_query_using(widened),
+            TextInput::new("owner").scoped_exists(Project::id),
+            TextInput::new("widened_owner")
+                .scoped_exists(Project::id)
+                .scoped_exists_modify_query_using(widened),
+            TextInput::new("narrowed")
+                .scoped_exists(Project::id)
+                .scoped_exists_modify_query_using(|_, query: db::Builder<Project>| async move {
+                    Ok(query.filter(Project::id.ne(13)))
+                }),
+            TextInput::new("both_unique")
+                .unique(Project::name)
+                .scoped_unique(Project::name),
+            TextInput::new("both_exists")
+                .scoped_exists(Project::id)
+                .exists(Project::id)
+                .validation_messages([("exists", "Pick one of this organization's projects.")]),
+        ));
+    let app = app([panel()
+        .scope_model_to_tenant::<Project>()
+        .pages([Page::new("projects").content([form])])]);
+    app.scope(async || {
+        seed_projects().await?;
+        db::table("projects")
+            .insert([
+                values! {id: 14, organization_id: 2, name: "Harbour"},
+                values! {id: 15, organization_id: 1, name: "Pier"},
+            ])
+            .await
+    })
+    .await
+    .unwrap();
+    let url = methods_url(&app, "/app/north/projects").await;
+    let submit = |input: Value| {
+        app.post(&url)
+            .acting_as(&member())
+            .header("X-Filament-Form", "check")
+            .json(input)
+    };
+
+    submit(json!({
+        "scoped": "Launch", "table": "Harbour", "unignored": "Pier", "widened": "Launch",
+        "owner": "12", "widened_owner": "14", "narrowed": "13",
+    }))
+    .await
+    .assert_invalid_messages(&[
+        ("scoped", "The scoped has already been taken."),
+        ("table", "The table has already been taken."),
+        ("unignored", "The unignored has already been taken."),
+        ("widened", "The widened has already been taken."),
+        ("owner", "The selected owner is invalid."),
+        ("widened_owner", "The selected widened owner is invalid."),
+        ("narrowed", "The selected narrowed is invalid."),
+    ]);
+    submit(json!({
+        "scoped": "Harbour", "table": "Atlas", "unignored": "Atlas", "widened": "Harbour",
+        "owner": "11", "widened_owner": "15", "narrowed": "11",
+    }))
+    .await
+    .assert_valid(&[
+        "scoped",
+        "table",
+        "unignored",
+        "widened",
+        "owner",
+        "widened_owner",
+        "narrowed",
+    ]);
+    submit(json!({"scoped": "Pier"}))
+        .await
+        .assert_valid(&["scoped"]);
+    // Each scoped rule keeps its own slot beside the table-wide rule and uses its messages.
+    submit(json!({"both_unique": "Harbour", "both_exists": "14"}))
+        .await
+        .assert_invalid_messages(&[
+            ("both_unique", "The both unique has already been taken."),
+            ("both_exists", "Pick one of this organization's projects."),
+        ]);
+}

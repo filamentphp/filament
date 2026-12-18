@@ -41,7 +41,6 @@ type ModelPersistence[T any] struct {
 	attributes    []persistenceAttribute
 	related       []persistedRelation[T]
 	create        func(*Context, *T, db.Values) error
-	update        func(*Context, *T, db.Values) error
 	save          func(*Context) (*T, error)
 	afterSave     func(*Context) error
 	afterCreate   func(*Context, map[string]any, *T) error
@@ -404,6 +403,21 @@ func (p *ModelPersistence[T]) SaveUsing[V any](save func(ctx *Context, input V) 
 	return p
 }
 
+// CreateUsing replaces the insert of a new root record, retaining
+// authorization, the transaction, the tenant ownership check, AfterCreate and
+// related writes. record and attributes both hold the mapped attributes, Value
+// assignments and owning belongs_to or morph_to tenant columns, so an insert
+// can leave the other columns to their database defaults. The callback fills
+// record with the created row. A record of another tenant fails the save.
+// SaveUsing takes precedence. Related mappings, and panels that link records
+// to their tenant after insertion, such as through belongs_to_many, cannot use
+// this hook.
+func (p *ModelPersistence[T]) CreateUsing(create func(ctx *Context, record *T, attributes db.Values) error) *ModelPersistence[T] {
+	p.create = create
+
+	return p
+}
+
 // AfterSave runs after a root transaction commits with its saved Record
 // available. Use it for a server-session or edit-route continuation. An error
 // here cannot roll back committed data. Related mappings cannot use this hook.
@@ -478,6 +492,10 @@ func (p *ModelPersistence[T]) ModifyRecordsUsing(modify func(ctx *Context, recor
 	return p
 }
 
+func (p *ModelPersistence[T]) createsUsing() bool {
+	return p.create != nil
+}
+
 func (p *ModelPersistence[T]) modifiesRecords() bool {
 	return p.modifyQuery != nil || p.modifyRecords != nil
 }
@@ -486,8 +504,9 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 	configuration := *p
 	p = &configuration
 	p.root = true
-	if p.create == nil {
-		p.create = func(ctx *Context, record *T, _ db.Values) error {
+	create := p.create
+	if create == nil {
+		create = func(ctx *Context, record *T, _ db.Values) error {
 			// tenantquery:allow model.Create: write associates the new root with its tenant and verifies ownership after insertion.
 			return model.Create(ctx, record)
 		}
@@ -556,7 +575,7 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 
 				local := *p
 				local.schema = declared
-				saved, err := local.write(&here, record, ctx.State, p.create)
+				saved, err := local.write(&here, record, ctx.State, create)
 				if err != nil {
 					return nil, err
 				}
@@ -668,6 +687,9 @@ func (t *tree) checkRelationshipPaths(start int) error {
 func (p *ModelPersistence[T]) checkChild() error {
 	if p.afterSave != nil {
 		return errors.New("filament: related persistence cannot configure an AfterSave hook")
+	}
+	if p.create != nil {
+		return errors.New("filament: related persistence cannot configure a CreateUsing hook")
 	}
 
 	return p.check()
@@ -840,13 +862,16 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 		var err error
 		if record == nil {
 			if ownership != nil {
+				// A custom insert may return an existing row, and linking it would claim it for this tenant.
+				if p.create != nil && ownership.linksAfterInsert() {
+					return nil, fmt.Errorf("filament: CreateUsing doesn't support the %s tenant ownership relationship on %s, which links records after insertion", ownership.name, reflect.TypeFor[T]())
+				}
 				if err := ownership.associate(&target); err != nil {
 					return nil, err
 				}
+				maps.Copy(updates, ownership.ownedValues(&target))
 			}
 			err = create(ctx, &target, updates)
-		} else if p.update != nil {
-			err = p.update(ctx, &target, updates)
 		} else {
 			// tenantquery:allow model.Update: authorizeRecord locks the scoped row and ownership is checked again after model hooks.
 			err = model.Update(ctx, &target, updates)
@@ -1153,8 +1178,8 @@ func (b *relationshipBinding) setting() *relationshipSetting {
 }
 
 // validate reports a RelationshipPersistence that is nil, has no
-// Relationship, is for another model than the relationship's, or filters a
-// singular relationship.
+// Relationship, is for another model than the relationship's, filters a
+// singular relationship or replaces the insert.
 func (b *relationshipBinding) validate() error {
 	switch {
 	case !b.hasPersistence:
@@ -1168,6 +1193,8 @@ func (b *relationshipBinding) validate() error {
 	case b.singular && b.persistence.(interface{ modifiesRecords() bool }).modifiesRecords():
 		// A filtered-out record would leave the relationship looking empty, so saving would add a second record.
 		return errors.New("a singular relationship doesn't support ModifyQueryUsing() or ModifyRecordsUsing()")
+	case b.persistence.(interface{ createsUsing() bool }).createsUsing():
+		return errors.New("related persistence cannot configure a CreateUsing hook")
 	}
 
 	return nil

@@ -214,7 +214,7 @@ schemas.NewText(func(ctx *filament.Context) (string, error) {
 
 `NewQuery()` and `NewQueryForTenant()` add a filter to a Laravel model builder. Put `OrWhere()` conditions inside `WhereGroup()` so they can't match another tenant's records.
 
-Filament doesn't add global scopes to `model.Query()`, `model.Find()` or validation rules. Scope those reads yourself.
+Filament doesn't add global scopes to `model.Query()`, `model.Find()` or the `Unique()` and `Exists()` validation rules. Scope those reads yourself, or use [`ScopedUnique()`](../forms/validation#unique) and [`ScopedExists()`](../forms/validation#exists), which query through `NewQuery()`.
 
 ## Eager loading relationships
 

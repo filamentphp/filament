@@ -16,6 +16,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -418,20 +419,23 @@ func init() {
 	}
 }
 
-// databaseRules holds what the setters prefixed Unique and Exists set, which
-// the rules of [FieldBase.Unique] and [FieldBase.Exists] read when the form
-// submits, so the setters work in any order.
+// databaseRules holds what the setters prefixed Unique, Exists and Scoped set,
+// which the rules of [FieldBase.Unique], [FieldBase.Exists] and their scoped
+// forms read when the form submits, so the setters work in any order.
 type databaseRules struct {
-	// unique and exists are 1 more than the index in rules of the rules
-	// Unique and Exists add, or 0.
-	unique, exists        int
-	uniqueColumn          string
-	existsColumn          string
-	uniqueIgnoreRecord    *Prop[bool]
-	uniqueIgnoresDefault  Prop[bool]
-	uniqueIgnorable       any
-	uniqueModifyRuleUsing any
-	existsModifyRuleUsing any
+	// unique, exists, scopedUnique and scopedExists are 1 more than the
+	// index in rules of the rules their methods add, or 0.
+	unique, exists               int
+	scopedUnique, scopedExists   int
+	uniqueColumn                 string
+	existsColumn                 string
+	uniqueIgnoreRecord           *Prop[bool]
+	uniqueIgnoresDefault         Prop[bool]
+	uniqueIgnorable              any
+	uniqueModifyRuleUsing        any
+	existsModifyRuleUsing        any
+	scopedUniqueModifyQueryUsing any
+	scopedExistsModifyQueryUsing any
 }
 
 // setRules replaces the rules at index, 1 more than their index in rules,
@@ -469,27 +473,9 @@ func (f *FieldBase[Self]) Unique[T any]() Self {
 		// tenantquery:allow model.Unique: Native uniqueness is table-wide unless the application narrows the rule.
 		uniqueRule := model.Unique[T](columns...)
 
-		ignorable, err := resolveIgnorable(ctx, database.uniqueIgnorable)
+		ignorable, err := uniqueIgnorable[T](ctx, database)
 		if err != nil {
 			return nil, err
-		}
-
-		if ignorable == nil {
-			ignores := database.uniqueIgnoresDefault
-			if database.uniqueIgnoreRecord != nil {
-				ignores = *database.uniqueIgnoreRecord
-			}
-
-			ignoresRecord, err := ignores.Resolve(ctx)
-			if err != nil {
-				return nil, err
-			}
-
-			if ignoresRecord && ctx.SubjectType() == reflect.TypeFor[T]() {
-				if ignorable, err = ctx.Subject[T](); err != nil {
-					return nil, err
-				}
-			}
 		}
 
 		if ignorable != nil {
@@ -515,17 +501,18 @@ func (f *FieldBase[Self]) Unique[T any]() Self {
 	return f.self
 }
 
-// UniqueColumn sets the column of T's table that Unique checks.
+// UniqueColumn sets the column of T's table that Unique and ScopedUnique
+// check.
 func (f *FieldBase[Self]) UniqueColumn(column string) Self {
 	f.database.uniqueColumn = column
 
 	return f.self
 }
 
-// UniqueIgnoreRecord sets whether Unique ignores the row of the form's
-// subject, which UniqueValidationIgnoresRecordByDefault decides until it's
-// set: a bool, or a callback that works it out from ctx each time the form
-// submits.
+// UniqueIgnoreRecord sets whether Unique and ScopedUnique ignore the row of
+// the form's subject, which UniqueValidationIgnoresRecordByDefault decides
+// until it's set: a bool, or a callback that works it out from ctx each time
+// the form submits.
 func (f *FieldBase[Self]) UniqueIgnoreRecord[V bool | func(ctx *Context) (bool, error)](condition V) Self {
 	ignores := NewProp[bool](condition)
 	f.database.uniqueIgnoreRecord = &ignores
@@ -533,9 +520,9 @@ func (f *FieldBase[Self]) UniqueIgnoreRecord[V bool | func(ctx *Context) (bool, 
 	return f.self
 }
 
-// UniqueIgnorable sets the row Unique ignores instead of the subject's: a T,
-// a *T or an ID, as model.UniqueRule.Ignore takes them, or a callback
-// func(ctx *Context) (R, error) that returns one each time the form
+// UniqueIgnorable sets the row Unique and ScopedUnique ignore instead of the
+// subject's: a T, a *T or an ID, as model.UniqueRule.Ignore takes them, or a
+// callback func(ctx *Context) (R, error) that returns one each time the form
 // submits. When it's nil, UniqueIgnoreRecord decides whether the subject's
 // row is ignored. It panics for a function of another shape.
 func (f *FieldBase[Self]) UniqueIgnorable(ignorable any) Self {
@@ -559,9 +546,9 @@ func (f *FieldBase[Self]) UniqueModifyRuleUsing[T any](modifyRuleUsing func(ctx 
 	return f.self
 }
 
-// UniqueValidationIgnoresRecordByDefault sets whether Unique ignores the row
-// of the form's subject when UniqueIgnoreRecord isn't set, which it does by
-// default: a bool, or a callback that works it out from ctx each time the
+// UniqueValidationIgnoresRecordByDefault sets whether Unique and ScopedUnique
+// ignore the row of the form's subject when UniqueIgnoreRecord isn't set,
+// which they do by default: a bool, or a callback that works it out from ctx each time the
 // form submits.
 func (f *FieldBase[Self]) UniqueValidationIgnoresRecordByDefault[V bool | func(ctx *Context) (bool, error)](condition V) Self {
 	f.database.uniqueIgnoresDefault = NewProp[bool](condition)
@@ -601,7 +588,8 @@ func (f *FieldBase[Self]) Exists[T any]() Self {
 	return f.self
 }
 
-// ExistsColumn sets the column of T's table that Exists checks.
+// ExistsColumn sets the column of T's table that Exists and ScopedExists
+// check.
 func (f *FieldBase[Self]) ExistsColumn(column string) Self {
 	f.database.existsColumn = column
 
@@ -614,6 +602,206 @@ func (f *FieldBase[Self]) ExistsModifyRuleUsing[T any](modifyRuleUsing func(ctx 
 	f.database.existsModifyRuleUsing = modifyRuleUsing
 
 	return f.self
+}
+
+// ScopedUnique requires a value that no record of T returned by
+// [Context.NewQuery] holds, as Unique does, so a panel that scopes T to its
+// tenant only checks the current tenant's records. It reads the column and the
+// ignored record from the same settings as Unique, and fails with Unique's
+// message. Calling it again replaces the model.
+func (f *FieldBase[Self]) ScopedUnique[T any]() Self {
+	settings := &f.fieldSettings
+
+	settings.setRules(&settings.database.scopedUnique, func(ctx *Context) ([]validation.Rule, error) {
+		database := &settings.database
+
+		lookup, err := newScopedLookup[T](ctx, cmp.Or(database.uniqueColumn, settings.attribute, settings.name), database.scopedUniqueModifyQueryUsing, "ScopedUniqueModifyQueryUsing")
+		if err != nil {
+			return nil, err
+		}
+
+		ignorable, err := uniqueIgnorable[T](ctx, database)
+		if err != nil {
+			return nil, err
+		}
+
+		if lookup.ignore, err = ignoredKey[T](ignorable); err != nil {
+			return nil, err
+		}
+
+		lookup.rule, lookup.failIfFound = "unique", true
+
+		return []validation.Rule{lookup}, nil
+	})
+
+	return f.self
+}
+
+// ScopedUniqueModifyQueryUsing changes the query ScopedUnique runs with
+// modifyQueryUsing, such as to add a condition. modifyQueryUsing receives the
+// tenant query filtered by the value, and ScopedUnique only counts the
+// records it returns that the tenant query also returns, so an OrWhere or a
+// union can't widen the tenant filter. It must not return nil. T must be
+// ScopedUnique's.
+func (f *FieldBase[Self]) ScopedUniqueModifyQueryUsing[T any](modifyQueryUsing func(ctx *Context, query *model.Builder[T]) *model.Builder[T]) Self {
+	f.database.scopedUniqueModifyQueryUsing = modifyQueryUsing
+
+	return f.self
+}
+
+// ScopedExists requires a value that a record of T returned by
+// [Context.NewQuery] holds, as Exists does, so a panel that scopes T to its
+// tenant rejects another tenant's records. It reads the column from the same
+// setting as Exists, and fails with Exists's message. Calling it again
+// replaces the model.
+func (f *FieldBase[Self]) ScopedExists[T any]() Self {
+	settings := &f.fieldSettings
+
+	settings.setRules(&settings.database.scopedExists, func(ctx *Context) ([]validation.Rule, error) {
+		database := &settings.database
+
+		lookup, err := newScopedLookup[T](ctx, cmp.Or(database.existsColumn, settings.attribute, settings.name), database.scopedExistsModifyQueryUsing, "ScopedExistsModifyQueryUsing")
+		if err != nil {
+			return nil, err
+		}
+
+		lookup.rule = "exists"
+
+		return []validation.Rule{lookup}, nil
+	})
+
+	return f.self
+}
+
+// ScopedExistsModifyQueryUsing changes the query ScopedExists runs, as
+// [FieldBase.ScopedUniqueModifyQueryUsing] does. T must be ScopedExists's.
+func (f *FieldBase[Self]) ScopedExistsModifyQueryUsing[T any](modifyQueryUsing func(ctx *Context, query *model.Builder[T]) *model.Builder[T]) Self {
+	f.database.scopedExistsModifyQueryUsing = modifyQueryUsing
+
+	return f.self
+}
+
+// scopedLookup is the rule ScopedUnique and ScopedExists add. It fails with
+// rule when a record of the tenant query holds the field's value in column,
+// or doesn't, as failIfFound says.
+type scopedLookup[T any] struct {
+	ctx         *Context
+	column      string
+	ignore      any
+	modify      func(ctx *Context, query *model.Builder[T]) *model.Builder[T]
+	rule        string
+	failIfFound bool
+}
+
+func newScopedLookup[T any](ctx *Context, column string, modify any, setter string) (scopedLookup[T], error) {
+	if _, err := persistenceColumn[T](column); err != nil {
+		return scopedLookup[T]{}, err
+	}
+
+	lookup := scopedLookup[T]{ctx: ctx, column: column}
+	if modify != nil {
+		var ok bool
+		if lookup.modify, ok = modify.(func(ctx *Context, query *model.Builder[T]) *model.Builder[T]); !ok {
+			return scopedLookup[T]{}, fmt.Errorf("filament: %s takes a query for another model than %s", setter, reflect.TypeFor[T]())
+		}
+	}
+
+	return lookup, nil
+}
+
+func (r scopedLookup[T]) Validate(ctx context.Context, field validation.Field) error {
+	// A list, an object or an upload has no value to compare with a column.
+	value := reflect.ValueOf(field.Value)
+	if !value.IsValid() || value.Kind() > reflect.Float64 && value.Kind() != reflect.String && value.Type() != reflect.TypeFor[time.Time]() {
+		return &validation.Failure{Rule: r.rule}
+	}
+
+	query, err := r.ctx.NewQuery[T]()
+	if err != nil {
+		return err
+	}
+
+	key, err := model.KeyField(reflect.TypeFor[T]())
+	if err != nil {
+		return err
+	}
+
+	query = query.Where(r.column, "=", field.Value)
+	if r.ignore != nil {
+		query = query.Where(keyColumn[T](key), "<>", r.ignore)
+	}
+
+	if r.modify != nil {
+		// The modifier narrows the filtered query, but it may union or replace
+		// it, so only keep the keys it matches within the tenant query.
+		modified := r.modify(r.ctx, query)
+		if modified == nil {
+			return errors.New("filament: a scoped rule's query modifier returned nil")
+		}
+
+		query = query.WhereIn(keyColumn[T](key), modified.Select(keyColumn[T](key)))
+	}
+
+	found, err := query.Exists(db.Writer(ctx))
+	if err != nil || found != r.failIfFound {
+		return err
+	}
+
+	return &validation.Failure{Rule: r.rule}
+}
+
+// uniqueIgnorable returns the record or ID that Unique and ScopedUnique
+// ignore, or nil for none.
+func uniqueIgnorable[T any](ctx *Context, database *databaseRules) (any, error) {
+	ignorable, err := resolveIgnorable(ctx, database.uniqueIgnorable)
+	if err != nil || ignorable != nil {
+		return ignorable, err
+	}
+
+	ignores := database.uniqueIgnoresDefault
+	if database.uniqueIgnoreRecord != nil {
+		ignores = *database.uniqueIgnoreRecord
+	}
+
+	ignoresRecord, err := ignores.Resolve(ctx)
+	if err != nil || !ignoresRecord || ctx.SubjectType() != reflect.TypeFor[T]() {
+		return nil, err
+	}
+
+	record, err := ctx.Subject[T]()
+	if err != nil || record == nil {
+		return nil, err
+	}
+
+	return record, nil
+}
+
+// ignoredKey returns the key of ignorable, a T, a *T or an ID, as
+// model.UniqueRule.Ignore takes them, or nil for none.
+func ignoredKey[T any](ignorable any) (any, error) {
+	switch record := ignorable.(type) {
+	case nil:
+		return nil, nil
+	case T:
+		return model.Keys([]T{record})[0], nil
+	case *T:
+		if record == nil {
+			return nil, nil
+		}
+
+		return model.Keys([]T{*record})[0], nil
+	}
+
+	key, err := model.KeyField(reflect.TypeFor[T]())
+	if err != nil {
+		return nil, err
+	}
+
+	if kind := reflect.Indirect(reflect.ValueOf(ignorable)).Kind(); kind == reflect.Struct && reflect.TypeOf(ignorable) != key.Type {
+		return nil, fmt.Errorf("filament: UniqueIgnorable takes a %s, a *%[1]s or an ID, not a %T", reflect.TypeFor[T](), ignorable)
+	}
+
+	return ignorable, nil
 }
 
 // resolveIgnorable returns the record or ID UniqueIgnorable set, calling a

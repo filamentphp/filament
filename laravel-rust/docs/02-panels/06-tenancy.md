@@ -183,7 +183,7 @@ Text::new(|context: Context| async move {
 })
 ```
 
-Filament doesn't add global scopes to your models. Scope `Project::query()`, raw queries and validation rules yourself.
+Filament doesn't add global scopes to your models. Scope `Project::query()` and raw queries yourself. Laravel Rust's `unique` and `exists` validation rules don't use `new_query()`, so validate fields with [`scoped_unique()`](../forms/validation#unique) and [`scoped_exists()`](../forms/validation#exists) instead.
 
 ## Eager loading relationships
 

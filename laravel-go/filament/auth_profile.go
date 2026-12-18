@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -127,9 +128,7 @@ func (a *PanelLogin[U]) buildProfilePage(brand string) authScreen {
 		}
 
 		return auth.Allow((operation == PersistenceOperationRead || operation == PersistenceOperationUpdate) && user != nil && persistenceKey(user) == auth.ID(ctx))
-	}).AfterSave(a.afterProfileSave)
-	// Inspect mapped columns, not field names: a field can override its Attribute.
-	mapping.update = a.updateProfile
+	}).MutateDataBeforeSaveUsing(a.mutateProfileData).AfterUpdate(a.afterProfileUpdate).AfterSave(a.afterProfileSave)
 	profile.Form.Subject(NewSubject[U]().ResolveUsing(func(ctx *Context) (*U, error) {
 		user := auth.User[U](ctx)
 		// Do not fill credentials, even when another field maps to the password column.
@@ -176,10 +175,16 @@ func (a *PanelLogin[U]) profileScope(r *web.Request) (string, error) {
 
 type profileSaveKey struct{}
 
+// profileSave holds what one submission's persistence hooks share.
 type profileSave[U any] struct {
-	user            *U
-	emailChange     pendingEmailChange
-	passwordChanged bool
+	user *U
+	// previousEmail and previousPassword copy the locked account's fields.
+	previousEmail, previousPassword any
+	// directEmail is the new address written without confirmation, and
+	// password the new hash.
+	directEmail, password string
+	emailChange           pendingEmailChange
+	passwordChanged       bool
 }
 
 func (a *PanelLogin[U]) registerProfileRoutes(route *routing.Router, screen authScreen, uploadLimit int64) {
@@ -242,6 +247,25 @@ func (a *PanelLogin[U]) lockedAccount(ctx context.Context) (*U, error) {
 	return &user, nil
 }
 
+// accountField returns a copy of the account's field name, including what a
+// pointer or slice holds, or nil without one.
+func accountField[U any](user *U, name string) any {
+	field := reflect.ValueOf(user).Elem().FieldByName(name)
+	switch {
+	case !field.IsValid():
+		return nil
+	case field.Kind() == reflect.Pointer && !field.IsNil():
+		copied := reflect.New(field.Type().Elem())
+		copied.Elem().Set(field.Elem())
+
+		return copied.Interface()
+	case field.Kind() == reflect.Slice && !field.IsNil():
+		return reflect.AppendSlice(reflect.MakeSlice(field.Type(), 0, field.Len()), field).Interface()
+	}
+
+	return field.Interface()
+}
+
 func accountString[U any](user *U, name string) string {
 	field := reflect.Indirect(reflect.ValueOf(user).Elem().FieldByName(name))
 	if field.Kind() != reflect.String {
@@ -251,107 +275,146 @@ func accountString[U any](user *U, name string) string {
 	return field.String()
 }
 
-func (a *PanelLogin[U]) updateProfile(ctx *Context, user *U, updates db.Values) error {
+// mutateProfileData locks the account for the rest of the save and checks
+// the credentials it changes before the native write.
+func (a *PanelLogin[U]) mutateProfileData(ctx *Context, data map[string]any) (map[string]any, error) {
+	user, err := ctx.Subject[U]()
+	if err != nil {
+		return nil, err
+	}
 	account, err := a.lockedAccount(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	previous := accountString(account, "Email")
-	if previous != accountString(user, "Email") || accountString(account, "Password") != accountString(auth.User[U](ctx), "Password") {
-		return auth.Deny("The account has changed. Reload your profile.")
+	if !reflect.DeepEqual(accountField(account, "Email"), accountField(user, "Email")) || !reflect.DeepEqual(accountField(account, "Password"), accountField(auth.User[U](ctx), "Password")) {
+		return nil, auth.Deny("The account has changed. Reload your profile.")
 	}
 	input, err := ctx.Request().Bind[map[string]any]()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	save := ctx.Value(profileSaveKey{}).(*profileSave[U])
+	save.previousEmail, save.previousPassword = accountField(account, "Email"), accountField(account, "Password")
 	address := previous
-	if _, present := updates["email"]; present {
-		address, err = submittedString(updates, "email")
+	if _, present := data["email"]; present {
+		address, err = submittedString(data, "email")
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
+	// afterProfileUpdate writes a direct change in a savepoint, so a conflict
+	// can be reported, and leaves a confirmed change to the confirmation link.
+	delete(data, "email")
 	changingEmail := address != previous
-	_, changingPassword := updates["password"]
+	_, changingPassword := data["password"]
 	if changingEmail || changingPassword {
 		current, ok := input["current_password"].(string)
 		if !ok || !auth.CheckPassword(ctx.Request(), current) {
-			return accountError("current_password", "The current password is incorrect.")
+			return nil, accountError("current_password", "The current password is incorrect.")
 		}
 	}
 	if changingEmail {
 		if address != input["email"] {
-			return accountError("email", "The email must be submitted unchanged.")
+			return nil, accountError("email", "The email must be submitted unchanged.")
 		}
 		if strings.ContainsAny(address, "<>") || rule.Email.Validate(ctx, validation.Field{Value: address}) != nil {
-			return accountError("email", "The email must be a valid email address.")
+			return nil, accountError("email", "The email must be a valid email address.")
 		}
 		verify, err := a.emailChangeVerification.Resolve(recordContext(ctx, account))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if verify {
 			save.emailChange = pendingEmailChange{Token: rand.Text(), PreviousEmail: previous, NewEmail: address}
-			delete(updates, "email")
+		} else {
+			save.directEmail = address
 		}
 	}
 	if changingPassword {
-		password, err := accountNewPassword(updates, input)
+		password, err := accountNewPassword(data, input)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if password != input["password_confirmation"] {
-			return accountError("password", "The password confirmation does not match.")
+			return nil, accountError("password", "The password confirmation does not match.")
 		}
 		field := validation.Field{Value: password}
 		if rule.Password.Validate(ctx, field) != nil || hash.Password.Validate(ctx, field) != nil {
-			return accountError("password", "The password does not meet the password requirements.")
+			return nil, accountError("password", "The password does not meet the password requirements.")
 		}
 		// auth.UpdatePassword also refreshes the session before an outer
 		// transaction can roll back. Save the hash here and log in after commit.
-		updates["password"], err = hash.Make(ctx, password)
+		if save.password, err = hash.Make(ctx, password); err != nil {
+			return nil, err
+		}
+		data["password"] = save.password
+	}
+	save.passwordChanged = changingPassword
+
+	return data, nil
+}
+
+func (a *PanelLogin[U]) afterProfileUpdate(ctx *Context, _ map[string]any, user *U) error {
+	save := ctx.Value(profileSaveKey{}).(*profileSave[U])
+	// The subject omits credentials, and the native write refreshes only what it wrote.
+	// tenantquery:allow model.Refresh: Reload the signed-in account that the profile locked and updated.
+	if err := model.Refresh(ctx, user); err != nil {
+		return err
+	}
+	// Another field mapped to a credential column must not bypass the checks.
+	password := save.previousPassword
+	if save.passwordChanged {
+		password = accountValue[U]("Password", save.password)
+	}
+	if !reflect.DeepEqual(accountField(user, "Email"), save.previousEmail) || !reflect.DeepEqual(accountField(user, "Password"), password) {
+		return auth.Deny("Forbidden")
+	}
+
+	if save.directEmail != "" {
+		// A savepoint keeps PostgreSQL usable after a conflict.
+		err := db.Transaction(ctx, func(ctx context.Context) error {
+			// tenantquery:allow model.Update: A direct email change applies to the locked account across all tenants.
+			return model.Update(ctx, user, db.Values{"email": accountValue[U]("Email", save.directEmail)})
+		})
+		if isEmailConflict[U](ctx, save.directEmail, err) {
+			return accountError("email", "The email has already been taken.")
+		}
 		if err != nil {
 			return err
 		}
-	}
-
-	if changingEmail && save.emailChange.NewEmail == "" {
-		// A savepoint keeps PostgreSQL usable after a conflict.
-		err = db.Transaction(ctx, func(ctx context.Context) error {
-			// tenantquery:allow model.Update: A direct email change applies to the locked account across all tenants.
-			return model.Update(ctx, account, updates)
-		})
-		if isEmailConflict[U](ctx, address, err) {
-			return accountError("email", "The email has already been taken.")
-		}
-	} else {
-		// tenantquery:allow model.Update: The profile belongs to the locked account, not a tenant.
-		err = model.Update(ctx, account, updates)
-	}
-	if err != nil {
-		return err
-	}
-	emailChanged := accountString(account, "Email") != previous
-	if emailChanged {
-		if verified, _ := emailVerified(account); verified {
+		if verified, _ := emailVerified(user); verified {
 			// tenantquery:allow model.Update: The old address's verification must be cleared for every panel.
-			if err := model.Update(ctx, account, verificationValues(ctx, account, false)); err != nil {
+			if err := model.Update(ctx, user, verificationValues(ctx, user, false)); err != nil {
 				return err
 			}
 		}
 	}
-	if emailChanged || save.emailChange.NewEmail != "" {
-		save.emailChange.Version, err = reserveEmailChangeVersion(ctx, emailChangeKey(account))
-		if err != nil {
+	if save.directEmail != "" || save.emailChange.NewEmail != "" {
+		var err error
+		if save.emailChange.Version, err = reserveEmailChangeVersion(ctx, emailChangeKey(user)); err != nil {
 			return err
 		}
 	}
-	save.passwordChanged = changingPassword
-	save.user = account
-	*user = *account
+	save.user = user
 
 	return nil
+}
+
+// accountValue returns value as the account's field name holds it, decoded
+// as persistence decodes a submitted value.
+func accountValue[U any](name, value string) any {
+	field, ok := reflect.TypeFor[U]().FieldByName(name)
+	if !ok {
+		return value
+	}
+	converted := reflect.New(field.Type)
+	raw, err := json.Marshal(value)
+	if err != nil || json.Unmarshal(raw, converted.Interface()) != nil {
+		return value
+	}
+
+	return converted.Elem().Interface()
 }
 
 func (a *PanelLogin[U]) afterProfileSave(ctx *Context) error {

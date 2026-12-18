@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	gocmp "github.com/google/go-cmp/cmp"
+
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
@@ -362,6 +364,129 @@ func TestTenantQueriesBindTheRequestedOwnerWithoutChangingTheCurrentTenant(t *te
 	}
 	if count, err := plain.Count(ctx); err != nil || count != len(cases.Projects) {
 		t.Fatalf("got %d projects, %v, want all projects outside the panel", count, err)
+	}
+}
+
+func TestScopedUniqueAndExistsQueryOnlyTheCurrentTenantsRecords(t *testing.T) {
+	const harbour = 21
+	accept := func(*filament.Context, map[string]any) error { return nil }
+	// Without grouping, the OR would match the other tenant's "Quay".
+	widen := func(_ *filament.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+		return query.WhereEq("position", 99).OrWhereEq("name", "Quay")
+	}
+	union := func(_ *filament.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+		return query.Union(model.Query[tenantProject]())
+	}
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().
+		ScopeModelToTenantOwnershipRelationship[tenantProject]("organization")
+	panel.Pages(filament.NewPage("projects").Content([]filament.Component{
+		forms.NewForm("project").SubmitDirectly(true).SubmitUsing(accept).Schema([]filament.Component{
+			forms.NewTextInput("scoped").UniqueColumn("name").ScopedUnique[tenantProject](),
+			forms.NewTextInput("global").UniqueColumn("name").Unique[tenantProject](),
+			forms.NewTextInput("existing").ExistsColumn("name").ScopedExists[tenantProject](),
+			forms.NewTextInput("widened").UniqueColumn("name").ScopedUnique[tenantProject]().ScopedUniqueModifyQueryUsing(widen),
+			forms.NewTextInput("widened_existing").ExistsColumn("name").ScopedExists[tenantProject]().ScopedExistsModifyQueryUsing(widen),
+			forms.NewTextInput("unioned").UniqueColumn("name").ScopedUnique[tenantProject]().ScopedUniqueModifyQueryUsing(union),
+			forms.NewTextInput("unioned_existing").ExistsColumn("name").ScopedExists[tenantProject]().ScopedExistsModifyQueryUsing(union),
+			forms.NewTextInput("broken").UniqueColumn("name").ScopedUnique[tenantProject]().
+				ScopedUniqueModifyQueryUsing(func(*filament.Context, *model.Builder[tenantProject]) *model.Builder[tenantProject] { return nil }),
+		}),
+		forms.NewForm("edit").SubmitDirectly(true).SubmitUsing(accept).
+			Subject(filament.NewSubject[tenantProject]().ResolveUsing(func(ctx *filament.Context) (*tenantProject, error) {
+				query, err := ctx.NewQuery[tenantProject]()
+				if err != nil {
+					return nil, err
+				}
+				project, err := query.Find(ctx, harbour)
+
+				return &project, err
+			})).
+			Schema([]filament.Component{forms.NewTextInput("name").ScopedUnique[tenantProject]()}),
+	}))
+	client := newClient(t, panel).WithoutRedirects().ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(),
+		db.Values{"id": harbour, "name": "Harbour", "organization_id": 1},
+		db.Values{"id": 22, "name": "Pier", "organization_id": 1},
+		db.Values{"id": 23, "name": "Quay", "organization_id": 2},
+	); err != nil {
+		t.Fatal(err)
+	}
+	methods := client.Get("/app/1/projects").AssertOK().Prop[string]("page.methodsUrl")
+	post := func(form string, values map[string]any) *webtest.Response {
+		return client.WithHeader("X-Filament-Form", form).PostJSON(methods, values)
+	}
+
+	post("project", map[string]any{"scoped": "Quay", "existing": "Harbour", "widened": "Quay", "unioned": "Quay", "unioned_existing": "Pier"}).AssertRedirect("/app/1/projects")
+	post("project", map[string]any{"scoped": "Harbour", "global": "Quay", "existing": "Quay", "widened_existing": "Quay", "unioned": "Pier", "unioned_existing": "Quay"}).
+		AssertInvalidMessage("scoped", "The scoped has already been taken.").
+		AssertInvalidMessage("global", "The global has already been taken.").
+		AssertInvalidMessage("existing", "The selected existing is invalid.").
+		AssertInvalidMessage("widened_existing", "The selected widened existing is invalid.").
+		AssertInvalidMessage("unioned", "The unioned has already been taken.").
+		AssertInvalidMessage("unioned_existing", "The selected unioned existing is invalid.")
+	post("project", map[string]any{"broken": "Harbour"}).AssertInternalServerError()
+
+	// The subject's own record is ignored, but not its tenant's other records.
+	post("edit", map[string]any{"name": "Harbour"}).AssertRedirect("/app/1/projects")
+	post("edit", map[string]any{"name": "Pier"}).AssertInvalidMessage("name", "The name has already been taken.")
+}
+
+func TestTenantCreateUsingReceivesTheTenantColumnAndCannotClaimAnotherTenantsRecord(t *testing.T) {
+	for _, test := range []struct {
+		relationship string
+		status       int
+	}{
+		{relationship: "organization", status: 404},
+		// A link after insertion would claim the returned row, so the hook is refused.
+		{relationship: "organizations", status: 500},
+	} {
+		t.Run(test.relationship, func(t *testing.T) {
+			var received db.Values
+			reuse := true
+			policy := filament.NewModelPersistence[tenantProject]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+				CreateUsing(func(ctx *filament.Context, project *tenantProject, attributes db.Values) error {
+					received = attributes
+					if !reuse {
+						return model.Create(ctx, project)
+					}
+					existing, err := model.Find[tenantProject](ctx, 12)
+					*project = existing
+
+					return err
+				})
+			panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().
+				TenantOwnershipRelationship(test.relationship).ScopeModelToTenant[tenantProject]().
+				Pages(filament.NewPage("projects").Content([]filament.Component{
+					forms.NewForm("project").SubmitDirectly(true).Persistence(policy).Schema([]filament.Component{forms.NewTextInput("name")}),
+				}))
+			client := newClient(t, panel).WithoutRedirects().ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+			cases := seedTenants(t, client)
+			if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+				t.Fatal(err)
+			}
+			methods := client.Get("/app/1/projects").AssertOK().Prop[string]("page.methodsUrl")
+			post := client.WithHeader("X-Filament-Form", "project")
+
+			post.PostJSON(methods, map[string]any{"name": "Harbour"}).AssertStatus(test.status)
+			client.AssertDatabaseHas("tenant_projects", db.Values{"id": 12, "name": "", "organization_id": 2}).
+				AssertDatabaseCount("organization_tenant_project", 0).
+				AssertDatabaseCount("tenant_projects", len(cases.Projects))
+			if test.status == 500 {
+				if received != nil {
+					t.Fatal("the custom insert ran for a relationship that links records after insertion")
+				}
+
+				return
+			}
+			if diff := gocmp.Diff(db.Values{"name": "Harbour", "organization_id": int64(1)}, received); diff != "" {
+				t.Fatalf("CreateUsing attributes (-want +got):\n%s", diff)
+			}
+
+			reuse = false
+			post.PostJSON(methods, map[string]any{"name": "Harbour"}).AssertRedirect("/app/1/projects")
+			client.AssertDatabaseHas("tenant_projects", db.Values{"name": "Harbour", "organization_id": 1})
+		})
 	}
 }
 

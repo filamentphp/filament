@@ -23,33 +23,30 @@ func (a *PanelLogin[U]) buildRegistrationPage(brand string) authScreen {
 		LoginAction:          a.loginAction(),
 	}
 	register.AuthFormPage = a.newAuthFormPage(brand, "register", "Sign up", register.Name, register.Email, register.Password, register.PasswordConfirmation)
-	mapping := NewModelPersistence[U]().
+	register.Form.Persistence(NewModelPersistence[U]().
 		AuthorizeUsing(func(ctx *Context, operation PersistenceOperation) error {
 			return auth.Allow(operation == PersistenceOperationCreate && !auth.Check(ctx))
 		}).
 		MutateDataBeforeCreateUsing(mutateFormDataBeforeRegister).
+		// FirstOrCreate handles concurrent registrations and preserves database
+		// defaults for omitted columns without dropping explicit zero values.
+		CreateUsing(func(ctx *Context, user *U, attributes db.Values) error {
+			// tenantquery:allow model.FirstOrCreate: Registration must reject an existing login address in any tenant.
+			created, inserted, err := model.FirstOrCreate[U](ctx, db.Values{"email": attributes["email"]}, attributes)
+			if err != nil {
+				return err
+			}
+			if !inserted {
+				return accountError("email", "The email has already been taken.")
+			}
+			*user = created
+
+			return nil
+		}).
 		AfterCreate(func(_ *Context, _ map[string]any, user *U) error {
 			return auth.Allow(a.allows(user))
 		}).
-		AfterSave(a.afterRegister)
-
-	// FirstOrCreate handles concurrent registrations and preserves database
-	// defaults for omitted columns without dropping explicit zero values.
-	mapping.create = func(ctx *Context, user *U, attributes db.Values) error {
-		// tenantquery:allow model.FirstOrCreate: Registration must reject an existing login address in any tenant.
-		created, inserted, err := model.FirstOrCreate[U](ctx, db.Values{"email": attributes["email"]}, attributes)
-		if err != nil {
-			return err
-		}
-		if !inserted {
-			return accountError("email", "The email has already been taken.")
-		}
-		*user = created
-
-		return nil
-	}
-
-	register.Form.Persistence(mapping)
+		AfterSave(a.afterRegister))
 	register.Header.Schema(Center(NewSchema(register.LoginAction)))
 	if a.registrationPage != nil {
 		a.registrationPage(&register)

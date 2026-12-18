@@ -8,6 +8,8 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use bigdecimal::BigDecimal;
+#[cfg(feature = "database")]
+use laravel::db::Builder;
 use laravel::hash::Password;
 #[cfg(feature = "database")]
 use laravel::model::{Column, Model};
@@ -21,6 +23,8 @@ use laravel::validation::{
     ValidationRule,
 };
 use laravel_http::http::identity::Identify;
+#[cfg(feature = "database")]
+use laravel_http::validation::typed;
 #[cfg(feature = "database")]
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -116,8 +120,14 @@ impl From<Timestamp> for DateComparison {
 #[doc(hidden)]
 pub type ModifyRule<T> = Arc<dyn Fn(Context, T) -> CallbackFuture<T> + Send + Sync>;
 
-/// What the setters prefixed `unique_` and `exists_` set, which the field's `unique()` and
-/// `exists()` rules read when they're built, whichever order the setters run in.
+/// A callback that changes the query of a scoped database rule, such as to filter its rows.
+#[cfg(feature = "database")]
+#[doc(hidden)]
+pub type ModifyQuery<M> =
+    Arc<dyn Fn(Context, Builder<M>) -> CallbackFuture<Builder<M>> + Send + Sync>;
+
+/// What the setters prefixed `unique_`, `exists_`, `scoped_unique_` and `scoped_exists_` set,
+/// which the field's database rules read when they're built, whichever order the setters run in.
 #[cfg(feature = "database")]
 #[doc(hidden)]
 #[derive(Clone)]
@@ -129,6 +139,10 @@ pub struct DatabaseRuleSettings {
     pub unique_ignorable: Option<Arc<dyn Any + Send + Sync>>,
     pub unique_modify_rule_using: Option<ModifyRule<Unique>>,
     pub exists_modify_rule_using: Option<ModifyRule<Exists>>,
+    /// The `ModifyQuery<M>` that `scoped_unique_modify_query_using()` sets.
+    pub scoped_unique_modify_query_using: Option<Arc<dyn Any + Send + Sync>>,
+    /// The `ModifyQuery<M>` that `scoped_exists_modify_query_using()` sets.
+    pub scoped_exists_modify_query_using: Option<Arc<dyn Any + Send + Sync>>,
 }
 
 #[cfg(feature = "database")]
@@ -149,6 +163,8 @@ impl Default for DatabaseRuleSettings {
             unique_ignorable: None,
             unique_modify_rule_using: None,
             exists_modify_rule_using: None,
+            scoped_unique_modify_query_using: None,
+            scoped_exists_modify_query_using: None,
         }
     }
 }
@@ -390,29 +406,7 @@ impl RuleShortcut {
             let mut rule = rule.clone();
             let settings = target.database;
             async move {
-                let ignorable = match &settings.unique_ignorable {
-                    Some(ignorable) => ignorable
-                        .downcast_ref::<Prop<Option<M>>>()
-                        .ok_or_else(|| {
-                            laravel::Error::msg(
-                                "unique_ignorable() returns a record of a different model than unique()'s column",
-                            )
-                        })?
-                        .resolve(&context)
-                        .await?,
-                    None => None,
-                };
-                if let Some(record) = ignorable {
-                    rule = rule.filter(M::META.key.ne(M::META.key.get(&record).clone()));
-                } else if settings
-                    .unique_ignore_record
-                    .as_ref()
-                    .unwrap_or(&settings.unique_ignores_record_by_default)
-                    .resolve(&context)
-                    .await?
-                    && context.subject_type() == Some(TypeId::of::<M>())
-                    && let Some(record) = context.subject::<M>()?
-                {
+                if let Some(record) = ignored_record::<M>(&context, &settings).await? {
                     rule = rule.filter(M::META.key.ne(M::META.key.get(&record).clone()));
                 }
 
@@ -421,6 +415,38 @@ impl RuleShortcut {
                 }
 
                 Ok(vec![rule.into()])
+            }
+        })
+    }
+
+    /// A `unique` shortcut that queries the model with [`Context::new_query`], so the current
+    /// tenant's scope applies. It skips the same record as [`unique()`](Self::unique), then
+    /// narrows the query with `scoped_unique_modify_query_using()`.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn scoped_unique<M, C>(column: Column<M, C>) -> Self
+    where
+        M: Model + Sync,
+        C: DeserializeOwned + Into<laravel::db::Value<'static>> + Send + Sync + 'static,
+    {
+        Self::new("scoped_unique", Vec::new(), move |context, target| {
+            let settings = target.database;
+            async move {
+                let ignored = ignored_record::<M>(&context, &settings)
+                    .await?
+                    .map(|record| M::META.key.get(&record).clone());
+                let modify = modify_query::<M>(
+                    settings.scoped_unique_modify_query_using.as_ref(),
+                    "scoped_unique",
+                )?;
+
+                Ok(vec![Rule::custom(ScopedLookup {
+                    context,
+                    column,
+                    ignored,
+                    modify,
+                    unique: true,
+                })])
             }
         })
     }
@@ -455,6 +481,32 @@ impl RuleShortcut {
         })
     }
 
+    /// An `exists` shortcut that queries the model with [`Context::new_query`], so the current
+    /// tenant's scope applies, then narrows the query with `scoped_exists_modify_query_using()`.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn scoped_exists<M, C>(column: Column<M, C>) -> Self
+    where
+        M: Model,
+        C: DeserializeOwned + Into<laravel::db::Value<'static>> + Send + Sync + 'static,
+    {
+        Self::new("scoped_exists", Vec::new(), move |context, target| {
+            let modify = modify_query::<M>(
+                target.database.scoped_exists_modify_query_using.as_ref(),
+                "scoped_exists",
+            );
+            async move {
+                Ok(vec![Rule::custom(ScopedLookup {
+                    context,
+                    column,
+                    ignored: None,
+                    modify: modify?,
+                    unique: false,
+                })])
+            }
+        })
+    }
+
     /// The rules for the field's place in `context`, with `fields` naming the shortcut's fields as
     /// the rules read them, worded by the field's `validation_messages()` in `resolved`.
     pub(super) async fn resolve(
@@ -471,7 +523,12 @@ impl RuleShortcut {
             .filter(|(_, message)| !message.trim().is_empty())
             .map(|(rule, message)| (rule.clone(), message.clone()))
             .collect();
-        let message = self.rule.and_then(|rule| messages.get(rule)).cloned();
+        // Scoped shortcuts keep their own slot but use the messages of the rule they scope.
+        let message = self
+            .rule
+            .map(|rule| rule.strip_prefix("scoped_").unwrap_or(rule))
+            .and_then(|rule| messages.get(rule))
+            .cloned();
         let rules = (self.build)(
             context,
             Target {
@@ -824,6 +881,112 @@ impl ValidationRule for CurrentPassword {
             Ok(())
         } else {
             Err(field.reject("The password is incorrect."))
+        }
+    }
+}
+
+/// The record whose row a `unique` shortcut skips: `unique_ignorable()`'s, or the form's subject
+/// while it's a `M` and `unique_ignore_record()` holds.
+#[cfg(feature = "database")]
+async fn ignored_record<M: Model + Sync>(
+    context: &Context,
+    settings: &DatabaseRuleSettings,
+) -> laravel::Result<Option<M>> {
+    if let Some(ignorable) = &settings.unique_ignorable {
+        let ignorable = ignorable
+            .downcast_ref::<Prop<Option<M>>>()
+            .ok_or_else(|| {
+                laravel::Error::msg(
+                    "unique_ignorable() returns a record of a different model than the unique rule's column",
+                )
+            })?
+            .resolve(context)
+            .await?;
+        if ignorable.is_some() {
+            return Ok(ignorable);
+        }
+    }
+
+    if settings
+        .unique_ignore_record
+        .as_ref()
+        .unwrap_or(&settings.unique_ignores_record_by_default)
+        .resolve(context)
+        .await?
+        && context.subject_type() == Some(TypeId::of::<M>())
+    {
+        return Ok(context.subject::<M>()?.map(|record| (*record).clone()));
+    }
+    Ok(None)
+}
+
+/// The query modifier that `{method}_modify_query_using()` set for the model `M`.
+#[cfg(feature = "database")]
+fn modify_query<M: Model>(
+    modify: Option<&Arc<dyn Any + Send + Sync>>,
+    method: &str,
+) -> laravel::Result<Option<ModifyQuery<M>>> {
+    modify
+        .map(|modify| {
+            modify.downcast_ref::<ModifyQuery<M>>().cloned().ok_or_else(|| {
+                laravel::Error::msg(format!(
+                    "{method}_modify_query_using() takes a query of a different model than {method}()'s column"
+                ))
+            })
+        })
+        .transpose()
+}
+
+/// Looks the value up in `column` through the model's tenant-aware query, failing when a row
+/// has it for `unique`, or when none has it for `exists`.
+#[cfg(feature = "database")]
+struct ScopedLookup<M: Model, C> {
+    context: Context,
+    column: Column<M, C>,
+    ignored: Option<M::Key>,
+    modify: Option<ModifyQuery<M>>,
+    unique: bool,
+}
+
+#[cfg(feature = "database")]
+impl<M, C> ValidationRule for ScopedLookup<M, C>
+where
+    M: Model,
+    C: DeserializeOwned + Into<laravel::db::Value<'static>> + Send + Sync + 'static,
+{
+    async fn validate(&self, field: &RuleField<'_>) -> Result<(), RuleError> {
+        let value: laravel::db::Value<'static> =
+            match field.value.map(typed::deserialize_value::<C>) {
+                Some(Ok(value)) => value.into(),
+                Some(Err(message)) => return Err(field.reject(message)),
+                None if self.unique => return Ok(()),
+                None => return Err(field.reject("The selected :attribute is invalid.")),
+            };
+        let mut query = self
+            .context
+            .new_query::<M>()?
+            .filter(self.column.expr().eq(value));
+        if let Some(key) = &self.ignored {
+            query = query.filter(M::META.key.ne(key.clone()));
+        }
+        if let Some(modify) = &self.modify {
+            // Intersect keys so a modifier that adds an `or` or replaces the query can't reach
+            // rows outside the tenant's scope, the value or the ignored record.
+            let keys = modify(self.context.clone(), query.clone())
+                .await?
+                .unordered();
+            query = query.filter(
+                M::META
+                    .key
+                    .expr()
+                    .is_in(keys.select_column(M::META.key.expr())),
+            );
+        }
+
+        match (query.exists().await?, self.unique) {
+            (true, true) => Err(field.reject("The :attribute has already been taken.")),
+            (false, false) => Err(field.reject("The selected :attribute is invalid.")),
+            _ => Ok(()),
         }
     }
 }
@@ -1194,7 +1357,8 @@ macro_rules! __database_rule_builders {
                 self
             }
 
-            /// Sets whether [`unique()`](Self::unique) skips the row of the form's subject when
+            /// Sets whether [`unique()`](Self::unique) and
+            /// [`scoped_unique()`](Self::scoped_unique) skip the row of the form's subject when
             /// the subject is the column's model, which
             /// [`unique_validation_ignores_record_by_default()`](Self::unique_validation_ignores_record_by_default)
             /// decides until it's set.
@@ -1210,7 +1374,8 @@ macro_rules! __database_rule_builders {
                 self
             }
 
-            /// Sets the record whose row [`unique()`](Self::unique) skips, usually a closure
+            /// Sets the record whose row [`unique()`](Self::unique) and
+            /// [`scoped_unique()`](Self::scoped_unique) skip, usually a closure
             /// that finds it from the [`Context`]($crate::Context), instead of the form's
             /// subject. When it returns `None`, [`unique_ignore_record()`](Self::unique_ignore_record)
             /// decides whether the subject's row is skipped. The record's model must be the
@@ -1256,7 +1421,8 @@ macro_rules! __database_rule_builders {
                 self
             }
 
-            /// Sets whether [`unique()`](Self::unique) skips the row of the form's subject when
+            /// Sets whether [`unique()`](Self::unique) and
+            /// [`scoped_unique()`](Self::scoped_unique) skip the row of the form's subject when
             /// [`unique_ignore_record()`](Self::unique_ignore_record) isn't set, `true` until
             /// it's set.
             #[must_use]
@@ -1313,6 +1479,106 @@ macro_rules! __database_rule_builders {
                     .exists_modify_rule_using = Some(std::sync::Arc::new(move |context, rule| {
                     Box::pin(modify(context, rule))
                 }));
+                self
+            }
+
+            /// Requires a value that no record of the model has in `column`, like
+            /// [`unique()`](Self::unique), but queries the model with
+            /// [`Context::new_query()`]($crate::Context::new_query), so the current tenant's
+            /// scope applies. It skips the same record as `unique()`. Calling it again replaces
+            /// the column.
+            #[must_use]
+            pub fn scoped_unique<M, C>(
+                mut self,
+                column: $crate::__private::laravel::model::Column<M, C>,
+            ) -> Self
+            where
+                M: $crate::__private::laravel::model::Model + Sync,
+                C: $crate::__private::serde::de::DeserializeOwned
+                    + Into<$crate::__private::laravel::db::Value<'static>>
+                    + Send
+                    + Sync
+                    + 'static,
+            {
+                $crate::forms::Field::base_mut(&mut self)
+                    .set_rule_shortcut($crate::__private::RuleShortcut::scoped_unique(column));
+                self
+            }
+
+            /// Narrows the query of [`scoped_unique()`](Self::scoped_unique) with `modify`,
+            /// which receives the [`Context`]($crate::Context) and the query, such as to
+            /// filter the records it checks. The rule only counts records the tenant's scope
+            /// already includes, so the query can't be widened.
+            #[must_use]
+            pub fn scoped_unique_modify_query_using<M, F, Fut>(mut self, modify: F) -> Self
+            where
+                M: $crate::__private::laravel::model::Model,
+                F: Fn($crate::Context, $crate::__private::laravel::db::Builder<M>) -> Fut
+                    + Send
+                    + Sync
+                    + 'static,
+                Fut: std::future::Future<
+                        Output = $crate::__private::laravel::Result<
+                            $crate::__private::laravel::db::Builder<M>,
+                        >,
+                    > + Send
+                    + 'static,
+            {
+                let modify: $crate::__private::ModifyQuery<M> =
+                    std::sync::Arc::new(move |context, query| Box::pin(modify(context, query)));
+                $crate::forms::Field::base_mut(&mut self)
+                    .database_rules
+                    .get_or_insert_default()
+                    .scoped_unique_modify_query_using = Some(std::sync::Arc::new(modify));
+                self
+            }
+
+            /// Requires a value that some record of the model has in `column`, like
+            /// [`exists()`](Self::exists), but queries the model with
+            /// [`Context::new_query()`]($crate::Context::new_query), so the current tenant's
+            /// scope applies. Calling it again replaces the column.
+            #[must_use]
+            pub fn scoped_exists<M, C>(
+                mut self,
+                column: $crate::__private::laravel::model::Column<M, C>,
+            ) -> Self
+            where
+                M: $crate::__private::laravel::model::Model,
+                C: $crate::__private::serde::de::DeserializeOwned
+                    + Into<$crate::__private::laravel::db::Value<'static>>
+                    + Send
+                    + Sync
+                    + 'static,
+            {
+                $crate::forms::Field::base_mut(&mut self)
+                    .set_rule_shortcut($crate::__private::RuleShortcut::scoped_exists(column));
+                self
+            }
+
+            /// Narrows the query of [`scoped_exists()`](Self::scoped_exists) with `modify`, as
+            /// [`scoped_unique_modify_query_using()`](Self::scoped_unique_modify_query_using)
+            /// narrows `scoped_unique()`'s.
+            #[must_use]
+            pub fn scoped_exists_modify_query_using<M, F, Fut>(mut self, modify: F) -> Self
+            where
+                M: $crate::__private::laravel::model::Model,
+                F: Fn($crate::Context, $crate::__private::laravel::db::Builder<M>) -> Fut
+                    + Send
+                    + Sync
+                    + 'static,
+                Fut: std::future::Future<
+                        Output = $crate::__private::laravel::Result<
+                            $crate::__private::laravel::db::Builder<M>,
+                        >,
+                    > + Send
+                    + 'static,
+            {
+                let modify: $crate::__private::ModifyQuery<M> =
+                    std::sync::Arc::new(move |context, query| Box::pin(modify(context, query)));
+                $crate::forms::Field::base_mut(&mut self)
+                    .database_rules
+                    .get_or_insert_default()
+                    .scoped_exists_modify_query_using = Some(std::sync::Arc::new(modify));
                 self
             }
         }

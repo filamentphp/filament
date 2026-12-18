@@ -83,7 +83,7 @@ where
             Column<User, PasswordHash>,
         ),
     ) -> Self {
-        let mut mapping = ModelPersistence::<User>::new()
+        let mapping = ModelPersistence::<User>::new()
             .authorize_using(|context, operation| async move {
                 if operation != Operation::Create
                     || context.request().user::<User>().await?.is_some()
@@ -92,15 +92,7 @@ where
                 }
                 Ok(())
             })
-            .after_create(|context, _| async move {
-                let user = context.subject::<User>()?.or_abort(403)?;
-                let (accounts, _) = account_request::<User>(&context);
-                accounts.authorize(&user)
-            })
-            .after_save(complete_registration::<User>);
-
-        mapping.create = Some(Arc::new(move |context, create| {
-            Box::pin(async move {
+            .create_using(move |context, create| async move {
                 let input: Registration = credentials((*context.state().snapshot()).clone())?;
                 require("name", &input.name)?;
                 check_new_password(&context, &input.password)?;
@@ -123,7 +115,12 @@ where
                         .into()),
                 }
             })
-        }));
+            .after_create(|context, _| async move {
+                let user = context.subject::<User>()?.or_abort(403)?;
+                let (accounts, _) = account_request::<User>(&context);
+                accounts.authorize(&user)
+            })
+            .after_save(complete_registration::<User>);
         self.account_pages_mut().registration =
             Some(Arc::new(move |form| form.persistence(mapping.clone())));
         self

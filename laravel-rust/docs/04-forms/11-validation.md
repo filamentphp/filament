@@ -228,7 +228,17 @@ TextInput::new("post_id")
     .exists_modify_rule_using(|_context, rule| async move { Ok(rule.filter(col("is_active").eq(true))) })
 ```
 
-Laravel Rust models have no global scopes, so the rule checks every row of the table.
+Laravel Rust models have no global scopes, so the rule checks every row of the table. To query the model with the current [tenant's](../panels/tenancy) scope, use `scoped_exists()` instead. You may narrow its query with `scoped_exists_modify_query_using()`:
+
+```rust
+use crate::models::Post;
+use filament::forms::TextInput;
+use laravel::db::{Builder, col};
+
+TextInput::new("post_id")
+    .scoped_exists(Post::id)
+    .scoped_exists_modify_query_using(|_context, query: Builder<Post>| async move { Ok(query.filter(col("is_active").eq(true))) })
+```
 
 ### Filled
 
@@ -674,7 +684,19 @@ TextInput::new("email")
     .unique_modify_rule_using(|_context, rule| async move { Ok(rule.filter(col("is_active").eq(true))) })
 ```
 
-Laravel Rust models have no global scopes, so the rule checks every row of the table, including soft-deleted ones unless you filter them out.
+Laravel Rust models have no global scopes, so the rule checks every row of the table, including soft-deleted ones unless you filter them out. To query the model with the current [tenant's](../panels/tenancy) scope, use `scoped_unique()` instead. It ignores the same record as `unique()`, and you may narrow its query with `scoped_unique_modify_query_using()`:
+
+```rust
+use crate::models::User;
+use filament::forms::TextInput;
+use laravel::db::{Builder, col};
+
+TextInput::new("email")
+    .scoped_unique(User::email)
+    .scoped_unique_modify_query_using(|_context, query: Builder<User>| async move { Ok(query.filter(col("deleted_at").is_null())) })
+```
+
+The query only finds records inside the tenant's scope, even if the closure adds an `or` condition or returns a different query.
 
 ### ULID
 

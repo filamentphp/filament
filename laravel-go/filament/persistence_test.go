@@ -694,6 +694,71 @@ func TestPersistenceValueReplacementPreservesPreviouslyConfiguredForms(t *testin
 	client.AssertDatabaseCount("persisted_articles", 2)
 }
 
+func TestPersistenceCreateUsingReplacesOnlyTheInsertAndReceivesTheMappedColumns(t *testing.T) {
+	var received db.Values
+	var created int64
+	client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		Value("owner", "server").
+		CreateUsing(func(ctx *filament.Context, article *persistedArticle, attributes db.Values) error {
+			received = attributes
+			if article.Title != "New" || article.Owner != "server" {
+				return errors.New("the new record lacks its mapped attributes")
+			}
+			article.Title = "Created"
+
+			return model.Create(ctx, article)
+		}).
+		AfterCreate(func(_ *filament.Context, _ map[string]any, article *persistedArticle) error {
+			created = article.ID
+
+			return nil
+		})).
+		Schema([]filament.Component{forms.NewTextInput("headline").Attribute("title")}))
+
+	assertSubmitted(t, submit(client, map[string]any{"headline": "New"}))
+	if diff := gocmp.Diff(db.Values{"title": "New", "owner": "server"}, received); diff != "" {
+		t.Fatalf("CreateUsing attributes (-want +got):\n%s", diff)
+	}
+	client.AssertDatabaseCount("persisted_articles", 1).
+		AssertDatabaseHas("persisted_articles", db.Values{"id": created, "title": "Created", "owner": "server"})
+}
+
+func TestPersistenceRejectsCreateUsingOnARelatedMapping(t *testing.T) {
+	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
+	details := filament.NewModelPersistence[persistedDetails]().AuthorizeUsing(allow).
+		CreateUsing(func(ctx *filament.Context, details *persistedDetails, _ db.Values) error {
+			return model.Create(ctx, details)
+		})
+	err := startupError(filament.NewPanel("admin").Pages(
+		filament.NewPage("settings").Content([]filament.Component{forms.NewForm("settings").Persistence(filament.NewModelPersistence[persistedArticle]().AuthorizeUsing(allow)).Schema([]filament.Component{
+			schemas.NewSection("Details").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").RelationshipPersistence(details).Schema([]filament.Component{forms.NewTextInput("summary")}),
+		})}),
+	))
+
+	if err == nil || !strings.Contains(err.Error(), "related persistence cannot configure a CreateUsing hook") {
+		t.Fatalf("got %v, want the CreateUsing configuration error", err)
+	}
+}
+
+func TestPersistenceSaveUsingTakesPrecedenceOverCreateUsing(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		CreateUsing(func(*filament.Context, *persistedArticle, db.Values) error { return errors.New("replaced insert") }).
+		SaveUsing(func(ctx *filament.Context, input struct {
+			Title string `json:"title"`
+		}) (*persistedArticle, error) {
+			article := &persistedArticle{Title: input.Title, Owner: "custom"}
+
+			return article, model.Create(ctx, article)
+		})).
+		Schema([]filament.Component{forms.NewTextInput("title")}))
+
+	assertSubmitted(t, submit(client, map[string]any{"title": "New"}))
+	client.AssertDatabaseCount("persisted_articles", 1).
+		AssertDatabaseHas("persisted_articles", db.Values{"title": "New", "owner": "custom"})
+}
+
 func TestOnlyPostCommitFailuresReturnASuccessfulOrdinarySubmission(t *testing.T) {
 	for _, stage := range []string{"before", "after", "after panic"} {
 		t.Run(stage, func(t *testing.T) {
