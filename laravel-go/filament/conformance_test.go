@@ -620,6 +620,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceCheckboxes(),
 		conformanceSelectSiblings(),
 		conformanceSelectCounts(),
+		conformanceTypedChoices(),
 		conformanceRepeaterCounts(),
 		conformanceSections(),
 		conformanceSectionCollapse(),
@@ -2049,6 +2050,31 @@ func conformanceSelectGroups() *filament.Page {
 				return []forms.SelectOption{forms.NewSelectOptionGroup("People", forms.NewSelectOption("1", "Ada"))}, nil
 			}),
 	)})
+}
+
+// conformanceTypedChoices returns selects whose options hold an enum, a
+// number and a boolean, filled with typed values.
+func conformanceTypedChoices() *filament.Page {
+	return filament.NewPage("typed-choices").Content([]filament.Component{recordingConformanceFormWithFill("choices",
+		map[string]any{"status": orderStatusShipped, "priority": 2, "public": false, "statuses": []any{orderStatusPending}},
+		forms.NewSelect("status").Options(forms.SelectOptions(orderStatuses...)),
+		forms.NewSelect("priority").Options([]forms.SelectOption{forms.NewSelectOption(1, "Low"), forms.NewSelectOption(2, "High")}),
+		forms.NewSelect("public").Boolean().BooleanTrueLabel("Public").BooleanFalseLabel("Private"),
+		forms.NewSelect("statuses").Multiple(true).Options(forms.SelectOptions(orderStatuses...)),
+	)})
+}
+
+type orderStatus string
+
+const (
+	orderStatusPending orderStatus = "pending"
+	orderStatusShipped orderStatus = "shipped"
+)
+
+var orderStatuses = []orderStatus{orderStatusPending, orderStatusShipped}
+
+func (s orderStatus) Label() string {
+	return map[orderStatus]string{orderStatusPending: "Pending", orderStatusShipped: "Shipped"}[s]
 }
 
 func optionPredicatesConformancePage() *filament.Page {

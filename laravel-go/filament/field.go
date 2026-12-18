@@ -71,7 +71,7 @@ type Field interface {
 	SubmittedState(ctx *Context, value any) (any, error)
 	// SubmitValue converts a scalar field's value after validation and before
 	// SubmitUsing, such as an option value to a bool. Unchanged by default.
-	SubmitValue(value any) any
+	SubmitValue(ctx *Context, value any) (any, error)
 	// ValidateState returns the validation message for value, after
 	// StripCharacters and Trim, or "" when it's valid. By default, a required field
 	// needs a value that isn't blank, as [ResolvedField.RequiredError] says.
@@ -817,7 +817,7 @@ func (f *FieldBase[Self]) BrowserState(_ *Context, value any) (any, error) { ret
 func (f *FieldBase[Self]) SubmittedState(_ *Context, value any) (any, error) { return value, nil }
 
 // SubmitValue leaves the validated value unchanged.
-func (f *FieldBase[Self]) SubmitValue(value any) any { return value }
+func (f *FieldBase[Self]) SubmitValue(_ *Context, value any) (any, error) { return value, nil }
 
 // ValidateState requires a value that isn't blank when the field is
 // required, as fields do by default.

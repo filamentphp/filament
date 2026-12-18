@@ -2,6 +2,7 @@
 
 namespace Filament\Forms;
 
+use BackedEnum;
 use Filament\Html;
 use Illuminate\Contracts\Support\Htmlable;
 use JsonSerializable;
@@ -14,9 +15,9 @@ class SelectOption implements JsonSerializable
     /** @var list<SelectOption> | null */
     protected ?array $options = null;
 
-    public function __construct(protected string $value, protected string | Htmlable $label) {}
+    public function __construct(protected string | int | float | bool | BackedEnum $value, protected string | Htmlable $label) {}
 
-    public static function make(string $value, string | Htmlable $label): static
+    public static function make(string | int | float | bool | BackedEnum $value, string | Htmlable $label): static
     {
         return app(static::class, ['value' => $value, 'label' => $label]);
     }
@@ -45,9 +46,20 @@ class SelectOption implements JsonSerializable
         return $this;
     }
 
-    public function getValue(): string
+    /** The value the form submits when this option is chosen. */
+    public function getValue(): string | int | float | bool | BackedEnum
     {
         return $this->value;
+    }
+
+    /** The value as the browser holds it. */
+    protected function getText(): string
+    {
+        return match (true) {
+            is_bool($this->value) => $this->value ? 'true' : 'false',
+            $this->value instanceof BackedEnum => (string) $this->value->value,
+            default => (string) $this->value,
+        };
     }
 
     public function getLabel(): string
@@ -75,6 +87,6 @@ class SelectOption implements JsonSerializable
             return ['label' => $this->getLabel(), 'options' => $this->options];
         }
 
-        return ['value' => $this->getValue(), 'label' => $this->label instanceof Htmlable ? Html::content($this->label) : $this->getLabel(), ...($this->isDisabled() ? ['disabled' => true] : [])];
+        return ['value' => $this->getText(), 'label' => $this->label instanceof Htmlable ? Html::content($this->label) : $this->getLabel(), ...($this->isDisabled() ? ['disabled' => true] : [])];
     }
 }

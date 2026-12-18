@@ -1080,8 +1080,9 @@ impl Form {
                         .await?;
             }
             let value = field
-                .apply_submit(&at, state, field.submit_value(value))
+                .submit_value(&at.with_state(state.snapshot()), value)
                 .await?;
+            let value = field.apply_submit(&at, state, value).await?;
             set_path(&mut values, path, value);
         }
 
