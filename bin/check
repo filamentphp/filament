@@ -134,6 +134,8 @@ check_ui() {
     step ui node heroicons.mjs --check
     step ui npm run types:check
     step ui npm run lint
+    # Stories render backend props, so they type-check against the contract.
+    step ui/storybook npm run types:check
 
     # Check the CSS plugin against each demo's Tailwind installation. The backend jobs build the demos.
     for demo in laravel-php/demo laravel-rust/demo laravel-go/demo; do
@@ -189,6 +191,7 @@ if [[ "$stack" == ui ]]; then
                 step . npx playwright install chromium
             fi
             step conformance npm ci --ignore-scripts
+            step ui/storybook npm ci
             step laravel-rust/demo npm ci
             step laravel-go/demo npm ci
         fi

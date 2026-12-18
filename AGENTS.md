@@ -31,6 +31,8 @@ Classic and Neo share the PHP/Composer installer, `.agents/toolchain laravel-php
 .agents/demo stop laravel-php laravel-rust laravel-go    # Stop demos
 ```
 
+`.agents/demo start storybook` runs the Storybook of Neo's shared components in `ui/storybook` with its own portal.
+
 Do not run `amp orb services ensure`; it starts every demo. Restarting the Classic demo doesn't rebuild assets: run `npm run build` in this repository, then `php artisan filament:assets && npm run build` in `../repos/demo`, then `.agents/demo restart php`.
 
 ## Naming Conventions

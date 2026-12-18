@@ -22,3 +22,5 @@ phpunit.xml
 /.amp/portals/
 /conformance/node_modules
 /ui/node_modules
+/ui/storybook/node_modules
+/ui/storybook/storybook-static

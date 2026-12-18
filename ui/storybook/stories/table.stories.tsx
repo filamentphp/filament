@@ -1,0 +1,273 @@
+import type {
+    FormValue,
+    SchemaComponent,
+    TableProps,
+} from '@filament-hq/ui/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
+
+import {
+    actionGroup,
+    button,
+    component,
+    emptyState,
+    options,
+    SchemaStory,
+    section,
+    select,
+    slot,
+    text,
+    textInput,
+} from './support/schema'
+import type { Server } from './support/server'
+
+interface Project {
+    key: string
+    name: string
+    owner: string
+    status: 'active' | 'paused' | 'archived'
+    tasks: number
+    updated: string
+}
+
+const statusColors = { active: 'success', paused: 'warning', archived: 'gray' }
+const names = [
+    'Website redesign',
+    'Billing migration',
+    'Mobile app',
+    'Onboarding flow',
+    'Data warehouse',
+    'Support portal',
+    'Brand refresh',
+    'API v3',
+    'Search relevance',
+    'Partner dashboard',
+    'Invoice exports',
+    'SSO rollout',
+    'Pricing page',
+    'Status page',
+    'Audit logs',
+    'Team permissions',
+    'Email templates',
+    'Dark mode',
+    'Usage alerts',
+    'Changelog',
+    'Accessibility audit',
+    'Localization',
+    'Webhooks',
+    'Analytics events',
+]
+const owners = [
+    'Ada Lovelace',
+    'Grace Hopper',
+    'Linus Torvalds',
+    'Margaret Hamilton',
+]
+const statuses = ['active', 'paused', 'archived'] as const
+
+const projects: Project[] = names.map((name, index) => ({
+    key: String(1000 + index),
+    name,
+    owner: owners[index % owners.length],
+    status: statuses[(index * 7) % 3],
+    tasks: (index * 37) % 90,
+    updated: new Date(Date.UTC(2026, 11, 18 - index * 2))
+        .toISOString()
+        .slice(0, 10),
+}))
+
+const columns: TableProps['columns'] = [
+    { name: 'name', label: 'Name', sortable: true },
+    { name: 'owner', label: 'Owner', sortable: true },
+    { name: 'status', label: 'Status', sortable: false },
+    { name: 'tasks', label: 'Open tasks', sortable: true },
+    { name: 'updated', label: 'Updated', sortable: true },
+    { name: 'actions', label: 'Actions', sortable: false },
+]
+
+const cells = (project: Project): SchemaComponent[] => [
+    text(project.name, { weight: 'medium', color: 'gray' }),
+    component('text-column', { state: project.owner }),
+    text(project.status[0].toUpperCase() + project.status.slice(1), {
+        badge: true,
+        color: statusColors[project.status],
+    }),
+    component('text-column', { state: project.tasks }),
+    component('text-column', { state: project.updated }),
+    actionGroup('Project actions', [
+        button('Edit', { icon: 'heroicon-pencil-square' }),
+        button('Duplicate', { icon: 'heroicon-document-duplicate' }),
+        button('Archive', { icon: 'heroicon-archive-box', color: 'danger' }),
+    ]),
+]
+
+const filters = [
+    select('status', 'Status', {
+        options: options({
+            active: 'Active',
+            paused: 'Paused',
+            archived: 'Archived',
+        }),
+        placeholder: 'All',
+    }),
+    textInput('name', 'Name', {
+        placeholder: 'Search projects',
+        prefixIcon: 'heroicon-magnifying-glass',
+        inlinePrefix: true,
+    }),
+]
+
+interface Selection {
+    filters: Record<string, FormValue>
+    sort: string | null
+    direction: 'asc' | 'desc'
+    page: number
+    perPage: number
+}
+
+/** One page of projects, filtered, sorted and paginated as a backend would. */
+function page(selection: Selection, source = projects): TableProps {
+    const { status, name } = selection.filters
+    const matching = source.filter(
+        (project) =>
+            (!status || project.status === status) &&
+            (typeof name !== 'string' ||
+                project.name.toLowerCase().includes(name.toLowerCase())),
+    )
+    const sort = selection.sort as keyof Project | null
+    if (sort) {
+        matching.sort((first, second) => {
+            const order =
+                first[sort] < second[sort]
+                    ? -1
+                    : first[sort] > second[sort]
+                      ? 1
+                      : 0
+            return selection.direction === 'desc' ? -order : order
+        })
+    }
+    const start = (selection.page - 1) * selection.perPage
+
+    return {
+        columns,
+        records: matching
+            .slice(start, start + selection.perPage)
+            .map((project) => ({ key: project.key, cells: cells(project) })),
+        filters,
+        sort: selection.sort,
+        direction: selection.direction,
+        page: selection.page,
+        perPage: selection.perPage,
+        paginationPageOptions: [5, 10, 25],
+        total: matching.length,
+        hasRecordUrl: false,
+    }
+}
+
+const server: Server = ({ method, arguments: selection }) =>
+    method === 'getRecords'
+        ? { result: page(selection as unknown as Selection) }
+        : { result: null }
+
+const firstPage: Selection = {
+    filters: {},
+    sort: null,
+    direction: 'asc',
+    page: 1,
+    perPage: 10,
+}
+
+const noResults = slot('emptyState', [
+    emptyState('No matching projects', {
+        description: 'Try changing the filters.',
+        icon: 'heroicon-magnifying-glass',
+        iconColor: 'gray',
+        contained: false,
+    }),
+])
+
+const table = (props: TableProps, schema: SchemaComponent[] = [noResults]) =>
+    component('table', props, { key: 'projects', schema })
+
+const meta = {
+    title: 'Tables/Table',
+    parameters: { server },
+    render: () => <SchemaStory wide schema={[table(page(firstPage))]} />,
+} satisfies Meta
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+/** Sorting, filters and pagination request pages from the story's in-memory server. */
+export const Default: Story = {}
+
+export const InSection: Story = {
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                section(
+                    {
+                        heading: 'Projects',
+                        description: '24 projects across 4 owners.',
+                    },
+                    [
+                        slot('afterHeader', [
+                            button('New project', { icon: 'heroicon-plus' }),
+                        ]),
+                        table(page({ ...firstPage, perPage: 5 })),
+                    ],
+                ),
+            ]}
+        />
+    ),
+}
+
+export const Sorted: Story = {
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table(page({ ...firstPage, sort: 'tasks', direction: 'desc' })),
+            ]}
+        />
+    ),
+}
+
+export const Empty: Story = {
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table({ ...page(firstPage, []), filters: [] }, [
+                    slot('emptyState', [
+                        emptyState(
+                            'No projects yet',
+                            {
+                                description:
+                                    'Create a project to start tracking work.',
+                                icon: 'heroicon-folder-plus',
+                                contained: false,
+                            },
+                            [button('New project', { icon: 'heroicon-plus' })],
+                        ),
+                    ]),
+                ]),
+            ]}
+        />
+    ),
+}
+
+/** A record URL makes each row's first cell open the record. */
+export const ClickableRows: Story = {
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table({
+                    ...page({ ...firstPage, perPage: 5 }),
+                    hasRecordUrl: true,
+                }),
+            ]}
+        />
+    ),
+}

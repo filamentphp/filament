@@ -12,6 +12,7 @@
 #   .agents/demo restart php|laravel-php|laravel-rust|laravel-go...
 #   .agents/demo stop php|laravel-php|laravel-rust|laravel-go...
 # `php` selects the existing Classic demo; framework-qualified names select Neo.
+# `storybook` selects the Storybook of Neo's shared components in `ui/storybook`.
 
 set -euo pipefail
 
@@ -65,12 +66,22 @@ prepare_go() {
     fi
 }
 
+prepare_storybook() {
+    cd "$repository_root/ui/storybook"
+    npm ci --prefer-offline --no-audit --no-fund
+}
+
+# The service of each name: `storybook`, or `<name>-demo`.
+service() {
+    if [[ "$1" == storybook ]]; then echo storybook; else echo "$1-demo"; fi
+}
+
 is_running() {
-    systemctl is-active --quiet "amp-svc-$1-demo.service"
+    systemctl is-active --quiet "amp-svc-$(service "$1").service"
 }
 
 if [[ "$action" != prepare && "$action" != start && "$action" != restart && "$action" != stop ]] || (( $# < 2 )); then
-    echo 'Usage: .agents/demo prepare|start|restart|stop php|laravel-php|laravel-rust|laravel-go...' >&2
+    echo 'Usage: .agents/demo prepare|start|restart|stop php|laravel-php|laravel-rust|laravel-go|storybook...' >&2
     exit 1
 fi
 
@@ -82,22 +93,26 @@ for demo in "$@"; do
             "$repository_root/.agents/toolchain" "$demo"
             ( "prepare_${demo#laravel-}" )
             ;;
-        start:php | start:laravel-php | start:laravel-rust | start:laravel-go | restart:php | restart:laravel-php | restart:laravel-rust | restart:laravel-go)
+        prepare:storybook)
+            ( prepare_storybook )
+            ;;
+        start:php | start:laravel-php | start:laravel-rust | start:laravel-go | start:storybook | restart:php | restart:laravel-php | restart:laravel-rust | restart:laravel-go | restart:storybook)
             if [[ "$action" == start ]] && is_running "$demo"; then
-                printf '%s-demo is already running.\n' "$demo"
+                printf '%s is already running.\n' "$(service "$demo")"
                 continue
             fi
 
             # Orbs from snapshots that predate a demo prepare it on first use.
-            if [[ "$demo" == laravel-* && ! -f "$repository_root/$demo/demo/.env" ]]; then
+            if [[ "$demo" == laravel-* && ! -f "$repository_root/$demo/demo/.env" ]] ||
+                [[ "$demo" == storybook && ! -d "$repository_root/ui/storybook/node_modules" ]]; then
                 "$0" prepare "$demo"
             fi
 
-            amp orb service restart "$demo-demo"
+            amp orb service restart "$(service "$demo")"
             ;;
-        stop:php | stop:laravel-php | stop:laravel-rust | stop:laravel-go)
+        stop:php | stop:laravel-php | stop:laravel-rust | stop:laravel-go | stop:storybook)
             if is_running "$demo"; then
-                amp orb service stop "$demo-demo"
+                amp orb service stop "$(service "$demo")"
             fi
             ;;
         *)
