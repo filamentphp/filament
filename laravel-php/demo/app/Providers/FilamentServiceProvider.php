@@ -10,6 +10,7 @@ use App\Filament\Contact;
 use App\Filament\Dashboard;
 use App\Filament\EmptyStates;
 use App\Filament\FileUploads;
+use App\Filament\Icons;
 use App\Filament\Posts;
 use App\Filament\Projects;
 use App\Filament\Publishing;
@@ -51,6 +52,7 @@ class FilamentServiceProvider extends ServiceProvider
                 Dashboard::make()->navigationIcon(Heroicon::OutlinedHome)->activeNavigationIcon(Heroicon::Home)->subheading('Your workspace at a glance.'),
                 Sections::class,
                 EmptyStates::class,
+                Icons::class,
                 Contact::class,
                 Publishing::class,
                 Teams::class,

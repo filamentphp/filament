@@ -134,6 +134,7 @@ export interface SchemaComponentProps {
         slot: string
     }
     text: TextProps
+    icon: SchemaIconProps
     button: ActionProps
     /** A footer position for an action or group rendered against a local form. */
     'footer-action': { form: string; action: string }
@@ -611,6 +612,17 @@ export interface ActionProps extends ActionTriggerProps {
     /** Refresh the local form on its own or after the action succeeds. True selects the enclosing or primary form. */
     refreshForm?: { form: string | true; only?: string[] }
     close?: boolean
+}
+
+export type IconSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl'
+
+/** The `props` of an `icon` component. */
+export interface SchemaIconProps {
+    extraAttributes?: ExtraAttributes
+    icon?: string | null
+    color: Color
+    size?: IconSize | null
+    tooltip?: string | null
 }
 
 /** Ordinary text, or explicit HTML with its plain-text equivalent. */

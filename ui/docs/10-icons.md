@@ -19,7 +19,29 @@ export function DownloadReport() {
 }
 ```
 
-Icons are decorative and hidden from screen readers. Give every control a meaningful label, including icon-only buttons. If you use the components outside a panel, [import the component styles](overview#importing-components-and-styles).
+`Icon` is decorative and hidden from screen readers. Give every control a meaningful label, including icon-only buttons. If you use the components outside a panel, [import the component styles](overview#importing-components-and-styles).
+
+## Showing a standalone icon
+
+Use `SchemaIcon` in a custom component to display a named icon without a button. It accepts the same [colors](colors) and sizes as a standalone icon in a schema:
+
+```tsx
+import { SchemaIcon } from '@filament-hq/ui/react'
+
+export function VerificationStatus() {
+    return (
+        <SchemaIcon
+            icon="heroicon-check-circle"
+            color="success"
+            size="lg"
+            extraAttributes={{ 'aria-label': 'Verified account' }}
+            tooltip="Email confirmed yesterday"
+        />
+    )
+}
+```
+
+The tooltip appears on hover and keyboard focus. It names the image for screen readers unless `extraAttributes` supplies `aria-label` or `aria-labelledby`. Without a label or tooltip, the icon is decorative.
 
 ## Choosing a Heroicon
 
@@ -27,9 +49,12 @@ The icon's `size` selects both its display size and the matching solid artwork. 
 
 | Size | Default display size | Solid artwork |
 | --- | --- | --- |
+| `xs` | 12px | Micro (16px) |
 | `sm` | 16px | Micro (16px) |
 | `md` | 20px | Mini (20px) |
 | `lg` | 24px | Solid (24px) |
+| `xl` | 28px | Solid (24px) |
+| `2xl` | 32px | Solid (24px) |
 
 Use `heroicon-o-trash` for the 24px outline. To choose specific solid artwork regardless of display size, use `heroicon-c-trash` (micro), `heroicon-m-trash` (mini) or `heroicon-s-trash` (24px). If there's no micro version, Filament uses the mini version instead.
 

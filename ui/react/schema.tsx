@@ -50,6 +50,7 @@ import { RadioField } from './radio'
 import { subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { RepeaterField, RepeaterItem } from './repeater'
+import { SchemaIcon } from './schema-icon'
 import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
@@ -114,6 +115,7 @@ export const builtInRenderers: {
         { layoutOnly: true },
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
+    icon: (props: SchemaComponentProps['icon']) => <SchemaIcon {...props} />,
     'footer-action': (props: SchemaComponentProps['footer-action']) => (
         <FooterAction {...props} />
     ),
