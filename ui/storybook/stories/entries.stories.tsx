@@ -1,0 +1,202 @@
+import type { TextEntryProps } from '@filament-hq/ui/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
+
+import { colors } from './support/layout'
+import {
+    button,
+    component,
+    entryItem,
+    SchemaStory,
+    section,
+    slot,
+    textEntry,
+    textEntryProps,
+} from './support/schema'
+
+const meta = {
+    title: 'Infolists/Text entry',
+    args: textEntryProps('Status', 'Published', {
+        badge: true,
+        color: 'success',
+        icon: 'heroicon-check-circle',
+        helperText: 'Published on 12 December 2026.',
+    }),
+    argTypes: {
+        color: { control: 'select', options: colors },
+        iconColor: { control: 'select', options: colors },
+        alignment: {
+            control: 'inline-radio',
+            options: ['start', 'center', 'end', 'justify'],
+        },
+        size: { control: 'inline-radio', options: ['xs', 'sm', 'md', 'lg'] },
+        weight: {
+            control: 'select',
+            options: ['normal', 'medium', 'semibold', 'bold'],
+        },
+        fontFamily: {
+            control: 'inline-radio',
+            options: ['sans', 'serif', 'mono'],
+        },
+    },
+    render: (props) => (
+        <SchemaStory schema={[component('text-entry', props)]} />
+    ),
+} satisfies Meta<TextEntryProps>
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+/** A labelled read-only value. Change its props in Controls. */
+export const Playground: Story = {}
+
+export const Formatting: Story = {
+    render: () => (
+        <SchemaStory
+            wide
+            layout={{ columns: { default: 1, md: 2 } }}
+            schema={[
+                textEntry('Customer', 'Ada Lovelace', { weight: 'semibold' }),
+                textEntry('Email', 'ada@example.com', {
+                    icon: 'heroicon-envelope',
+                    url: 'mailto:ada@example.com',
+                    copyable: true,
+                    copyMessage: 'Email copied',
+                }),
+                textEntry('Total', null, {
+                    items: [
+                        entryItem('1250.00', {
+                            currency: 'USD',
+                            numberLocale: 'en',
+                        }),
+                    ],
+                    size: 'lg',
+                    weight: 'semibold',
+                }),
+                textEntry('Order ID', 'ord_3021_9fb2', {
+                    fontFamily: 'mono',
+                    copyable: true,
+                }),
+                textEntry('Website', 'acme.example.com', {
+                    url: 'https://acme.example.com',
+                    openUrlInNewTab: true,
+                    color: 'primary',
+                    icon: 'heroicon-arrow-top-right-on-square',
+                    iconPosition: 'after',
+                }),
+                textEntry('Phone', null, { placeholder: 'Not provided' }),
+            ]}
+        />
+    ),
+}
+
+/** Lists of values from `items`, as badges, bullets, or with a limit. */
+export const Lists: Story = {
+    render: () => (
+        <SchemaStory
+            wide
+            layout={{ columns: { default: 1, md: 2 } }}
+            schema={[
+                textEntry('Tags', null, {
+                    badge: true,
+                    items: [
+                        entryItem('Design', { color: 'info' }),
+                        entryItem('Urgent', {
+                            color: 'danger',
+                            icon: 'heroicon-fire',
+                        }),
+                        entryItem('Q1', { color: 'gray' }),
+                    ],
+                }),
+                textEntry('Members', null, {
+                    bulleted: true,
+                    items: [
+                        'Ada Lovelace',
+                        'Grace Hopper',
+                        'Linus Torvalds',
+                    ].map((name) => entryItem(name)),
+                }),
+                textEntry('Regions', null, {
+                    limitList: 3,
+                    listWithLineBreaks: true,
+                    items: [
+                        'Europe',
+                        'United States',
+                        'Canada',
+                        'Australia',
+                        'Japan',
+                        'Brazil',
+                    ].map((name) => entryItem(name)),
+                }),
+                textEntry('Integrations', null, {
+                    badge: true,
+                    limitList: 2,
+                    moreListItemsCount: 5,
+                    items: [
+                        entryItem('Slack', { color: 'primary' }),
+                        entryItem('GitHub', { color: 'primary' }),
+                    ],
+                }),
+            ]}
+        />
+    ),
+}
+
+export const LongText: Story = {
+    render: () => (
+        <SchemaStory
+            schema={[
+                textEntry(
+                    'Summary',
+                    'The onboarding flow lets new members join a workspace from an invite link, choose their notification preferences and pick the projects they want to follow. It replaces the three-step wizard, which most people abandoned at the second step.',
+                    {
+                        lineClamp: 2,
+                        tooltip: 'Open the project to read the full summary',
+                    },
+                ),
+                textEntry(
+                    'Release notes',
+                    '**Faster search.** Results now load as you type.\n\n- New keyboard shortcuts\n- Fixed the export timeout',
+                    { html: true, markdown: true, prose: true },
+                ),
+            ]}
+        />
+    ),
+}
+
+export const LabelsAndHints: Story = {
+    render: () => (
+        <SchemaStory
+            schema={[
+                section({ heading: 'Subscription' }, [
+                    textEntry('Plan', 'Team', { inlineLabel: true }),
+                    textEntry(
+                        'Seats',
+                        '12 of 20',
+                        {
+                            inlineLabel: true,
+                            hint: '8 left',
+                            hintColor: 'success',
+                        },
+                        {
+                            schema: [
+                                slot('hintActions', [
+                                    button('Add seats', { trigger: 'link' }),
+                                ]),
+                            ],
+                        },
+                    ),
+                    textEntry('Renews', '1 February 2027', {
+                        inlineLabel: true,
+                        hintIcon: 'heroicon-information-circle',
+                        hintIconTooltip: 'Billed yearly in advance.',
+                    }),
+                    textEntry(
+                        'Hidden label',
+                        'The label is only for screen readers.',
+                        { hiddenLabel: true },
+                    ),
+                ]),
+            ]}
+        />
+    ),
+}
