@@ -35,9 +35,42 @@ Unless a topic says otherwise, the specification requires every implementation t
 
 A form tells us quite a lot about the input an action expects. Starting with an API description and trying to reconstruct the form is harder. There's little in a list of address fields to tell us that selecting a country should change the cities on offer.
 
-Filament can use a richer definition to supply defaults for a simpler one, without making any interface the starting point for all the others. You can override an inferred definition without editing its source, or define an API or agent tool without building a UI at all.
+Filament can use a richer definition to supply defaults for a simpler one, without making any interface the starting point for all the others. You can override an inferred definition without editing its source, or define an API or agent tool without building a UI at all. A resource's API takes its fields from its records' [attributes](#attributes), which belong to no single interface.
 
 Reusing a definition must preserve access restrictions and each interface's rules for validating, transforming, and mapping input. Hiding a field in a form, for example, doesn't decide who may read it.
+
+## Attributes
+
+An order's total might appear in an edit form, a refund dialog, a table, an import, and an agent tool. Instead of repeating its label, validation rules, and access checks in each place, you can describe it once as an **attribute** of the order.
+
+Attributes belong to the subject a form or table works with, not to a resource or panel. Models, settings, and other data structures can all define them. Every resource, page, and action working with orders uses the same attributes, including two resources for the same model in different panels.
+
+An attribute holds the facts that stay true wherever the field appears:
+
+| Fact | Example |
+| --- | --- |
+| Label | “Order total” |
+| Validation rules | Must be a non-negative amount |
+| Who can view and update it | Only finance staff can change it |
+| Options, and the fields they depend on | The cities on offer depend on the selected country |
+| Whether callers can sort or search by it | Orders can be sorted by total |
+| A description for agents | “The total including tax, in the order's currency” |
+
+Each component still decides how to present the field: its layout, which control it shows, when it updates, and when it's visible. Filament infers what it can, such as a field's type, whether it can be empty, and the options of an enumeration, so an attribute only needs facts that can't be inferred. An attribute with no extra facts is still valid.
+
+Components don't use attributes unless you ask them to. A component built in the usual way has only the settings you give it. A component built from an attribute starts from the attribute's facts, and anything you set on the component overrides them for that component only. Building from an attribute that doesn't exist, or without a subject that defines attributes, is a configuration error, never a silent fallback. A misspelled name can't quietly lose its validation rules.
+
+Access is the exception. Restrictions on who can view or update an attribute apply wherever its value is [read](reading-data.md#field-access-and-representation) or written, including through components built without the attribute.
+
+Each implementation decides how you refer to an attribute, whether by name or by a reference its language can check.
+
+### Resource APIs and agent tools
+
+A resource's API and agent tools take their fields from the attributes of its records, not from its tables, forms, or infolists. Adding a column to a table or a step to a form never changes what API clients rely on. A resource whose records define no attributes has no derived API, though you can still build one yourself.
+
+By default, the API and agent tools work like the UI. Reads include every attribute the caller can view, and creates and updates accept every attribute the caller can update. The resource's existing access rules decide whether the caller can create or update a record at all. You restrict individual attributes only where you need to, and you can choose a narrower set for any endpoint, such as fewer attributes in a list than in a single record.
+
+Filters that don't correspond to one attribute, such as orders that are overdue, are named filters of the list rather than attributes. Custom actions describe their own input, because a refund reason isn't an attribute of the order.
 
 ## Dynamic configuration
 

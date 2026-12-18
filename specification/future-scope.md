@@ -14,6 +14,7 @@ These questions mark where the [initial scope](README.md#reading-guide) ends. Ea
 - How much project planning, such as dependencies between tasks, belongs alongside the [work inbox](work-and-reviews.md#work-inbox)?
 - Should [approvals](work-and-reviews.md#approval-rounds) support multiple stages, voting thresholds, deadlines, or escalation?
 - Who gives an agent authority to start work when no user has [delegated a task](agent-interfaces.md#delegated-agent-work)?
+- How should [attributes](README.md#attributes) describe formatting, values calculated rather than stored, and fields reached through a relationship? Should a panel be able to change an attribute's label or rules without a separate definition?
 
 ---
 

@@ -42,7 +42,7 @@ Validation messages remain visible even when their fields are hidden or missing.
 
 ## Saving a form
 
-When an application opts into model persistence, fields infer their model attributes without a separate mapping. Applications can override the attribute for any field. Only declared, submitted fields can supply values to write. An excluded field can still load its stored value and participate in validation without writing it back.
+When an application opts into model persistence, fields infer which stored values they map to without a separate mapping. Applications can override the mapping for any field. Only declared, submitted fields can supply values to write. An excluded field can still load its stored value and participate in validation without writing it back.
 
 If saving succeeds but refreshing the form fails, Filament confirms the save and blocks further writes from the stale form. Retrying could create a duplicate.
 
