@@ -20,7 +20,7 @@ func Panel() *filament.Panel {
 			page.Name.Label("Full name")
 		}).
 		PasswordReset().
-		EmailVerification().
+		EmailVerification[models.User]().
 		EmailVerificationPage(func(page *filament.EmailVerificationPage) {
 			page.Content(filament.NewSchema(
 				schemas.NewCenter().MaxWidth(filament.WidthMedium).Schema([]filament.Component{

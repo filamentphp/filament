@@ -174,11 +174,11 @@ func TestPersistenceLoadsAndSavesRepeaterSlotFieldsOnTheParentRecord(t *testing.
 		t.Fatal(err)
 	}
 	note := persistedNote{Body: "Note", Position: 2}
-	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	annotation := persistedAnnotation{Content: "Original annotation"}
-	if err := model.CreateRelated(client.Context(), &note, "annotation", &annotation); err != nil {
+	if err := model.CreateRelated(client.Context(), &note, &annotation, "annotation"); err != nil {
 		t.Fatal(err)
 	}
 	state := map[string]any{
@@ -390,7 +390,7 @@ func TestPersistenceClonesOwnedItemsAndTheirChildrenThroughAuthorizedCreates(t *
 					customCreates++
 					record = &conditionalNote{Body: data["body"].(string)}
 
-					return record, model.CreateRelated(ctx, parent, "notes", record)
+					return record, model.CreateRelated(ctx, parent, record, "notes")
 				})
 			}
 			article := conditionalCollectionArticle{Title: "Original", Owner: "Editor"}
@@ -420,13 +420,13 @@ func TestPersistenceClonesOwnedItemsAndTheirChildrenThroughAuthorizedCreates(t *
 			note := conditionalNote{Body: "First"}
 			foreign := conditionalNote{Body: "Foreign"}
 			annotation := persistedAnnotation{Content: "Nested"}
-			if err := model.CreateRelated(ctx, &article, "notes", &note); err != nil {
+			if err := model.CreateRelated(ctx, &article, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
-			if err := model.CreateRelated(ctx, &other, "notes", &foreign); err != nil {
+			if err := model.CreateRelated(ctx, &other, &foreign, "notes"); err != nil {
 				t.Fatal(err)
 			}
-			if err := model.CreateRelated(ctx, &note, "annotations", &annotation); err != nil {
+			if err := model.CreateRelated(ctx, &note, &annotation, "annotations"); err != nil {
 				t.Fatal(err)
 			}
 
@@ -496,7 +496,7 @@ func TestPersistenceRetainsRelatedRowOrderAndRollsItBackOnDenial(t *testing.T) {
 							return nil, parentError
 						}
 						record = &persistedNote{Body: input.Body}
-						err = model.CreateRelated(ctx, parent, "notes", record)
+						err = model.CreateRelated(ctx, parent, record, "notes")
 					}
 
 					return record, err
@@ -1014,7 +1014,7 @@ func TestPersistenceScopesCustomRelationshipDescendantsAndSnapshotsEachItem(t *t
 	}
 	selected = record.ID
 	note := persistedNote{Body: "Original"}
-	if err := model.CreateRelated(client.Context(), &record, "notes", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &record, &note, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	client.Get(editPage).AssertOK().
@@ -1203,7 +1203,7 @@ func TestRevealedItemFieldsUseTheSelectedRecordAndDefaultOnlyForNewRows(t *testi
 		t.Fatal(err)
 	}
 	for _, note := range []*persistedNote{&first, &second} {
-		if err := model.CreateRelated(client.Context(), &article, "notes", note); err != nil {
+		if err := model.CreateRelated(client.Context(), &article, note, "notes"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1296,11 +1296,11 @@ func TestPersistenceKeepsRootHelpersAndBrowserKeyScopesForRelatedSchemas(t *test
 			selected = record.ID
 			notes := []persistedNote{{Body: "First"}, {Body: "Second"}}
 			for index := range notes {
-				if err := model.CreateRelated(client.Context(), &record, "notes", &notes[index]); err != nil {
+				if err := model.CreateRelated(client.Context(), &record, &notes[index], "notes"); err != nil {
 					t.Fatal(err)
 				}
 				annotation := persistedAnnotation{Content: notes[index].Body}
-				if err := model.CreateRelated(client.Context(), &notes[index], "annotation", &annotation); err != nil {
+				if err := model.CreateRelated(client.Context(), &notes[index], &annotation, "annotation"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1373,7 +1373,7 @@ func TestPersistenceBindsRepeaterDeleteGuardsToTheRelatedRecordAndParent(t *test
 	selected = record.ID
 	notes := []persistedNote{{Body: "Locked"}, {Body: "Open"}}
 	for index := range notes {
-		if err := model.CreateRelated(client.Context(), &record, "notes", &notes[index]); err != nil {
+		if err := model.CreateRelated(client.Context(), &record, &notes[index], "notes"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1418,7 +1418,7 @@ func TestPersistenceRejectsASubmissionThatDropsAProtectedItemOrReordersPastReord
 	selected = article.ID
 	notes := []persistedNote{{Body: "locked", Position: 1}, {Body: "first", Position: 2}, {Body: "second", Position: 3}}
 	for index := range notes {
-		if err := model.CreateRelated(ctx, &article, "notes", &notes[index]); err != nil {
+		if err := model.CreateRelated(ctx, &article, &notes[index], "notes"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1499,7 +1499,7 @@ func TestPersistenceBoundsProtectedHelperFillsWhenSubmittingUnchangedState(t *te
 	state := map[string]any{"notes": []string{"existing-0", "new-0", "existing-1", "new-1"}}
 	for index := range 2 {
 		note := persistedNote{Body: "Original"}
-		if err := model.CreateRelated(client.Context(), &record, "notes", &note); err != nil {
+		if err := model.CreateRelated(client.Context(), &record, &note, "notes"); err != nil {
 			t.Fatal(err)
 		}
 		state[fmt.Sprintf("notes.existing-%d._record", index)] = note.ID
@@ -1559,7 +1559,7 @@ func TestPersistencePreservesRelatedScopeReplacementsWhenStateChanges(t *testing
 	}
 	selected = record.ID
 	note := persistedNote{Body: "Original"}
-	if err := model.CreateRelated(client.Context(), &record, "notes", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &record, &note, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	client.PostJSON(methodsURL, map[string]any{
@@ -1615,7 +1615,7 @@ func TestPersistenceMatchesTransformedRowsByRecordSelectorBeforeUsingDefaults(t 
 			}
 			selected = record.ID
 			note := persistedNote{Body: "Original"}
-			if err := model.CreateRelated(client.Context(), &record, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), &record, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 			state := map[string]any{"mode": "enabled", "notes": []string{"existing"}, "notes.existing._record": note.ID, "notes.existing.kind": "alt", "notes.existing.note": "Updated"}
@@ -1791,7 +1791,7 @@ func TestAHasOneRelationshipLayoutDefaultsItsStatePathToTheRelationshipsName(t *
 				t.Fatal(err)
 			}
 			selected = record.ID
-			if err := model.CreateRelated(client.Context(), &record, "details", &persistedDetails{Summary: "Original"}); err != nil {
+			if err := model.CreateRelated(client.Context(), &record, &persistedDetails{Summary: "Original"}, "details"); err != nil {
 				t.Fatal(err)
 			}
 
@@ -1899,7 +1899,7 @@ func TestRelatedHooksAndEarlierWritesRollBackWithoutAfterSave(t *testing.T) {
 	kept := persistedNote{Body: "Keep"}
 	removed := persistedNote{Body: "Remove"}
 	for _, note := range []*persistedNote{&kept, &removed} {
-		if err := model.CreateRelated(ctx, &article, "notes", note); err != nil {
+		if err := model.CreateRelated(ctx, &article, note, "notes"); err != nil {
 			t.Fatal(err)
 		}
 	}

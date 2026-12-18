@@ -327,7 +327,7 @@ func TestUploadsRespectPanelMiddlewareAndTheirOwnRequestLimits(t *testing.T) {
 	metadata(client, endpoint, "form.reference", "1").AssertForbidden()
 	member := client.WithHeader("X-Member", "1")
 	member.PostJSON("/uploads/documents", nil).AssertNotFound()
-	uploadFile(member.WithHeader("Sec-Fetch-Site", "cross-site"), endpoint, "form.reference", image).AssertStatus(419)
+	uploadFile(member.WithHeader("Sec-Fetch-Site", "cross-site"), endpoint, "form.reference", image).AssertStatus(403)
 	uploadFile(member.WithHeader("X-Inertia", "true"), endpoint, "form.reference", image).AssertBadRequest()
 	uploadFile(member, endpoint, "form.reference").AssertUnprocessable()
 	uploadFile(member, endpoint, "form.reference", webtest.FakeFile("file", "empty.png", 0)).AssertUnprocessable()
@@ -807,7 +807,7 @@ func TestUploadsRequireSameOriginOrAValidCSRFToken(t *testing.T) {
 		client.WithHeader("Sec-Fetch-Site", "cross-site"),
 	}
 	for _, denied := range deniedClients {
-		uploadFile(denied, methodsURL, "form.reference", image).AssertStatus(419)
+		uploadFile(denied, methodsURL, "form.reference", image).AssertStatus(403)
 	}
 	assertUploadFiles(t, client, "local")
 
@@ -818,14 +818,16 @@ func TestUploadsRequireSameOriginOrAValidCSRFToken(t *testing.T) {
 	metadata(withToken, methodsURL, "form.reference", body["reference"]).AssertOK()
 	metadata(client, methodsURL, "form.reference", body["reference"]).AssertOK()
 	for _, denied := range deniedClients {
-		metadata(denied, methodsURL, "form.reference", body["reference"]).AssertStatus(419)
+		metadata(denied, methodsURL, "form.reference", body["reference"]).AssertStatus(403)
 	}
 }
 
 func TestUploadsPreserveClientCancellationDuringAuthorization(t *testing.T) {
 	var cancel context.CancelFunc
 	upload := documents().ScopeUsing(func(ctx *filament.Context) (string, error) {
+		// Laravel cancels the request's context asynchronously.
 		cancel()
+		<-ctx.Done()
 
 		return "", fmt.Errorf("authorizing upload: %w", ctx.Err())
 	})

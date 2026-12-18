@@ -4,7 +4,7 @@ title: Authentication
 
 ## Introduction
 
-Use `Login()` to give a panel a login page and a sign-out button. Pass the user type from your application's `auth.Session` middleware:
+Use `Login()` to give a panel a login page and a sign-out button. Pass the user type from your application's `auth.Session` middleware, which implements Laravel's `auth.Authenticatable`:
 
 ```go
 import (
@@ -127,7 +127,7 @@ The link in the email opens the panel that sent it. Changing a password changes 
 
 ## Requiring email verification
 
-Give your user model Laravel's `EmailVerifiedAt *time.Time` field and configure [account emails](#enabling-password-resets). Use `EmailVerification()` to require a verified email address before users may open the panel:
+Implement Laravel's `auth.MustVerifyEmail` on your user model and configure [account emails](#enabling-password-resets). Use `EmailVerification()` with the panel's user type to require a verified email address before users may open the panel:
 
 ```go
 import (
@@ -141,16 +141,16 @@ filament.NewPanel("app").
 	CanAccessPanel(true).
 	Registration().
 	PasswordReset().
-	EmailVerification()
+	EmailVerification[models.User]()
 ```
 
 Filament sends a signed verification link on registration and lets signed-in users request another. If you supply your own `auth.Users` provider, implement `auth.EmailVerifier` too.
 
-Laravel's default provider writes `email_verified_at`. If your model uses `EmailVerified bool` instead, supply a provider whose `MarkEmailAsVerified()` updates that flag.
+Laravel's default provider writes `email_verified_at`. If your model uses `EmailVerified bool` instead, return it from `HasVerifiedEmail()` and supply a provider whose `MarkEmailAsVerified()` updates that flag.
 
 ### Making email verification optional
 
-Use `EmailVerification().RequiresEmailVerification(false)` to send verification links without blocking access to the panel. To require verification for some users, pass a callback to `RequiresEmailVerification()` before calling `CanAccessPanel()`:
+Use `EmailVerification[models.User]().RequiresEmailVerification(false)` to send verification links without blocking access to the panel. To require verification for some users, pass a callback to `RequiresEmailVerification()` before calling `CanAccessPanel()`:
 
 ```go
 import (
@@ -161,7 +161,7 @@ import (
 
 filament.NewPanel("projects").
 	Login[models.User]().
-	EmailVerification().
+	EmailVerification[models.User]().
 	RequiresEmailVerification(func(user *models.User) bool { return user.IsAdmin }).
 	CanAccessPanel(true)
 ```
@@ -503,5 +503,5 @@ Each callback configures the page when the panel is registered. Customizing a pa
 | `Registration()` | `RegistrationPage()` | `*filament.RegistrationPage` |
 | `PasswordReset()` | `RequestPasswordResetPage()` | `*filament.RequestPasswordResetPage` |
 | `PasswordReset()` | `ResetPasswordPage()` | `*filament.ResetPasswordPage` |
-| `EmailVerification()` | `EmailVerificationPage()` | `*filament.EmailVerificationPage` |
+| `EmailVerification[models.User]()` | `EmailVerificationPage()` | `*filament.EmailVerificationPage` |
 | `Profile()` | `ProfilePage()` | `*filament.ProfilePage` |

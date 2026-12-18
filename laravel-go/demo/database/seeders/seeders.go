@@ -38,7 +38,7 @@ func database(ctx context.Context) error {
 		{user, "Welcome to the journal"},
 		{otherUser, "Notes from another author"},
 	} {
-		if _, err := factories.Post.For("user", example.author).Create(ctx, func(post *models.Post) {
+		if _, err := factories.Post.For(example.author, "user").Create(ctx, func(post *models.Post) {
 			post.Title = example.title
 		}); err != nil {
 			return err

@@ -227,7 +227,7 @@ func hasOne[T, R any](path, relationship string, mapping *ModelPersistence[R], c
 			}
 			saved, err := mapping.write(mapping.scoped(ctx, record, 0), record, NewFormState(values), func(ctx *Context, record *R, _ db.Values) error {
 				// tenantquery:allow model.CreateRelated: Bind the new child to the authorized parent, then verify both owners.
-				return model.CreateRelated(ctx, parent, relationship, record)
+				return model.CreateRelated(ctx, parent, record, relationship)
 			})
 			if err != nil {
 				return err
@@ -363,7 +363,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 				}
 				saved, err := local.write(local.scoped(ctx, record, index), record, NewFormState(values), func(ctx *Context, record *R, _ db.Values) error {
 					// tenantquery:allow model.CreateRelated: The authorized parent supplies the foreign key; checkRelated verifies tenant and parent.
-					return model.CreateRelated(ctx, parent, relationship, record)
+					return model.CreateRelated(ctx, parent, record, relationship)
 				})
 				if err != nil {
 					return err

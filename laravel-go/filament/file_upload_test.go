@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -892,6 +893,18 @@ func TestFileUploadsMoveOnlyTemporaryFilesAfterASuccessfulCopy(t *testing.T) {
 
 type uploadingUser struct {
 	ID int64
+}
+
+func (u uploadingUser) AuthIdentifier() string {
+	return strconv.FormatInt(u.ID, 10)
+}
+
+func (uploadingUser) AuthPassword() string {
+	return ""
+}
+
+func (uploadingUser) AuthRememberToken() string {
+	return ""
 }
 
 func TestFileUploadsWithoutAPolicyLetOnlyTheSignedInUserUploadAndStoreAtTheDiskRoot(t *testing.T) {

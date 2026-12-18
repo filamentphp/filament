@@ -30,7 +30,7 @@ func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		project, err := model.Query[models.Project]().WhereBelongsTo("organization", &organization).Sole(client.Context())
+		project, err := model.Query[models.Project]().WhereBelongsTo(&organization, "organization").Sole(client.Context())
 		if err != nil {
 			t.Fatal(err)
 		}

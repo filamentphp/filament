@@ -800,7 +800,7 @@ func TestConcurrentEditsExtendOnlyNewFieldsWhenALiveDriverRevealsMappedAttribute
 func TestConcurrentEditsRequireARevealedBaselineBeforeRemovingExistingChildren(t *testing.T) {
 	client, article := newNotesPage(t, forms.NewForm("form").ProtectAgainstConflicts(true).MaxItemsForProcessing(2), false, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}))
 	note := persistedNote{Body: "Saved"}
-	if err := model.CreateRelated(client.Context(), article, "notes", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), article, &note, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	state := map[string]any{"show": "yes", "notes": []string{}}
@@ -854,7 +854,7 @@ func TestLiveRevealCannotCertifyANewChildUnderALocallyRemovedParent(t *testing.T
 			}
 			kept, removed := conditionalNote{Body: "A"}, conditionalNote{Body: "B"}
 			for _, note := range []*conditionalNote{&kept, &removed} {
-				if err := model.CreateRelated(client.Context(), &article, "notes", note); err != nil {
+				if err := model.CreateRelated(client.Context(), &article, note, "notes"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -862,7 +862,7 @@ func TestLiveRevealCannotCertifyANewChildUnderALocallyRemovedParent(t *testing.T
 			state := map[string]any{"mode": "advanced", "notes": []string{"a"}, "notes.a._record": kept.ID, "notes.a.body": "A"}
 			annotation := persistedAnnotation{Content: "Remote"}
 			insert := func() {
-				if err := model.CreateRelated(client.Context(), &removed, relation, &annotation); err != nil {
+				if err := model.CreateRelated(client.Context(), &removed, &annotation, relation); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1110,7 +1110,7 @@ func TestConcurrentEditsDistinguishOwnersOfTheSameColumnAtASharedPath(t *testing
 		t.Fatal(err)
 	}
 	details := persistedDetails{Summary: "Overview", Title: new("Original")}
-	if err := model.CreateRelated(client.Context(), &article, "details", &details); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &details, "details"); err != nil {
 		t.Fatal(err)
 	}
 	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
@@ -1223,7 +1223,7 @@ func TestRepeatedRefreshesKeepStorageChangesThatLossyFillsHide(t *testing.T) {
 		t.Fatal(err)
 	}
 	note := persistedNote{Body: "Example"}
-	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	page := client.Get(editPage).AssertOK()
@@ -1337,11 +1337,11 @@ func newOverlappingRelationshipsPage(t *testing.T, live bool) (*laraveltest.Clie
 		t.Fatal(err)
 	}
 	note := persistedNote{Body: "Note"}
-	if err := model.CreateRelated(client.Context(), &article, "note", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &note, "note"); err != nil {
 		t.Fatal(err)
 	}
 	annotation := persistedAnnotation{Content: "Original"}
-	if err := model.CreateRelated(client.Context(), &note, "annotation", &annotation); err != nil {
+	if err := model.CreateRelated(client.Context(), &note, &annotation, "annotation"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1353,7 +1353,7 @@ func TestConcurrentEditsKeepBothSingularRelationshipsAtASharedAbsolutePath(t *te
 	state := map[string]any{"details.content.summary": "Summary", "details.content.content": "Edited"}
 	request := map[string]any{"component": "form", "method": "submit", "editBaseline": client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline"), "state": state}
 	details := persistedDetails{Summary: "Summary"}
-	if err := model.CreateRelated(client.Context(), article, "details", &details); err != nil {
+	if err := model.CreateRelated(client.Context(), article, &details, "details"); err != nil {
 		t.Fatal(err)
 	}
 	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("conflict.reason", "structure")
@@ -1373,7 +1373,7 @@ func TestConcurrentEditsKeepBothSingularRelationshipsAtASharedAbsolutePath(t *te
 func TestConcurrentEditsCertifyARevealedRelationshipAtAnExistingPathIndependently(t *testing.T) {
 	client, article := newOverlappingRelationshipsPage(t, true)
 	details := persistedDetails{Summary: "Summary"}
-	if err := model.CreateRelated(client.Context(), article, "details", &details); err != nil {
+	if err := model.CreateRelated(client.Context(), article, &details, "details"); err != nil {
 		t.Fatal(err)
 	}
 	draft := map[string]any{"mode": "open", "details.content.content": "Edited"}
@@ -1393,7 +1393,7 @@ func TestConcurrentEditsCertifyARevealedRelationshipAtAnExistingPathIndependentl
 func TestConcurrentEditsDeleteOnlyTheActiveRelationshipAfterHidingASharedPath(t *testing.T) {
 	client, article := newOverlappingRelationshipsPage(t, true)
 	details := persistedDetails{Summary: "Summary"}
-	if err := model.CreateRelated(client.Context(), article, "details", &details); err != nil {
+	if err := model.CreateRelated(client.Context(), article, &details, "details"); err != nil {
 		t.Fatal(err)
 	}
 	open := map[string]any{"mode": "open", "details.content.content": "Original", "details.content.attachments": []string{}}
@@ -1416,7 +1416,7 @@ func TestConcurrentEditsDeleteOnlyTheActiveRelationshipAfterHidingASharedPath(t 
 		t.Fatal(err)
 	}
 	attachment := persistedAttachment{Name: "Added"}
-	if err := model.CreateRelated(client.Context(), &annotation, "attachments", &attachment); err != nil {
+	if err := model.CreateRelated(client.Context(), &annotation, &attachment, "attachments"); err != nil {
 		t.Fatal(err)
 	}
 	submitRevealed(client, reveal, closed).AssertOK().AssertJSONPath("conflict.reason", "structure")
@@ -1438,14 +1438,14 @@ func TestRefreshingPristineRelationshipsAdoptsTheirLatestMembershipAndDeletionCh
 		t.Fatal(err)
 	}
 	note := persistedNote{Body: "Original"}
-	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	page := client.Get(editPage).AssertOK()
 	if err := model.Update(client.Context(), &note, db.Values{"body": "Published"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := model.CreateRelated(client.Context(), &article, "details", &persistedDetails{Summary: "New"}); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &persistedDetails{Summary: "New"}, "details"); err != nil {
 		t.Fatal(err)
 	}
 	read := call("form", "filament:refreshForm", nil, page.Prop[map[string]any]("page.schema.0.props.state"))
@@ -1464,7 +1464,7 @@ func TestRefreshingOwnedRowsKeepsKeysAcrossReorderingAndAdoptsPristineSiblings(t
 	}
 	first, second := persistedNote{Body: "First", Position: 1}, persistedNote{Body: "Second", Position: 2}
 	for _, note := range []*persistedNote{&first, &second} {
-		if err := model.CreateRelated(client.Context(), &article, "notes", note); err != nil {
+		if err := model.CreateRelated(client.Context(), &article, note, "notes"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1472,7 +1472,7 @@ func TestRefreshingOwnedRowsKeepsKeysAcrossReorderingAndAdoptsPristineSiblings(t
 	if err := model.Update(client.Context(), &first, db.Values{"position": 3}); err != nil {
 		t.Fatal(err)
 	}
-	if err := model.CreateRelated(client.Context(), &article, "notes", &persistedNote{Body: "Added", Position: 1}); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &persistedNote{Body: "Added", Position: 1}, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	read := call("form", "filament:refreshForm", nil, page.Prop[map[string]any]("page.schema.0.props.state"))
@@ -1499,7 +1499,7 @@ func TestRefreshingMovedRowsPreservesDraftRemovalsAndSameFieldConflicts(t *testi
 	tree := seedRecoveryTree(client.Context(), t, "Original")
 	selected = tree.article.ID
 	third := persistedNote{Body: "Third"}
-	if err := model.CreateRelated(client.Context(), &tree.article, "notes", &third); err != nil {
+	if err := model.CreateRelated(client.Context(), &tree.article, &third, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	page := client.Get(editPage).AssertOK()
@@ -1542,10 +1542,10 @@ func TestConcurrentEditsMatchRowsAcrossReorderingAndAdditionsAndRejectDestructiv
 		t.Fatal(err)
 	}
 	added := persistedNote{Body: "Added", Position: 3}
-	if err := model.CreateRelated(client.Context(), &tree.article, "notes", &added); err != nil {
+	if err := model.CreateRelated(client.Context(), &tree.article, &added, "notes"); err != nil {
 		t.Fatal(err)
 	}
-	if err := model.CreateRelated(client.Context(), &added, "annotation", &persistedAnnotation{Content: "New"}); err != nil {
+	if err := model.CreateRelated(client.Context(), &added, &persistedAnnotation{Content: "New"}, "annotation"); err != nil {
 		t.Fatal(err)
 	}
 	assertSubmitted(t, client.PostJSON(methodsURL, request))
@@ -1583,7 +1583,7 @@ func TestConcurrentEditsRecognizeMissingRowsOnlyUnderTheirOriginalParent(t *test
 	tree := seedRecoveryTree(client.Context(), t, "Original")
 	selected = tree.article.ID
 	attachment := persistedAttachment{Name: "Original"}
-	if err := model.CreateRelated(client.Context(), &tree.annotations[0], "attachments", &attachment); err != nil {
+	if err := model.CreateRelated(client.Context(), &tree.annotations[0], &attachment, "attachments"); err != nil {
 		t.Fatal(err)
 	}
 	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
@@ -1612,7 +1612,7 @@ func TestConcurrentEditsCannotDeleteThePreviousFiltersRowsAfterSwitchingFilters(
 		t.Fatal(err)
 	}
 	for _, body := range []string{"Draft", "Published"} {
-		if err := model.CreateRelated(client.Context(), &article, "notes", &persistedNote{Body: body}); err != nil {
+		if err := model.CreateRelated(client.Context(), &article, &persistedNote{Body: body}, "notes"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1665,7 +1665,7 @@ func TestConcurrentEditsCheckTheJSONAttributeSharingARepeaterPathOnlyWhenItSubmi
 				t.Fatal(err)
 			}
 			note := persistedNote{Body: "Original"}
-			if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 			page := client.Get(editPage).AssertOK()
@@ -1722,7 +1722,7 @@ func TestConcurrentEditsIgnoreDivergentFieldsInsideExcludedRepeaters(t *testing.
 
 	page = client.Get(editPage).AssertOK()
 	added := persistedNote{Body: "Added"}
-	if err := model.CreateRelated(client.Context(), &tree.article, "notes", &added); err != nil {
+	if err := model.CreateRelated(client.Context(), &tree.article, &added, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	state["title"] = "Final"
@@ -1914,10 +1914,10 @@ func TestRemotelyAddedItemsAndTheirDescendantsKeepNativeValuesThroughLossyFills(
 	}
 	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
 	note := persistedNote{Body: "From elsewhere"}
-	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 		t.Fatal(err)
 	}
-	if err := model.CreateRelated(client.Context(), &note, "annotation", &persistedAnnotation{Content: "Mixed case"}); err != nil {
+	if err := model.CreateRelated(client.Context(), &note, &persistedAnnotation{Content: "Mixed case"}, "annotation"); err != nil {
 		t.Fatal(err)
 	}
 	assertSubmitted(t, client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": map[string]any{"title": "Mine", "notes": []string{}}}))
@@ -1944,7 +1944,7 @@ func TestMutatingAChangedCollectionCannotDropItsRowsBeforeSaving(t *testing.T) {
 		t.Fatal(err)
 	}
 	note := persistedNote{Body: "Original"}
-	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	page := client.Get(editPage).AssertOK()
@@ -1963,7 +1963,7 @@ func TestLiveRevealCertifiesOnlyTheRowsThatItDisplayed(t *testing.T) {
 	note := persistedNote{Body: "Inserted while revealing"}
 	policy := filament.NewModelPersistence[persistedNote]().ModifyRecordsUsing(func(ctx *filament.Context, records []persistedNote) ([]persistedNote, error) {
 		if note.ID == 0 {
-			return records, model.CreateRelated(ctx, article, "notes", &note)
+			return records, model.CreateRelated(ctx, article, &note, "notes")
 		}
 
 		return records, nil
@@ -1980,7 +1980,7 @@ func TestConcurrentEditsOnlyCertifyFilledRowsAndRejectTransformsDroppingChanges(
 	remove := false
 	policy := filament.NewModelPersistence[persistedNote]().ModifyRecordsUsing(func(ctx *filament.Context, records []persistedNote) ([]persistedNote, error) {
 		if added.ID == 0 {
-			return records, model.CreateRelated(ctx, &article, "notes", &added)
+			return records, model.CreateRelated(ctx, &article, &added, "notes")
 		}
 
 		return records, nil
@@ -2029,11 +2029,11 @@ func TestConcurrentEditsCheckFilteredDescendantsBeforeDeletingTheirParent(t *tes
 		t.Fatal(err)
 	}
 	note := conditionalNote{Body: "Keep"}
-	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	page := client.Get(editPage).AssertOK()
-	if err := model.CreateRelated(client.Context(), &note, "annotations", &persistedAnnotation{Content: "Hidden"}); err != nil {
+	if err := model.CreateRelated(client.Context(), &note, &persistedAnnotation{Content: "Hidden"}, "annotations"); err != nil {
 		t.Fatal(err)
 	}
 	state := map[string]any{"notes": []string{}}
@@ -2095,15 +2095,15 @@ func assertUnverifiedRemovalRefused(t *testing.T, annotations filament.Component
 		t.Fatal(err)
 	}
 	note := conditionalNote{Body: "Keep"}
-	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	hidden := persistedAnnotation{Content: "Hidden"}
-	if err := model.CreateRelated(client.Context(), &note, "annotations", &hidden); err != nil {
+	if err := model.CreateRelated(client.Context(), &note, &hidden, "annotations"); err != nil {
 		t.Fatal(err)
 	}
 	baseline := client.Get(editPage).AssertOK().Prop[string]("page.schema.0.props.editBaseline")
-	if err := model.CreateRelated(client.Context(), &hidden, "attachments", &persistedAttachment{Name: "Keep"}); err != nil {
+	if err := model.CreateRelated(client.Context(), &hidden, &persistedAttachment{Name: "Keep"}, "attachments"); err != nil {
 		t.Fatal(err)
 	}
 	client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "editBaseline": baseline, "state": map[string]any{"notes": []string{}}}).AssertOK().AssertJSONPath("conflict.reason", "structure")

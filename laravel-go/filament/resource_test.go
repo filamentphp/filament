@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -53,6 +54,18 @@ type projectAccess struct {
 	Tenant  int64
 	Manager bool
 	Blocked bool
+}
+
+func (p projectAccess) AuthIdentifier() string {
+	return strconv.FormatInt(p.Tenant, 10)
+}
+
+func (projectAccess) AuthPassword() string {
+	return ""
+}
+
+func (projectAccess) AuthRememberToken() string {
+	return ""
 }
 
 type projectAccessKey struct{}
@@ -149,19 +162,31 @@ func TestResourceAuthorizationPrecedesEitherQueryAndPreservesDenialsAndFailures(
 	}
 }
 
-func TestResourceReadsUseTheAuthenticatedUserInRequestsAndOutsidePages(t *testing.T) {
-	type User struct {
-		ID             int64
-		OrganizationID int64
-	}
+type resourceReader struct {
+	ID             int64
+	OrganizationID int64
+}
 
+func (r resourceReader) AuthIdentifier() string {
+	return strconv.FormatInt(r.ID, 10)
+}
+
+func (resourceReader) AuthPassword() string {
+	return ""
+}
+
+func (resourceReader) AuthRememberToken() string {
+	return ""
+}
+
+func TestResourceReadsUseTheAuthenticatedUserInRequestsAndOutsidePages(t *testing.T) {
 	projects := filament.NewResource[project]().
 		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[project]) *model.Builder[project] {
-			return query.WhereEq("organization_id", auth.User[User](ctx).OrganizationID)
+			return query.WhereEq("organization_id", auth.User[resourceReader](ctx).OrganizationID)
 		}).
 		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")})
 	panel := filament.NewPanel("staff").Middleware(auth.Authenticate{}).Resources(projects).
-		CanAccessPanel[User](func(user *User) bool { return user.ID != 12 })
+		CanAccessPanel[resourceReader](func(user *resourceReader) bool { return user.ID != 12 })
 	reader, err := panel.Resource("projects")
 	if err != nil {
 		t.Fatal(err)
@@ -183,9 +208,9 @@ func TestResourceReadsUseTheAuthenticatedUserInRequestsAndOutsidePages(t *testin
 		}
 	}
 
-	member := &User{ID: 10, OrganizationID: 7}
-	other := &User{ID: 11, OrganizationID: 9}
-	client.ActingAs(&User{ID: 12, OrganizationID: 7}).Get("/staff/overview").AssertForbidden()
+	member := &resourceReader{ID: 10, OrganizationID: 7}
+	other := &resourceReader{ID: 11, OrganizationID: 9}
+	client.ActingAs(&resourceReader{ID: 12, OrganizationID: 7}).Get("/staff/overview").AssertForbidden()
 	client.ActingAs(member).Get("/staff/overview").AssertOK().AssertProp("page.schema.0.props.content", "Oak")
 	client.ActingAs(other).Get("/staff/overview").AssertOK().AssertProp("page.schema.0.props.content", "Unavailable")
 

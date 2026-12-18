@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -89,6 +90,18 @@ type tenantMember struct {
 	ID          int64
 	Memberships []int64
 	Preferred   *organization
+}
+
+func (m tenantMember) AuthIdentifier() string {
+	return strconv.FormatInt(m.ID, 10)
+}
+
+func (tenantMember) AuthPassword() string {
+	return ""
+}
+
+func (tenantMember) AuthRememberToken() string {
+	return ""
 }
 
 var (
@@ -503,7 +516,7 @@ func TestEagerLoadingKeepsEachParentsProjectsScopedToTheCurrentSponsor(t *testin
 			if err != nil {
 				return "", err
 			}
-			organizations, err := query.WithQuery("projects", scope).OrderBy("id").Get(ctx)
+			organizations, err := query.WithWhere("projects", scope).OrderBy("id").Get(ctx)
 			if err != nil {
 				return "", err
 			}

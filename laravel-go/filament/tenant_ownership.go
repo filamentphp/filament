@@ -141,7 +141,7 @@ func (o *tenantOwnership[T]) scope(query *model.Builder[T]) *model.Builder[T] {
 	case "":
 		return query.WhereEq(o.tenant.column, o.tenant.key)
 	case "belongs_to", "morph_to":
-		return query.WhereBelongsTo(o.name, o.tenant.record)
+		return query.WhereBelongsTo(o.tenant.record, o.name)
 	default:
 		// tenantquery:allow model.WhereRelationEq: Match the verified tenant's key in the ownership relationship.
 		return query.WhereRelationEq(o.name, o.tenant.column, o.tenant.key)
@@ -180,7 +180,7 @@ func (o *tenantOwnership[T]) associate(record *T) error {
 	case "":
 		return web.Errorf(http.StatusNotFound, "Not Found")
 	case "belongs_to", "morph_to":
-		model.Associate(record, o.name, o.tenant.record)
+		model.Associate(record, o.tenant.record, o.name)
 	}
 
 	return nil
@@ -211,8 +211,8 @@ func (o *tenantOwnership[T]) ownedValues(record *T) db.Values {
 func (o *tenantOwnership[T]) attach(ctx context.Context, record *T) error {
 	switch o.kind {
 	case "belongs_to_many", "morph_to_many", "morphed_by_many":
-		// tenantquery:allow model.Attach: The new record needs this link to the verified tenant before ownership can be checked.
-		return model.Attach(ctx, record, o.name, o.tenant.key)
+		// tenantquery:allow model.AttachTo: The new record needs this link to the verified tenant before ownership can be checked.
+		return model.AttachTo(ctx, record, o.name, o.tenant.key)
 	case "has_one", "has_many", "morph_one", "morph_many":
 		key := model.Keys([]T{*record})[0]
 		if local := o.options["local_key"]; local != "" {

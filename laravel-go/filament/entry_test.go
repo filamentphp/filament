@@ -1094,7 +1094,7 @@ func TestEntriesKeepTheirScopeWhenPersistenceLoadsAndReconstructsRelatedItems(t 
 				t.Fatal(err)
 			}
 			note := persistedNote{Body: "Original"}
-			if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 			client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
@@ -1143,7 +1143,7 @@ func TestEntriesReadEachRelatedItemAndItsImmediateOwnerInsteadOfFormValues(t *te
 	}
 	notes := []persistedNote{{Body: "First"}, {Body: "Second"}}
 	for index := range notes {
-		if err := model.CreateRelated(client.Context(), &article, "notes", &notes[index]); err != nil {
+		if err := model.CreateRelated(client.Context(), &article, &notes[index], "notes"); err != nil {
 			t.Fatal(err)
 		}
 	}

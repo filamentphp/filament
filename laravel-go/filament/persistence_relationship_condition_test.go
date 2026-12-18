@@ -85,11 +85,11 @@ func TestRemovedRowsAuthorizeDynamicDescendantsWithTheirBoundSubject(t *testing.
 			}
 			selected = record.ID
 			note := persistedNote{Body: "Original"}
-			if err := model.CreateRelated(client.Context(), &record, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), &record, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 			annotation := persistedAnnotation{Content: "Original"}
-			if err := model.CreateRelated(client.Context(), &note, "annotation", &annotation); err != nil {
+			if err := model.CreateRelated(client.Context(), &note, &annotation, "annotation"); err != nil {
 				t.Fatal(err)
 			}
 			clear := map[string]any{"title": "Changed", "notes": []string{}}
@@ -157,7 +157,7 @@ func TestLayoutSubjectsAffectCallbacksWithoutSupplyingPersistedAttributes(t *tes
 	if err := model.Create(client.Context(), &article); err != nil {
 		t.Fatal(err)
 	}
-	if err := model.CreateRelated(client.Context(), &article, "details", &persistedDetails{Summary: "Saved"}); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &persistedDetails{Summary: "Saved"}, "details"); err != nil {
 		t.Fatal(err)
 	}
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
@@ -200,10 +200,10 @@ func TestALayoutSubjectCannotRedirectOwnedRelationshipLookups(t *testing.T) {
 	if err := model.Create(client.Context(), &article); err != nil {
 		t.Fatal(err)
 	}
-	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 		t.Fatal(err)
 	}
-	if err := model.CreateRelated(client.Context(), &note, "annotation", &persistedAnnotation{Content: "Original"}); err != nil {
+	if err := model.CreateRelated(client.Context(), &note, &persistedAnnotation{Content: "Original"}, "annotation"); err != nil {
 		t.Fatal(err)
 	}
 	client.Get(editPage).AssertOK()
@@ -277,7 +277,7 @@ func TestPersistenceCallbacksKeepExplicitInheritedAndClearedSubjects(t *testing.
 		t.Fatal(err)
 	}
 	selected = record.ID
-	if err := model.CreateRelated(client.Context(), &record, "notes", &persistedNote{Body: "Original"}); err != nil {
+	if err := model.CreateRelated(client.Context(), &record, &persistedNote{Body: "Original"}, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	client.Get(editPage).AssertOK()
@@ -359,7 +359,7 @@ func TestIndependentPersistenceFormsDoNotShareTypeOnlySubjectParents(t *testing.
 			t.Fatal(err)
 		}
 		selected[index] = record.ID
-		if err := model.CreateRelated(client.Context(), &record, "notes", &persistedNote{Body: title}); err != nil {
+		if err := model.CreateRelated(client.Context(), &record, &persistedNote{Body: title}, "notes"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -391,7 +391,7 @@ func TestPersistenceRejectsDuplicateRelationshipPathsRegardlessOfSchemaOrder(t *
 			}
 			selected = record.ID
 			details := persistedDetails{Summary: "Original"}
-			if err := model.CreateRelated(client.Context(), &record, "details", &details); err != nil {
+			if err := model.CreateRelated(client.Context(), &record, &details, "details"); err != nil {
 				t.Fatal(err)
 			}
 			submitEdit(client, map[string]any{"details.summary": "Typed"}).AssertInternalServerError()
@@ -516,11 +516,11 @@ func TestRelationshipConditionsFreezeValidatedStateAndAuthorizeRecursiveDeletion
 	}
 	selected = record.ID
 	note := persistedNote{Body: "Original body"}
-	if err := model.CreateRelated(client.Context(), &record, "note", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &record, &note, "note"); err != nil {
 		t.Fatal(err)
 	}
 	annotation := persistedAnnotation{Content: "Owned descendant"}
-	if err := model.CreateRelated(client.Context(), &note, "annotation", &annotation); err != nil {
+	if err := model.CreateRelated(client.Context(), &note, &annotation, "annotation"); err != nil {
 		t.Fatal(err)
 	}
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
@@ -627,7 +627,7 @@ func TestRelationshipConditionsUseGenericPropsAndLeaveExcludedPathsUnchanged(t *
 			}
 			selected = record.ID
 			details := persistedDetails{Summary: "Original"}
-			if err := model.CreateRelated(client.Context(), &record, "details", &details); err != nil {
+			if err := model.CreateRelated(client.Context(), &record, &details, "details"); err != nil {
 				t.Fatal(err)
 			}
 			assertSubmitted(t, submitEdit(client, map[string]any{"mode": "on", "details.title": "Edited", "details.summary": "Submitted"}))
@@ -691,11 +691,11 @@ func TestRelationshipConditionsKeepRelatedScopesAndOriginalItemContainersAcrossT
 	selected = record.ID
 	notes := []persistedNote{{Body: "First"}, {Body: "Second"}}
 	for index := range notes {
-		if err := model.CreateRelated(client.Context(), &record, "notes", &notes[index]); err != nil {
+		if err := model.CreateRelated(client.Context(), &record, &notes[index], "notes"); err != nil {
 			t.Fatal(err)
 		}
 		annotation := persistedAnnotation{Content: notes[index].Body}
-		if err := model.CreateRelated(client.Context(), &notes[index], "annotation", &annotation); err != nil {
+		if err := model.CreateRelated(client.Context(), &notes[index], &annotation, "annotation"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -801,11 +801,11 @@ func TestNestedCollectionVisibilityKeepsItsOwningSubject(t *testing.T) {
 	}
 	selected = article.ID
 	note := conditionalNote{Body: "Owner"}
-	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	annotation := persistedAnnotation{Content: "Child"}
-	if err := model.CreateRelated(client.Context(), &note, "annotations", &annotation); err != nil {
+	if err := model.CreateRelated(client.Context(), &note, &annotation, "annotations"); err != nil {
 		t.Fatal(err)
 	}
 	client.Get(editPage).AssertOK().AssertSee("Child")
@@ -853,7 +853,7 @@ func TestRelationshipItemsPreviewFieldsOnlyAfterResolvingSubjectsVisibilityAndSc
 	if err := model.Create(client.Context(), &article); err != nil {
 		t.Fatal(err)
 	}
-	if err := model.CreateRelated(client.Context(), &article, "notes", &persistedNote{Body: "Note"}); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &persistedNote{Body: "Note"}, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.1.schema.0.schema.0.schema.0.props.state", article.Title)
@@ -911,11 +911,11 @@ func TestRelationshipItemSelectorsAreOnlyAvailableToTheItemSchemaAndItsSubject(t
 				t.Fatal(err)
 			}
 			note := conditionalNote{Body: "Note"}
-			if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 			annotation := persistedAnnotation{Content: "Child"}
-			if err := model.CreateRelated(client.Context(), &note, "annotations", &annotation); err != nil {
+			if err := model.CreateRelated(client.Context(), &note, &annotation, "annotations"); err != nil {
 				t.Fatal(err)
 			}
 			client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.schema.0.schema.1.schema.0.props.state", "Note")
@@ -950,7 +950,7 @@ func TestHiddenRelationshipsKeepRowsButSkipDynamicItemSchemasOnlyWhenHiddenOnThe
 				t.Fatal(err)
 			}
 			note := persistedNote{Body: "Note"}
-			if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 			state := map[string]any{"title": "Draft"}
@@ -1001,11 +1001,11 @@ func TestHiddenRelationshipsFillWithStoredValuesForPossibleSubmission(t *testing
 				t.Fatal(err)
 			}
 			note := conditionalNote{Body: "Stored note"}
-			if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 			annotation := persistedAnnotation{Content: "Stored annotation"}
-			if err := model.CreateRelated(client.Context(), &note, "annotations", &annotation); err != nil {
+			if err := model.CreateRelated(client.Context(), &note, &annotation, "annotations"); err != nil {
 				t.Fatal(err)
 			}
 
@@ -1047,7 +1047,7 @@ func TestAProtectedFieldRevealedInsideAnItemRestoresTheSelectedRecord(t *testing
 	}
 	first, second := persistedNote{Body: "First"}, persistedNote{Body: "Second"}
 	for _, note := range []*persistedNote{&first, &second} {
-		if err := model.CreateRelated(client.Context(), &article, "notes", note); err != nil {
+		if err := model.CreateRelated(client.Context(), &article, note, "notes"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1108,7 +1108,7 @@ func TestRepeatersSharingACollectionPathPreserveMappedRowsInEitherOrder(t *testi
 				t.Fatal(err)
 			}
 			note := persistedNote{Body: "Saved"}
-			if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 			state := map[string]any{"show": "yes"}
@@ -1176,7 +1176,7 @@ func TestRevealingACollectionSharingAPathWithAHiddenRepeaterKeepsExistingRows(t 
 				Schema([]filament.Component{forms.NewTextInput("body").Disabled(test.lockBody).SubmittedWhenDisabled(true)})
 			client, article := newNotesPage(t, forms.NewForm("form").MaxItemsForProcessing(1), test.mappedFirst, mapped, hiddenNotesHelper())
 			note := persistedNote{Body: "Saved"}
-			if err := model.CreateRelated(client.Context(), article, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), article, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 			client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{"show": "no"})
@@ -1233,7 +1233,7 @@ func TestAnActionRevealingRelatedRowsDoesNotCopyValuesFromAHiddenRepeaterWithThe
 			mapped := forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")})
 			client, article := newNotesPage(t, forms.NewForm("form").MaxItemsForProcessing(2), false, mapped, helper, reveal)
 			note := persistedNote{Body: "Saved"}
-			if err := model.CreateRelated(client.Context(), article, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), article, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 			client.PostJSON(methodsURL, call("form.reveal", "action", nil, map[string]any{"show": "no"})).AssertOK().
@@ -1264,7 +1264,7 @@ func TestAHookRevealingACollectionKeepsSubmittedAndHookSuppliedRows(t *testing.T
 				fields = append(fields, hiddenNotesHelper())
 			}
 			client, article := newNotesPage(t, forms.NewForm("form").MaxItemsForProcessing(1), true, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), fields...)
-			if err := model.CreateRelated(client.Context(), article, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), article, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 			state := map[string]any{"show": "no", "trigger": "first"}
@@ -1321,7 +1321,7 @@ func TestAHookCanEditOrReplaceOneLoadedItemOnFirstReveal(t *testing.T) {
 	client, article := newNotesPage(t, forms.NewForm("form").MaxItemsForProcessing(2), true, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), trigger)
 	first, second := persistedNote{Body: "First"}, persistedNote{Body: "Second"}
 	for _, note := range []*persistedNote{&first, &second} {
-		if err := model.CreateRelated(client.Context(), article, "notes", note); err != nil {
+		if err := model.CreateRelated(client.Context(), article, note, "notes"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1386,7 +1386,7 @@ func TestOnlyWritingTheWholeReopenedCollectionCanRemoveItsOtherRows(t *testing.T
 			})
 			client, article := newNotesPage(t, forms.NewForm("form").MaxItemsForProcessing(2), true, forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("body")}), trigger)
 			for _, note := range []*persistedNote{&first, &second} {
-				if err := model.CreateRelated(client.Context(), article, "notes", note); err != nil {
+				if err := model.CreateRelated(client.Context(), article, note, "notes"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1435,7 +1435,7 @@ func newNestedNotesPage(t *testing.T, first, second *conditionalNote, trigger fi
 		t.Fatal(err)
 	}
 	for _, note := range []*conditionalNote{first, second} {
-		if err := model.CreateRelated(client.Context(), &article, "notes", note); err != nil {
+		if err := model.CreateRelated(client.Context(), &article, note, "notes"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1465,7 +1465,7 @@ func TestAHookRevealingRowsRetainsNestedDraftsOnlyUnderTheSameRecord(t *testing.
 	})
 	client := newNestedNotesPage(t, &first, &second, trigger)
 	annotation := persistedAnnotation{Content: "Second's own annotation"}
-	if err := model.CreateRelated(client.Context(), &second, "annotations", &annotation); err != nil {
+	if err := model.CreateRelated(client.Context(), &second, &annotation, "annotations"); err != nil {
 		t.Fatal(err)
 	}
 	state := map[string]any{
@@ -1514,7 +1514,7 @@ func TestAHookEditingANestedFieldAfterChangingOwnersKeepsTheNewOwnersRows(t *tes
 	client := newNestedNotesPage(t, &first, &second, trigger)
 	alpha, beta := persistedAnnotation{Content: "Alpha"}, persistedAnnotation{Content: "Beta"}
 	for _, annotation := range []*persistedAnnotation{&alpha, &beta} {
-		if err := model.CreateRelated(client.Context(), &second, "annotations", annotation); err != nil {
+		if err := model.CreateRelated(client.Context(), &second, annotation, "annotations"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1612,11 +1612,11 @@ func TestRevealingAnOwnedCollectionLoadsAuthorizedRowsAndOnlyWritesSubmittedColl
 	}
 	selected = article.ID
 	note := conditionalNote{Body: "Saved"}
-	if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+	if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 		t.Fatal(err)
 	}
 	annotation := persistedAnnotation{Content: "Child"}
-	if err := model.CreateRelated(client.Context(), &note, "annotations", &annotation); err != nil {
+	if err := model.CreateRelated(client.Context(), &note, &annotation, "annotations"); err != nil {
 		t.Fatal(err)
 	}
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{"show": "none", "title": "Original"})
@@ -1748,7 +1748,7 @@ func TestTransformCreatedRowsUnderMatchedParentsKeepInheritedSchemaVisibilityBut
 				t.Fatal(err)
 			}
 			note := conditionalNote{Body: "Stored"}
-			if err := model.CreateRelated(client.Context(), &article, "notes", &note); err != nil {
+			if err := model.CreateRelated(client.Context(), &article, &note, "notes"); err != nil {
 				t.Fatal(err)
 			}
 

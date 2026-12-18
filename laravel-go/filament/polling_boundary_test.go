@@ -156,7 +156,9 @@ func TestPollingBatchesStopStartingTargetsAfterRequestCancellation(t *testing.T)
 	laterReads := 0
 	client := newPage(t,
 		schemas.NewText(func(ctx *filament.Context) (string, error) {
+			// Laravel cancels the request's context asynchronously.
 			cancel()
+			<-ctx.Done()
 
 			return "", ctx.Err()
 		}).Key("first").Poll(time.Second),
