@@ -36,6 +36,8 @@ Searching a list filters that list. A general search might match an order number
 
 Filters must work together to narrow results. For example, a caller can limit the shipping list to orders for one carrier placed this week. The specification leaves filter order, default Boolean logic, and other interactions open.
 
+A filter states which records it selects, and the data source applies it. With the host framework's models, a filter can adjust the query directly. A [source of another kind](panels-and-resources.md#resources) receives a description of the selection to apply in its own way.
+
 Interfaces can share filter definitions without sharing controls. A table can attach a filter to a column without making the column part of an API or agent contract. A condition builder is another way to configure a filter.
 
 ## Sorting and pagination order

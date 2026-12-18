@@ -50,6 +50,8 @@ A **resource** belongs to a panel. It describes one kind of record, how to ident
 
 Connecting a resource to a model in the host framework should be enough to load and save records in the usual way. You can [customize how one action saves](actions.md#saving-data) or use a different persistence layer altogether.
 
+A resource's records can come from any data source, such as another service's API, not only the host framework's models. Each source states what it supports: finding a record by its identifier, listing records, filtering, sorting, searching, pagination with or without totals, and saving. A list can only offer [selections](reading-data.md#list-selection-capabilities) its source supports, and asking for one it doesn't is a configuration error. Record access, tenancy, and [attributes](README.md#attributes) work the same for every source. A source that can't report its own changes may only support live updates by checking periodically.
+
 The initial scope covers resources backed by persistent records. For a calculator or a report that doesn't need records of its own, you can use a custom page, form, or table directly.
 
 ### Soft deletion
