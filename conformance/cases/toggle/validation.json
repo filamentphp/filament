@@ -1,0 +1,79 @@
+{
+    "description": "A toggle validates as a checkbox does: `accepted()` needs it on, `declined()` needs it off, and a value Laravel's `boolean` rule rejects fails. A valid value submits as `true` or `false`.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/toggles",
+                "json": {
+                    "component": "toggles",
+                    "method": "submit",
+                    "state": {
+                        "admin": "yes",
+                        "alerts": false,
+                        "beta": false,
+                        "terms": false,
+                        "minor": true,
+                        "members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "admin": "The admin field must be true or false.",
+                        "terms": "The terms field must be accepted.",
+                        "minor": "The minor field must be declined."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/toggles",
+                "json": {
+                    "component": "toggles",
+                    "method": "submit",
+                    "state": {
+                        "admin": "1",
+                        "alerts": 0,
+                        "beta": " ",
+                        "terms": true,
+                        "minor": false,
+                        "members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "key": "toggles.received",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "admin: true, alerts: false, beta: false, members: [], minor: false, terms: true"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}
