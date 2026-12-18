@@ -1562,6 +1562,10 @@ class ConformanceFixture
                 ->onColor(Expression::when(Expression::state('admin')->isTrue(), then: 'warning', otherwise: 'primary')),
             Toggle::make('terms')->accepted(),
             Toggle::make('minor')->declined(),
+            Toggle::make('owner')->inlineLabel(),
+            Toggle::make('consent')->accepted(Expression::state('admin')->isTrue()),
+            Toggle::make('confirmed')->required(),
+            Toggle::make('locked')->default(true)->disabled(),
             Repeater::make('members')->defaultItems(0)->schema([
                 Toggle::make('lead')->fixIndistinctState(),
             ]),
