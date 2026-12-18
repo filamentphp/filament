@@ -20,6 +20,7 @@ use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
@@ -438,7 +439,7 @@ class ConformanceFixture
                     ->cards()->required(),
                 Radio::make('notify')->boolean()->inline(),
             ])]),
-            static::checkboxesPage(), static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::typedChoicesPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            static::checkboxesPage(), static::togglesPage(), static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::typedChoicesPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
                 FileUpload::make('photos')->upload($documents)->multiple()->withFileNames()->reorderable()->panelLayout('grid')
@@ -1549,6 +1550,22 @@ class ConformanceFixture
                 Checkbox::make('active')->fixIndistinctState()->fixIndistinctState(false),
             ]),
         ], ['terms' => 'true', 'newsletter' => 1, 'minor' => '0', 'confirmed' => null, 'stacked' => '1'])]);
+    }
+
+    protected static function togglesPage(): Page
+    {
+        return Page::make('toggles')->content([static::recordingForm('toggles', [
+            Toggle::make('admin'),
+            Toggle::make('alerts')->onIcon('heroicon-m-bell')->offIcon('heroicon-m-bell-slash')
+                ->onColor('success')->offColor('danger')->inline(false),
+            Toggle::make('beta')->onIcon(static fn (): string => 'heroicon-m-beaker')
+                ->onColor(Expression::when(Expression::state('admin')->isTrue(), then: 'warning', otherwise: 'primary')),
+            Toggle::make('terms')->accepted(),
+            Toggle::make('minor')->declined(),
+            Repeater::make('members')->defaultItems(0)->schema([
+                Toggle::make('lead')->fixIndistinctState(),
+            ]),
+        ], ['admin' => '1', 'beta' => 0])]);
     }
 
     protected static function selectsPage(): Page
