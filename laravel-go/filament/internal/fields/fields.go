@@ -1,8 +1,15 @@
-// Package fields lets the forms package reach field behaviour that isn't part
-// of the public API.
+// Package fields shares field behaviour that isn't part of the public API.
 package fields
 
 import "context"
+
+// SelectFilterValues returns enabled keys and a context that reuses those
+// choices during comparisons. Package filters sets it when imported.
+var SelectFilterValues = func(ctx context.Context, filter any) (context.Context, []string, error) { return ctx, nil, nil }
+
+// ShareSelectFilterOptions resolves a loader shared by a list and its API
+// override only once. Package filters sets it when imported.
+var ShareSelectFilterOptions = func(ctx context.Context, source, override any) context.Context { return ctx }
 
 // MapExpressionResults replaces every result of a *filament.Expression[T],
 // including inactive branches, after decoding each result as T.

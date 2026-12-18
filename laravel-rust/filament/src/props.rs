@@ -6,12 +6,23 @@ use std::collections::BTreeMap;
 
 use laravel::str::Str;
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 
 use crate::Context;
 use crate::forms::FormState;
 
 pub use prop::Prop;
+
+pub(crate) fn browser_number(value: Value) -> Value {
+    const MAX_SAFE_INTEGER: u128 = 9_007_199_254_740_991;
+    if let Some(integer) = value.as_number().and_then(Number::as_i128)
+        && integer.unsigned_abs() > MAX_SAFE_INTEGER
+    {
+        // JavaScript would round the number. Keep the original integer for callbacks.
+        return Value::String(integer.to_string());
+    }
+    value
+}
 
 /// The props a React component receives, returned by
 /// [`Field::props`](crate::forms::Field::props) or [`CustomComponent::props`](crate::schemas::CustomComponent::props): plain values, and settings whose

@@ -12,11 +12,13 @@ use App\Filament\EmptyStates;
 use App\Filament\FileUploads;
 use App\Filament\Icons;
 use App\Filament\Posts;
+use App\Filament\ProjectResource;
 use App\Filament\Projects;
 use App\Filament\Publishing;
 use App\Filament\Sections;
 use App\Filament\Settings;
 use App\Filament\Site;
+use App\Filament\Tables;
 use App\Filament\Teams;
 use App\Filament\WorkspaceProjects;
 use App\Models\Organization;
@@ -48,6 +50,7 @@ class FilamentServiceProvider extends ServiceProvider
             ->canAccessPanel(static fn (User $user): bool => $user->is_admin)
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->navigationGroups([NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth)])
+            ->resources([ProjectResource::class])
             ->pages([
                 Dashboard::make()->navigationIcon(Heroicon::OutlinedHome)->activeNavigationIcon(Heroicon::Home)->subheading('Your workspace at a glance.'),
                 Sections::class,
@@ -57,6 +60,7 @@ class FilamentServiceProvider extends ServiceProvider
                 Publishing::class,
                 Teams::class,
                 Projects::class,
+                Tables::class,
                 FileUploads::class,
                 Site::make()->navigationGroup('Settings'),
                 Billing::make()->navigationGroup('Settings'),

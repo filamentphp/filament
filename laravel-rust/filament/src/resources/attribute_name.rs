@@ -1,5 +1,7 @@
+#[cfg(feature = "database")]
 use std::any::TypeId;
 
+#[cfg(feature = "database")]
 use laravel::model::{Column, Model};
 
 /// A Rust field name or a column from the resource's model.
@@ -7,10 +9,14 @@ use laravel::model::{Column, Model};
 /// Pass the field name as a string instead.
 #[derive(Clone, Copy, Debug)]
 pub struct AttributeName<S = &'static str> {
-    pub(super) name: S,
+    pub(crate) name: S,
+    #[cfg(feature = "database")]
     model: Option<TypeId>,
+    #[cfg(feature = "database")]
+    pub(super) value_type: Option<TypeId>,
 }
 
+#[cfg(feature = "database")]
 impl<S: AsRef<str>> AttributeName<S> {
     pub(crate) fn resolve<M: Model>(&self) -> laravel::Result<&str> {
         if self.model.is_some_and(|model| model != TypeId::of::<M>()) {
@@ -26,14 +32,23 @@ impl<'a, S: From<&'a str>> From<&'a str> for AttributeName<S> {
     fn from(name: &'a str) -> Self {
         Self {
             name: name.into(),
+            #[cfg(feature = "database")]
             model: None,
+            #[cfg(feature = "database")]
+            value_type: None,
         }
     }
 }
 
 impl From<String> for AttributeName<String> {
     fn from(name: String) -> Self {
-        Self { name, model: None }
+        Self {
+            name,
+            #[cfg(feature = "database")]
+            model: None,
+            #[cfg(feature = "database")]
+            value_type: None,
+        }
     }
 }
 
@@ -43,7 +58,8 @@ impl From<&String> for AttributeName<String> {
     }
 }
 
-impl<'a, M: Model, T, S: From<&'a str>> From<Column<M, T>> for AttributeName<S> {
+#[cfg(feature = "database")]
+impl<'a, M: Model, T: 'static, S: From<&'a str>> From<Column<M, T>> for AttributeName<S> {
     fn from(column: Column<M, T>) -> Self {
         let mut fields = M::META
             .columns
@@ -61,6 +77,7 @@ impl<'a, M: Model, T, S: From<&'a str>> From<Column<M, T>> for AttributeName<S> 
         Self {
             name: field.field.into(),
             model: Some(TypeId::of::<M>()),
+            value_type: Some(TypeId::of::<T>()),
         }
     }
 }
@@ -78,14 +95,16 @@ impl<'a, I: IntoIterator<Item = &'a str>> IntoAttributeNames<'a, ()> for I {
     }
 }
 
-impl<'a, M: Model, T> IntoAttributeNames<'a, Column<M, T>> for Vec<Column<M, T>> {
+#[cfg(feature = "database")]
+impl<'a, M: Model, T: 'static> IntoAttributeNames<'a, Column<M, T>> for Vec<Column<M, T>> {
     fn into_attribute_names(self) -> Vec<AttributeName<&'a str>> {
         self.into_iter().map(Into::into).collect()
     }
 }
 
-impl<'a, M: Model, T, I: Iterator<Item = Column<M, T>>> IntoAttributeNames<'a, fn() -> Column<M, T>>
-    for I
+#[cfg(feature = "database")]
+impl<'a, M: Model, T: 'static, I: Iterator<Item = Column<M, T>>>
+    IntoAttributeNames<'a, fn() -> Column<M, T>> for I
 {
     fn into_attribute_names(self) -> Vec<AttributeName<&'a str>> {
         self.map(Into::into).collect()
@@ -101,7 +120,8 @@ impl<'a> IntoAttributeNames<'a, AttributeName<&'a str>> for Vec<AttributeName<&'
 // Keep `only([])` and `sorts([])` unambiguous by accepting column arrays from length one.
 macro_rules! attribute_names {
     ($length:literal, $($item:ident $index:tt),+) => {
-        impl<'a, M: Model, T> IntoAttributeNames<'a, Column<M, T>> for [Column<M, T>; $length] {
+        #[cfg(feature = "database")]
+        impl<'a, M: Model, T: 'static> IntoAttributeNames<'a, Column<M, T>> for [Column<M, T>; $length] {
             fn into_attribute_names(self) -> Vec<AttributeName<&'a str>> {
                 self.into_iter().map(Into::into).collect()
             }

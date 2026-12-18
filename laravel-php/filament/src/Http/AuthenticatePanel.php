@@ -13,14 +13,14 @@ use Symfony\Component\HttpFoundation\Response;
 class AuthenticatePanel
 {
     /** @param Closure(Request): Response $next */
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next, ?string $mode = null): Response
     {
         $panel = Panel::fromRequest($request);
         $id = $panel->getId();
         $user = $request->user();
         $verification = $request->routeIs("filament.{$id}.auth.verify");
         $prompt = $request->routeIs("filament.{$id}.auth.verifyEmail*");
-        $visit = $request->isMethod('GET') && ! $request->expectsJson();
+        $visit = ($mode !== 'api') && $request->isMethod('GET') && ! $request->expectsJson();
 
         if (! $user instanceof Authenticatable) {
             $login = $panel->getLoginUrl();
@@ -53,7 +53,9 @@ class AuthenticatePanel
             }
         }
 
-        Inertia::encryptHistory();
+        if ($mode !== 'api') {
+            Inertia::encryptHistory();
+        }
 
         return $next($request);
     }

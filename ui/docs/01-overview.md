@@ -4,7 +4,7 @@ title: Overview
 
 ## Introduction
 
-Filament UI provides the React components and styles for Filament for Laravel PHP, Laravel Rust and Laravel Go. You can use it to build [custom components](custom-components), [custom fields](custom-fields) and [custom entries](custom-entries), [ship them in a package](custom-components#shipping-components-in-a-package), and [style panels](themes).
+Filament UI provides the React components and styles for Filament for Laravel PHP, Laravel Rust and Laravel Go. You can use it to build [custom components](custom-components), [fields](custom-fields), [entries](custom-entries) and [table columns](custom-columns), [ship them in a package](custom-components#shipping-components-in-a-package), and [style panels](themes).
 
 To set up an app, follow the [Laravel PHP](../../laravel-php/docs/01-introduction/02-installation.md), [Laravel Rust](../../laravel-rust/docs/01-introduction/02-installation.md) or [Laravel Go](../../laravel-go/docs/01-introduction/02-installation.md) installation guide.
 

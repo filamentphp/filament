@@ -183,7 +183,7 @@ Text::new(|context: Context| async move {
 })
 ```
 
-Filament doesn't add global scopes to your models. Scope `Project::query()`, raw queries and validation rules yourself.
+Filament doesn't add global scopes to your models. Scope `Project::query()` and raw queries yourself. Laravel Rust's `unique` and `exists` validation rules don't use `new_query()`, so validate fields with [`scoped_unique()`](../forms/validation#unique) and [`scoped_exists()`](../forms/validation#exists) instead.
 
 ## Eager loading relationships
 
@@ -209,7 +209,7 @@ Apply any additional filters or sorting in the same callback. A second `query()`
 
 ## Scoping resource reads
 
-Filament scopes individual lookups and lists to the tenant before counting or loading records. The query passed to `modify_query_using()` already uses the resource's tenant relationship.
+Filament scopes individual lookups, lists, [resource tables](../tables/overview#displaying-a-resource-table) and the [resource API](../resources/api) to the tenant before counting or loading records. The query passed to `modify_query_using()` already uses the resource's tenant relationship.
 
 A resource may use a different relationship without affecting other resources or standalone forms for the same model:
 

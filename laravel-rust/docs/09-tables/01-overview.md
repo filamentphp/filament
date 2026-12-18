@@ -1,0 +1,312 @@
+---
+title: Overview
+---
+
+## Introduction
+
+A `Table` displays a [resource list](../resources/overview), [records from a query](#displaying-records-from-a-query) or [records you supply](#supplying-your-own-records). Add it to a page's schema where you want it to appear.
+
+When the surrounding form refreshes or saves, or [polling](../schemas/polling) or [real-time updates](../schemas/realtime) refresh the table or a layout containing it, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters.
+
+Use `table()` on the resource to configure its columns and list defaults. The callback receives a table without columns. This example uses the `Project` model and signed-in `User` from the [resources guide](../resources/overview#defining-a-resource), with an additional `active: bool` field on `Project`:
+
+```rust
+use filament::resources::filters::SelectFilter;
+use filament::resources::{RecordList, Resource};
+use filament::tables::{Table, TextColumn};
+
+use crate::models::{Project, User};
+
+fn projects() -> Resource<Project, User> {
+    Resource::new(Project::query)
+        .table(|table: Table<User>| table
+            .columns((
+                TextColumn::new(Project::name)
+                    .sortable(true),
+                TextColumn::new(Project::status),
+            ))
+            .filters([SelectFilter::new(Project::status)
+                .options([("open", "Open"), ("closed", "Closed")])
+                .into()])
+            .default_sort(Project::name)
+            .paginated([10, 25]))
+        .lists([("active", RecordList::new()
+            .filter(Project::active.eq(true))
+            .default_pagination_page_option(25))])
+}
+```
+
+This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
+
+## Displaying a resource table
+
+Register the resource on the panel, then add its `get_table()` to a [page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `get_table_for_list()`:
+
+```rust
+use filament::resources::Resource;
+use filament::{Page, Panel};
+
+use crate::models::{Project, User};
+
+fn panel(projects: Resource<Project, User>) -> Panel<User> {
+    let overview = Page::new("overview")
+        .content([projects.get_table_for_list("active")]);
+
+    Panel::new("admin")
+        .login::<User>()
+        .resources([projects])
+        .pages([overview])
+}
+```
+
+The resource fills the table's `query()` with the list's records from the resource registered on the current panel, so that panel's restrictions and tenancy apply. If the panel has no resource with the same slug, model and caller types, the read fails.
+
+If middleware provides a [verified membership](../resources/overview#reading-records-with-a-verified-membership), use `get_table_from_extension()` or `get_table_for_list_from_extension()` instead. Filament reads the signed-in user or membership again on each request.
+
+Naming a list doesn't add a page or tab. The table uses the resource slug as its key. Use `key("active-projects")` to distinguish tables for the same resource on one page.
+
+The returned table is an ordinary table, so a page may change any of its settings. Replacing its `query()` replaces the resource's records.
+
+Use the schema's [visibility settings](../schemas/overview#hiding-components) and [column spans](../schemas/layouts#grid-column-spans) on the mounted table. Set `id()` and `extra_attributes()` to customize its outer element.
+
+### Inferring resource attributes and lists
+
+`TextColumn::new("name")` and `TextColumn::new(Project::name)` display the same attribute. Unless you declare [attributes](../resources/overview#restricting-attributes), the resource's bound columns supply the readable attributes for both `find()` and `paginate()`. An explicit declaration, even an empty list or a callback, replaces that inference.
+
+The bound column names also supply the list's default `only()` selection. If you declare `budget` for individual lookups but leave it out of the table, add it to `only()` to include it in a list.
+
+### Filtering and sorting records
+
+`filters()` displays a select for `SelectFilter` and a text input for `Filter`. The controls keep their state separate from a surrounding form. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
+
+Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+
+`sortable(true)` makes the column sortable in the table. For `find()`, `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
+
+## Customizing headings
+
+Use `label()` to change a column heading and `empty_state_heading()` to replace “No records”:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+fn projects() -> Table {
+    Table::new()
+        .columns([TextColumn::new("name")
+            .label("Project")])
+        .empty_state_heading("No projects found")
+}
+```
+
+<DynamicSetting language="rust" methods="label() empty_state_heading()" expressions="server" />
+
+## Customizing the empty state
+
+Use `empty_state()` to customize the [empty state](../schemas/empty-states) shown when the table has no records. The callback receives `Context` and the table's default `EmptyState`, including the heading set by `empty_state_heading()`:
+
+```rust
+use filament::resources::Resource;
+use filament::schemas::EmptyState;
+use filament::tables::Table;
+
+use crate::models::{Project, User};
+
+fn projects_table(projects: &Resource<Project, User>) -> Table<User> {
+    projects
+        .get_table()
+        .empty_state(|_, empty_state: EmptyState| async move {
+            Ok(empty_state
+                .heading("No matching projects")
+                .description("Try changing the filters."))
+        })
+}
+```
+
+To replace the empty state, return another schema component from the callback or pass it directly:
+
+```rust
+use filament::resources::Resource;
+use filament::schemas::Text;
+use filament::tables::Table;
+
+use crate::models::{Project, User};
+
+fn projects_table(projects: &Resource<Project, User>) -> Table<User> {
+    projects
+        .get_table()
+        .empty_state(Text::new("No matching projects."))
+}
+```
+
+If the table is inside a form, use an action with a modal form to collect input. The empty state can't contain a nested form or fields bound to the surrounding form.
+
+Use `without_empty_state()` to remove a customization and restore the default.
+
+## Formatting a column
+
+Use `format_state_using()` to change the displayed value without changing the underlying attribute, sort order or filters:
+
+```rust
+use filament::tables::TextColumn;
+use serde_json::json;
+
+fn status<A>() -> TextColumn<A> {
+    TextColumn::new("status")
+        .format_state_using(|_, state| async move {
+            Ok(if state == "open" { json!("In progress") } else { state })
+        })
+}
+```
+
+## Calculating column state
+
+Use `state()` to replace the binding with a fixed value or a callback on the projected record. Return a string, number, boolean or `null`:
+
+```rust
+use filament::Context;
+use filament::resources::Record;
+use filament::tables::TextColumn;
+use serde_json::json;
+
+fn reference<A>() -> TextColumn<A> {
+    TextColumn::new("reference")
+        .state(|_: Context, record: Record<String>| async move {
+            Ok(json!(format!("Project {}", record.key)))
+        })
+}
+```
+
+A calculated column doesn't declare an attribute. To read an additional attribute in a callback, include it in both the resource's `attributes()` and the list's `only()`.
+
+Callbacks receive the original integers. Filament sends integers outside JavaScript's safe range to the renderer as decimal strings.
+
+## Opening records
+
+Use `record_url("/projects")` to open the same URL for every row, or pass a callback to choose a URL for each record. Filament checks that the record still belongs to the selected page before passing the projected row to the callback:
+
+```rust
+use filament::resources::Record;
+use filament::tables::Table;
+
+fn link_projects<A>(table: Table<A>) -> Table<A> {
+    table.record_url(|_, record: Record<String>| async move {
+        Ok(format!("/projects/{}", record.key))
+    })
+}
+```
+
+<DynamicSetting language="rust" methods="record_url()" expressions="none" />
+
+The key is a string, including for numeric model keys. Validate untrusted destinations and authorize the destination independently.
+
+Use `without_record_url()` on a page's table to disable a link inherited from the resource.
+
+## Displaying records from a query
+
+With the `database` feature and a Laravel database driver, pass a model builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, sorting and pagination to that selection:
+
+```rust
+use filament::resources::filters::Filter;
+use filament::tables::{Table, TextColumn};
+use laravel::model::model;
+
+#[model]
+struct Task {
+    id: u64,
+    name: String,
+    status: String,
+    is_public: bool,
+}
+
+Table::new()
+    .query(Task::query()
+        .filter(Task::is_public.eq(true)))
+    .columns([
+        TextColumn::new(Task::name)
+            .sortable(true),
+        TextColumn::new(Task::status),
+    ])
+    .filters([Filter::new(Task::status)])
+    .default_sort(Task::name)
+    .paginated([10, 25])
+```
+
+<DynamicSetting language="rust" methods="query()" expressions="none" />
+
+For request-specific restrictions, pass a callback. For example, if your middleware verifies project access and stores the current project ID in the session:
+
+```rust
+use filament::Context;
+use filament::tables::{Table, TextColumn};
+use laravel::model::model;
+
+#[model]
+struct Task {
+    id: u64,
+    project_id: u64,
+    name: String,
+}
+
+Table::new()
+    .query(|context: Context| async move {
+        let project_id = context.request().session()?.get::<u64>("project-id");
+
+        Ok(Task::query()
+            .filter(Task::project_id.is_in(project_id)))
+    })
+    .columns([TextColumn::new(Task::name)])
+```
+
+Use `default_sort()` instead of ordering the query. Leave limits and offsets to the table and use `records()` for unions or custom pagination.
+
+Calling `query()` again replaces the previous query. Use `without_query()` before switching to `records()`.
+
+## Supplying your own records
+
+`records()` works without the `database` feature. Return a `Vec<Record<String>>` with unique, stable, nonempty keys. Filament calls the provider again when opening a record:
+
+```rust
+use filament::resources::Record;
+use filament::tables::{Table, TextColumn};
+
+Table::new()
+    .key("recent")
+    .columns([TextColumn::new("name")])
+    .records(|_, _| async {
+        Ok(vec![Record {
+            key: "p7".to_owned(),
+            attributes: [("name".to_owned(), "Oak".into())].into_iter().collect(),
+        }])
+    })
+```
+
+The callback receives `Context` and `filament::tables::ListOptions`. Restrict the records to the current caller on every request and apply `filters`, `sort` and `direction` before paginating.
+
+With `paginated([10, 25])`, use `page` and `per_page` to load the requested page. Return `laravel::pagination::Paginator::new(rows, total, options.per_page, options.page)` with the count of all matching records.
+
+Use `without_records()` to remove a custom provider before switching to `query()`.
+
+## Creating a custom column
+
+Use `Column::custom()` with the type of your [React renderer](../../../ui/docs/11-custom-columns.md). `column_builders!` gives your column the same setters as `TextColumn`:
+
+```rust
+use filament::resources::AttributeName;
+use filament::tables::Column;
+
+struct StatusColumn<A> {
+    column: Column<A>,
+}
+
+impl<A> StatusColumn<A> {
+    fn new(name: impl Into<AttributeName>) -> Self {
+        Self {
+            column: Column::custom(name, "status-column"),
+        }
+    }
+}
+
+filament::column_builders!(StatusColumn);
+```
+
+Replace `TextColumn::new(Project::status)` with `StatusColumn::new(Project::status)`. The renderer receives the cell's `state`. Use `Column::props()` with an asynchronous callback receiving `Context` and the formatted state to supply additional props as a JSON object.

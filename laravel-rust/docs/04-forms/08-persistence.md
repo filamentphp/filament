@@ -516,6 +516,28 @@ With conflict protection enabled, `save_using()` receives the merged values afte
 
 If you make additional writes, check for conflicts atomically with each write yourself, even in the same transaction.
 
+### Replacing the insert of a new record
+
+You may replace only the insert of a new record using the `create_using()` method. It receives the `Context` and the create builder, which already holds the mapped attributes, `value()` assignments and owning relationship, and returns the created model. Use it to set a column that can't be form state, such as a password hash:
+
+```rust
+use filament::persistence::ModelPersistence;
+use laravel::OrAbort;
+
+use crate::models::User;
+
+ModelPersistence::<User>::new()
+    .create_using(|context, create| async move {
+        let password = context.get_string("password").or_abort(422)?;
+
+        create.set(User::password, password).await
+    })
+```
+
+<DynamicSetting language="rust" methods="create_using()" expressions="none" />
+
+Updates still use the native write, and `save_using()` takes precedence over `create_using()`. Related records can't use `create_using()`.
+
 ## Deleting a root record
 
 Persistence never deletes the form's own record. Delete it from an [action](../actions/overview) that looks up and authorizes the record itself.

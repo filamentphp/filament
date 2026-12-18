@@ -720,6 +720,7 @@ impl Form {
             hidden: false,
             hidden_when: None,
             realtime: None,
+            polling_interval: None,
             items_from: None,
             surfaces,
             expressions: Map::new(),
@@ -1462,6 +1463,13 @@ impl Form {
         let (bound, state, mut tree) = self.resolve_bound(bound, key, &input).await?;
         let context = &bound;
 
+        if name == "filament:refresh" {
+            dispatch.check(MethodMode::Read)?;
+            return Ok(Some(
+                json!({ "result": tree.poll(&component, context, &state, &arguments).await? }),
+            ));
+        }
+
         let mut submit = None;
         let updated = updated.unwrap_or_default();
         let mut collection_write = updated.iter().any(|path| {
@@ -1507,8 +1515,10 @@ impl Form {
 
             if !method.mode.writes() {
                 let at = index.map_or_else(|| tree.root(context), |index| tree.at(context, index));
-                let response = method
+                let mut response = method
                     .call(at.with_state(state.snapshot()), arguments)
+                    .await?;
+                tree.render_method_schema(index, &name, &mut response.result, context, &state)
                     .await?;
                 return Ok(Some(response.into()));
             }
@@ -2428,12 +2438,13 @@ impl Form {
         }
         let entry = tree.entries.iter().find(|entry| {
             entry.upload_policy().is_some()
+                || entry.has_polling_configuration()
                 || entry
                     .field()
                     .is_some_and(|field| field.item_schema().is_some())
         })?;
         Some(format!(
-            "component \"{}\" needs an ordinary form for uploads or collections; remove submit_directly()",
+            "component \"{}\" needs an ordinary form for uploads, collections or polling; remove submit_directly()",
             entry.key.as_deref().unwrap_or(&entry.location)
         ))
     }

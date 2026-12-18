@@ -243,8 +243,8 @@ func (p *Panel) bootTenancy() error {
 	return nil
 }
 
-func (p *Panel) tenantPrefix() string {
-	prefix := strings.TrimSuffix(p.path, "/") + "/"
+func (p *Panel) tenantPrefix(path string) string {
+	prefix := strings.TrimSuffix(path, "/") + "/"
 	if p.tenancy.prefix != "" {
 		prefix += p.tenancy.prefix + "/"
 	}
@@ -259,25 +259,34 @@ func (p *Panel) tenantRoutes(route *routing.Router, home web.Handler) (*routing.
 
 		return route, p.path
 	}
-	route = route.Middleware(web.MiddlewareFunc(p.identifyTenant))
-	path := p.path
-	pattern := tenantParameter.ReplaceAllString(p.tenancy.domain, "{tenant}")
-	if pattern != "{tenant}" {
-		route.Get(path, home).Name(name + ".home")
+	if tenantParameter.ReplaceAllString(p.tenancy.domain, "{tenant}") != "{tenant}" {
+		route.Middleware(web.MiddlewareFunc(p.identifyTenant)).Get(p.path, home).Name(name + ".home")
 	}
+	route, path := p.tenantGroup(route, p.path)
+	route.Get(path, home).Name(name + ".tenant")
+
+	return route, path
+}
+
+// tenantGroup puts routes under path behind the tenant's route parameter or
+// domain and the tenant middleware.
+func (p *Panel) tenantGroup(route *routing.Router, path string) (*routing.Router, string) {
+	if !p.HasTenancy() {
+		return route, path
+	}
+	route = route.Middleware(web.MiddlewareFunc(p.identifyTenant))
+	pattern := tenantParameter.ReplaceAllString(p.tenancy.domain, "{tenant}")
 	if pattern == "" {
 		parameter := "{tenant}"
 		if p.tenancy.slug != "" {
 			parameter = "{tenant:" + p.tenancy.slug + "}"
 		}
-		path = p.tenantPrefix() + parameter
+		path = p.tenantPrefix(path) + parameter
 	} else if pattern != "{tenant}" {
 		route = route.Domain(pattern)
 	}
-	route = route.Middleware(p.tenancy.middleware...)
-	route.Get(path, home).Name(name + ".tenant")
 
-	return route, path
+	return route.Middleware(p.tenancy.middleware...), path
 }
 
 func (p *Panel) identifyTenant(r *web.Request, next web.Next) *web.Response {
@@ -406,7 +415,7 @@ func identifyTenant[T any](r *web.Request, panel *Panel, user any, key string) (
 			return nil, nil
 		}
 		if settings.domain == "" {
-			tenant.path = panel.tenantPrefix() + url.PathEscape(slug)
+			tenant.path = panel.tenantPrefix(panel.path) + url.PathEscape(slug)
 		} else {
 			tenant.path, err = urls.Route(r, "filament."+panel.id+".tenant", "tenant", slug)
 			if err != nil {

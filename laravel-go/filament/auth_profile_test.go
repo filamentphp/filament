@@ -2,6 +2,7 @@ package filament_test
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -308,19 +309,42 @@ func TestProfileReportsAnEmailConflictAfterValidation(t *testing.T) {
 }
 
 func TestProfileDoesNotReportOtherUniqueConstraintsAsEmailConflicts(t *testing.T) {
+	// Each client's test transaction holds its rows until its subtest ends.
 	for _, verify := range []bool{false, true} {
-		client := newClient(t, loginPanel("staff").CanAccessPanel(true).Profile().EmailChangeVerification(verify).ProfilePage(func(page *filament.ProfilePage) {
-			page.Form.Schema(filament.NewSchema(page.Name, page.Email, page.Password, page.PasswordConfirmation, page.CurrentPassword, forms.NewTextInput("handle")))
-		})).WithoutRedirects()
-		user := profileUser(t, client, "asha@example.com")
-		if err := model.Create(client.Context(), &panelUser{Name: "Jo", Email: "jo@example.com", Handle: new("jo")}); err != nil {
-			t.Fatal(err)
+		t.Run(fmt.Sprintf("verify %t", verify), func(t *testing.T) {
+			client := newClient(t, loginPanel("staff").CanAccessPanel(true).Profile().EmailChangeVerification(verify).ProfilePage(func(page *filament.ProfilePage) {
+				page.Form.Schema(filament.NewSchema(page.Name, page.Email, page.Password, page.PasswordConfirmation, page.CurrentPassword, forms.NewTextInput("handle")))
+			})).WithoutRedirects()
+			user := profileUser(t, client, "asha@example.com")
+			if err := model.Create(client.Context(), &panelUser{Name: "Jo", Email: "jo@example.com", Handle: new("jo")}); err != nil {
+				t.Fatal(err)
+			}
+			member := client.ActingAs(&user)
+			endpoint := member.Get("/staff/profile").AssertOK().Prop[string]("page.methodsUrl")
+			member.PostJSON(endpoint, map[string]any{"name": "Sam", "handle": "jo", "email": "free@example.com", "current_password": "old password"}).
+				AssertInternalServerError().AssertErrorWhere(db.IsUniqueViolation)
+			client.AssertDatabaseHas("panel_users", db.Values{"id": user.ID, "name": user.Name, "email": user.Email, "handle": nil})
+		})
+	}
+}
+
+func TestProfileRejectsOtherFieldsThatWriteTheEmailOrPasswordColumn(t *testing.T) {
+	for _, verify := range []bool{false, true} {
+		for _, column := range []string{"email", "password"} {
+			t.Run(fmt.Sprintf("%s verify %t", column, verify), func(t *testing.T) {
+				client := newClient(t, loginPanel("staff").CanAccessPanel(true).Profile().EmailChangeVerification(verify).ProfilePage(func(page *filament.ProfilePage) {
+					page.Form.Schema(filament.NewSchema(page.Name, page.Email, page.Password, page.PasswordConfirmation, page.CurrentPassword, forms.NewTextInput("extra").Attribute(column)))
+				})).WithoutRedirects()
+				emails := mailtest.New(client)
+				user := profileUser(t, client, "asha@example.com")
+				member := client.ActingAs(&user)
+				endpoint := member.Get("/staff/profile").AssertOK().Prop[string]("page.methodsUrl")
+				member.PostJSON(endpoint, map[string]any{"name": "Sam", "email": "new@example.com", "extra": "forged@example.com", "current_password": "old password"}).
+					AssertForbidden()
+				client.AssertDatabaseHas("panel_users", db.Values{"id": user.ID, "name": user.Name, "email": user.Email, "password": user.Password})
+				emails.AssertNothingSent()
+			})
 		}
-		member := client.ActingAs(&user)
-		endpoint := member.Get("/staff/profile").AssertOK().Prop[string]("page.methodsUrl")
-		member.PostJSON(endpoint, map[string]any{"name": "Sam", "handle": "jo", "email": "free@example.com", "current_password": "old password"}).
-			AssertInternalServerError().AssertErrorWhere(db.IsUniqueViolation)
-		client.AssertDatabaseHas("panel_users", db.Values{"id": user.ID, "name": user.Name, "email": user.Email, "handle": nil})
 	}
 }
 
@@ -346,16 +370,18 @@ func TestProfileDirectEmailChangesClearVerificationAndSendOrdinaryVerificationWh
 		{loginPanel("staff").CanAccessPanel(true).Profile().ProfilePage(dynamicRedirect).EmailVerification().RequiresEmailVerification(false), "/staff/profile/Jo", 1},
 		{loginPanel("staff").CanAccessPanel(true).Profile().ProfilePage(fixedRedirect).EmailVerification(), "/staff/email-verification/prompt", 1},
 	} {
-		client := newClient(t, test.panel).WithoutRedirects()
-		emails := mailtest.New(client)
-		events := eventtest.New(client)
-		user := profileUser(t, client, "asha@example.com")
-		member := client.ActingAs(&user)
-		endpoint := member.Get("/staff/profile").AssertOK().Prop[string]("page.methodsUrl")
-		member.PostJSON(endpoint, map[string]any{"name": "Jo", "email": "jo@example.com", "current_password": "old password"}).AssertRedirect(test.redirect)
-		client.AssertDatabaseHas("panel_users", db.Values{"email": "jo@example.com", "email_verified_at": nil})
-		emails.AssertQueuedTimes[auth.VerificationEmail](test.queued)
-		events.AssertNotDispatched[filament.EmailChangeVerified[panelUser]]()
+		t.Run(test.redirect, func(t *testing.T) {
+			client := newClient(t, test.panel).WithoutRedirects()
+			emails := mailtest.New(client)
+			events := eventtest.New(client)
+			user := profileUser(t, client, "asha@example.com")
+			member := client.ActingAs(&user)
+			endpoint := member.Get("/staff/profile").AssertOK().Prop[string]("page.methodsUrl")
+			member.PostJSON(endpoint, map[string]any{"name": "Jo", "email": "jo@example.com", "current_password": "old password"}).AssertRedirect(test.redirect)
+			client.AssertDatabaseHas("panel_users", db.Values{"email": "jo@example.com", "email_verified_at": nil})
+			emails.AssertQueuedTimes[auth.VerificationEmail](test.queued)
+			events.AssertNotDispatched[filament.EmailChangeVerified[panelUser]]()
+		})
 	}
 }
 
@@ -464,28 +490,30 @@ func TestProfileDirectChangesDoNotCancelRequestsMadeAfterCommit(t *testing.T) {
 
 func TestProfileQueuesMailWhenTheRequestEndsBeforeCommit(t *testing.T) {
 	for _, confirm := range []bool{false, true} {
-		client := newClient(t, loginPanel("staff").CanAccessPanel(true).Profile().EmailVerification().RequiresEmailVerification(false).EmailChangeVerification(confirm)).WithoutRedirects()
-		user := profileUser(t, client, "asha@example.com")
-		member := client.ActingAs(&user)
-		emails := mailtest.New(client)
-		endpoint := member.Get("/staff/profile").AssertOK().Prop[string]("page.methodsUrl")
-		ctx := client.Context()
-		transaction, err := db.From(ctx).Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		within := member.WithContext(func(request context.Context) context.Context { return transaction.Context(request) })
-		within.PostJSON(endpoint, map[string]any{"name": "Jo", "email": "jo@example.com", "current_password": "old password"}).AssertRedirect("/staff/profile")
-		emails.AssertNothingSent()
-		if err := transaction.Commit(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if confirm {
-			emails.AssertQueuedTimes[filament.VerifyEmailChange](1)
-			emails.AssertQueuedTimes[filament.NoticeOfEmailChangeRequest](1)
-		} else {
-			emails.AssertQueuedTimes[auth.VerificationEmail](1)
-		}
+		t.Run(fmt.Sprintf("confirm %t", confirm), func(t *testing.T) {
+			client := newClient(t, loginPanel("staff").CanAccessPanel(true).Profile().EmailVerification().RequiresEmailVerification(false).EmailChangeVerification(confirm)).WithoutRedirects()
+			user := profileUser(t, client, "asha@example.com")
+			member := client.ActingAs(&user)
+			emails := mailtest.New(client)
+			endpoint := member.Get("/staff/profile").AssertOK().Prop[string]("page.methodsUrl")
+			ctx := client.Context()
+			transaction, err := db.From(ctx).Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			within := member.WithContext(func(request context.Context) context.Context { return transaction.Context(request) })
+			within.PostJSON(endpoint, map[string]any{"name": "Jo", "email": "jo@example.com", "current_password": "old password"}).AssertRedirect("/staff/profile")
+			emails.AssertNothingSent()
+			if err := transaction.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if confirm {
+				emails.AssertQueuedTimes[filament.VerifyEmailChange](1)
+				emails.AssertQueuedTimes[filament.NoticeOfEmailChangeRequest](1)
+			} else {
+				emails.AssertQueuedTimes[auth.VerificationEmail](1)
+			}
+		})
 	}
 }
 

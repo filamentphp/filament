@@ -1028,6 +1028,65 @@ async fn a_singular_relationship_rejects_query_and_record_modifiers_at_startup()
 }
 
 #[laravel::test]
+async fn create_using_replaces_only_a_root_insert() {
+    let created = |title: &'static str| {
+        move |_: Context, create: laravel::model::CreateBuilder<Article>| async move {
+            create.set(Article::title, title.to_owned()).await
+        }
+    };
+    let form = |persistence: ModelPersistence<Article>| {
+        Form::new("settings")
+            .persistence(persistence)
+            .schema([TextInput::new(Article::title)])
+    };
+    for (persistence, title) in [
+        (mapping().create_using(created("Inserted")), "Inserted"),
+        (
+            mapping()
+                .create_using(created("Inserted"))
+                .save_using(|_, input: Value| async move {
+                    Article::create()
+                        .title(input["title"].as_str().expect("title").to_owned())
+                        .owner("saver")
+                        .await
+                }),
+            "Submitted",
+        ),
+    ] {
+        let app = common::configure([
+            Panel::new("admin").pages([Page::new("settings").content([form(persistence)])])
+        ])
+        .with_migrations(migrations())
+        .create();
+        app.post(METHODS)
+            .json(common::submit(json!({"title":"Submitted"})))
+            .await
+            .assert_ok();
+        app.scope(async || {
+            assert_eq!(Article::query().first_or_fail().await.unwrap().title, title);
+        })
+        .await;
+    }
+
+    let page = Page::new("settings").content([form(mapping()).schema([Repeater::new("notes")
+        .relationship(Article::notes)
+        .relationship_persistence(ModelPersistence::<Note>::new().create_using(
+            |_, create: laravel::model::CreateBuilder<Note>| async move { create.await },
+        ))
+        .schema([TextInput::new(Note::body)])])]);
+    let error = common::configure([Panel::new("admin").pages([page])])
+        .create()
+        .boot()
+        .await
+        .expect_err("create_using on a related mapping")
+        .to_string();
+    assert!(
+        error.contains("related persistence cannot configure an after_save or create_using hook"),
+        "{error}"
+    );
+}
+
+#[laravel::test]
 async fn relationship_persistence_works_in_either_order_and_a_mismatch_fails_at_startup() {
     let form = || Form::new("settings").persistence(mapping());
     let page = Page::new("settings").content([form().schema([

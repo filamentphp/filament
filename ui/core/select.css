@@ -21,10 +21,13 @@
     }
 }
 
-select.fi-select-input {
-    @apply w-full truncate;
+select.fi-input.fi-select-input {
+    @apply w-full appearance-none truncate;
 
-    appearance: auto;
+    /* Leave room for the chevron even beside an inline suffix. */
+    padding-inline-end: calc(
+        var(--fi-control-padding-inline) + var(--spacing, 0.25rem) * 5
+    );
 
     &:has(option[value='']:checked) {
         color: var(--fi-placeholder-color);
@@ -41,16 +44,22 @@ select.fi-select-input {
     }
 }
 
-/* A chevron, so the button and the chips read as a select. */
-.fi-select-input-btn::after,
+.fi-select-input-ctn:has(> select.fi-select-input)::after,
+.fi-select-input-btn:not(select)::after,
 .fi-select-input-value-badges-ctn::after {
     @apply size-2 shrink-0;
 
     content: '';
     margin-inline-end: calc(var(--spacing, 0.25rem) * 0.5);
-    border-inline-end: 1.5px solid var(--fi-muted-color);
+    border-right: 1.5px solid var(--fi-muted-color);
     border-bottom: 1.5px solid var(--fi-muted-color);
     transform: translateY(-25%) rotate(45deg);
+}
+
+.fi-select-input-ctn:has(> select.fi-select-input)::after {
+    @apply pointer-events-none absolute self-center;
+
+    inset-inline-end: var(--fi-control-padding-inline);
 }
 
 .fi-select-input-btn {

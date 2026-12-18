@@ -71,6 +71,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -126,6 +129,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -183,6 +189,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -238,6 +247,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -295,6 +307,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -350,6 +365,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -418,6 +436,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -473,6 +494,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -530,6 +554,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -585,6 +612,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -656,6 +686,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -711,6 +744,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -768,6 +804,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -824,6 +863,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -870,6 +912,124 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "table"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/TableProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "text-column"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/TextColumnProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "unordered-list"
                         },
                         "key": {
@@ -882,6 +1042,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -939,6 +1102,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -994,6 +1160,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1051,6 +1220,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1106,6 +1278,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1163,6 +1338,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1218,6 +1396,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1275,6 +1456,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1330,6 +1514,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1387,6 +1574,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1442,6 +1632,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1507,6 +1700,12 @@
                 "scope"
             ],
             "additionalProperties": false
+        },
+        "PollingInterval": {
+            "type": "integer",
+            "description": "Milliseconds between completed read-only refreshes.",
+            "minimum": 1,
+            "maximum": 2147483647
         },
         "Expression": {
             "anyOf": [
@@ -3450,6 +3649,137 @@
             ],
             "description": "Where a table column's cells sit vertically."
         },
+        "TableProps": {
+            "type": "object",
+            "properties": {
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "columns": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "label": {
+                                "type": "string"
+                            },
+                            "sortable": {
+                                "type": "boolean"
+                            }
+                        },
+                        "required": [
+                            "name",
+                            "label",
+                            "sortable"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "records": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "key": {
+                                "type": "string"
+                            },
+                            "cells": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/SchemaComponent"
+                                }
+                            }
+                        },
+                        "required": [
+                            "key",
+                            "cells"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "Each record keeps its exact key and one cell per column, in column order."
+                },
+                "filters": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "sort": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The requested column, or `null` to use the server's default order."
+                },
+                "direction": {
+                    "type": "string",
+                    "enum": [
+                        "asc",
+                        "desc"
+                    ]
+                },
+                "page": {
+                    "type": "number"
+                },
+                "perPage": {
+                    "type": "number"
+                },
+                "paginationPageOptions": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    },
+                    "description": "An empty list disables pagination."
+                },
+                "total": {
+                    "type": "number"
+                },
+                "emptyState": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "On an empty `getRecords` response, the slot rendered against the current form state."
+                },
+                "hasRecordUrl": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "columns",
+                "records",
+                "filters",
+                "sort",
+                "direction",
+                "page",
+                "perPage",
+                "paginationPageOptions",
+                "total",
+                "hasRecordUrl"
+            ],
+            "additionalProperties": false,
+            "description": "One page of a `table`, also returned by its `getRecords` method."
+        },
+        "TextColumnProps": {
+            "type": "object",
+            "properties": {
+                "state": {
+                    "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "state"
+            ],
+            "additionalProperties": false
+        },
         "UnorderedListProps": {
             "type": "object",
             "properties": {
@@ -5348,6 +5678,8 @@
                             "text-entry",
                             "repeatable-entry",
                             "repeatable-item",
+                            "table",
+                            "text-column",
                             "unordered-list",
                             "form",
                             "text-input",
@@ -5371,6 +5703,9 @@
                 },
                 "realtime": {
                     "$ref": "#/definitions/RealtimeSubscription"
+                },
+                "pollingInterval": {
+                    "$ref": "#/definitions/PollingInterval"
                 },
                 "hiddenWhen": {
                     "$ref": "#/definitions/Expression"
@@ -5697,6 +6032,12 @@
                         "not": {}
                     }
                 },
+                "table": {
+                    "$ref": "#/definitions/TableProps"
+                },
+                "text-column": {
+                    "$ref": "#/definitions/TextColumnProps"
+                },
                 "unordered-list": {
                     "$ref": "#/definitions/UnorderedListProps"
                 },
@@ -5746,6 +6087,8 @@
                 "text-entry",
                 "repeatable-entry",
                 "repeatable-item",
+                "table",
+                "text-column",
                 "unordered-list",
                 "form",
                 "text-input",
@@ -5760,6 +6103,34 @@
             ],
             "additionalProperties": false,
             "description": "Each built-in schema component `type` that Filament backends send, and the `props` of the React component that renders it. Custom components register their own with `registerComponents()`."
+        },
+        "RefreshResult": {
+            "type": "object",
+            "properties": {
+                "component": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "integer"
+                },
+                "result": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SchemaComponent"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "component",
+                "status",
+                "result"
+            ],
+            "additionalProperties": false,
+            "description": "One target's outcome in a read-only `filament:refresh` batch."
         },
         "ActionReplacement": {
             "type": "object",

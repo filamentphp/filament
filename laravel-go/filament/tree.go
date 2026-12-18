@@ -23,6 +23,8 @@ type tree struct {
 	fillTargets map[string]map[string]any
 	// Display rows resolve separately but preview fields from the original tree.
 	source *tree
+	// Separately resolved display rows inherit an automatic refresh's read-only boundary.
+	requiresReadOnly bool
 	// Only the synthetic tree annotates previews with their editable source.
 	template *itemTemplate
 	// rootKeys is the levels of the absolute key that the tree's keys start
@@ -108,6 +110,8 @@ type entry struct {
 	entryScope   entryScope
 	// A callback anywhere above this component can replace it on a live update.
 	fromDynamicSchema bool
+	// Direct-submit forms have no component-method endpoint.
+	direct bool
 	// dynamic is whether the components inside it come from a
 	// [ComponentBase.Schema] callback.
 	dynamic     bool
@@ -214,6 +218,8 @@ type resolveMode struct {
 	ctx        context.Context
 	state      *FormState
 	entryScope entryScope
+	// Descendants inherit this restriction until another form owns their state.
+	fieldRestriction error
 	// Only the persistent form and mapped relationships change the owner.
 	// A plain layout can override or clear its callbacks' subject independently.
 	owner *subjectScope
@@ -436,6 +442,20 @@ func (t *tree) push(entry entry) int {
 	return index
 }
 
+// Startup walks into forms; live form trees already have root keys.
+func (t *tree) inForm(parent int) bool {
+	if len(t.rootKeys) > 0 {
+		return true
+	}
+	for ancestor := parent; ancestor >= 0; ancestor = t.entries[ancestor].parent {
+		if t.entries[ancestor].form() != nil {
+			return true
+		}
+	}
+
+	return false
+}
+
 func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inherited resolveMode, slots ...*slot) error {
 	body := inherited
 	// A dynamic body doesn't build its owner's independently declared slots.
@@ -483,7 +503,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			location = t.entries[parent].location + "/" + location
 		}
 
-		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope}
+		here := entry{component: component, keys: keys, container: statePath, location: location, parent: parent, entryScope: mode.entryScope, direct: mode.direct}
 		if child, ok := component.(*slot); ok && (child.name == "beforeLabel" || child.name == "afterLabel") {
 			if owner := settingsOf(t.entries[parent].component); owner != nil && owner.slotLabel != nil {
 				// Visibility reads the owner's scope. The slot schema still reads the child scope.
@@ -501,15 +521,8 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				return fmt.Errorf("filament: a %q component: %s", here.kind(), problems[0])
 			}
 		}
-		if action, ok := component.(actionComponent); ok && action.validatesParent() && len(t.rootKeys) == 0 {
-			// Startup walks into forms; live form trees already have root keys.
-			ancestor := parent
-			for ancestor >= 0 && t.entries[ancestor].form() == nil {
-				ancestor = t.entries[ancestor].parent
-			}
-			if ancestor < 0 {
-				return errors.New("filament: ValidateParentForm requires a surrounding form")
-			}
+		if action, ok := component.(actionComponent); ok && action.validatesParent() && !t.inForm(parent) {
+			return errors.New("filament: ValidateParentForm requires a surrounding form")
 		}
 		surfaces, err := surfacesOf(component)
 		if err != nil {
@@ -538,6 +551,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		}
 		place := where{container: statePath, entryScope: mode.entryScope}
 		if mode.entryScope.displayItem {
+			if settingsOf(component).hasPollingConfiguration() {
+				return errors.New("filament: poll the display collection instead of an individual display item")
+			}
 			switch component.(type) {
 			case Field, formComponent, MethodComponent, ActionGroupItem:
 				return errors.New("filament: display items cannot contain fields, forms, actions or component methods")
@@ -548,6 +564,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		}
 		var relationship *relationshipSetting
 		if field, ok := component.(Field); ok {
+			if mode.fieldRestriction != nil {
+				return mode.fieldRestriction
+			}
 			relationship = field.base().relationship
 			if mode.live && field.SimpleItem() != "" && (relationship != nil || field.ItemIdentity() != "") {
 				return errors.New("filament: a simple collection cannot have item identity, which needs items that are maps")
@@ -612,6 +631,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 		switch component := component.(type) {
 		case formComponent:
+			if mode.fieldRestriction != nil && t.inForm(parent) {
+				return errors.New("filament: a form cannot be nested inside another form")
+			}
 			form := component.formBase()
 			if form.submitDirectly && !mode.page {
 				return errors.New("filament: only page forms can use SubmitDirectly")
@@ -646,6 +668,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				mode.page = false
 				mode.direct = form.submitDirectly
 				mode.entryScope = entryScope{}
+				mode.fieldRestriction = nil
 				if err := t.walk(form.schemaWithActions(), innerKeys, nil, index, mode); err != nil {
 					return err
 				}
@@ -807,6 +830,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				innerKeys = with(keys, settings.key)
 				here.key = strings.Join(innerKeys, ".")
 			}
+			if mode.direct && settings.hasPollingConfiguration() {
+				return errors.New("filament: polling requires a keyed, read-only component in an ordinary page or form")
+			}
 			if mode.direct && here.upload != nil {
 				return fmt.Errorf("filament: component %q needs an ordinary form for uploads; remove SubmitDirectly", here.key)
 			}
@@ -821,6 +847,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			index := t.push(here)
 
 			children, _ := settings.schema.Value()
+			mode.fieldRestriction = cmp.Or(settings.fieldRestriction, mode.fieldRestriction)
 			childMode := mode
 			if _, display := component.(DisplayItemComponent); display {
 				if !mode.live && !here.dynamic {

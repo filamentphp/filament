@@ -214,7 +214,7 @@ schemas.NewText(func(ctx *filament.Context) (string, error) {
 
 `NewQuery()` and `NewQueryForTenant()` add a filter to a Laravel model builder. Put `OrWhere()` conditions inside `WhereGroup()` so they can't match another tenant's records.
 
-Filament doesn't add global scopes to `model.Query()`, `model.Find()` or validation rules. Scope those reads yourself.
+Filament doesn't add global scopes to `model.Query()`, `model.Find()` or the `Unique()` and `Exists()` validation rules. Scope those reads yourself, or use [`ScopedUnique()`](../forms/validation#unique) and [`ScopedExists()`](../forms/validation#exists), which query through `NewQuery()`.
 
 ## Eager loading relationships
 
@@ -248,7 +248,7 @@ Apply any additional filters or sorting in the same callback. A second `WithQuer
 
 ## Scoping resource reads
 
-Filament scopes individual lookups and lists to the tenant before counting or loading records. The query passed to `ModifyQueryUsing()` already uses the resource's tenant relationship.
+Filament scopes individual lookups, lists, [resource tables](../tables/overview#displaying-a-resource-table) and the [resource API](../resources/api) to the tenant before counting or loading records. The query passed to `ModifyQueryUsing()` already uses the resource's tenant relationship.
 
 Pass the request context to `Find()`, `Paginate()` and [shared record actions](../actions/overview#sharing-an-action-across-interfaces). A scoped resource registered on a tenant panel requires a verified tenant from that panel.
 

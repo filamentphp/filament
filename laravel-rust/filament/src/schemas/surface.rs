@@ -504,6 +504,7 @@ impl Dispatch<'_> {
 #[derive(Deserialize)]
 struct NestedRequest {
     component: String,
+    form: Option<String>,
     method: String,
     arguments: Map<String, Value>,
     state: Map<String, Value>,
@@ -520,7 +521,7 @@ impl From<NestedRequest> for MethodRequest {
     fn from(request: NestedRequest) -> Self {
         Self {
             component: request.component,
-            form: None,
+            form: request.form,
             method: request.method,
             arguments: Some(request.arguments),
             state: Some(request.state),

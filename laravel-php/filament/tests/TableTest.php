@@ -1,0 +1,121 @@
+<?php
+
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Resources\Filters\Filter;
+use Filament\Resources\Record;
+use Filament\Schemas\Components\EmptyState;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Method;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Pagination\LengthAwarePaginator;
+
+it('refreshes a table or a parent containing it with `poll()`', function (bool $onParent): void {
+    $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => [['id' => 1, 'name' => 'Oak']]);
+    $target = $onParent ? Section::make('Projects')->key('projects')->schema([$table]) : $table->key('projects');
+
+    Panel::make('admin')->pages([Page::make('overview')->content([$target->poll('10s')])])->register();
+    $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'filament:refresh'])
+        ->assertOk()->assertJsonPath('result.key', 'projects')->assertJsonPath('result.pollingInterval', 10000);
+})->with([true, false]);
+
+it('requires one standalone data source and can clear `query()` before using `records()`', function (): void {
+    $table = Table::make()->columns([TextColumn::make('name')])
+        ->query(static fn (): never => throw new LogicException('Query ran during validation.'))
+        ->records(static fn (): array => []);
+
+    expect(fn () => $table->validate())->toThrow(LogicException::class, 'A table needs columns and either a query or custom records.');
+    Panel::make('admin')->pages([Page::make('overview')->content([$table->query(null)])])->register();
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.records', []);
+});
+
+it('resolves a customized empty state and dispatches its footer methods without reloading records', function (): void {
+    $loads = 0;
+    $table = Table::make()
+        ->columns([TextColumn::make('name')])
+        ->records(static function () use (&$loads): array {
+            $loads++;
+
+            return [];
+        })
+        ->emptyStateHeading(static fn (Table $table): string => 'Empty ' . $table->getKey())
+        ->emptyState(static fn (EmptyState $emptyState): EmptyState => $emptyState->footer(
+            Text::make('Help')->key('help')->methods(['instructions' => Method::make(static fn (): string => 'Add a project.')]),
+        ));
+
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.heading', 'Empty table');
+    $this->postJson('/admin/overview', ['component' => 'table.emptyState.footer.help', 'method' => 'instructions'])
+        ->assertOk()->assertJsonPath('result', 'Add a project.');
+    expect($loads)->toBe(1);
+});
+
+it('refreshes the empty state with current form values when loading an empty page', function (): void {
+    $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => [])
+        ->statePath('projects')
+        ->emptyStateHeading(static fn (Get $get): string => 'No projects for ' . $get('team'))
+        ->emptyState(static fn (EmptyState $default, Get $get): EmptyState => $default->description($get('team')));
+
+    Panel::make('admin')->pages([Page::make('overview')->content([
+        Form::make('edit')->schema([TextInput::make('team'), $table]),
+    ])])->register();
+
+    $this->postJson('/admin/overview', [
+        'component' => 'edit.table', 'form' => 'edit', 'method' => 'getRecords', 'state' => ['team' => 'Design'],
+    ])->assertOk()->assertJsonPath('result.emptyState.0.key', 'edit.table.emptyState')
+        ->assertJsonPath('result.emptyState.0.schema.0.props.heading', 'No projects for Design')
+        ->assertJsonPath('result.emptyState.0.schema.0.props.description', 'Design');
+});
+
+it('rejects an inline empty state form inside another form', function (bool $dynamic): void {
+    $this->withoutExceptionHandling();
+    $create = Form::make('create')->schema([TextInput::make('name')]);
+    $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => [])
+        ->emptyState($dynamic ? static fn (): Form => $create : $create);
+
+    Panel::make('admin')->pages([Page::make('overview')->content([Form::make('edit')->schema([$table])])])->register();
+    $this->get('/admin/overview', ['X-Inertia' => 'true']);
+})->with([false, true])->throws(LogicException::class, 'This slot cannot nest a form inside another form.');
+
+it('rejects fields that would participate in a surrounding form even when the table has records', function (bool $dynamic): void {
+    $this->withoutExceptionHandling();
+    $emptyState = EmptyState::make('No projects')->footer(Section::make()->schema([TextInput::make('note')->required()]));
+    $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => [['name' => 'Oak']])
+        ->emptyState($dynamic ? static fn (): EmptyState => $emptyState : $emptyState);
+
+    Panel::make('admin')->pages([Page::make('overview')->content([Form::make('edit')->schema([$table])])])->register();
+    $this->get('/admin/overview', ['X-Inertia' => 'true']);
+})->with([false, true])->throws(LogicException::class, 'This slot cannot contain fields bound to the surrounding form.');
+
+it('keeps table reads separate from the surrounding form and preserves large integer keys and cells', function (): void {
+    $table = Table::make()
+        ->columns([
+            TextColumn::make('name')->sortable(),
+            TextColumn::make('id')->state(static fn (Record $project): int => $project->key)->formatStateUsing(static fn (int $state): int => $state),
+        ])
+        ->filters([Filter::make('name')])
+        ->paginated([1, 5])
+        ->records(static function (array $filters, array $sort, int $page, int $recordsPerPage): LengthAwarePaginator {
+            expect($filters)->toBe(['name' => 'Oak'])->and($sort)->toBe(['name', 'desc'])->and($page)->toBe(2)->and($recordsPerPage)->toBe(1);
+
+            return new LengthAwarePaginator([9007199254740993 => ['name' => 'Oak']], 2, 1, 2);
+        });
+
+    Panel::make('admin')->pages([Page::make('overview')->content([
+        Form::make('edit')->schema([TextInput::make('name'), $table]),
+    ])])->register();
+
+    $this->postJson('/admin/overview', [
+        'component' => 'edit.table', 'form' => 'edit', 'method' => 'getRecords', 'state' => ['name' => 'Draft'],
+        'arguments' => ['page' => 2, 'filters' => ['name' => 'Oak'], 'sort' => 'name', 'direction' => 'desc'],
+    ])->assertOk()->assertJsonPath('result.records.0.key', '9007199254740993')
+        ->assertJsonPath('result.records.0.cells.1.props.state', '9007199254740993')
+        ->assertJsonPath('result.filters.0.type', 'text-input')->assertJsonMissingPath('state');
+});

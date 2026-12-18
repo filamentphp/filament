@@ -2,6 +2,7 @@ package pages
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
@@ -127,7 +128,19 @@ func projectForm(ctx *filament.Context, shared int) ([]filament.Component, error
 				}
 
 				return fmt.Sprintf("Editing project %d", project.ID), nil
-			}),
+			}).Key("savedProject").Poll(10 * time.Second),
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
+				project, err := ctx.Subject[models.Project]()
+				if err != nil {
+					return "", err
+				}
+				if project == nil {
+					return "Saved tasks: 0", nil
+				}
+				count, err := model.Related[models.Task](project, "tasks").Count(ctx)
+
+				return fmt.Sprintf("Saved tasks: %d", count), err
+			}).Key("savedTasks").Poll(10 * time.Second),
 			actions.NewActionGroup("actions").WithoutDropdown().Actions([]filament.Component{
 				actions.NewAction("save").Label("Save project").Submit(),
 				actions.NewAction("refresh").Label("Refresh").Icon(filament.HeroiconArrowPath).Color(filament.ColorGray).

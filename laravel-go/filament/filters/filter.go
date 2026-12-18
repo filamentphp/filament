@@ -3,10 +3,10 @@ package filters
 
 import (
 	"context"
-	"errors"
 	"reflect"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 )
 
@@ -48,8 +48,13 @@ func (f *Filter) ResolveValue(_ context.Context, value any) (any, error) {
 		return value, nil
 	}
 
-	return nil, errors.New("filament: invalid filter")
+	return nil, filament.InvalidSelection("filters." + f.name)
 }
 
-// Clone returns a copy for a named list to customize.
+// ForTable returns the context for ResolveValue and the filter's local input.
+func (f *Filter) ForTable(ctx context.Context) (context.Context, filament.Field, error) {
+	return ctx, forms.NewTextInput(f.name), nil
+}
+
+// Clone returns a copy for a list to customize.
 func (f *Filter) Clone() filament.ListFilter { return new(*f) }

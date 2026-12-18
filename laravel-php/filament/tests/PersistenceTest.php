@@ -2827,6 +2827,31 @@ it('creates and refills an independent native root using only mapped attributes 
     expect(PersistedPost::sole()->only(['title', 'owner', 'untouched']))->toBe(['title' => 'Created', 'owner' => 'server', 'untouched' => 'kept']);
 });
 
+it('replaces only the insert of a new root with `createUsing()`', function (): void {
+    $existing = PersistedPost::create(['title' => 'Taken', 'owner' => 'earlier']);
+    $created = [];
+    $mapping = postMapping()->value('owner', 'server')
+        ->createUsing(static function (PersistedPost $subject): PersistedPost {
+            expect($subject->exists)->toBeFalse()->and($subject->owner)->toBe('server');
+
+            return PersistedPost::query()->firstOrCreate(['title' => $subject->title], $subject->getAttributes());
+        })
+        ->afterCreate(static function (PersistedPost $subject) use (&$created): void {
+            $created[] = $subject->getKey();
+        });
+    registerPersistenceForm(persistenceForm($mapping));
+    $submit = fn (string $headline) => $this->postJson('/admin/persistence', ['component' => 'form', 'method' => 'submit', 'state' => ['headline' => $headline]])->assertOk();
+    $submit('Taken');
+    $submit('Fresh');
+    $fresh = PersistedPost::query()->where('title', 'Fresh')->sole();
+    expect(PersistedPost::query()->count())->toBe(2)
+        ->and($existing->fresh()->owner)->toBe('earlier')
+        ->and($fresh->owner)->toBe('server')
+        ->and($created)->toBe([$existing->getKey(), $fresh->getKey()]);
+    expect(fn () => postMapping()->createUsing(static fn (PersistedPost $subject): PersistedPost => $subject)->validate(related: true))
+        ->toThrow(LogicException::class, 'Related persistence cannot configure a createUsing() hook.');
+});
+
 it('updates only its root and owned rows while preserving selectors independently of browser keys', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $other = PersistedPost::create(['title' => 'Other']);

@@ -86,6 +86,9 @@ abstract class Component
     protected bool | Closure $isRealtime = false;
 
     /** @var string | Closure(mixed ...): (string | null) | null */
+    protected string | Closure | null $pollingInterval = null;
+
+    /** @var string | Closure(mixed ...): (string | null) | null */
     protected string | Closure | null $id = null;
 
     /** @var array<string, int | 'full'> */
@@ -406,8 +409,55 @@ abstract class Component
         return $this->evaluateBoolean($this->isRealtime, $context->inside(''));
     }
 
+    /** @param string | Closure(mixed ...): (string | null) | null $interval */
+    public function poll(string | Closure | null $interval): static
+    {
+        $this->pollingInterval = $interval;
+
+        return $this;
+    }
+
+    public function getPollingInterval(Context $context): ?string
+    {
+        return $this->evaluate($this->pollingInterval, $context->inside(''));
+    }
+
     /** @internal */
-    public function allowsRealtime(): bool
+    public function hasPollingConfiguration(): bool
+    {
+        return $this->pollingInterval !== null;
+    }
+
+    /** @internal */
+    public function getPollingMilliseconds(?Context $context = null): ?int
+    {
+        $interval = $context === null
+            ? ($this->pollingInterval instanceof Closure ? null : $this->pollingInterval)
+            : $this->getPollingInterval($context);
+
+        if ($interval === null) {
+            return null;
+        }
+
+        if (! preg_match('/^([0-9]+)(ms|s|m)$/D', $interval, $matches)) {
+            throw new LogicException('A polling interval must use milliseconds, seconds or minutes, such as 500ms, 10s or 1m.');
+        }
+
+        $milliseconds = (float) $matches[1] * match ($matches[2]) {
+            'ms' => 1,
+            's' => 1000,
+            'm' => 60000,
+        };
+
+        if ($milliseconds < 1 || $milliseconds > 2147483647) {
+            throw new LogicException('A polling interval must be between 1 and 2147483647 milliseconds.');
+        }
+
+        return (int) $milliseconds;
+    }
+
+    /** @internal */
+    public function allowsAutomaticRefresh(): bool
     {
         return ! $this instanceof Form && ! $this instanceof Field && ! $this instanceof ActionTrigger
             && $this->getUpload() === null

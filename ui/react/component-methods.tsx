@@ -5,6 +5,7 @@ import { ownValue } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { FormContext, type FormWriteOptions, useFieldState } from './form'
 import { unconfirmed, unknownOutcome } from './method-error'
+import { queueRefresh } from './poll'
 import {
     MethodTransportContext,
     SurfaceActivityContext,
@@ -34,23 +35,44 @@ export function useComponentMethod(key: string) {
         signal: AbortSignal,
         mode: 'read' | 'isolated' = 'read',
     ): Promise<MethodResponse> => {
-        if (form) {
-            return form.call(key, method, methodArguments, signal, mode)
+        const send = (
+            methodArguments: Record<string, unknown>,
+            signal: AbortSignal,
+        ) => {
+            if (form) {
+                return form.call(key, method, methodArguments, signal, mode)
+            }
+
+            return (
+                transport ??
+                ((request, signal) => callMethod(methodsUrl, request, signal))
+            )(
+                {
+                    component: key,
+                    ...(method === 'filament:refresh' && { form: '' }),
+                    method,
+                    arguments: methodArguments,
+                    state: {},
+                },
+                signal,
+                mode,
+            )
         }
 
-        return (
-            transport ??
-            ((request, signal) => callMethod(methodsUrl, request, signal))
-        )(
-            {
-                component: key,
-                method,
-                arguments: methodArguments,
-                state: {},
-            },
-            signal,
-            mode,
-        )
+        return method === 'filament:refresh' &&
+            mode === 'read' &&
+            Object.keys(methodArguments).length === 0
+            ? queueRefresh(
+                  form ?? transport ?? methodsUrl,
+                  key,
+                  (components, signal) =>
+                      send(
+                          components.length === 1 ? {} : { components },
+                          signal,
+                      ),
+                  signal,
+              )
+            : send(methodArguments, signal)
     }
 
     return {

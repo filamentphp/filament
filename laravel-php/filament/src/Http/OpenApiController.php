@@ -1,0 +1,281 @@
+<?php
+
+namespace Filament\Http;
+
+use ArrayObject;
+use Filament\Panel;
+use Filament\Resources\Api;
+use Filament\Resources\Attribute;
+use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\ListSelection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Response;
+
+class OpenApiController
+{
+    public function __invoke(Request $request): JsonResponse
+    {
+        $panel = Panel::fromRequest($request);
+        $prefix = Str::beforeLast((string) $request->route()?->getName(), 'openapi');
+        $paths = [];
+
+        foreach ($panel->getOpenApiResourceSlugs() as $slug) {
+            $resource = $panel->getResource($slug);
+            $api = $panel->getResourceApi($slug);
+            $operations = $api->getRoutes();
+
+            if (($operations === []) || ! $resource->canViewAny()) {
+                continue;
+            }
+
+            $model = app($resource->getModel());
+
+            foreach ($operations as $operation => $definition) {
+                $route = Route::getRoutes()->getByName("{$prefix}{$slug}.{$operation}");
+
+                if ($route === null) {
+                    continue;
+                }
+
+                $selection = $operation === 'show' ? null : $resource->apiListSelection($model, $api, $definition['list'] ?? null);
+                $attributes = $selection->attributes ?? $resource->apiRecordAttributes($model, $api);
+                $properties = $this->properties($attributes, $model, $api);
+                $path = '/' . $route->uri();
+                $paths[$path]['get'] = [
+                    'operationId' => "{$panel->getId()}.{$slug}.{$operation}",
+                    'parameters' => $this->parameters($path, $slug, array_map(strval(...), array_keys($properties)), $selection),
+                    'responses' => $this->responses($slug, $properties, $selection !== null),
+                ];
+            }
+        }
+
+        $document = [
+            'openapi' => '3.1.0',
+            'info' => [
+                'title' => $panel->getId() . ' API',
+                'version' => '1.0.0',
+                'description' => 'Requires an authenticated panel user. Send Accept: application/vnd.api+json.',
+            ],
+            'paths' => $paths ?: new ArrayObject,
+            'components' => ['schemas' => ['Errors' => $this->errors()]],
+        ];
+
+        $domain = $request->route()?->getDomain();
+
+        if ($domain !== null) {
+            $port = $request->getPort();
+            $suffix = $port === ($request->isSecure() ? 443 : 80) ? '' : ":{$port}";
+            $server = ['url' => $request->getScheme() . '://' . $domain . $suffix];
+            preg_match_all('/\{([^}]+)\}/', $domain, $matches);
+
+            foreach ($matches[1] as $name) {
+                $server['variables'][$name] = ['default' => $request->route()->originalParameter($name)];
+            }
+
+            $document['servers'] = [$server];
+        }
+
+        return response()->json($panel->modifyOpenApi($document));
+    }
+
+    /**
+     * @param  array<string, Attribute>  $attributes
+     * @return array<array-key, mixed>
+     */
+    private function properties(array $attributes, Model $model, Api $api): array
+    {
+        $properties = [];
+        $casts = $model->getCasts();
+
+        foreach ($attributes as $attribute) {
+            $name = $attribute->getName();
+
+            if (! JsonApi::isAttribute($name)) {
+                continue;
+            }
+
+            $schema = $api->getAttributeSchema($name);
+
+            if ($schema === null) {
+                $type = match ($model->hasAnyGetMutator($name) ? null : ($casts[$name] ?? null)) {
+                    'boolean', 'bool' => 'boolean',
+                    'integer', 'int', 'timestamp' => 'integer',
+                    'real', 'float', 'double' => 'number',
+                    'string', 'date', 'datetime', 'immutable_date', 'immutable_datetime' => 'string',
+                    default => null,
+                };
+                $schema = $type === null ? new ArrayObject : ['type' => [$type, 'null']];
+            }
+
+            $properties[$name] = $schema;
+        }
+
+        return $properties;
+    }
+
+    /**
+     * @param  list<string>  $fields
+     * @return list<array<string, mixed>>
+     */
+    private function parameters(string $path, string $slug, array $fields, ?ListSelection $selection): array
+    {
+        $parameters = [];
+        preg_match_all('/\{([^}]+)\}/', $path, $matches);
+
+        foreach ($matches[1] as $name) {
+            $parameters[] = ['name' => $name, 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string']];
+        }
+
+        if ($fields !== []) {
+            $parameters[] = [
+                'name' => "fields[{$slug}]", 'in' => 'query', 'style' => 'form', 'explode' => false, 'allowEmptyValue' => true,
+                'schema' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => $fields]],
+            ];
+        }
+
+        if ($selection === null) {
+            return $parameters;
+        }
+
+        foreach ($selection->filters as $filter) {
+            if (! JsonApi::isMember($filter->getName())) {
+                continue;
+            }
+
+            $schema = ['type' => 'string'];
+            $source = $selection->sourceFilters[$filter->getName()] ?? null;
+            $options = null;
+
+            if ($filter instanceof SelectFilter) {
+                $options = $filter->getOptions();
+                $filter = (clone $filter)->options($options);
+            }
+
+            if ($source instanceof SelectFilter) {
+                $allowed = $source->getOptions();
+                $source = (clone $source)->options($allowed);
+                $options = $options === null ? $allowed : array_intersect_key($options, $allowed);
+            }
+
+            if ($options !== null) {
+                $values = [];
+
+                foreach (array_keys($options) as $key) {
+                    $value = (string) $key;
+
+                    if (($filter->resolveValue($value) !== null) && (($source === null) || ($source->resolveValue($value) !== null))) {
+                        $values[] = $value;
+                    }
+                }
+
+                if ($values === []) {
+                    continue;
+                }
+
+                $schema['enum'] = $values;
+            }
+
+            $parameters[] = ['name' => "filter[{$filter->getName()}]", 'in' => 'query', 'schema' => $schema];
+        }
+
+        $sorts = [];
+
+        foreach ($selection->sorts as $sort) {
+            if (JsonApi::isMember($sort)) {
+                $sorts[] = $sort;
+                $sorts[] = "-{$sort}";
+            }
+        }
+
+        if ($sorts !== []) {
+            $schema = ['type' => 'string', 'enum' => $sorts];
+
+            if (($selection->sort !== null) && JsonApi::isMember($selection->sort) && in_array($selection->sort, $sorts, true)) {
+                $schema['default'] = ($selection->direction === 'desc' ? '-' : '') . $selection->sort;
+            }
+
+            $parameters[] = ['name' => 'sort', 'in' => 'query', 'schema' => $schema];
+        }
+
+        $sizes = array_filter(array_unique($selection->pageOptions), static fn (int $size): bool => $size <= JsonApi::MAX_PAGE_VALUE);
+        $maximumPage = min(JsonApi::MAX_PAGE_VALUE, intdiv(PHP_INT_MAX, min($sizes ?: [$selection->perPage])));
+        $parameters[] = ['name' => 'page[number]', 'in' => 'query', 'schema' => ['type' => 'integer', 'minimum' => 1, 'maximum' => $maximumPage, 'default' => 1]];
+
+        if ($sizes !== []) {
+            $schema = ['type' => 'integer', 'enum' => array_values($sizes)];
+
+            if (in_array($selection->perPage, $sizes, true)) {
+                $schema['default'] = $selection->perPage;
+            }
+
+            $parameters[] = ['name' => 'page[size]', 'in' => 'query', 'schema' => $schema];
+        }
+
+        return $parameters;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $properties
+     * @return array<int | string, mixed>
+     */
+    private function responses(string $slug, array $properties, bool $list): array
+    {
+        $record = [
+            'type' => 'object', 'required' => ['type', 'id', 'attributes'],
+            'properties' => [
+                'type' => ['type' => 'string', 'const' => $slug],
+                'id' => ['type' => 'string'],
+                'attributes' => ['type' => 'object', 'properties' => array_is_list($properties) ? new ArrayObject($properties) : $properties, 'additionalProperties' => false],
+            ],
+        ];
+        $body = ['data' => $record];
+
+        if ($list) {
+            $body['data'] = ['type' => 'array', 'items' => $record];
+            $body['meta'] = [
+                'type' => 'object', 'required' => ['page', 'perPage', 'total'],
+                'properties' => [
+                    'page' => ['type' => 'integer', 'minimum' => 1],
+                    'perPage' => ['type' => 'integer', 'minimum' => 1],
+                    'total' => ['type' => 'integer', 'minimum' => 0],
+                ],
+            ];
+        }
+
+        $schema = ['type' => 'object', 'required' => array_keys($body), 'properties' => $body];
+        $responses = [200 => ['description' => 'OK', 'content' => [JsonApi::MEDIA_TYPE => ['schema' => $schema]]]];
+
+        foreach ([400, 401, 403, 404, 406, 415, 'default'] as $status) {
+            $responses[$status] = [
+                'description' => Response::$statusTexts[$status] ?? 'Error',
+                'content' => [JsonApi::MEDIA_TYPE => ['schema' => ['$ref' => '#/components/schemas/Errors']]],
+            ];
+        }
+
+        return $responses;
+    }
+
+    /** @return array<string, mixed> */
+    private function errors(): array
+    {
+        return [
+            'type' => 'object', 'required' => ['errors'],
+            'properties' => ['errors' => [
+                'type' => 'array', 'minItems' => 1,
+                'items' => [
+                    'type' => 'object', 'required' => ['status', 'title'],
+                    'properties' => [
+                        'status' => ['type' => 'string'],
+                        'title' => ['type' => 'string'],
+                        'detail' => ['type' => 'string'],
+                        'source' => ['type' => 'object', 'properties' => ['parameter' => ['type' => 'string']]],
+                    ],
+                ],
+            ]],
+        ];
+    }
+}

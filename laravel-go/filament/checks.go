@@ -33,6 +33,12 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 	if p.auth != nil {
 		list(p.auth.checkAuth()...)
 	}
+	if (p.hasOpenAPI || len(p.apis) > 0) && !apiSegment.MatchString(p.id) {
+		list(location{"panel", p.id}.problem("invalid API panel ID"))
+	}
+	for _, api := range p.apis {
+		list(api.check(p.id)...)
+	}
 	if !p.profile && (p.profileAction != nil || p.profilePage != nil || p.hasEmailChangeRoutes()) {
 		list(location{"panel", p.id}.problem("profile settings require Profile"))
 	}
@@ -106,6 +112,9 @@ func (t *tree) check(pageAt location, isPage bool) ([]error, error) {
 		entry := &t.entries[index]
 		if settingsOf(entry.component).hasRealtimeConfiguration() && (!isPage || !t.realtimeTarget(index)) {
 			problems = append(problems, pageAt.problem("real-time updates require a keyed, read-only page component"))
+		}
+		if err := t.checkPolling(index); err != nil {
+			problems = append(problems, pageAt.problem(err.Error()))
 		}
 
 		// The startup tree already includes form descendants. Check each

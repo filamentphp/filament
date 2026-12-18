@@ -200,6 +200,7 @@ func (m *modalSettings) mount(ctx *Context, name string, mount map[string]any) (
 	local := newContext(withMemo(ctx.Context), nil)
 	memo := memoOf(local)
 	memo.request = ctx.Request()
+	memo.panel = memoOf(ctx).panel
 	memo.owner = ctx
 	memo.surfacePath = append(slices.Clip(memoOf(ctx).surfacePath), ctx.where.surfaceOwnerKey(), name)
 	local.mount = mount
@@ -364,6 +365,13 @@ func nestedRequest(value any) (*methodRequest, error) {
 		return nil, badSurfaceArguments()
 	}
 	request := &methodRequest{Component: component, Method: method, State: state, Arguments: arguments}
+	if raw, exists := input["form"]; exists && raw != nil {
+		form, ok := raw.(string)
+		if !ok || len(form) > maxNameBytes {
+			return nil, badSurfaceArguments()
+		}
+		request.Form = &form
+	}
 	request.EditBaseline, _ = input["editBaseline"].(string)
 	request.Resolutions, _ = input["resolutions"].(map[string]any)
 	if raw, exists := input["old"]; exists {

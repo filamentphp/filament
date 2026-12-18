@@ -6,26 +6,27 @@ use Closure;
 use Filament\Actions\Concerns\HasActions;
 use Filament\Context;
 use Filament\Panel;
+use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Database\Query\Grammars\SqlServerGrammar;
+use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use LogicException;
 use ReflectionMethod;
 use ReflectionProperty;
-use stdClass;
 
 class Resource
 {
     use Concerns\BelongsToTenant;
     use Concerns\EvaluatesResourceCallbacks;
+    use Concerns\HasApi;
+    use Concerns\ReadsModels;
     use HasActions;
 
     /** @var class-string<Model> | null */
@@ -45,8 +46,12 @@ class Resource
 
     protected ?Closure $authorizeRecordUsing = null;
 
-    /** @var list<Attribute | AttributeGroup> | Closure */
-    protected array | Closure $attributes = [];
+    /** @var list<Attribute | AttributeGroup> | Closure | null */
+    protected array | Closure | null $attributes = null;
+
+    protected ?Table $table = null;
+
+    private ?Table $readingTable = null;
 
     protected ?RecordList $list;
 
@@ -210,6 +215,10 @@ class Resource
     /** @return list<Attribute | AttributeGroup> */
     public function getAttributes(): array
     {
+        if ($this->attributes === null) {
+            return array_values($this->getTableDefinition()->getBoundAttributes());
+        }
+
         $attributes = $this->attributes instanceof Closure
             ? $this->evaluate($this->attributes)
             : $this->attributes;
@@ -257,6 +266,68 @@ class Resource
         return $this->visibleAttributes($model, $readable);
     }
 
+    public function table(?Table $table): static
+    {
+        $this->table = $table;
+
+        return $this;
+    }
+
+    public function getTable(): Table
+    {
+        return $this->getTableForList(null);
+    }
+
+    /**
+     * Fills the table's query with the list's records from the resource
+     * registered on the request's panel, so its restrictions and tenancy apply.
+     */
+    public function getTableForList(?string $list): Table
+    {
+        $table = $this->getTableDefinition();
+        $slug = $this->getSlug();
+        $class = static::class;
+        $model = $this->getModel();
+
+        if ($table->getKey() === 'table') {
+            $table->key($slug);
+        }
+
+        $previous = $this->readingTable;
+        $this->readingTable = $table;
+
+        try {
+            $definition = $this->resolveList($list);
+        } finally {
+            $this->readingTable = $previous;
+        }
+
+        return $table
+            ->listDefaults($definition)
+            ->query(static function (Request $request) use ($slug, $class, $model, $list): Builder {
+                $resource = Panel::fromRequest($request)->getResource($slug);
+
+                if (($resource::class !== $class) || ($resource->getModel() !== $model)) {
+                    throw new LogicException("The panel's [{$slug}] resource isn't the resource this table belongs to.");
+                }
+
+                $resource->authorizeViewAny();
+
+                return $resource->scopedQuery($resource->resolveList($list));
+            });
+    }
+
+    public function configureTable(Table $table): Table
+    {
+        return $table;
+    }
+
+    /** The table that supplies inferred attributes and list defaults. */
+    protected function getTableDefinition(): Table
+    {
+        return $this->readingTable ?? $this->configureTable($this->table === null ? Table::make() : clone $this->table);
+    }
+
     public function list(?RecordList $list): static
     {
         $this->list = $list;
@@ -266,7 +337,13 @@ class Resource
 
     public function getList(): ?RecordList
     {
-        return $this->list === null ? null : $this->configureList(clone $this->list);
+        if ($this->list === null) {
+            return null;
+        }
+
+        $defaults = $this->getTableDefinition()->getListDefaults();
+
+        return $this->configureList($this->list->withDefaults($defaults, inferred: true));
     }
 
     public function configureList(RecordList $list): ?RecordList
@@ -317,14 +394,16 @@ class Resource
     }
 
     /** @return Builder<Model> */
-    private function scopedQuery(?RecordList $list = null): Builder
+    /**
+     * @return Builder<Model>
+     *
+     * @internal
+     */
+    public function scopedQuery(?RecordList $list = null): Builder
     {
         $source = $this->getEloquentQuery();
         $ownership = $this->prepareTenantQuery($source);
-        $source = $source->applyScopes();
-        // @phpstan-ignore filament.directQuery (Copy the applied scopes and add resource ownership without reapplying model scopes.)
-        $query = $source->getModel()->newModelQuery()->setEagerLoads($source->getEagerLoads());
-        $this->restrictQuery($query, $source, keepSelections: true);
+        $query = $this->modelQuery($source);
         $ownership?->scope($query);
 
         foreach ([...$this->queryModifiers, ...($list?->resolveQueryModifiers() ?? [])] as $modify) {
@@ -347,89 +426,7 @@ class Resource
         return $query;
     }
 
-    /**
-     * @param  Builder<Model>  $query
-     * @param  Builder<Model>  $scope
-     */
-    private function restrictQuery(Builder $query, Builder $scope, bool $keepSelections = false): void
-    {
-        $base = $scope->getQuery();
-        $base->applyBeforeQueryCallbacks();
-
-        if (isset($base->limit) || isset($base->offset) || isset($base->groupLimit) || isset($base->unions)) {
-            throw new LogicException('Restrict resource records with query conditions, without limits, offsets or unions.');
-        }
-
-        if ($base->useWritePdo) {
-            $query->useWritePdo();
-        }
-
-        $key = $query->getModel()->getQualifiedKeyName();
-        $differentSource = $base->from !== $query->getQuery()->from;
-        $keepSelections = $keepSelections && $base->columns;
-
-        if (! ($differentSource || $base->joins || $base->groups || $base->havings || $query->getQuery()->joins)) {
-            $query->getQuery()->addNestedWhereQuery($base);
-
-            if ($keepSelections) {
-                $columns = $query->qualifyColumn('*');
-                $projections = array_filter($base->columns, static fn ($column): bool => ($column !== '*') && ($column !== $columns));
-                $query->select([...$projections, $columns]);
-                $query->getQuery()->setBindings($base->getRawBindings()['select'], 'select');
-            }
-
-            return;
-        }
-
-        // Keep joined columns and aggregates in the scope where they were selected.
-        $selected = $base->clone()->reorder();
-
-        if ((! $differentSource) && (! $keepSelections) && ! ($base->havings && $base->columns)) {
-            $query->whereIn($key, $selected->select($key));
-
-            return;
-        }
-
-        // The model's table name may refer to the outer query when the source has an alias.
-        if ($differentSource) {
-            $selected = $base->newQuery()->fromSub($selected, 'source_records')->select('source_records.*');
-            $sourceKey = 'source_records.' . $query->getModel()->getKeyName();
-        } else {
-            $sourceKey = $key;
-        }
-
-        $selected->addSelect($sourceKey . ' as filament_resource_key');
-        $records = $base->newQuery()->fromSub($selected, 'selected_records');
-
-        if (! $keepSelections) {
-            $query->whereIn($key, $records->select('selected_records.filament_resource_key'));
-
-            return;
-        }
-
-        // Count each model once and let its original columns win for policies and accessors.
-        if ($records->getGrammar() instanceof SqlServerGrammar) {
-            // SQL Server rejects the trailing `order by` from `groupLimit()` inside a derived table.
-            $records->select('selected_records.*')->selectRaw('row_number() over (partition by filament_resource_key order by filament_resource_key) as laravel_row');
-            $query->where('resource_scope.laravel_row', 1);
-        } else {
-            $records->groupLimit(1, 'selected_records.filament_resource_key');
-        }
-
-        $query->joinSub($records, 'resource_scope', 'resource_scope.filament_resource_key', '=', $key)
-            ->select(['resource_scope.*', $query->qualifyColumn('*')]);
-        $query->getQuery()->afterQuery(self::removeScopeColumns(...));
-    }
-
-    /** @param Collection<int, stdClass> $records */
-    private static function removeScopeColumns(Collection $records): void
-    {
-        foreach ($records as $record) {
-            unset($record->filament_resource_key, $record->laravel_row);
-        }
-    }
-
-    private function resolveRecord(int | string $key): ?Model
+    protected function resolveRecord(int | string $key): ?Model
     {
         $query = $this->scopedQuery();
 
@@ -470,56 +467,58 @@ class Resource
         int $page = 1,
         ?int $perPage = null,
     ): LengthAwarePaginator {
-        $this->authorizeViewAny();
-
-        $definition = $this->resolveList($list);
-        $perPage = $definition->getPageSize($page, $perPage);
-
-        $query = $this->scopedQuery($definition);
-        $attributes = $this->getReadableAttributes($query->getModel(), $definition->getOnly());
-        $definition->apply($query, $attributes, $filters, $sort, $direction);
-
-        $results = $query->paginate($perPage, [$query->qualifyColumn('*')], page: $page);
-        $results->setCollection($results->getCollection()->toBase());
-        $results->through(fn (Model $record): Record => $this->toRecord($record, $attributes));
-
-        return $results;
+        return $this->readList($list, $filters, $sort, $direction, $page, $perPage)[0];
     }
 
     /**
-     * @param  array<string, Attribute>  $attributes
-     * @return array<string, Attribute>
+     * @param  array<string, mixed>  $filters
+     * @return LengthAwarePaginator<int, Record>
+     *
+     * @internal
      */
-    protected function visibleAttributes(Model $record, array $attributes): array
-    {
-        if ($record->getVisible() !== []) {
-            $attributes = array_intersect_key($attributes, array_flip($record->getVisible()));
-        }
-
-        return array_diff_key($attributes, array_flip($record->getHidden()));
+    public function paginateForApi(
+        Api $api,
+        ?string $list = null,
+        array $filters = [],
+        ?string $sort = null,
+        string $direction = 'asc',
+        int $page = 1,
+        ?int $perPage = null,
+    ): LengthAwarePaginator {
+        return $this->readList($list, $filters, $sort, $direction, $page, $perPage, $api)[0];
     }
 
-    /** @param array<string, Attribute> $attributes */
-    protected function toRecord(Model $record, array $attributes): Record
-    {
-        $key = $record->getKey();
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array{LengthAwarePaginator<int, Record>, ListSelection}
+     *
+     * @internal
+     */
+    public function readList(
+        ?string $list,
+        array $filters,
+        ?string $sort,
+        string $direction,
+        int $page,
+        ?int $perPage,
+        ?Api $api = null,
+    ): array {
+        $this->authorizeViewAny();
 
-        if ((! is_int($key)) && (! is_string($key))) {
-            throw new LogicException('The resource query must include an integer or string model key.');
+        $previous = $this->readingTable;
+        $this->readingTable = $this->getTableDefinition();
+
+        try {
+            $definition = $this->resolveList($list);
+            $definition = $api?->applyToList($definition, $list) ?? $definition;
+            $query = $this->scopedQuery($definition);
+            $attributes = $this->getReadableAttributes($query->getModel(), $definition->getSourceOnly());
+        } finally {
+            $this->readingTable = $previous;
         }
 
-        $values = [];
+        $selection = $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $api?->getOnly());
 
-        foreach ($this->visibleAttributes($record, $attributes) as $definition) {
-            $attribute = $definition->getName();
-
-            if (! $record->hasAttribute($attribute)) {
-                throw new LogicException("Missing resource attribute [{$attribute}].");
-            }
-
-            $values[$attribute] = $record->getAttributeValue($attribute);
-        }
-
-        return app(Record::class, ['key' => $key, 'attributes' => $values]);
+        return [$this->paginateQuery($query, $selection, $page, validateInput: $api !== null), $selection];
     }
 }

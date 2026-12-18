@@ -2,9 +2,39 @@
 package keys
 
 import (
+	"encoding"
+	"errors"
+	"fmt"
 	"reflect"
 	"strconv"
 )
+
+type textKey interface {
+	encoding.TextMarshaler
+	encoding.TextUnmarshaler
+}
+
+// Model formats a model key for a round trip through Laravel's Find.
+func Model(value any) (string, error) {
+	key := reflect.Indirect(reflect.ValueOf(value))
+	if !key.IsValid() {
+		return "", errors.New("filament: expected a non-nil model key")
+	}
+	if reflect.PointerTo(key.Type()).Implements(reflect.TypeFor[textKey]()) {
+		// Match Laravel's preference for UnmarshalText over the underlying scalar.
+		pointer := reflect.New(key.Type())
+		pointer.Elem().Set(key)
+		text, err := pointer.Interface().(textKey).MarshalText()
+
+		return string(text), err
+	}
+	if IsScalar(key.Kind()) {
+		return String(key), nil
+	}
+
+	// Use Laravel's route formatting for non-scalar keys such as UUIDs.
+	return fmt.Sprint(value), nil
+}
 
 // IsScalar reports whether a key is a string or integer, including named types.
 func IsScalar(kind reflect.Kind) bool {

@@ -7,4 +7,5 @@ pub mod publishing;
 pub mod sections;
 pub mod settings;
 pub mod site;
+pub mod tables;
 pub mod teams;

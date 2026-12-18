@@ -3,7 +3,7 @@
 > [!WARNING]
 > Filament for Laravel Go is unreleased and experimental, with no compatibility guarantees.
 
-Filament for Laravel Go builds admin panels for [Laravel Go](https://laravel.com/go) applications. You describe each page in Go, and Filament renders it with React through [Inertia](https://inertiajs.com). The `github.com/filamentphp/filament-laravel-go` module's root package is `filament`, with components in `schemas`, `forms`, `infolists` and `actions`, and resource filters in `filters`.
+Filament for Laravel Go builds admin panels for [Laravel Go](https://laravel.com/go) applications. You describe each page in Go, and Filament renders it with React through [Inertia](https://inertiajs.com). The `github.com/filamentphp/filament-laravel-go` module's root package is `filament`, with components in `schemas`, `forms`, `infolists`, `actions` and `tables`, and resource filters in `filters`.
 
 ## Getting started
 
@@ -18,12 +18,15 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 - [Forms](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/04-forms/01-overview.md) with [text inputs](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/04-forms/02-text-input.md), [checkboxes](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/04-forms/01-overview.md#adding-a-checkbox), [selects](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/04-forms/03-select.md), [repeaters](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/04-forms/04-repeater.md), [file uploads](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/04-forms/10-file-upload.md), [custom fields](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/04-forms/06-custom-fields.md) and [live updates](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/04-forms/05-live-updates.md)
 - [Subjects](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/04-forms/07-subjects.md) and [model persistence](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/04-forms/08-persistence.md) for records and their has-one and has-many relationships
 - [Real-time updates](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/03-schemas/07-realtime.md) for read-only components and protected edit forms bound to models or explicitly keyed subjects
+- [Polling](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/03-schemas/08-polling.md) for timed read-only component refreshes
 - [Infolists](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/05-infolists/01-overview.md) with text entries and [repeatable entries](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/05-infolists/03-repeatable-entry.md)
 - [Actions](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/01-overview.md), [modals](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/02-modals.md) and [action groups](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/03-grouping-actions.md)
 - [Resources](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/01-overview.md) with scoped lookups, readable attributes, named lists, filtering, sorting and pagination
 - [Shared actions](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page
+- An opt-in [read-only API](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/02-api.md) for individual records and lists, with an optional OpenAPI 3.1 document for the current caller
+- [Tables](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/09-tables/01-overview.md) with resource lists, model queries or custom records, text and custom columns, filters and record URLs
 
-Resource pages, tables, notifications, widgets, and belongs-to and many-to-many persistence aren't available yet.
+Resource pages, notifications, widgets, and belongs-to and many-to-many persistence aren't available yet.
 
 ## Contributing
 

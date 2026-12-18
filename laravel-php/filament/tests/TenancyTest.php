@@ -15,9 +15,13 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
+use Filament\Resources\Api;
+use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Text;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Filament\Upload;
 use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Database\Eloquent\Builder;
@@ -610,12 +614,12 @@ it('keeps protected edits and live refreshes on the original tenant when a slug 
     DB::table('projects')->insert(['id' => 1, 'name' => 'Shared']);
     Panel::make('app')->tenant(Organization::class, 'slug')
         ->resolveTenantUsing(static fn (string $key): Organization => Organization::where('slug', strtolower($key))->firstOrFail())->pages([
-        Page::make('projects')->content([
-            Form::make('project')->subject(static fn (): Project => Project::findOrFail(1))
-                ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
-                ->subjectKey('shared-project')->protectAgainstConflicts()->realtime()->schema([TextInput::make('name')]),
-        ]),
-    ])->register();
+            Page::make('projects')->content([
+                Form::make('project')->subject(static fn (): Project => Project::findOrFail(1))
+                    ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
+                    ->subjectKey('shared-project')->protectAgainstConflicts()->realtime()->schema([TextInput::make('name')]),
+            ]),
+        ])->register();
 
     expect(route('filament.app.pages.projects', ['tenant' => Organization::findOrFail(1)], absolute: false))->toBe('/app/north/projects');
     $visit = fn (): array => $this->get('/app/NORTH/projects?tab=brief', ['X-Inertia' => 'true'])->assertOk()->json('props.page');
@@ -729,4 +733,56 @@ it('scopes the same resource instance only on the panel with tenancy', function 
     $this->get('/staff/projects')->assertOk()->assertJsonPath('props.page.schema.0.props.content', '3')
         ->assertJsonPath('props.page.methodsUrl', '/staff/projects');
     $this->get('/app/2/projects')->assertOk()->assertJsonPath('props.page.schema.0.props.content', '1');
+});
+
+it('scopes resource tables to the current tenant unless the resource opts out', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $table = Table::make()->columns([TextColumn::make('id')])->recordUrl(static fn (Record $record): string => "/projects/{$record->key}");
+    $projects = Resource::make(Project::class)->table($table);
+    $sponsored = Resource::make(Project::class)->slug('sponsored')->tenantOwnershipRelationshipName('sponsor')->table($table);
+    $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->table($table);
+    Panel::make('app')->resources([$projects, $sponsored, $shared])->tenant(Organization::class, 'slug')
+        ->pages([Page::make('projects')->content([$projects->getTable(), $sponsored->getTable(), $shared->getTable()])])->register();
+
+    foreach (array_filter($this->tenancy['visits'], static fn (array $visit): bool => $visit['status'] === 200) as $visit) {
+        $url = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+        $read = fn (string $table, string $method, array $arguments = []) => $this->postJson($url, ['component' => $table, 'method' => $method, 'arguments' => ['page' => 1, ...$arguments]]);
+
+        expect(array_map(intval(...), $read('projects', 'getRecords')->assertOk()->json('result.records.*.key')))->toBe($visit['projects'])
+            ->and(array_map(intval(...), $read('sponsored', 'getRecords')->assertOk()->json('result.records.*.key')))->toBe($visit['sponsored'])
+            ->and($read('catalogue', 'getRecords')->assertOk()->json('result.total'))->toBe($visit['catalogue']);
+        $read('projects', 'openRecord', ['key' => (string) $visit['projects'][0]])->assertOk();
+        $read('projects', 'openRecord', ['key' => (string) $visit['sponsored'][0]])->assertNotFound();
+    }
+});
+
+it('serves the resource API and its OpenAPI document under the tenant route', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $table = Table::make()->columns([TextColumn::make('sponsor_id')]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->openApi()->resources([
+        Resource::make(Project::class)->table($table)->api(Api::make()),
+        Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->table($table)->api(Api::make()),
+    ])->register();
+    $this->withHeader('Accept', 'application/vnd.api+json');
+
+    foreach ($this->tenancy['visits'] as $visit) {
+        $tenant = str($visit['path'])->after('/app/')->before('/');
+        $response = $this->get("/api/app/{$tenant}/projects")->assertStatus($visit['status']);
+
+        if ($visit['status'] !== 200) {
+            continue;
+        }
+
+        expect(array_map(intval(...), $response->json('data.*.id')))->toBe($visit['projects'])
+            ->and($this->get("/api/app/{$tenant}/catalogue")->assertOk()->json('data'))->toHaveCount($visit['catalogue']);
+        $this->get("/api/app/{$tenant}/projects/{$visit['projects'][0]}")->assertOk();
+        $this->get("/api/app/{$tenant}/projects/{$visit['sponsored'][0]}")->assertNotFound();
+    }
+
+    $this->get('/api/app/projects')->assertNotFound();
+    $paths = $this->withHeader('Accept', 'application/json')->get('/api/app/north/openapi.json')->assertOk()->json('paths');
+    expect(array_keys($paths))->toContain('/api/app/{tenant}/projects', '/api/app/{tenant}/projects/{key}')
+        ->and($paths['/api/app/{tenant}/projects']['get']['parameters'][0])->toMatchArray(['name' => 'tenant', 'in' => 'path', 'required' => true]);
 });

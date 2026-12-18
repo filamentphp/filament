@@ -85,6 +85,10 @@ class DisplayItems
     /** @internal */
     public static function validateComponent(Component $component, bool $displayOnly): void
     {
+        if ($displayOnly && $component->hasPollingConfiguration()) {
+            throw new LogicException('Poll the display collection instead of an individual display item.');
+        }
+
         if ($displayOnly && ($component instanceof Field || $component instanceof Form || $component instanceof ActionTrigger || $component->getRelationship() !== null || $component->getMethods() !== [])) {
             throw new LogicException('Display items cannot contain fields, forms, actions, surfaces, persistence relationships or component methods.');
         }

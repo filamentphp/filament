@@ -10,8 +10,9 @@ use std::sync::{Arc, Mutex};
 use filament::actions::Action;
 use filament::forms::{FileUpload, Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation};
-use filament::resources::Resource;
+use filament::resources::{Record, Resource};
 use filament::schemas::{Method, Section, Text};
+use filament::tables::{Table, TextColumn};
 use filament::{Context, HasTenants, Page, Panel, Realtime, Subject, Upload};
 use laravel::config::broadcasting::Reverb;
 use laravel::db::{self, values};
@@ -757,6 +758,145 @@ async fn an_action_reads_the_original_project_through_the_panels_current_scope()
 }
 
 #[laravel::test]
+async fn scopes_resource_tables_to_the_current_tenant_unless_the_resource_opts_out() {
+    fn table(table: Table<User>) -> Table<User> {
+        table.columns([TextColumn::new(Project::id)]).record_url(
+            |_, record: Record<String>| async move { Ok(format!("/projects/{}", record.key)) },
+        )
+    }
+    let projects = Resource::<_, User>::new(Project::query).table(table);
+    let sponsored = Resource::<_, User>::new(Project::query)
+        .slug("sponsored")
+        .tenant_ownership_relationship_name("sponsor")
+        .table(table);
+    let shared = Resource::<_, User>::new(Project::query)
+        .slug("catalogue")
+        .scope_to_tenant(false)
+        .table(table);
+    let page = Page::new("projects").content([
+        projects.get_table(),
+        sponsored.get_table(),
+        shared.get_table(),
+    ]);
+    let app = app([panel()
+        .resources([projects, sponsored, shared])
+        .pages([page])]);
+    let cases = app.scope(seed_projects).await.unwrap();
+    for visit in cases["visits"].as_array().unwrap() {
+        if visit["status"] != 200 {
+            continue;
+        }
+        let url = methods_url(&app, visit["path"].as_str().unwrap()).await;
+        let read = |table: &str, method: &str, arguments: Value| {
+            app.post(&url).acting_as(&member()).json(common::call(
+                table,
+                method,
+                arguments,
+                json!({}),
+            ))
+        };
+        let keys = |body: Value| -> Value {
+            body["result"]["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|record| json!(record["key"].as_str().unwrap().parse::<u64>().unwrap()))
+                .collect()
+        };
+        let response = read("projects", "getRecords", json!({})).await;
+        response.assert_ok();
+        assert_eq!(keys(response.json()), visit["projects"]);
+        let response = read("sponsored", "getRecords", json!({})).await;
+        response.assert_ok();
+        assert_eq!(keys(response.json()), visit["sponsored"]);
+        read("catalogue", "getRecords", json!({}))
+            .await
+            .assert_ok()
+            .assert_json_path("result.total", visit["catalogue"].clone());
+        let key = |list: &str| visit[list][0].to_string();
+        read("projects", "openRecord", json!({"key": key("projects")}))
+            .await
+            .assert_ok();
+        read("projects", "openRecord", json!({"key": key("sponsored")}))
+            .await
+            .assert_not_found();
+    }
+}
+
+#[laravel::test]
+async fn serves_the_resource_api_and_its_open_api_document_under_the_tenant_route() {
+    fn table(table: Table<User>) -> Table<User> {
+        table.columns([TextColumn::new(Project::sponsor_id)])
+    }
+    let app = app([panel().open_api(true).resources([
+        Resource::<_, User>::new(Project::query)
+            .table(table)
+            .api(true),
+        Resource::<_, User>::new(Project::query)
+            .slug("catalogue")
+            .scope_to_tenant(false)
+            .table(table)
+            .api(true),
+    ])]);
+    let cases = app.scope(seed_projects).await.unwrap();
+    let get = |path: String| {
+        app.get(path)
+            .acting_as(&member())
+            .header("Accept", "application/vnd.api+json")
+    };
+    for visit in cases["visits"].as_array().unwrap() {
+        let path = visit["path"].as_str().unwrap();
+        let tenant = path.trim_start_matches("/app/").split('/').next().unwrap();
+        let status = u16::try_from(visit["status"].as_u64().unwrap()).unwrap();
+        let response = get(format!("/api/app/{tenant}/projects")).await;
+        response.assert_status(status);
+        if status != 200 {
+            continue;
+        }
+        let ids: Value = response.json()["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| json!(record["id"].as_str().unwrap().parse::<u64>().unwrap()))
+            .collect();
+        assert_eq!(ids, visit["projects"]);
+        get(format!("/api/app/{tenant}/catalogue"))
+            .await
+            .assert_ok()
+            .assert_json_count_at(
+                "data",
+                usize::try_from(visit["catalogue"].as_u64().unwrap()).unwrap(),
+            );
+        get(format!(
+            "/api/app/{tenant}/projects/{}",
+            visit["projects"][0]
+        ))
+        .await
+        .assert_ok();
+        get(format!(
+            "/api/app/{tenant}/projects/{}",
+            visit["sponsored"][0]
+        ))
+        .await
+        .assert_not_found();
+    }
+
+    get("/api/app/projects".to_owned()).await.assert_not_found();
+    let response = app
+        .get("/api/app/north/openapi.json")
+        .acting_as(&member())
+        .header("Accept", "application/json")
+        .await;
+    response.assert_ok();
+    let paths = &response.json()["paths"];
+    assert!(paths.get("/api/app/{tenant}/projects/{key}").is_some());
+    assert_eq!(
+        paths["/api/app/{tenant}/projects"]["get"]["parameters"][0],
+        json!({"name": "tenant", "in": "path", "required": true, "schema": {"type": "string"}})
+    );
+}
+
+#[laravel::test]
 async fn shared_record_actions_use_the_registered_resources_ownership_even_when_bound_first()
 -> laravel::Result<()> {
     async fn publish(_: &User, mut project: Project) -> laravel::Result<()> {
@@ -1054,6 +1194,45 @@ async fn drafts_and_live_subscriptions_keep_the_served_alias_but_not_a_new_viewe
         Ok(())
     })
     .await
+}
+
+#[laravel::test]
+async fn the_open_api_document_names_the_tenant_domain_as_a_server_variable() {
+    let app = app([
+        panel()
+            .tenant_domain("{tenant:slug}.example.com")
+            .open_api(true),
+        Panel::new("office")
+            .login::<User>()
+            .can_access_panel(true)
+            .tenant::<Organization>()
+            .tenant_domain("{tenant:slug}")
+            .open_api(true),
+    ]);
+    app.scope(seed).await.unwrap();
+    let document = async |url: &str| {
+        let response = app
+            .get(url)
+            .acting_as(&member())
+            .header("Accept", "application/json")
+            .await;
+        response.assert_ok();
+        response.json()
+    };
+    let servers =
+        document("http://north.example.com:8080/api/app/openapi.json").await["servers"].clone();
+    assert_eq!(
+        servers,
+        json!([{
+            "url": "http://{tenant}.example.com:8080",
+            "variables": {"tenant": {"default": "north"}},
+        }])
+    );
+    let servers = document("http://south/api/office/openapi.json").await["servers"].clone();
+    assert_eq!(
+        servers,
+        json!([{"url": "http://{tenant}", "variables": {"tenant": {"default": "south"}}}])
+    );
 }
 
 #[laravel::test]
@@ -1422,4 +1601,104 @@ async fn an_out_of_tenant_custom_save_rolls_back() {
         .await
         .assert_not_found();
     app.assert_database_count("projects", 0).await;
+}
+
+#[laravel::test]
+async fn scoped_rules_only_find_the_current_tenants_records() {
+    let widened = |_: Context, _: db::Builder<Project>| async {
+        Ok(Project::query().filter(Project::name.eq("Harbour") | Project::id.gt(0)))
+    };
+    let form = Form::new("check")
+        .submit_directly(true)
+        .subject(
+            Subject::of::<Project>().resolve_using(|context| async move {
+                context.new_query::<Project>()?.find_or_fail(15_u64).await
+            }),
+        )
+        .schema((
+            TextInput::new("scoped").scoped_unique(Project::name),
+            TextInput::new("table").unique(Project::name),
+            TextInput::new("unignored")
+                .scoped_unique(Project::name)
+                .unique_ignore_record(false),
+            TextInput::new("widened")
+                .scoped_unique(Project::name)
+                .scoped_unique_modify_query_using(widened),
+            TextInput::new("owner").scoped_exists(Project::id),
+            TextInput::new("widened_owner")
+                .scoped_exists(Project::id)
+                .scoped_exists_modify_query_using(widened),
+            TextInput::new("narrowed")
+                .scoped_exists(Project::id)
+                .scoped_exists_modify_query_using(|_, query: db::Builder<Project>| async move {
+                    Ok(query.filter(Project::id.ne(13)))
+                }),
+            TextInput::new("both_unique")
+                .unique(Project::name)
+                .scoped_unique(Project::name),
+            TextInput::new("both_exists")
+                .scoped_exists(Project::id)
+                .exists(Project::id)
+                .validation_messages([("exists", "Pick one of this organization's projects.")]),
+        ));
+    let app = app([panel()
+        .scope_model_to_tenant::<Project>()
+        .pages([Page::new("projects").content([form])])]);
+    app.scope(async || {
+        seed_projects().await?;
+        db::table("projects")
+            .insert([
+                values! {id: 14, organization_id: 2, name: "Harbour"},
+                values! {id: 15, organization_id: 1, name: "Pier"},
+            ])
+            .await
+    })
+    .await
+    .unwrap();
+    let url = methods_url(&app, "/app/north/projects").await;
+    let submit = |input: Value| {
+        app.post(&url)
+            .acting_as(&member())
+            .header("X-Filament-Form", "check")
+            .json(input)
+    };
+
+    submit(json!({
+        "scoped": "Launch", "table": "Harbour", "unignored": "Pier", "widened": "Launch",
+        "owner": "12", "widened_owner": "14", "narrowed": "13",
+    }))
+    .await
+    .assert_invalid_messages(&[
+        ("scoped", "The scoped has already been taken."),
+        ("table", "The table has already been taken."),
+        ("unignored", "The unignored has already been taken."),
+        ("widened", "The widened has already been taken."),
+        ("owner", "The selected owner is invalid."),
+        ("widened_owner", "The selected widened owner is invalid."),
+        ("narrowed", "The selected narrowed is invalid."),
+    ]);
+    submit(json!({
+        "scoped": "Harbour", "table": "Atlas", "unignored": "Atlas", "widened": "Harbour",
+        "owner": "11", "widened_owner": "15", "narrowed": "11",
+    }))
+    .await
+    .assert_valid(&[
+        "scoped",
+        "table",
+        "unignored",
+        "widened",
+        "owner",
+        "widened_owner",
+        "narrowed",
+    ]);
+    submit(json!({"scoped": "Pier"}))
+        .await
+        .assert_valid(&["scoped"]);
+    // Each scoped rule keeps its own slot beside the table-wide rule and uses its messages.
+    submit(json!({"both_unique": "Harbour", "both_exists": "14"}))
+        .await
+        .assert_invalid_messages(&[
+            ("both_unique", "The both unique has already been taken."),
+            ("both_exists", "Pick one of this organization's projects."),
+        ]);
 }

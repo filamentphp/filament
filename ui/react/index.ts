@@ -51,6 +51,8 @@ export type {
     SelectOption,
     SelectOptionGroup,
     TableColumn,
+    TableProps,
+    TextColumnProps,
     TextContent,
     TextEntryProps,
     TextInputFieldProps,
@@ -97,6 +99,7 @@ export { Section } from './section'
 export { SimpleHeader } from './simple-header'
 export { EmptyState } from './empty-state'
 export { sanitizeRichContent } from './rich-content'
+export { TextColumn } from './table'
 export { Text } from './text'
 export { SchemaIcon } from './schema-icon'
 export { Entry, EntryLayout } from './infolists/entry'

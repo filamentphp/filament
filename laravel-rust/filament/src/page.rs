@@ -261,6 +261,18 @@ impl Page {
                         ": real-time updates require a keyed, read-only page component".to_owned(),
                     );
                 }
+                if node.polling_interval.is_some()
+                    && !entry
+                        .key
+                        .as_deref()
+                        .and_then(|key| tree.index_of(key))
+                        .is_some_and(|index| tree.polling_target(index))
+                {
+                    problems.push(
+                        ": polling requires a keyed, read-only component in an ordinary page or form"
+                            .to_owned(),
+                    );
+                }
                 for problem in node.validate().err().unwrap_or_default() {
                     problems.push(match &entry.key {
                         Some(key) => format!(", component \"{key}\": {problem}"),
@@ -362,10 +374,7 @@ impl Page {
                     .map(|(index, _)| index)
             })
         }?;
-        tree.entries[index]
-            .form()
-            .is_none_or(|form| !form.submits_directly)
-            .then_some(index)
+        Some(index)
     }
 
     pub(crate) async fn upload_context(
@@ -380,6 +389,9 @@ impl Page {
         let index = Self::target(&tree, component, form).ok_or_else(|| laravel::abort(404))?;
         let entry = &tree.entries[index];
         if let Some(form) = entry.form() {
+            if form.submits_directly {
+                return Err(laravel::abort(404));
+            }
             let (hidden, disabled) = tree
                 .hidden_disabled(index, &context, context.state())
                 .await?;
@@ -492,13 +504,26 @@ impl Page {
     ) -> laravel::Result<Option<Value>> {
         let empty = context.state();
         let component = request.component.as_str();
-        let Some(index) = Self::target(tree, component, request.form.as_deref()) else {
-            return Ok(None);
+        // A removed page target must not move its batch into a same-prefix form.
+        let index = if request.method == "filament:refresh" && request.form.as_deref() == Some("") {
+            None
+        } else {
+            Self::target(tree, component, request.form.as_deref())
         };
+        if index.is_none()
+            && (request.method != "filament:refresh"
+                || request.form.as_deref().is_some_and(|key| !key.is_empty()))
+        {
+            return Ok(None);
+        }
 
-        if let Some(form) = tree.entries[index].form()
+        if let Some(index) = index
+            && let Some(form) = tree.entries[index].form()
             && let Some(key) = tree.entries[index].key.as_deref()
         {
+            if form.submits_directly {
+                return Ok(None);
+            }
             // A form inside a hidden component can't be used, and one inside a disabled
             // component is disabled.
             let (hidden, disabled) = tree.hidden_disabled(index, context, empty).await?;
@@ -515,6 +540,16 @@ impl Page {
         }
 
         dispatch.target(None)?;
+        if request.method == "filament:refresh" {
+            dispatch.check(MethodMode::Read)?;
+            let arguments = request.arguments.unwrap_or_default();
+            return Ok(Some(
+                json!({ "result": tree.poll(component, context, empty, &arguments).await? }),
+            ));
+        }
+        let Some(index) = index else {
+            return Ok(None);
+        };
         let Some(method) = tree.entries[index].method(&request.method) else {
             return Ok(None);
         };
@@ -531,9 +566,17 @@ impl Page {
         if method.mode.writes() {
             called = called.writing();
         }
-        let response = method
+        let mut response = method
             .call(called.clone(), request.arguments.unwrap_or_default())
             .await?;
+        tree.render_method_schema(
+            Some(index),
+            &request.method,
+            &mut response.result,
+            context,
+            empty,
+        )
+        .await?;
         if method.mode != MethodMode::Apply || response.result.get("submitted").is_some() {
             let _ = called.publish_subject();
         }

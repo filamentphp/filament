@@ -13,12 +13,15 @@ use Filament\Forms\Items;
 use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Set;
 use Filament\Persistence\EditSnapshot;
+use Filament\Resources\Record;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\FormTargets;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
+use Filament\Tables\Columns\Column;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
@@ -269,6 +272,20 @@ class Context
     public function getContainer(): string
     {
         return $this->container;
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function renderChildren(): array
+    {
+        if (($this->entryFields === null) || ($this->resolvedComponent === null)) {
+            throw new LogicException('Rendering children requires a resolved component.');
+        }
+
+        return $this->entryFields->render($this, $this->state, $this->resolvedComponent);
     }
 
     /** @internal */
@@ -698,6 +715,12 @@ class Context
             'arguments' => $this->arguments,
         ];
         $objects = [$this, $this->request, $this->state];
+
+        foreach ($parameters as $object) {
+            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof EmptyState)) {
+                $objects[] = $object;
+            }
+        }
 
         if (is_object($subject = $this->getSubject())) {
             $objects[] = $subject;

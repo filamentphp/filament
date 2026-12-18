@@ -27,6 +27,7 @@ use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
+use std::time::Duration;
 
 use laravel::validation::InvalidInput;
 use serde::Serialize;
@@ -347,7 +348,7 @@ where
 
 /// Adds the builders that every component shares, which
 /// [`CustomComponent`](crate::schemas::CustomComponent) has, to `$type`: `key()`, `state_path()`,
-/// `realtime()`, `subject_key()`, `without_subject_key()`,
+/// `realtime()`, `poll()`, `without_polling()`, `subject_key()`, `without_subject_key()`,
 /// `column_span()`, `column_span_full()`, `schema()`, `columns()`, `gap()`, `after_state_updated()`,
 /// `id()`, `without_id()`, `extra_attributes()`, `merge_extra_attributes()`, `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
 /// its props with [`CustomComponent::props`](crate::schemas::CustomComponent::props) when it
@@ -416,6 +417,24 @@ macro_rules! component_builders {
                 self
             }
 
+            /// Refreshes this keyed, read-only component at an interval, including inside forms.
+            /// A server callback returns `Some(duration)` to poll or `None` to stop.
+            #[must_use]
+            pub fn poll(
+                mut self,
+                interval: impl Into<$crate::props::Prop<Option<std::time::Duration>>>,
+            ) -> Self {
+                self.component = self.component.poll(interval);
+                self
+            }
+
+            /// Removes the polling interval, including a previously configured callback.
+            #[must_use]
+            pub fn without_polling(mut self) -> Self {
+                self.component = self.component.without_polling();
+                self
+            }
+
             /// Identifies the subject for real-time updates instead of using a model's identity.
             #[must_use]
             pub fn subject_key(mut self, key: impl Into<$crate::props::Prop<String>>) -> Self {
@@ -469,8 +488,8 @@ macro_rules! component_builders {
             }
         }
     };
-    (@scope $type:ty) => {
-        impl $type {
+    (@scope [$($generics:tt)*] $type:ty) => {
+        impl<$($generics)*> $type {
             /// Sets the outer element's HTML ID, as [`CustomComponent::id`]($crate::schemas::CustomComponent::id) does.
             #[must_use]
             pub fn id(mut self, id: impl Into<$crate::props::Prop<String>>) -> Self {
@@ -514,9 +533,10 @@ macro_rules! component_builders {
             }
         }
     };
-    (@display $type:ty) => {
-        $crate::component_builders!(@scope $type);
-        impl $type {
+    (@leaf [$($generics:tt)*] $type:ty) => {
+        $crate::component_builders!(@scope [$($generics)*] $type);
+        $crate::component_builders!(@attributes [$($generics)*] $type);
+        impl<$($generics)*> $type {
             /// Sets the key that addresses the component on its page and nests the keys of the
             /// components inside it, as [`CustomComponent::key`]($crate::schemas::CustomComponent::key)
             /// does.
@@ -543,7 +563,11 @@ macro_rules! component_builders {
                 self.component = self.component.column_span_full();
                 self
             }
-
+        }
+    };
+    (@display $type:ty) => {
+        $crate::component_builders!(@leaf $type);
+        impl $type {
             /// Sets the components inside this one: an array, a vector, or a closure that
             /// works them out from the [`Context`]($crate::Context), as
             /// [`CustomComponent::schema`]($crate::schemas::CustomComponent::schema) describes.
@@ -593,7 +617,10 @@ macro_rules! component_builders {
                 self.component = self.component.slot(name, components);
                 self
             }
-
+        }
+    };
+    (@attributes [$($generics:tt)*] $type:ty) => {
+        impl<$($generics)*> $type {
             /// Sets HTML attributes for the component's outer element, replacing those set
             /// before, as [`CustomComponent::extra_attributes`]($crate::schemas::CustomComponent::extra_attributes)
             /// takes them.
@@ -643,6 +670,15 @@ macro_rules! component_builders {
                 self
             }
         }
+    };
+    (@scope $type:ty) => {
+        $crate::component_builders!(@scope [] $type);
+    };
+    (@attributes $type:ty) => {
+        $crate::component_builders!(@attributes [] $type);
+    };
+    (@leaf $type:ty) => {
+        $crate::component_builders!(@leaf [] $type);
     };
 }
 
@@ -694,6 +730,7 @@ pub struct CustomComponent {
     #[cfg(feature = "database")]
     pub(crate) relationship_condition: Option<Arc<Prop<bool>>>,
     pub(crate) realtime: Option<Arc<Prop<bool>>>,
+    pub(crate) polling_interval: Option<Arc<Prop<Option<Duration>>>>,
     pub(crate) subject_key: Option<Arc<Prop<String>>>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
@@ -713,6 +750,10 @@ pub struct CustomComponent {
     /// Shared, so the attributes few components set don't grow every component.
     pub(crate) extra_attributes: Arc<Vec<Prop<BTreeMap<String, Value>>>>,
     pub(crate) methods: BTreeMap<String, Method>,
+    /// The result key under which a read method needs the current child schema.
+    pub(crate) method_schema: Option<MethodSchema>,
+    /// The placement that prevents descendants from binding fields to the surrounding form.
+    pub(crate) field_restriction: Option<&'static str>,
     pub(crate) surfaces: Surfaces,
     pub(crate) uses_item_context: bool,
     pub(crate) is_action: bool,
@@ -823,6 +864,7 @@ impl CustomComponent {
             #[cfg(feature = "database")]
             relationship_condition: None,
             realtime: None,
+            polling_interval: None,
             subject_key: None,
             subject: None,
             kind: kind.into(),
@@ -839,6 +881,8 @@ impl CustomComponent {
             id: None,
             extra_attributes: Arc::default(),
             methods: BTreeMap::new(),
+            method_schema: None,
+            field_restriction: None,
             surfaces: Surfaces::default(),
             uses_item_context: false,
             is_action: false,
@@ -924,6 +968,16 @@ impl CustomComponent {
         problems.extend(self.relationship_binding.problems(None));
         if self.realtime.as_deref().is_some_and(Prop::is_expression) {
             problems.push("realtime() does not accept an expression".to_owned());
+        }
+        if let Some(interval) = self.polling_interval.as_deref() {
+            if interval.is_expression() {
+                problems.push("poll() does not accept an expression".to_owned());
+            }
+            if let Some(Some(interval)) = interval.value()
+                && let Err(problem) = polling_milliseconds(*interval)
+            {
+                problems.push(problem.to_owned());
+            }
         }
         if self.subject_key.as_deref().is_some_and(Prop::is_expression) {
             problems.push("subject_key() does not accept an expression".to_owned());
@@ -1144,6 +1198,23 @@ impl CustomComponent {
     pub fn realtime(mut self, condition: impl Into<Prop<bool>>) -> Self {
         let condition = condition.into();
         self.realtime = (condition.value() != Some(&false)).then(|| Arc::new(condition));
+        self
+    }
+
+    /// Refreshes this keyed, read-only component at an interval, including inside forms.
+    /// Accepts a duration in whole milliseconds, from 1 through 2147483647, or a server
+    /// callback returning `Some(duration)` to poll or `None` to stop. Expressions aren't supported.
+    #[must_use]
+    pub fn poll(mut self, interval: impl Into<Prop<Option<Duration>>>) -> Self {
+        let interval = interval.into();
+        self.polling_interval = (interval.value() != Some(&None)).then(|| Arc::new(interval));
+        self
+    }
+
+    /// Removes the polling interval, including a previously configured callback.
+    #[must_use]
+    pub fn without_polling(mut self) -> Self {
+        self.polling_interval = None;
         self
     }
 
@@ -1495,6 +1566,8 @@ pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Props> + Send +
 pub(crate) type MethodFn =
     Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<MethodResponse> + Send + Sync>;
 
+type MethodSchema = fn(&str, &Value) -> Option<&'static str>;
+
 pub(crate) struct MethodResponse {
     pub(crate) result: Value,
     pub(crate) replacement: Option<Value>,
@@ -1787,6 +1860,8 @@ pub(crate) struct Node {
     pub(crate) hidden_when: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) realtime: Option<crate::realtime::Subscription>,
+    #[serde(rename = "pollingInterval", skip_serializing_if = "Option::is_none")]
+    pub(crate) polling_interval: Option<u32>,
     #[serde(rename = "itemsFrom", skip_serializing_if = "Option::is_none")]
     pub(crate) items_from: Option<String>,
     pub(crate) props: Map<String, Value>,
@@ -1804,4 +1879,12 @@ pub(crate) struct Node {
     pub(crate) schema_layout: SchemaLayout,
     #[serde(rename = "columnSpan", skip_serializing_if = "Responsive::is_default")]
     pub(crate) column_span: Responsive<Span>,
+}
+
+pub(crate) fn polling_milliseconds(interval: Duration) -> Result<u32, &'static str> {
+    u32::try_from(interval.as_millis())
+        .ok()
+        .filter(|milliseconds| (1..=2_147_483_647).contains(milliseconds))
+        .filter(|milliseconds| Duration::from_millis(u64::from(*milliseconds)) == interval)
+        .ok_or("a polling interval must be between 1 and 2147483647 whole milliseconds")
 }

@@ -1,0 +1,276 @@
+---
+title: Overview
+---
+
+## Introduction
+
+A table displays records from a [resource](../resources/overview), a [query](#displaying-records-from-a-query) or a [callback](#supplying-your-own-records). Use `columns()` to choose which values to display and in which order:
+
+```php
+namespace App\Filament\Resources\Projects;
+
+use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\RecordList;
+use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+
+class ProjectResource extends Resource
+{
+    public function configureTable(Table $table): Table
+    {
+        return $table
+            ->columns([
+                TextColumn::make('name')
+                    ->sortable(),
+                TextColumn::make('status'),
+            ])
+            ->filters([
+                SelectFilter::make('status')
+                    ->options(['open' => 'Open', 'closed' => 'Closed']),
+            ])
+            ->defaultSort('name')
+            ->paginated([10, 25]);
+    }
+
+    public function getLists(): array
+    {
+        return [
+            'active' => RecordList::make()
+                ->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))
+                ->defaultPaginationPageOption(25),
+        ];
+    }
+}
+```
+
+This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
+
+## Displaying a resource table
+
+[Register the resource](../resources/overview#registering-a-resource-on-a-panel), then add its `getTable()` to a [page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `getTableForList()`:
+
+```php
+use App\Filament\Resources\Projects\ProjectResource;
+use Filament\Page;
+
+Page::make('overview')
+    ->content([
+        ProjectResource::make()
+            ->getTableForList('active'),
+    ]);
+```
+
+The resource fills the table's `query()` with the list's records from the resource registered on the current panel, so that panel's restrictions and tenancy apply. If the panel has no resource with the same slug and class, the read fails. Use `$panel->getResource(ProjectResource::class)` to retrieve the registered resource.
+
+Naming a list doesn't add a page or tab. The table uses the resource slug as its key. Use `key('active-projects')` to distinguish tables for the same resource on one page.
+
+The returned table is an ordinary table, so a page may change any of its settings. Replacing its `query()` replaces the resource's records.
+
+### Inferring resource attributes and lists
+
+Unless you declare [attributes](../resources/overview#restricting-attributes), the resource's bound columns supply the readable attributes for both `find()` and `paginate()`. An explicit declaration, even an empty array or a callback, replaces that inference.
+
+The bound column names also supply the list's default `only()` selection. If you declare `budget` for individual lookups but leave it out of the table, add it to `only()` to include it in a list.
+
+On a resource instance, `table()` supplies the table that `configureTable()` receives. `configureList()` receives a fresh list with the table defaults and any explicit `list()` settings applied. Named lists inherit the result.
+
+### Filtering and sorting records
+
+`filters()` displays a select for `SelectFilter` and a text input for `Filter`. The controls keep their state separate from a surrounding form. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
+
+Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+
+When the surrounding form refreshes or saves, or [polling](../schemas/polling) or [real-time updates](../schemas/realtime) refresh the table or a layout containing it, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters.
+
+`sortable()` makes the column sortable in the table. For `find()`, `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
+
+## Customizing headings
+
+Use `label()` to change a column heading and `emptyStateHeading()` to replace “No records”:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Table::make()
+    ->columns([
+        TextColumn::make('name')
+            ->label('Project'),
+    ])
+    ->emptyStateHeading('No projects found');
+```
+
+<DynamicSetting language="php" methods="label() emptyStateHeading()" expressions="none" />
+
+## Customizing the empty state
+
+Use `emptyState()` to customize the [empty state](../schemas/empty-states) shown when the table has no records. The callback receives the table's default `EmptyState`, including the heading set by `emptyStateHeading()`:
+
+```php
+use App\Filament\Resources\Projects\ProjectResource;
+use Filament\Schemas\Components\EmptyState;
+
+ProjectResource::make()
+    ->getTable()
+    ->emptyState(static fn (EmptyState $emptyState): EmptyState => $emptyState
+        ->heading('No matching projects')
+        ->description('Try changing the filters.'));
+```
+
+To replace the empty state, return another schema component from the callback or pass it directly:
+
+```php
+use App\Filament\Resources\Projects\ProjectResource;
+use Filament\Schemas\Components\Text;
+
+ProjectResource::make()
+    ->getTable()
+    ->emptyState(Text::make('No matching projects.'));
+```
+
+If the table is inside a form, use an action with a modal form to collect input. The empty state can't contain a nested form or fields bound to the surrounding form.
+
+Use `emptyState(null)` to remove a customization and restore the resource or table default.
+
+## Formatting a column
+
+`formatStateUsing()` changes the displayed value without changing the underlying attribute, filters or sort order:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('status')
+    ->formatStateUsing(static fn (string $state): string => ucfirst($state));
+```
+
+## Calculating column state
+
+Use `state()` to display a scalar value, `null` or the result of a callback. A calculated column doesn't add a resource attribute. The `$record` passed to the callback contains the key and the list's readable attributes:
+
+```php
+use Filament\Resources\Record;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('reference')
+    ->state(static fn (Record $record): string => 'Project #' . $record->key);
+```
+
+## Opening records
+
+`recordUrl()` resolves the URL when the user opens a record. Filament checks that the record still belongs to the selected page. Authorize the destination independently.
+
+```php
+use App\Filament\Resources\Projects\ProjectResource;
+use Filament\Resources\Record;
+
+ProjectResource::make()
+    ->getTable()
+    ->recordUrl(static fn (Record $record): string => route('projects.show', $record->key));
+```
+
+Use `recordUrl(null)` on a page's table to disable a link inherited from the resource.
+
+## Displaying records from a query
+
+Pass an Eloquent builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, sorting and pagination to that selection:
+
+```php
+use App\Models\Task;
+use Filament\Resources\Filters\Filter;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Table::make()
+    ->query(Task::query()->where('is_public', true))
+    ->columns([
+        TextColumn::make('name')->sortable(),
+        TextColumn::make('status'),
+    ])
+    ->filters([Filter::make('status')])
+    ->defaultSort('name')
+    ->paginated([10, 25]);
+```
+
+<DynamicSetting language="php" methods="query()" expressions="none" />
+
+For request-specific restrictions, pass a callback. For example, if your middleware verifies project access and sets `project_id` on each request:
+
+```php
+use App\Models\Task;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Http\Request;
+
+Table::make()
+    ->query(static fn (Request $request) => Task::query()
+        ->where('project_id', $request->attributes->get('project_id')))
+    ->columns([TextColumn::make('name')]);
+```
+
+Use `defaultSort()` instead of ordering the query. Leave limits and offsets to the table and use `records()` for unions or custom pagination.
+
+Calling `query()` again replaces the previous query. Use `query(null)` or `records(null)` to clear an existing source before switching to another.
+
+## Supplying your own records
+
+Use `records()` instead of `resource()` or `query()` to supply records from your application. Return authorized attribute arrays indexed by stable record keys, never by their position on the current page. Filament calls the provider again when opening a record.
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Table::make()
+    ->key('recent')
+    ->columns([
+        TextColumn::make('name'),
+        TextColumn::make('status'),
+    ])
+    ->records(static fn (): array => [
+        'p7' => ['name' => 'Oak', 'status' => 'open'],
+        'p2' => ['name' => 'Ash', 'status' => 'closed'],
+    ]);
+```
+
+If you enable filtering or sorting, apply `$filters`, `$sortColumn` and `$sortDirection` in the callback. For a paginated table, use `$page` and `$recordsPerPage` and return a `LengthAwarePaginator` with the keyed rows and total number of matches:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Pagination\LengthAwarePaginator;
+
+Table::make()
+    ->columns([TextColumn::make('name')])
+    ->paginated([10, 25])
+    ->records(static function (int $page, int $recordsPerPage): LengthAwarePaginator {
+        $projects = collect(['p7' => ['name' => 'Oak'], 'p2' => ['name' => 'Ash']]);
+
+        return new LengthAwarePaginator(
+            $projects->forPage($page, $recordsPerPage),
+            $projects->count(),
+            $recordsPerPage,
+            $page,
+        );
+    });
+```
+
+## Creating a custom column
+
+Extend `Column` and return the type of your [React renderer](../../../ui/docs/11-custom-columns.md). For example, replace `TextColumn::make('status')` with `StatusColumn::make('status')`:
+
+```php
+namespace App\Filament\Tables;
+
+use Filament\Tables\Columns\Column;
+
+class StatusColumn extends Column
+{
+    public function getType(): string
+    {
+        return 'status-column';
+    }
+}
+```
+
+Custom columns support the same bindings, labels, sorting, calculated state and formatting as text columns. To send extra props alongside `state`, override `getProps(Context $context, mixed $state): array` using `Filament\Context`.

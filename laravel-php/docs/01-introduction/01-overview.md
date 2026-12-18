@@ -59,6 +59,8 @@ An [action](../actions/overview) is a button or link in a schema. It can run a s
 
 A [resource](../resources/overview) describes which records and attributes a caller may read. You can define filters, sorting and named lists without building a page or table.
 
+A [table](../tables/overview) displays a resource list, an Eloquent query or records supplied by your application.
+
 ## Writing the frontend
 
 Filament's React components are the `@filament-hq/ui` package. The [UI documentation](../../../ui/docs/01-overview.md) covers the package, the props each component receives, and how to write the React half of a custom component.

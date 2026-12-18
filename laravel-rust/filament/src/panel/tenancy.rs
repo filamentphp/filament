@@ -62,7 +62,8 @@ impl<User: Authenticatable, Current: 'static> Panel<User, Current> {
         User: HasTenants<T>,
     {
         self.settings.check_tenant_change();
-        let identify: Identify = |panel, request| Box::pin(identify::<User, T>(panel, request));
+        let identify: Identify =
+            |panel, request, api| Box::pin(identify::<User, T>(panel, request, api));
         if let Some(tenancy) = &mut self.settings.tenancy {
             assert!(
                 TypeId::of::<Current>() == TypeId::of::<T>()
@@ -274,7 +275,7 @@ impl Context {
     }
 }
 
-type Identify = for<'a> fn(&'a Arc<Settings>, &'a mut Request) -> BoxFuture<'a, ()>;
+type Identify = for<'a> fn(&'a Arc<Settings>, &'a mut Request, bool) -> BoxFuture<'a, ()>;
 type Resolve = dyn Fn(&Request, String) -> CallbackFuture<Instance> + Send + Sync;
 
 #[derive(Clone)]
@@ -336,7 +337,10 @@ impl TenantRoutes {
         middleware: MiddlewareGroup,
         pages: impl FnOnce(&mut Router, &str),
     ) {
-        let middleware = middleware.with(IdentifyTenant(Arc::clone(panel)));
+        let middleware = middleware.with(IdentifyTenant {
+            panel: Arc::clone(panel),
+            api: false,
+        });
         let mut group = route.middleware(middleware.clone().with(self.middleware.clone()));
         if let Some(domain) = &self.domain
             && domain != "{tenant}"
@@ -350,15 +354,54 @@ impl TenantRoutes {
                 .group(|route| panel.home(route, &panel.path));
         }
     }
+
+    /// Mounts API routes under the tenant's path segment or domain, with its middleware, but
+    /// without page continuations or a fallback to the user's default tenant.
+    pub(super) fn api_routes(
+        &self,
+        route: &mut Router,
+        panel: &Arc<Settings>,
+        routes: impl FnOnce(&mut Router, &str),
+    ) {
+        let base = format!("/{}", panel.id);
+        let prefix = match (&self.domain, self.prefix.as_str()) {
+            (Some(_), _) => base,
+            (None, "") => format!("{base}/{{tenant}}"),
+            (None, prefix) => format!("{base}/{prefix}/{{tenant}}"),
+        };
+        let identify = IdentifyTenant {
+            panel: Arc::clone(panel),
+            api: true,
+        };
+        let mut group = route.middleware(
+            MiddlewareGroup::new()
+                .with(identify)
+                .with(self.middleware.clone()),
+        );
+        if let Some(domain) = &self.domain
+            && domain != "{tenant}"
+        {
+            group = group.domain(domain);
+        }
+        group.group(|route| routes(route, &prefix));
+    }
+
+    /// The domain pattern of tenant routes, such as `{tenant}.example.com`.
+    pub(super) fn domain(&self) -> Option<&str> {
+        self.domain.as_deref()
+    }
 }
 
 #[derive(Clone)]
-struct IdentifyTenant(Arc<Settings>);
+struct IdentifyTenant {
+    panel: Arc<Settings>,
+    api: bool,
+}
 
 impl Middleware for IdentifyTenant {
     async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
-        let tenancy = self.0.tenancy.as_ref().expect("tenant panel");
-        (tenancy.identify)(&self.0, &mut request).await?;
+        let tenancy = self.panel.tenancy.as_ref().expect("tenant panel");
+        (tenancy.identify)(&self.panel, &mut request, self.api).await?;
         Ok(next.run(request).await)
     }
 }
@@ -372,6 +415,15 @@ pub(crate) struct Verified {
 impl Verified {
     pub(crate) fn current() -> Option<Self> {
         Self::slot()?.get().cloned()
+    }
+
+    fn remember(self, request: &mut Request) -> laravel::Result<()> {
+        Self::slot()
+            .or_abort(403)?
+            .set(self.clone())
+            .map_err(|_| laravel::abort(403))?;
+        request.extensions_mut().insert(self);
+        Ok(())
     }
 
     fn slot() -> Option<Arc<OnceLock<Self>>> {
@@ -395,6 +447,7 @@ impl Verified {
 async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
     panel: &Arc<Settings>,
     request: &mut Request,
+    api: bool,
 ) -> laravel::Result<()> {
     let tenancy = panel.tenancy.as_ref().expect("tenant panel");
     let routes = &panel.tenant_routes;
@@ -411,6 +464,8 @@ async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
         request.route("tenant").map(str::to_owned)
     };
     let tenant = match key {
+        // An API route always names its tenant.
+        None if api => return Err(laravel::abort(404)),
         None => match user.get_default_tenant(&panel.id).await? {
             Some(tenant) => tenant,
             None => user
@@ -446,6 +501,16 @@ async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
         return Err(laravel::abort(404));
     }
 
+    let verified = Verified {
+        panel: Arc::clone(panel),
+        model: Arc::new(tenant.clone()),
+    };
+    if api {
+        verified.remember(request)?;
+        request.extensions_mut().insert(tenant);
+        return Ok(());
+    }
+
     let key = tenant
         .__to_route_field(field)
         .map_err(laravel::Error::msg)?;
@@ -475,15 +540,7 @@ async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
         T::META.key.get(&tenant),
     ))?;
     let methods_url = continuation(request, &panel.id, &viewer, 404)?;
-    let verified = Verified {
-        panel: Arc::clone(panel),
-        model: Arc::new(tenant.clone()),
-    };
-    Verified::slot()
-        .or_abort(403)?
-        .set(verified.clone())
-        .map_err(|_| laravel::abort(403))?;
-    request.extensions_mut().insert(verified);
+    verified.remember(request)?;
     request.extensions_mut().insert(tenant);
     request.extensions_mut().insert(TenantRoute {
         path,

@@ -259,21 +259,38 @@ class Schema
      * @param  list<Component>  $components
      * @param  array<string, true>  $keys
      */
-    protected static function validateComponents(array $components, string $parentKey, array &$keys, FormTargets $targets, ?string $enclosingForm = null, bool $displayOnly = false, bool $direct = false, bool $allowsUpdates = true, bool $requiresReadOnly = false): void
+    protected static function validateComponents(array $components, string $parentKey, array &$keys, FormTargets $targets, ?string $enclosingForm = null, bool $displayOnly = false, bool $direct = false, bool $allowsUpdates = true, bool $requiresReadOnly = false, bool $allowsFields = true, bool $requiresPollingReadOnly = false): void
     {
         foreach ($components as $component) {
+            if (! $allowsFields && $component instanceof Field) {
+                throw new LogicException('This slot cannot contain fields bound to the surrounding form.');
+            }
+
+            if (! $allowsFields && ($enclosingForm !== null) && $component instanceof Form) {
+                throw new LogicException('This slot cannot nest a form inside another form.');
+            }
+
             DisplayItems::validateComponent($component, $displayOnly);
             $component->validate();
             $component->getUpload()?->validate();
             $component->validateFixedSchema();
 
             $receivesUpdates = ! $component instanceof Form && $component->hasRealtimeConfiguration();
-            $allowed = $allowsUpdates && $component->allowsRealtime();
+            $allowed = $allowsUpdates && $component->allowsAutomaticRefresh();
             $readOnly = $requiresReadOnly || $receivesUpdates;
 
             if (($readOnly && ! $allowed) || ($receivesUpdates && ! filled($component->getKey()))) {
                 throw new LogicException('Real-time updates require a keyed, read-only page component.');
             }
+
+            $polls = $component->hasPollingConfiguration();
+            $pollingReadOnly = $requiresPollingReadOnly || $polls;
+
+            if (($pollingReadOnly && ! $component->allowsAutomaticRefresh()) || ($polls && (! filled($component->getKey()) || $direct))) {
+                throw new LogicException('Polling requires a keyed, read-only component in an ordinary page or form.');
+            }
+
+            $component->getPollingMilliseconds();
 
             foreach ($component->getSurfaces() as $surface) {
                 $surface->validate($component);
@@ -298,19 +315,20 @@ class Schema
                 $targets->deferChildren($key);
             }
 
-            static::validateComponents($component->getSlots(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly);
+            $childFields = $allowsFields && (! $component instanceof Slot || $component->allowsFields);
+            static::validateComponents($component->getSlots(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly, $childFields, $pollingReadOnly);
 
             if ($component instanceof HasDisplayItems) {
                 // Each item gets its own key namespace, even when its owner has no key.
                 $itemKeys = [];
-                static::validateComponents($component->getSchema()->getComponents(), '', $itemKeys, $targets, displayOnly: true, allowsUpdates: false);
+                static::validateComponents($component->getSchema()->getComponents(), '', $itemKeys, $targets, displayOnly: true, allowsUpdates: false, requiresPollingReadOnly: $pollingReadOnly);
             } elseif ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
                 static::validateComponents($schema->getComponents(), $key . '.*', $keys, $targets, $form, allowsUpdates: false);
             } elseif ($component instanceof Form) {
                 $targets->register($key, $component);
                 static::validateComponents($component->getSchemaWithActions()->getComponents(), $key, $keys, $targets, $key, $displayOnly, $component->shouldSubmitDirectly(), allowsUpdates: false);
             } else {
-                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly);
+                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly, $childFields, $pollingReadOnly);
             }
         }
     }

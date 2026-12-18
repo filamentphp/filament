@@ -5,13 +5,19 @@ namespace App\Models;
 use Filament\Contracts\HasLabel;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\AttributeGroup;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\InvalidSelection;
+use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Text;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\AuthenticationException;
@@ -210,6 +216,228 @@ it('keeps the model, attributes and query declared on a resource class', functio
         ->and(ActiveProjectResource::make(ProjectBrief::class)->getModel())->toBe(ProjectBrief::class);
 });
 
+it('supplies table bindings and defaults to the list once without evaluating presentation', function (): void {
+    $projects = new class(Project::class) extends Resource
+    {
+        public int $calls = 0;
+
+        public function configureTable(Table $table): Table
+        {
+            $this->calls++;
+
+            return $table->filters([SelectFilter::make('status')->options(['open' => 'Open'])])->defaultSort('name')->paginated([2, 5]);
+        }
+
+        public function configureList(RecordList $list): RecordList
+        {
+            expect($list->getPaginationPageOptions())->toBe([2, 5]);
+
+            return $list->defaultPaginationPageOption(5);
+        }
+    };
+    $table = Table::make()->columns([
+        TextColumn::make('name')->sortable()->formatStateUsing(static fn () => throw new LogicException),
+        TextColumn::make('status')->label(static fn () => throw new LogicException),
+        TextColumn::make('budget')->state(static fn () => throw new LogicException),
+    ]);
+    $projects->table($table)->lists(['active' => RecordList::make()
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))
+        ->paginated([2, 10])
+        ->defaultPaginationPageOption(2)]);
+
+    $page = $projects->paginate(list: 'active', filters: ['status' => 'open']);
+    expect($page->pluck('key')->all())->toBe([2, 6])
+        ->and($projects->calls)->toBe(1)
+        ->and($projects->paginate(sort: 'name', direction: 'desc')->pluck('key')->all())->toBe([8, 5, 1, 4, 3])
+        ->and($projects->find(1)->attributes)->toBe(['name' => 'Oak', 'status' => 'open'])
+        ->and($projects->getTable())->not->toBe($table);
+
+    $projects->list(null);
+    expect($projects->paginate(list: 'active')->perPage())->toBe(2)
+        ->and(static fn () => $projects->paginate(list: 'active', filters: ['status' => 'open']))->toThrow(InvalidSelection::class);
+});
+
+it('keeps explicit resource attributes authoritative and details out of table projections', function (): void {
+    $table = Table::make()->columns([TextColumn::make('name')->sortable(), TextColumn::make('status')]);
+    $projects = Resource::make(Project::class)->table($table)->attributes([Attribute::make('budget'), Attribute::make('name'), Attribute::make('status')->readable(false)]);
+
+    expect($projects->find(1)->attributes)->toBe(['budget' => 60, 'name' => 'Oak'])
+        ->and($projects->paginate()->first()->attributes)->toBe(['name' => 'Oak'])
+        ->and(static fn () => $projects->paginate(sort: 'name'))->toThrow(InvalidSelection::class)
+        ->and($projects->list(RecordList::make()->only(['budget']))->paginate()->first()->attributes)->toBe(['budget' => 60]);
+
+    foreach ([[], static fn (): array => []] as $attributes) {
+        expect($projects->attributes($attributes)->find(1)->attributes)->toBe([])
+            ->and($projects->list(RecordList::make())->paginate()->first()->attributes)->toBe([]);
+    }
+});
+
+it('narrows API reads by target before loading options and falls back only for an excluded valid default', function (): void {
+    $projects = Resource::make(Project::class)->table(Table::make()
+        ->columns([TextColumn::make('name'), TextColumn::make('budget')->sortable()])
+        ->filters([SelectFilter::make('cost')->attribute('budget')->options(static fn () => throw new LogicException)])
+        ->defaultSort('budget', 'desc'));
+
+    $api = Api::make()->only(['name']);
+    expect($projects->paginateForApi($api)->first()->attributes)->toBe(['name' => 'Oak'])
+        ->and($projects->paginateForApi(Api::make()->only([]))->pluck('key')->all())->toBe([1, 2, 3, 4, 5, 6, 8])
+        ->and($projects->paginate()->first()->key)->toBe(8)
+        ->and(static fn () => $projects->paginateForApi($api, sort: 'budget'))->toThrow(InvalidSelection::class)
+        ->and(static fn () => $projects->paginateForApi($api, filters: ['cost' => 60]))->toThrow(InvalidSelection::class);
+
+    $projects->list(RecordList::make()->only(['name']));
+    expect(static fn () => $projects->paginateForApi($api))->toThrow(InvalidArgumentException::class, 'Invalid default sort.');
+});
+
+it('inherits the resource empty state and lets each mounted table replace it', function (): void {
+    $projects = new class(Project::class) extends Resource
+    {
+        public int $calls = 0;
+
+        public function configureTable(Table $table): Table
+        {
+            $this->calls++;
+
+            return $table;
+        }
+    };
+    $projects->table(Table::make()
+        ->columns([TextColumn::make('name')])
+        ->emptyStateHeading('No projects')
+        ->emptyState(static fn (EmptyState $default): EmptyState => $default->description('Create a project.')));
+
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([
+        $projects->getTable()->emptyStateHeading('No matches'),
+        $projects->getTable()->key('fixed')->emptyState(Text::make('Try again.')),
+        $projects->getTable()->key('dynamic')->emptyState(static fn (Table $table): Text => Text::make($table->getKey())),
+        $projects->getTable()->key('original')->emptyState(Text::make('Unused'))->emptyState(null),
+    ])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.heading', 'No matches')
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.description', 'Create a project.')
+        ->assertJsonPath('props.page.schema.1.schema.0.schema.0.props.content', 'Try again.')
+        ->assertJsonPath('props.page.schema.2.schema.0.schema.0.props.content', 'dynamic')
+        ->assertJsonPath('props.page.schema.3.schema.0.schema.0.props.heading', 'No projects');
+    expect($projects->calls)->toBe(8);
+});
+
+it('can disable an inherited `recordUrl()` on one table without disabling its siblings', function (): void {
+    $projects = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')])->recordUrl('/projects'));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([
+        $projects->getTable()->key('summary')->recordUrl(null),
+        $projects->getTable(),
+    ])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.hasRecordUrl', false)
+        ->assertJsonPath('props.page.schema.1.props.hasRecordUrl', true);
+    $open = ['method' => 'openRecord', 'arguments' => ['key' => '1']];
+    $this->postJson('/admin/overview', ['component' => 'summary', ...$open])->assertNotFound();
+    $this->postJson('/admin/overview', ['component' => 'projects', ...$open])->assertOk()->assertJsonPath('result', '/projects');
+});
+
+it('reads a resource table through the resource registered on the panel', function (): void {
+    $registered = Resource::make(Project::class)
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->table(Table::make()->columns([TextColumn::make('name')]));
+    $unregistered = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')]));
+    Panel::make('admin')->resources([$registered])->pages([Page::make('overview')->content([$unregistered->getTable()])])->register();
+    $restricted = Project::query()->where('organization_id', 7)->count();
+
+    expect($restricted)->toBeGreaterThan(0)->toBeLessThan(Project::query()->count());
+    $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['page' => 1]])
+        ->assertOk()->assertJsonPath('result.total', $restricted);
+});
+
+it('rejects a resource table when the panel registers another resource under its slug', function (): void {
+    Panel::make('admin')->resources([Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')]))])
+        ->pages([Page::make('overview')->content([ProjectResource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')]))->getTable()])])->register();
+
+    $this->withoutExceptionHandling();
+    expect(fn () => $this->get('/admin/overview', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, "The panel's [projects] resource isn't the resource this table belongs to.");
+});
+
+it('looks up a registered resource by its class', function (): void {
+    $active = ActiveProjectResource::make();
+    $panel = Panel::make('staff')->resources([$active, Resource::make(ProjectBrief::class)]);
+
+    expect($panel->getResource(ActiveProjectResource::class))->toBe($active)
+        ->and(static fn () => $panel->getResource(ProjectResource::class))
+        ->toThrow(LogicException::class, 'needs exactly one resource of class');
+});
+
+it('filters, sorts and pages a standalone `query()` without mutating the builder', function (bool $dynamic): void {
+    $query = Project::query()->where('organization_id', 7)->orderBy('budget');
+    $table = Table::make()
+        ->records(static fn (): array => [])->records(null)
+        ->query($dynamic ? static fn (Table $table): Builder => $query : $query)
+        ->columns([TextColumn::make('name')->sortable(), TextColumn::make('status'), TextColumn::make('organization_id')])
+        ->filters([Filter::make('status')])
+        ->defaultSort('name')->paginated([2, 5])
+        ->recordUrl(static fn (Record $record): string => '/projects/' . $record->key);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+
+    foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/query-table.json'), true, flags: JSON_THROW_ON_ERROR) as $case) {
+        $response = $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => (object) $case['arguments']]);
+        $response->assertStatus($case['status'] ?? 200);
+
+        if (isset($case['keys'])) {
+            $response->assertJsonPath('result.total', $case['total'])->assertJsonCount(2, 'result.columns');
+            expect($response->json('result.records.*.key'))->toBe($case['keys']);
+        }
+    }
+
+    expect($query->pluck('id')->all())->toBe([6, 4, 5, 3, 1, 8]);
+    $open = ['component' => 'table', 'method' => 'openRecord', 'arguments' => ['key' => '6']];
+    $this->postJson('/admin/overview', $open)->assertOk()->assertJsonPath('result', '/projects/6');
+    DB::table('projects')->where('id', 6)->update(['organization_id' => 9]);
+    $this->postJson('/admin/overview', $open)->assertNotFound();
+})->with([false, true]);
+
+it('mounts a named list, shares its controls and rechecks the selected key on every open', function (): void {
+    $calls = 0;
+    $projects = Resource::make(Project::class)
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->authorizeRecordUsing(static fn (Project $record): bool => $record->status !== 'closed')
+        ->table(Table::make()->columns([
+            TextColumn::make('name')->sortable()->formatStateUsing(static fn (string $state): string => strtoupper($state)),
+            TextColumn::make('status'),
+            TextColumn::make('summary')->state(static fn (Record $record): string => implode(':', $record->attributes)),
+        ])->filters([SelectFilter::make('status')->options(static function () use (&$calls): array {
+            $calls++;
+
+            return ['open' => 'Open', 'closed' => 'Closed'];
+        })])->paginated([2, 5])->recordUrl(static fn (Record $project): string => '/projects/' . $project->key))
+        ->lists(['active' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))]);
+
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTableForList('active')])])->register();
+    $read = ['component' => 'projects', 'method' => 'getRecords'];
+    $arguments = ['sort' => 'name', 'direction' => 'desc', 'filters' => ['status' => 'open']];
+    $this->postJson('/admin/overview', $read + ['arguments' => $arguments])->assertOk()
+        ->assertJsonPath('result.records.0.key', '8')->assertJsonPath('result.records.1.key', '5')
+        ->assertJsonPath('result.records.1.cells.0.props.state', 'OAK')
+        ->assertJsonPath('result.records.1.cells.2.props.state', 'Oak:open')
+        ->assertJsonPath('result.total', 4)->assertJsonPath('result.filters.0.type', 'select')
+        ->assertJsonPath('result.paginationPageOptions', [2, 5]);
+    expect($calls)->toBe(1);
+    $this->postJson('/admin/overview', $read + ['arguments' => ['page' => 10]])->assertOk()
+        ->assertJsonPath('result.records', [])->assertJsonPath('result.columns.0.sortable', true);
+    $this->postJson('/admin/overview', $read + ['arguments' => ['filters' => ['status' => 'bad']]])->assertUnprocessable();
+
+    $open = fn (string $key, array $options = []) => $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'openRecord', 'arguments' => ['key' => $key, ...$options]]);
+    $open('5', $arguments)->assertOk()->assertJsonPath('result', '/projects/5');
+    $open('1', $arguments)->assertNotFound();
+    $before = $calls;
+    $open('4')->assertOk()->assertJsonPath('result', '/projects/4');
+    expect($calls)->toBe($before);
+    DB::table('projects')->where('id', 5)->update(['active' => false]);
+    $open('5', $arguments)->assertNotFound();
+    $projects->authorizeResourceUsing(static fn (): bool => false);
+    $open('8', $arguments)->assertForbidden();
+});
+
 it('configures a fresh default list for each read without changing the supplied list', function (): void {
     $list = RecordList::make()->paginated([2])->filters([Filter::make('match')->attribute('status')]);
     $projects = new class(Project::class) extends Resource
@@ -232,6 +460,16 @@ it('configures a fresh default list for each read without changing the supplied 
         ->and($projects->paginate(list: 'summary', filters: ['match' => 'Oak'])->pluck('key')->all())->toBe([1, 5])
         ->and($projects->calls)->toBe(2)
         ->and($list->getFilters()[0]->getAttribute())->toBe('status');
+
+    $table = Table::make()->paginated([2])->filters($list->getFilters());
+    $projects->table($table)->list(RecordList::make());
+    expect($projects->paginate(list: 'summary', filters: ['match' => 'Oak'])->pluck('key')->all())->toBe([1, 5])
+        ->and($table->getListDefaults()->getFilters()[0]->getAttribute())->toBe('status');
+
+    $resolved = $projects->getList();
+    $copy = clone $resolved;
+    $copy->getFilters()[0]->attribute('budget');
+    expect($resolved->getFilters()[0]->getAttribute())->toBe('name');
 
     $projects->list(null);
     expect(static fn () => $projects->paginate())->toThrow(InvalidArgumentException::class)

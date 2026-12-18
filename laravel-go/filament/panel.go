@@ -41,6 +41,9 @@ type Panel struct {
 	viteTheme                string
 	middlewareGroup          *web.Stack
 	middleware               []web.Middleware
+	apiMiddleware            []web.Middleware
+	hasOpenAPI               bool
+	modifyOpenAPI            func(context.Context, map[string]any) (map[string]any, error)
 	auth                     panelAuthentication
 	tenancy                  panelTenancy
 	login                    bool
@@ -66,6 +69,7 @@ type Panel struct {
 	emailVerificationPage    func(*EmailVerificationPage)
 	pages                    []*Page
 	resources                map[string]ResourceReader
+	apis                     []resourceAPI
 	groups                   []*NavigationGroup
 }
 
@@ -134,6 +138,39 @@ func (p *Panel) Middleware(middleware ...web.Middleware) *Panel {
 	return p
 }
 
+// APIMiddleware appends middleware such as auth.Via to this panel's stateless
+// resource routes, before the middleware shared with panel pages.
+func (p *Panel) APIMiddleware(middleware ...web.Middleware) *Panel {
+	p.apiMiddleware = append(p.apiMiddleware, middleware...)
+
+	return p
+}
+
+// OpenAPI registers the caller's OpenAPI document alongside the resource API.
+func (p *Panel) OpenAPI(enabled bool) *Panel {
+	p.hasOpenAPI = enabled
+
+	return p
+}
+
+// ModifyOpenAPIUsing replaces the callback that customizes each caller's
+// document before it is served.
+func (p *Panel) ModifyOpenAPIUsing(modify func(ctx context.Context, document map[string]any) (map[string]any, error)) *Panel {
+	if modify == nil {
+		panic("filament: use WithoutModifyOpenAPIUsing to remove the OpenAPI callback")
+	}
+	p.modifyOpenAPI = modify
+
+	return p
+}
+
+// WithoutModifyOpenAPIUsing restores the generated document unchanged.
+func (p *Panel) WithoutModifyOpenAPIUsing() *Panel {
+	p.modifyOpenAPI = nil
+
+	return p
+}
+
 // NavigationGroups registers groups of the panel's navigation, after those
 // of earlier calls. Registered groups follow the ungrouped pages in this
 // order, with their labels and icons, and other groups follow them in the
@@ -153,7 +190,7 @@ func (p *Panel) Pages(pages ...*Page) *Panel {
 	return p
 }
 
-// Resources adds to this panel's resources without adding routes or pages.
+// Resources registers resources and captures their API settings for this panel.
 // Two resources in the same panel must not share a slug.
 func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 	if p.resources == nil {
@@ -166,6 +203,9 @@ func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 		}
 		resource.registerPanel(p)
 		p.resources[slug] = resource
+		if api := resource.resourceAPI(); api.enabled {
+			p.apis = append(p.apis, resourceAPI{resource, api})
+		}
 	}
 
 	return p
@@ -303,6 +343,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		app.Web(register)
 	} else {
 		app.Bare(register)
+	}
+	if p.hasOpenAPI || len(p.apis) > 0 {
+		app.API(p.registerAPIRoutes)
 	}
 	if registerAuthRoutes != nil {
 		// Laravel registers application web routes after package web routes.
@@ -558,8 +601,8 @@ func requireJSON(r *web.Request) error {
 type methodRequest struct {
 	// Component is the component's absolute key, such as `settings.city`.
 	Component string `json:"component"`
-	// Form is the owning form's absolute key, if supplied.
-	Form string `json:"form"`
+	// Form is the owning form's absolute key; an explicit empty key scopes a refresh to the page or surface.
+	Form *string `json:"form"`
 	// Method is the name of the method.
 	Method string `json:"method"`
 	// Arguments are the method's named arguments.

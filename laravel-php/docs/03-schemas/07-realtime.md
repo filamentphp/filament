@@ -175,4 +175,8 @@ The resource returns a `Record` containing only readable attributes. Give it an 
 
 Filament checks access and refreshes when joining or rejoining the channel and when the tab becomes visible. If the record disappears or you lose access, Filament removes the editor on the next check.
 
-Filament retries temporary failures up to three times for read-only components. Edit forms keep the draft and offer **Try again** after a failed refresh or **Refresh now** while disconnected.
+For read-only components without polling, Filament retries temporary failures in the background up to three times. A missed signal can leave the component out of date until the next refresh.
+
+When combined with [polling](polling), a temporary read-only refresh failure keeps the previous content until the next polling interval or real-time signal.
+
+Edit forms keep the draft and offer **Try again** after a failed refresh or **Refresh now** while disconnected.

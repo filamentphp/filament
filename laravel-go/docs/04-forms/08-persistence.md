@@ -577,6 +577,43 @@ With conflict protection enabled, `SaveUsing()` receives the merged values after
 
 If you make additional writes, check for conflicts atomically with each write yourself, even in the same transaction.
 
+### Replacing the insert of a new record
+
+You may replace only the insert of a new record using the `CreateUsing()` method. It receives the `Context`, the new record and the columns to write, which already hold the mapped attributes, `Value()` assignments and tenant relationship. Fill the record with the created row, such as to reuse an existing record:
+
+```go
+import (
+	"database/sql"
+	"errors"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+filament.NewModelPersistence[models.Post]().
+	CreateUsing(func(ctx *filament.Context, post *models.Post, attributes db.Values) error {
+		query, err := ctx.NewQuery[models.Post]()
+		if err != nil {
+			return err
+		}
+		existing, err := query.WhereEq("title", attributes["title"]).First(ctx)
+		if !errors.Is(err, sql.ErrNoRows) {
+			*post = existing
+
+			return err
+		}
+
+		return model.Create(ctx, post)
+	})
+```
+
+<DynamicSetting language="go" methods="CreateUsing()" expressions="none" />
+
+Look up existing records through `ctx.NewQuery()`: on a [tenant panel](../panels/tenancy), Filament rejects a record that belongs to another tenant. Updates still use the native write, and `SaveUsing()` takes precedence over `CreateUsing()`. Related records, and panels that link records to their tenant through a relationship other than `belongs_to` or `morph_to`, can't use `CreateUsing()`.
+
 ## Deleting a root record
 
 Persistence never deletes the form's own record. Delete it from an [action](../actions/overview) that looks up and authorizes the record itself.

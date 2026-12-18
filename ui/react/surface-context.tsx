@@ -31,3 +31,4 @@ export const SurfaceActivityContext = createContext<SurfaceActivity | null>(
     null,
 )
 export const MethodTransportContext = createContext<FormTransport | null>(null)
+export const RefreshScopeContext = createContext<string | null>(null)

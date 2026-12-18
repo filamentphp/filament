@@ -28,12 +28,12 @@ mod panel;
 pub mod persistence;
 pub mod props;
 pub mod realtime;
-#[cfg(feature = "database")]
 pub mod resources;
 pub mod schemas;
 mod size;
 mod slide_over_position;
 mod subject;
+pub mod tables;
 mod text_size;
 mod tree;
 mod upload;
@@ -72,7 +72,7 @@ pub use width::Width;
 pub mod __private {
     pub use crate::forms::{AfterStateUpdated, FieldTransform, RuleShortcut};
     #[cfg(feature = "database")]
-    pub use crate::forms::{DatabaseRuleSettings, ModifyRule};
+    pub use crate::forms::{DatabaseRuleSettings, ModifyQuery, ModifyRule};
     pub use laravel;
     pub use serde;
     pub use serde_json;

@@ -1,0 +1,683 @@
+package filament_test
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/filters"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/schema"
+	"go.laravel.com/web"
+	"go.laravel.com/webtest"
+	"golang.org/x/net/http/httpguts"
+)
+
+const apiMediaType = "application/vnd.api+json"
+
+func projectAPIClient(t *testing.T) func(caller string) *laraveltest.Client {
+	t.Helper()
+
+	type user struct {
+		ID int64
+		projectAccess
+		Outsider bool
+	}
+	projects := filament.NewResource[project]().
+		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[project]) *model.Builder[project] {
+			return query.WhereEq("organization_id", auth.User[user](ctx).Tenant)
+		}).
+		AuthorizeResourceUsing(func(ctx context.Context) error {
+			return auth.Allow(!auth.User[user](ctx).Blocked)
+		}).
+		AuthorizeRecordUsing(func(ctx context.Context, record *project) error {
+			return auth.Allow(auth.User[user](ctx).Manager || record.Status != "closed")
+		}).
+		Attributes([]filament.ResourceAttribute{
+			filament.NewAttribute("name").Sortable(true),
+			filament.NewAttribute("status"),
+			filament.NewAttribute("budget").Sortable(true).Readable(func(ctx context.Context) (bool, error) {
+				return auth.User[user](ctx).Manager, nil
+			}),
+		}).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{
+			filters.NewFilter("cost").Attribute("budget"),
+			filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
+		})).
+		Lists(map[string]*filament.RecordList{
+			"active":  filament.NewRecordList().Where("active", true).DefaultSort("name").Paginated(2, 5),
+			"summary": filament.NewRecordList(),
+		})
+	directory := filament.NewResource[project]().Slug("directory").
+		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[project]) *model.Builder[project] {
+			return query.WhereEq("organization_id", auth.User[user](ctx).Tenant)
+		}).
+		Table(tables.NewTable().Columns(
+			tables.NewTextColumn("name"),
+			tables.NewTextColumn("budget").Sortable(true),
+		).DefaultSort("budget").Paginated(2)).
+		API(filament.NewAPI().Only("name"))
+	catalog := filament.NewResource[project]().Slug("catalog").
+		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[project]) *model.Builder[project] {
+			return query.WhereEq("organization_id", auth.User[user](ctx).Tenant)
+		}).
+		Attributes([]filament.ResourceAttribute{
+			filament.NewAttribute("name").Sortable(true), filament.NewAttribute("status"), filament.NewAttribute("budget").Sortable(true),
+		}).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name"), tables.NewTextColumn("budget")).
+			DefaultSort("budget").DefaultSortDirection(db.Desc).Paginated(10)).
+		Lists(map[string]*filament.RecordList{
+			"active": filament.NewRecordList().ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
+				return query.WhereEq("active", true)
+			}).Paginated(2, 5),
+			"summary": filament.NewRecordList(),
+		}).
+		API(filament.NewAPI().RecordOnly("name", "budget").
+			DefaultList(filament.NewRecordList().Only("name", "status").Paginated(1, 3).Filters([]filament.ListFilter{
+				filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}}),
+			})).
+			Lists("active").
+			ModifyListUsing("active", func(list *filament.RecordList) *filament.RecordList {
+				return list.Only("name").Paginated(2, 3)
+			}).
+			ModifyListUsing("summary", func(*filament.RecordList) { panic("unexpected unpublished list read") }))
+	admit := func(caller *user) bool { return !caller.Outsider }
+	staff := filament.NewPanel("staff").Path("/admin").CanAccessPanel[user](admit).OpenAPI(true).
+		Resources(projects.API(func(api *filament.API) *filament.API {
+			return api.Only("name", "status").Lists("active").
+				AttributeSchema("status", map[string]any{"type": "string", "enum": []string{"open", "closed"}})
+		}), directory, catalog)
+	office := filament.NewPanel("office").CanAccessPanel[user](admit).OpenAPI(true).
+		Resources(projects.API(func(api *filament.API) { api.WithoutOnly().Lists().WithoutAttributeSchema("status") }))
+	client := newClient(t, staff, office).WithoutRedirects()
+
+	return func(caller string) *laraveltest.Client {
+		if caller == "guest" {
+			return client
+		}
+
+		return client.ActingAs(&user{
+			ID:            1,
+			projectAccess: projectAccess{Tenant: 7, Manager: caller == "manager", Blocked: caller == "blocked"},
+			Outsider:      caller == "outsider",
+		})
+	}
+}
+
+func TestResourceAPIReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
+	var cases []struct {
+		Path        string
+		Caller      string
+		Status      int
+		Field       string
+		JSON        map[string]any
+		Accept      string
+		ContentType string
+		Unmatched   bool
+	}
+	var fixture struct{ Projects []db.Values }
+	for path, target := range map[string]any{"api-reads.json": &cases, "reads.json": &fixture} {
+		data, err := os.ReadFile("../../conformance/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, target); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	client := projectAPIClient(t)
+	if err := db.Table("projects").Insert(client("guest").Context(), fixture.Projects...); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range cases {
+		caller := cmp.Or(test.Caller, "manager")
+		t.Log(caller, test.Path, test.Accept, test.ContentType)
+		request := client(caller).WithHeader("Accept", cmp.Or(test.Accept, apiMediaType))
+		if test.ContentType != "" {
+			request = request.WithHeader("Content-Type", test.ContentType)
+		}
+		response := request.Get(test.Path).AssertStatus(test.Status)
+		if test.Unmatched {
+			continue
+		}
+		assertAPIHeaders(t, response)
+		if test.JSON != nil {
+			response.AssertExactJSON(test.JSON)
+		}
+		if test.Field != "" {
+			response.AssertStatus(http.StatusBadRequest).AssertExactJSON(invalidSelectionDocument(test.Field))
+		} else if test.Status >= 400 {
+			response.AssertJSONPath("errors.0.status", strconv.Itoa(test.Status)).
+				AssertJSONPath("errors.0.title", http.StatusText(test.Status))
+		}
+	}
+}
+
+func assertAPIHeaders(t *testing.T, response *webtest.Response) {
+	t.Helper()
+	response.AssertHeader("Content-Type", apiMediaType)
+	// Laravel's CORS middleware adds a separate Vary: Origin header.
+	if vary := response.Header.Values("Vary"); !httpguts.HeaderValuesContainsToken(vary, "Accept") {
+		t.Fatalf("got Vary: %v, want it to include Accept", vary)
+	}
+}
+
+func invalidSelectionDocument(field string) map[string]any {
+	return map[string]any{"errors": []map[string]any{{
+		"status": "400", "title": "Invalid selection.", "source": map[string]string{"parameter": field},
+	}}}
+}
+
+func TestResourceAPIRequiresAGuardBeforeSharedAuthenticationMiddleware(t *testing.T) {
+	panel := filament.NewPanel("staff").Middleware(auth.Authenticate{}).
+		Resources(filament.NewResource[project]().API(true))
+	newClient(t, panel).Get("/api/staff/projects").AssertUnauthorized()
+}
+
+func TestResourceAPINegotiatesBeforePanelMiddlewareAndPreservesItsErrorHeaders(t *testing.T) {
+	panel := filament.NewPanel("staff").Resources(filament.NewResource[project]().API(true)).
+		APIMiddleware(web.MiddlewareFunc(func(*web.Request, web.Next) *web.Response {
+			return web.Abortf(http.StatusTooManyRequests, "Internal limit").WithHeader("Retry-After", "60")
+		}))
+	client := newClient(t, panel)
+	const path = "/api/staff/projects"
+	client.WithHeader("Accept", apiMediaType+";q=0.000, */*").Get(path).
+		AssertStatus(http.StatusNotAcceptable).AssertHeaderMissing("Retry-After")
+	client.WithHeader("Content-Type", apiMediaType+";q=1").Get(path).
+		AssertStatus(http.StatusUnsupportedMediaType).AssertHeaderMissing("Retry-After")
+	response := client.WithHeader("Content-Type", "text/plain").
+		WithHeader("Accept", apiMediaType+`;profile="https://example.org/one,two;three";q=0.001`).Get(path)
+	assertAPIHeaders(t, response)
+	response.AssertStatus(http.StatusTooManyRequests).AssertHeader("Retry-After", "60").
+		AssertExactJSON(map[string]any{"errors": []map[string]string{{"status": "429", "title": "Too Many Requests"}}})
+}
+
+func TestResourceAPIRunsTheRequestGuardBeforeCommonMiddlewareAndPanelChecksWithoutASession(t *testing.T) {
+	guard := auth.Via(func(r *web.Request) (*panelUser, error) {
+		if r.HasSession() {
+			return nil, errors.New("unexpected session")
+		}
+		switch r.BearerToken() {
+		case "verified":
+			return &panelUser{ID: 1, Membership: "staff", EmailVerifiedAt: new(time.Now())}, nil
+		case "unverified", "outsider", "exempt":
+			return &panelUser{ID: 2, Membership: r.BearerToken()}, nil
+		}
+
+		return nil, nil
+	})
+	panel := filament.NewPanel("staff").Login[panelUser]().EmailVerification().
+		RequiresEmailVerification(func(user *panelUser) bool { return user.Membership == "unverified" }).
+		CanAccessPanel(func(user *panelUser) bool { return user.Membership != "outsider" }).
+		Middleware(auth.Authenticate{}).APIMiddleware(guard).OpenAPI(true).
+		Resources(filament.NewResource[project]().API(true))
+	client := newClient(t, panel).WithoutRedirects()
+	for _, path := range []string{"/api/staff/projects", "/api/staff/openapi.json"} {
+		client.Get(path).AssertUnauthorized().AssertHeaderMissing("Location").AssertHeaderMissing("Set-Cookie")
+		client.WithToken("outsider").Get(path).AssertForbidden()
+		client.WithToken("unverified").Get(path).AssertForbidden().AssertHeaderMissing("Location").AssertHeaderMissing("Set-Cookie")
+		client.WithToken("verified").Get(path).AssertOK().AssertHeaderMissing("Set-Cookie")
+		client.WithToken("exempt").Get(path).AssertOK()
+	}
+	client.ActingAs(&panelUser{ID: 1}).Get("/staff/dashboard").AssertOK()
+}
+
+func TestResourceAPISettingsAreCapturedPerPanelWithoutReplacingTheResource(t *testing.T) {
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+		Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().Where("active", true)})
+	private := filament.NewPanel("private").Resources(projects)
+	settings := filament.NewAPI().DefaultList(false).Lists("active").Only()
+	projects.API(settings)
+	settings.Lists().WithoutOnly()
+	named := filament.NewPanel("named").Resources(projects.API(func(api *filament.API) { api.Record(false) }))
+	disabled := filament.NewPanel("disabled").Resources(projects.API(false))
+	keys := filament.NewPanel("keys").Resources(projects.API(func(api *filament.API) *filament.API {
+		api.Record(true)
+
+		return nil
+	}))
+	defaults := filament.NewPanel("defaults").Resources(
+		projects.API(filament.NewAPI().Enabled(false)).API(true),
+		filament.NewResource[project]().Slug("lookup").WithoutList().API(true),
+	)
+	for _, panel := range []*filament.Panel{private, named, disabled, keys, defaults} {
+		if registered, err := panel.Resource("projects"); err != nil || registered != projects {
+			t.Fatalf("got %p, %v, want the original resource %p", registered, err, projects)
+		}
+	}
+	client := newClient(t, private, named, disabled, keys, defaults)
+	if err := model.Create(client.Context(), &project{ID: 1, Name: "Oak", Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/api/defaults/projects").AssertUnauthorized()
+	reader := client.ActingAs(&panelUser{ID: 1})
+	for _, path := range []string{
+		"/api/private/projects", "/api/private/projects/1", "/api/disabled/projects/lists/active",
+		"/api/named/projects", "/api/named/projects/1", "/api/defaults/projects/lists/active", "/api/defaults/lookup",
+	} {
+		reader.Get(path).AssertNotFound()
+	}
+	reader.Get("/api/named/projects/lists/active").AssertOK().AssertJSONPath("data.0.attributes", map[string]any{})
+	reader.Get("/api/keys/projects/1").AssertOK().AssertJSONPath("data.attributes", map[string]any{})
+	reader.Get("/api/defaults/lookup/1").AssertOK().AssertJSONPath("data.id", "1")
+	reader.Get("/api/defaults/projects/1").AssertOK().AssertJSONPath("data.attributes.name", "Oak")
+	reader.Get("/api/defaults/projects").AssertOK().AssertJSONPath("data.0.attributes.name", "Oak")
+}
+
+func TestResourceAPIRouteSettingsCanBeResetWithoutChangingEarlierPanelsOrDirectReads(t *testing.T) {
+	list := filament.NewRecordList().Only("status", "budget").Paginated(1)
+	settings := filament.NewAPI().Only("name", "status").RecordOnly("name", "budget").
+		DefaultList(false).DefaultList(list).Lists("active").
+		ModifyListUsing("active", func(*filament.RecordList) { panic("replaced callback") }).
+		ModifyListUsing("active", func(list *filament.RecordList) *filament.RecordList {
+			list.Only()
+
+			return nil
+		})
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("name"), filament.NewAttribute("status"), filament.NewAttribute("budget"),
+	}).Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().Where("active", true)}).API(settings)
+	staff := filament.NewPanel("staff").Resources(projects)
+	list.Only("name").Paginated(5)
+	settings.ModifyListUsing("active", func(list *filament.RecordList) { list.Only("status") })
+	office := filament.NewPanel("office").Resources(projects.API(func(api *filament.API) {
+		api.WithoutRecordOnly().DefaultList(true).WithoutModifyListUsing("active")
+	}))
+	client := newClient(t, staff, office).ActingAs(&panelUser{ID: 1})
+	if err := model.Create(client.Context(), &project{ID: 1, Name: "Oak", Active: true, Status: "open", Budget: 10}); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/api/staff/projects/1").AssertOK().AssertJSONPath("data.attributes", map[string]string{"name": "Oak"})
+	client.Get("/api/staff/projects").AssertOK().AssertJSONPath("meta.perPage", 1).AssertJSONPath("data.0.attributes", map[string]string{"status": "open"})
+	client.Get("/api/staff/projects/lists/active").AssertOK().AssertJSONPath("data.0.attributes", map[string]any{})
+	attributes := map[string]string{"name": "Oak", "status": "open"}
+	client.Get("/api/office/projects/1").AssertOK().AssertJSONPath("data.attributes", attributes)
+	client.Get("/api/office/projects").AssertOK().AssertJSONPath("meta.perPage", 10).AssertJSONPath("data.0.attributes", attributes)
+	client.Get("/api/office/projects/lists/active").AssertOK().AssertJSONPath("data.0.attributes", attributes)
+	page, err := projects.Paginate(client.Context(), filament.ListOptions{List: "active"})
+	if err != nil || page.PerPage() != 10 || len(page.Items()[0].Attributes) != 3 {
+		t.Fatalf("got %+v, %v, want the unmodified named list", page, err)
+	}
+}
+
+func TestResourceAPIListOverridesAndOpenAPIUseFreshSettingsForEachCaller(t *testing.T) {
+	failure := errors.New("membership unavailable")
+	configure := func(ctx context.Context, list *filament.RecordList) (*filament.RecordList, error) {
+		switch auth.User[panelUser](ctx).Membership {
+		case "unavailable":
+			return nil, failure
+		case "manager":
+			return list, nil
+		default:
+			return list.Only("name"), nil
+		}
+	}
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("name"), filament.NewAttribute("status"),
+	}).Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().Where("active", true)}).
+		API(filament.NewAPI().DefaultList(configure).Lists("active").ModifyListUsing("active", configure))
+	staff := filament.NewPanel("staff").OpenAPI(true).Resources(projects)
+	office := filament.NewPanel("office").OpenAPI(true).Resources(projects.API(func(api *filament.API) {
+		api.DefaultList(true).WithoutModifyListUsing("active")
+	}))
+	client := newClient(t, staff, office)
+	if err := model.Create(client.Context(), &project{ID: 1, Name: "Oak", Active: true, Status: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		panel, membership string
+		attributes        map[string]string
+		fields            []string
+	}{
+		{"staff", "member", map[string]string{"name": "Oak"}, []string{"name"}},
+		{"staff", "manager", map[string]string{"name": "Oak", "status": "open"}, []string{"name", "status"}},
+		{"office", "member", map[string]string{"name": "Oak", "status": "open"}, []string{"name", "status"}},
+	} {
+		reader := client.ActingAs(&panelUser{ID: 1, Membership: test.membership})
+		prefix := "/api/" + test.panel
+		document := reader.Get(prefix + "/openapi.json").AssertOK().JSON[map[string]any]()
+		for _, path := range []string{prefix + "/projects", prefix + "/projects/lists/active"} {
+			reader.Get(path).AssertOK().AssertJSONPath("data.0.attributes", test.attributes)
+			operation := openAPIObject(document, "paths", path, "get")
+			assertKeys(t, openAPIObject(responseSchema(operation, "200"), "properties", "data", "items", "properties", "attributes", "properties"), test.fields...)
+		}
+	}
+	for _, path := range []string{"/api/staff/projects", "/api/staff/projects/lists/active", "/api/staff/openapi.json"} {
+		client.ActingAs(&panelUser{ID: 1, Membership: "unavailable"}).Get(path).AssertInternalServerError().AssertError(failure)
+	}
+}
+
+func TestResourceAPIRejectsNilListSettings(t *testing.T) {
+	for name, configure := range map[string]func(){
+		"default": func() { filament.NewAPI().DefaultList((*filament.RecordList)(nil)) },
+		"named":   func() { filament.NewAPI().ModifyListUsing("active", (func(*filament.RecordList))(nil)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("expected a configuration error")
+				}
+			}()
+			configure()
+		})
+	}
+}
+
+func TestResourceAPIOverridesCannotWidenExplicitListSelections(t *testing.T) {
+	source := filament.NewRecordList().Only("name", "status").Sorts("name").Paginated(2, 5).Filters([]filament.ListFilter{
+		filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
+		filters.NewSelectFilter("stage").Attribute("status").Options([][2]string{{"open", "Open"}}),
+		filters.NewFilter("match").Attribute("name"),
+	})
+	override := filament.NewRecordList().Only("name", "status", "budget").Sorts("name", "status").Paginated(5, 10).Filters([]filament.ListFilter{
+		filters.NewSelectFilter("status").Options([][2]string{{"draft", "Draft"}, {"open", "Open"}}),
+		filters.NewFilter("stage").Attribute("status"),
+		filters.NewFilter("match").Attribute("status"),
+		filters.NewFilter("name"),
+	})
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("name").Sortable(true), filament.NewAttribute("status").Sortable(true), filament.NewAttribute("budget"),
+	}).List(source).Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().Where("active", true)}).
+		API(filament.NewAPI().DefaultList(override).Lists("active").ModifyListUsing("active", func(*filament.RecordList) *filament.RecordList {
+			return override
+		}))
+	client := newClient(t, filament.NewPanel("staff").OpenAPI(true).Resources(projects)).ActingAs(&panelUser{ID: 1})
+	document := client.Get("/api/staff/openapi.json").AssertOK().JSON[map[string]any]()
+	for _, path := range []string{"/api/staff/projects", "/api/staff/projects/lists/active"} {
+		parameters := parameterSchemas(t, openAPIObject(document, "paths", path, "get"))
+		assertKeys(t, parameters, "fields[projects]", "filter[stage]", "filter[status]", "sort", "page[number]", "page[size]")
+		assertJSONEqual(t, openAPIObject(parameters, "fields[projects]", "items")["enum"], []string{"name", "status"})
+		assertJSONEqual(t, openAPIObject(parameters, "filter[status]")["enum"], []string{"open"})
+		assertJSONEqual(t, openAPIObject(parameters, "filter[stage]")["enum"], []string{"open"})
+		assertJSONEqual(t, openAPIObject(parameters, "sort")["enum"], []string{"name", "-name"})
+		assertJSONEqual(t, openAPIObject(parameters, "page[size]")["enum"], []int{5})
+		client.Get(path+"?filter[status]=open&sort=name").AssertOK().AssertJSONPath("meta.perPage", 5)
+		for _, query := range []string{"sort=status", "page[size]=10", "filter[status]=closed", "filter[status]=draft", "filter[stage]=closed", "filter[name]=Oak", "filter[match]=open"} {
+			client.Get(path + "?" + query).AssertStatus(http.StatusBadRequest)
+		}
+	}
+	for _, invalid := range []*filament.RecordList{
+		filament.NewRecordList().Paginated(1),
+		filament.NewRecordList().Paginated(2, 5).DefaultPaginationPageOption(2),
+		filament.NewRecordList().Only("name").DefaultSort("status"),
+	} {
+		projects.List(invalid)
+		client.Get("/api/staff/projects?sort=name").AssertInternalServerError()
+		client.Get("/api/staff/openapi.json").AssertInternalServerError()
+	}
+}
+
+func TestResourceAPIKeepsCustomFilterComparisonsWhenNarrowingChoices(t *testing.T) {
+	stage := filters.NewSelectFilter("stage").Attribute("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}, {"draft", "Draft"}})
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), filament.NewAttribute("status")}).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{
+			&projectNameFilter{filters.NewFilter("name")}, &projectStageFilter{stage},
+		})).Lists(map[string]*filament.RecordList{"active": filament.NewRecordList()}).
+		API(filament.NewAPI().DefaultList(filament.NewRecordList().Filters(func(_ context.Context, inherited []filament.ListFilter) ([]filament.ListFilter, error) {
+			return inherited, nil
+		})).Lists("active").ModifyListUsing("active", func(list *filament.RecordList) {
+			list.Filters([]filament.ListFilter{
+				filters.NewFilter("name"),
+				filters.NewSelectFilter("stage").Attribute("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
+			})
+		}))
+	client := newClient(t, filament.NewPanel("staff").Resources(projects)).ActingAs(&panelUser{ID: 1})
+	if err := model.Create(client.Context(), &project{ID: 1, Name: "Oak", Status: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/staff/projects", "/api/staff/projects/lists/active"} {
+		client.Get(path+"?filter[name]=oak&filter[stage]=open").AssertOK().AssertJSONPath("data.0.id", "1")
+		client.Get(path + "?filter[name]=Oak").AssertStatus(http.StatusBadRequest)
+		client.Get(path + "?filter[stage]=closed").AssertStatus(http.StatusBadRequest)
+	}
+	client.Get("/api/staff/projects?filter[stage]=draft").AssertOK()
+	client.Get("/api/staff/projects/lists/active?filter[stage]=draft").AssertStatus(http.StatusBadRequest)
+}
+
+func TestResourceAPIEnforcesCustomOverrideComparisonsWithoutReplacingSourceValues(t *testing.T) {
+	loads := 0
+	stage := filters.NewSelectFilter("stage").Attribute("status").Options(func(context.Context) ([]forms.SelectOption, error) {
+		loads++
+
+		return []forms.SelectOption{forms.NewSelectOption("open", "Open"), forms.NewSelectOption("closed", "Closed")}, nil
+	})
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), filament.NewAttribute("status")}).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewFilter("name"), stage})).
+		API(filament.NewAPI().DefaultList(filament.NewRecordList().Filters([]filament.ListFilter{
+			&projectNameFilter{filters.NewFilter("name")}, &projectStageFilter{stage},
+		})))
+	client := newClient(t, filament.NewPanel("staff").Resources(projects)).ActingAs(&panelUser{ID: 1})
+	if err := model.Create(client.Context(), &project{ID: 1, Name: "oak", Status: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/api/staff/projects?filter[name]=Oak").AssertStatus(http.StatusBadRequest)
+	client.Get("/api/staff/projects?filter[stage]=closed").AssertStatus(http.StatusBadRequest)
+	client.Get("/api/staff/projects?filter[name]=oak&filter[stage]=open").AssertOK().AssertJSONPath("data.0.id", "1")
+	if loads != 1 {
+		t.Fatalf("got %d option loads, want one for the accepted comparison", loads)
+	}
+}
+
+func TestResourceAPISnapshotsFixedFiltersForEachDefaultListWithoutLoadingChoices(t *testing.T) {
+	loads := 0
+	status := filters.NewSelectFilter("status").Options(func(context.Context) ([]forms.SelectOption, error) {
+		loads++
+
+		return []forms.SelectOption{forms.NewSelectOption("open", "Open")}, nil
+	})
+	list := filament.NewRecordList().Filters([]filament.ListFilter{status})
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("status")})
+	api := filament.NewAPI()
+	staff := filament.NewPanel("staff").OpenAPI(true).Resources(projects.API(api.DefaultList(list)))
+	status.Options([][2]string{{"closed", "Closed"}})
+	office := filament.NewPanel("office").OpenAPI(true).Resources(projects.API(api.DefaultList(list)))
+	status.Options([][2]string{{"draft", "Draft"}})
+	client := newClient(t, staff, office).ActingAs(&panelUser{ID: 1})
+	if loads != 0 {
+		t.Fatalf("got %d option loads at registration, want none", loads)
+	}
+	for panel, choice := range map[string]string{"staff": "open", "office": "closed"} {
+		prefix := "/api/" + panel
+		client.Get(prefix + "/projects?filter[status]=" + choice).AssertOK()
+		client.Get(prefix + "/projects?filter[status]=draft").AssertStatus(http.StatusBadRequest)
+		document := client.Get(prefix + "/openapi.json").AssertOK().JSON[map[string]any]()
+		parameters := parameterSchemas(t, openAPIObject(document, "paths", prefix+"/projects", "get"))
+		assertJSONEqual(t, openAPIObject(parameters, "filter[status]")["enum"], []string{choice})
+	}
+	if loads != 3 {
+		t.Fatalf("got %d option loads, want one for each staff request", loads)
+	}
+}
+
+func TestResourceAPIResolvesNamedSettingsOnceWhenNeededAndDoesNotQueryForOpenAPI(t *testing.T) {
+	calls := map[string]int{}
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("status")}).
+		Lists(map[string]*filament.RecordList{
+			"active": filament.NewRecordList().PaginationPageOptions(func(context.Context) ([]int, error) {
+				calls["sizes"]++
+
+				return []int{1, 5}, nil
+			}).Filters(func(context.Context, []filament.ListFilter) ([]filament.ListFilter, error) {
+				calls["filters"]++
+
+				return []filament.ListFilter{filters.NewSelectFilter("status").Options(func(context.Context) ([]forms.SelectOption, error) {
+					calls["choices"]++
+
+					return []forms.SelectOption{forms.NewSelectOption("open", "Open")}, nil
+				})}, nil
+			}),
+		}).API(filament.NewAPI().Lists("active").ModifyListUsing("active", func(list *filament.RecordList) {
+		calls["builder"]++
+		list.Paginated(1, 2).Filters(func(_ context.Context, inherited []filament.ListFilter) ([]filament.ListFilter, error) {
+			calls["amend"]++
+
+			return inherited, nil
+		}).ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
+			calls["query"]++
+
+			return query.WhereEq("active", true)
+		})
+	}))
+	client := newClient(t, filament.NewPanel("staff").OpenAPI(true).Resources(projects)).ActingAs(&panelUser{ID: 1})
+	const path = "/api/staff/projects/lists/active"
+	client.Get("/api/staff/projects").AssertOK()
+	client.Get(path + "?invalid=1").AssertStatus(http.StatusBadRequest)
+	projects.AuthorizeResourceUsing(func(context.Context) error { return auth.Deny("Not allowed") })
+	client.Get(path).AssertForbidden()
+	assertJSONEqual(t, calls, map[string]int{})
+	projects.AuthorizeResourceUsing(func(context.Context) error { return nil })
+	client.Get(path).AssertOK()
+	assertJSONEqual(t, calls, map[string]int{"builder": 1, "sizes": 1, "filters": 1, "amend": 1, "query": 1})
+	client.Get(path + "?filter[status]=open").AssertOK()
+	assertJSONEqual(t, calls, map[string]int{"builder": 2, "sizes": 2, "filters": 2, "amend": 2, "query": 2, "choices": 1})
+	client.Get("/api/staff/openapi.json").AssertOK()
+	assertJSONEqual(t, calls, map[string]int{"builder": 3, "sizes": 3, "filters": 3, "amend": 3, "query": 2, "choices": 2})
+}
+
+func TestResourceAPIRoundTripsPointerKeysAndOmitsReservedAndInvalidAttributesOnlyOnHTTPReads(t *testing.T) {
+	type article struct {
+		ID    *string
+		Type  string
+		Note  string `db:"_note"`
+		Title string
+	}
+	articles := filament.NewResource[article]().API(true).
+		Attributes([]filament.ResourceAttribute{
+			filament.NewAttribute("id").Sortable(true), filament.NewAttribute("type"),
+			filament.NewAttribute("_note"), filament.NewAttribute("title"),
+		}).List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewFilter("type")}))
+	client := newClient(t, filament.NewPanel("staff").Resources(articles)).ActingAs(&panelUser{ID: 1})
+	ctx := client.Context()
+	if err := schema.Create(ctx, "articles", func(columns *schema.Blueprint) {
+		columns.Temporary()
+		columns.String("id").Primary()
+		columns.String("type")
+		columns.String("_note")
+		columns.String("title")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(ctx, &article{ID: new("007"), Type: "news", Note: "Draft", Title: "Elm"}); err != nil {
+		t.Fatal(err)
+	}
+	object := map[string]any{"type": "articles", "id": "007", "attributes": map[string]string{"title": "Elm"}}
+	list := client.Get("/api/staff/articles?filter[type]=news&sort=-id&fields[articles]=id,type,title").AssertOK().AssertJSONPath("data.0", object)
+	page := list.JSON[struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}]()
+	client.Get("/api/staff/articles/" + page.Data[0].ID).AssertOK().AssertExactJSON(map[string]any{"data": object})
+
+	record, err := articles.Find(ctx, "007")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, record.Attributes, map[string]string{"id": "007", "type": "news", "_note": "Draft", "title": "Elm"})
+}
+
+type apiProjectID int64
+
+func (id apiProjectID) MarshalText() ([]byte, error) {
+	return []byte(fmt.Sprintf("project-%d", id)), nil
+}
+
+func (id *apiProjectID) UnmarshalText(text []byte) error {
+	_, err := fmt.Sscanf(string(text), "project-%d", id)
+
+	return err
+}
+
+func TestResourceAPIRoundTripsKeysWithACustomTextEncoding(t *testing.T) {
+	row := project{ID: 42, Name: "Elm"}
+	type project struct {
+		ID   apiProjectID
+		Name string
+	}
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).API(true)
+	client := newClient(t, filament.NewPanel("staff").Resources(projects)).ActingAs(&panelUser{ID: 1})
+	if err := model.Create(client.Context(), &row); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/api/staff/projects").AssertOK().AssertJSONPath("data.0.id", "project-42")
+	client.Get("/api/staff/projects/project-42").AssertOK().AssertJSONPath("data.id", "project-42").AssertJSONPath("data.attributes.name", "Elm")
+}
+
+func TestResourceAPIRejectsMalformedAndDuplicateParametersBeforeLoadingListSettings(t *testing.T) {
+	projects := filament.NewResource[project]().API(true).
+		List(filament.NewRecordList().Filters(func(context.Context, []filament.ListFilter) ([]filament.ListFilter, error) {
+			return nil, errors.New("unexpected list read")
+		}))
+	client := newClient(t, filament.NewPanel("staff").Resources(projects)).ActingAs(&panelUser{ID: 1})
+	for _, test := range []struct{ query, field string }{
+		{"sort=", "sort"},
+		{"filter[status]=open&filter%5Bstatus%5D=closed", "filter[status]"},
+		{"filter[status]=%ff", "query"},
+		{"fields[projects]=name,%20status", "fields[projects]"},
+		{"fields[projects]=owner.name", "fields[projects]"},
+		{"tenant=9", "tenant"},
+	} {
+		client.Get("/api/staff/projects?" + test.query).AssertStatus(http.StatusBadRequest).AssertExactJSON(invalidSelectionDocument(test.field))
+	}
+}
+
+func TestResourceAPIReturnsNativeDenialsAndPropagatesPolicyAndListFailures(t *testing.T) {
+	failure := errors.New("policy unavailable")
+	denial := fmt.Errorf("restricted: %w", auth.DenyWithStatus(http.StatusLocked))
+	projects := filament.NewResource[project]().API(true).
+		AuthorizeResourceUsing(func(context.Context) error { return denial })
+	client := newClient(t, filament.NewPanel("staff").OpenAPI(true).Resources(projects)).ActingAs(&panelUser{ID: 1})
+	client.Get("/api/staff/openapi.json").AssertOK().AssertJSONPath("paths", map[string]any{})
+	client.Get("/api/staff/projects").AssertStatus(http.StatusLocked).AssertError(denial).
+		AssertExactJSON(map[string]any{"errors": []map[string]string{{"status": "423", "title": "Locked"}}})
+	denial = fmt.Errorf("restricted: %w", auth.Deny("Managers only."))
+	client.Get("/api/staff/projects").AssertForbidden().AssertError(denial).
+		AssertExactJSON(map[string]any{"errors": []map[string]string{{"status": "403", "title": "Forbidden", "detail": "Managers only."}}})
+	client.Get("/api/staff/projects/1").AssertNotFound()
+	projects.AuthorizeResourceUsing(func(context.Context) error { return failure })
+	client.Get("/api/staff/openapi.json").AssertInternalServerError().AssertError(failure)
+	response := client.Get("/api/staff/projects/1").AssertInternalServerError().AssertError(failure).
+		AssertExactJSON(map[string]any{"errors": []map[string]string{{"status": "500", "title": "Internal Server Error"}}})
+	assertAPIHeaders(t, response)
+	projects.AuthorizeResourceUsing(func(context.Context) error { return nil }).
+		List(filament.NewRecordList().Filters(func(context.Context, []filament.ListFilter) ([]filament.ListFilter, error) {
+			return nil, failure
+		}))
+	client.Get("/api/staff/projects?filter[status]=open").AssertInternalServerError().AssertError(failure)
+	client.Get("/api/staff/openapi.json").AssertInternalServerError().AssertError(failure)
+}
+
+func TestResourceAPIRejectsInvalidRouteSegmentsAndAmbiguousOrMissingListsAtStartup(t *testing.T) {
+	projects := filament.NewResource[project]().API(true).Lists(map[string]*filament.RecordList{
+		"active": filament.NewRecordList(), "a/b": filament.NewRecordList(),
+	})
+	for _, panel := range []*filament.Panel{
+		filament.NewPanel("sta.ff").Resources(projects),
+		filament.NewPanel("staff").Resources(filament.NewResource[project]().Slug("{slug}").API(true)),
+		filament.NewPanel("staff").Resources(filament.NewResource[project]().Slug("_projects").API(true)),
+		filament.NewPanel("staff").Resources(filament.NewResource[project]().Slug("projects-").API(true)),
+		filament.NewPanel("staff").Resources(projects.API(filament.NewAPI().Lists("a/b"))),
+		filament.NewPanel("staff").Resources(projects.API(filament.NewAPI().Lists("active", "active"))),
+		filament.NewPanel("staff").Resources(projects.API(filament.NewAPI().Lists("missing"))),
+	} {
+		if err := startupError(panel); err == nil || !strings.Contains(err.Error(), "API") {
+			t.Fatalf("got %v, want an API configuration error", err)
+		}
+	}
+}

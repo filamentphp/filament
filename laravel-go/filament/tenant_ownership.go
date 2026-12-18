@@ -186,6 +186,28 @@ func (o *tenantOwnership[T]) associate(record *T) error {
 	return nil
 }
 
+// linksAfterInsert reports whether attach links a new record to the tenant.
+func (o *tenantOwnership[T]) linksAfterInsert() bool {
+	switch o.kind {
+	case "belongs_to_many", "morph_to_many", "morphed_by_many", "has_one", "has_many", "morph_one", "morph_many":
+		return true
+	}
+
+	return false
+}
+
+// ownedValues returns the columns of record that associate set.
+func (o *tenantOwnership[T]) ownedValues(record *T) db.Values {
+	values := db.Values{}
+	for _, field := range db.Fields(reflect.TypeFor[T]()) {
+		if o.ownsColumn(field.Column) {
+			values[field.Column] = field.Value(reflect.ValueOf(record).Elem()).Interface()
+		}
+	}
+
+	return values
+}
+
 func (o *tenantOwnership[T]) attach(ctx context.Context, record *T) error {
 	switch o.kind {
 	case "belongs_to_many", "morph_to_many", "morphed_by_many":

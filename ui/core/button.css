@@ -53,6 +53,14 @@
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
     outline-offset: 0;
 
+    &:not(.fi-btn-icon-only, :has(> .fi-btn-label)) > .fi-icon {
+        color: var(--gray-400);
+
+        .dark & {
+            color: var(--gray-500);
+        }
+    }
+
     &:hover:not(:disabled, [aria-disabled='true'], :focus-visible) {
         outline-color: var(--fi-control-hover-ring-color);
     }

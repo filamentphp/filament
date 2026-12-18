@@ -142,6 +142,8 @@ export interface SchemaComponentProps {
     'text-entry': TextEntryProps
     'repeatable-entry': RepeatableEntryProps
     'repeatable-item': Record<string, never>
+    table: TableProps
+    'text-column': TextColumnProps
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
@@ -160,6 +162,22 @@ export interface RealtimeSubscription {
     scope: string
 }
 
+/** One target's outcome in a read-only `filament:refresh` batch. */
+export interface RefreshResult {
+    component: string
+    /** @asType integer */
+    status: number
+    result: SchemaComponent | null
+}
+
+/**
+ * Milliseconds between completed read-only refreshes.
+ * @asType integer
+ * @minimum 1
+ * @maximum 2147483647
+ */
+export type PollingInterval = number
+
 /**
  * One component of a schema: its `type`, which selects the React component
  * that renders it, that component's `props`, and any child components.
@@ -176,6 +194,7 @@ export type BuiltInSchemaComponent = {
         key?: string
         hidden?: false
         realtime?: RealtimeSubscription
+        pollingInterval?: PollingInterval
         /**
          * An expression that hides the component in the browser while it's
          * `true`, as the user changes the form. The server applies it too.
@@ -206,6 +225,7 @@ export interface CustomSchemaComponent {
     key?: string
     hidden?: false
     realtime?: RealtimeSubscription
+    pollingInterval?: PollingInterval
     hiddenWhen?: Expression
     itemsFrom?: string
     props: Record<string, unknown>
@@ -753,6 +773,30 @@ export interface TableColumn {
     alignment: Alignment
     verticalAlignment: VerticalAlignment
     width: string | null
+}
+
+/** One page of a `table`, also returned by its `getRecords` method. */
+export interface TableProps {
+    extraAttributes?: ExtraAttributes
+    columns: { name: string; label: string; sortable: boolean }[]
+    /** Each record keeps its exact key and one cell per column, in column order. */
+    records: { key: string; cells: SchemaComponent[] }[]
+    filters: SchemaComponent[]
+    /** The requested column, or `null` to use the server's default order. */
+    sort: string | null
+    direction: 'asc' | 'desc'
+    page: number
+    perPage: number
+    /** An empty list disables pagination. */
+    paginationPageOptions: number[]
+    total: number
+    /** On an empty `getRecords` response, the slot rendered against the current form state. */
+    emptyState?: SchemaComponent[]
+    hasRecordUrl: boolean
+}
+
+export interface TextColumnProps {
+    state: string | number | boolean | null
 }
 
 /** The `props` of an `unordered-list`. Each component in its `schema` is one item. */

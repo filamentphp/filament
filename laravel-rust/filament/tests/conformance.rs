@@ -18,6 +18,8 @@ mod section_slots;
 mod select_defaults;
 #[path = "conformance/subjects.rs"]
 mod subjects;
+#[path = "conformance/tables.rs"]
+mod tables;
 #[path = "common/user.rs"]
 mod user;
 
@@ -40,8 +42,8 @@ use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Center, Component, CustomComponent, EmptyState, HeadingLevel, Method, Section,
-    Span, TableColumn, Text, UnorderedList,
+    Breakpoint, Center, Component, CustomComponent, EmptyState, HeadingLevel, Method, Modal,
+    Section, Span, TableColumn, Text, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, Heroicon, HtmlString, IconPosition,
@@ -266,6 +268,69 @@ fn fixture() -> Panel {
             ],
         )
         .fill_using(|_| async { Ok(json!({"rows": [{"code": "  row  "}]})) })]),
+        Page::new("polling").content((
+            Text::new("Revenue")
+                .key("total")
+                .poll(Duration::from_secs(10)),
+            Text::new("Static")
+                .key("static")
+                .poll(Duration::from_secs(60))
+                .without_polling(),
+            recording(
+                "filters",
+                vec![
+                    TextInput::new("period")
+                        .default("month")
+                        .after_state_updated(|context: Context| async move {
+                            context.set("period", "hook-ran");
+                            Ok(())
+                        })
+                        .into(),
+                    Text::new(|context: Context| async move {
+                        Ok(context.get_string("period").unwrap_or_default())
+                    })
+                    .key("amount")
+                    .poll(|context: Context| async move {
+                        Ok(match context.get_string("period").as_deref() {
+                            Some("stopped") => None,
+                            Some("year") => Some(Duration::from_secs(30)),
+                            _ => Some(Duration::from_secs(5)),
+                        })
+                    })
+                    .hidden(|context: Context| async move {
+                        Ok(context.get_string("period").as_deref() == Some("denied"))
+                    })
+                    .into(),
+                    Section::new("")
+                        .hidden(state("period").is("month"))
+                        .schema(|_: Context| async move {
+                            Ok([Text::new("Conditional")
+                                .key("conditional")
+                                .poll(Duration::from_secs(1))])
+                        })
+                        .into(),
+                ],
+            ),
+            CustomComponent::new("polling-card", ())
+                .key("custom")
+                .poll(Duration::from_millis(250))
+                .schema([Text::new("Service ready")]),
+            Action::new("open").modal(
+                Modal::new().schema((
+                    Text::new("Modal total")
+                        .key("modalTotal")
+                        .poll(Duration::from_secs(1)),
+                    Form::new("filters").schema((
+                        TextInput::new("period"),
+                        Text::new(|context: Context| async move {
+                            Ok(context.get_string("period").unwrap_or_default())
+                        })
+                        .key("amount")
+                        .poll(Duration::from_secs(1)),
+                    )),
+                )),
+            ),
+        )),
         Page::new("record-updates").content((
             Section::new("Summary")
                 .key("summary")
@@ -302,6 +367,7 @@ fn fixture() -> Panel {
             Ok(format!("shipments.{}", shipment["id"]))
         })
         .realtime(true)]),
+        tables::page(),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
         persistence::manual_edit(),

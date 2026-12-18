@@ -54,7 +54,7 @@ jiff = "1.1"
 laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia", "minijinja"] }
 # Laravel's typed request-local storage and HMAC helpers.
 laravel-core = { version = "=0.2.0", package = "laravel-rust-core", default-features = false, optional = true }
-# Type-erased identities and the native signed URL helper aren't re-exported by `laravel`.
+# Type-erased identities, signed URL helpers and configured error status mappings aren't re-exported by `laravel`.
 laravel-http = { version = "=0.2.0", package = "laravel-rust-http", default-features = false }
 percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }

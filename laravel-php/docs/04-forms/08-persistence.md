@@ -471,6 +471,25 @@ With conflict protection enabled, `saveUsing()` receives the merged values after
 
 If you make additional writes, check for conflicts atomically with each write yourself, even in the same transaction.
 
+### Replacing the insert of a new record
+
+You may replace only the insert of a new record using the `createUsing()` method. It receives the unsaved `$subject`, which already holds the mapped attributes and `value()` assignments, and returns the created record, such as to find an existing record before inserting. On a tenant panel, the model's tenant ownership still associates the record when it's created:
+
+<DynamicSetting language="php" methods="createUsing()" expressions="none" />
+
+```php
+use App\Models\Post;
+use Filament\Persistence\ModelPersistence;
+
+ModelPersistence::make()
+    ->createUsing(static fn (Post $subject): Post => Post::query()->firstOrCreate(
+        ['title' => $subject->title],
+        $subject->getAttributes(),
+    ));
+```
+
+Updates still use the native write, and `saveUsing()` takes precedence over `createUsing()`. Related records can't use `createUsing()`.
+
 ## Deleting a root record
 
 Persistence never deletes the form's own record. Delete it from an [action](../actions/overview) that looks up and authorizes the record itself.

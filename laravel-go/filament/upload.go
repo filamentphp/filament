@@ -836,8 +836,8 @@ func (p *Panel) decodeUploadState(limits map[*Page]int64) web.Middleware {
 			return next(request)
 		}
 		path := request.URL.Path
-		if p.HasTenancy() && p.tenancy.domain == "" && strings.HasPrefix(path, p.tenantPrefix()) {
-			if _, page, ok := strings.Cut(strings.TrimPrefix(path, p.tenantPrefix()), "/"); ok {
+		if p.HasTenancy() && p.tenancy.domain == "" && strings.HasPrefix(path, p.tenantPrefix(p.path)) {
+			if _, page, ok := strings.Cut(strings.TrimPrefix(path, p.tenantPrefix(p.path)), "/"); ok {
 				path = strings.TrimSuffix(p.path, "/") + "/" + page
 			}
 		}

@@ -2,13 +2,23 @@
 package admin
 
 import (
+	"context"
+	"time"
+
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/model"
+	"go.laravel.com/web"
 
 	"app/filament/admin/pages"
 	"app/models"
 )
 
-func Panel(documents *filament.Upload, projects *filament.Page) *filament.Panel {
+func Panel(documents *filament.Upload, projectsPage *filament.Page) *filament.Panel {
+	projectResource := projects()
+
 	return filament.NewPanel("admin").
 		BrandName("Admin").
 		Login[models.User]().
@@ -20,6 +30,8 @@ func Panel(documents *filament.Upload, projects *filament.Page) *filament.Panel 
 		}).
 		ViteTheme("resources/css/filament/admin/theme.css").
 		NavigationGroups(filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth)).
+		Middleware(web.MiddlewareFunc(withProjectSelection)).
+		Resources(projectResource).
 		Pages(
 			pages.Dashboard().
 				NavigationIcon(filament.HeroiconOutlinedHome).
@@ -29,10 +41,54 @@ func Panel(documents *filament.Upload, projects *filament.Page) *filament.Panel 
 			pages.Contact(),
 			pages.Publishing(),
 			pages.Teams(),
-			projects,
+			projectsPage,
+			pages.Tables(projectResource),
 			pages.FileUploads(documents),
 			pages.Site().NavigationGroup("Settings"),
 			pages.Billing().NavigationGroup("Settings"),
 			pages.Settings().NavigationGroup("Settings").NavigationLabel("Preferences"),
 		)
+}
+
+type projectSelectionKey struct{}
+
+type projectSelection struct{ owner, id any }
+
+func withProjectSelection(request *web.Request, next web.Next) *web.Response {
+	session := request.Session()
+	selection := projectSelection{owner: session.Get("project-owner"), id: session.Get("project-id")}
+
+	return next(request.WithContext(context.WithValue(request.Context(), projectSelectionKey{}, selection)))
+}
+
+func projects() *filament.Resource[models.Project] {
+	return filament.NewResource[models.Project]().
+		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[models.Project]) *model.Builder[models.Project] {
+			selection, _ := ctx.Value(projectSelectionKey{}).(projectSelection)
+			return query.WhereEq("owner", selection.owner)
+		}).
+		Table(tables.NewTable().
+			Columns(
+				tables.NewTextColumn("name").Sortable(true),
+				tables.NewTextColumn("updated_at").Label("Last updated").
+					FormatStateUsing(func(_ *filament.Context, state any) (any, error) {
+						return state.(time.Time).Format("Jan 2, 2006"), nil
+					}),
+			).
+			DefaultSort("name").
+			EmptyState(func(ctx *filament.Context, emptyState *schemas.EmptyState) (filament.Component, error) {
+				return emptyState.
+					Heading("No saved project yet").
+					Icon(filament.HeroiconOutlinedFolderOpen).
+					Description("Save a project to see it here.").
+					Footer([]filament.Component{
+						actions.NewAction("create-project").Icon(filament.HeroiconPlus).URL("/admin/projects"),
+					}), nil
+			})).
+		Lists(map[string]*filament.RecordList{
+			"saved": filament.NewRecordList().ModifyQueryUsing(func(ctx context.Context, query *model.Builder[models.Project]) *model.Builder[models.Project] {
+				selection, _ := ctx.Value(projectSelectionKey{}).(projectSelection)
+				return query.WhereEq("id", selection.id)
+			}),
+		})
 }

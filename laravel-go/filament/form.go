@@ -1140,6 +1140,10 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	}
 	ctx = bound
 
+	if request.Method == "filament:refresh" {
+		return resolved.callPolling(ctx, request, state)
+	}
+
 	var write *formWrite
 	if request.Component != key || (request.Method != afterStateUpdated && request.Method != submit) {
 		method, here, found, err := f.lookup(bound, key, request, resolved, copyState(state))

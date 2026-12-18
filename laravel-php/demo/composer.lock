@@ -850,12 +850,13 @@
             "dist": {
                 "type": "path",
                 "url": "../filament",
-                "reference": "339d552bb12101fb0aad955667aa6bd6f11ad86e"
+                "reference": "604f55617bc9e0d239741ac881aa5155af634a9a"
             },
             "require": {
                 "brick/math": "^1.0",
                 "ext-dom": "*",
                 "illuminate/database": "^13.0",
+                "illuminate/json-schema": "^13.0",
                 "illuminate/support": "^13.0",
                 "illuminate/validation": "^13.0",
                 "inertiajs/inertia-laravel": "^3.0",

@@ -4,9 +4,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -26,16 +29,18 @@ type ListOptions struct {
 
 // RecordList defines a paginated list within the resource's scope.
 type RecordList struct {
-	conditions  []listCondition
-	modifiers   []any
-	only        []string
-	filters     func(context.Context) ([]ListFilter, error)
-	amend       func(context.Context, []ListFilter) ([]ListFilter, error)
-	sorts       []string
-	sort        func(context.Context) (string, error)
-	direction   func(context.Context) (db.Direction, error)
-	sizes       func(context.Context) ([]int, error)
-	defaultSize func(context.Context) (int, error)
+	conditions       []listCondition
+	modifiers        []any
+	only             []string
+	filters          []ListFilter
+	inheritedFilters *RecordList
+	restrictFilters  bool
+	amend            func(context.Context, []ListFilter) ([]ListFilter, error)
+	sorts            []string
+	sort             func(context.Context) (string, error)
+	direction        func(context.Context) (db.Direction, error)
+	sizes            func(context.Context) ([]int, error)
+	defaultSize      func(context.Context) (int, error)
 }
 
 type listCondition struct {
@@ -92,8 +97,7 @@ func (r *RecordList) ModifyQueryUsing[T any](modify func(ctx context.Context, qu
 func (r *RecordList) Filters[V []ListFilter | func(ctx context.Context, filters []ListFilter) ([]ListFilter, error)](filters V) *RecordList {
 	switch value := any(filters).(type) {
 	case []ListFilter:
-		fixed := slices.Clone(value)
-		r.filters = func(context.Context) ([]ListFilter, error) { return fixed, nil }
+		r.filters = append([]ListFilter{}, value...)
 		r.amend = nil
 	case func(context.Context, []ListFilter) ([]ListFilter, error):
 		if value == nil {
@@ -202,28 +206,108 @@ func (r RecordList) withDefaults(defaults *RecordList) *RecordList {
 	}
 	if r.filters == nil {
 		if r.amend == nil {
-			r.filters, r.amend = defaults.filters, defaults.amend
+			r.filters, r.amend, r.inheritedFilters = defaults.filters, defaults.amend, defaults.inheritedFilters
 		} else {
-			r.filters = defaults.resolvedFilters
+			r.inheritedFilters = defaults
 		}
 	}
 
 	return &r
 }
 
+// Only settings declared on the resource or named list are ceilings. Table
+// defaults can be replaced without evaluating the settings they supplied.
+func (r *RecordList) forAPI(override *RecordList, declarations ...*RecordList) *RecordList {
+	var explicitOnly, explicitSizes, explicitFilters bool
+	for _, list := range declarations {
+		if list != nil {
+			explicitOnly = explicitOnly || list.only != nil
+			explicitSizes = explicitSizes || list.sizes != nil
+			explicitFilters = explicitFilters || list.filters != nil || list.amend != nil
+		}
+	}
+
+	list := override.withDefaults(r)
+	// Keep the original columns until the default sort has been validated.
+	list.only = r.only
+	if !explicitOnly && r.only != nil && override.only != nil {
+		list.only = slices.Concat(r.only, override.only)
+	}
+	list.sorts = intersectAllowed(override.sorts, r.sorts)
+	if explicitSizes && override.sizes != nil {
+		list.sizes = func(ctx context.Context) ([]int, error) {
+			sizes, err := override.sizes(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if err := validatePageSizes(sizes); err != nil {
+				return nil, err
+			}
+			allowed, err := r.sizes(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if err := validatePageSizes(allowed); err != nil {
+				return nil, err
+			}
+
+			return intersectAllowed(sizes, allowed), nil
+		}
+	}
+	if explicitFilters && (override.filters != nil || override.amend != nil) {
+		list.inheritedFilters = r
+		list.restrictFilters = true
+	}
+
+	return list
+}
+
+// A nil selection is unrestricted; an empty selection permits nothing.
+func intersectAllowed[T comparable](selection, allowed []T) []T {
+	if selection == nil {
+		return allowed
+	}
+	if allowed == nil {
+		return selection
+	}
+
+	permitted := make(map[T]bool, len(allowed))
+	for _, value := range allowed {
+		permitted[value] = true
+	}
+
+	return slices.DeleteFunc(slices.Clone(selection), func(value T) bool { return !permitted[value] })
+}
+
+func cloneListFilters(filters []ListFilter) ([]ListFilter, error) {
+	copies := make([]ListFilter, len(filters))
+	for index, filter := range filters {
+		if nilResourceDefinition(filter) {
+			return nil, errors.New("filament: expected a list filter")
+		}
+		copies[index] = filter.Clone()
+		if nilResourceDefinition(copies[index]) || reflect.TypeOf(copies[index]) != reflect.TypeOf(filter) {
+			return nil, errors.New("filament: inherited filters must implement Clone to return a non-nil copy of the same concrete type")
+		}
+	}
+
+	return copies, nil
+}
+
 func (r *RecordList) resolvedFilters(ctx context.Context) ([]ListFilter, error) {
-	var filters []ListFilter
+	var inherited []ListFilter
 	var err error
-	if r.filters != nil {
-		filters, err = r.filters(ctx)
+	if r.inheritedFilters != nil {
+		inherited, err = r.inheritedFilters.resolvedFilters(ctx)
 		if err != nil {
 			return nil, err
 		}
 	}
+	filters := r.filters
 	if r.amend != nil {
-		copies := make([]ListFilter, len(filters))
-		for index, filter := range filters {
-			copies[index] = filter.Clone()
+		copies, err := cloneListFilters(inherited)
+		if err != nil {
+			return nil, err
 		}
 		filters, err = r.amend(ctx, copies)
 		if err != nil {
@@ -237,8 +321,23 @@ func (r *RecordList) resolvedFilters(ctx context.Context) ([]ListFilter, error) 
 		}
 		seen[filter.Name()] = true
 	}
+	if !r.restrictFilters {
+		return filters, nil
+	}
 
-	return filters, nil
+	allowed := map[string]ListFilter{}
+	for _, filter := range inherited {
+		allowed[filter.Name()] = filter
+	}
+	var selected []ListFilter
+	for _, filter := range filters {
+		original := allowed[filter.Name()]
+		if original != nil && original.Column() == filter.Column() {
+			selected = append(selected, restrictedFilter{original, filter})
+		}
+	}
+
+	return selected, nil
 }
 
 func validatePageSizes(sizes []int) error {
@@ -249,16 +348,53 @@ func validatePageSizes(sizes []int) error {
 	return nil
 }
 
-func (r *RecordList) page(ctx context.Context, options ListOptions) (pagination.Page, error) {
+// Opening a row still enforces the mounted table's sorts, but doesn't need
+// controls for choices the caller didn't request.
+type listRead struct {
+	only     []string
+	override apiListOverride
+	table    *Table
+	controls bool
+	describe bool
+}
+
+// No resolved settings live on the shared declarations.
+type resolvedList struct {
+	definition *RecordList
+	fields     map[string]resourceField
+	filters    []ListFilter
+	options    ListOptions
+	sizes      []int
+	conditions []listCondition
+	controls   []Component
+	sortable   map[string]bool
+}
+
+func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields map[string]resourceField, read listRead) (*resolvedList, error) {
+	selection := &resolvedList{definition: r, fields: fields, options: request, sortable: map[string]bool{}}
+	if err := r.resolvePage(ctx, selection); err != nil {
+		return nil, err
+	}
+	if err := r.resolveOrder(ctx, selection, read); err != nil {
+		return nil, err
+	}
+	if err := r.resolveFilters(ctx, selection, read); err != nil {
+		return nil, err
+	}
+
+	return selection, nil
+}
+
+func (r *RecordList) resolvePage(ctx context.Context, selection *resolvedList) error {
 	sizes := []int{5, 10, 25, 50}
 	var err error
 	if r.sizes != nil {
 		sizes, err = r.sizes(ctx)
 		if err != nil {
-			return pagination.Page{}, err
+			return err
 		}
 		if err := validatePageSizes(sizes); err != nil {
-			return pagination.Page{}, err
+			return err
 		}
 	}
 
@@ -266,25 +402,263 @@ func (r *RecordList) page(ctx context.Context, options ListOptions) (pagination.
 	if r.defaultSize != nil {
 		defaultSize, err = r.defaultSize(ctx)
 		if err != nil {
-			return pagination.Page{}, err
+			return err
 		}
 		if !slices.Contains(sizes, defaultSize) {
-			return pagination.Page{}, errors.New("filament: the default page size must be one of the permitted page sizes")
+			return errors.New("filament: the default page size must be one of the permitted page sizes")
 		}
 	} else if !slices.Contains(sizes, defaultSize) {
 		defaultSize = sizes[0]
 	}
-	page := pagination.Page{Number: cmp.Or(options.Page, 1), Size: cmp.Or(options.PerPage, defaultSize)}
+	selection.sizes = sizes
+	options := &selection.options
+	options.Page, options.PerPage = cmp.Or(options.Page, 1), cmp.Or(options.PerPage, defaultSize)
 	// Reject requests that Laravel's paginator would silently clamp.
-	if !slices.Contains(sizes, page.Size) || page.Number < 1 || page.Number > math.MaxUint32 || page.Number > math.MaxInt/page.Size {
-		return pagination.Page{}, errors.New("filament: invalid page or page size")
+	if !slices.Contains(sizes, options.PerPage) {
+		return InvalidSelection("perPage")
+	}
+	if options.Page < 1 || options.Page > math.MaxUint32 || options.Page > math.MaxInt/options.PerPage {
+		return InvalidSelection("page")
 	}
 
-	return page, nil
+	return nil
 }
 
-func (r *RecordList) apply[T any](ctx context.Context, query *model.Builder[T], options ListOptions, fields map[string]resourceField, key string) (*model.Builder[T], error) {
-	for _, condition := range r.conditions {
+func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList, read listRead) error {
+	filters, err := r.resolvedFilters(ctx)
+	if err != nil {
+		return err
+	}
+	available := map[string]ListFilter{}
+	for _, filter := range filters {
+		if _, ok := selection.fields[filter.Column()]; !ok {
+			continue
+		}
+		if read.describe {
+			selection.filters = append(selection.filters, filter)
+		}
+		available[filter.Name()] = filter
+	}
+	for name := range selection.options.Filters {
+		if available[name] == nil {
+			return InvalidSelection("filters." + name)
+		}
+	}
+	selection.options.Filters = maps.Clone(selection.options.Filters)
+	for _, filter := range filters {
+		name := filter.Name()
+		if available[name] == nil {
+			continue
+		}
+		filterContext := ctx
+		if read.controls {
+			display, ok := filter.(interface {
+				ForTable(context.Context) (context.Context, Field, error)
+			})
+			if !ok {
+				return errors.New("filament: a table filter must provide a field")
+			}
+			var field Field
+			filterContext, field, err = display.ForTable(ctx)
+			if err != nil {
+				return err
+			}
+			selection.controls = append(selection.controls, field)
+		}
+		value, requested := selection.options.Filters[name]
+		if !requested {
+			continue
+		}
+		value, err := filter.ResolveValue(filterContext, value)
+		if err != nil {
+			return err
+		}
+		value, err = selection.fields[filter.Column()].filterValue(value)
+		if err != nil {
+			return InvalidSelection("filters." + name)
+		}
+		selection.options.Filters[name] = value
+		selection.conditions = append(selection.conditions, listCondition{filter.Column(), value})
+	}
+
+	return nil
+}
+
+// Parse numeric input after custom conversions, before a database can reject
+// it or silently compare an invalid number as zero.
+func (f resourceField) filterValue(value any) (any, error) {
+	column := f.columnType
+	if column == nil {
+		return value, nil
+	}
+	var text string
+	switch input := value.(type) {
+	case string:
+		text = input
+	case bool:
+		text = strconv.FormatBool(input)
+	case float64:
+		// Component methods decode JSON numbers as float64, including integers.
+		text = formatNumber(input)
+	default:
+		return value, nil
+	}
+	for column.Kind() == reflect.Pointer {
+		column = column.Elem()
+	}
+	switch column.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.ParseInt(text, 10, column.Bits())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return strconv.ParseUint(text, 10, column.Bits())
+	case reflect.Float32, reflect.Float64:
+		number, err := strconv.ParseFloat(text, column.Bits())
+		if math.IsNaN(number) || math.IsInf(number, 0) {
+			return nil, strconv.ErrRange
+		}
+		if number == 0 && err == nil {
+			// ParseFloat silently rounds a nonzero value below the model's range to zero.
+			if exponent := strings.IndexAny(text, "eE"); exponent >= 0 {
+				text = text[:exponent]
+			}
+			if strings.Trim(text, "+-0.") != "" {
+				return nil, strconv.ErrRange
+			}
+		}
+
+		return number, err
+	}
+
+	return value, nil
+}
+
+func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, read listRead) error {
+	fields := selection.fields
+	options := &selection.options
+	requested := cmp.Or(options.Direction, "asc")
+	direction, err := db.ParseDirection(requested)
+	if err != nil {
+		return errors.Join(InvalidSelection("direction"), err)
+	}
+	if requested != direction.String() {
+		return InvalidSelection("direction")
+	}
+	requestedSort := options.Sort
+	// A cap can remove a valid default, but must not hide an invalid one.
+	if requestedSort == "" || read.only != nil || read.override != nil {
+		column, order, err := r.defaultOrder(ctx)
+		if err != nil {
+			return err
+		}
+		if _, readable := fields[column]; column != "" && !readable {
+			return errors.New("filament: the default sort must be readable on the list")
+		}
+		if requestedSort == "" {
+			options.Sort, direction = column, order
+		}
+	}
+	if read.only != nil {
+		maps.DeleteFunc(fields, func(name string, _ resourceField) bool { return !slices.Contains(read.only, name) })
+		if _, readable := fields[options.Sort]; requestedSort == "" && options.Sort != "" && !readable {
+			options.Sort, direction = "", db.Asc
+		}
+	}
+	options.Direction = direction.String()
+	if read.table != nil {
+		for binding := range read.table.bindings {
+			if !read.controls && binding.name != requestedSort {
+				continue
+			}
+			field, readable := fields[binding.name]
+			if !readable {
+				continue
+			}
+			allowed, err := r.canSort(ctx, field.attribute)
+			if err != nil {
+				return err
+			}
+			if allowed && binding.sortable != nil && field.attribute != binding {
+				allowed, err = binding.sortable(ctx)
+				if err != nil {
+					return err
+				}
+			}
+			selection.sortable[binding.name] = allowed
+		}
+	} else if requestedSort != "" {
+		selection.sortable[requestedSort], err = r.canSort(ctx, fields[requestedSort].attribute)
+		if err != nil {
+			return err
+		}
+	}
+	if requestedSort != "" && !selection.sortable[requestedSort] {
+		return InvalidSelection("sort")
+	}
+
+	return nil
+}
+
+func (r *RecordList) defaultOrder(ctx context.Context) (string, db.Direction, error) {
+	direction := db.Asc
+	var err error
+	if r.direction != nil {
+		direction, err = r.direction(ctx)
+		if err != nil {
+			return "", direction, err
+		}
+		if direction != db.Asc && direction != db.Desc {
+			return "", direction, errors.New("filament: invalid default sort direction")
+		}
+	}
+	var column string
+	if r.sort != nil {
+		column, err = r.sort(ctx)
+	}
+
+	return column, direction, err
+}
+
+func (r *RecordList) canSort(ctx context.Context, attribute *Attribute) (bool, error) {
+	if attribute == nil || attribute.sortable == nil || r.sorts != nil && !slices.Contains(r.sorts, attribute.name) {
+		return false, nil
+	}
+
+	return attribute.sortable(ctx)
+}
+
+// List modifiers are applied by the resource's tenant-aware query.
+func (r *RecordList) apply[T any](ctx context.Context, query *model.Builder[T], selection *resolvedList, key string) (*pagination.Paginator[T], error) {
+	query, err := applyListConditions(ctx, query, r.conditions)
+	if err != nil {
+		return nil, err
+	}
+	if len(selection.conditions) > 0 {
+		// Apply filters to every branch of a source query containing OR.
+		query = query.Scope(func(query *model.Builder[T]) *model.Builder[T] {
+			for _, condition := range selection.conditions {
+				query = query.WhereEq(condition.column, condition.value)
+			}
+
+			return query
+		})
+	}
+	options := selection.options
+	direction := db.Asc
+	if options.Direction == "desc" {
+		direction = db.Desc
+	}
+	if options.Sort != "" {
+		query = query.OrderByDirection(options.Sort, direction)
+	}
+	if options.Sort != key {
+		query = query.OrderByDirection(key, direction)
+	}
+
+	return query.Paginate(ctx, pagination.Page{Number: options.Page, Size: options.PerPage})
+}
+
+func applyListConditions[T any](ctx context.Context, query *model.Builder[T], conditions []listCondition) (*model.Builder[T], error) {
+	for _, condition := range conditions {
 		value := condition.value
 		if callback := reflect.ValueOf(value); callback.Kind() == reflect.Func {
 			results := callback.Call([]reflect.Value{reflect.ValueOf(ctx)})
@@ -294,79 +668,6 @@ func (r *RecordList) apply[T any](ctx context.Context, query *model.Builder[T], 
 			value = results[0].Interface()
 		}
 		query = query.WhereEq(condition.column, value)
-	}
-	filters, err := r.resolvedFilters(ctx)
-	if err != nil {
-		return nil, err
-	}
-	available := map[string]ListFilter{}
-	for _, filter := range filters {
-		available[filter.Name()] = filter
-	}
-	for name, value := range options.Filters {
-		filter := available[name]
-		if filter == nil {
-			return nil, errors.New("filament: invalid filter")
-		}
-		column := filter.Column()
-		if _, ok := fields[column]; !ok {
-			return nil, errors.New("filament: invalid filter")
-		}
-		value, err := filter.ResolveValue(ctx, value)
-		if err != nil {
-			return nil, err
-		}
-		query = query.WhereEq(column, value)
-	}
-
-	sort := options.Sort
-	requested := cmp.Or(options.Direction, "asc")
-	direction, err := db.ParseDirection(requested)
-	if err != nil {
-		return nil, err
-	}
-	if requested != direction.String() {
-		return nil, errors.New("filament: invalid sort direction")
-	}
-	if sort == "" {
-		direction = db.Asc
-		if r.direction != nil {
-			direction, err = r.direction(ctx)
-			if err != nil {
-				return nil, err
-			}
-			if direction != db.Asc && direction != db.Desc {
-				return nil, errors.New("filament: invalid default sort direction")
-			}
-		}
-		if r.sort != nil {
-			sort, err = r.sort(ctx)
-			if err != nil {
-				return nil, err
-			}
-		}
-	} else {
-		sortable := fields[sort].sortable
-		if sortable == nil || r.sorts != nil && !slices.Contains(r.sorts, sort) {
-			return nil, errors.New("filament: invalid sort")
-		}
-		allowed, err := sortable(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if !allowed {
-			return nil, errors.New("filament: invalid sort")
-		}
-	}
-	if sort != "" {
-		field, readable := fields[sort]
-		if !readable {
-			return nil, errors.New("filament: invalid sort")
-		}
-		query = query.OrderByDirection(field.Column, direction)
-	}
-	if sort != key {
-		query = query.OrderByDirection(key, direction)
 	}
 
 	return query, nil

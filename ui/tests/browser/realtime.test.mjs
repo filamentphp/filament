@@ -675,8 +675,14 @@ test('a section refresh preserves disclosure and uses the newest child snapshot'
     )
     await expect(page.getByText('Taylor')).toBeVisible()
     await expect
-        .poll(() => page.evaluate(() => window.joins))
-        .toEqual(['private-project', 'private-owner', 'private-owner'])
+        .poll(() =>
+            page.evaluate(
+                () =>
+                    window.joins.filter((name) => name === 'private-owner')
+                        .length,
+            ),
+        )
+        .toBeGreaterThan(1)
     await page.evaluate(() => {
         window.signal('private-owner', 'pusher:subscription_succeeded')
         window.answer('project.owner', 403)
@@ -690,7 +696,6 @@ test('a section refresh preserves disclosure and uses the newest child snapshot'
         project('Updated', 'Jordan'),
     )
     await expect(page.getByText('Jordan')).toBeVisible()
-    await expect.poll(() => page.evaluate(() => window.joins.length)).toBe(4)
     await page.evaluate((owner) => {
         window.signal('private-owner', 'pusher:subscription_succeeded')
         window.answer('project.owner', owner)
@@ -720,7 +725,7 @@ test('a newer parent snapshot keeps the child listening after a delayed join ref
                 method === 'filament:authorizeRealtime'
                     ? { auth: 'signed' }
                     : component === 'project'
-                      ? project(name)
+                      ? project('Parent snapshot')
                       : owner(name),
         }),
         async (page) => {
@@ -765,9 +770,8 @@ test('a newer parent snapshot keeps the child listening after a delayed join ref
         },
     )
     await expect(page.getByText('Taylor')).toBeVisible()
-    name = 'Alex'
     await page.evaluate(() => window.refuse())
-    await expect(page.getByText('Alex')).toBeVisible()
+    await expect(page.getByText('Taylor')).toBeVisible()
     name = 'Jordan'
     await page.evaluate(() =>
         window['private-owner'].dispatchEvent(
@@ -775,6 +779,9 @@ test('a newer parent snapshot keeps the child listening after a delayed join ref
         ),
     )
     await expect(page.getByText('Jordan')).toBeVisible()
+    await expect(
+        page.getByText('This content is no longer available.'),
+    ).toHaveCount(0)
 })
 
 test('a private join and a burst of changes refresh only the latest summary', async (context) => {

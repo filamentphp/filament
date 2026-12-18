@@ -4,16 +4,24 @@ namespace Filament\Resources;
 
 use Closure;
 use Filament\Resources\Filters\Filter;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
+use Filament\Resources\Filters\SelectFilter;
+use Filament\Tables\Columns\Column;
 use InvalidArgumentException;
 use LogicException;
+use ReflectionMethod;
 
 class RecordList
 {
     use Concerns\EvaluatesResourceCallbacks;
 
     private ?RecordList $defaults = null;
+
+    private bool $inferredDefaults = false;
+
+    private bool $apiOverride = false;
+
+    /** @var list<Filter> | null */
+    private ?array $inheritedFilters = null;
 
     /** @var list<Closure> */
     protected array $queryModifiers = [];
@@ -44,6 +52,10 @@ class RecordList
     {
         if (is_array($this->filters)) {
             $this->filters = array_map(static fn (Filter $filter): Filter => clone $filter, $this->filters);
+        }
+
+        if ($this->inheritedFilters !== null) {
+            $this->inheritedFilters = array_map(static fn (Filter $filter): Filter => clone $filter, $this->inheritedFilters);
         }
     }
 
@@ -150,17 +162,37 @@ class RecordList
     /** @return non-empty-list<positive-int> */
     public function getPaginationPageOptions(): array
     {
-        $options = $this->paginationPageOptions;
+        $options = $this->configuredPageOptions();
 
-        if ($options instanceof Closure) {
-            $options = $this->evaluate($options);
-
-            if ($options !== null) {
-                return $this->validatePageOptions($options);
-            }
+        if ($options === null) {
+            return $this->defaults?->getPaginationPageOptions() ?? [5, 10, 25, 50];
         }
 
-        return $options ?? $this->defaults?->getPaginationPageOptions() ?? [5, 10, 25, 50];
+        $allowed = $this->apiOverride ? $this->defaults?->explicitPageOptions() : null;
+
+        return $allowed === null ? $options : $this->validatePageOptions(array_intersect($options, $allowed));
+    }
+
+    /** @return non-empty-list<positive-int> | null */
+    private function configuredPageOptions(): ?array
+    {
+        if (! $this->paginationPageOptions instanceof Closure) {
+            return $this->paginationPageOptions;
+        }
+
+        $options = $this->evaluate($this->paginationPageOptions);
+
+        return $options === null ? null : $this->validatePageOptions($options);
+    }
+
+    /** @return non-empty-list<positive-int> | null */
+    private function explicitPageOptions(): ?array
+    {
+        if ($this->overrides('getPaginationPageOptions')) {
+            return $this->getPaginationPageOptions();
+        }
+
+        return $this->configuredPageOptions() ?? ($this->inferredDefaults ? null : $this->defaults?->explicitPageOptions());
     }
 
     public function defaultPaginationPageOption(int | Closure | null $option): static
@@ -176,7 +208,7 @@ class RecordList
 
     final public function getDefaultPaginationPageOption(): int
     {
-        return $this->resolvePageSize(null);
+        return $this->resolvePageSize($this->validatePageOptions($this->getPaginationPageOptions()), null);
     }
 
     protected function getConfiguredDefaultPaginationPageOption(): ?int
@@ -220,21 +252,97 @@ class RecordList
     }
 
     /** @internal */
-    public function withDefaults(RecordList $defaults): static
+    public function withDefaults(RecordList $defaults, bool $inferred = false): static
     {
         $list = clone $this;
         $list->defaults = $defaults;
+        $list->inferredDefaults = $inferred;
+
+        // Keep edits to inherited filters on this builder without evaluating dynamic definitions.
+        if (($list->filters === null) && is_array($defaults->filters ?? $defaults->inheritedFilters) && ! $defaults->overrides('getFilters')) {
+            $list->inheritedFilters = array_map(static fn (Filter $filter): Filter => clone $filter, $defaults->getFilters());
+        }
 
         return $list;
+    }
+
+    private function overrides(string $method): bool
+    {
+        return (static::class !== self::class) && (new ReflectionMethod($this, $method)->getDeclaringClass()->getName() !== self::class);
+    }
+
+    private function hasExplicitOnly(): bool
+    {
+        return ($this->only !== null) || $this->overrides('getOnly') || ((! $this->inferredDefaults) && $this->defaults?->hasExplicitOnly());
+    }
+
+    private function hasExplicitFilters(): bool
+    {
+        if (($this->filters !== null) || $this->overrides('getFilters') || ((! $this->inferredDefaults) && $this->defaults?->hasExplicitFilters())) {
+            return true;
+        }
+
+        if ($this->inheritedFilters === null) {
+            return false;
+        }
+
+        $defaults = $this->defaults?->getFilters();
+
+        return array_any($this->inheritedFilters, fn ($filter, $index) => (array) $filter !== (array) ($defaults[$index] ?? null));
+    }
+
+    /** @internal */
+    public function forApi(Closure $modify): RecordList
+    {
+        $list = self::make()->withDefaults($this);
+        $result = $this->evaluate($modify, ['list' => $list]);
+
+        if (($result !== null) && ($result !== $list)) {
+            throw new LogicException('Modify the supplied API list instead of replacing it.');
+        }
+
+        $list->apiOverride = true;
+
+        if (($list->sorts !== null) && (($allowed = $this->getSorts()) !== null)) {
+            $list->sorts = array_values(array_intersect($list->sorts, $allowed));
+        }
+
+        return $list;
+    }
+
+    /**
+     * @return list<string> | null
+     *
+     * @internal
+     */
+    public function getSourceOnly(): ?array
+    {
+        if ((! $this->apiOverride) || ($this->only === null) || ($this->defaults === null)) {
+            return $this->getOnly();
+        }
+
+        $source = $this->defaults->getOnly();
+
+        // Validate an inherited default sort before narrowing the HTTP response.
+        return (($source === null) || $this->defaults->hasExplicitOnly()) ? $source : [...$source, ...$this->only];
     }
 
     /** @return list<Filter> */
     public function getFilters(): array
     {
-        $filters = $this->filters;
+        return $this->resolveFilters();
+    }
+
+    /**
+     * @param  list<Filter> | null  $source
+     * @return list<Filter>
+     */
+    private function resolveFilters(?array $source = null): array
+    {
+        $filters = $this->filters ?? $this->inheritedFilters;
 
         if (! is_array($filters)) {
-            $inherited = array_map(static fn (Filter $filter): Filter => clone $filter, $this->defaults?->getFilters() ?? []);
+            $inherited = array_map(static fn (Filter $filter): Filter => clone $filter, $source ?? $this->defaults?->getFilters() ?? []);
             $filters = $filters === null ? $inherited : $this->evaluate($filters, ['filters' => $inherited]);
         }
 
@@ -255,21 +363,46 @@ class RecordList
         return array_values($filters);
     }
 
-    /** @internal */
-    public function getPageSize(int $page, ?int $perPage): int
+    /**
+     * @return array{list<Filter>, array<string, Filter>}
+     */
+    private function selectionFilters(): array
     {
-        $perPage = $this->resolvePageSize($perPage);
-
-        if (($page < 1) || ($page > intdiv(PHP_INT_MAX, $perPage))) {
-            throw new InvalidArgumentException('Invalid page.');
+        if ((! $this->apiOverride) || (($this->filters ?? $this->inheritedFilters) === null) || (! $this->defaults?->hasExplicitFilters())) {
+            return [$this->getFilters(), []];
         }
 
-        return $perPage;
+        $sources = $this->defaults->getFilters();
+        $allowed = [];
+
+        foreach ($sources as $filter) {
+            $allowed[$filter->getName()] = $filter;
+        }
+
+        $restricted = [];
+        $comparisons = [];
+
+        foreach ($this->resolveFilters($sources) as $filter) {
+            $source = $allowed[$filter->getName()] ?? null;
+
+            if (($source === null) || ($source->getAttribute() !== $filter->getAttribute())) {
+                continue;
+            }
+
+            if (($source instanceof SelectFilter) && ($filter instanceof SelectFilter)) {
+                [$source, $filter] = $source->shareOptionsWith($filter);
+            }
+
+            $comparisons[$source->getName()] = $source;
+            $restricted[] = $filter;
+        }
+
+        return [$restricted, $comparisons];
     }
 
-    private function resolvePageSize(?int $perPage): int
+    /** @param non-empty-list<positive-int> $options */
+    private function resolvePageSize(array $options, ?int $perPage): int
     {
-        $options = $this->validatePageOptions($this->getPaginationPageOptions());
         $default = $this->getConfiguredDefaultPaginationPageOption() ?? (in_array(10, $options, true) ? 10 : $options[0]);
 
         if (! in_array($default, $options, true)) {
@@ -277,64 +410,111 @@ class RecordList
         }
 
         if (($perPage !== null) && ! in_array($perPage, $options, true)) {
-            throw new InvalidArgumentException('Invalid page size.');
+            throw new InvalidSelection('perPage');
         }
 
         return $perPage ?? $default;
     }
 
     /**
-     * @param  Builder<Model>  $query
      * @param  array<string, Attribute>  $attributes
      * @param  array<string, mixed>  $filters
+     * @param  list<string> | null  $only
+     * @param  array<string, Column> | null  $columns
      *
      * @internal
      */
-    public function apply(Builder $query, array $attributes, array $filters, ?string $sort, string $direction): void
-    {
-        $available = [];
+    public function select(
+        array $attributes,
+        array $filters,
+        ?string $sort,
+        string $direction,
+        int $page,
+        ?int $perPage,
+        ?array $only = null,
+        ?array $columns = null,
+        bool $describe = false,
+    ): ListSelection {
+        $options = $this->validatePageOptions($this->getPaginationPageOptions());
+        $perPage = $this->resolvePageSize($options, $perPage);
 
-        foreach ($this->getFilters() as $filter) {
+        if (($page < 1) || ($page > intdiv(PHP_INT_MAX, $perPage))) {
+            throw new InvalidSelection('page');
+        }
+
+        if (! in_array($direction, ['asc', 'desc'], true)) {
+            throw new InvalidSelection('direction');
+        }
+
+        if (($sort === null) || ($only !== null) || $this->apiOverride) {
+            [$defaultSort, $defaultDirection] = $this->getDefaultSort();
+
+            if (($defaultSort !== null) && ! isset($attributes[$defaultSort])) {
+                throw new InvalidArgumentException('Invalid default sort.');
+            }
+        }
+
+        if ($only !== null) {
+            $attributes = array_intersect_key($attributes, array_flip($only));
+        }
+
+        if ($this->apiOverride && ($this->only !== null)) {
+            $attributes = array_intersect_key($attributes, array_flip($this->only));
+        }
+
+        $sorts = [];
+
+        if ($describe || ($columns !== null) || ($sort !== null)) {
+            $allowed = $this->getSorts();
+
+            foreach ($attributes as $attribute) {
+                $name = $attribute->getName();
+
+                if ((! $describe) && (($columns === null) ? ($sort !== $name) : ! isset($columns[$name]))) {
+                    continue;
+                }
+
+                if ((($allowed === null) || in_array($name, $allowed, true)) && $attribute->isSortable() && (($columns === null) || $columns[$name]->allowsSort($attribute))) {
+                    $sorts[] = $name;
+                }
+            }
+        }
+
+        if ($sort === null) {
+            [$sort, $direction] = (($defaultSort !== null) && ! isset($attributes[$defaultSort])) ? [null, 'asc'] : [$defaultSort, $defaultDirection];
+        } elseif (! in_array($sort, $sorts, true)) {
+            throw new InvalidSelection('sort');
+        }
+
+        $available = [];
+        [$definitions, $comparisons] = $this->selectionFilters();
+
+        foreach ($definitions as $filter) {
             if (isset($attributes[$filter->getAttribute()])) {
+                if (($columns !== null) && isset($filters[$filter->getName()]) && ($filter instanceof SelectFilter)) {
+                    $filter = (clone $filter)->options($filter->getOptions());
+                }
                 $available[$filter->getName()] = $filter;
             }
         }
 
-        foreach ($filters as $name => $value) {
+        $values = [];
+
+        foreach ($filters as $name => $input) {
             $filter = $available[$name] ?? null;
-            $value = $filter?->resolveValue($value);
+            $value = $filter?->resolveValue($input);
+
+            if (($value !== null) && isset($comparisons[$name])) {
+                $value = $comparisons[$name]->resolveValue($input);
+            }
 
             if ($value === null) {
-                throw new InvalidArgumentException('Invalid filter.');
+                throw new InvalidSelection('filters.' . $name);
             }
 
-            $query->where($query->qualifyColumn($filter->getAttribute()), '=', $value);
+            $values[$name] = $value;
         }
 
-        if (! in_array($direction, ['asc', 'desc'], true)) {
-            throw new InvalidArgumentException('Invalid sort.');
-        }
-
-        if ($sort === null) {
-            [$sort, $direction] = $this->getDefaultSort();
-        } else {
-            $sorts = $this->getSorts();
-
-            if ((($sorts !== null) && (! in_array($sort, $sorts, true))) || (! isset($attributes[$sort])) || (! $attributes[$sort]->isSortable())) {
-                throw new InvalidArgumentException('Invalid sort.');
-            }
-        }
-
-        if ($sort !== null) {
-            if (! isset($attributes[$sort])) {
-                throw new InvalidArgumentException('Invalid sort.');
-            }
-
-            $query->orderBy($query->qualifyColumn($sort), $direction);
-        }
-
-        if ($sort !== $query->getModel()->getKeyName()) {
-            $query->orderBy($query->getModel()->getQualifiedKeyName(), $direction);
-        }
+        return new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons);
     }
 }

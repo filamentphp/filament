@@ -368,7 +368,7 @@ func (a *PanelLogin[U]) protect(screen string) web.Middleware {
 				return web.Redirect(a.authURL(promptPath))
 			}
 		}
-		if r.Method == http.MethodGet {
+		if r.Method == http.MethodGet && !r.Route().JSON {
 			inertia.EncryptHistory(r)
 		}
 

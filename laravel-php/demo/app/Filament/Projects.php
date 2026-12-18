@@ -35,7 +35,7 @@ class Projects extends Page
         return $schema->components([
             ...($shared ? [Section::make('Shared project')
                 ->key('summary')
-                ->subject(static fn (): Project | string => Project::onWriteConnection()->whereNull('organization_id')->find($shared) ?? Project::class)
+                ->subject(static fn (): Project | string => Project::onWriteConnection()->where('organization_id', null)->find($shared) ?? Project::class)
                 ->hidden(static fn (?Project $subject): bool => $subject === null)
                 ->realtime()
                 ->schema([Text::make(static fn (Project $subject): string => $subject->name)])] : []),
@@ -53,7 +53,7 @@ class Projects extends Page
                         ->value('owner', $owner)
                         ->afterSave(static fn (Project $subject) => $request->session()->put('project-id', $subject->getKey()));
                     $selected = $request->session()->get('project-id');
-                    $projects = Project::onWriteConnection()->whereNull('organization_id')->where('owner', $owner);
+                    $projects = Project::onWriteConnection()->where('organization_id', null)->where('owner', $owner);
 
                     if ($selected === null) {
                         $ids = $projects->limit(2)->pluck('id');
@@ -62,7 +62,7 @@ class Projects extends Page
                     }
 
                     return [Form::make('project')
-                        ->subject($selected === null ? Project::class : static fn (): Project => $projects->clone()->findOrFail($selected))
+                        ->subject($selected === null ? Project::class : static fn (): Project => $projects->clone()->whereKey($selected)->firstOrFail())
                         ->submitAction(false)
                         ->persistence($mapping)
                         ->protectAgainstConflicts()
@@ -91,7 +91,12 @@ class Projects extends Page
                                     TextInput::make('summary')->label('Brief summary')->maxLength(255),
                                     Text::make(static fn (?ProjectBrief $subject): string => $subject?->is_locked ? 'This brief is locked against deletion.' : 'Only your project can load or change this brief.'),
                                 ]),
-                            Text::make(static fn (?Project $subject): string => $subject === null ? 'No project saved yet.' : 'Editing project ' . $subject->id),
+                            Text::make(static fn (?Project $subject): string => $subject === null ? 'No project saved yet.' : 'Editing project ' . $subject->id)
+                                ->key('savedProject')
+                                ->poll('10s'),
+                            Text::make(static fn (?Project $subject): string => 'Saved tasks: ' . ($subject?->tasks()->count() ?? 0))
+                                ->key('savedTasks')
+                                ->poll('10s'),
                             ActionGroup::make('actions')->dropdown(false)->actions([
                                 Action::make('save')->label('Save project')->submit(),
                                 Action::make('refresh')->label('Refresh')->icon(Heroicon::ArrowPath)->color('gray')

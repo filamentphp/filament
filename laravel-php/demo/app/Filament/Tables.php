@@ -1,0 +1,84 @@
+<?php
+
+namespace App\Filament;
+
+use App\Models\Project;
+use App\Models\Task;
+use Filament\Page;
+use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Record;
+use Filament\Schema;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+
+class Tables extends Page
+{
+    private const array PROJECTS = [
+        'p1' => ['name' => 'Account migration', 'status' => 'open', 'team' => 'Platform'],
+        'p2' => ['name' => 'Brand guidelines', 'status' => 'closed', 'team' => 'Design'],
+        'p3' => ['name' => 'Customer portal', 'status' => 'open', 'team' => 'Product'],
+        'p4' => ['name' => 'Design system', 'status' => 'open', 'team' => 'Design'],
+        'p5' => ['name' => 'Email templates', 'status' => 'closed', 'team' => 'Marketing'],
+        'p6' => ['name' => 'Help centre', 'status' => 'open', 'team' => 'Support'],
+        'p7' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Product'],
+        'p8' => ['name' => 'Partner directory', 'status' => 'closed', 'team' => 'Marketing'],
+        'p9' => ['name' => 'Mobile checkout', 'status' => 'open', 'team' => 'Platform'],
+        'p10' => ['name' => 'Usage reports', 'status' => 'closed', 'team' => 'Platform'],
+        'p11' => ['name' => 'Website refresh', 'status' => 'open', 'team' => 'Design'],
+    ];
+
+    public function getTitle(): string
+    {
+        return 'Project tables';
+    }
+
+    public function configureContent(Schema $schema): Schema
+    {
+        return $schema->components([
+            Text::make(static function (Request $request): string {
+                $project = self::PROJECTS[$request->string('project')->toString()] ?? null;
+
+                return $project === null ? 'Select a project to open it.' : 'Selected project: ' . $project['name'];
+            }),
+            Table::make()->key('recent')
+                ->columns([TextColumn::make('name')->sortable(), StatusColumn::make('status'), TextColumn::make('team')])
+                ->filters([SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])])
+                ->defaultSort('name')
+                ->paginated([5, 10, 25])
+                ->defaultPaginationPageOption(5)
+                ->records(static function (array $filters, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator {
+                    $projects = collect(self::PROJECTS);
+
+                    if (isset($filters['status'])) {
+                        $projects = $projects->where('status', $filters['status']);
+                    }
+
+                    $projects = $projects->sortBy('name');
+
+                    if ($sortDirection === 'desc') {
+                        $projects = $projects->reverse();
+                    }
+
+                    return new LengthAwarePaginator($projects->forPage($page, $recordsPerPage), $projects->count(), $recordsPerPage, $page);
+                })
+                ->recordUrl(static fn (Record $record): string => '/admin/tables?project=' . $record->key),
+            Section::make('Your saved project')->contained(false)->schema([
+                ProjectResource::make()->getTableForList('saved'),
+            ]),
+            Section::make('Project tasks')->contained(false)->schema([
+                Table::make()->key('tasks')
+                    ->query(static fn (Request $request) => Task::query()->whereIn('project_id', Project::query()
+                        ->where('owner', $request->session()->get('project-owner'))
+                        ->whereKey($request->session()->get('project-id'))
+                        ->select('id')))
+                    ->columns([TextColumn::make('position'), TextColumn::make('name')->sortable()])
+                    ->defaultSort('position')
+                    ->emptyStateHeading('No tasks yet'),
+            ]),
+        ]);
+    }
+}

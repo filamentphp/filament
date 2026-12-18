@@ -1,16 +1,14 @@
 use std::sync::Arc;
 
-use serde_json::{Number, Value, json};
+use serde_json::{Value, json};
 
 use super::text_entry::{DateFormat, TextSettings};
 use super::{Presentation, subject_value};
 use crate::actions::Action;
 use crate::expression::Node;
-use crate::props::{Prop, Props, non_empty};
+use crate::props::{Prop, Props, browser_number, non_empty};
 use crate::schemas::{Component, ComponentProps, ComponentSchema, CustomComponent, NodeProps};
 use crate::{Alignment, Context};
-
-const MAX_SAFE_INTEGER: u128 = 9_007_199_254_740_991;
 
 /// Adds a labelled, read-only value to a custom component. For plain text, use
 /// [`TextEntry`](super::TextEntry).
@@ -753,11 +751,5 @@ fn browser_scalar(value: &Value) -> Value {
     if blank(value) || value.is_array() {
         return Value::Null;
     }
-    if let Some(integer) = value.as_number().and_then(Number::as_i128)
-        && integer.unsigned_abs() > MAX_SAFE_INTEGER
-    {
-        // JavaScript would round the number. Keep the original integer for callbacks.
-        return Value::String(integer.to_string());
-    }
-    value.clone()
+    browser_number(value.clone())
 }

@@ -10,6 +10,8 @@ use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Surface;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Illuminate\Http\Request;
 
 /** @return list<class-string<Component | Surface>> */
@@ -67,6 +69,10 @@ function makeBooleanSettingOwner(string $class): Component | Surface
 
     if ($owner instanceof Section) {
         $owner->key('section');
+    }
+
+    if ($owner instanceof Table) {
+        $owner->columns([TextColumn::make('name')])->records(static fn (): array => []);
     }
 
     // An action reads `requiresConfirmation()` only once it has an operation to confirm.

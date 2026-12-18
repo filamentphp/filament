@@ -640,6 +640,7 @@ func conformanceFixture() *filament.Panel {
 		entriesConformancePage(),
 		textEntriesConformancePage(),
 		repeatableEntriesConformancePage(),
+		tablesConformancePage(),
 		formSettingsConformancePage(),
 		filament.NewPage("protected-defaults").Content([]filament.Component{
 			recordingConformanceForm("form",
@@ -959,6 +960,44 @@ func conformanceFixture() *filament.Panel {
 		conformanceRegressionsPage(),
 		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
 		filament.NewPage("validation-shortcuts").Content([]filament.Component{conformanceValidationShortcuts()}),
+		filament.NewPage("polling").Content([]filament.Component{
+			schemas.NewText("Revenue").Key("total").Poll(10 * time.Second),
+			schemas.NewText("Static").Key("static").Poll(time.Minute).WithoutPolling(),
+			recordingConformanceForm("filters",
+				forms.NewTextInput("period").Default("month").AfterStateUpdated(func(ctx *filament.Context) error {
+					ctx.Set("period", "hook-ran")
+
+					return nil
+				}),
+				schemas.NewText(func(ctx *filament.Context) (string, error) { return ctx.String("period"), nil }).Key("amount").
+					Poll(func(ctx *filament.Context) (*time.Duration, error) {
+						interval := 5 * time.Second
+						switch ctx.String("period") {
+						case "stopped":
+							return nil, nil
+						case "year":
+							interval = 30 * time.Second
+						}
+
+						return &interval, nil
+					}).
+					Hidden(func(ctx *filament.Context) (bool, error) { return ctx.String("period") == "denied", nil }),
+				schemas.NewSection("").Hidden(filament.State("period").Is("month")).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+					return []filament.Component{
+						schemas.NewText("Conditional").Key("conditional").Poll(time.Second),
+					}, nil
+				}),
+			),
+			newConformanceNode("polling-card", "custom", nil).Poll(250 * time.Millisecond).
+				Schema([]filament.Component{schemas.NewText("Service ready")}),
+			actions.NewAction("open").Modal(schemas.NewModal().Schema([]filament.Component{
+				schemas.NewText("Modal total").Key("modalTotal").Poll(time.Second),
+				forms.NewForm("filters").Schema([]filament.Component{
+					forms.NewTextInput("period"),
+					schemas.NewText(func(ctx *filament.Context) (string, error) { return ctx.String("period"), nil }).Key("amount").Poll(time.Second),
+				}),
+			})),
+		}),
 		filament.NewPage("record-updates").Content([]filament.Component{
 			schemas.NewSection("Summary").Key("summary").
 				Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(*filament.Context) (*persistedArticle, error) {

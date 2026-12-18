@@ -31,7 +31,7 @@ class ProjectResource extends Resource
 
 Filament infers the model `App\Models\Project` from `ProjectResource` and the slug `projects` from the model. To change these defaults, set `protected ?string $model` or override `getModel()` or `getSlug()`.
 
-This example lists every project in the model's query for users who can access the resource. Without attributes, callers still receive each record's key.
+This example lists every project in the model's query for users who can access the resource. Without explicit attributes, Filament uses the resource's [table columns](../tables/overview#inferring-resource-attributes-and-lists). Without either, callers receive just the key.
 
 To share an operation such as renaming a project between a modal and an import, define it in [`getActions()`](../actions/overview#sharing-an-action-across-interfaces).
 
@@ -53,7 +53,7 @@ Panel::make('admin')
 
 Filament resolves resource classes through Laravel's container. Each call to `resources()` adds to the panel. Slugs must be unique within it and stay the same after registration.
 
-Registering a resource or naming a list doesn't create a page, tab or HTTP endpoint. You may omit pages entirely with `pages([])`.
+You may omit pages entirely with `pages([])`. To expose records over HTTP, [enable the read-only API](api).
 
 ## Authorizing resource access
 
@@ -162,7 +162,9 @@ public function configureList(RecordList $list): RecordList
 
 By default, a filter uses the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter.
 
-You may also pass a collection of labels keyed by value or an enum class to `options()`. To load options only when the caller filters by that attribute, pass a callback such as `static fn () => Status::pluck('name', 'id')` for a `Status` model.
+For free-form filters on numeric columns, tables and the API check the value against the database column type. For example, if `budget` is an integer, `filter[cost]=abc` returns `400` from the API. Use a `SelectFilter` for a fixed set of choices to avoid a column lookup.
+
+You may also pass a collection of labels keyed by value or an enum class to `options()`. To load options when a caller uses the filter, a table displays it or Filament generates an OpenAPI document, pass a callback such as `static fn () => Status::pluck('name', 'id')` for a `Status` model.
 
 Callers can sort by any `sortable()` attribute. Use `sorts(['name'])` to limit those choices, `sorts([])` to offer none or `sorts(null)` to restore the inherited choices.
 

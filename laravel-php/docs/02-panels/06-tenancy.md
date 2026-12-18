@@ -168,7 +168,7 @@ function projectsWithTasks(Context $context): Collection
 
 ## Scoping resource reads
 
-Filament scopes individual lookups and lists to the tenant before counting or loading records. The query passed to `modifyQueryUsing()` already uses the resource's tenant relationship.
+Filament scopes individual lookups, lists, [resource tables](../tables/overview#displaying-a-resource-table) and the [resource API](../resources/api) to the tenant before counting or loading records. The query passed to `modifyQueryUsing()` already uses the resource's tenant relationship.
 
 A resource may use a different relationship without affecting other resources or standalone forms for the same model:
 

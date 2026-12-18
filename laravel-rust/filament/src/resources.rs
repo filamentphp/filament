@@ -1,43 +1,120 @@
 //! Panel-local, scoped reads and actions on Laravel models.
 
+#[cfg(feature = "database")]
+mod api;
+#[cfg(feature = "database")]
 mod attribute;
 mod attribute_name;
 pub mod filters;
 mod record_list;
 
-use std::any::{Any, TypeId};
-use std::collections::BTreeMap;
 use std::fmt;
-use std::future::IntoFuture;
-use std::marker::PhantomData;
-use std::pin::Pin;
-use std::sync::{Arc, OnceLock};
+#[cfg(feature = "database")]
+use std::{
+    any::TypeId,
+    collections::BTreeMap,
+    future::IntoFuture,
+    marker::PhantomData,
+    pin::Pin,
+    sync::{Arc, OnceLock},
+};
 
-use laravel::OrAbort;
-use laravel::auth::{Ability, Access};
-use laravel::db::{Builder, Condition, Direction, Value as DatabaseValue};
-use laravel::model::{Field, Model};
-use laravel::str::Str;
+#[cfg(feature = "database")]
+use laravel::{
+    OrAbort,
+    auth::{Ability, Access, Authenticatable},
+    db::{Builder, Condition, Value as DatabaseValue},
+    http::Request,
+    model::Model,
+    str::Str,
+};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+#[cfg(feature = "database")]
+use crate::Context;
+#[cfg(feature = "database")]
 use crate::actions::{Action, Actions, RegisteredAction};
+#[cfg(feature = "database")]
 use crate::forms::BoxFuture;
+#[cfg(feature = "database")]
 use crate::models::{TenantOwnership, TenantScope};
+#[cfg(feature = "database")]
 use crate::panel::Public;
+#[cfg(feature = "database")]
 use crate::panel::tenancy::Verified;
+#[cfg(feature = "database")]
 use crate::subject::Instance;
+use crate::tables::Direction;
+#[cfg(feature = "database")]
+use crate::tables::{Caller, ResolveAccess, Table};
+#[cfg(feature = "database")]
+pub use api::Api;
+#[cfg(feature = "database")]
+pub(crate) use api::{MEDIA_TYPE, open_api, valid_segment};
+#[cfg(feature = "database")]
+use attribute::SelectedField;
+#[cfg(feature = "database")]
 pub use attribute::{Attribute, AttributeGroup, Attributes};
 pub use attribute_name::{AttributeName, IntoAttributeNames};
-pub use record_list::{IntoDefaultSort, Paginate, RecordList};
+#[cfg(feature = "database")]
+pub(crate) use record_list::ListSource;
+#[cfg(feature = "database")]
+pub use record_list::Paginate;
+pub use record_list::{IntoDefaultSort, RecordList};
+pub(crate) use record_list::{ListLayers, ResolvedList};
 
+#[derive(Debug)]
+pub(crate) struct InvalidSelection(pub(crate) String);
+
+impl fmt::Display for InvalidSelection {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "invalid selection for {}", self.0)
+    }
+}
+
+impl std::error::Error for InvalidSelection {}
+
+pub(crate) fn invalid_selection(field: impl Into<String>) -> laravel::Error {
+    laravel::Error::new(422, InvalidSelection(field.into()))
+}
+
+#[cfg(feature = "database")]
+pub(crate) async fn request_user<U: Authenticatable>(request: &Request) -> laravel::Result<U> {
+    request.user::<U>().await?.or_abort(401)
+}
+
+#[cfg(feature = "database")]
+pub(crate) fn request_extension<A: Send + Sync + 'static>(
+    request: &Request,
+) -> laravel::Result<&A> {
+    request.extension::<A>().or_abort(403)
+}
+
+#[cfg(feature = "database")]
+fn request_user_access<A: Authenticatable>(context: &Context) -> BoxFuture<'_, Caller<'_, A>> {
+    Box::pin(async move { Ok(Caller::Owned(request_user(context.request()).await?)) })
+}
+
+#[cfg(feature = "database")]
+fn request_extension_access<A: Send + Sync + 'static>(
+    context: &Context,
+) -> BoxFuture<'_, Caller<'_, A>> {
+    Box::pin(async move { Ok(Caller::Borrowed(request_extension(context.request())?)) })
+}
+
+#[cfg(feature = "database")]
 type Scope<M, A> = Box<dyn Fn(&A, Builder<M>) -> Builder<M> + Send + Sync>;
+#[cfg(feature = "database")]
+type ConfigureTable<A> = Arc<dyn Fn(Table<A>) -> Table<A> + Send + Sync>;
+#[cfg(feature = "database")]
 type AuthorizeResource<A> = Box<dyn Fn(&A) -> BoxFuture<'_, Access> + Send + Sync>;
+#[cfg(feature = "database")]
 type AuthorizeRecord<M, A> =
     Box<dyn for<'a> Fn(&'a A, &'a M) -> BoxFuture<'a, Access> + Send + Sync>;
 
 /// A fixed value or a callback evaluated for the current caller.
-pub struct Rule<A, T>(Box<dyn Fn(&A) -> T + Send + Sync>);
+pub struct Rule<A, T>(pub(crate) Box<dyn Fn(&A) -> T + Send + Sync>);
 
 impl<A, T> fmt::Debug for Rule<A, T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -63,6 +140,7 @@ impl<A> From<Direction> for Rule<A, Direction> {
     }
 }
 
+#[cfg(feature = "database")]
 impl<A> From<Condition> for Rule<A, Condition> {
     fn from(condition: Condition) -> Self {
         Self(Box::new(move |_| condition.clone()))
@@ -106,6 +184,7 @@ impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoI
 }
 
 /// A model query, reads and actions for callers with verified application access `A`.
+#[cfg(feature = "database")]
 pub struct Resource<M: Model, A> {
     slug: String,
     query: fn() -> Builder<M>,
@@ -115,12 +194,15 @@ pub struct Resource<M: Model, A> {
     scopes: Vec<Scope<M, A>>,
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
-    attributes: Attributes<A>,
-    list: Option<RecordList<A>>,
-    lists: BTreeMap<&'static str, RecordList<A>>,
+    attributes: Option<Attributes<A>>,
+    table: Option<(Arc<Table<A>>, ConfigureTable<A>)>,
+    list: Option<Arc<RecordList<A>>>,
+    lists: BTreeMap<&'static str, Arc<RecordList<A>>>,
     pub(crate) actions: Actions,
+    api: Option<api::Exposure<M, A>>,
 }
 
+#[cfg(feature = "database")]
 impl<M: Model, A> Resource<M, A> {
     /// Starts with a default list and key-only results.
     ///
@@ -137,10 +219,12 @@ impl<M: Model, A> Resource<M, A> {
             scopes: Vec::new(),
             view_any: None,
             view: None,
-            attributes: Vec::<Attribute<A>>::new().into(),
-            list: Some(RecordList::new()),
+            attributes: None,
+            table: None,
+            list: Some(Arc::new(RecordList::new())),
             lists: BTreeMap::new(),
             actions: Actions::default(),
+            api: None,
         }
     }
 
@@ -283,14 +367,119 @@ impl<M: Model, A> Resource<M, A> {
     /// Replaces the attributes and groups with a fixed list or a callback evaluated per read.
     #[must_use]
     pub fn attributes(mut self, attributes: impl Into<Attributes<A>>) -> Self {
-        self.attributes = attributes.into();
+        self.attributes = Some(attributes.into());
         self
+    }
+
+    /// Configures the table that [`get_table()`](Self::get_table) returns, which also supplies
+    /// the default attributes and list settings. The callback receives a table without columns.
+    ///
+    /// # Panics
+    /// Panics when the table supplies its own records.
+    #[must_use]
+    pub fn table(
+        mut self,
+        configure: impl Fn(Table<A>) -> Table<A> + Send + Sync + 'static,
+    ) -> Self {
+        let table = configure(Table::default());
+        table.validate_definition();
+        self.table = Some((Arc::new(table), Arc::new(configure)));
+        self
+    }
+
+    /// Removes the table, restoring key-only attributes unless they're declared.
+    #[must_use]
+    pub fn without_table(mut self) -> Self {
+        self.table = None;
+        self
+    }
+
+    /// Returns the resource's table for its default list, reading as the authenticated request
+    /// user. The table's query reads through the resource registered with this slug on the
+    /// request's panel, so its restrictions and tenancy apply.
+    ///
+    /// # Panics
+    /// Panics if the resource has no default list.
+    #[must_use]
+    pub fn get_table(&self) -> Table<A>
+    where
+        M: Serialize,
+        A: Authenticatable,
+    {
+        self.table_for(None, request_user_access::<A>)
+    }
+
+    /// Returns the resource's table like [`get_table()`](Self::get_table), for a named list.
+    ///
+    /// # Panics
+    /// Panics if the list isn't defined.
+    #[must_use]
+    pub fn get_table_for_list(&self, name: &str) -> Table<A>
+    where
+        M: Serialize,
+        A: Authenticatable,
+    {
+        self.table_for(Some(name), request_user_access::<A>)
+    }
+
+    /// Returns the resource's table like [`get_table()`](Self::get_table), using verified
+    /// access added to the request by middleware.
+    ///
+    /// # Panics
+    /// Panics if the resource has no default list.
+    #[must_use]
+    pub fn get_table_from_extension(&self) -> Table<A>
+    where
+        M: Serialize,
+        A: Send + Sync + 'static,
+    {
+        self.table_for(None, request_extension_access::<A>)
+    }
+
+    /// Returns the resource's table like [`get_table_for_list()`](Self::get_table_for_list),
+    /// using verified access added to the request by middleware.
+    ///
+    /// # Panics
+    /// Panics if the list isn't defined.
+    #[must_use]
+    pub fn get_table_for_list_from_extension(&self, name: &str) -> Table<A>
+    where
+        M: Serialize,
+        A: Send + Sync + 'static,
+    {
+        self.table_for(Some(name), request_extension_access::<A>)
+    }
+
+    fn table_for(&self, list: Option<&str>, access: ResolveAccess<A>) -> Table<A>
+    where
+        M: Serialize,
+        A: Send + Sync + 'static,
+    {
+        if let Err(error) = self.list_layers(list) {
+            panic!("{error}");
+        }
+        let mut table = match &self.table {
+            Some((_, configure)) => configure(Table::default()),
+            None => Table::default(),
+        };
+        table.component.key.get_or_insert_with(|| self.slug.clone());
+        table.resource_defaults = Some(Arc::new(std::mem::take(&mut table.defaults)));
+        table.named = list.map(|name| Arc::clone(&self.lists[name]));
+        table.default_list.clone_from(&self.list);
+        table.access = Some(access);
+        table.read_resource::<M>(self.slug.clone(), list.map(str::to_owned))
+    }
+
+    fn readable_attributes(&self) -> Option<&Attributes<A>> {
+        self.attributes
+            .as_ref()
+            .or_else(|| self.table.as_ref().map(|(table, _)| &table.attributes))
     }
 
     /// Configures the default list, whose settings named lists inherit.
     #[must_use]
     pub fn list(mut self, list: RecordList<A>) -> Self {
-        self.list = Some(list);
+        self.list = Some(Arc::new(list));
         self
     }
 
@@ -312,7 +501,7 @@ impl<M: Model, A> Resource<M, A> {
         for (name, list) in lists {
             assert!(!name.is_empty(), "a list name cannot be empty");
             assert!(
-                self.lists.insert(name, list).is_none(),
+                self.lists.insert(name, Arc::new(list)).is_none(),
                 "duplicate list [{name}]"
             );
         }
@@ -349,7 +538,7 @@ impl<M: Model, A> Resource<M, A> {
 
     /// Starts a length-aware list read, initially on page one.
     pub fn paginate<'a>(&'a self, access: &'a A) -> Paginate<'a, M, A> {
-        Paginate::new(self, access)
+        Paginate::new(ListSource::Resource(self), access)
     }
 
     pub(crate) async fn action_record(&self, access: &A, key: M::Key) -> laravel::Result<M> {
@@ -393,6 +582,7 @@ impl<M: Model, A> Resource<M, A> {
     }
 }
 
+#[cfg(feature = "database")]
 impl<M: Model, A> fmt::Debug for Resource<M, A> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -404,20 +594,23 @@ impl<M: Model, A> fmt::Debug for Resource<M, A> {
 }
 
 /// A resource stored alongside other models and access types in a [`Panel`](crate::Panel).
+#[cfg(feature = "database")]
 #[derive(Clone, Debug)]
 pub struct RegisteredResource<Tenant = Public> {
     pub(crate) registration: Registration,
     tenant: PhantomData<Tenant>,
 }
 
+#[cfg(feature = "database")]
 #[derive(Clone, Debug)]
 pub(crate) struct Registration {
     pub(crate) slug: String,
-    pub(crate) definition: Arc<dyn Any + Send + Sync>,
+    pub(crate) definition: Arc<dyn api::Definition>,
     pub(crate) is_scoped_to_tenant: bool,
     pub(crate) tenant_scope: Option<(TypeId, Instance)>,
 }
 
+#[cfg(feature = "database")]
 impl<T> RegisteredResource<T> {
     fn new<M: Model, A: 'static>(resource: Arc<Resource<M, A>>, scope: Option<Instance>) -> Self {
         // A shared action can capture this same Arc before the panel registers it.
@@ -438,6 +631,7 @@ impl<T> RegisteredResource<T> {
     }
 }
 
+#[cfg(feature = "database")]
 impl<M: Model, A: 'static, T> From<Resource<M, A>> for RegisteredResource<T>
 where
     Self: From<Arc<Resource<M, A>>>,
@@ -447,12 +641,14 @@ where
     }
 }
 
+#[cfg(feature = "database")]
 impl<M: Model, A: 'static> From<Arc<Resource<M, A>>> for RegisteredResource {
     fn from(resource: Arc<Resource<M, A>>) -> Self {
         Self::new(resource, None)
     }
 }
 
+#[cfg(feature = "database")]
 impl<M: Model, A: 'static, T: Model> From<Arc<Resource<M, A>>> for RegisteredResource<T> {
     fn from(resource: Arc<Resource<M, A>>) -> Self {
         let scope = resource
@@ -463,6 +659,7 @@ impl<M: Model, A: 'static, T: Model> From<Arc<Resource<M, A>>> for RegisteredRes
 }
 
 /// A pending lookup through [`Resource::find`].
+#[cfg(feature = "database")]
 #[derive(Debug)]
 #[must_use = "the query only runs when awaited"]
 pub struct Find<'a, M: Model, A> {
@@ -472,6 +669,7 @@ pub struct Find<'a, M: Model, A> {
     only: Option<Vec<AttributeName<&'a str>>>,
 }
 
+#[cfg(feature = "database")]
 impl<'a, M: Model, A> Find<'a, M, A> {
     /// Narrows the readable attributes by field name or model column.
     pub fn only<Kind>(mut self, names: impl IntoAttributeNames<'a, Kind>) -> Self {
@@ -480,6 +678,7 @@ impl<'a, M: Model, A> Find<'a, M, A> {
     }
 }
 
+#[cfg(feature = "database")]
 impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
     type Output = laravel::Result<Option<Record<M::Key>>>;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
@@ -498,11 +697,13 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
                 return Ok(None);
             }
 
-            let attributes =
-                self.resource
-                    .attributes
-                    .selected(self.access, self.only.as_deref(), None)?;
-            Ok(Some(project(&model, &attributes)?))
+            let attributes = Attributes::selected(
+                self.resource.readable_attributes(),
+                self.access,
+                self.only.as_deref(),
+                |_| false,
+            )?;
+            Ok(Some(project(&model, &attributes.fields)?))
         })
     }
 }
@@ -516,9 +717,10 @@ pub struct Record<K> {
     pub attributes: Map<String, Value>,
 }
 
+#[cfg(feature = "database")]
 fn project<M: Model + Serialize>(
     model: &M,
-    fields: &[&Field<M>],
+    fields: &[SelectedField<M>],
 ) -> laravel::Result<Record<M::Key>> {
     let key = M::META.key.get(model).clone();
     let mut attributes = Map::new();
@@ -526,7 +728,7 @@ fn project<M: Model + Serialize>(
         // Serde may skip a field or rename a different one to its name. Only return the
         // selected model column's own value, and only when the model also publishes it.
         let published = serde_json::to_value(model.__without_relations())?;
-        for field in fields {
+        for field in fields.iter().map(|field| field.column) {
             if let Some(value) = published.get(field.field) {
                 let native = attribute_value((field.value)(model))?;
                 if native == *value {
@@ -538,6 +740,7 @@ fn project<M: Model + Serialize>(
     Ok(Record { key, attributes })
 }
 
+#[cfg(feature = "database")]
 fn attribute_value(value: DatabaseValue<'_>) -> laravel::Result<Value> {
     Ok(match value {
         DatabaseValue::Boolean(value) => serde_json::to_value(value)?,
