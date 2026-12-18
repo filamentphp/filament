@@ -26,7 +26,7 @@ const (
 func IconSizeProp(ctx *Context, setting Prop[IconSize], component string, sizes ...IconSize) (any, error) {
 	check := func(value any) (any, error) {
 		if value == nil || value == "" {
-			return value, nil
+			return nil, nil
 		}
 		for _, size := range sizes {
 			if value == string(size) {
@@ -39,18 +39,14 @@ func IconSizeProp(ctx *Context, setting Prop[IconSize], component string, sizes 
 
 	if setting.expr != nil {
 		expression, err := setting.expr.mapResults(check)
-		setting.expr = expression
 
-		return setting, err
+		// Resolving the expression as `IconSize` would turn null back into an empty string.
+		return Prop[any]{expr: expression}, err
 	}
 
 	size, err := setting.Resolve(ctx)
 	if err != nil {
 		return nil, err
-	}
-
-	if size == "" {
-		return nil, nil
 	}
 
 	return check(string(size))
