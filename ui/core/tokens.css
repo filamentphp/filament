@@ -204,6 +204,7 @@
         --primary-light,
         var(--primary, var(--primary-700))
     );
+    --fi-toggle-bg: var(--fi-button-bg);
     --fi-selected-indicator-color: var(
         --primary-light,
         var(--primary, var(--primary-700))

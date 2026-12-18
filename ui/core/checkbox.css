@@ -76,7 +76,8 @@
     }
 }
 
-.fi-fo-checkbox {
+.fi-fo-checkbox,
+.fi-fo-toggle {
     &:not([data-disabled]) .fi-fo-field-label {
         @apply cursor-pointer;
     }
@@ -85,7 +86,11 @@
         @apply wrap-anywhere;
     }
 
-    &:is(.fi-fo-checkbox-inline, .fi-fo-field-has-inline-label)
+    &:is(
+            .fi-fo-checkbox-inline,
+            .fi-fo-toggle-inline,
+            .fi-fo-field-has-inline-label
+        )
         > .fi-fo-field-label-col
         > .fi-fo-field-label-ctn {
         padding-block: calc(
@@ -95,7 +100,8 @@
 }
 
 /* Repeaters hide the label column. Move the control visually so it stays visible and keeps focus when the layout changes. */
-.fi-fo-checkbox-inline {
+.fi-fo-checkbox-inline,
+.fi-fo-toggle-inline {
     @apply gap-x-fi-control-gap;
 
     grid-template-columns: auto minmax(0, 1fr);
@@ -107,6 +113,7 @@
         &
             > :not(
                 .fi-checkbox-input,
+                .fi-toggle,
                 .fi-fo-field-content-ctn,
                 .fi-fo-field-label-ctn
             ) {
@@ -121,7 +128,7 @@
 
     &
         > .fi-fo-field-content-col
-        > :is(.fi-checkbox-input, .fi-fo-field-content-ctn) {
+        > :is(.fi-checkbox-input, .fi-toggle, .fi-fo-field-content-ctn) {
         @apply -order-2 col-start-1;
     }
 

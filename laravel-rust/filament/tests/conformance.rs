@@ -36,7 +36,7 @@ use filament::actions::{Action, ActionGroup};
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
     BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
-    InputType, Radio, Repeater, ResolvedField, Select, SelectOption, TextInput,
+    InputType, Radio, Repeater, ResolvedField, Select, SelectOption, TextInput, Toggle,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
@@ -389,6 +389,7 @@ fn fixture() -> Panel {
             Radio::new("notify").boolean().inline(true),
         ])]),
         checkboxes(),
+        toggles(),
         selects(),
         select_actions(),
         select_labels(),
@@ -1122,6 +1123,52 @@ fn checkboxes() -> Page {
                 || json!({ "terms": "true", "newsletter": 1, "minor": "0", "confirmed": null, "stacked": "1" }),
             ))
         }
+    })])
+}
+
+/// Toggles with default and custom icons, colors and label positions, that validate as
+/// accepted or declined and fix a repeater's items, refilling with their last submission.
+fn toggles() -> Page {
+    let received: Arc<Mutex<Option<Value>>> = Arc::default();
+    let filled = Arc::clone(&received);
+
+    Page::new("toggles").content([recording_into(
+        "toggles",
+        vec![
+            Toggle::new("admin").into(),
+            Toggle::new("alerts")
+                .on_icon("heroicon-m-bell")
+                .off_icon("heroicon-m-bell-slash")
+                .on_color(Color::Success)
+                .off_color(Color::Danger)
+                .inline(false)
+                .into(),
+            Toggle::new("beta")
+                .on_icon(|_: Context| async { Ok("heroicon-m-beaker".to_owned()) })
+                .on_color(when(
+                    state("admin").is_true(),
+                    Color::Warning,
+                    Color::Primary,
+                ))
+                .into(),
+            Toggle::new("terms").accepted(true).into(),
+            Toggle::new("minor").declined(true).into(),
+            Toggle::new("owner").inline_label(true).into(),
+            Toggle::new("consent")
+                .accepted(state("admin").is_true())
+                .into(),
+            Toggle::new("confirmed").required(true).into(),
+            Toggle::new("locked").default(true).disabled(true).into(),
+            Repeater::new("members")
+                .default_items(0)
+                .schema([Toggle::new("lead").fix_indistinct_state(true)])
+                .into(),
+        ],
+        received,
+    )
+    .fill_using(move |_| {
+        let values = filled.lock().expect("lock").clone();
+        async move { Ok(values.unwrap_or_else(|| json!({ "admin": "1", "beta": 0 }))) }
     })])
 }
 

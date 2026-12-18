@@ -10,6 +10,7 @@
 @import './input-wrapper.css' layer(filament.components);
 @import './text-input.css' layer(filament.components);
 @import './checkbox.css' layer(filament.components);
+@import './toggle.css' layer(filament.components);
 @import './file-upload.css' layer(filament.components);
 @import './upload-image.css' layer(filament.components);
 @import './select.css' layer(filament.components);
