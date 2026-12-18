@@ -1,7 +1,8 @@
-use filament::Page;
+use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, TextInput};
 use filament::schemas::{HeadingLevel, Section, Text};
+use filament::{Color, Heroicon, Page};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {
@@ -64,9 +65,31 @@ pub fn page() -> Page {
                 Text::new("Updates are sent to your notification address."),
                 Section::new("Delivery")
                     .heading_level(HeadingLevel::H3)
+                    .compact(true)
+                    .secondary(true)
                     .schema([Text::new(
                         "Nested sections keep their own heading semantics.",
                     )]),
             )),
+        Section::new("Cart")
+            .description("The items you have selected for purchase.")
+            .icon(Heroicon::ShoppingBag)
+            .icon_color(Color::Primary)
+            .after_header([Action::new("clearCart").link()])
+            .schema([Text::new("Your cart is empty.")])
+            .footer([Text::new("Prices exclude tax.")]),
+        Section::new("Advanced")
+            .key("advanced")
+            .collapsed(true)
+            .persist_collapsed(true)
+            .schema([Text::new(
+                "Collapsed sections remember the choice in this browser.",
+            )]),
+        Section::new("")
+            .label("Shipping address")
+            .after_label([Text::new("Optional").badge(true)])
+            .contained(false)
+            .divided(true)
+            .schema([Text::new("12 Market Street"), Text::new("Leeds, LS1 6DT")]),
     ))
 }

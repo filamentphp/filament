@@ -71,6 +71,8 @@ pub fn page() -> Page {
         .schema((
             Repeater::new("teams")
                 .add_action_label("Add team")
+                .collapsible(true)
+                .cloneable(true)
                 .max_items_for_processing(10)
                 .schema((
                     TextInput::new("name")
@@ -145,10 +147,10 @@ fn tools() -> ActionGroup {
         )
         .action(Method::write(|context, data: Invitation| async move {
             if context.arguments().get("repeat") != Some(&Value::Bool(true)) {
-                context.replace_action("review", json!({"email": data.email}))?;
+                context.replace_action("review", json!({"email": &data.email}))?;
             }
 
-            Ok(())
+            Ok(data.email)
         }))
         .success_notification_title("Invitation prepared");
     let review = Action::new("review")
@@ -159,12 +161,14 @@ fn tools() -> ActionGroup {
                 .icon(Heroicon::Envelope),
         )
         .schema(|context: Context| async move {
-            let email = context
+            Ok([context
                 .arguments()
                 .get("email")
                 .and_then(Value::as_str)
-                .unwrap_or_default();
-            Ok([format!("Prepared for {email}")])
+                .map_or_else(
+                    || "No recipient selected.".to_owned(),
+                    |email| format!("Prepared for {email}"),
+                )])
         });
     let more = ActionGroup::new("more")
         .label("More")

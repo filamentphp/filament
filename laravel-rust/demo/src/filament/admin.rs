@@ -35,6 +35,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
                 .active_navigation_icon(Heroicon::Home)
                 .subheading("Your workspace at a glance."),
             pages::sections::page(),
+            pages::empty_states::page(),
             pages::contact::page(),
             pages::publishing::page(),
             pages::teams::page(),
@@ -74,7 +75,7 @@ fn projects() -> Resource<Project, Session> {
                         .icon(Heroicon::OutlinedFolderOpen)
                         .description("Save a project to see it here.")
                         .footer(
-                            Action::new("create-project")
+                            Action::new("createProject")
                                 .icon(Heroicon::Plus)
                                 .url("/admin/projects"),
                         ))

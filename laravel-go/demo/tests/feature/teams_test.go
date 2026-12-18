@@ -40,7 +40,8 @@ func TestTeamsPreviewsTheSubmittedEmailUnlessPreparingAnotherInvitation(t *testi
 		}
 	}
 	client.PostJSON(page, invite(map[string]any{"repeat": true})).AssertOK().
-		AssertJSONPath("result.submitted.state.email", "ada@example.com").AssertJSONMissingPath("result.replacement")
+		AssertJSONPath("result.submitted.state.email", "ada@example.com").AssertJSONPath("result.result", "ada@example.com").
+		AssertJSONMissingPath("result.replacement")
 	client.PostJSON(page, invite(map[string]any{"email": "original@example.com"})).AssertOK().
 		AssertJSONPath("result.replacement.action", "review").AssertJSONPath("result.replacement.arguments.email", "ada@example.com")
 	client.PostJSON(page, map[string]any{

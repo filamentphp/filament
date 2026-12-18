@@ -21,6 +21,7 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
                 { "items": [
                     { "label": "Dashboard", "url": "/admin/dashboard", "icon": "heroicon-home", "active": true },
                     { "label": "Sections", "url": "/admin/sections", "active": false },
+                    { "label": "Empty states", "url": "/admin/empty-states", "active": false },
                     { "label": "Contact", "url": "/admin/contact", "active": false },
                     { "label": "Publishing", "url": "/admin/publishing", "active": false },
                     { "label": "Teams", "url": "/admin/teams", "active": false },

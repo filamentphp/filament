@@ -26,7 +26,7 @@ func Teams() *filament.Page {
 		})).
 		SubmitUsing(saveToSession(teamsKey)).
 		Schema([]filament.Component{
-			forms.NewRepeater("teams").AddActionLabel("Add team").MaxItemsForProcessing(10).Schema([]filament.Component{
+			forms.NewRepeater("teams").AddActionLabel("Add team").Collapsible(true).Cloneable(true).MaxItemsForProcessing(10).Schema([]filament.Component{
 				forms.NewTextInput("name").Label("Team name").Required(true).MaxLength(80),
 				teamMembers(),
 			}),
@@ -94,13 +94,16 @@ func teamShortcuts() *actions.ActionGroup {
 						ctx.ReplaceAction("review", map[string]any{"email": data["email"]})
 					}
 
-					return nil, nil
+					return data["email"], nil
 				})),
 			actions.NewAction("review").HiddenTrigger(true).
 				Modal(schemas.NewModal().Heading("Invitation preview").Icon(filament.HeroiconEnvelope)).
 				Schema([]filament.Component{
 					schemas.NewText(func(ctx *filament.Context) (string, error) {
-						email, _ := ctx.MountArguments()["email"].(string)
+						email, ok := ctx.MountArguments()["email"].(string)
+						if !ok {
+							return "No recipient selected.", nil
+						}
 
 						return "Prepared for " + email, nil
 					}),

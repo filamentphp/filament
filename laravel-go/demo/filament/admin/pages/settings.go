@@ -221,8 +221,8 @@ func Settings() *filament.Page {
 						}
 					}).
 					Schema(billingFields),
-				// The secret isn't one of the settings, so it's never filled back
-				// into the form or saved.
+				// The secret isn't one of the settings, so it's never submitted,
+				// filled back into the form or saved.
 				schemas.NewSection("Mail server").Schema([]filament.Component{
 					forms.NewSelect("mail_authentication").
 						Label("Authentication").
@@ -235,7 +235,8 @@ func Settings() *filament.Page {
 						Label("Secret").
 						Type(filament.When(filament.State("mail_authentication").Is("token"), forms.InputTypeText, forms.InputTypePassword)).
 						Revealable(true).
-						Disabled(filament.State("mail_authentication").Is("none")),
+						Disabled(filament.State("mail_authentication").Is("none")).
+						Submitted(false),
 				}),
 			}),
 	})
