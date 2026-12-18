@@ -52,9 +52,10 @@
 }
 
 .fi-topbar-item-btn {
-    @apply gap-fi-control-gap rounded-fi px-fi-control-inline py-fi-item flex items-center justify-center no-underline;
+    @apply rounded-fi px-fi-control-inline py-fi-item flex items-center justify-center no-underline;
 
     min-height: var(--fi-control-min-height);
+    gap: calc(var(--fi-control-gap) * 3 / 4);
     border: 0;
     background-color: transparent;
     font: inherit;
@@ -80,8 +81,19 @@
     }
 }
 
+/* As in buttons, an icon at the item's edge reaches into the padding to look as far in as the label. An active item ends with its indicator instead. */
+.fi-topbar-item-btn > .fi-topbar-item-icon:first-child {
+    margin-inline-start: -0.25em;
+}
+
+.fi-topbar-item:not(.fi-active)
+    > .fi-topbar-item-btn
+    > .fi-topbar-group-toggle-icon:last-child {
+    margin-inline-end: -0.25em;
+}
+
 .fi-topbar-item-icon {
-    @apply text-fi-label size-5 shrink-0;
+    @apply text-fi-label shrink-0;
 }
 
 .fi-topbar-group-toggle-icon {

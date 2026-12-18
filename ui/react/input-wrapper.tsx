@@ -81,7 +81,7 @@ function AffixIcon({ name, color }: { name: string; color: string }) {
 
     return (
         <span ref={reference} className="fi-input-wrp-icon">
-            <Icon name={name} />
+            <Icon name={name} size="sm" />
         </span>
     )
 }

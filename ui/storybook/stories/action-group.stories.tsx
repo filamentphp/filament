@@ -109,8 +109,7 @@ export const Triggers: Story = {
                 actionGroup('Manage', projectActions('manage'), {
                     trigger: 'button',
                     color: 'gray',
-                    icon: 'heroicon-chevron-down',
-                    iconPosition: 'after',
+                    icon: 'heroicon-adjustments-horizontal',
                 }),
                 actionGroup('Options', projectActions('options'), {
                     trigger: 'link',

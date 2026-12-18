@@ -80,18 +80,35 @@ export const WithIcons: Story = {
     render: (args) => (
         <div className="story-row">
             <Button {...args}>
-                <Icon name="heroicon-plus" />
+                <Icon
+                    name="heroicon-plus"
+                    size="sm"
+                    className="fi-icon-before"
+                />
                 New project
             </Button>
             <Button {...args} color="gray">
                 Export
-                <Icon name="heroicon-arrow-down-tray" />
+                <Icon
+                    name="heroicon-arrow-down-tray"
+                    size="sm"
+                    className="fi-icon-after"
+                />
             </Button>
             <Button {...args} variant="outlined" color="danger">
-                <Icon name="heroicon-trash" />
+                <Icon
+                    name="heroicon-trash"
+                    size="sm"
+                    className="fi-icon-before"
+                />
                 Delete
             </Button>
-            <Button {...args} color="gray" aria-label="Settings">
+            <Button
+                {...args}
+                color="gray"
+                aria-label="Settings"
+                className="fi-btn-icon-only"
+            >
                 <Icon name="heroicon-cog-6-tooth" />
             </Button>
         </div>

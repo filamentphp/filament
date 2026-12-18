@@ -91,6 +91,17 @@
     color: var(--fi-placeholder-color);
 }
 
+/* An icon's box is wider than its glyph, so an icon at the frame's edge reaches into the padding to look as far in as text. An icon alone between the edge and a divider stays centered. */
+.fi-input-wrp-prefix:is(.fi-inline, :has(> :nth-child(2)))
+    > .fi-input-wrp-icon:first-child {
+    margin-inline-start: -0.25em;
+}
+
+.fi-input-wrp-suffix:is(.fi-inline, :has(> :nth-child(2)))
+    > .fi-input-wrp-icon:last-child {
+    margin-inline-end: -0.25em;
+}
+
 .fi-input-wrp-actions {
     @apply flex items-center gap-1;
 

@@ -58,16 +58,28 @@ export const WithIcons: Story = {
     render: () => (
         <div className="story-row">
             <Badge color="success">
-                <Icon name="heroicon-check-circle" size="sm" />
+                <Icon
+                    name="heroicon-check-circle"
+                    size="sm"
+                    className="fi-icon-before"
+                />
                 Paid
             </Badge>
             <Badge color="warning">
-                <Icon name="heroicon-clock" size="sm" />
+                <Icon
+                    name="heroicon-clock"
+                    size="sm"
+                    className="fi-icon-before"
+                />
                 Pending
             </Badge>
             <Badge color="danger">
                 Overdue
-                <Icon name="heroicon-exclamation-triangle" size="sm" />
+                <Icon
+                    name="heroicon-exclamation-triangle"
+                    size="sm"
+                    className="fi-icon-after"
+                />
             </Badge>
         </div>
     ),

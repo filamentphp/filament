@@ -296,6 +296,7 @@ function TextEntryValue({
         <TextEntryIcon
             name={icon}
             color={iconColor}
+            position={iconPosition === 'after' ? 'after' : 'before'}
             size={
                 size === 'md'
                     ? 'md'
@@ -364,15 +365,20 @@ function TextEntryIcon({
     name,
     color,
     size,
+    position,
 }: {
     name: string
     color: string | null
     size: 'sm' | 'md' | 'lg'
+    position: 'before' | 'after'
 }) {
     const reference = useComponentColor(color, textColors)
 
     return (
-        <span ref={reference} className="fi-in-text-item-icon">
+        <span
+            ref={reference}
+            className={`fi-in-text-item-icon fi-icon-${position}`}
+        >
             <Icon name={name} size={size} />
         </span>
     )

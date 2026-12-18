@@ -340,7 +340,18 @@
 }
 
 .fi-in-text-item-icon {
-    @apply inline-flex shrink-0;
+    @apply inline-flex shrink-0 align-middle;
+
+    /* The value flows as inline text, where a badge's gap doesn't reach. */
+    &:not(.fi-badge > *) {
+        &.fi-icon-before {
+            @apply me-1.5;
+        }
+
+        &.fi-icon-after {
+            @apply ms-1.5;
+        }
+    }
 }
 
 .fi-in-text-list-limited-message {
