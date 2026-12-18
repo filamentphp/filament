@@ -33,9 +33,10 @@ type optionLabel struct {
 	Plain string `json:"plain"`
 }
 
-// NewSelectOption keeps the original key for database comparisons. Forms
-// submit its string representation and use plain text for DisableOptionWhen.
-func NewSelectOption[K ~string | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64, V string | filament.HTMLString](value K, label V) SelectOption {
+// NewSelectOption keeps the original key, which a [Select] submits and
+// database comparisons use. The browser and DisableOptionWhen see its string
+// representation and plain text.
+func NewSelectOption[K optionKey, V string | filament.HTMLString](value K, label V) SelectOption {
 	option := SelectOption{Label: string(label)}
 	if text, ok := any(value).(string); ok {
 		option.Value = text
@@ -49,6 +50,32 @@ func NewSelectOption[K ~string | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint
 	}
 
 	return option
+}
+
+type optionKey interface {
+	~string | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64
+}
+
+// HasLabel is a value that labels itself, such as a constant of an enum-like
+// type, for [SelectOptions].
+type HasLabel interface {
+	Label() string
+}
+
+// SelectOptions returns an option for each value, in order, labelled by its
+// Label method and keeping the value as its key, such as for each constant
+// of a named string or integer type.
+func SelectOptions[T interface {
+	optionKey
+	HasLabel
+}](values ...T,
+) []SelectOption {
+	options := make([]SelectOption, len(values))
+	for index, value := range values {
+		options[index] = NewSelectOption(value, value.Label())
+	}
+
+	return options
 }
 
 // NewSelectOptionGroup returns a group of options shown together under
@@ -159,6 +186,9 @@ type Select struct {
 	selectable         filament.Prop[bool]
 	itemCount          itemCount
 	messages           selectMessages
+	boolean            bool
+	trueLabel          string
+	falseLabel         string
 }
 
 // selectMessages holds the select's own text, each sent as Classic's English
@@ -229,8 +259,34 @@ func NewSelect(name string) *Select {
 // options when that field changes. Read values
 // with [filament.Context.Get]. They come from the browser without validation, so
 // authorize the user with ctx before querying with them.
+//
+// Options replaces [Select.Boolean].
 func (s *Select) Options[V optionSetting](options V) *Select {
 	s.options = optionsProp(options)
+	s.boolean = false
+
+	return s
+}
+
+// Boolean replaces the options with Yes and No and submits a bool or nil.
+// The browser holds "1" and "0".
+func (s *Select) Boolean() *Select {
+	s.boolean, s.trueLabel, s.falseLabel = true, "Yes", "No"
+	s.options = filament.Prop[[]SelectOption]{}
+
+	return s
+}
+
+// BooleanTrueLabel replaces the Yes label set by [Select.Boolean].
+func (s *Select) BooleanTrueLabel(label string) *Select {
+	s.trueLabel = label
+
+	return s
+}
+
+// BooleanFalseLabel replaces the No label set by [Select.Boolean].
+func (s *Select) BooleanFalseLabel(label string) *Select {
+	s.falseLabel = label
 
 	return s
 }
@@ -542,10 +598,15 @@ func (s *Select) Methods() map[string]filament.Method {
 }
 
 // BrowserState converts filled numbers and bools to text, as option values
-// are, and a value of the other shape to this one's: a list keeps its first
-// value, and a value becomes a list of it, without repeats. A multiple
-// select filled with nil starts with nothing chosen.
+// are, with bools as "1" and "0" for [Select.Boolean], and a value of the
+// other shape to this one's: a list keeps its first value, and a value
+// becomes a list of it, without repeats. A multiple select filled with nil
+// starts with nothing chosen.
 func (s *Select) BrowserState(ctx *filament.Context, value any) (any, error) {
+	if s.boolean {
+		value = booleanText(value)
+	}
+
 	multiple, err := s.multiple.Resolve(ctx)
 	if err != nil {
 		return nil, err
@@ -602,6 +663,52 @@ func (s *Select) SubmittedState(ctx *filament.Context, value any) (any, error) {
 	}
 
 	return []any{}, nil
+}
+
+// SubmitValue submits each chosen option's [SelectOption.Key], or a bool for
+// [Select.Boolean]. It converts after validation, so rules compare the text
+// the browser holds. A value that isn't an option's stays as it is.
+func (s *Select) SubmitValue(ctx *filament.Context, value any) (any, error) {
+	values := selectedValues(value)
+	if len(values) == 0 {
+		return value, nil
+	}
+
+	keys := map[string]any{"1": true, "0": false}
+	if !s.boolean {
+		options, err := s.validOptions(ctx, values)
+		if err != nil {
+			return nil, err
+		}
+
+		keys = make(map[string]any, len(options))
+		for _, option := range options {
+			if _, seen := keys[option.Value]; !seen && !option.Disabled {
+				keys[option.Value] = option.Key()
+			}
+		}
+	}
+
+	key := func(item any) any {
+		if text, isText := item.(string); isText {
+			if key, found := keys[text]; found {
+				return key
+			}
+		}
+
+		return item
+	}
+
+	if items, isList := value.([]any); isList {
+		converted := make([]any, len(items))
+		for index, item := range items {
+			converted[index] = key(item)
+		}
+
+		return converted, nil
+	}
+
+	return key(value), nil
 }
 
 // LocalItemSupport excludes server searches and option callbacks. The mode
@@ -702,7 +809,7 @@ func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.
 		}
 	}
 
-	options, err := s.selectedOptions(ctx, values)
+	options, err := s.validOptions(ctx, values)
 	if err != nil {
 		return "", err
 	}
@@ -879,6 +986,10 @@ func (s *Select) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
 		return nil, err
 	}
 
+	if s.boolean {
+		options = []SelectOption{NewSelectOption("1", s.trueLabel), NewSelectOption("0", s.falseLabel)}
+	}
+
 	return s.checkedOptions(ctx, options)
 }
 
@@ -1027,6 +1138,29 @@ func (s *Select) selectedOptions(ctx *filament.Context, values []string) ([]Sele
 	return s.checkedOptions(ctx, ordered)
 }
 
+// validOptions returns selectedOptions for validating values and then
+// submitting them, which runs its callbacks once while the form values stay
+// the same.
+func (s *Select) validOptions(ctx *filament.Context, values []string) ([]SelectOption, error) {
+	if s.optionLabels == nil && len(s.disabling.predicates) == 0 && !s.disabling.siblings && !filament.HasCallbacks(s.options) {
+		return s.selectedOptions(ctx, values)
+	}
+
+	key := validOptionsKey{field: s, repeater: ctx.ParentRepeaterStatePath(), item: ctx.ParentRepeaterItemKey(), values: strings.Join(values, "\x00")}
+	options, err := fields.Remember(ctx, key, func() (any, error) { return s.selectedOptions(ctx, values) })
+	if err != nil {
+		return nil, err
+	}
+
+	return options.([]SelectOption), nil
+}
+
+type validOptionsKey struct {
+	field          *Select
+	repeater, item string
+	values         string
+}
+
 var errNestedGroup = errors.New("filament: select option groups cannot contain groups")
 
 func hasNestedGroup(options []SelectOption) bool {
@@ -1111,6 +1245,27 @@ func stateText(value any) string {
 	}
 
 	return ""
+}
+
+// booleanText returns a bool, or each bool in a list, as "1" or "0".
+func booleanText(value any) any {
+	switch value := value.(type) {
+	case bool:
+		if value {
+			return "1"
+		}
+
+		return "0"
+	case []any:
+		converted := make([]any, len(value))
+		for index, item := range value {
+			converted[index] = booleanText(item)
+		}
+
+		return converted
+	}
+
+	return value
 }
 
 func selectedValues(value any) []string {

@@ -15,6 +15,11 @@ var ShareSelectFilterOptions = func(ctx context.Context, source, override any) c
 // including inactive branches, after decoding each result as T.
 var MapExpressionResults func(expression any, convert func(any) (any, error)) error
 
+// Remember returns what load returns, loading it once per request for key
+// while the form values in ctx, a *filament.Context, stay the same. Package
+// filament sets it.
+var Remember = func(_ context.Context, _ any, load func() (any, error)) (any, error) { return load() }
+
 // SiblingRepeaterItemStates returns field's value in each other item of the
 // repeater around it, keyed by the field's state path in that item, which
 // Context.Set takes with a leading "/". Hooks skip later edits in the batch.

@@ -285,12 +285,12 @@ func (r *Radio) SubmittedState(_ *filament.Context, value any) (any, error) {
 
 // SubmitValue converts a boolean choice only after validation, so Distinct
 // compares both option values instead of treating the field as a checkbox.
-func (r *Radio) SubmitValue(value any) any {
+func (r *Radio) SubmitValue(_ *filament.Context, value any) (any, error) {
 	if r.boolean && value != nil {
-		return value == "1"
+		return value == "1", nil
 	}
 
-	return value
+	return value, nil
 }
 
 // Validate rejects groups and empty values in fixed options and every expression branch.
