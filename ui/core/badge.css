@@ -17,6 +17,15 @@
     }
 }
 
+/* An icon's box is wider than its glyph, so an icon at the edge reaches into the padding to look as far in as the text. */
+.fi-badge > .fi-icon-before:first-child {
+    margin-inline-start: -0.25em;
+}
+
+.fi-badge > .fi-icon-after:last-child {
+    margin-inline-end: -0.25em;
+}
+
 /* At least 20px square to tap, while the negative margins keep the badge 24px tall. */
 .fi-badge-delete-btn {
     @apply rounded-fi-small -mx-0.5 -my-0.5 -me-1.5 inline-flex min-h-5 min-w-5 items-center justify-center p-0;

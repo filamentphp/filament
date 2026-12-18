@@ -37,14 +37,18 @@ function ItemContent({
     icon,
     label,
     hook = 'fi-topbar-item',
+    iconSize = 'sm',
 }: {
     icon?: string
     label: string
     hook?: string
+    iconSize?: 'sm' | 'md'
 }) {
     return (
         <>
-            {icon && <Icon name={icon} className={`${hook}-icon`} />}
+            {icon && (
+                <Icon name={icon} size={iconSize} className={`${hook}-icon`} />
+            )}
             <span className={`${hook}-label`}>{label}</span>
         </>
     )
@@ -151,6 +155,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                                         icon={item.icon}
                                                         label={item.label}
                                                         hook="fi-dropdown-list-item"
+                                                        iconSize="md"
                                                     />
                                                 </MenuItem>
                                             ))}

@@ -49,9 +49,20 @@ export function actionTrigger(
 ) {
     const menuItem = inMenu || trigger === 'dropdownItem'
     const iconOnly = (trigger === 'iconButton' || hiddenLabel) && !menuItem
+    // A label's icon stays near its cap height; an icon alone fills more of the button.
     const iconProps = {
-        size: iconSize ?? (size === 'xs' ? 'sm' : size === 'xl' ? 'lg' : size),
-        className: 'fi-btn-icon',
+        size:
+            iconSize ??
+            (!iconOnly
+                ? size === 'lg' || size === 'xl'
+                    ? 'md'
+                    : 'sm'
+                : size === 'xs'
+                  ? 'sm'
+                  : size === 'xl'
+                    ? 'lg'
+                    : size),
+        className: `fi-btn-icon fi-icon-${iconPosition === 'after' ? 'after' : 'before'}`,
         fallback: iconOnly || labeledFrom ? text : null,
     } as const
     const graphic = hasIcon(icon) ? (

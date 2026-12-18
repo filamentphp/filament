@@ -77,7 +77,13 @@ export function Text({
     })
     const semanticColor = semantic ? color : 'gray'
     weight = weight !== null && knownWeights.includes(weight) ? weight : null
-    const iconNode = icon && <Icon name={icon} size={iconSize ?? 'sm'} />
+    const iconNode = icon && (
+        <Icon
+            name={icon}
+            size={iconSize ?? 'sm'}
+            className={`fi-icon-${iconPosition === 'after' ? 'after' : 'before'}`}
+        />
+    )
     const displayed = badge ? (
         <Badge color={color}>
             {iconPosition !== 'after' && iconNode}
