@@ -1,0 +1,54 @@
+/* The inline layout and label styles are shared with the checkbox in `checkbox.css`. */
+.fi-toggle {
+    @apply relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 align-middle;
+
+    --fi-toggle-bg: var(--fi-button-bg);
+
+    margin-block: calc(
+        (var(--fi-control-min-height) - var(--spacing, 0.25rem) * 6) / 2
+    );
+    border: 0;
+    background-color: var(--fi-toggle-bg);
+    box-shadow: inset 0 0 0 var(--fi-border-width) var(--fi-control-ring-color);
+    color: var(--fi-toggle-bg);
+    transition: background-color var(--fi-motion-duration)
+        var(--fi-motion-easing);
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+
+    &.fi-invalid {
+        box-shadow: inset 0 0 0 var(--fi-border-width)
+            var(--fi-danger-ring-color);
+
+        &:focus-visible {
+            outline-color: var(--fi-danger-ring-color);
+        }
+    }
+
+    &[data-disabled] {
+        @apply cursor-not-allowed opacity-70;
+    }
+
+    & .fi-toggle-thumb {
+        @apply pointer-events-none flex size-5 items-center justify-center rounded-full;
+
+        background-color: oklch(1 0 0);
+        box-shadow: var(--fi-control-shadow);
+        transition: translate var(--fi-motion-duration) var(--fi-motion-easing);
+
+        &[data-checked] {
+            translate: calc(var(--spacing, 0.25rem) * 5) 0;
+
+            &:dir(rtl) {
+                translate: calc(var(--spacing, 0.25rem) * -5) 0;
+            }
+        }
+
+        & .fi-icon {
+            @apply size-3;
+        }
+    }
+}
