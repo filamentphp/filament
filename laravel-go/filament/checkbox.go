@@ -118,17 +118,6 @@ func (c *Checkbox) Props(_ *Context, field ResolvedField) (any, error) {
 	return map[string]any{"inline": c.inline}, nil
 }
 
-// setRuleWhen sets the rule at index to fieldRule while condition holds.
-func (f *fieldSettings) setRuleWhen(index *int, fieldRule validation.Rule, condition Prop[bool]) {
-	f.setRules(index, func(ctx *Context) ([]validation.Rule, error) {
-		if applies, err := condition.Resolve(ctx); err != nil || !applies {
-			return nil, err
-		}
-
-		return []validation.Rule{fieldRule}, nil
-	})
-}
-
 // booleanTypeRule accepts only the bool SubmittedState converts valid input
 // to. Unlike rule.Boolean, it rejects the strings "true" and "false".
 var booleanTypeRule = rule.Func(func(_ context.Context, field validation.Field) error {
