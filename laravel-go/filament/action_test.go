@@ -134,7 +134,7 @@ func TestRefreshActionsTargetLocalEditorsAndOnlyExposeConfiguredHandlers(t *test
 		AssertProp(editor+"0.props.refreshForm.form", true).AssertPropMissing(editor+"0.props.refreshForm.only").
 		AssertProp(editor+"0.surfaces.modal.action", true).AssertProp(editor+"1.props.refreshForm.only", []string{"headline"}).
 		AssertProp(editor+"1.props.action.writing", true).AssertProp(editor+"2.props.refreshForm.only", []string{}).
-		AssertPropMissing(editor+"3.props.refreshForm").AssertPropMissing(editor+"3.props.action")
+		AssertPropMissing(editor + "3.props.refreshForm").AssertPropMissing(editor + "3.props.action")
 	client.PostJSON(methodsURL, call("details.form.refresh", "action", nil, nil)).AssertNotFound()
 	client.PostJSON(methodsURL, call("publish", "action", nil, nil)).AssertOK().AssertJSONPath("result", "updated")
 }
