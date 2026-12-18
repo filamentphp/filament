@@ -1121,7 +1121,7 @@ impl<M: Model> ModelPersistence<M> {
 
     async fn register_after_save(
         &self,
-        transaction: &db::AnyTransaction<'_>,
+        transaction: &db::Transaction<'_>,
         context: &Context,
         saved: &M,
     ) -> laravel::Result<()> {

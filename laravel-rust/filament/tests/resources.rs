@@ -19,7 +19,7 @@ use filament::tables::{Column, Table, TextColumn};
 use filament::{Context, Page, Panel, Subject};
 use laravel::OrAbort;
 use laravel::auth;
-use laravel::db::{self, AnyRow, Decode, Direction, values};
+use laravel::db::{self, Decode, Direction, Row, values};
 use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::model::{Users, model};
@@ -2569,7 +2569,7 @@ static LOADED: AtomicUsize = AtomicUsize::new(0);
 struct MeasuredBudget(i64);
 
 impl Decode for MeasuredBudget {
-    fn decode(row: &AnyRow, index: usize) -> laravel::Result<Self> {
+    fn decode(row: &Row, index: usize) -> laravel::Result<Self> {
         LOADED.fetch_add(1, Ordering::Relaxed);
         Ok(Self(i64::decode(row, index)?))
     }
