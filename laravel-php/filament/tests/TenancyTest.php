@@ -15,6 +15,7 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
+use Filament\Resources\Api;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
@@ -756,3 +757,32 @@ it('scopes resource tables to the current tenant unless the resource opts out', 
     }
 });
 
+it('serves the resource API and its OpenAPI document under the tenant route', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $table = Table::make()->columns([TextColumn::make('sponsor_id')]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->openApi()->resources([
+        Resource::make(Project::class)->table($table)->api(Api::make()),
+        Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->table($table)->api(Api::make()),
+    ])->register();
+    $this->withHeader('Accept', 'application/vnd.api+json');
+
+    foreach ($this->tenancy['visits'] as $visit) {
+        $tenant = str($visit['path'])->after('/app/')->before('/');
+        $response = $this->get("/api/app/{$tenant}/projects")->assertStatus($visit['status']);
+
+        if ($visit['status'] !== 200) {
+            continue;
+        }
+
+        expect(array_map(intval(...), $response->json('data.*.id')))->toBe($visit['projects'])
+            ->and($this->get("/api/app/{$tenant}/catalogue")->assertOk()->json('data'))->toHaveCount($visit['catalogue']);
+        $this->get("/api/app/{$tenant}/projects/{$visit['projects'][0]}")->assertOk();
+        $this->get("/api/app/{$tenant}/projects/{$visit['sponsored'][0]}")->assertNotFound();
+    }
+
+    $this->get('/api/app/projects')->assertNotFound();
+    $paths = $this->withHeader('Accept', 'application/json')->get('/api/app/north/openapi.json')->assertOk()->json('paths');
+    expect(array_keys($paths))->toContain('/api/app/{tenant}/projects', '/api/app/{tenant}/projects/{key}')
+        ->and($paths['/api/app/{tenant}/projects']['get']['parameters'][0])->toMatchArray(['name' => 'tenant', 'in' => 'path', 'required' => true]);
+});

@@ -155,10 +155,27 @@ trait HasResourceApi
     private function checkApiOverlap(array $paths): void
     {
         $prefix = "/api/{$this->id}/";
+        $tenantPrefix = trim($this->getTenantRoutePrefix() ?? '', '/');
+        // Path-based tenancy puts any tenant segment between the panel ID and the API route.
+        $hasTenantSegment = $this->hasTenancy() && ! $this->hasTenantDomain();
+
+        if ($hasTenantSegment && ($tenantPrefix !== '')) {
+            $prefix .= "{$tenantPrefix}/";
+        }
 
         foreach ($paths as $path) {
             if (! str_starts_with($path, $prefix)) {
                 continue;
+            }
+
+            if ($hasTenantSegment) {
+                [$tenant, $route] = explode('/', substr($path, strlen($prefix)), 2) + [1 => null];
+
+                if (($tenant === '') || ($route === null)) {
+                    continue;
+                }
+
+                $path = $prefix . $route;
             }
 
             if ($this->hasOpenApi && ($path === $prefix . 'openapi.json')) {
@@ -192,16 +209,20 @@ trait HasResourceApi
             $middleware[] = AuthenticatePanel::class . ':api';
         }
 
+        // On a tenant panel, the API follows the same tenant route, domain and
+        // middleware as pages, outside page routing and its continuation signing.
+        $prefix = $this->tenantRoutePath("api/{$this->id}");
+
         if ($this->hasOpenApi) {
-            Route::get("api/{$this->id}/openapi.json", OpenApiController::class)
-                ->middleware([RequireJson::class . ':openapi', ...$middleware])
+            $this->tenantRoutes([RequireJson::class . ':openapi', ...$middleware])
+                ->get("{$prefix}/openapi.json", OpenApiController::class)
                 ->defaults('filamentPanel', $this->id)
                 ->name("filament.{$this->id}.api.openapi");
         }
 
         foreach ($this->resourceApis as $slug => $api) {
-            Route::middleware([RequireJson::class, ...$middleware])
-                ->prefix("api/{$this->id}/{$slug}")
+            $this->tenantRoutes([RequireJson::class, ...$middleware])
+                ->prefix("{$prefix}/{$slug}")
                 ->name("filament.{$this->id}.api.{$slug}.")
                 ->group(function () use ($slug, $api): void {
                     $defaults = ['filamentPanel' => $this->id, 'filamentResource' => (string) $slug];

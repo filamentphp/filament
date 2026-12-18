@@ -757,6 +757,20 @@ it('rejects a browser path that would route login to a record lookup', function 
     ($order === 'browser first' ? $api : $browser)->register();
 })->with(['same', 'browser first', 'api first'])->throws(LogicException::class, 'overlaps');
 
+it('checks browser paths against the tenant segment of a tenant panel\'s API', function (string $path, bool $overlaps): void {
+    Panel::make('staff')->tenant(ApiProject::class)->pages([])
+        ->resources([Resource::make(ApiProject::class)->slug('projects')->scopeToTenant(false)->api(Api::make()->defaultList(false))])
+        ->register();
+    $browser = Panel::make('office')->path($path)->pages([])->login()->canAccessPanel(true);
+
+    $overlaps
+        ? expect(static fn () => $browser->register())->toThrow(LogicException::class, 'overlaps a resource API route')
+        : expect(static fn () => $browser->register())->not->toThrow(LogicException::class);
+})->with([
+    'without a tenant' => ['api/staff/projects', false],
+    'under a tenant' => ['api/staff/acme/projects', true],
+]);
+
 it('preserves text keys through cached routes', function (): void {
     DB::statement('create table briefs (code text primary key)');
     DB::table('briefs')->insert(['code' => '001']);
