@@ -15,14 +15,17 @@ use Symfony\Component\Console\Input\InputOption;
 
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-infolist-entry', aliases: [
-    'filament:entry',
-    'filament:infolist-entry',
-    'infolists:entry',
-    'infolists:make-entry',
-    'make:filament-entry',
-    'make:infolist-entry',
-])]
+#[AsCommand(
+    name: 'make:filament-infolist-entry',
+    aliases: [
+        'filament:entry',
+        'filament:infolist-entry',
+        'infolists:entry',
+        'infolists:make-entry',
+        'make:filament-entry',
+        'make:infolist-entry',
+    ],
+)]
 class MakeEntryCommand extends Command
 {
     use CanAskForComponentLocation;

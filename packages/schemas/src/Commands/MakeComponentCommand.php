@@ -15,22 +15,25 @@ use Symfony\Component\Console\Input\InputOption;
 
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-schema-component', aliases: [
-    'filament:component',
-    'filament:layout',
-    'filament:form-layout',
-    'filament:infolist-layout',
-    'filament:schema-component',
-    'filament:schema-layout',
-    'forms:layout',
-    'forms:make-layout',
-    'infolists:layout',
-    'infolists:make-layout',
-    'make:filament-layout',
-    'make:filament-schema-layout',
-    'make:infolist-layout',
-    'make:form-layout',
-])]
+#[AsCommand(
+    name: 'make:filament-schema-component',
+    aliases: [
+        'filament:component',
+        'filament:layout',
+        'filament:form-layout',
+        'filament:infolist-layout',
+        'filament:schema-component',
+        'filament:schema-layout',
+        'forms:layout',
+        'forms:make-layout',
+        'infolists:layout',
+        'infolists:make-layout',
+        'make:filament-layout',
+        'make:filament-schema-layout',
+        'make:infolist-layout',
+        'make:form-layout',
+    ],
+)]
 class MakeComponentCommand extends Command
 {
     use CanAskForComponentLocation;

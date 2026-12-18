@@ -50,10 +50,13 @@ use function Laravel\Prompts\search;
 use function Laravel\Prompts\select;
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-page', aliases: [
-    'filament:make-page',
-    'filament:page',
-])]
+#[AsCommand(
+    name: 'make:filament-page',
+    aliases: [
+        'filament:make-page',
+        'filament:page',
+    ],
+)]
 class MakePageCommand extends Command
 {
     use CanAskForRelatedModel;

@@ -17,9 +17,12 @@ use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\suggest;
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-table', aliases: [
-    'filament:table',
-])]
+#[AsCommand(
+    name: 'make:filament-table',
+    aliases: [
+        'filament:table',
+    ],
+)]
 class MakeTableCommand extends Command
 {
     use CanAskForComponentLocation;

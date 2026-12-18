@@ -38,10 +38,13 @@ use function Laravel\Prompts\select;
 use function Laravel\Prompts\suggest;
 use function Laravel\Prompts\text;
 
-#[AsCommand(name: 'make:filament-widget', aliases: [
-    'filament:make-widget',
-    'filament:widget',
-])]
+#[AsCommand(
+    name: 'make:filament-widget',
+    aliases: [
+        'filament:make-widget',
+        'filament:widget',
+    ],
+)]
 class MakeWidgetCommand extends Command
 {
     use CanAskForLivewireComponentLocation;
