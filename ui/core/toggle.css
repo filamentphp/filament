@@ -2,8 +2,6 @@
 .fi-toggle {
     @apply relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 align-middle;
 
-    --fi-toggle-bg: var(--fi-button-bg);
-
     margin-block: calc(
         (var(--fi-control-min-height) - var(--spacing, 0.25rem) * 6) / 2
     );
