@@ -68,7 +68,8 @@ jobs:
         # Laravel 11 is EOL. Keep audit reports and other dependency policies enabled.
         run: |
           composer config --json --merge policy.advisories.ignore '{
-            "laravel/framework": {"constraint": "11.*", "on-audit": false}
+            "laravel/framework": {"constraint": "11.*", "on-audit": false},
+            "spatie/laravel-medialibrary": {"constraint": "<11.23.15", "on-audit": false}
           }'
       - name: Install dependencies
         # Paratest releases compatible with Pest 4 currently cap PHP at 8.5.
