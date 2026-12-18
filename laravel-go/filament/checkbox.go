@@ -30,15 +30,7 @@ var _ Field = (*Checkbox)(nil)
 func NewCheckbox(name string) *Checkbox {
 	checkbox := &Checkbox{inline: fixed(true)}
 	checkbox.FieldBase = NewFieldBase(checkbox, "checkbox", name)
-	// SubmittedState converts every valid input to bool. Unlike rule.Boolean,
-	// reject the strings "true" and "false".
-	checkbox.typeRule = rule.Func(func(_ context.Context, field validation.Field) error {
-		if _, ok := field.Value.(bool); !ok {
-			return &validation.Failure{Rule: "boolean"}
-		}
-
-		return nil
-	})
+	checkbox.typeRule = booleanTypeRule
 
 	return checkbox
 }
@@ -84,16 +76,7 @@ func (c *Checkbox) Declined[V flagSetting](declined V) *Checkbox {
 // it out from ctx. While it holds, it also makes the checkbox
 // [FieldBase.Distinct] and [FieldBase.Live].
 func (c *Checkbox) FixIndistinctState[V bool | func(ctx *Context) (bool, error)](condition V) *Checkbox {
-	if c.fixIndistinctState == nil {
-		c.distinctWhen(NewProp[bool](func(ctx *Context) (bool, error) {
-			return c.fixIndistinctState.Resolve(ctx)
-		}))
-		c.AfterStateUpdated(func(ctx *Context) error {
-			return uncheckSiblingItems(ctx, &c.FieldBase, *c.fixIndistinctState)
-		})
-	}
-	fix := NewProp[bool](condition)
-	c.fixIndistinctState = &fix
+	setFixIndistinctState(&c.FieldBase, &c.fixIndistinctState, NewProp[bool](condition))
 
 	return c.Live(condition)
 }
@@ -135,8 +118,9 @@ func (c *Checkbox) Props(_ *Context, field ResolvedField) (any, error) {
 	return map[string]any{"inline": c.inline}, nil
 }
 
-func (c *Checkbox) setRuleWhen(index *int, fieldRule validation.Rule, condition Prop[bool]) {
-	c.setRules(index, func(ctx *Context) ([]validation.Rule, error) {
+// setRuleWhen sets the rule at index to fieldRule while condition holds.
+func (f *fieldSettings) setRuleWhen(index *int, fieldRule validation.Rule, condition Prop[bool]) {
+	f.setRules(index, func(ctx *Context) ([]validation.Rule, error) {
 		if applies, err := condition.Resolve(ctx); err != nil || !applies {
 			return nil, err
 		}
@@ -144,6 +128,16 @@ func (c *Checkbox) setRuleWhen(index *int, fieldRule validation.Rule, condition 
 		return []validation.Rule{fieldRule}, nil
 	})
 }
+
+// booleanTypeRule accepts only the bool SubmittedState converts valid input
+// to. Unlike rule.Boolean, it rejects the strings "true" and "false".
+var booleanTypeRule = rule.Func(func(_ context.Context, field validation.Field) error {
+	if _, ok := field.Value.(bool); !ok {
+		return &validation.Failure{Rule: "boolean"}
+	}
+
+	return nil
+})
 
 // loadedBoolean reports whether a loaded value checks the box.
 func loadedBoolean(value any) bool {
@@ -191,6 +185,20 @@ func submittedBoolean(value any) any {
 	default:
 		return value
 	}
+}
+
+// setFixIndistinctState makes the field distinct and unchecks it in its
+// repeater's other items while condition holds, the latest call's condition.
+func setFixIndistinctState[Self any](field *FieldBase[Self], fix **Prop[bool], condition Prop[bool]) {
+	if *fix == nil {
+		field.distinctWhen(NewProp[bool](func(ctx *Context) (bool, error) {
+			return (*fix).Resolve(ctx)
+		}))
+		field.AfterStateUpdated(func(ctx *Context) error {
+			return uncheckSiblingItems(ctx, field, **fix)
+		})
+	}
+	*fix = &condition
 }
 
 // uncheckSiblingItems unchecks the field in the repeater's other items.
