@@ -257,7 +257,10 @@ Groups work the same way in an [expression](#changing-the-options-in-the-browser
 The browser holds each option's value as text, and the form submits the chosen option's own value. To use a named type's constants as options, give the type a `Label()` method and pass its values to `forms.SelectOptions()`:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go/forms"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
 type OrderStatus string
 
@@ -277,7 +280,7 @@ func (s OrderStatus) Label() string {
 	}
 }
 
-var _ forms.HasLabel = OrderStatus("")
+var _ filament.HasLabel = OrderStatus("")
 
 var statusSelect = forms.NewSelect("status").
 	Options(forms.SelectOptions(OrderStatuses...))

@@ -56,18 +56,12 @@ type optionKey interface {
 	~string | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64
 }
 
-// HasLabel is a value that labels itself, such as a constant of an enum-like
-// type, for [SelectOptions].
-type HasLabel interface {
-	Label() string
-}
-
 // SelectOptions returns an option for each value, in order, labelled by its
 // Label method and keeping the value as its key, such as for each constant
 // of a named string or integer type.
 func SelectOptions[T interface {
 	optionKey
-	HasLabel
+	filament.HasLabel
 }](values ...T,
 ) []SelectOption {
 	options := make([]SelectOption, len(values))
