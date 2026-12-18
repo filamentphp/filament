@@ -9,6 +9,7 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
 use Filament\Schemas\Tree;
+use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,10 +25,9 @@ class MethodController
 {
     public const int MAX_BODY_BYTES = 512 * 1024;
 
-    public function __invoke(Request $request, string $filamentPanel, string $filamentPage): JsonResponse | Response | RedirectResponse
+    public function __invoke(Request $request, #[RouteParameter] string $filamentPage): JsonResponse | Response | RedirectResponse
     {
-        /** @var Panel $panel */
-        $panel = app('filament.panels.' . $filamentPanel);
+        $panel = Panel::fromRequest($request);
         $page = $panel->getPage($filamentPage);
 
         return $this->handle($request, $page) ?? redirect($panel->pageUrl($request, $page));

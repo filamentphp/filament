@@ -67,6 +67,10 @@ To expose records over HTTP, [enable the read-only API](api).
 
 If you use [panel authentication](../panels/authentication) with `login::<User>()` or `can_access_panel::<User>()` instead of `middleware(Authenticate)`, return `Panel<User>` from `staff_panel()` and pass `&Panel<User>` to functions that read from it.
 
+For a [tenant panel](../panels/tenancy#scoping-resource-reads), use `Panel<User, Organization>`. By default, its registered resources require a verified tenant request for lookups, lists and [record actions](../actions/overview#sharing-an-action-across-interfaces).
+
+Register the same `Arc` you pass to `for_subject()` on the tenant panel. Use a separate resource instance for a panel without tenancy unless the resource uses `scope_to_tenant(false)`.
+
 ## Authorizing resource access
 
 Direct calls to a resource don't run panel middleware or check `can_access_panel()`. Check the caller's access before reading records outside the panel.

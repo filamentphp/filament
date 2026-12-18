@@ -3,15 +3,16 @@
 namespace Filament\Auth\Pages;
 
 use Filament\Auth\Events\Registered;
+use Filament\Auth\UserPersistence;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
+use Filament\Persistence\Operation;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\ValidationException;
+use SensitiveParameter;
 
 class Register extends AuthFormPage
 {
@@ -33,58 +34,34 @@ class Register extends AuthFormPage
     public function getFormContentComponent(): Form
     {
         return parent::getFormContentComponent()
-            ->submitUsing($this->register(...));
+            ->subject($this->getUserModel())
+            ->persistence(
+                UserPersistence::make()
+                    ->authorizeUsing(static fn (Operation $operation): bool => $operation === Operation::Create && Auth::guest())
+                    ->mutateDataBeforeCreateUsing(function (#[SensitiveParameter] array $data): array {
+                        $this->submittedString($data, 'name');
+                        $this->submittedString($data, 'email');
+                        $data['password'] = Hash::make($this->getNewPassword($data));
+
+                        return $data;
+                    })
+                    ->afterCreate(function (Model & Authenticatable $subject): void {
+                        // @phpstan-ignore filament.directQuery (Check panel access against the newly persisted account before tenant selection.)
+                        abort_unless($this->panel->allowsAccess($subject->refresh()), 403);
+                    })
+                    ->afterSave($this->completeRegistration(...)),
+            );
     }
 
-    /** @param array<array-key, mixed> $data */
-    public function register(array $data): void
+    protected function completeRegistration(Authenticatable $subject): void
     {
-        $user = app($this->getUserModel());
-        $name = $this->submittedString($data, 'name');
-        $email = $this->submittedString($data, 'email');
-        $password = $this->getNewPassword($data);
+        event(app(Registered::class, ['user' => $subject]));
 
-        try {
-            $user->getConnection()->transaction(function () use ($user, $name, $email, $password): void {
-                $user->forceFill([
-                    'name' => $name,
-                    'email' => $email,
-                    $user->getAuthPasswordName() => Hash::make($password),
-                ]);
-                abort_unless($user->save(), 403);
-                abort_unless($this->panel->allowsAccess($user->refresh()), 403);
-            });
-        } catch (UniqueConstraintViolationException $exception) {
-            // Another registration may have claimed the email since validation.
-            if ($user->newQueryWithoutScopes()->where('email', $email)->exists()) {
-                throw ValidationException::withMessages(['email' => 'The email has already been taken.']);
-            }
-
-            throw $exception;
+        if ($this->panel->hasEmailVerification() && $subject instanceof MustVerifyEmail && ! $subject->hasVerifiedEmail()) {
+            $this->sendEmailVerificationNotification($subject);
         }
 
-        event(app(Registered::class, ['user' => $user]));
-
-        if ($this->panel->hasEmailVerification() && $user instanceof MustVerifyEmail && ! $user->hasVerifiedEmail()) {
-            $this->sendEmailVerificationNotification($user);
-        }
-
-        Auth::login($user);
-    }
-
-    /** @return class-string<Model&Authenticatable> */
-    protected function getUserModel(): string
-    {
-        $provider = config()->string('auth.guards.' . Auth::getDefaultDriver() . '.provider');
-        /** @var class-string<Model&Authenticatable> $model */
-        $model = config()->string("auth.providers.{$provider}.model");
-
-        return $model;
-    }
-
-    protected function getNameFormComponent(): TextInput
-    {
-        return TextInput::make('name')->autocomplete('name')->required()->maxLength(255)->autofocus();
+        Auth::login($subject);
     }
 
     protected function getEmailFormComponent(): TextInput
@@ -92,5 +69,11 @@ class Register extends AuthFormPage
         return parent::getEmailFormComponent()
             ->maxLength(255)
             ->unique($this->getUserModel());
+    }
+
+    protected function getPasswordFormComponent(): TextInput
+    {
+        return parent::getPasswordFormComponent()
+            ->attribute(app($this->getUserModel())->getAuthPasswordName());
     }
 }

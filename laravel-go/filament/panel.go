@@ -45,7 +45,15 @@ type Panel struct {
 	hasOpenAPI               bool
 	modifyOpenAPI            func(context.Context, map[string]any) (map[string]any, error)
 	auth                     panelAuthentication
+	tenancy                  panelTenancy
 	login                    bool
+	profile                  bool
+	simpleProfilePage        bool
+	profilePage              func(*ProfilePage)
+	profileAction            func(*Action)
+	emailChangeVerification  *Prop[bool]
+	emailChangePrefix        string
+	emailChangeSlug          string
 	registration             bool
 	passwordReset            bool
 	verification             bool
@@ -54,6 +62,7 @@ type Panel struct {
 	loginPage                func(*LoginPage)
 	logoutAction             func(*Action)
 	actions                  *Schema
+	logoutOnly               *Schema
 	registrationPage         func(*RegistrationPage)
 	requestPasswordResetPage func(*RequestPasswordResetPage)
 	resetPasswordPage        func(*ResetPasswordPage)
@@ -68,10 +77,14 @@ type Panel struct {
 // name and one empty "Dashboard" page.
 func NewPanel(id string) *Panel {
 	return &Panel{
-		id:                  id,
-		path:                normalizePath(id),
-		pages:               []*Page{NewPage("dashboard")},
-		revealablePasswords: fixed(true),
+		id:                      id,
+		path:                    normalizePath(id),
+		pages:                   []*Page{NewPage("dashboard")},
+		simpleProfilePage:       true,
+		emailChangeVerification: new(fixed(false)),
+		emailChangePrefix:       "email-change-verification",
+		emailChangeSlug:         "verify",
+		revealablePasswords:     fixed(true),
 	}
 }
 
@@ -188,7 +201,7 @@ func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 		if p.resources[slug] != nil {
 			panic(fmt.Sprintf("filament: panel %q has more than one resource with slug %q", p.id, slug))
 		}
-		resource.lockSlug()
+		resource.registerPanel(p)
 		p.resources[slug] = resource
 		if api := resource.resourceAPI(); api.enabled {
 			p.apis = append(p.apis, resourceAPI{resource, api})
@@ -217,21 +230,46 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	if !panelIDs.claim(app, p.id) {
 		return location{"panel", p.id}.problem("another panel has the same ID")
 	}
+	if err := p.bootTenancy(); err != nil {
+		return err
+	}
 
 	var screens []authScreen
 	var registerAuthRoutes func(*routing.Router, map[*Page]int64)
+	if p.profile && p.auth == nil {
+		return location{"panel", p.id}.problem("Profile requires an explicit CanAccessPanel decision")
+	}
+	if p.login || p.profile {
+		screens, registerAuthRoutes = p.auth.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
+	}
+	var profileScreen authScreen
+	var actions []Component
+	for _, screen := range screens {
+		if screen.name == "profile" {
+			profileScreen = screen
+			profile := NewAction("profile").Label(screen.page.displayTitle()).Color(ColorGray).URL(p.ProfileURL())
+			if p.profileAction != nil {
+				p.profileAction(profile)
+			}
+			if !isPanelURLAction(profile) {
+				return location{"panel", p.id}.problem("ProfileAction must be a URL action without a modal or other surfaces")
+			}
+			actions = append(actions, profile)
+		}
+	}
 	if p.login {
 		logout := NewAction("logout").Label("Sign out").Color(ColorGray).URL(p.authURL("logout")).PostToURL(true)
 		if p.logoutAction != nil {
 			p.logoutAction(logout)
 		}
-		// Action, Submit and Close replace the URL. Panel actions have no
-		// component method route to handle those operations or open a surface.
-		if url, fixed := logout.url.Value(); (fixed && strings.TrimSpace(url) == "") || logout.opensModal() || len(logout.surfaces) > 0 {
+		if !isPanelURLAction(logout) {
 			return location{"panel", p.id}.problem("LogoutAction must be a URL action without a modal or other surfaces")
 		}
-		p.actions = NewSchema(logout)
-		screens, registerAuthRoutes = p.auth.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
+		p.logoutOnly = NewSchema(logout)
+		actions = append(actions, logout)
+	}
+	if len(actions) > 0 {
+		p.actions = NewSchema(actions...)
 	}
 	uploadLimits, err := p.check(app.Config().Filesystems, screens)
 	if err != nil {
@@ -246,40 +284,39 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 	})
 
-	var accountRoutes *routing.Router
-	register := func(route *routing.Router, _ *config.Config) {
-		if p.middlewareGroup != nil {
-			route = route.Middleware(web.MiddlewareFunc(p.limitFormBody)).Middleware((*p.middlewareGroup)...)
-		}
-		route = route.Middleware(p.middleware...)
+	registerPages := func(route *routing.Router) {
 		if p.auth != nil {
-			accountRoutes = route
 			route = route.Middleware(p.auth.protect(""))
+			if profileScreen.page != nil {
+				p.auth.registerProfileRoutes(route, profileScreen, uploadLimits[profileScreen.page])
+			}
 		}
-
+		if len(p.pages) == 0 {
+			return
+		}
 		name := "filament." + p.id
 		assets := p.assets()
-		if len(p.pages) > 0 {
-			// The panel's path goes to the first navigation item, or the first
-			// page when every page is left out of the navigation.
-			first := p.url(p.pages[0])
-			if navigation := p.navigation(nil); len(navigation) > 0 {
-				first = navigation[0].Items[0].URL
+		first := "/" + p.pages[0].slug
+		if navigation := p.navigation("", nil); len(navigation) > 0 {
+			first = navigation[0].Items[0].URL
+		}
+		route, path := p.tenantRoutes(route, func(r *web.Request) *web.Response {
+			destination := strings.TrimSuffix(p.requestPath(r), "/") + first
+			if !strings.HasPrefix(destination, "/") && !strings.HasPrefix(destination, r.Root()+"/") {
+				return inertia.Location(destination)
 			}
 
-			route.Get(p.path, func(*web.Request) *web.Response {
-				return web.Redirect(first)
-			}).Name(name + ".home")
-		}
+			return web.Redirect(destination)
+		})
 
 		for _, page := range p.pages {
-			url := p.url(page)
+			url := pageURL(path, page)
 			pageName := name + ".pages." + page.slug
 
 			// Inertia renders the root view with the request this middleware
 			// passes on, so filamentVite reads the panel's assets from it.
 			route.Middleware(assets).Get(url, func(r *web.Request) *web.Response {
-				return p.renderPage(r, page, pageView{url: withQuery(r, url), current: page, showActions: true})
+				return p.renderPage(r, page, pageView{url: methodsURL(r, tenantSignature(r)), current: page, actions: p.actions})
 			}).Name(pageName)
 
 			// A method request holds a form's state, which needs far less
@@ -292,6 +329,16 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 	}
 
+	var accountRoutes *routing.Router
+	register := func(route *routing.Router, _ *config.Config) {
+		if p.middlewareGroup != nil {
+			route = route.Middleware(web.MiddlewareFunc(p.limitFormBody)).Middleware((*p.middlewareGroup)...)
+		}
+		accountRoutes = route.Middleware(p.middleware...)
+		if registerAuthRoutes == nil {
+			registerPages(accountRoutes)
+		}
+	}
 	if p.middlewareGroup == nil {
 		app.Web(register)
 	} else {
@@ -305,10 +352,18 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		// Wait for their mail route names, retaining this panel's web stack.
 		app.Bare(func(*routing.Router, *config.Config) {
 			registerAuthRoutes(accountRoutes, uploadLimits)
+			registerPages(accountRoutes)
 		})
 	}
 
 	return nil
+}
+
+// Panel actions have no component method route to handle operations or open surfaces.
+func isPanelURLAction(action *Action) bool {
+	url, fixed := action.url.Value()
+
+	return (!fixed || strings.TrimSpace(url) != "") && !action.opensModal() && len(action.surfaces) == 0
 }
 
 func (p *Panel) assets() web.Middleware {
@@ -356,7 +411,19 @@ func (r *registeredPanelIDs) forget(key weak.Pointer[laravel.Registrar]) {
 }
 
 func (p *Panel) url(page *Page) string {
-	return strings.TrimSuffix(p.path, "/") + "/" + page.slug
+	return pageURL(p.path, page)
+}
+
+func pageURL(path string, page *Page) string {
+	return strings.TrimSuffix(path, "/") + "/" + page.slug
+}
+
+func (p *Panel) requestPath(ctx context.Context) string {
+	if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok && tenant.panel == p {
+		return tenant.path
+	}
+
+	return p.path
 }
 
 func withQuery(request *web.Request, url string) string {
@@ -365,6 +432,36 @@ func withQuery(request *web.Request, url string) string {
 	}
 
 	return url
+}
+
+// Edits and subscriptions use the URL that served the page, even when a
+// tenant resolver gives navigation a different, canonical slug.
+func methodsURL(r *web.Request, signature string) string {
+	path := withQuery(r, r.URL.EscapedPath())
+	if signature == "" {
+		return path
+	}
+	if r.URL.RawQuery != "" {
+		return path + "&_filament=" + signature
+	}
+
+	return path + "?_filament=" + signature
+}
+
+// Remove only the continuation, without reordering or re-encoding the query
+// that the page used to resolve subjects and real-time subscriptions.
+func methodsSignature(r *web.Request) (string, bool) {
+	var submitted string
+	if r.Method == http.MethodPost {
+		query, signature, found := strings.Cut("&"+r.URL.RawQuery, "&_filament=")
+		if !found {
+			return "", false
+		}
+		submitted = signature
+		r.URL.RawQuery = strings.TrimPrefix(query, "&")
+	}
+
+	return submitted, !r.URL.Query().Has("_filament")
 }
 
 type panelProps struct {
@@ -389,9 +486,9 @@ type navigationItem struct {
 }
 
 type pageView struct {
-	url         string
-	current     *Page
-	showActions bool
+	url     string
+	current *Page
+	actions *Schema
 }
 
 func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Response {
@@ -403,16 +500,16 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 
 	panel := panelProps{
 		ID:         p.id,
-		Path:       p.path,
+		Path:       p.requestPath(ctx),
 		BrandName:  cmp.Or(p.brandName, config.From(ctx).App.Name),
 		Navigation: []navigationGroup{},
 	}
 	if view.current != nil {
-		panel.Navigation = p.navigation(view.current)
+		panel.Navigation = p.navigation(panel.Path, view.current)
 	}
-	if view.showActions && p.actions != nil {
+	if view.actions != nil {
 		state := NewFormState(nil)
-		resolved, err := resolveTree(p.actions, nil, resolveMode{live: true, ctx: ctx, state: state})
+		resolved, err := resolveTree(view.actions, nil, resolveMode{live: true, ctx: ctx, state: state})
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -436,7 +533,7 @@ func submissionFailure(r *web.Request, err error) *web.Response {
 
 // navigation returns the panel's navigation with current active. Pages
 // without a sort count as -1, and equal sorts keep their order in [Panel.Pages].
-func (p *Panel) navigation(current *Page) []navigationGroup {
+func (p *Panel) navigation(path string, current *Page) []navigationGroup {
 	pages := slices.DeleteFunc(slices.Clone(p.pages), func(page *Page) bool { return page.hiddenFromNavigation })
 	slices.SortStableFunc(pages, func(first, second *Page) int { return cmp.Compare(first.navigationSort, second.navigationSort) })
 
@@ -467,7 +564,7 @@ func (p *Panel) navigation(current *Page) []navigationGroup {
 		}
 		navigation[index].Items = append(navigation[index].Items, navigationItem{
 			Label:  cmp.Or(page.navigationLabel, page.displayTitle()),
-			URL:    p.url(page),
+			URL:    pageURL(path, page),
 			Icon:   icon,
 			Active: active,
 		})
@@ -591,6 +688,16 @@ func (m maxBytes) Validate(_ context.Context, field validation.Field) error {
 	}
 }
 
+// Built-in account forms also accept plain posts. An explicit form header
+// always wins, even for fields named component and method.
+func isComponentRequest(r *web.Request, input map[string]any) bool {
+	_, direct := r.Header["X-Filament-Form"]
+	_, component := input["component"]
+	_, method := input["method"]
+
+	return !direct && r.IsJSON() && component && method
+}
+
 // callMethod runs a method of one of page's components, such as the search
 // of a select. A POST keeps the form's state, which may be sensitive, out of
 // URLs and logs. An unknown component or method is a 404.
@@ -619,11 +726,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			if err != nil {
 				return submissionFailure(r, err)
 			}
-			// Built-in account forms also accept plain posts. An explicit
-			// header always wins, even for fields named component and method.
-			_, component := input["component"]
-			_, method := input["method"]
-			if direct || !r.IsJSON() || !component || !method {
+			if !isComponentRequest(r, input) {
 				key := "form"
 				if direct {
 					if len(keys) != 1 {
@@ -641,7 +744,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 					return afterSubmit(r)
 				}
 
-				return web.Redirect(withQuery(r, p.url(page)))
+				return web.Redirect(withQuery(r, pageURL(p.requestPath(r), page)))
 			}
 		}
 

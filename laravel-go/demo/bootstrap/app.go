@@ -20,6 +20,7 @@ import (
 	"app/filament/admin"
 	"app/filament/admin/pages"
 	apppanel "app/filament/app"
+	"app/filament/workspace"
 	"app/models"
 	"app/resources"
 )
@@ -45,6 +46,7 @@ func Options() laravel.Options {
 			updates,
 			admin.Panel(documents, projects),
 			apppanel.Panel(),
+			workspace.Panel(),
 			account.Panel(),
 		},
 		// The panels register their own routes.

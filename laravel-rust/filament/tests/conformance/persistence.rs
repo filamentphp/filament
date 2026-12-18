@@ -119,5 +119,9 @@ pub(super) fn page() -> Page {
                     Ok(Vec::new())
                 }),
             )),
+        Form::new("direct")
+            .submit_directly(true)
+            .persistence(mapping())
+            .schema(fields()),
     ])
 }

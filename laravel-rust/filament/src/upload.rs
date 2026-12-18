@@ -928,6 +928,7 @@ impl<'a> UploadRequest<'a> {
         Temporary {
             panel: self.context.panel.id.clone(),
             page: self.context.request().path().to_owned(),
+            tenant_viewer: self.context.tenant_viewer().map(str::to_owned),
             form: self.context.form_key.as_deref().map(str::to_owned),
             component: self.key.to_owned(),
             policy: self.upload.name.clone(),
@@ -943,6 +944,7 @@ impl<'a> UploadRequest<'a> {
         if file.scope != scope
             || file.panel != self.context.panel.id
             || file.page != self.context.request().path()
+            || file.tenant_viewer.as_deref() != self.context.tenant_viewer()
             || file.form.as_deref() != self.context.form_key.as_deref()
             || file.component != self.key
             || file.policy != self.upload.name
@@ -1392,6 +1394,8 @@ struct Multipart {
 struct Temporary {
     panel: String,
     page: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tenant_viewer: Option<String>,
     form: Option<String>,
     component: String,
     policy: String,

@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"reflect"
 	"strings"
 
 	"go.laravel.com/hash"
@@ -37,22 +38,30 @@ func (a *AuthPage) defaultTitle(*Context) (string, error) {
 }
 
 // AuthFormPage provides the account form. Use Form.Schema to change the fields
-// while keeping the form's SubmitUsing handler.
+// while keeping the built-in operation.
 type AuthFormPage struct {
 	AuthPage
 	Form *Form
 }
 
 type authScreen struct {
-	name string
-	page *Page
+	name        string
+	page        *Page
+	redirectURL Prop[string]
 }
 
 // Build the schemas once at registration. Keep this application's mail routes
 // with the callbacks, even if another application registers the same panel.
 func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.Router, map[*Page]int64)) {
 	pages := *a
-	screens := []authScreen{pages.buildLoginPage(brand)}
+	var screens []authScreen
+	if pages.profile {
+		screens = append(screens, pages.buildProfilePage(brand))
+	}
+	if !pages.login {
+		return screens, nil
+	}
+	screens = append(screens, pages.buildLoginPage(brand))
 	if pages.registration {
 		screens = append(screens, pages.buildRegistrationPage(brand))
 	}
@@ -121,14 +130,14 @@ func (a *PanelLogin[U]) passwordConfirmation() *TextInput {
 	return a.passwordInput("password_confirmation").Label("Confirm password").Submitted(false)
 }
 
-// Custom schemas can omit fields or transform their values after validation.
+// Persistence maps form strings to the model's string or *string fields.
 func submittedString(values map[string]any, field string) (string, error) {
-	text, _ := values[field].(string)
-	if strings.TrimSpace(text) == "" {
+	value := reflect.Indirect(reflect.ValueOf(values[field]))
+	if value.Kind() != reflect.String || strings.TrimSpace(value.String()) == "" {
 		return "", accountError(field, "The "+field+" field is required.")
 	}
 
-	return text, nil
+	return value.String(), nil
 }
 
 func accountNewPassword(values, input map[string]any) (string, error) {

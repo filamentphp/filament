@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/http"
 	"reflect"
 	"slices"
 
@@ -14,6 +15,7 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/pagination"
 	"go.laravel.com/str"
+	"go.laravel.com/web"
 )
 
 // Record contains the model key and only the attributes allowed for this read.
@@ -36,14 +38,17 @@ type ResourceReader interface {
 	resourceTable() *Table
 	resourceModel() reflect.Type
 	resourceSlug() string
-	lockSlug()
+	registerPanel(*Panel)
+	tenantScopedModel() reflect.Type
 }
 
 // Resource scopes reads and action lookups of a Laravel Go model to the current caller.
 type Resource[T any] struct {
 	actionRegistry
 	slug              string
-	slugLocked        bool
+	panels            []*Panel
+	isScopedToTenant  bool
+	ownership         string
 	key               db.Field
 	keyType           reflect.Type
 	modifiers         []func(context.Context, *model.Builder[T]) *model.Builder[T]
@@ -61,17 +66,18 @@ func NewResource[T any]() *Resource[T] {
 	key, keyType := modelKey[T]()
 
 	return &Resource[T]{
-		slug:    str.Plural(str.Kebab(reflect.TypeFor[T]().Name())),
-		key:     key,
-		keyType: keyType,
-		list:    NewRecordList(),
-		api:     *NewAPI().Enabled(false),
+		slug:             str.Plural(str.Kebab(reflect.TypeFor[T]().Name())),
+		isScopedToTenant: true,
+		key:              key,
+		keyType:          keyType,
+		list:             NewRecordList(),
+		api:              *NewAPI().Enabled(false),
 	}
 }
 
 // Slug replaces the plural, kebab-case model name used by [Panel.Resource].
 func (r *Resource[T]) Slug(slug string) *Resource[T] {
-	if r.slugLocked {
+	if len(r.panels) > 0 {
 		panic("filament: set the resource slug before registering it on a panel")
 	}
 	r.slug = slug
@@ -82,6 +88,25 @@ func (r *Resource[T]) Slug(slug string) *Resource[T] {
 // WithoutSlug restores the slug inferred from the model name.
 func (r *Resource[T]) WithoutSlug() *Resource[T] {
 	return r.Slug(str.Plural(str.Kebab(reflect.TypeFor[T]().Name())))
+}
+
+// ScopeToTenant sets whether this resource belongs to the tenant. Pass false for shared records.
+func (r *Resource[T]) ScopeToTenant(condition bool) *Resource[T] {
+	r.isScopedToTenant = condition
+
+	return r
+}
+
+// TenantOwnershipRelationshipName overrides the model's ownership relationship for this resource.
+func (r *Resource[T]) TenantOwnershipRelationshipName(name string) *Resource[T] {
+	r.ownership = db.ColumnName(name)
+
+	return r
+}
+
+// WithoutTenantOwnershipRelationshipName restores the model's ownership relationship.
+func (r *Resource[T]) WithoutTenantOwnershipRelationshipName() *Resource[T] {
+	return r.TenantOwnershipRelationshipName("")
 }
 
 // ModifyQueryUsing adds a restriction to every lookup and list. Use the
@@ -117,6 +142,9 @@ func (r *Resource[T]) AuthorizeRecordUsing(authorize func(ctx context.Context, r
 
 // AuthorizeViewAny returns the resource check's original denial or failure.
 func (r *Resource[T]) AuthorizeViewAny(ctx context.Context) error {
+	if _, err := r.verifiedTenant(ctx); err != nil {
+		return err
+	}
 	if r.authorizeResource == nil {
 		return nil
 	}
@@ -267,7 +295,12 @@ func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...Li
 		return nil, nil, err
 	}
 
-	return paginateModels(ctx, r.query(ctx, nil), r.key, selection)
+	query, err := r.query(ctx, nil, selection.definition.modifiers)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return paginateModels(ctx, query, r.key, selection)
 }
 
 func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList) (*pagination.Paginator[Record], *resolvedList, error) {
@@ -330,7 +363,15 @@ func (r *Resource[T]) resourceModel() reflect.Type { return reflect.TypeFor[T]()
 
 func (r *Resource[T]) resourceSlug() string { return r.slug }
 
-func (r *Resource[T]) lockSlug() { r.slugLocked = true }
+func (r *Resource[T]) registerPanel(panel *Panel) { r.panels = append(r.panels, panel) }
+
+func (r *Resource[T]) tenantScopedModel() reflect.Type {
+	if !r.isScopedToTenant {
+		return nil
+	}
+
+	return reflect.TypeFor[T]()
+}
 
 func resourceSetting[T any](setting any) func(context.Context) (T, error) {
 	if fixed, ok := setting.(T); ok {
@@ -352,11 +393,30 @@ func resourceAllowed(err error) (bool, error) {
 	return err == nil, err
 }
 
+// Shared record actions use the same tenant boundary without running read policies.
+func (r *Resource[T]) verifiedTenant(ctx context.Context) (*identifiedTenant, error) {
+	if !r.isScopedToTenant || !slices.ContainsFunc(r.panels, (*Panel).HasTenancy) {
+		return nil, nil
+	}
+	if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok && slices.Contains(r.panels, tenant.panel) {
+		return tenant, nil
+	}
+	// A shared instance can also be registered on a panel without tenancy.
+	memo := memoOf(ctx)
+	for memo != nil && memo.owner != nil {
+		memo = memoOf(memo.owner)
+	}
+	if memo != nil && memo.panel != nil && !memo.panel.HasTenancy() && slices.Contains(r.panels, memo.panel) {
+		return nil, nil
+	}
+
+	return nil, web.Errorf(http.StatusForbidden, "A verified tenant is required for this resource.")
+}
+
 func (r *Resource[T]) findModel(ctx context.Context, key any) (T, error) {
+	var zero T
 	value := reflect.ValueOf(key)
 	if !keys.IsScalar(value.Kind()) && reflect.TypeOf(key) != r.keyType {
-		var zero T
-
 		return zero, errors.New("filament: expected a model key, integer or string")
 	}
 	// MySQL and MariaDB would otherwise compare a string key like "003" numerically with 3.
@@ -371,22 +431,44 @@ func (r *Resource[T]) findModel(ctx context.Context, key any) (T, error) {
 		lookup = nil
 	}
 
-	return r.query(ctx, lookup).Find(ctx, key)
-}
-
-func (r *Resource[T]) query(ctx context.Context, lookup any) *model.Builder[T] {
-	query := model.Query[T]()
-	for _, modify := range r.modifiers {
-		query = restrictQuery(ctx, query, r.key.Column, lookup, modify)
+	query, err := r.query(ctx, lookup, nil)
+	if err != nil {
+		return zero, err
 	}
 
-	return query
+	return query.Find(ctx, key)
+}
+
+func (r *Resource[T]) query(ctx context.Context, lookup any, listModifiers []any) (*model.Builder[T], error) {
+	tenant, err := r.verifiedTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ownership *tenantOwnership[T]
+	if tenant != nil {
+		ownership, err = ownershipFor[T](tenant, r.ownership)
+		if err != nil {
+			return nil, err
+		}
+	}
+	query := ownership.newQuery()
+	for _, modify := range r.modifiers {
+		query = restrictQuery(query, modify(ctx, ownership.newQuery()), r.key.Column, lookup)
+	}
+	for _, modifier := range listModifiers {
+		modify, ok := modifier.(func(context.Context, *model.Builder[T]) *model.Builder[T])
+		if !ok {
+			return nil, errors.New("filament: list query must use the resource model")
+		}
+		query = restrictQuery(query, modify(ctx, ownership.newQuery()), r.key.Column, nil)
+	}
+
+	return query, nil
 }
 
 // Intersect keys so a replacement builder, a raw OR or a join cannot
 // discard earlier restrictions or repeat a record in the result.
-func restrictQuery[T any](ctx context.Context, query *model.Builder[T], key string, lookup any, modify func(context.Context, *model.Builder[T]) *model.Builder[T]) *model.Builder[T] {
-	scope := modify(ctx, model.Query[T]())
+func restrictQuery[T any](query, scope *model.Builder[T], key string, lookup any) *model.Builder[T] {
 	// Keep a single lookup from materializing every key in the scope on SQLite.
 	if lookup != nil {
 		scope = scope.WhereEq(key, lookup)

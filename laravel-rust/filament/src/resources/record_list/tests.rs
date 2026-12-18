@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "the model fixture's generated methods are never called on a panel request"
+)]
+
 use laravel::model::model;
 use serde_json::json;
 
@@ -16,6 +21,7 @@ struct Project {
 
 #[test]
 fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> laravel::Result<()> {
+    // tenantquery:allow query: An unregistered resource reads no tenant-owned records.
     let projects = Resource::new(Project::query)
         .attributes([
             Attribute::new(Project::rating),
@@ -29,6 +35,7 @@ fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> laravel::Res
         for value in [json!("1e-100"), json!(1e-100), json!("1e50"), json!(1e50)] {
             let query = projects.paginate(&()).filter(name, value);
             let (mut list, fields) = query.selection(&query.layers()?, None)?;
+            // tenantquery:allow query: Build filters on an unexecuted query.
             let Err(error) = query.query(Project::query(), &mut list, &fields) else {
                 panic!("out-of-range filter for {name} was accepted")
             };
@@ -36,6 +43,7 @@ fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> laravel::Res
         }
         let query = projects.paginate(&()).filter(name, "0.0e-100");
         let (mut list, fields) = query.selection(&query.layers()?, None)?;
+        // tenantquery:allow query: Build filters on an unexecuted query.
         let _ = query.query(Project::query(), &mut list, &fields)?;
     }
     Ok(())
@@ -44,6 +52,7 @@ fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> laravel::Res
 #[test]
 fn an_api_cap_removes_sort_and_filter_targets_only_after_validating_the_list() -> laravel::Result<()>
 {
+    // tenantquery:allow query: An unregistered resource reads no tenant-owned records.
     let projects = Resource::new(Project::query).table(
         Table::new()
             .columns([
@@ -82,6 +91,7 @@ fn an_api_cap_removes_sort_and_filter_targets_only_after_validating_the_list() -
 
 #[test]
 fn an_api_list_needs_compatible_page_sizes_and_a_permitted_default() -> laravel::Result<()> {
+    // tenantquery:allow query: An unregistered resource reads no tenant-owned records.
     let projects = Resource::new(Project::query).table(
         Table::new()
             .paginated([5, 10])
@@ -109,6 +119,7 @@ fn an_api_list_needs_compatible_page_sizes_and_a_permitted_default() -> laravel:
 
 #[test]
 fn inherited_filters_keep_their_native_keys_and_bindings_on_named_routes() -> laravel::Result<()> {
+    // tenantquery:allow query: An unregistered resource reads no tenant-owned records.
     let projects = Resource::new(Project::query)
         .attributes([Attribute::new(Project::id), Attribute::new(Project::status)])
         .list(

@@ -44,6 +44,8 @@ Upload::make('receipts')
 
 By default, the scope is `user:` followed by the signed-in user's ID, and guests are denied. Filament checks the scope for every upload, lookup and store. Never trust query parameters or form state as proof of access.
 
+On [tenant pages](../panels/tenancy), temporary files and upload tickets also require the same signed-in user and verified tenant, even with a custom scope.
+
 A disabled component blocks uploads but still shows its existing files. Inside a repeater, callbacks can request `$context->getItemKey()` and `$context->getItemIndex()` for the nearest item, but neither proves ownership.
 
 ## Enabling uploads on a custom field

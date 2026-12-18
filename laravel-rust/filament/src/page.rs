@@ -4,7 +4,6 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::context::ActionStop;
-use crate::forms::Form;
 use crate::panel::MethodRequest;
 use crate::schemas::{
     Component, Dispatch, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
@@ -177,14 +176,6 @@ impl Page {
     async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
         let tree = tree::root(&self.schema, context).await?;
         tree.validate_refresh_targets(Some(context), None)?;
-        if let Some(problem) = tree
-            .entries
-            .iter()
-            .filter_map(|entry| entry.form())
-            .find_map(Form::direct_submission_problem)
-        {
-            return Err(laravel::Error::msg(problem));
-        }
         Ok(tree)
     }
 

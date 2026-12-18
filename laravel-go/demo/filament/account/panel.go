@@ -13,6 +13,8 @@ func Panel() *filament.Panel {
 		BrandName("Workspace").
 		Login[models.User]().
 		CanAccessPanel(true).
+		Profile().
+		SimpleProfilePage(false).
 		Registration().
 		RegistrationPage(func(page *filament.RegistrationPage) {
 			page.Name.Label("Full name")

@@ -23,6 +23,7 @@ use ReflectionProperty;
 
 class Resource
 {
+    use Concerns\BelongsToTenant;
     use Concerns\EvaluatesResourceCallbacks;
     use Concerns\HasApi;
     use Concerns\ReadsModels;
@@ -34,6 +35,9 @@ class Resource
     protected ?string $slug = null;
 
     private ?string $registeredSlug = null;
+
+    /** @var array<string, Panel> */
+    private array $panels = [];
 
     /** @var list<Closure> */
     protected array $queryModifiers = [];
@@ -96,13 +100,14 @@ class Resource
     }
 
     /** @internal */
-    final public function lockSlug(string $slug): void
+    final public function registerOnPanel(Panel $panel, string $slug): void
     {
         if (($this->registeredSlug !== null) && ($this->registeredSlug !== $slug)) {
             throw new LogicException('A registered resource must keep the same slug.');
         }
 
         $this->registeredSlug = $slug;
+        $this->panels[$panel->getId()] = $panel;
     }
 
     public function modifyQueryUsing(Closure $callback): static
@@ -384,6 +389,7 @@ class Resource
     /** @return Builder<Model> */
     protected function getEloquentQuery(): Builder
     {
+        // @phpstan-ignore filament.directQuery (`scopedQuery()` enforces resource-specific ownership after this overridable hook.)
         return $this->getModel()::query();
     }
 
@@ -395,10 +401,19 @@ class Resource
      */
     public function scopedQuery(?RecordList $list = null): Builder
     {
-        $query = $this->modelQuery($this->getEloquentQuery());
+        $source = $this->getEloquentQuery();
+        $ownership = $this->prepareTenantQuery($source);
+        $query = $this->modelQuery($source);
+        $ownership?->scope($query);
 
         foreach ([...$this->queryModifiers, ...($list?->resolveQueryModifiers() ?? [])] as $modify) {
+            // @phpstan-ignore filament.directQuery (Isolate each modifier so it can only restrict the scoped query.)
             $scope = $query->getModel()->newModelQuery();
+
+            if ($ownership !== null) {
+                $scope->withGlobalScope(Panel::fromRequest(request())->getTenancyScopeName(), $ownership->scope(...));
+            }
+
             $result = $this->evaluate($modify, ['query' => $scope]);
 
             if (($result !== null) && ($result !== $scope)) {

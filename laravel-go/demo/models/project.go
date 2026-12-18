@@ -3,12 +3,14 @@ package models
 import "time"
 
 type Project struct {
-	ID        int64     `json:"id"`
-	Owner     string    `json:"owner"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID             int64     `json:"id"`
+	OrganizationID *int64    `json:"organization_id"`
+	Owner          string    `json:"owner"`
+	Name           string    `json:"name"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 
-	Tasks []Task        `json:"tasks,omitzero" model:"has_many"`
-	Brief *ProjectBrief `json:"brief,omitzero" model:"has_one"`
+	Organization *Organization `json:"organization,omitzero" model:"belongs_to"`
+	Tasks        []Task        `json:"tasks,omitzero" model:"has_many"`
+	Brief        *ProjectBrief `json:"brief,omitzero" model:"has_one"`
 }

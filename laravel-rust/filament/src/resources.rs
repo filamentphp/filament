@@ -10,7 +10,14 @@ mod record_list;
 
 use std::fmt;
 #[cfg(feature = "database")]
-use std::{collections::BTreeMap, future::IntoFuture, pin::Pin, sync::Arc};
+use std::{
+    any::TypeId,
+    collections::BTreeMap,
+    future::IntoFuture,
+    marker::PhantomData,
+    pin::Pin,
+    sync::{Arc, OnceLock},
+};
 
 #[cfg(feature = "database")]
 use laravel::{
@@ -28,6 +35,14 @@ use serde_json::{Map, Value};
 use crate::actions::{Action, Actions, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::forms::BoxFuture;
+#[cfg(feature = "database")]
+use crate::models::{TenantOwnership, TenantScope};
+#[cfg(feature = "database")]
+use crate::panel::Public;
+#[cfg(feature = "database")]
+use crate::panel::tenancy::Verified;
+#[cfg(feature = "database")]
+use crate::subject::Instance;
 use crate::tables::Direction;
 #[cfg(feature = "database")]
 use crate::tables::Table;
@@ -157,6 +172,9 @@ impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoI
 pub struct Resource<M: Model, A> {
     slug: String,
     query: fn() -> Builder<M>,
+    is_scoped_to_tenant: bool,
+    tenant_relationship: Option<String>,
+    requires_tenant: OnceLock<bool>,
     scopes: Vec<Scope<M, A>>,
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
@@ -179,6 +197,9 @@ impl<M: Model, A> Resource<M, A> {
         Self {
             slug: M::META.name.plural().kebab(),
             query,
+            is_scoped_to_tenant: true,
+            tenant_relationship: None,
+            requires_tenant: OnceLock::new(),
             scopes: Vec::new(),
             view_any: None,
             view: None,
@@ -202,6 +223,27 @@ impl<M: Model, A> Resource<M, A> {
     #[must_use]
     pub fn without_slug(self) -> Self {
         self.slug(M::META.name.plural().kebab())
+    }
+
+    /// Whether the panel's tenant restricts this resource. Defaults to `true`.
+    #[must_use]
+    pub fn scope_to_tenant(mut self, condition: bool) -> Self {
+        self.is_scoped_to_tenant = condition;
+        self
+    }
+
+    /// Overrides the model's ownership relationship for this resource only.
+    #[must_use]
+    pub fn tenant_ownership_relationship_name(mut self, name: impl Into<String>) -> Self {
+        self.tenant_relationship = Some(name.into());
+        self
+    }
+
+    /// Restores the model's ownership relationship for this resource.
+    #[must_use]
+    pub fn without_tenant_ownership_relationship_name(mut self) -> Self {
+        self.tenant_relationship = None;
+        self
     }
 
     /// Adds a restriction to every lookup and list. Each callback gets a fresh query.
@@ -427,11 +469,26 @@ impl<M: Model, A> Resource<M, A> {
     }
 
     pub(crate) async fn action_record(&self, access: &A, key: M::Key) -> laravel::Result<M> {
-        self.scoped(access, Some(&key)).find_or_fail(key).await
+        self.scoped(access, Some(&key))?.find_or_fail(key).await
     }
 
-    fn scoped(&self, access: &A, key: Option<&M::Key>) -> Builder<M> {
-        let base = (self.query)();
+    fn scoped(&self, access: &A, key: Option<&M::Key>) -> laravel::Result<Builder<M>> {
+        let ownership = if self.requires_tenant.get() == Some(&true) {
+            let verified = Verified::current().or_abort(403)?;
+            if !verified
+                .panel
+                .resources
+                .iter()
+                .any(|resource| std::ptr::addr_eq(Arc::as_ptr(&resource.definition), self))
+            {
+                return Err(laravel::abort(403));
+            }
+            let scope = verified.scope::<M>().or_abort(403)?;
+            Some(scope.ownership(&verified, self.tenant_relationship.as_deref())?)
+        } else {
+            None
+        };
+        let base = TenantOwnership::scope((self.query)(), ownership);
         let mut query = base.clone();
         // Intersect keys so even a replacement builder or a join with duplicate matches
         // cannot broaden the scope or duplicate a model in the page count.
@@ -448,7 +505,7 @@ impl<M: Model, A> Resource<M, A> {
                     .is_in(keys.select_column(M::META.key.expr())),
             );
         }
-        query
+        Ok(query)
     }
 }
 
@@ -466,13 +523,46 @@ impl<M: Model, A> fmt::Debug for Resource<M, A> {
 /// A resource stored alongside other models and access types in a [`Panel`](crate::Panel).
 #[cfg(feature = "database")]
 #[derive(Clone, Debug)]
-pub struct RegisteredResource {
-    pub(crate) slug: String,
-    pub(crate) definition: Arc<dyn api::Definition>,
+pub struct RegisteredResource<Tenant = Public> {
+    pub(crate) registration: Registration,
+    tenant: PhantomData<Tenant>,
 }
 
 #[cfg(feature = "database")]
-impl<M: Model, A: 'static> From<Resource<M, A>> for RegisteredResource {
+#[derive(Clone, Debug)]
+pub(crate) struct Registration {
+    pub(crate) slug: String,
+    pub(crate) definition: Arc<dyn api::Definition>,
+    pub(crate) is_scoped_to_tenant: bool,
+    pub(crate) tenant_scope: Option<(TypeId, Instance)>,
+}
+
+#[cfg(feature = "database")]
+impl<T> RegisteredResource<T> {
+    fn new<M: Model, A: 'static>(resource: Arc<Resource<M, A>>, scope: Option<Instance>) -> Self {
+        // A shared action can capture this same Arc before the panel registers it.
+        assert_eq!(
+            *resource.requires_tenant.get_or_init(|| scope.is_some()),
+            scope.is_some(),
+            "use separate resources for tenant-scoped and non-tenant panels"
+        );
+        Self {
+            registration: Registration {
+                slug: resource.slug.clone(),
+                is_scoped_to_tenant: resource.is_scoped_to_tenant,
+                tenant_scope: scope.map(|scope| (TypeId::of::<M>(), scope)),
+                definition: resource,
+            },
+            tenant: PhantomData,
+        }
+    }
+}
+
+#[cfg(feature = "database")]
+impl<M: Model, A: 'static, T> From<Resource<M, A>> for RegisteredResource<T>
+where
+    Self: From<Arc<Resource<M, A>>>,
+{
     fn from(resource: Resource<M, A>) -> Self {
         Arc::new(resource).into()
     }
@@ -481,10 +571,17 @@ impl<M: Model, A: 'static> From<Resource<M, A>> for RegisteredResource {
 #[cfg(feature = "database")]
 impl<M: Model, A: 'static> From<Arc<Resource<M, A>>> for RegisteredResource {
     fn from(resource: Arc<Resource<M, A>>) -> Self {
-        Self {
-            slug: resource.slug.clone(),
-            definition: resource,
-        }
+        Self::new(resource, None)
+    }
+}
+
+#[cfg(feature = "database")]
+impl<M: Model, A: 'static, T: Model> From<Arc<Resource<M, A>>> for RegisteredResource<T> {
+    fn from(resource: Arc<Resource<M, A>>) -> Self {
+        let scope = resource
+            .is_scoped_to_tenant
+            .then(|| Arc::new(TenantScope::<M>::new::<T>(None)) as Instance);
+        Self::new(resource, scope)
     }
 }
 
@@ -519,7 +616,7 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
                 return Ok(None);
             }
 
-            let query = self.resource.scoped(self.access, Some(&self.key));
+            let query = self.resource.scoped(self.access, Some(&self.key))?;
             let Some(model) = query.find(self.key).await? else {
                 return Ok(None);
             };

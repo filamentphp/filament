@@ -46,9 +46,16 @@ func newClient(t testing.TB, packages ...laravel.Package) *laraveltest.Client {
 func newApp(t testing.TB, rawInput bool, packages ...laravel.Package) *laraveltest.Client {
 	t.Helper()
 
+	return newAppWithQueryListener(t, rawInput, nil, packages...)
+}
+
+func newAppWithQueryListener(t testing.TB, rawInput bool, listener db.Listener, packages ...laravel.Package) *laraveltest.Client {
+	t.Helper()
+
 	return laraveltest.New(t, laravel.Options{
-		Packages:   packages,
-		Migrations: append(persistenceMigrations, userMigration, resourceMigration),
+		Packages:      packages,
+		Migrations:    append(persistenceMigrations, userMigration, resourceMigration, tenancyMigration),
+		QueryListener: listener,
 		Middleware: func(stack *laravel.Middleware, _ *config.Config) {
 			stack.Web.Append(inertia.Middleware{})
 

@@ -127,7 +127,7 @@ class EditSnapshot
     {
         $user = $context->request->user();
         $this->scope = [
-            'actor' => self::hash($user instanceof Authenticatable ? [$user::class, $user->getAuthIdentifier()] : null),
+            'actor' => self::hash($user instanceof Authenticatable ? [$user::class, $user->getAuthIdentifier(), $context->getTenantIdentity()] : null),
             'target' => self::hash([$context->request->path(), $context->request->query(), $context->getComponentDefinitionPath(), $key]),
         ];
 

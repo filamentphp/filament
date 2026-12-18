@@ -31,6 +31,7 @@ pub(crate) fn configure_panels(
                     shared_project_id,
                 ))
                 .add(crate::filament::app::panel())
+                .add(crate::filament::workspace::panel())
                 .add(account::panel());
         })
         .with_migrations(migrations())

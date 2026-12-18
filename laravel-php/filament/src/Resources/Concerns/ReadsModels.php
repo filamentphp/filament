@@ -24,6 +24,7 @@ trait ReadsModels
     private function modelQuery(Builder $source): Builder
     {
         $source = $source->applyScopes();
+        // @phpstan-ignore filament.directQuery (Copy the applied scopes, including tenancy, without reapplying model scopes.)
         $query = $source->getModel()->newModelQuery()->setEagerLoads($source->getEagerLoads());
         $this->restrictQuery($query, $source, keepSelections: true);
 

@@ -694,7 +694,7 @@ func TestPersistenceValueReplacementPreservesPreviouslyConfiguredForms(t *testin
 	client.AssertDatabaseCount("persisted_articles", 2)
 }
 
-func TestOnlyPostCommitFailuresReturnASuccessfulSubmission(t *testing.T) {
+func TestOnlyPostCommitFailuresReturnASuccessfulOrdinarySubmission(t *testing.T) {
 	for _, stage := range []string{"before", "after", "after panic"} {
 		t.Run(stage, func(t *testing.T) {
 			failure := fmt.Errorf("failed %s commit", stage)
@@ -727,6 +727,28 @@ func TestOnlyPostCommitFailuresReturnASuccessfulSubmission(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDirectFormsReturnAServerErrorForFailedButNotDeferredContinuations(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").SubmitDirectly(true).Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		Value("owner", "server").
+		AfterSave(func(*filament.Context) error {
+			return &web.InputError{}
+		})).Schema([]filament.Component{forms.NewTextInput("title")})).WithoutRedirects().WithHeader("X-Filament-Form", "form")
+	ctx := client.Context()
+	transaction, err := db.From(ctx).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	within := client.WithContext(func(request context.Context) context.Context { return transaction.Context(request) })
+	within.PostJSON(editPage, map[string]any{"title": "Deferred"}).AssertRedirect(editPage)
+	if err := transaction.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	client.AssertDatabaseCount("persisted_articles", 0)
+	client.PostJSON(editPage, map[string]any{"title": "Committed"}).AssertInternalServerError()
+	client.AssertDatabaseHas("persisted_articles", db.Values{"title": "Committed"})
 }
 
 func TestPersistenceDefersContinuationUntilTheOutermostCommit(t *testing.T) {

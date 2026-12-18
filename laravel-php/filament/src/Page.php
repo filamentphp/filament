@@ -229,6 +229,11 @@ class Page
         return $tree->callComponent($context, $state, $request);
     }
 
+    public function isSimple(): bool
+    {
+        return $this instanceof SimplePage;
+    }
+
     /** @return array{title: string, simple?: true, heading: string, subheading?: string, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
     public function getProps(Context $context, string $url): array
     {
@@ -237,7 +242,7 @@ class Page
 
         return [
             'title' => $this->getTitle(),
-            ...($this instanceof SimplePage ? ['simple' => true] : []),
+            ...($this->isSimple() ? ['simple' => true] : []),
             'heading' => $this->getHeading(),
             ...($subheading === null ? [] : ['subheading' => $subheading]),
             'methodsUrl' => $url,

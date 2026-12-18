@@ -1,5 +1,7 @@
 //! Filament for Laravel Rust applications.
 
+#![deny(clippy::disallowed_methods, clippy::disallowed_macros)]
+
 pub mod actions;
 mod alignment;
 mod color;
@@ -18,6 +20,8 @@ mod html_string;
 mod icon_position;
 mod icon_size;
 pub mod infolists;
+#[cfg(feature = "database")]
+mod models;
 pub mod navigation;
 mod page;
 mod panel;
@@ -47,7 +51,11 @@ pub use heroicon::Heroicon;
 pub use html_string::HtmlString;
 pub use icon_position::IconPosition;
 pub use icon_size::IconSize;
+#[cfg(feature = "database")]
+pub use models::associate_with_tenant;
 pub use page::Page;
+#[cfg(feature = "database")]
+pub use panel::tenancy::HasTenants;
 pub use panel::{Panel, auth};
 pub use realtime::Realtime;
 pub use schemas::Schema;

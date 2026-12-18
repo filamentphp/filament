@@ -89,6 +89,7 @@ func TestConflictProtectionRequiresPersistenceOrAManualEditor(t *testing.T) {
 		{configured().FillUsing[any](nil), "FillUsing"},
 		{manualEditor(nil), "SubmitUsing"},
 		{configured().SubmitDirectly(true), "SubmitDirectly"},
+		{forms.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]()).ProtectAgainstConflicts(true).SubmitDirectly(true), "SubmitDirectly"},
 	} {
 		panel := filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(test.form)))
 		if err := startupError(panel); err == nil || !strings.Contains(err.Error(), test.want) {

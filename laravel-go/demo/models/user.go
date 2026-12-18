@@ -4,8 +4,10 @@ import (
 	"context"
 	"time"
 
+	"github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/auth"
 	"go.laravel.com/mail"
+	"go.laravel.com/model"
 )
 
 type User struct {
@@ -26,4 +28,14 @@ func (u User) MailAddress() mail.Address {
 
 func CurrentUser(ctx context.Context) *User {
 	return auth.User[User](ctx)
+}
+
+var _ filament.HasTenants[Organization] = (*User)(nil)
+
+func (u *User) GetTenants(ctx context.Context, _ *filament.Panel) ([]Organization, error) {
+	return model.Query[Organization]().WhereBelongsTo("user", u).OrderBy("slug").Get(ctx)
+}
+
+func (u *User) CanAccessTenant(ctx context.Context, tenant *Organization) (bool, error) {
+	return model.Query[Organization]().WhereBelongsTo("user", u).WhereEq("id", tenant.ID).Exists(ctx)
 }

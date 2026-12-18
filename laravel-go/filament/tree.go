@@ -631,16 +631,13 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			if form.submitDirectly && !mode.page {
 				return errors.New("filament: only page forms can use SubmitDirectly")
 			}
-			if form.submitDirectly && form.persistence != nil {
-				return errors.New("filament: use SubmitUsing instead of model persistence when submitting a form directly")
+			if form.submitDirectly && form.protectAgainstConflicts {
+				return errors.New("filament: ProtectAgainstConflicts cannot be combined with SubmitDirectly")
 			}
 			if !form.protectAgainstConflicts && (form.realtime.dynamic() || form.realtime.value) {
 				return errors.New("filament: real-time forms require ProtectAgainstConflicts")
 			}
 			if form.protectAgainstConflicts && form.persistence == nil {
-				if form.submitDirectly {
-					return errors.New("filament: ProtectAgainstConflicts cannot be combined with SubmitDirectly")
-				}
 				subject := form.subject.value
 				if subject == nil || subject.resolve == nil || subject.fixed || form.subjectKey == nil || form.fillUsing == nil || form.submitUsing == nil {
 					return errors.New("filament: ProtectAgainstConflicts requires model persistence or a subject with ResolveUsing, SubjectKey, FillUsing and SubmitUsing")

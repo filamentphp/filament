@@ -1,5 +1,7 @@
 //! Optional account pages using the application's session guard.
 
+#[cfg(feature = "database")]
+mod email_change;
 mod pages;
 mod verification;
 
@@ -9,28 +11,29 @@ use std::sync::{Arc, OnceLock};
 use laravel::OrAbort;
 use laravel::auth::{Auth, Authenticatable, MustVerifyEmail};
 use laravel::axum::http::request::Parts;
-#[cfg(feature = "database")]
-use laravel::db;
-use laravel::hash::Password;
 use laravel::http::{IntoResponse, Middleware, MiddlewareGroup, Next, Redirect, Request, Response};
 use laravel::inertia;
 use laravel::mail::Address;
 use laravel::rate_limit::{self, Limit};
 use laravel::routing::Router;
 use laravel::validation::InvalidInput;
-use serde::Deserialize;
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
+#[cfg(feature = "database")]
+pub use self::email_change::{EmailChangeVerified, NoticeOfEmailChangeRequest, VerifyEmailChange};
 use self::pages::{AccountRequest, EmailInput, Pages};
 pub use self::pages::{
     AuthPage, LoginFields, RegistrationFields, RequestPasswordResetFields, ResetPasswordFields,
 };
+#[cfg(feature = "database")]
+pub use self::pages::{ProfileColumns, ProfileFields};
 use self::verification::Verification;
 pub(super) use self::verification::VerificationPanels;
 pub use self::verification::verify_email;
-use super::{Panel, Settings, dispatch, method_middleware, validation_redirect};
+use super::{Panel, Settings, dispatch, is_json, method_middleware, validation_redirect};
 use crate::actions::Action;
-use crate::forms::CallbackFuture;
+use crate::forms::Form;
 use crate::props::Prop;
 use crate::{Color, Context, Page, Schema};
 
@@ -39,16 +42,26 @@ const REGISTER: &str = "register";
 const FORGOT: &str = "password-reset/request";
 const RESET: &str = "password-reset/reset";
 const PROMPT: &str = "email-verification/prompt";
+pub(super) const PROFILE: &str = "profile";
 
 /// A fixed decision or a predicate on the session guard's user.
 pub trait PanelAccess<User>: Send + Sync + 'static {
     /// Whether the user may enter the panel.
     fn allows(&self, user: &User) -> bool;
+
+    #[doc(hidden)]
+    fn disabled(&self) -> bool {
+        false
+    }
 }
 
 impl<User> PanelAccess<User> for bool {
     fn allows(&self, _: &User) -> bool {
         *self
+    }
+
+    fn disabled(&self) -> bool {
+        !self
     }
 }
 
@@ -58,7 +71,7 @@ impl<User, F: Fn(&User) -> bool + Send + Sync + 'static> PanelAccess<User> for F
     }
 }
 
-impl<User: Authenticatable> Panel<User> {
+impl<User: Authenticatable, Tenant> Panel<User, Tenant> {
     /// Checks a fixed decision or a predicate before sign-in and on every protected request.
     #[must_use]
     pub fn can_access_panel(mut self, condition: impl PanelAccess<User>) -> Self {
@@ -74,30 +87,6 @@ impl<User: Authenticatable> Panel<User> {
         configure: impl Fn(Action) -> Action + Send + Sync + 'static,
     ) -> Self {
         self.account_pages_mut().logout_action = Arc::new(configure);
-        self
-    }
-
-    /// Enables public registration. Create the user on the default database connection;
-    /// Filament rolls back the transaction if the panel denies access.
-    #[cfg(feature = "database")]
-    #[must_use]
-    pub fn registration<F, Fut>(mut self, create: F) -> Self
-    where
-        F: Fn(Registration) -> Fut + Send + Sync + 'static,
-        Fut: IntoFuture<Output = laravel::Result<User>, IntoFuture: Send> + Send + 'static,
-    {
-        let create = Arc::new(create);
-        self.account_pages_mut().registration = Some(Arc::new(move |input, accounts| {
-            let create = Arc::clone(&create);
-            Box::pin(async move {
-                db::transaction(async |_| {
-                    let user = create(input).await?;
-                    accounts.authorize(&user)?;
-                    Ok(user)
-                })
-                .await
-            })
-        }));
         self
     }
 
@@ -149,8 +138,17 @@ impl<User: Authenticatable> Panel<User> {
     }
 }
 
-type Create<User> = dyn Fn(Registration, Arc<Accounts<User>>) -> CallbackFuture<User> + Send + Sync;
 type ResolvedPages = Vec<Arc<Page>>;
+type ProfilePage<User> = dyn Fn(&Accounts<User>, &Settings) -> Arc<Page> + Send + Sync;
+type ProfileRoutes<User> = dyn Fn(&mut Router, PanelAuth<User>, Arc<Page>) + Send + Sync;
+
+#[derive(Clone)]
+struct Profile<User> {
+    #[cfg(feature = "database")]
+    missing_verification_column: bool,
+    page: Arc<ProfilePage<User>>,
+    routes: Arc<ProfileRoutes<User>>,
+}
 
 #[derive(Clone)]
 pub(super) struct Accounts<User> {
@@ -164,7 +162,11 @@ pub(super) struct Accounts<User> {
     pub(super) revealable_passwords: Prop<bool>,
     logout_action: Arc<dyn Fn(Action) -> Action + Send + Sync>,
     requires_verification: Arc<dyn PanelAccess<User>>,
-    registration: Option<Arc<Create<User>>>,
+    registration: Option<Arc<dyn Fn(Form) -> Form + Send + Sync>>,
+    profile: Option<Profile<User>>,
+    profile_action: Option<Arc<dyn Fn(Action) -> Action + Send + Sync>>,
+    #[cfg(feature = "database")]
+    email_change: email_change::Settings<User>,
     recipient: Option<fn(&User) -> Address>,
     pages: Box<Pages>,
     build_pages: fn(&Self, &Settings) -> ResolvedPages,
@@ -190,6 +192,10 @@ impl<User> Accounts<User> {
             revealable_passwords: true.into(),
             logout_action: Arc::new(|action| action),
             registration: None,
+            profile: None,
+            profile_action: None,
+            #[cfg(feature = "database")]
+            email_change: email_change::Settings::default(),
             recipient: None,
             pages: Box::default(),
             build_pages: Self::build_pages,
@@ -198,11 +204,23 @@ impl<User> Accounts<User> {
     }
 
     pub(super) fn pages(&self, panel: &Settings) -> &[Arc<Page>] {
-        if !self.login {
-            return &[];
-        }
         self.resolved
             .get_or_init(|| (self.build_pages)(self, panel))
+    }
+
+    pub(super) fn profile_action(&self, panel: &Settings) -> Option<Schema> {
+        let page = self
+            .pages(panel)
+            .iter()
+            .find(|page| page.slug() == PROFILE)?;
+        let mut action = Action::new(PROFILE)
+            .label(page.title_text())
+            .color(Color::Gray)
+            .url(panel.route(PROFILE));
+        if let Some(configure) = &self.profile_action {
+            action = configure(action);
+        }
+        Some(Schema::new([action.url_only()]))
     }
 
     pub(super) fn actions(&self, panel: &Settings) -> Schema {
@@ -401,10 +419,13 @@ fn routes<User: Authenticatable>(
         accounts: Arc::clone(accounts),
     };
     protected.append(handler.clone());
-    if !accounts.login {
-        return;
-    }
     for page in accounts.pages(panel) {
+        if page.slug() == PROFILE {
+            if let Some(profile) = &accounts.profile {
+                (profile.routes)(route, handler.clone(), Arc::clone(page));
+            }
+            continue;
+        }
         let url = panel.url(page);
         let show = handler.clone();
         let get_page = Arc::clone(page);
@@ -425,6 +446,9 @@ fn routes<User: Authenticatable>(
             .middleware(method_middleware(page, panel));
     }
 
+    if !accounts.login {
+        return;
+    }
     let login_url = panel.route(LOGIN);
     route.post(&panel.route("logout"), move |auth: Auth<User>| {
         let login_url = login_url.clone();
@@ -444,6 +468,14 @@ struct AccountPost<User> {
     slug: String,
 }
 
+fn digest(value: impl AsRef<[u8]>) -> String {
+    let mut digest = String::with_capacity(64);
+    for byte in Sha256::digest(value) {
+        write!(digest, "{byte:02x}").expect("writing to a string");
+    }
+    digest
+}
+
 impl<User: Authenticatable> Middleware for AccountPost<User> {
     async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
         let mut key = format!("filament:auth:{}:{}", self.slug, request.ip());
@@ -451,12 +483,40 @@ impl<User: Authenticatable> Middleware for AccountPost<User> {
             request.load_input().await?;
             if let Ok(input) = request.parse::<EmailInput>() {
                 key.push(':');
-                for byte in Sha256::digest(input.email.to_lowercase()) {
-                    write!(key, "{byte:02x}").expect("writing to a string");
-                }
+                key.push_str(&digest(input.email.to_lowercase()));
             }
         }
-        if let Err(error) = rate_limit::attempt(&key, Limit::per_minute(6)).await? {
+        let attempt = if self.slug == PROFILE {
+            let user = request.user::<User>().await?.or_abort(401)?;
+            #[cfg(feature = "database")]
+            super::continuation(
+                &mut request,
+                &self.auth.panel.id,
+                (PROFILE, user.auth_id()),
+                403,
+            )?;
+            // Match `dispatch`: uploads and component methods aren't profile saves.
+            if request.headers().contains_key("x-filament-upload") {
+                return Ok(next.run(request).await);
+            }
+            if !request.headers().contains_key("x-filament-form") && is_json(&request) {
+                request.load_input().await?;
+                let input: Map<String, Value> = request.parse()?;
+                if input.contains_key("component") && input.contains_key("method") {
+                    return Ok(next.run(request).await);
+                }
+            }
+            let account = digest(serde_json::to_vec(&user.auth_id())?);
+            let limit = Limit::per_minute(5);
+            let account_key = format!("filament:auth:profile:account:{account}");
+            match rate_limit::attempt(&account_key, limit).await? {
+                Ok(_) => rate_limit::attempt(&key, limit).await?,
+                Err(error) => Err(error),
+            }
+        } else {
+            rate_limit::attempt(&key, Limit::per_minute(6)).await?
+        };
+        if let Err(error) = attempt {
             if request.header("x-inertia").is_some() {
                 let invalid = InvalidInput::new().with(
                     "rateLimit",
@@ -476,22 +536,11 @@ impl<User: Authenticatable> Middleware for AccountPost<User> {
             if !self.auth.accounts.unverified(&user) {
                 return Ok(self.auth.redirect(&request, &user)?.into_response());
             }
-        } else if user.is_some() {
+        } else if self.slug != PROFILE && user.is_some() {
             return Err(laravel::abort(403));
         }
         Ok(next.run(request).await)
     }
-}
-
-/// Validated input for the panel's registration callback.
-#[derive(Debug, Deserialize)]
-pub struct Registration {
-    /// The new user's name.
-    pub name: String,
-    /// The new user's login address.
-    pub email: String,
-    /// The confirmed password. A model's `PasswordHash` column hashes it when saved.
-    pub password: Password,
 }
 
 #[laravel::query]

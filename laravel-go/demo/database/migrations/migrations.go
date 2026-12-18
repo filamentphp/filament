@@ -16,4 +16,7 @@ var All = []db.Migration{
 	{Name: "2026_12_12_000002_create_tasks_table", Run: createTasksTable},
 	{Name: "2026_12_12_000003_create_project_briefs_table", Run: createProjectBriefsTable},
 	{Name: "2026_12_17_000001_add_is_admin_to_users", Run: addIsAdminToUsers},
+	{Name: "2026_12_17_000002_create_organizations_table", Run: createOrganizationsTable},
+	{Name: "2026_12_17_000003_add_organization_id_to_projects", Run: addOrganizationIDToProjects},
+	{Name: "2026_12_17_000004_create_project_templates_table", Run: createProjectTemplatesTable},
 }

@@ -2,6 +2,7 @@ package filament
 
 import (
 	"cmp"
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -20,7 +21,9 @@ import (
 
 type panelAuthentication interface {
 	checkAuth() []error
+	currentUser(context.Context) any
 	protect(string) web.Middleware
+	registerProfileRoutes(*routing.Router, authScreen, int64)
 	authScreens(string) ([]authScreen, func(*routing.Router, map[*Page]int64))
 }
 
@@ -173,13 +176,20 @@ func (p *Panel) EmailVerificationPage(configure func(*EmailVerificationPage)) *P
 	return p
 }
 
+func (a *PanelLogin[U]) currentUser(ctx context.Context) any {
+	return auth.User[U](ctx)
+}
+
 func (a *PanelLogin[U]) checkAuth() []error {
 	var problems []error
 	at := location{"panel", a.id}
 	if a.allows == nil {
 		problems = append(problems, at.problem("Login requires an explicit CanAccessPanel decision"))
 	}
-	if a.passwordReset || a.verification {
+	if a.emailChangeVerification == nil {
+		problems = append(problems, at.problem("EmailChangeVerification needs a non-nil condition"))
+	}
+	if a.passwordReset || a.verification || a.hasEmailChangeRoutes() {
 		if _, ok := any(new(U)).(mail.Recipient); !ok {
 			problems = append(problems, at.problem("account emails require the user model to implement mail.Recipient"))
 		}
@@ -248,6 +258,9 @@ func (a *PanelLogin[U]) registerRoutes(route *routing.Router, screens []authScre
 	name := "filament." + a.id + ".auth."
 	guest := route.Middleware(web.MiddlewareFunc(a.guest))
 	for _, screen := range screens {
+		if screen.name == "profile" {
+			continue
+		}
 		group := guest
 		if screen.name == "verifyEmail" {
 			group = route.Middleware(a.protect(screen.name))
@@ -284,21 +297,38 @@ func (a *PanelLogin[U]) guest(r *web.Request, next web.Next) *web.Response {
 
 func authThrottle(screen string) web.Middleware {
 	return web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
-		key := "filament.auth." + screen + "|" + r.IP()
-		if screen == "login" {
+		keys := []string{"filament.auth." + screen + "|" + r.IP()}
+		maximum := 6
+		switch screen {
+		case "profile":
+			if _, upload := r.Header["X-Filament-Upload"]; upload {
+				return next(r)
+			}
+			input, err := r.Bind[map[string]any]()
+			if err != nil {
+				return submissionFailure(r, err)
+			}
+			if isComponentRequest(r, input) {
+				return next(r)
+			}
+			keys = []string{"filament.auth.profile|user|" + auth.ID(r), "filament.auth.profile|ip|" + r.IP()}
+			maximum = 5
+		case "login":
 			input, err := r.Bind[map[string]any]()
 			if err != nil {
 				return submissionFailure(r, err)
 			}
 			email, _ := input["email"].(string)
-			key += "|" + strings.ToLower(email)
+			keys[0] += "|" + strings.ToLower(email)
 		}
-		if _, err := rate.Attempt(r, key, rate.PerMinute(6)); err != nil {
-			if limit, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok && r.Header.Get("X-Inertia") != "" {
-				return submissionFailure(r, limit.On("rateLimit", "Too many attempts. Please try again in a minute."))
-			}
+		for _, key := range keys {
+			if _, err := rate.Attempt(r, key, rate.PerMinute(maximum)); err != nil {
+				if limit, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok && r.Header.Get("X-Inertia") != "" {
+					return submissionFailure(r, limit.On("rateLimit", "Too many attempts. Please try again in a minute."))
+				}
 
-			return web.Fail(err)
+				return web.Fail(err)
+			}
 		}
 
 		return next(r)
@@ -359,7 +389,10 @@ func (a *PanelLogin[U]) afterLogin(r *web.Request, user *U) *web.Response {
 
 func (a *PanelLogin[U]) show(screen authScreen) web.Handler {
 	return func(r *web.Request) *web.Response {
-		view := pageView{url: a.url(screen.page), showActions: screen.name == "verifyEmail"}
+		view := pageView{url: a.url(screen.page)}
+		if screen.name == "verifyEmail" {
+			view.actions = a.logoutOnly
+		}
 
 		return a.renderPage(r, screen.page, view)
 	}

@@ -6,7 +6,10 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
@@ -81,6 +84,21 @@ abstract class AuthFormPage extends AuthPage
         }
 
         return $password;
+    }
+
+    /** @return class-string<Model&Authenticatable> */
+    protected function getUserModel(): string
+    {
+        $provider = config()->string('auth.guards.' . Auth::getDefaultDriver() . '.provider');
+        /** @var class-string<Model&Authenticatable> $model */
+        $model = config()->string("auth.providers.{$provider}.model");
+
+        return $model;
+    }
+
+    protected function getNameFormComponent(): TextInput
+    {
+        return TextInput::make('name')->autocomplete('name')->required()->maxLength(255)->autofocus();
     }
 
     protected function getEmailFormComponent(): TextInput

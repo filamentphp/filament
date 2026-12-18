@@ -23,6 +23,8 @@ Form::new("post")
 
 The root persistence requires `authorize_using()`, whose callback receives the `Context` and an `Operation`, grants access by returning `Ok(())`, and covers the record's owned relationships too. The `Operation` is `Read` when loading, and `Create`, `Update` or `Delete` for each record a submission changes.
 
+For [tenant-scoped models](../panels/tenancy#scoping-models-to-the-current-tenant), Filament also checks ownership and associates new records with the current tenant.
+
 Persistence fills and submits the form, so you can't combine it with the form's `fill_using()` or `submit_using()`.
 
 ## Resolving and authorizing records
@@ -67,6 +69,8 @@ Check ownership in `authorize_using()` too. With conflict protection enabled, Fi
 ## Resolving concurrent edits
 
 Use `protect_against_conflicts(true)` on a form with `ModelPersistence` to check for conflicting edits, including in a modal. This is off by default. Pass `false` to turn it off again.
+
+Conflict protection requires an ordinary form. You can't combine it with `submit_directly(true)`.
 
 If your form saves through `submit_using()` instead, see [protecting manual edits](subjects#protecting-manual-edits).
 
@@ -401,7 +405,7 @@ Repeater::new("ranked_comments")
     .schema([TextInput::new(Comment::body)])
 ```
 
-Records outside the query are never loaded, selected or deleted by the repeater.
+The repeater only loads, selects and deletes records matching the query. When Filament deletes a parent record, it ignores the repeater's filters for its children but still applies [tenant scoping](../panels/tenancy#scoping-models-to-the-current-tenant).
 
 ### Modifying related records after retrieval
 
@@ -428,6 +432,8 @@ Repeater::new("comments")
 
 Saving only deletes removed items whose records this callback returns, so two repeaters can split one relationship between them.
 
+For a tenant-scoped model, the callback receives only the current tenant's matching records. Returning an ID outside that set results in a `404`.
+
 ### Keeping writes in one transaction
 
 Filament saves the record and its relationships in one database transaction, so a failed write or denied authorization rolls back the others. Changes outside the database, such as emails, aren't rolled back.
@@ -440,7 +446,9 @@ If Filament can't check a nested record's relationships without running a hidden
 
 ## Continuing after a save
 
-After a save, the form fills from the saved record. Use `after_save()` on the root mapping only, not on a relationship, to run code once the transaction commits, such as clearing a cached list of recent posts:
+After a save, an ordinary form fills from the saved record. A [direct submission](../panels/pages#submitting-a-form-directly) redirects instead.
+
+Use `after_save()` on the root mapping only, not on a relationship, to run code once the transaction commits, such as clearing a cached list of recent posts:
 
 <DynamicSetting language="rust" methods="after_save()" expressions="none" />
 
@@ -461,7 +469,7 @@ ModelPersistence::<Post>::new()
 The saved record lasts for the current request only. To keep editing a new record, open a URL that identifies it, such as `/admin/posts?post=123`.
 
 > [!WARNING]
-> If loading the saved record or `after_save()` fails, the write has already committed. Filament reports the error and tells the browser the save succeeded, so don't retry it.
+> If loading the saved record or `after_save()` fails, the write has already committed. Don't retry it. An ordinary form reports a successful save without reloading, while a direct submission may return an error instead of redirecting.
 
 ## Replacing the native write
 

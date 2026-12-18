@@ -9,6 +9,8 @@ import (
 
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
+	"go.laravel.com/eventtest"
+	"go.laravel.com/hash"
 	"go.laravel.com/inertia"
 	"go.laravel.com/mail"
 	"go.laravel.com/mailtest"
@@ -27,7 +29,10 @@ type panelUser struct {
 	ID              int64
 	Name            string
 	Email           string
-	Membership      string `db:",default"`
+	Handle          *string
+	Timezone        string
+	Membership      string
+	Newsletter      bool `db:",default"`
 	EmailVerifiedAt *time.Time
 	Password        string  `json:"-"`
 	RememberToken   *string `json:"-"`
@@ -38,14 +43,29 @@ func (u panelUser) MailAddress() mail.Address {
 }
 
 var userMigration = db.Migration{Name: "2026_12_16_000000_create_panel_users", Run: func(ctx context.Context) error {
-	return schema.Create(ctx, "panel_users", func(table *schema.Blueprint) {
+	if err := schema.Create(ctx, "panel_users", func(table *schema.Blueprint) {
 		table.ID()
 		table.String("name")
 		table.String("email").Unique()
+		table.String("handle").Nullable().Unique()
+		table.String("timezone").Default("UTC")
 		table.String("membership").Default("member")
+		table.Boolean("newsletter").Default(true)
 		table.Timestamp("email_verified_at").Nullable()
 		table.String("password")
 		table.RememberToken()
+	}); err != nil {
+		return err
+	}
+
+	return schema.Create(ctx, "profile_members", func(table *schema.Blueprint) {
+		table.BigIncrements("member_id")
+		table.String("name")
+		table.String("email").Nullable().Unique()
+		table.String("password").Nullable()
+		table.RememberToken()
+		// Force a constraint failure unrelated to the address during confirmation.
+		table.Boolean("email_verified").Default(false).Unique()
 	})
 }}
 
@@ -258,7 +278,9 @@ func TestAccountFormsValidateAndTransformFieldsBeforeTheBuiltInOperation(t *test
 				return strings.ToUpper(value.(string)), nil
 			}),
 			page.Email, page.Password, page.PasswordConfirmation,
-			forms.NewTextInput("invitation").Required(true),
+			forms.NewTextInput("timezone").Required(true),
+			forms.NewCheckbox("subscribe").Attribute("newsletter"),
+			forms.NewTextInput("invitation").Required(true).Submitted(false),
 		))
 	}).LoginPage(func(page *filament.LoginPage) {
 		page.Form.SubmitAction(func(action *actions.Action) *actions.Action {
@@ -277,13 +299,23 @@ func TestAccountFormsValidateAndTransformFieldsBeforeTheBuiltInOperation(t *test
 	})
 	client := newClient(t, panel, staff).WithoutRedirects()
 	form := url.Values{"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"mismatch"}}
-	client.Post("/projects/register", form).AssertInvalid("invitation")
+	client.Post("/projects/register", form).AssertInvalid("timezone", "invitation")
+	form.Set("timezone", "Europe/London")
 	form.Set("invitation", "Harbour")
 	client.Post("/projects/register", form).AssertInvalid("password").AssertSessionMissingInput("invitation")
 	client.AssertDatabaseCount("panel_users", 0)
 	form.Set("password_confirmation", form.Get("password"))
+	form.Set("membership", "staff")
+	form.Set("subscribe", "0")
 	client.Post("/projects/register", form).AssertRedirect("/projects").AssertAuthenticated()
-	client.AssertDatabaseHas("panel_users", db.Values{"name": "ASHA"})
+	client.AssertDatabaseHas("panel_users", db.Values{"name": "ASHA", "timezone": "Europe/London", "membership": "member", "newsletter": false})
+	user, err := model.Query[panelUser]().First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hash.Check(form.Get("password"), user.Password) {
+		t.Fatal("expected the stored hash to match the confirmed password")
+	}
 	client.Post("/projects/logout", nil).AssertGuest()
 	client.Get("/projects/login").AssertProp(authForm+".props.submitDirectly", true).
 		AssertProp(authForm+".schema.2.schema.0.props.label", "Enter projects").
@@ -297,6 +329,31 @@ func TestAccountFormsValidateAndTransformFieldsBeforeTheBuiltInOperation(t *test
 	client.Post("/staff/login", form).AssertAuthenticated().AssertCookiePresent("remember_web")
 }
 
+func TestRegistrationReportsAnEmailConflictAfterValidation(t *testing.T) {
+	user := panelUser{Name: "Asha", Email: "asha@example.com"}
+	client := newClient(t, loginPanel("projects").CanAccessPanel(true).Registration().RegistrationPage(func(page *filament.RegistrationPage) {
+		page.Email.SubmitUsing(func(*filament.Context, any) (any, error) { return user.Email, nil })
+	}))
+	if err := model.Create(client.Context(), &user); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON("/projects/register", map[string]any{"name": "Ben", "email": "ben@example.com", "password": "example password", "password_confirmation": "example password"}).
+		AssertInvalidMessage("email", "The email has already been taken.").AssertGuest()
+	client.AssertDatabaseCount("panel_users", 1)
+	client.AssertDatabaseHas("panel_users", db.Values{"name": "Asha", "email": user.Email})
+}
+
+func TestRegistrationDoesNotRedirectBackToSignUpWhenVerificationMailFails(t *testing.T) {
+	client := newClient(t, loginPanel("projects").CanAccessPanel(true).Registration().EmailVerification().RegistrationPage(func(page *filament.RegistrationPage) {
+		page.Email.SubmitUsing(func(*filament.Context, any) (any, error) { return "invalid-recipient", nil })
+	})).WithoutRedirects()
+	events := eventtest.New(client, eventtest.Only(model.Created[panelUser]{}))
+	client.Post("/projects/register", url.Values{"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"example password"}}).
+		AssertInternalServerError().AssertGuest()
+	client.AssertDatabaseCount("panel_users", 1)
+	events.AssertDispatchedTimes[model.Created[panelUser]](1)
+}
+
 func TestAccountFieldsKeepTheirRulesWhenTheHandlerIsReplaced(t *testing.T) {
 	var submissions []map[string]any
 	record := func(_ *filament.Context, values map[string]any) error {
@@ -305,7 +362,7 @@ func TestAccountFieldsKeepTheirRulesWhenTheHandlerIsReplaced(t *testing.T) {
 		return nil
 	}
 	client := newClient(t, loginPanel("projects").CanAccessPanel(true).Registration().PasswordReset().
-		RegistrationPage(func(page *filament.RegistrationPage) { page.Form.SubmitUsing(record) }).
+		RegistrationPage(func(page *filament.RegistrationPage) { page.Form.WithoutPersistence().SubmitUsing(record) }).
 		ResetPasswordPage(func(page *filament.ResetPasswordPage) { page.Form.SubmitUsing(record) })).WithoutRedirects()
 	user := panelUser{Name: "Asha", Email: "asha@example.com"}
 	if err := model.Create(client.Context(), &user); err != nil {
@@ -443,12 +500,12 @@ func TestDirectFormsRejectUploadsAndCollectionsAtRegistration(t *testing.T) {
 	}
 }
 
-func TestDirectFormsRejectPersistenceAtRegistration(t *testing.T) {
+func TestDirectFormsRejectCompetingSaveHandlersAtRegistration(t *testing.T) {
 	panel := loginPanel("persistent").CanAccessPanel(true).LoginPage(func(page *filament.LoginPage) {
 		page.Form.Persistence(filament.NewModelPersistence[panelUser]())
 	})
-	if err := startupError(panel); err == nil || !strings.Contains(err.Error(), "use SubmitUsing instead of model persistence") {
-		t.Fatalf("got %v, want a direct form persistence error", err)
+	if err := startupError(panel); err == nil || !strings.Contains(err.Error(), "SubmitUsing") {
+		t.Fatalf("got %v, want a competing save handler error", err)
 	}
 }
 
@@ -462,7 +519,7 @@ func TestAccountHandlersThatSignInRespectPanelAccessAndTheIntendedPage(t *testin
 			page.Form.Schema(filament.NewSchema()).SubmitUsing(signIn)
 		}),
 		loginPanel("staff").CanAccessPanel(false).Registration().RegistrationPage(func(page *filament.RegistrationPage) {
-			page.Form.Schema(filament.NewSchema()).SubmitUsing(signIn)
+			page.Form.WithoutPersistence().Schema(filament.NewSchema()).SubmitUsing(signIn)
 		}),
 	).WithoutRedirects()
 	if err := model.Create(client.Context(), &user); err != nil {
@@ -527,10 +584,14 @@ func TestPanelAccessIsCheckedBeforeLoginAndOnEveryRequest(t *testing.T) {
 			return user.ID != 0 && user.Membership == "member"
 		}).Path("work").Registration().Pages(filament.NewPage("dashboard"), filament.NewSimplePage("welcome")),
 	).WithoutRedirects()
+	events := eventtest.New(client, eventtest.Only(model.Created[panelUser]{}))
 	form := url.Values{"name": {"Asha"}, "email": {"asha@example.com"}, "password": {"example password"}, "password_confirmation": {"example password"}}
 	client.Post("/staff/register", form).AssertForbidden().AssertGuest()
 	client.AssertDatabaseCount("panel_users", 0)
+	events.AssertNotDispatched[model.Created[panelUser]]()
 	client.Post("/work/register", form).AssertRedirect("/work").AssertAuthenticated()
+	events.AssertDispatchedTimes[model.Created[panelUser]](1)
+	client.AssertDatabaseHas("panel_users", db.Values{"membership": "member", "timezone": "UTC", "newsletter": true})
 	client.Post("/work/logout", nil).AssertRedirect("/work/login").AssertGuest()
 	client.Post("/work/register", form).AssertInvalid("email").AssertGuest()
 

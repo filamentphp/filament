@@ -19,6 +19,20 @@ func projectSubmission(state map[string]any) map[string]any {
 	return map[string]any{"component": "project", "method": "submit", "state": state}
 }
 
+func TestTheAdminPanelCannotShareOrEditWorkspaceProjects(t *testing.T) {
+	client := tests.AsAdmin(t, laraveltest.Env(map[string]string{"FILAMENT_DEMO_SHARED_PROJECT_ID": "42"}))
+	organization := client.Create(factories.Organization)
+	project := models.Project{ID: 42, OrganizationID: &organization.ID, Owner: "owner", Name: "Private workspace project"}
+	if err := model.Create(client.Context(), &project); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/admin/projects"
+	client.WithSession(map[string]any{"project-owner": project.Owner}).Get(path).AssertOK().AssertDontSee(project.Name).
+		AssertProp("page.schema.0.hidden", true).AssertPropMissing("page.schema.0.realtime").AssertPropMissing("page.schema.1.schema.0.props.editBaseline")
+	client.WithSession(map[string]any{"project-owner": project.Owner, "project-id": project.ID}).
+		WithHeader("Accept", "application/json").Get(path).AssertNotFound()
+}
+
 func TestSharingOneProjectNameKeepsProjectEditorsAndRefreshScopesSeparate(t *testing.T) {
 	client := tests.AsAdmin(t, laraveltest.Env(map[string]string{"FILAMENT_DEMO_SHARED_PROJECT_ID": "42"}))
 	project := models.Project{ID: 42, Owner: "owner", Name: "Release"}

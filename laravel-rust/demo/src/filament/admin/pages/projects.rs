@@ -14,7 +14,11 @@ pub fn page(shared_project_id: Option<u64>) -> Page {
             Section::new("")
                 .contained(false)
                 .schema(move |_| async move {
-                    let Some(project) = Project::query().use_write_connection().find(id).await?
+                    let Some(project) = Project::query()
+                        .use_write_connection()
+                        .filter(Project::organization_id.is_null())
+                        .find(id)
+                        .await?
                     else {
                         return Ok(Vec::new());
                     };
@@ -56,10 +60,9 @@ async fn project_form(
         .authorize_using(move |context: Context, _| {
             let owner = authorized_owner.clone();
             async move {
-                if context
-                    .subject::<Project>()?
-                    .is_some_and(|project| project.owner != owner)
-                {
+                if context.subject::<Project>()?.is_some_and(|project| {
+                    project.organization_id.is_some() || project.owner != owner
+                }) {
                     return Err(laravel::abort(403));
                 }
                 Ok(())
@@ -75,6 +78,7 @@ async fn project_form(
         Some(id) => Some(id),
         None => {
             let ids = Project::query()
+                .filter(Project::organization_id.is_null())
                 .filter(Project::owner.eq(owner.clone()))
                 .limit(2)
                 .pluck(Project::id)
@@ -93,6 +97,7 @@ async fn project_form(
             async move {
                 let project = Project::query()
                     .use_write_connection()
+                    .filter(Project::organization_id.is_null())
                     .filter(Project::owner.eq(owner))
                     .find_or_fail(selected)
                     .await?;

@@ -1,0 +1,1126 @@
+package filament_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/realtime"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/schema"
+	"go.laravel.com/web"
+	"go.laravel.com/webtest"
+)
+
+type organization struct {
+	ID       int64
+	Slug     string
+	Projects []tenantProject `model:"has_many,foreign_key=organization_id"`
+}
+
+// Organization lets the join-row wrapper embed an exported model.
+type Organization = organization
+
+type projectMembership struct {
+	Organization
+	Join struct{ OrganizationID int64 } `model:"join"`
+}
+
+type projectSponsor struct {
+	ID       int64
+	Slug     string
+	Projects []tenantProject `model:"has_many,foreign_key=sponsor_id"`
+	Featured *tenantProject  `model:"has_one,foreign_key=sponsor_id"`
+}
+
+func (projectSponsor) TableName() string { return "organizations" }
+
+type tenantProject struct {
+	ID             int64
+	Name           string
+	Position       int64
+	OrganizationID int64
+	SponsorID      int64
+	OwnerID        int64
+	OwnerType      string
+	Owner          any                 `model:"morph_to"`
+	Organizations  []organization      `model:"belongs_to_many"`
+	Memberships    []projectMembership `model:"belongs_to_many"`
+	Organization   *organization       `model:"belongs_to"`
+	Sponsor        *organization       `model:"belongs_to"`
+	Subprojects    []tenantProject     `model:"has_many,foreign_key=owner_id"`
+	Featured       *tenantProject      `model:"has_one,foreign_key=owner_id"`
+}
+
+func (*tenantProject) Updating(_ context.Context, values db.Values) error {
+	if _, ordering := values["position"]; ordering {
+		values["organization_id"] = 2
+	}
+
+	return nil
+}
+
+type hookedTenantProject tenantProject
+
+var _ model.CreatingHook = (*hookedTenantProject)(nil)
+
+func (hookedTenantProject) TableName() string { return "tenant_projects" }
+
+func (p *hookedTenantProject) Creating(ctx context.Context) error {
+	return filament.AssociateWithTenant(ctx, p)
+}
+
+type tenantMember struct {
+	ID          int64
+	Memberships []int64
+	Preferred   *organization
+}
+
+var _ filament.HasTenants[organization] = (*tenantMember)(nil)
+var _ filament.HasDefaultTenant[organization] = (*tenantMember)(nil)
+
+func (m *tenantMember) GetTenants(ctx context.Context, _ *filament.Panel) ([]organization, error) {
+	return model.Query[organization]().WhereIn("id", m.Memberships).OrderBy("id").Get(ctx)
+}
+
+func (m *tenantMember) GetDefaultTenant(context.Context, *filament.Panel) (*organization, error) {
+	return m.Preferred, nil
+}
+
+func (m *tenantMember) CanAccessTenant(_ context.Context, tenant *organization) (bool, error) {
+	return slices.Contains(m.Memberships, tenant.ID), nil
+}
+
+var tenancyMigration = db.Migration{Name: "2026_12_17_000000_create_tenancy_tables", Run: func(ctx context.Context) error {
+	if err := schema.Create(ctx, "organizations", func(table *schema.Blueprint) {
+		table.ID()
+		table.String("slug").Unique()
+	}); err != nil {
+		return err
+	}
+
+	if err := schema.Create(ctx, "tenant_projects", func(table *schema.Blueprint) {
+		table.ID()
+		table.String("name").Default("")
+		table.Integer("position").Default(0)
+		table.Integer("organization_id").Default(0)
+		table.Integer("sponsor_id").Default(0)
+		table.Integer("owner_id").Default(0)
+		table.String("owner_type").Default("")
+	}); err != nil {
+		return err
+	}
+
+	return schema.Create(ctx, "organization_tenant_project", func(table *schema.Blueprint) {
+		table.Integer("tenant_project_id")
+		table.Integer("organization_id")
+	})
+}}
+
+type tenancyCases struct {
+	Organizations, Projects []db.Values
+	Visits                  []struct {
+		Path                string
+		Status              int
+		Projects, Sponsored []int64
+		ModifierMatches     []int64
+		Catalogue           int
+		Lookup12            *int64
+	}
+	EagerLoads []struct {
+		Path                   string
+		ProjectsByOrganization [][]int64
+	}
+}
+
+func seedTenants(t *testing.T, client *laraveltest.Client) tenancyCases {
+	t.Helper()
+	data, err := os.ReadFile("../../conformance/tenancy.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases tenancyCases
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("organizations").Insert(client.Context(), cases.Organizations...); err != nil {
+		t.Fatal(err)
+	}
+
+	return cases
+}
+
+func TestTenantResourcesScopeReadsBeforeCountingAndOpeningRecords(t *testing.T) {
+	var viewed []int64
+	var resourceMatches, listMatches [][]int64
+	observe := func(ctx context.Context, query *model.Builder[tenantProject]) []int64 {
+		matches, err := query.WhereGroup(func(group *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+			return group.WhereEq("id", 11).OrWhereEq("id", 12)
+		}).OrderBy("id").Pluck[int64](ctx, "id")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return matches
+	}
+	projectList := filament.NewRecordList().ModifyQueryUsing(func(ctx context.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+		listMatches = append(listMatches, observe(ctx, query))
+
+		return query
+	})
+	projects := filament.NewResource[tenantProject]().List(projectList).ModifyQueryUsing(func(ctx context.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+		resourceMatches = append(resourceMatches, observe(ctx, query))
+
+		return model.Query[tenantProject]().WhereEq("id", 11).OrWhere("id", ">", 11)
+	}).AuthorizeRecordUsing(func(_ context.Context, record *tenantProject) error {
+		viewed = append(viewed, record.ID)
+
+		return nil
+	})
+	sponsored := filament.NewResource[tenantProject]().Slug("sponsored").TenantOwnershipRelationshipName("Sponsor")
+	shared := filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false)
+	tenants := filament.NewResource[organization]()
+	list := func(resource filament.ResourceReader) filament.Component {
+		return schemas.NewText(func(ctx *filament.Context) (string, error) {
+			page, err := resource.Paginate(ctx)
+			if err != nil {
+				return "", err
+			}
+			var keys []any
+			for _, item := range page.Items() {
+				keys = append(keys, item.Key)
+			}
+
+			return fmt.Sprintf("%d: %v", page.Total(), keys), nil
+		})
+	}
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).
+		Resources(projects, sponsored, shared, tenants).Tenant[organization]().TenantSlugAttribute("slug").
+		Pages(filament.NewPage("projects").Content([]filament.Component{
+			list(projects), list(sponsored), list(shared), list(tenants),
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
+				record, err := projects.Find(ctx, 12)
+				if err != nil || record == nil {
+					return "absent", err
+				}
+
+				return fmt.Sprint(record.Key), nil
+			}),
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
+				count, err := model.Query[tenantProject]().Count(ctx)
+
+				return fmt.Sprint(count), err
+			}),
+			schemas.NewText(func(ctx *filament.Context) (string, error) {
+				query, err := ctx.NewQuery[tenantProject]()
+				if err != nil {
+					return "", err
+				}
+				keys, err := query.OrderBy("id").Pluck[int64](ctx, "id")
+
+				return fmt.Sprint(keys), err
+			}),
+		}))
+	staff := filament.NewPanel("staff").Tenant[organization]().WithoutTenant().Resources(projects).
+		Pages(filament.NewPage("projects").Content([]filament.Component{list(projects)}))
+	client := newClient(t, panel, staff).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	cases := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := projects.Paginate(client.Context()); err == nil {
+		t.Fatal("listed tenant records without a verified tenant")
+	}
+	if _, err := projects.Find(client.Context(), 12); err == nil {
+		t.Fatal("opened a tenant record without a verified tenant")
+	}
+	client.Get("/staff/projects").AssertOK().AssertProp("page.schema.0.props.content", "3: [11 12 13]").AssertProp("page.methodsUrl", "/staff/projects")
+	for _, visit := range cases.Visits {
+		resourceMatches, listMatches = nil, nil
+		response := client.Get(visit.Path).AssertStatus(visit.Status)
+		if visit.Status != 200 {
+			continue
+		}
+		assertJSONEqual(t, resourceMatches, [][]int64{visit.ModifierMatches, visit.ModifierMatches})
+		assertJSONEqual(t, listMatches, [][]int64{visit.ModifierMatches})
+		lookup := "absent"
+		if visit.Lookup12 != nil {
+			lookup = fmt.Sprint(*visit.Lookup12)
+		}
+		var tenantID any
+		for _, tenant := range cases.Organizations {
+			if strings.Contains(visit.Path, "/"+tenant["slug"].(string)+"/") {
+				tenantID = tenant["id"]
+			}
+		}
+		response.AssertProp("page.schema.0.props.content", fmt.Sprintf("%d: %v", len(visit.Projects), visit.Projects)).
+			AssertProp("page.schema.1.props.content", fmt.Sprintf("%d: %v", len(visit.Sponsored), visit.Sponsored)).
+			AssertProp("page.schema.2.props.content", fmt.Sprintf("%d: [11 12 13]", visit.Catalogue)).
+			AssertProp("page.schema.3.props.content", fmt.Sprintf("1: [%v]", tenantID)).
+			AssertProp("page.schema.4.props.content", lookup).
+			AssertProp("page.schema.5.props.content", fmt.Sprint(len(cases.Projects))).
+			AssertProp("page.schema.6.props.content", fmt.Sprint(visit.Projects))
+	}
+	if _, err := db.Table("tenant_projects").WhereEq("id", 12).Update(client.Context(), db.Values{"organization_id": 1}); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/app/south/projects").AssertOK().AssertProp("page.schema.0.props.content", "0: []").AssertProp("page.schema.4.props.content", "absent")
+	assertJSONEqual(t, viewed, []int64{12})
+}
+
+func TestSharedRecordActionsRequireTheResourcesVerifiedTenantWithoutRunningReadPolicies(t *testing.T) {
+	open := actions.NewAction("open").RecordHandler(func(_ context.Context, record *tenantProject) (int64, error) {
+		return record.ID, nil
+	})
+	projects := filament.NewResource[tenantProject]().Actions(open).
+		AuthorizeResourceUsing(func(context.Context) error { panic("read policy ran") })
+	sponsored := filament.NewResource[tenantProject]().Slug("sponsored").TenantOwnershipRelationshipName("Sponsor").Actions(open)
+	shared := filament.NewResource[tenantProject]().Slug("shared").ScopeToTenant(false).Actions(open)
+	lookup := func(resource *filament.Resource[tenantProject]) filament.Component {
+		return schemas.NewText(func(ctx *filament.Context) (string, error) {
+			key, err := open.Run(ctx, resource, "12")
+			if db.IsNotFound(err) {
+				return "absent", nil
+			}
+
+			return fmt.Sprint(key), err
+		})
+	}
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().Resources(projects, sponsored, shared).
+		Pages(filament.NewPage("projects").Content([]filament.Component{lookup(projects), lookup(sponsored), lookup(shared)}))
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	cases := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := open.Run(client.Context(), projects, 12); web.StatusOf(err) != 403 {
+		t.Fatalf("got %v, want a verified tenant requirement", err)
+	}
+	client.Get("/app/1/projects").AssertOK().AssertProp("page.schema.0.props.content", "absent").
+		AssertProp("page.schema.1.props.content", "12").AssertProp("page.schema.2.props.content", "12")
+	client.Get("/app/2/projects").AssertOK().AssertProp("page.schema.0.props.content", "12").
+		AssertProp("page.schema.1.props.content", "absent").AssertProp("page.schema.2.props.content", "12")
+}
+
+func TestTenantQueriesBindTheRequestedOwnerWithoutChangingTheCurrentTenant(t *testing.T) {
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().
+		ScopeModelToTenantOwnershipRelationship[tenantProject]("sponsor")
+	var current *model.Builder[tenantProject]
+	panel.Pages(filament.NewPage("projects").Content([]filament.Component{
+		schemas.NewText(func(ctx *filament.Context) (string, error) {
+			query, err := panel.NewQueryForTenant[tenantProject](&organization{ID: 2})
+			if err != nil {
+				return "", err
+			}
+			project, err := query.Sole(ctx)
+			if err != nil {
+				return "", err
+			}
+			current, err = ctx.NewQuery[tenantProject]()
+
+			return fmt.Sprint(project.ID), err
+		}),
+	}))
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1}})
+	cases := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/app/1/projects").AssertOK().AssertProp("page.schema.0.props.content", "11")
+	client.Get("/app/2/projects").AssertNotFound()
+	project, err := current.Sole(client.Context())
+	if err != nil || project.ID != 12 {
+		t.Fatalf("got project %d, %v, want the original tenant's sponsored project 12", project.ID, err)
+	}
+
+	jobPanel := filament.NewPanel("jobs").Tenant[organization]().TenantOwnershipRelationship("Sponsor")
+	query, err := jobPanel.NewQueryForTenant[tenantProject](&organization{ID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err = query.Sole(client.Context())
+	if err != nil || project.ID != 12 {
+		t.Fatalf("got project %d, %v, want project 12 without model registration", project.ID, err)
+	}
+	ctx := &filament.Context{Context: client.Context()}
+	plain, err := ctx.NewQuery[tenantProject]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count, err := plain.Count(ctx); err != nil || count != len(cases.Projects) {
+		t.Fatalf("got %d projects, %v, want all projects outside the panel", count, err)
+	}
+}
+
+func TestEagerLoadingKeepsEachParentsProjectsScopedToTheCurrentSponsor(t *testing.T) {
+	page := filament.NewPage("projects").Content([]filament.Component{
+		schemas.NewText(func(ctx *filament.Context) (string, error) {
+			query, err := ctx.NewQuery[organization]()
+			if err != nil {
+				return "", err
+			}
+			scope, err := ctx.TenantScope[tenantProject]()
+			if err != nil {
+				return "", err
+			}
+			organizations, err := query.WithQuery("projects", scope).OrderBy("id").Get(ctx)
+			if err != nil {
+				return "", err
+			}
+
+			projects := make([][]int64, len(organizations))
+			for index, organization := range organizations {
+				for _, project := range organization.Projects {
+					projects[index] = append(projects[index], project.ID)
+				}
+				slices.Sort(projects[index])
+			}
+
+			return fmt.Sprint(projects), nil
+		}),
+	})
+	panel := func(id string) *filament.Panel {
+		return filament.NewPanel(id).CanAccessPanel[tenantMember](true).Tenant[organization]().Pages(page)
+	}
+	client := newClient(t,
+		panel("app").TenantSlugAttribute("slug").ScopeModelToTenantOwnershipRelationship[tenantProject]("sponsor"),
+		panel("shared"),
+	).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	cases := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	for _, visit := range cases.EagerLoads {
+		client.Get(visit.Path).AssertOK().AssertProp("page.schema.0.props.content", fmt.Sprint(visit.ProjectsByOrganization))
+	}
+}
+
+func TestTenantQueriesRequireTheConfiguredTenantAndRelationship(t *testing.T) {
+	panel := filament.NewPanel("app").Tenant[organization]()
+	for _, tenant := range []*organization{nil, {}} {
+		if _, err := panel.NewQueryForTenant[tenantProject](tenant); err == nil {
+			t.Fatalf("accepted a tenant without a key: %v", tenant)
+		}
+	}
+	if _, err := panel.NewQueryForTenant[tenantProject](&tenantProject{ID: 1}); err == nil {
+		t.Fatal("accepted a project as the tenant")
+	}
+	if _, err := panel.NewQueryForTenant[tenantMember](&organization{ID: 1}); err == nil {
+		t.Fatal("returned a query without an ownership relationship")
+	}
+	if _, err := panel.WithoutTenant().NewQueryForTenant[tenantProject](&organization{ID: 1}); err == nil {
+		t.Fatal("returned a tenant query without a configured tenant model")
+	}
+}
+
+func TestTenantCreatingHooksUseOnlyTheCurrentPanelsScopedRelationship(t *testing.T) {
+	page := filament.NewPage("projects").Content([]filament.Component{
+		schemas.NewText(func(ctx *filament.Context) (string, error) {
+			query, err := ctx.NewQuery[hookedTenantProject]()
+			if err != nil {
+				return "", err
+			}
+			count, err := query.Count(ctx)
+
+			return fmt.Sprint(count), err
+		}),
+		actions.NewAction("add").Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			return nil, model.Create(ctx, &hookedTenantProject{OrganizationID: 3, SponsorID: 3})
+		})),
+	})
+	panel := func(id string) *filament.Panel {
+		return filament.NewPanel(id).CanAccessPanel[tenantMember](true).Tenant[organization]().Pages(page)
+	}
+	client := newClient(t,
+		panel("app").Resources(filament.NewResource[hookedTenantProject]().TenantOwnershipRelationshipName("sponsor")),
+		panel("partners").ScopeModelToTenantOwnershipRelationship[hookedTenantProject]("sponsor"),
+		panel("shared").Resources(filament.NewResource[hookedTenantProject]().ScopeToTenant(false)),
+		panel("owners").TenantOwnershipRelationship("owner").ScopeModelToTenant[hookedTenantProject](),
+	).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	seedTenants(t, client)
+	for _, path := range []string{"/app/1/projects", "/partners/2/projects", "/shared/1/projects", "/owners/1/projects"} {
+		methods := client.Get(path).AssertOK().Prop[string]("page.methodsUrl")
+		client.PostJSON(methods, call("add", "action", nil, nil)).AssertOK()
+	}
+	client.AssertDatabaseHas("tenant_projects", db.Values{"organization_id": 1, "sponsor_id": 3})
+	client.AssertDatabaseHas("tenant_projects", db.Values{"organization_id": 3, "sponsor_id": 2})
+	client.AssertDatabaseHas("tenant_projects", db.Values{"organization_id": 3, "sponsor_id": 3, "owner_id": 0})
+	client.AssertDatabaseHas("tenant_projects", db.Values{"owner_id": 1, "owner_type": model.MorphName[organization]()})
+	client.Get("/partners/2/projects").AssertOK().AssertProp("page.schema.0.props.content", "1")
+	client.Get("/shared/1/projects").AssertOK().AssertProp("page.schema.0.props.content", "4")
+	if err := model.Create(client.Context(), &hookedTenantProject{OrganizationID: 2}); err != nil {
+		t.Fatal(err)
+	}
+	client.AssertDatabaseHas("tenant_projects", db.Values{"organization_id": 2, "sponsor_id": 0})
+}
+
+func TestTenantCreatingHooksRejectRelationshipsThatNeedAnInsertFirst(t *testing.T) {
+	var createErr error
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().
+		ScopeModelToTenantOwnershipRelationship[hookedTenantProject]("organizations").
+		Pages(filament.NewPage("projects").Content([]filament.Component{
+			actions.NewAction("add").Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+				createErr = model.Create(ctx, &hookedTenantProject{})
+
+				return nil, nil
+			})),
+		}))
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1}})
+	seedTenants(t, client)
+	methods := client.Get("/app/1/projects").AssertOK().Prop[string]("page.methodsUrl")
+	client.PostJSON(methods, call("add", "action", nil, nil)).AssertOK()
+	if createErr == nil || !strings.Contains(createErr.Error(), "belongs_to or morph_to") {
+		t.Fatalf("got %v, want an unsupported ownership error", createErr)
+	}
+	client.AssertDatabaseCount("tenant_projects", 0)
+}
+
+func TestTenantMethodsKeepTheOriginalCallerQueryAndTenantAcrossTabs(t *testing.T) {
+	var saved []string
+	panel := filament.NewPanel("app").Middleware(auth.Session[tenantMember]{}).Login[tenantMember]().CanAccessPanel(true).
+		Tenant[organization]().TenantSlugAttribute("slug").
+		TenantMiddleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+			if filament.Tenant[organization](r) == nil {
+				t.Error("tenant middleware ran without a tenant")
+			}
+
+			return next(r)
+		})).Pages(filament.NewPage("projects").Content([]filament.Component{
+		schemas.NewText(func(ctx *filament.Context) (string, error) { return filament.Tenant[organization](ctx).Slug, nil }),
+		forms.NewForm("brief").SubmitDirectly(true).SubmitUsing(func(ctx *filament.Context, _ struct{}) error {
+			saved = append(saved, filament.Tenant[organization](ctx).Slug+":"+ctx.Request().URL.RawQuery)
+
+			return nil
+		}),
+	}), filament.NewPage("tasks"))
+	guest := newClient(t, panel).WithoutRedirects()
+	seedTenants(t, guest)
+	guest.Get("/app/login").AssertOK().AssertProp("page.methodsUrl", "/app/login")
+	guest.Get("/app/north/projects").AssertRedirect("/app/login")
+	member := tenantMember{ID: 7, Memberships: []int64{1, 2}}
+	client := guest.ActingAs(&member)
+	client.Get("/app").AssertRedirect("/app/north/projects")
+	client.Get("/app/north").AssertRedirect("/app/north/projects")
+	preferred := member
+	preferred.Preferred = &organization{ID: 2, Slug: "south"}
+	guest.ActingAs(&preferred).Get("/app").AssertRedirect("/app/south/projects")
+	const query = "project=42&filter=two%20words&archived=&label=one&label=two"
+	const path = "/app/north/projects?" + query
+	methods := client.Get(path).AssertOK().AssertProp("panel.path", "/app/north").
+		AssertProp("panel.navigation.0.items.1.url", "/app/north/tasks").
+		AssertProp("page.schema.0.props.content", "north").Prop[string]("page.methodsUrl")
+	if !strings.HasPrefix(methods, path+"&_filament=") {
+		t.Fatalf("got methods URL %q, want the original path and query", methods)
+	}
+	client.Get("/app/south/projects").AssertOK().AssertProp("page.schema.0.props.content", "south")
+	post := client.WithHeader("X-Filament-Form", "brief")
+	post.PostJSON(methods, nil).AssertRedirect(path)
+	post.PostJSON(path, nil).AssertNotFound()
+	post.PostJSON(strings.Replace(methods, "archived=&", "", 1), nil).AssertNotFound()
+	post.PostJSON(strings.Replace(methods, "42", "43", 1), nil).AssertNotFound()
+	post.PostJSON(strings.Replace(methods, "north", "south", 1), nil).AssertNotFound()
+	post.ActingAs(&tenantMember{ID: 8, Memberships: member.Memberships}).PostJSON(methods, nil).AssertNotFound()
+	revoked := post.ActingAs(&tenantMember{ID: 7, Memberships: []int64{2}})
+	revoked.Get(path).AssertNotFound()
+	revoked.PostJSON(methods, nil).AssertNotFound()
+	if _, err := db.Table("organizations").WhereEq("id", 1).Update(client.Context(), db.Values{"slug": "other"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Table("organizations").WhereEq("id", 2).Update(client.Context(), db.Values{"slug": "north"}); err != nil {
+		t.Fatal(err)
+	}
+	post.PostJSON(methods, nil).AssertNotFound()
+	assertJSONEqual(t, saved, []string{"north:" + query})
+}
+
+func TestTenantRefreshesAndEditsStayWithTheOriginalAccountAndTenantWhenASlugIsReused(t *testing.T) {
+	configureReverb(t)
+	// Both tenants can see the same subject and channel.
+	project := manualProject{ID: "shared", Headline: "Original", Summary: "Initial"}
+	form := manualEditor(&project).Realtime(true).AfterStateUpdated(func(*filament.Context) error {
+		t.Error("an old draft ran hooks")
+
+		return nil
+	}).SubmitUsing(func(*filament.Context, manualProject) error {
+		t.Error("an old draft was submitted")
+
+		return nil
+	})
+	summary := schemas.NewText("Summary").Key("summary").Subject(filament.NewSubject[manualProject]().ResolveUsing(func(*filament.Context) (*manualProject, error) {
+		return &project, nil
+	})).SubjectKey(project.ID).Realtime(true)
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").
+		Pages(filament.NewPage("projects").Content([]filament.Component{form, summary}))
+	client := newClient(t, realtime.New(), panel)
+	seedTenants(t, client)
+	member := tenantMember{ID: 7, Memberships: []int64{1, 2}}
+	reader := client.ActingAs(&member)
+	const path = "/app/north/projects?tab=edit"
+	page := reader.Get(path).AssertOK()
+	methods := page.Prop[string]("page.methodsUrl")
+	state := page.Prop[map[string]any]("page.schema.0.props.state")
+	baseline := page.Prop[string]("page.schema.0.props.editBaseline")
+	formArgs := map[string]any{"scope": page.Prop[string]("page.schema.0.props.realtime.scope"), "socketId": "12.34"}
+	summaryArgs := map[string]any{"scope": page.Prop[string]("page.schema.1.realtime.scope"), "socketId": "12.34"}
+	refresh := call("form", "filament:refreshForm", formArgs, state)
+	refresh["editBaseline"] = baseline
+	realtimeCalls := []map[string]any{
+		refresh, call("form", "filament:authorizeForm", formArgs, nil),
+		call("summary", "filament:refreshSubject", summaryArgs, nil), call("summary", "filament:authorizeRealtime", summaryArgs, nil),
+	}
+	project.Headline = "Current"
+	reader.PostJSON(methods, refresh).AssertOK().AssertJSONPath("state.headline", "Current")
+	for _, request := range realtimeCalls[1:] {
+		reader.PostJSON(methods, request).AssertOK()
+	}
+	checkReplaced := func(other *laraveltest.Client) {
+		t.Helper()
+		fresh := other.Get(path).AssertOK().Prop[string]("page.methodsUrl")
+		for _, request := range realtimeCalls {
+			other.PostJSON(methods, request).AssertNotFound()
+			other.PostJSON(fresh, request).AssertNotFound()
+		}
+		for _, request := range []map[string]any{call("form", "filament:refreshForm", nil, state), update("headline", state), call("form", "submit", nil, state)} {
+			request["editBaseline"] = baseline
+			other.PostJSON(fresh, request).AssertOK().AssertJSONPath("conflict.reason", "unavailable").AssertJSONMissingPath("state")
+		}
+	}
+	checkReplaced(client.ActingAs(&tenantMember{ID: 8, Memberships: member.Memberships}))
+	if _, err := db.Table("organizations").WhereEq("id", 1).Update(client.Context(), db.Values{"slug": "other"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Table("organizations").WhereEq("id", 2).Update(client.Context(), db.Values{"slug": "north"}); err != nil {
+		t.Fatal(err)
+	}
+	checkReplaced(client.ActingAs(&member))
+}
+
+func TestTenantUploadsStayWithTheOriginalOrganizationAndUserEvenWithASharedPolicyScope(t *testing.T) {
+	panel := uploadPanel("app", documents()).CanAccessPanel[tenantMember](true).Tenant[organization]().TenantRoutePrefix("org")
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	seedTenants(t, client)
+	north := client.Get("/app/org/1/edit").AssertOK().Prop[string]("page.methodsUrl")
+	south := client.Get("/app/org/2/edit").AssertOK().Prop[string]("page.methodsUrl")
+	image := webtest.FakeImage("file", "receipt.png", 8, 8)
+	file := uploadFile(client, north, "form.reference", image).AssertCreated().JSON[filament.UploadFile]()
+	metadata(client, north, "form.reference", file.Reference).AssertOK()
+	metadata(client, south, "form.reference", file.Reference).AssertNotFound()
+	other := client.ActingAs(&tenantMember{ID: 8, Memberships: []int64{1}})
+	methods := other.Get("/app/org/1/edit").AssertOK().Prop[string]("page.methodsUrl")
+	metadata(other, methods, "form.reference", file.Reference).AssertNotFound()
+}
+
+func resolveOrganizationSlug(ctx context.Context, key string) (*organization, error) {
+	record, err := model.Query[organization]().WhereEq("slug", strings.ToLower(key)).First(ctx)
+
+	return &record, err
+}
+
+func TestTenantEditsAndRealtimeRefreshesKeepTheServedURLWhenTheResolverNormalizesTheSlug(t *testing.T) {
+	configureReverb(t)
+	project := manualProject{ID: "one", Headline: "Original", Summary: "Initial"}
+	editor := manualEditor(&project).Realtime(true).SubmitUsing(func(_ *filament.Context, data manualProject) error {
+		project.Headline = data.Headline
+
+		return nil
+	})
+	panel := filament.NewPanel("custom").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").
+		ResolveTenantUsing(resolveOrganizationSlug).Pages(filament.NewPage("projects").Content(filament.NewSchema(editor)))
+	client := newClient(t, realtime.New(), panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1}})
+	seedTenants(t, client)
+	const path = "/custom/NORTH/projects?tab=two%20words&project=1"
+	page := client.Get(path).AssertOK().AssertProp("panel.navigation.0.items.0.url", "/custom/north/projects")
+	methods := page.Prop[string]("page.methodsUrl")
+	if !strings.HasPrefix(methods, path+"&_filament=") {
+		t.Fatalf("got methods URL %q, want the original path and query", methods)
+	}
+	arguments := map[string]any{"scope": page.Prop[string]("page.schema.0.props.realtime.scope"), "socketId": "12.34"}
+	client.PostJSON(methods, call("form", "filament:authorizeForm", arguments, nil)).AssertOK()
+	refresh := call("form", "filament:refreshForm", arguments, page.Prop[map[string]any]("page.schema.0.props.state"))
+	refresh["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+	project.Summary = "Current"
+	updated := client.PostJSON(methods, refresh).AssertOK().AssertJSONPath("state.summary", "Current")
+	write := call("form", "submit", nil, map[string]any{"headline": "Edited", "summary": "Current"})
+	write["editBaseline"] = updated.JSON[map[string]any]()["editBaseline"]
+	assertSubmitted(t, client.PostJSON(methods, write))
+	if project.Headline != "Edited" {
+		t.Fatalf("got headline %q, want Edited", project.Headline)
+	}
+}
+
+func TestTenantRoutesResolveKeysPrefixesAndDomainsWithoutFallback(t *testing.T) {
+	panel := func(id string) *filament.Panel {
+		return filament.NewPanel(id).CanAccessPanel[tenantMember](true).Tenant[organization]()
+	}
+	client := newClient(t, panel("workspace").TenantRoutePrefix("org").TenantSlugAttribute("slug").Tenant[organization](),
+		panel("custom").TenantSlugAttribute("slug").ResolveTenantUsing(resolveOrganizationSlug),
+		panel("domain").TenantDomain("{tenant:slug}.example.com"),
+		panel("plain").TenantSlugAttribute("slug").WithoutTenantSlugAttribute().TenantDomain("{tenant:slug}").WithoutTenantDomain().
+			TenantRoutePrefix("org").WithoutTenantRoutePrefix().ResolveTenantUsing(func(context.Context, string) (*organization, error) {
+			return nil, nil
+		}).WithoutResolveTenantUsing(),
+	).WithoutRedirects().ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	seedTenants(t, client)
+	north := &organization{ID: 1, Slug: "north"}
+	for name, want := range map[string]string{
+		"filament.workspace.pages.dashboard":      "/workspace/org/1/dashboard",
+		"filament.custom.tenant":                  "/custom/north",
+		"filament.custom.pages.dashboard":         "/custom/north/dashboard",
+		"filament.custom.pages.dashboard.methods": "/custom/north/dashboard",
+	} {
+		if url := client.Route(name, "tenant", north); url != want && url != "http://localhost"+want {
+			t.Errorf("route %q is %q, want %q", name, url, want)
+		}
+	}
+	client.Get("/plain/1/dashboard").AssertOK()
+	client.Get("/workspace").AssertRedirect("/workspace/org/1/dashboard")
+	client.Get("/workspace/org/3/dashboard").AssertNotFound()
+	client.Get("/workspace/org/north/dashboard").AssertNotFound()
+	client.Get("/custom/NORTH").AssertRedirect("/custom/north/dashboard")
+	client.Get("/custom/absent").AssertNotFound()
+	client.Get("http://example.com/domain").AssertRedirect("http://north.example.com/domain/dashboard")
+	client.WithHeader("X-Inertia", "true").Get("http://example.com/domain").AssertStatus(409).
+		AssertHeader("X-Inertia-Location", "http://north.example.com/domain/dashboard")
+	client.Get("http://south.example.com/domain").AssertRedirect("/domain/dashboard")
+	client.Get("http://south.example.com/domain/dashboard").AssertOK().AssertProp("panel.path", "/domain")
+	client.Get("http://west.example.com/domain/dashboard").AssertNotFound()
+	client.ActingAs(&tenantMember{ID: 7}).Get("/workspace").AssertNotFound()
+}
+
+func TestTenantFullDomainBindsSubmissionsToTheOriginalHost(t *testing.T) {
+	var opened []int64
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantDomain("{tenant:slug}").
+		Pages(filament.NewPage("dashboard").Content([]filament.Component{
+			actions.NewAction("open").Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+				opened = append(opened, filament.Tenant[organization](ctx).ID)
+
+				return nil, nil
+			})),
+		}))
+	client := newClient(t, panel).WithoutRedirects().ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	seedTenants(t, client)
+	for id, domain := range map[int]string{1: "office.example.org", 2: "studio.example.org"} {
+		if _, err := db.Table("organizations").WhereEq("id", id).Update(client.Context(), db.Values{"slug": domain}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client.Get("http://office.example.org/app").AssertRedirect("/app/dashboard")
+	methods := client.Get("http://office.example.org/app/dashboard").AssertOK().Prop[string]("page.methodsUrl")
+	if !strings.HasPrefix(methods, "/app/dashboard?") {
+		t.Fatalf("got %q, want a relative methods URL", methods)
+	}
+	action := call("open", "action", nil, nil)
+	client.PostJSON("http://office.example.org"+methods, action).AssertOK()
+	client.PostJSON("http://studio.example.org"+methods, action).AssertNotFound()
+	client.Get("http://unknown.example.org/app/dashboard").AssertNotFound()
+	assertJSONEqual(t, opened, []int64{1})
+}
+
+func TestTenantActionsRecheckMembershipMiddlewareAndRecordAccess(t *testing.T) {
+	projects := filament.NewResource[tenantProject]()
+	allowed := true
+	var opened []any
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").Resources(projects).
+		TenantMiddleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+			if filament.Tenant[organization](r).Slug != "north" {
+				return web.Abort(403)
+			}
+
+			return next(r)
+		})).Pages(filament.NewPage("projects").Content([]filament.Component{
+		actions.NewAction("open").AuthorizeUsing(func(*filament.Context) error { return auth.Allow(allowed) }).
+			Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+				record, err := projects.Find(ctx, ctx.Request().URL.Query().Get("project"))
+				if err != nil {
+					return nil, err
+				}
+				if record == nil {
+					return nil, auth.DenyAsNotFound()
+				}
+				opened = append(opened, record.Key)
+
+				return nil, nil
+			})),
+	}))
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	cases := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/app/south/projects").AssertForbidden()
+	client.Get("/app/west/projects").AssertNotFound()
+	methods := client.Get("/app/north/projects?project=11").AssertOK().Prop[string]("page.methodsUrl")
+	action := call("open", "action", nil, nil)
+	client.PostJSON(methods, action).AssertOK()
+	client.PostJSON(strings.Replace(methods, "project=11", "project=12", 1), action).AssertNotFound()
+	allowed = false
+	client.PostJSON(methods, action).AssertNotFound()
+	allowed = true
+	if _, err := db.Table("tenant_projects").WhereEq("id", 11).Update(client.Context(), db.Values{"organization_id": 2}); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON(methods, action).AssertNotFound()
+	client.ActingAs(&tenantMember{ID: 7}).PostJSON(methods, action).AssertNotFound()
+	assertJSONEqual(t, opened, []int64{11})
+}
+
+func tenantRecordCount(resource filament.ResourceReader) filament.Component {
+	return schemas.NewText(func(ctx *filament.Context) (string, error) {
+		page, err := resource.Paginate(ctx)
+		if err != nil {
+			return "", err
+		}
+
+		return fmt.Sprint(page.Total()), nil
+	})
+}
+
+func TestTenantResourceOverridesStayLocalWhenAStandaloneFormSavesTheSameModel(t *testing.T) {
+	for _, test := range []struct {
+		name, other               string
+		organizationID, sponsorID int64
+	}{
+		{name: "inferred ownership", other: "sponsor", organizationID: 1},
+		{name: "explicit ownership", other: "organization", sponsorID: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			projects := filament.NewResource[tenantProject]()
+			other := filament.NewResource[tenantProject]().Slug("other").TenantOwnershipRelationshipName(test.other)
+			shared := filament.NewResource[tenantProject]().Slug("shared").ScopeToTenant(false)
+			panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]()
+			if test.sponsorID != 0 {
+				panel.ScopeModelToTenantOwnershipRelationship[tenantProject]("sponsor")
+			}
+			policy := filament.NewModelPersistence[tenantProject]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })
+			panel.Resources(other, shared, projects).Pages(filament.NewPage("projects").Content([]filament.Component{
+				tenantRecordCount(projects), tenantRecordCount(other), tenantRecordCount(shared),
+				forms.NewForm("project").SubmitDirectly(true).Persistence(policy),
+			}))
+			client := newClient(t, panel).WithoutRedirects().ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+			seedTenants(t, client)
+			methods := client.Get("/app/1/projects").AssertOK().Prop[string]("page.methodsUrl")
+			client.WithHeader("X-Filament-Form", "project").PostJSON(methods, nil).AssertRedirect("/app/1/projects")
+			client.AssertDatabaseHas("tenant_projects", db.Values{"organization_id": test.organizationID, "sponsor_id": test.sponsorID})
+			client.Get("/app/1/projects").AssertOK().AssertProp("page.schema.0.props.content", "1").
+				AssertProp("page.schema.1.props.content", "0").AssertProp("page.schema.2.props.content", "1")
+			client.Get("/app/2/projects").AssertOK().AssertProp("page.schema.0.props.content", "0").
+				AssertProp("page.schema.1.props.content", "0").AssertProp("page.schema.2.props.content", "1")
+		})
+	}
+}
+
+func TestTenantModelRegistrationUsesOnlyScopedResourcesAndIgnoresTheirLocalRelationship(t *testing.T) {
+	for _, test := range []struct {
+		name           string
+		scoped         bool
+		organizationID int64
+	}{
+		{name: "local override", scoped: true, organizationID: 1},
+		{name: "shared resource only"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			projects := filament.NewResource[tenantProject]().TenantOwnershipRelationshipName("sponsor")
+			policy := filament.NewModelPersistence[tenantProject]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })
+			panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Resources(projects).Tenant[organization]().
+				Pages(filament.NewPage("projects").Content([]filament.Component{forms.NewForm("project").SubmitDirectly(true).Persistence(policy)}))
+			projects.ScopeToTenant(test.scoped)
+			client := newClient(t, panel).WithoutRedirects().ActingAs(&tenantMember{ID: 7, Memberships: []int64{1}})
+			seedTenants(t, client)
+			methods := client.Get("/app/1/projects").AssertOK().Prop[string]("page.methodsUrl")
+			client.WithHeader("X-Filament-Form", "project").PostJSON(methods, nil).AssertRedirect("/app/1/projects")
+			client.AssertDatabaseHas("tenant_projects", db.Values{"organization_id": test.organizationID, "sponsor_id": 0})
+		})
+	}
+}
+
+func TestTenantPersistenceCreatesAndReadsThroughTheSameRelationship(t *testing.T) {
+	for _, relationship := range []string{"owner", "organizations", "memberships"} {
+		t.Run(relationship, func(t *testing.T) {
+			projects := filament.NewResource[tenantProject]().TenantOwnershipRelationshipName("sponsor").WithoutTenantOwnershipRelationshipName()
+			policy := filament.NewModelPersistence[tenantProject]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })
+			panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantOwnershipRelationship(relationship).
+				Resources(projects).Pages(filament.NewPage("projects").Content([]filament.Component{
+				tenantRecordCount(projects),
+				forms.NewForm("project").SubmitDirectly(true).Persistence(policy).Schema([]filament.Component{forms.NewTextInput("name")}),
+			}))
+			client := newClient(t, panel).WithoutRedirects().ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+			seedTenants(t, client)
+			methods := client.Get("/app/1/projects").AssertOK().Prop[string]("page.methodsUrl")
+			client.WithHeader("X-Filament-Form", "project").PostJSON(methods, map[string]any{"name": "Harbour"}).AssertRedirect("/app/1/projects")
+			client.Get("/app/1/projects").AssertOK().AssertProp("page.schema.0.props.content", "1")
+			client.Get("/app/2/projects").AssertOK().AssertProp("page.schema.0.props.content", "0")
+		})
+	}
+}
+
+func TestTenantRepeatersFilterChildrenOfASharedParentBeforeCallbacksAndWrites(t *testing.T) {
+	var counts []int
+	var observed [][]any
+	var replace bool
+	projects := filament.NewModelPersistence[tenantProject]().
+		ModifyQueryUsing(func(ctx *filament.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+			count, err := query.Count(ctx)
+			if err != nil {
+				t.Error(err)
+			}
+			counts = append(counts, count)
+
+			return model.Query[tenantProject]().WhereEq("name", "Pier").OrWhereEq("name", "Station")
+		}).
+		ModifyRecordsUsing(func(_ *filament.Context, records []tenantProject) ([]tenantProject, error) {
+			observed = append(observed, model.Keys(records))
+			if replace && len(records) > 0 {
+				records[0].ID = 12
+			}
+
+			return records, nil
+		})
+	page := filament.NewPage("projects").Content([]filament.Component{
+		forms.NewForm("form").Subject(filament.NewSubject[projectSponsor]().ResolveUsing(func(ctx *filament.Context) (*projectSponsor, error) {
+			record, err := model.Find[projectSponsor](ctx, 3)
+
+			return &record, err
+		})).Persistence(filament.NewModelPersistence[projectSponsor]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
+			forms.NewRepeater("projects").Relationship[projectSponsor, tenantProject]("Projects").RelationshipPersistence(projects).
+				Schema([]filament.Component{forms.NewTextInput("name").Label(func(ctx *filament.Context) (string, error) {
+					_, err := ctx.Subject[tenantProject]()
+
+					return "Name", err
+				})}),
+		}),
+	})
+	var queries int
+	client := newAppWithQueryListener(t, false, func(_ context.Context, query db.ExecutedQuery) {
+		if strings.Contains(query.SQL, "tenant_projects") {
+			queries++
+		}
+	},
+		filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().ScopeModelToTenant[tenantProject]().Pages(page),
+		filament.NewPanel("shared").CanAccessPanel[tenantMember](true).Tenant[organization]().Pages(page),
+	).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1}})
+	seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(),
+		db.Values{"id": 11, "organization_id": 1, "sponsor_id": 3, "name": "Pier"},
+		db.Values{"id": 13, "organization_id": 1, "sponsor_id": 3, "name": "Station"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	queries = 0
+	client.Get("/shared/1/projects").AssertOK()
+	baseline := queries
+	if err := db.Table("tenant_projects").Insert(client.Context(),
+		db.Values{"id": 12, "organization_id": 2, "sponsor_id": 3, "name": "Pier"},
+		db.Values{"id": 14, "organization_id": 1, "sponsor_id": 2, "name": "Station"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	queries, counts, observed = 0, nil, nil
+	methods := client.Get("/app/1/projects").AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
+		"projects": []string{"0", "1"}, "projects.0._record": 11, "projects.0.name": "Pier", "projects.1._record": 13, "projects.1.name": "Station",
+	}).Prop[string]("page.methodsUrl")
+	if queries != baseline || baseline == 0 {
+		t.Fatalf("got %d project queries, want the same %d as the unscoped repeater", queries, baseline)
+	}
+	if len(counts) == 0 || len(observed) == 0 {
+		t.Fatal("load did not run both relationship modifiers")
+	}
+	for _, count := range counts {
+		if count != 2 {
+			t.Fatalf("query modifier counted %d projects, want 2 for the current tenant and sponsor", count)
+		}
+	}
+	for _, keys := range observed {
+		assertJSONEqual(t, keys, []int64{11, 13})
+	}
+	observed = nil
+	save := func(id int) *webtest.Response {
+		return client.PostJSON(methods, map[string]any{"component": "form", "method": "submit", "state": map[string]any{
+			"projects": []string{"first"}, "projects.first._record": id, "projects.first.name": "Station",
+		}})
+	}
+	save(12).AssertNotFound()
+	assertSubmitted(t, save(11))
+	if len(observed) == 0 {
+		t.Fatal("save did not run the record modifier")
+	}
+	for _, keys := range observed {
+		if slices.Contains(keys, any(int64(12))) || slices.Contains(keys, any(int64(14))) {
+			t.Fatalf("record modifier received unrelated projects: %v", keys)
+		}
+	}
+	client.AssertDatabaseCount("tenant_projects", 3).
+		AssertDatabaseHas("tenant_projects", db.Values{"id": 11, "name": "Station"}).
+		AssertDatabaseHas("tenant_projects", db.Values{"id": 12, "name": "Pier"}).
+		AssertDatabaseHas("tenant_projects", db.Values{"id": 14, "name": "Station"})
+	replace = true
+	client.Get("/app/1/projects").AssertNotFound()
+}
+
+func TestTenantSingularRelationshipsFilterBeforeSelectingTheFirstRecord(t *testing.T) {
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().ScopeModelToTenant[tenantProject]().
+		Pages(filament.NewPage("projects").Content([]filament.Component{
+			forms.NewForm("form").Subject(filament.NewSubject[projectSponsor]().ResolveUsing(func(*filament.Context) (*projectSponsor, error) {
+				return &projectSponsor{ID: 3}, nil
+			})).Persistence(filament.NewModelPersistence[projectSponsor]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
+				schemas.NewSection("Featured").StatePath("featured").Relationship[projectSponsor, tenantProject]("Featured").Schema([]filament.Component{forms.NewTextInput("name")}),
+			}),
+		}))
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	seedTenants(t, client)
+	if err := model.CreateMany(client.Context(), []tenantProject{{OrganizationID: 1, SponsorID: 3, Name: "Pier"}, {OrganizationID: 2, SponsorID: 3, Name: "Station"}}); err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/app/1/projects").AssertOK().AssertProp("page.schema.0.props.state", map[string]any{"featured.name": "Pier"})
+	client.Get("/app/2/projects").AssertOK().AssertProp("page.schema.0.props.state", map[string]any{"featured.name": "Station"})
+}
+
+func TestTenantRecursiveDeletionIgnoresRepeaterFiltersButKeepsOtherTenantsRecords(t *testing.T) {
+	for name, child := range map[string]filament.Component{
+		"has one": schemas.NewSection("Featured").Key("featured").StatePath("featured").Relationship[tenantProject, tenantProject]("Featured").Schema([]filament.Component{forms.NewTextInput("name")}),
+		"has many": forms.NewRepeater("subprojects").Relationship[tenantProject, tenantProject]("Subprojects").
+			RelationshipPersistence(filament.NewModelPersistence[tenantProject]().ModifyQueryUsing(func(_ *filament.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+				return query.WhereEq("name", "Published")
+			})).Schema([]filament.Component{forms.NewTextInput("name")}),
+	} {
+		for _, protected := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/protected=%t", name, protected), func(t *testing.T) {
+				form := forms.NewForm("form").ProtectAgainstConflicts(protected).Subject(filament.NewSubject[projectSponsor]().ResolveUsing(func(ctx *filament.Context) (*projectSponsor, error) {
+					record, err := model.Find[projectSponsor](ctx, 3)
+
+					return &record, err
+				})).Persistence(filament.NewModelPersistence[projectSponsor]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
+					forms.NewRepeater("projects").Relationship[projectSponsor, tenantProject]("Projects").Schema([]filament.Component{forms.NewTextInput("name"), child}),
+				})
+				panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().ScopeModelToTenant[tenantProject]().
+					Pages(filament.NewPage("projects").Content([]filament.Component{form}))
+				client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1}})
+				seedTenants(t, client)
+				if err := db.Table("tenant_projects").Insert(client.Context(),
+					db.Values{"id": 11, "organization_id": 1, "sponsor_id": 3, "owner_id": 0, "name": "Parent"},
+					db.Values{"id": 12, "organization_id": 2, "sponsor_id": 0, "owner_id": 11, "name": "South project"},
+					db.Values{"id": 13, "organization_id": 1, "sponsor_id": 0, "owner_id": 11, "name": "Draft"},
+				); err != nil {
+					t.Fatal(err)
+				}
+				page := client.Get("/app/1/projects").AssertOK().AssertDontSee("South project")
+				request := call("form", "submit", nil, map[string]any{"projects": []string{}})
+				if protected {
+					request["editBaseline"] = page.Prop[string]("page.schema.0.props.editBaseline")
+				}
+				// Changes to a different tenant's descendants cannot conflict with this deletion.
+				if _, err := db.Table("tenant_projects").WhereEq("id", 12).Update(client.Context(), db.Values{"name": "Revised"}); err != nil {
+					t.Fatal(err)
+				}
+				assertSubmitted(t, client.PostJSON(page.Prop[string]("page.methodsUrl"), request))
+				client.AssertDatabaseCount("tenant_projects", 1).AssertDatabaseHas("tenant_projects", db.Values{"id": 12, "name": "Revised"})
+			})
+		}
+	}
+}
+
+func TestTenantPersistenceAssociatesWritesAndRechecksOwnershipBeforeAuthorization(t *testing.T) {
+	allowed := true
+	policy := filament.NewModelPersistence[tenantProject]().AuthorizeUsing(func(_ *filament.Context, operation filament.PersistenceOperation) error {
+		return auth.Allow(operation == filament.PersistenceOperationRead || allowed)
+	})
+	form := func(subject *filament.Subject) *forms.Form {
+		return forms.NewForm("project").SubmitDirectly(true).Subject(subject).Persistence(policy).
+			Schema([]filament.Component{forms.NewTextInput("name"), forms.NewTextInput("sponsor_id")})
+	}
+	edit := filament.NewSubject[tenantProject]().ResolveUsing(func(ctx *filament.Context) (*tenantProject, error) {
+		record, err := model.Find[tenantProject](ctx, ctx.Request().URL.Query().Get("id"))
+
+		return &record, err
+	})
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").
+		ScopeModelToTenantOwnershipRelationship[tenantProject]("sponsor").
+		Pages(filament.NewPage("create").Content([]filament.Component{form(filament.NewSubject[tenantProject]())}),
+			filament.NewPage("edit").Content([]filament.Component{form(edit)}))
+	client := newClient(t, panel).WithoutRedirects().ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	seedTenants(t, client)
+	methods := client.Get("/app/north/create").AssertOK().Prop[string]("page.methodsUrl")
+	client.Get("/app/south/create").AssertOK()
+	post := client.WithHeader("X-Filament-Form", "project")
+	post.PostJSON(methods, map[string]any{"name": "Harbour", "sponsor_id": "2"}).AssertRedirect("/app/north/create")
+	project, err := model.Query[tenantProject]().Sole(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if project.SponsorID != 1 || project.Name != "Harbour" {
+		t.Fatalf("got %+v, want Harbour for the original tenant", project)
+	}
+	query := fmt.Sprintf("/edit?id=%d", project.ID)
+	client.Get("/app/south" + query).AssertNotFound()
+	methods = client.Get("/app/north" + query).AssertOK().Prop[string]("page.methodsUrl")
+	allowed = false
+	post.PostJSON(methods, map[string]any{"name": "Denied"}).AssertForbidden()
+	allowed = true
+	post.PostJSON(methods, map[string]any{"name": "North Pier", "sponsor_id": "2"}).AssertRedirect("/app/north" + query)
+	client.AssertDatabaseHas("tenant_projects", db.Values{"id": project.ID, "name": "North Pier", "sponsor_id": 1})
+	if err := model.Update(client.Context(), &project, db.Values{"sponsor_id": 2}); err != nil {
+		t.Fatal(err)
+	}
+	post.PostJSON(methods, map[string]any{"name": "Moved"}).AssertNotFound()
+	client.AssertDatabaseHas("tenant_projects", db.Values{"id": project.ID, "name": "North Pier", "sponsor_id": 2})
+}
+
+func TestTenantPersistenceChecksReorderedRecordsBeforeRunningAfterCreate(t *testing.T) {
+	called := false
+	projects := filament.NewModelPersistence[tenantProject]().SaveUsing(func(ctx *filament.Context, _ struct{}) (*tenantProject, error) {
+		record := &tenantProject{OrganizationID: 1, SponsorID: 3}
+
+		return record, model.Create(ctx, record)
+	}).AfterCreate(func(*filament.Context, map[string]any, *tenantProject) error {
+		called = true
+
+		return nil
+	})
+	form := forms.NewForm("form").Subject(filament.NewSubject[projectSponsor]().ResolveUsing(func(*filament.Context) (*projectSponsor, error) {
+		return &projectSponsor{ID: 3}, nil
+	})).Persistence(filament.NewModelPersistence[projectSponsor]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).Schema([]filament.Component{
+		forms.NewRepeater("projects").Relationship[projectSponsor, tenantProject]("Projects").RelationshipPersistence(projects).
+			OrderColumn("position").Schema([]filament.Component{forms.NewTextInput("name")}),
+	})
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().ScopeModelToTenant[tenantProject]().
+		Pages(filament.NewPage("projects").Content([]filament.Component{form}))
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1}})
+	seedTenants(t, client)
+	methods := client.Get("/app/1/projects").AssertOK().Prop[string]("page.methodsUrl")
+	client.PostJSON(methods, map[string]any{"component": "form", "method": "submit", "state": map[string]any{
+		"projects": []string{"first"}, "projects.first.name": "Station",
+	}}).AssertNotFound()
+	client.AssertDatabaseCount("tenant_projects", 0)
+	if called {
+		t.Fatal("AfterCreate ran after the ordering hook moved the record to another tenant")
+	}
+}
+
+func TestTenantPersistenceRollsBackACustomSaveOutsideTheTenant(t *testing.T) {
+	policy := filament.NewModelPersistence[tenantProject]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
+		SaveUsing(func(ctx *filament.Context, _ struct{}) (*tenantProject, error) {
+			record := &tenantProject{OrganizationID: 2, SponsorID: 1}
+
+			return record, model.Create(ctx, record)
+		})
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().
+		ScopeModelToTenantOwnershipRelationship[tenantProject]("sponsor").
+		ScopeModelToTenant[tenantProject]().Pages(filament.NewPage("projects").Content([]filament.Component{
+		forms.NewForm("project").SubmitDirectly(true).Persistence(policy),
+	}))
+	client := newClient(t, panel).WithoutRedirects().ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	seedTenants(t, client)
+	methods := client.Get("/app/1/projects").AssertOK().Prop[string]("page.methodsUrl")
+	client.WithHeader("X-Filament-Form", "project").PostJSON(methods, nil).AssertNotFound()
+	client.AssertDatabaseCount("tenant_projects", 0)
+}

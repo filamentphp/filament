@@ -3,16 +3,14 @@
 namespace Filament\Http;
 
 use Filament\Panel;
+use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Http\Request;
 use Inertia\Response;
 
 class PageController
 {
-    public function __invoke(Request $request, string $filamentPanel, string $filamentPage): Response
+    public function __invoke(Request $request, #[RouteParameter] string $filamentPage): Response
     {
-        /** @var Panel $panel */
-        $panel = app('filament.panels.' . $filamentPanel);
-
-        return $panel->render($request, $filamentPage);
+        return Panel::fromRequest($request)->render($request, $filamentPage);
     }
 }

@@ -1478,6 +1478,7 @@ dependencies = [
  "infer",
  "jiff 1.1.0",
  "laravel-rust",
+ "laravel-rust-core",
  "laravel-rust-http",
  "percent-encoding",
  "serde",

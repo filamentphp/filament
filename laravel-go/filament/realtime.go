@@ -118,7 +118,7 @@ func subscription(ctx *Context, key, kind string, realtime Prop[bool], subjectKe
 			memo = memoOf(memo.owner)
 		}
 	}
-	binding, err := subjects.Digest(ctx, "viewer", viewer, scope, memo.panel.id, ctx.Request().FullURL(), key, kind, channel.String())
+	binding, err := subjects.Digest(ctx, "viewer", viewer, tenantSignature(ctx), scope, memo.panel.id, ctx.Request().FullURL(), key, kind, channel.String())
 	if err != nil {
 		return nil, err
 	}

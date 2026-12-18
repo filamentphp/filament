@@ -124,7 +124,7 @@ For a database opened at runtime with `db.Open()`, use an [explicit subject key]
 
 ## Scoping updates to a viewer
 
-By default, Filament binds the component to the signed-in user's ID. Use `ScopeUsing()` to include additional context, such as the tenant your middleware authorized for this page, or supply a stable viewer identifier for a guest:
+Filament binds the component to the signed-in user's ID and, on a [tenant panel](../panels/tenancy), the verified tenant. Use `ScopeUsing()` to include additional context or supply a stable viewer identifier for a guest:
 
 ```go
 import (

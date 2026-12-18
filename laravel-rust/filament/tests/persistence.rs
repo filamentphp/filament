@@ -245,6 +245,77 @@ async fn conflict_protection_is_off_by_default_and_can_be_turned_back_off() {
 }
 
 #[laravel::test]
+async fn direct_forms_cannot_submit_a_protected_edit_without_a_baseline() {
+    let form = Form::new("settings")
+        .persistence(mapping())
+        .protect_against_conflicts(true)
+        .submit_directly(true);
+    let error = common::form_app(form)
+        .boot()
+        .await
+        .expect_err("direct protected edit");
+    assert!(error.to_string().contains("protect_against_conflicts()"));
+}
+
+#[laravel::test]
+async fn direct_forms_authorize_and_save_only_transformed_submitted_attributes() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let mapping =
+        ModelPersistence::<Article>::new().authorize_using(|context, operation| async move {
+            if operation == Operation::Update && context.request().header("x-deny").is_some() {
+                return Err(laravel::abort(403));
+            }
+            Ok(())
+        });
+    let form = Form::new("settings")
+        .submit_directly(true)
+        .subject(selected_article(&selected))
+        .persistence(mapping)
+        .schema([
+            TextInput::new("headline")
+                .attribute(Article::title)
+                .required(true)
+                .submit_using(|_, value| async move {
+                    Ok(json!(value.as_str().expect("headline").to_uppercase()))
+                }),
+            TextInput::new(Article::owner).submitted(false),
+        ]);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("Trusted")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        app.get(PAGE).await.assert_ok().assert_inertia().equals(
+            "page.schema.0.props.state",
+            json!({"headline":"Original", "owner":"Trusted"}),
+        );
+        let submit = || app.post(PAGE).header("X-Filament-Form", "settings");
+        submit()
+            .header("X-Deny", "true")
+            .json(json!({"headline":"Denied"}))
+            .await
+            .assert_forbidden();
+        let stored = Article::find_or_fail(article.id).await.expect("article");
+        assert_eq!(stored.title, "Original");
+
+        submit()
+            .json(json!({"headline":"Edited", "owner":"Forged", "title":"Forged"}))
+            .await
+            .assert_redirect_to(PAGE);
+        let stored = Article::find_or_fail(article.id).await.expect("article");
+        assert_eq!(stored.title, "EDITED");
+        assert_eq!(stored.owner, "Trusted");
+    })
+    .await;
+}
+
+#[laravel::test]
 async fn conflict_protection_only_requires_a_baseline_once_the_record_exists() {
     let form = Form::new("settings")
         .protect_against_conflicts(true)
@@ -2305,6 +2376,27 @@ async fn a_failed_after_save_hook_does_not_invite_another_insert() {
         })
         .await;
     }
+}
+
+#[laravel::test]
+async fn a_direct_form_reports_a_failed_after_save_hook_without_rolling_back_the_insert() {
+    let form = Form::new("settings")
+        .submit_directly(true)
+        .persistence(mapping().after_save(|_| async {
+            Err(InvalidInput::new().with("title", "Already saved.").into())
+        }))
+        .schema([TextInput::new(Article::title)]);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.post(PAGE)
+        .header("X-Filament-Form", "settings")
+        .json(json!({"title":"Saved"}))
+        .await
+        .assert_status(500)
+        .assert_reported::<db::AfterCommitError>();
+    app.assert_database_count("persisted_articles", 1).await;
 }
 
 #[laravel::test]

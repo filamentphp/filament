@@ -628,7 +628,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         let (mut list, attributes) = self.selection(&layers, controls)?;
 
         let mut scope = match self.source {
-            ListSource::Resource(resource) => resource.scoped(self.access, None),
+            ListSource::Resource(resource) => resource.scoped(self.access, None)?,
             ListSource::Query(_, query, context) => query.resolve(context).await?,
         }
         .unordered();
@@ -638,6 +638,10 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         // Paginate the model's keys once even if the source joins multiple matching rows.
         // Comparing or grouping whole rows isn't portable for columns like PostgreSQL JSON.
         let keys = scope.clone().select_column(M::META.key.expr());
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "restrict the outer query to keys from the tenant-scoped source"
+        )]
         let models = Builder::new(scope.on.clone(), M::META.table.into())
             .filter(M::META.key.expr().is_in(keys));
         let (query, required) = self.query(models, &mut list, &attributes)?;

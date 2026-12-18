@@ -39,3 +39,4 @@ check 'teams=true examples_only=false laravel_go=true laravel_php=true' laravel-
 check 'teams=false php=true ui=false' packages/forms/src/Components/Repeater.php
 check 'laravel_php=true laravel_go=true laravel_rust=true ui=true neo_databases=["sqlite","mysql","mariadb","pgsql"]' conformance/cases/repeater/example.json
 check 'laravel_php=true laravel_go=true laravel_rust=true examples_only=false neo_databases=["sqlite","mysql","mariadb","pgsql"]' conformance/reads.json
+check 'laravel_php=true laravel_go=true laravel_rust=true examples_only=false neo_databases=["sqlite","mysql","mariadb","pgsql"]' conformance/tenancy.json

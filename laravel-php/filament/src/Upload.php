@@ -1026,9 +1026,12 @@ class Upload
     {
         // The resolved tree starts at the owning form, or at the page for a standalone editor.
         $form = ($this->entry->ancestors[0] ?? $this->entry)->parentKey;
+        $tenant = $context->getTenantIdentity();
+        $user = $context->request->user();
 
         return hash('sha256', serialize([
             $context->request->route('filamentPanel'), $context->request->route('filamentPage'),
+            ...($tenant === null ? [] : [$tenant, $user instanceof Authenticatable ? $user->getAuthIdentifier() : null]),
             $form, $this->entry->key, $this->getName(), $this->temporaryDisk, $scope, $token,
         ]));
     }

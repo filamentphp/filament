@@ -11,7 +11,6 @@ use laravel::crypt;
 #[cfg(feature = "database")]
 use laravel::model::{Model, ModelNotFound};
 use laravel::validation::InvalidInput;
-use laravel_http::http::identity::Identify;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value, json};
 use sha2::{Digest, Sha256};
@@ -1744,10 +1743,7 @@ fn extend_evidence<T: Clone>(original: &mut HashMap<String, T>, current: &HashMa
 }
 
 async fn scope(context: &Context) -> laravel::Result<EditScope> {
-    let actor = laravel::container::resolve::<dyn Identify>()
-        .await?
-        .user_key(context.request())
-        .await?;
+    let actor = context.viewer_key().await?;
     Ok(EditScope {
         actor: hash(&actor),
         target: hash(&(

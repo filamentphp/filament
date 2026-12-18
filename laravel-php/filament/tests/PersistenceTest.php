@@ -30,10 +30,14 @@ use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
 use Illuminate\Database\Eloquent\Casts\AsArrayObject;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Gate;
@@ -42,6 +46,9 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+class PersistedOrganization extends Model {}
 
 class PersistedPost extends Model
 {
@@ -94,6 +101,11 @@ class PersistedComment extends Model
 
     public $timestamps = false;
 
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(PersistedOrganization::class);
+    }
+
     public function replies(): HasMany
     {
         return $this->hasMany(PersistedReply::class, 'comment_id');
@@ -141,6 +153,7 @@ beforeEach(function (): void {
     Schema::create('comments', static function (Blueprint $table): void {
         $table->id();
         $table->foreignId('post_id')->constrained('posts');
+        $table->foreignId('organization_id')->nullable();
         $table->string('body');
         $table->unsignedInteger('position')->default(0);
     });
@@ -173,7 +186,7 @@ function persistenceForm(ModelPersistence $mapping, ?ModelPersistence $comments 
 
 function registerPersistenceForm(Form $form): void
 {
-    if ($form->getPersistence() !== null) {
+    if ($form->getPersistence() !== null && ! $form->shouldSubmitDirectly()) {
         $form->protectAgainstConflicts();
     }
 
@@ -201,6 +214,40 @@ function postMapping(): ModelPersistence
 {
     return ModelPersistence::make()->authorizeUsing(static fn (): bool => true);
 }
+
+function persistenceTenantContext(int $organizationId): Context
+{
+    DB::statement('create table persisted_organizations (id integer primary key)');
+    DB::table('persisted_organizations')->insert([['id' => 1], ['id' => 2]]);
+    Panel::make('admin')->tenant(PersistedOrganization::class)->scopeModelToTenant(PersistedComment::class, 'organization')->register();
+
+    // Only the form request has a tenant, not the application request.
+    $request = Request::create('/admin');
+    $route = new Route('GET', 'admin', [])->defaults('filamentPanel', 'admin')->bind($request);
+    $request->setRouteResolver(static fn (): Route => $route);
+    $request->attributes->set('filament.tenant', PersistedOrganization::findOrFail($organizationId));
+
+    return new Context($request);
+}
+
+it('rejects conflict protection on a direct persistence form', function (): void {
+    expect(fn () => registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)
+        ->persistence(postMapping())->submitDirectly()->protectAgainstConflicts()))
+        ->toThrow(LogicException::class, 'A form cannot combine `submitDirectly()` with `protectAgainstConflicts()`.');
+});
+
+it('locks the table of the resolved subject when checking for concurrent edits', function (): void {
+    $post = PersistedPost::create(['title' => 'Published']);
+    DB::statement('create table archived_posts as select * from posts');
+    $archive = (new PersistedPost)->setTable('archived_posts');
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $archive->newQuery()->findOrFail($post->id))
+        ->persistence(postMapping())->schema([TextInput::make('title')]));
+
+    $this->postJson('/admin/persistence', [...persistenceEdit(loadPersistenceForm()), 'state' => ['title' => 'Archived']])
+        ->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->fresh()->title)->toBe('Published')
+        ->and($archive->newQuery()->sole()->title)->toBe('Archived');
+});
 
 it('protects only the forms that opt in, even when they share a mapping', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
@@ -1118,9 +1165,9 @@ it('isolates mutable casts on a repeater field subject from the record being sav
     expect($comment->fresh()->body)->toBe('Edited')->and($comment->fresh()->options['color'])->toBe('blue');
 });
 
-it('infers attributes and fills `submitted(false)` fields without writing their input', function (): void {
+it('infers attributes and fills `submitted(false)` fields without writing their input', function (bool $direct): void {
     $post = PersistedPost::create(['title' => 'Original', 'owner' => 'Trusted']);
-    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+    registerPersistenceForm(Form::make('form')->submitDirectly($direct)->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title')->required(),
         TextInput::make('owner')->submitted(false),
         TextInput::make('id')->submitted(false),
@@ -1128,11 +1175,16 @@ it('infers attributes and fills `submitted(false)` fields without writing their 
     $page = $this->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.state.owner', 'Trusted')
         ->assertJsonPath('props.page.schema.0.props.state.id', (string) $post->id);
-    $this->postJson('/admin/persistence', [...persistenceEdit($page->json('props.page.schema.0.props')), 'state' => [
-        'title' => 'Changed', 'owner' => 'Forged', 'id' => '999', 'untouched' => 'Forged',
-    ]])->assertOk()->assertJsonMissingPath('errors');
+    $state = ['title' => 'Changed', 'owner' => 'Forged', 'id' => '999', 'untouched' => 'Forged'];
+
+    if ($direct) {
+        $this->postJson('/admin/persistence', $state, ['X-Filament-Form' => 'form'])->assertRedirect('/admin/persistence');
+    } else {
+        $this->postJson('/admin/persistence', [...persistenceEdit($page->json('props.page.schema.0.props')), 'state' => $state])->assertOk()->assertJsonMissingPath('errors');
+    }
+
     expect($post->fresh()->only(['title', 'owner', 'untouched']))->toBe(['title' => 'Changed', 'owner' => 'Trusted', 'untouched' => 'kept']);
-});
+})->with([false, true]);
 
 it('writes only the participating attribute when fields share a path', function (bool $excludedFirst): void {
     $post = PersistedPost::create(['title' => 'Original', 'owner' => 'Unchanged']);
@@ -2061,6 +2113,85 @@ it('persists related row order across saving and reloading and rolls it back on 
         ->and($post->comments()->orderBy('position')->pluck('body')->all())->toBe(['First edited', 'New', 'Second'])
         ->and($post->comments()->orderBy('position')->pluck('position')->all())->toBe([1, 2, 3]);
 })->with([false, true]);
+
+it('scopes relationship queries to the form tenant before and after `modifyQueryUsing()`', function (int $organizationId, int $otherId): void {
+    $context = persistenceTenantContext($organizationId);
+    $post = PersistedPost::create(['title' => 'Shared']);
+    $owned = $post->comments()->create(['organization_id' => $organizationId, 'body' => 'Owned']);
+    $foreign = $post->comments()->create(['organization_id' => $otherId, 'body' => 'Foreign']);
+    $unrelated = PersistedPost::create(['title' => 'Other'])->comments()->create(['organization_id' => $organizationId, 'body' => 'Unrelated']);
+    $seen = [];
+    $comments = postMapping()->modifyQueryUsing(static function (HasMany $query) use (&$seen): void {
+        $seen[] = (clone $query)->pluck('id')->all();
+        $query->withoutGlobalScopes()->orWhere('body', 'Unrelated');
+    });
+    $form = persistenceForm(postMapping(), comments: $comments, subject: $post);
+
+    $state = (array) $form->render($context, 'form')['props']['state'];
+    expect($seen)->not->toBeEmpty()->each->toBe([$owned->id]);
+    expect($state['comments'])->toBe(['0'])->and($state['comments.0._record'])->toBe($owned->id);
+
+    $seen = [];
+    $form->submitOnce($context, 'form', ['headline' => 'Saved', 'comments' => []]);
+    expect($seen)->not->toBeEmpty()->each->toBe([$owned->id]);
+    expect(PersistedComment::orderBy('id')->pluck('id')->all())->toBe([$foreign->id, $unrelated->id]);
+})->with([[1, 2], [2, 1]]);
+
+it('checks the original keys from the form tenant before accepting `modifyRecordsUsing()` results', function (): void {
+    $context = persistenceTenantContext(1);
+    $post = PersistedPost::create(['title' => 'Shared']);
+    $post->comments()->create(['organization_id' => 1, 'body' => 'Owned']);
+    $foreign = $post->comments()->create(['organization_id' => 2, 'body' => 'Foreign']);
+    $comments = postMapping()->modifyRecordsUsing(static function (Collection $records) use ($foreign): Collection {
+        $records->first()->id = $foreign->id;
+
+        return $records;
+    });
+    $form = persistenceForm(postMapping(), comments: $comments, subject: $post);
+
+    expect(static fn () => $form->render($context, 'form'))->toThrow(NotFoundHttpException::class);
+});
+
+it('rolls back a custom repeater order write that changes ownership before running related callbacks', function (string $column, string $exception): void {
+    $context = persistenceTenantContext(1);
+    $post = PersistedPost::create(['title' => 'Original']);
+    $other = PersistedPost::create(['title' => 'Other']);
+    $comment = $post->comments()->create(['organization_id' => 1, 'body' => 'Original', 'position' => 3]);
+    $events = [];
+    PersistedComment::updating(static function (PersistedComment $comment) use (&$events, $column, $other): void {
+        if ($comment->isDirty('position')) {
+            $events[] = 'ordering';
+            $comment->setAttribute($column, $column === 'post_id' ? $other->id : 2);
+        }
+    });
+    $comments = postMapping()
+        ->saveUsing(static function (PersistedComment $subject, array $data): PersistedComment {
+            $subject->update(['body' => $data['body']]);
+
+            return $subject;
+        })
+        ->afterUpdate(static function () use (&$events): void {
+            $events[] = 'updated';
+        });
+    $form = Form::make('form')->subject($post)->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        Repeater::make('comments')->relationship(persistence: $comments)->orderColumn('position')->schema([TextInput::make('body')]),
+    ]);
+
+    try {
+        expect(static fn () => $form->submitOnce($context, 'form', [
+            'title' => 'Changed', 'comments' => ['row'], 'comments.row._record' => $comment->id, 'comments.row.body' => 'Changed',
+        ]))->toThrow($exception);
+        expect($events)->toBe(['ordering'])
+            ->and($post->fresh()->title)->toBe('Original')
+            ->and($comment->fresh()->only(['post_id', 'organization_id', 'body', 'position']))->toBe(['post_id' => $post->id, 'organization_id' => 1, 'body' => 'Original', 'position' => 3]);
+    } finally {
+        PersistedComment::flushEventListeners();
+    }
+})->with([
+    'tenant' => ['organization_id', NotFoundHttpException::class],
+    'parent' => ['post_id', ModelNotFoundException::class],
+]);
 
 it('rejects order columns without a relationship and on primary keys', function (string $configuration): void {
     $repeater = Repeater::make('comments')->orderColumn($configuration === 'key' ? 'id' : 'position')->schema([TextInput::make('body')]);

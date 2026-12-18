@@ -35,7 +35,7 @@ class Projects extends Page
         return $schema->components([
             ...($shared ? [Section::make('Shared project')
                 ->key('summary')
-                ->subject(static fn (): Project | string => Project::onWriteConnection()->find($shared) ?? Project::class)
+                ->subject(static fn (): Project | string => Project::onWriteConnection()->whereNull('organization_id')->find($shared) ?? Project::class)
                 ->hidden(static fn (?Project $subject): bool => $subject === null)
                 ->realtime()
                 ->schema([Text::make(static fn (Project $subject): string => $subject->name)])] : []),
@@ -49,19 +49,20 @@ class Projects extends Page
                         $request->session()->put('project-owner', $owner);
                     }
                     $mapping = ModelPersistence::make()
-                        ->authorizeUsing(static fn (?Project $subject): bool => $subject === null || $subject->owner === $owner)
+                        ->authorizeUsing(static fn (?Project $subject): bool => $subject === null || ($subject->organization_id === null && $subject->owner === $owner))
                         ->value('owner', $owner)
                         ->afterSave(static fn (Project $subject) => $request->session()->put('project-id', $subject->getKey()));
                     $selected = $request->session()->get('project-id');
+                    $projects = Project::onWriteConnection()->whereNull('organization_id')->where('owner', $owner);
 
                     if ($selected === null) {
-                        $ids = Project::query()->where('owner', $owner)->limit(2)->pluck('id');
+                        $ids = $projects->limit(2)->pluck('id');
                         abort_if($ids->count() > 1, 404);
                         $selected = $ids->first();
                     }
 
                     return [Form::make('project')
-                        ->subject($selected === null ? Project::class : static fn (): Project => Project::onWriteConnection()->where('owner', $owner)->whereKey($selected)->firstOrFail())
+                        ->subject($selected === null ? Project::class : static fn (): Project => $projects->clone()->findOrFail($selected))
                         ->submitAction(false)
                         ->persistence($mapping)
                         ->protectAgainstConflicts()

@@ -626,14 +626,8 @@ func (r *RecordList) canSort(ctx context.Context, attribute *Attribute) (bool, e
 	return attribute.sortable(ctx)
 }
 
+// List modifiers are applied by the resource's tenant-aware query.
 func (r *RecordList) apply[T any](ctx context.Context, query *model.Builder[T], selection *resolvedList, key string) (*pagination.Paginator[T], error) {
-	for _, modifier := range r.modifiers {
-		modify, ok := modifier.(func(context.Context, *model.Builder[T]) *model.Builder[T])
-		if !ok {
-			return nil, errors.New("filament: list query must use the resource model")
-		}
-		query = restrictQuery(ctx, query, key, nil, modify)
-	}
 	for _, condition := range r.conditions {
 		value := condition.value
 		if callback := reflect.ValueOf(value); callback.Kind() == reflect.Func {

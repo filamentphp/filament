@@ -34,6 +34,8 @@ The panel's path redirects to the first page in the navigation. If all pages are
 
 You may also [register resource classes](../resources/overview#registering-a-resource-on-a-panel) with `resources()`. Each resource describes the records you can read through this panel without adding a page or navigation item.
 
+If users belong to more than one organization, you may [enable tenancy](tenancy) to scope each page to the organization in its URL.
+
 ## Changing the brand name
 
 The brand name shows in the topbar and the browser tab. It defaults to `config('app.name')`. To change it, use `brandName()`:
@@ -117,7 +119,9 @@ The group replaces `web` for this panel only, so it needs what `web` provided: c
 
 ## Calling component methods
 
-Each ordinary panel page has a `GET` route that renders it and a `POST` route at the same URL, named `filament.{id}.pages.{slug}.methods`, that runs component methods, [direct submissions](pages#submitting-a-form-directly) and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.
+Each ordinary panel page has a `GET` route that renders it and a `POST` route at the same path, named `filament.{id}.pages.{slug}.methods`, that runs component methods, [direct submissions](pages#submitting-a-form-directly) and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.
+
+Use the supplied `methodsUrl` unchanged. On tenant and profile pages, its query string also identifies the account or tenant that opened the page.
 
 A client of your own sends JSON to the page's `methodsUrl`, with the CSRF token and without the `X-Inertia` header, and names the component by its absolute key, with its form's key as `form`. The URL keeps the page's query string, which is untrusted, so resolve and authorize records from it on every request. A request body may be up to 512 KiB, with 64 levels of nesting and 1,000 values.
 

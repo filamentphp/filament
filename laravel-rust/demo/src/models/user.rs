@@ -1,8 +1,11 @@
+use filament::HasTenants;
 use laravel::auth::{Authenticatable, MustVerifyEmail, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::mail::Address;
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
+
+use crate::models::Organization;
 
 #[model]
 #[derive(Authenticatable, MustVerifyEmail)]
@@ -19,6 +22,22 @@ pub struct User {
     pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[has_many]
+    pub organizations: HasMany<Organization>,
+}
+
+impl HasTenants<Organization> for User {
+    async fn get_tenants(&self, _: &str) -> laravel::Result<Vec<Organization>> {
+        self.organizations()
+            .order_by(Organization::slug.asc())
+            .get()
+            .await
+    }
+
+    async fn can_access_tenant(&self, tenant: &Organization) -> laravel::Result<bool> {
+        Ok(tenant.user_id == self.id)
+    }
 }
 
 impl From<&User> for Address {

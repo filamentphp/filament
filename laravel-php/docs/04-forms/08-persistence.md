@@ -389,7 +389,7 @@ Repeater::make('approvedComments')
     ]);
 ```
 
-Records outside the query are never loaded, selected or deleted by the repeater.
+The repeater only loads, selects and deletes records matching the query. When Filament deletes a parent record, it ignores the repeater's filters for its children but still applies [tenant scoping](../panels/tenancy#scoping-models-to-the-current-tenant).
 
 ### Modifying related records after retrieval
 
@@ -410,6 +410,8 @@ Repeater::make('comments')
 
 Saving only deletes removed items whose records this callback returns, so two repeaters can split one relationship between them.
 
+For a tenant-scoped model, the callback receives only the current tenant's matching records. Returning an ID outside that set results in a `404`.
+
 ### Keeping writes in one transaction
 
 Filament saves the record and its relationships in one database transaction, so a failed write or denied authorization rolls back the others. Changes outside the database, such as emails, aren't rolled back.
@@ -422,7 +424,9 @@ If Filament can't check a nested record's relationships without running a hidden
 
 ## Continuing after a save
 
-After a save, the form fills from the saved record. You may run code once the transaction commits using the `afterSave()` method:
+After a save, an ordinary form fills from the saved record. A [direct submission](../panels/pages#submitting-a-form-directly) redirects instead.
+
+You may run code once the transaction commits using the `afterSave()` method:
 
 <DynamicSetting language="php" methods="afterSave()" expressions="none" />
 
@@ -439,7 +443,7 @@ ModelPersistence::make()
 The saved record lasts for the current request only. To keep editing a new record, open a URL that identifies it, such as `/admin/posts?post=123`.
 
 > [!WARNING]
-> If loading the saved record or `afterSave()` fails, the write has already committed. Filament reports the exception and tells the browser the save succeeded, so don't retry it.
+> If loading the saved record or `afterSave()` fails, the write has already committed. Don't retry it. An ordinary form reports a successful save without reloading, while a direct submission may return an error instead of redirecting.
 
 ## Replacing the native write
 

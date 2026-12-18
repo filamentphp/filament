@@ -17,6 +17,12 @@ pub struct User {
     pub name: String,
     pub email: String,
     pub email_verified_at: Option<Timestamp>,
+    #[default]
+    pub timezone: String,
+    #[default]
+    pub membership: String,
+    #[default]
+    pub newsletter: bool,
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]

@@ -1,0 +1,23 @@
+{
+    "organizations": [
+        { "id": 1, "slug": "north" },
+        { "id": 2, "slug": "south" },
+        { "id": 3, "slug": "west" }
+    ],
+    "projects": [
+        { "id": 11, "organization_id": 1, "sponsor_id": 2 },
+        { "id": 12, "organization_id": 2, "sponsor_id": 1 },
+        { "id": 13, "organization_id": 1, "sponsor_id": 3 }
+    ],
+    "visits": [
+        { "path": "/app/north/projects", "status": 200, "projects": [11, 13], "modifierMatches": [11], "sponsored": [12], "catalogue": 3, "lookup12": null },
+        { "path": "/app/south/projects", "status": 200, "projects": [12], "modifierMatches": [12], "sponsored": [11], "catalogue": 3, "lookup12": 12 },
+        { "path": "/app/west/projects", "status": 404 },
+        { "path": "/app/unknown/projects", "status": 404 }
+    ],
+    "eagerLoads": [
+        { "path": "/app/north/projects", "projectsByOrganization": [[], [12], []] },
+        { "path": "/app/south/projects", "projectsByOrganization": [[11], [], []] },
+        { "path": "/shared/1/projects", "projectsByOrganization": [[11, 13], [12], []] }
+    ]
+}

@@ -466,6 +466,7 @@ func (f *FieldBase[Self]) Unique[T any]() Self {
 			columns = []string{settings.attribute}
 		}
 
+		// tenantquery:allow model.Unique: Native uniqueness is table-wide unless the application narrows the rule.
 		uniqueRule := model.Unique[T](columns...)
 
 		ignorable, err := resolveIgnorable(ctx, database.uniqueIgnorable)
@@ -579,6 +580,7 @@ func (f *FieldBase[Self]) Exists[T any]() Self {
 
 		column := cmp.Or(database.existsColumn, settings.attribute, settings.name)
 
+		// tenantquery:allow model.Exists: Applications choose the lookup scope through ExistsModifyRuleUsing.
 		existsRule := model.Exists[T](column)
 
 		if database.existsModifyRuleUsing != nil {

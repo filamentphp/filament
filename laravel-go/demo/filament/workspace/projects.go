@@ -1,0 +1,71 @@
+package workspace
+
+import (
+	"strings"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/str"
+
+	"app/models"
+)
+
+func projects(templates *filament.Resource[models.ProjectTemplate]) *filament.Page {
+	return filament.NewPage("projects").Content([]filament.Component{
+		schemas.NewSection(func(ctx *filament.Context) (string, error) {
+			return str.UpperFirst(filament.Tenant[models.Organization](ctx).Slug), nil
+		}).Description("Only this organization can see the project and its brief.").Schema(projectForm),
+		schemas.NewSection("Shared templates").
+			Description("These templates are available to every organization.").
+			Schema([]filament.Component{
+				schemas.NewText(func(ctx *filament.Context) (string, error) {
+					page, err := templates.Paginate(ctx)
+					if err != nil {
+						return "", err
+					}
+					var names []string
+					for _, template := range page.Items() {
+						names = append(names, template.Attributes["name"].(string))
+					}
+
+					return strings.Join(names, " · "), nil
+				}),
+			}),
+	})
+}
+
+func projectForm(ctx *filament.Context) ([]filament.Component, error) {
+	query, err := ctx.NewQuery[models.Project]()
+	if err != nil {
+		return nil, err
+	}
+	subject := filament.NewSubject[models.Project]()
+	project, err := query.First(ctx)
+	if err == nil {
+		subject.ResolveUsing(func(*filament.Context) (*models.Project, error) { return &project, nil })
+	} else if !db.IsNotFound(err) {
+		return nil, err
+	}
+	persistence := filament.NewModelPersistence[models.Project]().
+		AuthorizeUsing(func(ctx *filament.Context, _ filament.PersistenceOperation) error {
+			record, err := ctx.Subject[models.Project]()
+			if err != nil {
+				return err
+			}
+
+			return auth.Allow(record == nil || record.Owner == auth.ID(ctx))
+		}).Value("owner", auth.ID(ctx))
+
+	return []filament.Component{
+		forms.NewForm("project").Subject(subject).Persistence(persistence).SubmitActionLabel("Save project").Schema([]filament.Component{
+			forms.NewTextInput("name").Label("Project name").Required(true).MaxLength(100),
+			schemas.NewSection("").StatePath("brief").Relationship[models.Project, models.ProjectBrief]("Brief").Contained(false).
+				Schema([]filament.Component{
+					forms.NewTextInput("summary").Label("Brief summary").Required(true).MaxLength(255),
+				}),
+		}),
+	}, nil
+}

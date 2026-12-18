@@ -97,5 +97,6 @@ func persistenceConformancePage() *filament.Page {
 				return []filament.Component{forms.NewTextInput("headline").Attribute("title")}, nil
 			}),
 		}),
+		forms.NewForm("direct").SubmitDirectly(true).Persistence(mapping()).Schema(fields()),
 	})
 }

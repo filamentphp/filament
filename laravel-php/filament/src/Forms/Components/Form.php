@@ -135,20 +135,20 @@ class Form extends Component
             throw new LogicException('Real-time forms require `protectAgainstConflicts()`.');
         }
 
+        if ($this->shouldSubmitDirectly() && $this->shouldProtectAgainstConflicts()) {
+            throw new LogicException('A form cannot combine `submitDirectly()` with `protectAgainstConflicts()`.');
+        }
+
         if (isset($this->methods['submit']) || isset($this->methods['afterStateUpdated'])) {
             throw new LogicException('A form cannot override its submit or afterStateUpdated methods.');
         }
 
         if ($this->persistence === null) {
-            if ($this->shouldProtectAgainstConflicts() && (! $this->subjectBinding?->isDynamic() || blank($this->subjectKey) || $this->fillUsing === null || $this->submitUsing === null || $this->shouldSubmitDirectly())) {
-                throw new LogicException('Without model persistence, `protectAgainstConflicts()` requires a `subject()` resolver, `subjectKey()`, `fillUsing()` and `submitUsing()` without `submitDirectly()`.');
+            if ($this->shouldProtectAgainstConflicts() && (! $this->subjectBinding?->isDynamic() || blank($this->subjectKey) || $this->fillUsing === null || $this->submitUsing === null)) {
+                throw new LogicException('Without model persistence, `protectAgainstConflicts()` requires a `subject()` resolver, `subjectKey()`, `fillUsing()` and `submitUsing()`.');
             }
 
             return;
-        }
-
-        if ($this->shouldSubmitDirectly()) {
-            throw new LogicException('Use `submitUsing()` instead of model persistence when submitting a form directly.');
         }
 
         if ($this->subjectBinding === null || ($this->subjectBinding->getSubjectType() === null && ! $this->subjectBinding->isDynamic())) {

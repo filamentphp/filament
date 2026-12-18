@@ -8,12 +8,12 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::{Endpoint, MEDIA_TYPE, is_json_api_attribute, is_json_api_member};
-use crate::resources::{Attributes, RegisteredResource, ResolvedList, Resource, SelectedField};
+use crate::resources::{Attributes, Registration, ResolvedList, Resource, SelectedField};
 
 pub(crate) async fn document(
     request: &Request,
     panel: &str,
-    resources: &[RegisteredResource],
+    resources: &[Registration],
 ) -> laravel::Result<Value> {
     // Use the matched template, including the application's configured API prefix.
     let route = request.current_route().expect("matched route");

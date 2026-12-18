@@ -65,7 +65,7 @@ The title sets the browser title. Instead of `heading()` and `subheading()`, use
 
 ## Submitting a form directly
 
-Use `submit_directly(true)` on a form to send its fields only when the user submits it. Filament validates the fields, applies their transformations and calls `submit_using()` before redirecting to the same page with its query string:
+Use `submit_directly(true)` on a form to send its fields only when the user submits it. Filament validates and transforms the fields, then saves the record using [model persistence](../forms/persistence) or calls `submit_using()` before redirecting to the same page with its query string:
 
 ```rust
 use filament::Page;
@@ -100,7 +100,7 @@ By default, Inertia sends only the first error per field after the redirect. To 
 
 Only page forms support direct submission. Use ordinary forms in mounted surfaces such as modals.
 
-Direct forms don't support live updates, component methods or submit action arguments. Use fixed options for selects. Use an ordinary form for model persistence, components with uploads and fields with item schemas, such as repeaters.
+Direct forms don't support [conflict protection](../forms/persistence#resolving-concurrent-edits), live updates, component methods or submit action arguments. Use fixed options for selects. Use an ordinary form for components with uploads and fields with item schemas, such as repeaters.
 
 ## Defining a page in its own module
 

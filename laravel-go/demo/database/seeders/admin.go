@@ -14,18 +14,52 @@ import (
 
 func admin(ctx context.Context) error {
 	const email = "admin@example.com"
-	user, err := model.Query[models.User]().Where("email", "=", email).First(ctx)
-	if err == nil && (!user.IsAdmin || user.EmailVerifiedAt == nil || !hash.Check("password", user.Password)) {
-		return errors.New("change the existing user’s email address before seeding admin@example.com")
-	}
-	if !db.IsNotFound(err) {
+	slugs := []string{"north", "south"}
+	organizations, err := model.Query[models.Organization]().WhereIn("slug", slugs).Get(ctx)
+	if err != nil {
 		return err
 	}
 
-	_, err = factories.User.State(factories.Admin).Create(ctx, func(user *models.User) {
-		user.Name = "Demo Admin"
-		user.Email = email
-	})
+	hasBothWorkspaces := len(organizations) == len(slugs)
+	user, err := model.Query[models.User]().WhereEq("email", email).First(ctx)
+	if hasBothWorkspaces && db.IsNotFound(err) {
+		user, err = model.Find[models.User](ctx, organizations[0].UserID)
+	}
+	if err != nil && !db.IsNotFound(err) {
+		return err
+	}
 
-	return err
+	for _, organization := range organizations {
+		if err != nil || organization.UserID != user.ID {
+			return errors.New("resolve conflicting workspace ownership before seeding admin@example.com")
+		}
+	}
+
+	if err == nil {
+		matchesDemo := hasBothWorkspaces || (user.EmailVerifiedAt != nil && hash.Check("password", user.Password))
+		if !user.IsAdmin || !matchesDemo {
+			return errors.New("resolve the conflicting account before seeding admin@example.com")
+		}
+	} else {
+		user, err = factories.User.State(factories.Admin).Create(ctx, func(user *models.User) {
+			user.Name = "Demo Admin"
+			user.Email = email
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	for _, slug := range slugs {
+		if _, _, err := model.FirstOrCreate[models.Organization](ctx, db.Values{"user_id": user.ID, "slug": slug}, nil); err != nil {
+			return err
+		}
+	}
+	for _, name := range []string{"Product launch", "Design review", "Team retreat"} {
+		if _, _, err := model.FirstOrCreate[models.ProjectTemplate](ctx, db.Values{"name": name}, nil); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

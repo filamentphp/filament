@@ -1,0 +1,32 @@
+{
+    "description": "Direct forms validate mapped fields, authorize the write and redirect without returning a draft.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/persistence",
+                "headers": { "X-Filament-Form": "direct" },
+                "json": { "headline": "" }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/persistence",
+                "headers": { "X-Filament-Form": "direct", "X-Persistence-Access": "denied" },
+                "json": { "headline": "Denied" }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/persistence",
+                "headers": { "X-Filament-Form": "direct" },
+                "json": { "headline": "New post" }
+            },
+            "response": { "status": 302 }
+        }
+    ]
+}

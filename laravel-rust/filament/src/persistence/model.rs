@@ -21,6 +21,7 @@ use crate::forms::{
     submitted_anyway,
 };
 use crate::infolists::EntryScope;
+use crate::models::TenantOwnership;
 use crate::props::Prop;
 use crate::schemas::{Component, Inner};
 use crate::tree::{self, Children, Mode, Tree};
@@ -30,13 +31,13 @@ type Authorize = Arc<dyn Fn(Context, Operation) -> CallbackFuture<()> + Send + S
 type ReadCheck = dyn Fn(Context) -> CallbackFuture<()> + Send + Sync;
 type AfterSave = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 type Save<M> = Arc<dyn Fn(Context, Value) -> CallbackFuture<M> + Send + Sync>;
+type Create<M> = Arc<dyn Fn(Context, CreateBuilder<M>) -> CallbackFuture<M> + Send + Sync>;
 type Generation<M> = Arc<dyn Fn(&M) -> Value + Send + Sync>;
 type LoadRelated<M> = Arc<dyn Fn(Context, M, String, &str) -> CallbackFuture<Value> + Send + Sync>;
 type PrepareRelated<M> =
     Arc<dyn Fn(Context, M, Value) -> CallbackFuture<CallbackFuture<()>> + Send + Sync>;
-type CheckRelated<M> = Arc<dyn Fn(Arc<EditSnapshot>, M) -> CallbackFuture<()> + Send + Sync>;
-type CaptureRelated<M> =
-    Arc<dyn Fn(Arc<EditSnapshot>, M, String) -> CallbackFuture<()> + Send + Sync>;
+type CheckRelated<M> = Arc<dyn Fn(Context, M) -> CallbackFuture<()> + Send + Sync>;
+type CaptureRelated<M> = Arc<dyn Fn(Context, M, String) -> CallbackFuture<()> + Send + Sync>;
 type RemoveRelated<M> = Arc<dyn Fn(Context, M) -> CallbackFuture<()> + Send + Sync>;
 type Check = Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>;
 type AfterWrite = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
@@ -215,6 +216,8 @@ pub struct ModelPersistence<M: Model> {
     attributes: Vec<Arc<dyn Attribute<M>>>,
     related: Vec<Related<M>>,
     save: Option<Save<M>>,
+    // Registration needs the mapped builder to set a non-serializable `PasswordHash`.
+    pub(crate) create: Option<Create<M>>,
     after_save: Option<AfterSave>,
     after_create: Option<AfterWrite>,
     after_update: Option<AfterWrite>,
@@ -247,6 +250,7 @@ impl<M: Model> ModelPersistence<M> {
             attributes: Vec::new(),
             related: Vec::new(),
             save: None,
+            create: None,
             after_save: None,
             after_create: None,
             after_update: None,
@@ -419,13 +423,14 @@ impl<M: Model> ModelPersistence<M> {
                                 // Creating and checking ownership use the unmodified relationship.
                                 let saved = mapping
                                     .write(
-                                        context,
+                                        context.clone(),
                                         record,
                                         values,
                                         relation(&parent).create().into(),
                                     )
                                     .await?;
-                                relation(&parent)
+                                context
+                                    .scope_query(relation(&parent))?
                                     .find_or_fail(N::META.key.get(&saved).clone())
                                     .await?;
                             }
@@ -510,13 +515,13 @@ impl<M: Model> ModelPersistence<M> {
                         .loaded(&context, &parent, relation, &path, true)
                         .await?;
                     // Removing the parent deletes even the children filtered out of the repeater.
-                    if let Some(edit) = &context.edit
+                    if context.edit.is_some()
                         && !owner.is_empty()
                         && owner != path
                         && (mapping.modify_query.is_some() || mapping.modify_records.is_some())
                     {
                         capture_children(
-                            edit,
+                            &context,
                             &parent,
                             relation,
                             &path,
@@ -679,7 +684,8 @@ impl<M: Model> ModelPersistence<M> {
                                     relation(&parent).create().into(),
                                 )
                                 .await?;
-                            relation(&parent)
+                            context
+                                .scope_query(relation(&parent))?
                                 .find_or_fail(N::META.key.get(&record).clone())
                                 .await?;
                             retained.insert(N::META.key.get(&record).clone());
@@ -862,12 +868,20 @@ impl<M: Model> ModelPersistence<M> {
         self
     }
 
-    /// The related `query` after [`Self::modify_query_using`].
-    fn query(&self, query: Builder<M>) -> Builder<M> {
-        match &self.modify_query {
-            Some(modify) => modify(query),
-            None => query,
+    fn related_query(
+        &self,
+        context: &Context,
+        query: Builder<M>,
+    ) -> laravel::Result<(Builder<M>, bool)> {
+        let ownership = TenantOwnership::<M>::for_model(context)?;
+        let scoped = ownership.is_some();
+        let mut query = TenantOwnership::scope(query, ownership);
+        if let Some(modify) = &self.modify_query {
+            // A replacement builder must still select children of this parent and tenant.
+            let keys = query.clone().unordered().select_column(M::META.key.expr());
+            query = modify(query).filter(M::META.key.expr().is_in(keys));
         }
+        Ok((query, scoped))
     }
 
     /// The records of the related `query` that fill the form: one for a singular relationship,
@@ -890,6 +904,7 @@ impl<M: Model> ModelPersistence<M> {
         }
         let records = self
             .select(
+                context,
                 relation(parent),
                 many,
                 snapshot.is_some_and(|edit| edit.locking),
@@ -903,11 +918,12 @@ impl<M: Model> ModelPersistence<M> {
 
     async fn select(
         &self,
+        context: &Context,
         query: Builder<M>,
         many: bool,
         locking: bool,
     ) -> laravel::Result<Vec<M>> {
-        let query = self.query(query);
+        let (query, scoped) = self.related_query(context, query)?;
         let query = if locking {
             query.lock_for_update()
         } else {
@@ -923,6 +939,20 @@ impl<M: Model> ModelPersistence<M> {
             query.first().await?.into_iter().collect()
         };
         let records = match &self.modify_records {
+            Some(modify) if scoped => {
+                let keys: HashSet<_> = records
+                    .iter()
+                    .map(|record| M::META.key.get(record).clone())
+                    .collect();
+                let records = modify(records);
+                if records
+                    .iter()
+                    .any(|record| !keys.contains(M::META.key.get(record)))
+                {
+                    return Err(laravel::abort(404));
+                }
+                records
+            }
             Some(modify) => modify(records),
             None => records,
         };
@@ -934,15 +964,17 @@ impl<M: Model> ModelPersistence<M> {
 
     async fn lock(&self, context: Context) -> laravel::Result<()> {
         let record = context.subject::<M>()?.expect("edit subject");
-        let fresh = laravel::model::__query::<M>()
+        let fresh = context
+            .new_query::<M>()?
             .lock_for_update()
             .find_or_fail(M::META.key.get(&record).clone())
             .await?;
         let writing = context.writing();
         writing.replace_subject(fresh)?;
         let _ = writing.publish_subject();
-        authorize_record(self.authorize.as_ref(), context.clone(), Operation::Read).await?;
-        authorize_record(self.authorize.as_ref(), context, Operation::Update).await
+        let authorize = self.authorize.as_ref().expect("checked persistence");
+        authorize(context.clone(), Operation::Read).await?;
+        authorize(context, Operation::Update).await
     }
 
     #[expect(
@@ -958,14 +990,12 @@ impl<M: Model> ModelPersistence<M> {
                 let Some(record) = context.subject::<M>()? else {
                     return Ok(());
                 };
-                let record = (*record).clone();
-                check_record_connection(&record)?;
-                authorize_record(
-                    authorize.as_ref(),
-                    context.with_subject(None).for_record(Some(record)),
-                    Operation::Read,
-                )
-                .await
+                check_record_connection(record.as_ref())?;
+                let context = context
+                    .with_subject(None)
+                    .for_record(Some((*record).clone()));
+                authorize_record::<M>(authorize.as_ref(), context, Operation::Read).await?;
+                Ok(())
             })
         });
         let load = Arc::clone(&mapping);
@@ -987,18 +1017,22 @@ impl<M: Model> ModelPersistence<M> {
                 let mapping = Arc::new(mapping);
                 Box::pin(async move {
                     mapping.check()?;
-                    match context.subject::<M>()? {
-                        Some(record) => mapping
-                            .load(
-                                context.with_subject(None),
-                                (*record).clone(),
-                                String::new(),
-                                None,
-                            )
-                            .await
-                            .map(Value::Object),
-                        None => Ok(Value::Null),
+                    let Some(record) = context.subject::<M>()? else {
+                        return Ok(Value::Null);
+                    };
+                    // Only roots come from a resolver. Related reads already scope the query.
+                    if let Some(owner) = TenantOwnership::<M>::for_model(&context)? {
+                        owner.check(&record, false).await?;
                     }
+                    mapping
+                        .load(
+                            context.with_subject(None),
+                            (*record).clone(),
+                            String::new(),
+                            None,
+                        )
+                        .await
+                        .map(Value::Object)
                 })
             }),
             save: Arc::new(move |context, tree, submitted, conditions| {
@@ -1025,19 +1059,20 @@ impl<M: Model> ModelPersistence<M> {
                     let mapping = Arc::new(mapping);
                     mapping.check()?;
                     let record = context.subject::<M>()?.map(|record| (*record).clone());
-                    let connection = match M::META.connection {
-                        Some(name) => db::connection(name)?,
-                        None => db::default_connection()?,
-                    };
+                    let connection = M::META
+                        .connection
+                        .map_or_else(db::default_connection, db::connection)?;
                     let mut written = false;
                     let record = connection
                         .transaction(async |transaction| {
+                            #[expect(clippy::disallowed_methods, reason = "write associates new roots with the verified tenant before insertion")]
+                            let create = CreateBuilder::new();
                             let saved = mapping
                                 .write(
                                     context.with_subject(None),
                                     record,
                                     (*context.state().snapshot()).clone(),
-                                    CreateBuilder::new(),
+                                    create,
                                 )
                                 .await?;
                             mapping
@@ -1149,7 +1184,8 @@ impl<M: Model> ModelPersistence<M> {
             mapping.check()?;
             check_record_connection(&record)?;
             let mut context = mapping.record_context(&parent, Some(record.clone()));
-            authorize_record(mapping.authorize.as_ref(), context.clone(), Operation::Read).await?;
+            let authorize = mapping.authorize.as_ref().expect("checked persistence");
+            authorize(context.clone(), Operation::Read).await?;
             context.persistence = PersistenceMode::Loading;
             let (resolved, deletion_schema) = mapping
                 .resolve(&context, context.state().snapshot(), None, false)
@@ -1179,7 +1215,7 @@ impl<M: Model> ModelPersistence<M> {
                     }
                     let path = join(scope, &relation.path);
                     edit.parent(&path, scope);
-                    (relation.capture)(Arc::clone(edit), record.clone(), path).await?;
+                    (relation.capture)(context.clone(), record.clone(), path).await?;
                 }
             }
             let mapping = resolved;
@@ -1251,7 +1287,9 @@ impl<M: Model> ModelPersistence<M> {
             };
             let context =
                 mapping.record_context(&parent.with_state(values.clone()), record.clone());
-            authorize_record(mapping.authorize.as_ref(), context.clone(), operation).await?;
+            let mut ownership =
+                authorize_record::<M>(mapping.authorize.as_ref(), context.clone(), operation)
+                    .await?;
             let mutate = match operation {
                 Operation::Create => &mapping.mutate_data_before_create,
                 _ => &mapping.mutate_data_before_save,
@@ -1316,10 +1354,12 @@ impl<M: Model> ModelPersistence<M> {
                 }
             }
 
-            if let (Some(edit), Some(parent)) = (&context.edit, &record) {
+            if context.edit.is_some()
+                && let Some(parent) = &record
+            {
                 for relation in &mapping.related {
                     if get_path(&values, &relation.path).is_some() {
-                        (relation.check_membership)(Arc::clone(edit), parent.clone()).await?;
+                        (relation.check_membership)(context.clone(), parent.clone()).await?;
                     }
                 }
             }
@@ -1349,6 +1389,10 @@ impl<M: Model> ModelPersistence<M> {
                 };
                 let mut existing = record;
                 let mut write = match &mut existing {
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "authorize_record locked the owned row before the update"
+                    )]
                     Some(record) => Write::Update(UpdateBuilder::new(record)),
                     None => Write::Create(create),
                 };
@@ -1357,6 +1401,9 @@ impl<M: Model> ModelPersistence<M> {
                     for attribute in &mapping.attributes {
                         if attribute.server_only() == server_only
                             && !preserved(attribute.as_ref())
+                            && ownership
+                                .as_ref()
+                                .is_none_or(|owner| owner.column != attribute.column())
                             && let Some(value) = attribute.source(context.clone()).await?
                         {
                             write = attribute.apply(write, value)?;
@@ -1367,7 +1414,16 @@ impl<M: Model> ModelPersistence<M> {
                     write = column.apply(write, serde_json::to_value(position)?)?;
                 }
                 match write {
-                    Write::Create(create) => create.await?,
+                    Write::Create(create) => {
+                        let create = match &mut ownership {
+                            Some(owner) => owner.associate(create)?,
+                            None => create,
+                        };
+                        match &mapping.create {
+                            Some(insert) => insert(context.clone(), create).await?,
+                            None => create.await?,
+                        }
+                    }
                     Write::Update(update) => {
                         update.await?;
                         existing.expect("an update has a record")
@@ -1378,12 +1434,23 @@ impl<M: Model> ModelPersistence<M> {
             check_record_connection(&record)?;
             if mapping.save.is_some()
                 && let (Some(column), Some(position)) = (&mapping.order_column, mapping.position)
-                && let Write::Update(update) = column.apply(
-                    Write::Update(UpdateBuilder::new(&mut record)),
-                    serde_json::to_value(position)?,
-                )?
             {
-                update.await?;
+                if let Some(ownership) = &ownership {
+                    ownership.check(&record, true).await?;
+                }
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "only reorder the custom save's result after checking its ownership"
+                )]
+                let write = Write::Update(UpdateBuilder::new(&mut record));
+                if let Write::Update(update) =
+                    column.apply(write, serde_json::to_value(position)?)?
+                {
+                    update.await?;
+                }
+            }
+            if let Some(ownership) = &ownership {
+                ownership.check(&record, true).await?;
             }
 
             let context =
@@ -1438,7 +1505,7 @@ impl<M: Model> ModelPersistence<M> {
             mapping.check()?;
             check_record_connection(&record)?;
             let context = mapping.record_context(&parent, Some(record.clone()));
-            authorize_record(
+            authorize_record::<M>(
                 mapping.authorize.as_ref(),
                 context.clone(),
                 Operation::Delete,
@@ -1462,6 +1529,10 @@ impl<M: Model> ModelPersistence<M> {
                 (relation.remove)(context.clone(), record.clone()).await?;
             }
 
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "authorize_record checked and locked the owned child before recursive deletion"
+            )]
             laravel::model::__delete(record).await?;
             if let Some(after) = &mapping.after_delete {
                 after(context).await?;
@@ -1699,17 +1770,20 @@ fn check_membership<M: Model, N: Model>(
 ) -> CheckRelated<M> {
     let path = path.to_owned();
     let mapping = Arc::clone(mapping);
-    Arc::new(move |edit, parent| {
+    Arc::new(move |context, parent| {
         let mapping = Arc::clone(&mapping);
         let path = path.clone();
         Box::pin(async move {
+            let edit = context.edit.as_ref().expect("protected edit");
             let key = EditSnapshot::relationship(&parent, relation.__relation().name(), &path)?;
             let Some(checked) = edit.loaded::<N>(&key) else {
                 return Err(StructureConflict.into());
             };
             // The merged schema can change the filter without changing the repeater's path.
             if mapping.collection && mapping.schema.dynamic_relationship {
-                let selected = mapping.select(relation(&parent), true, true).await?;
+                let selected = mapping
+                    .select(&context, relation(&parent), true, true)
+                    .await?;
                 if selected
                     .iter()
                     .map(|record| N::META.key.get(record))
@@ -1730,12 +1804,12 @@ fn capture_deletion<M: Model, N: Model>(
 ) -> CaptureRelated<M> {
     let path = path.to_owned();
     let mapping = Arc::clone(mapping);
-    Arc::new(move |edit, parent, owner| {
+    Arc::new(move |context, parent, owner| {
         let mapping = Arc::clone(&mapping);
         let path = path.clone();
         Box::pin(async move {
             capture_children(
-                &edit,
+                &context,
                 &parent,
                 relation,
                 &path,
@@ -1749,7 +1823,7 @@ fn capture_deletion<M: Model, N: Model>(
 }
 
 async fn capture_children<M: Model, N: Model>(
-    edit: &EditSnapshot,
+    context: &Context,
     parent: &M,
     relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
     path: &str,
@@ -1757,9 +1831,12 @@ async fn capture_children<M: Model, N: Model>(
     records: &[N],
     schema: &RetainedSchema,
 ) -> laravel::Result<()> {
+    let edit = context.edit.as_ref().expect("protected edit");
     let key = EditSnapshot::relationship(parent, relation.__relation().name(), path)?;
     if edit.loaded::<N>(&format!("{key}.*")).is_none() {
-        let query = relation(parent).order_by(N::META.key.asc());
+        let query = context
+            .scope_query(relation(parent))?
+            .order_by(N::META.key.asc());
         let query = if edit.locking {
             query.lock_for_update()
         } else {
@@ -1818,7 +1895,8 @@ async fn children<M: Model, N: Model>(
         )?;
         return edit.children(&key).ok_or_else(|| StructureConflict.into());
     }
-    relation(parent).get().await
+    // Recursive deletion ignores form filters, not tenant ownership.
+    context.scope_query(relation(parent))?.get().await
 }
 
 fn prepare_related_save<M: Model, N: Model>(
@@ -2261,12 +2339,11 @@ pub(crate) struct RelationshipSubject {
 impl RelationshipSubject {
     pub(crate) fn new<M: Model, N: Model>(
         relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
-        persistence: ModelPersistence<N>,
+        mut persistence: ModelPersistence<N>,
         collection: bool,
     ) -> Self {
         // Only this private owned copy inherits the root boundary. Reusing the
         // caller's policy as a root must still require explicit authorization.
-        let mut persistence = persistence;
         persistence.collection = collection;
         persistence
             .authorize
@@ -2297,7 +2374,8 @@ impl RelationshipSubject {
                 let record = match (parent, collection, selector) {
                     (Some(parent), true, Some(selector)) => {
                         let key = record_key::<N>(&selector)?;
-                        let found = relation(&parent).find_or_fail(key).await;
+                        let (query, _) = reading.related_query(&context, relation(&parent))?;
+                        let found = query.find_or_fail(key).await;
                         if let Err(error) = &found
                             && EditSnapshot::missing_item(&context, &selector, error).await?
                         {
@@ -2315,12 +2393,8 @@ impl RelationshipSubject {
                 };
                 if let Some(record) = &record {
                     check_record_connection(record)?;
-                    authorize_record(
-                        reading.authorize.as_ref(),
-                        context.for_record(Some(record.clone())),
-                        Operation::Read,
-                    )
-                    .await?;
+                    let authorize = reading.authorize.as_ref().expect("checked persistence");
+                    authorize(context.for_record(Some(record.clone())), Operation::Read).await?;
                 }
                 Ok(record)
             }
@@ -2441,14 +2515,21 @@ fn relationship_name(name: &str) -> &str {
     name.rsplit("::").next().unwrap_or(name)
 }
 
-async fn authorize_record(
+async fn authorize_record<M: Model>(
     authorize: Option<&Authorize>,
     context: Context,
     operation: Operation,
-) -> laravel::Result<()> {
+) -> laravel::Result<Option<TenantOwnership<M>>> {
     let authorize = authorize
         .ok_or_else(|| laravel::Error::msg("persistence requires explicit authorization"))?;
-    authorize(context, operation).await
+    let ownership = TenantOwnership::<M>::for_model(&context)?;
+    if let Some(owner) = &ownership
+        && let Some(record) = context.subject::<M>()?
+    {
+        owner.check(&record, operation != Operation::Read).await?;
+    }
+    authorize(context, operation).await?;
+    Ok(ownership)
 }
 
 fn check_record_connection<M: Model>(record: &M) -> laravel::Result<()> {
