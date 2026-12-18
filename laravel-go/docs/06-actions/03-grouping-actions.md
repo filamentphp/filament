@@ -29,7 +29,7 @@ Actions and groups read the surrounding form state. Configure columns, spacing, 
 
 ## Displaying a group of buttons
 
-Use `ButtonGroup(true)` to display adjacent buttons instead of a dropdown. Each action keeps its own trigger:
+Use `ButtonGroup(true)` to join the actions into one row of connected buttons instead of a dropdown. Each action keeps its own trigger:
 
 ```go
 import (

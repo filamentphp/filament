@@ -2,6 +2,84 @@
     @apply flex flex-wrap items-center gap-3;
 }
 
+/* Joined buttons share one outline and elevation, with square inner corners and a divider between neighbors. */
+.fi-btn-group {
+    @apply flex;
+
+    & > .fi-sc {
+        @apply rounded-fi isolate flex-nowrap gap-0;
+
+        box-shadow: var(--fi-control-shadow);
+
+        /* Solid fills have no outline of their own. */
+        &:has(.fi-btn-secondary) {
+            outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+        }
+    }
+
+    & .fi-sc-item {
+        @apply flex;
+
+        & > .fi-btn {
+            @apply flex-1 rounded-none;
+
+            box-shadow: none;
+            outline-color: transparent;
+        }
+
+        & > .fi-btn-solid:not(.fi-btn-secondary) {
+            box-shadow: var(--fi-button-edge-shadow);
+        }
+
+        &:first-child > .fi-btn {
+            @apply rounded-s-fi;
+        }
+
+        &:last-child > .fi-btn {
+            @apply rounded-e-fi;
+        }
+
+        &:not(:first-child) > .fi-btn {
+            border-inline-start: var(--fi-border-width) solid
+                var(--fi-surface-ring-color);
+        }
+
+        /* A solid fill takes a divider in its own label color. */
+        &:not(:first-child) > .fi-btn-solid:not(.fi-btn-secondary) {
+            border-inline-start-color: color-mix(
+                in oklab,
+                var(--fi-button-color) 25%,
+                transparent
+            );
+        }
+    }
+
+    /* The group moves and lifts as one, and a focused button's ring shows above its neighbors. */
+    & .fi-btn {
+        &:hover:not(:disabled, [aria-disabled='true']) {
+            box-shadow: none;
+            outline-color: transparent;
+        }
+
+        &.fi-btn-solid:not(.fi-btn-secondary):hover:not(
+                :disabled,
+                [aria-disabled='true']
+            ) {
+            box-shadow: var(--fi-button-edge-shadow);
+        }
+
+        &:active:not(:disabled, [aria-disabled='true']) {
+            transform: none;
+        }
+
+        &:focus-visible {
+            @apply relative z-1;
+
+            outline-color: var(--fi-focus-ring-color);
+        }
+    }
+}
+
 .fi-action-group-menu {
     @apply rounded-fi-overlay bg-fi-surface text-fi-text p-fi-option-list m-0 min-w-44 overflow-y-auto;
 
