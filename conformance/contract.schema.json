@@ -866,6 +866,9 @@
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
                         },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -921,6 +924,9 @@
                         },
                         "realtime": {
                             "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
