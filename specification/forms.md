@@ -107,5 +107,8 @@ Updating one line leaves the other lines intact. Replacing the list determines w
 | Color picker | Select or enter a color. |
 | Slider | Choose a numeric value or range. |
 | Toggle-button choices | Select one or more options presented as buttons. |
+| Table select | Choose one or more records from a [table](tables-and-infolists.md#tables) in a dialog, using its columns, search, filters, and pagination. |
+
+A table select offers the same choices as an ordinary select for the same records. Filtering the table helps the user find a customer, but it never makes a customer selectable that the field would otherwise reject.
 
 [Back to the specification index](README.md)

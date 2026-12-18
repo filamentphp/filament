@@ -69,3 +69,9 @@ Keep focus usable as content changes and dialogs open or close. When a submissio
 ## Localization
 
 Applications can translate Filament's built-in text, supply their own translations, and choose how to format numbers, money, dates, and times for a locale. Layouts must work in right-to-left languages. Translating the interface is separate from translating content stored in the application's records.
+
+## Testing applications
+
+You can test pages, forms, tables, and actions with each language's usual test runner, without knowing how Filament encodes requests. A test can open an order's edit page as a member of one organization, change the delivery date, save, and check both the validation errors and the saved order.
+
+Tests go through the same boundary as a browser, API client, or agent, so access checks, tenancy, validation, and application rules still apply. A test can't do anything the user it acts as couldn't do.
