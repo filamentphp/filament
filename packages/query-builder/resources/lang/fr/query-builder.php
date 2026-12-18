@@ -182,7 +182,7 @@ return [
                 'this_year' => 'Cette année',
                 'this_quarter' => 'Ce trimestre',
                 'this_month' => 'Ce mois-ci',
-                'today' => 'Aujourd\'hui',
+                'today' => "Aujourd'hui",
                 'this_hour' => 'Cette heure-ci',
                 'this_minute' => 'Cette minute-ci',
                 'next_minute' => 'Minute suivante',

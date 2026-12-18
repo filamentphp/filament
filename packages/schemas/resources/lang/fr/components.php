@@ -36,7 +36,7 @@ return [
         'actions' => [
 
             'more' => [
-                'label' => 'Plus d\'onglets',
+                'label' => "Plus d'onglets",
             ],
 
         ],

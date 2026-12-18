@@ -188,7 +188,7 @@ return [
 
         'editor' => [
 
-            'label' => 'Éditeur d\'image',
+            'label' => "Éditeur d'image",
 
             'actions' => [
 
@@ -739,7 +739,7 @@ return [
         ],
 
         'toolbar' => [
-            'label' => 'Barre d\'outils de l\'éditeur',
+            'label' => "Barre d'outils de l'éditeur",
         ],
 
         'tools' => [
@@ -861,7 +861,7 @@ return [
             'false' => 'Non',
         ],
 
-        'error_message' => 'Les options n\'ont pas pu être chargées. Veuillez réessayer.',
+        'error_message' => "Les options n'ont pas pu être chargées. Veuillez réessayer.",
 
         'loading_message' => 'En chargement...',
 

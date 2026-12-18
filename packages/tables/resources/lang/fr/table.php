@@ -55,7 +55,7 @@ return [
         'editable' => [
             'saving' => 'Enregistrement de la modification...',
             'saved' => 'Modification enregistrée.',
-            'failure' => 'L\'enregistrement n\'a pas pu être confirmé. Actualisez la page avant de réessayer.',
+            'failure' => "L'enregistrement n'a pas pu être confirmé. Actualisez la page avant de réessayer.",
             'unavailable' => 'Cet élément ne peut plus être modifié.',
         ],
 
@@ -158,7 +158,7 @@ return [
         ],
 
         'reorder_record' => [
-            'label' => 'Réorganiser l\'élément :key',
+            'label' => "Réorganiser l'élément :key",
         ],
 
         'move_record_up' => [
@@ -186,7 +186,7 @@ return [
         ],
 
         'toggle_record_content' => [
-            'label' => 'Déplier/plier l\'élément :key',
+            'label' => "Déplier/plier l'élément :key",
         ],
 
     ],
