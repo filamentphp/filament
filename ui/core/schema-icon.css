@@ -1,0 +1,13 @@
+.fi-sc-icon {
+    @apply inline-flex w-fit align-middle;
+
+    &:empty {
+        @apply hidden;
+    }
+
+    &:focus-visible {
+        border-radius: var(--fi-small-radius);
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+}

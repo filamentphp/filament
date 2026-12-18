@@ -4,7 +4,7 @@ title: Prime components
 
 ## Introduction
 
-Prime components display simple content. Use `Text` for plain, escaped text and [`UnorderedList`](#showing-an-unordered-list) for a bulleted list of components:
+Prime components display simple content. Use `Text` for plain, escaped text, [`Icon`](#showing-an-icon) for a standalone icon and [`UnorderedList`](#showing-an-unordered-list) for a bulleted list of components:
 
 ```php
 use Filament\Schemas\Components\Text;
@@ -215,6 +215,65 @@ Text::make('28o.-AK%D~xh*.:[4"3)zPiC')
 Copying needs a secure (HTTPS) connection.
 
 <DynamicSetting language="php" methods="copyable() copyMessage()" expressions="browser" />
+
+## Showing an icon
+
+Pass a `Heroicon` or a registered [icon name or alias](../../../ui/docs/10-icons.md) to `Icon::make()`. The icon doesn't trigger an action or submit a form value:
+
+```php
+use Filament\Heroicon;
+use Filament\Schemas\Components\Icon;
+
+Icon::make(Heroicon::Star);
+```
+
+You may replace the icon using `icon()`. An empty name hides it.
+
+<DynamicSetting language="php" methods="make() icon()" expressions="browser" />
+
+### Providing an accessible label
+
+Screen readers ignore decorative icons. If the icon conveys information that isn't available as text, use `aria-label` to name it or `aria-labelledby` to reference existing text:
+
+```php
+use Filament\Heroicon;
+use Filament\Schemas\Components\Icon;
+
+Icon::make(Heroicon::CheckCircle)
+    ->extraAttributes(['aria-label' => 'Verified']);
+```
+
+### Setting the icon color and size
+
+Icons use `primary` and `IconSize::Medium` by default. You may use the same [colors as text](#coloring-text), including [custom colors](#using-custom-colors):
+
+```php
+use Filament\Heroicon;
+use Filament\IconSize;
+use Filament\Schemas\Components\Icon;
+
+Icon::make(Heroicon::Star)
+    ->color('success')
+    ->size(IconSize::Large);
+```
+
+Choose `IconSize::ExtraSmall`, `Small`, `Medium`, `Large`, `ExtraLarge` or `TwoExtraLarge`.
+
+<DynamicSetting language="php" methods="color() size()" expressions="browser" />
+
+### Adding a tooltip to the icon
+
+`tooltip()` shows plain text on hover and keyboard focus. It also names the icon for screen readers unless you provide an accessible label:
+
+```php
+use Filament\Heroicon;
+use Filament\Schemas\Components\Icon;
+
+Icon::make(Heroicon::Clock)
+    ->tooltip('Awaiting review');
+```
+
+<DynamicSetting language="php" methods="tooltip()" expressions="browser" />
 
 ## Showing an unordered list
 
