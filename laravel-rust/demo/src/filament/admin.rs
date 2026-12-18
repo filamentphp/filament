@@ -13,6 +13,8 @@ use serde_json::json;
 use crate::models::{Project, User};
 
 pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Panel<User> {
+    let projects = projects();
+    let tables = pages::tables::page(&projects);
     Panel::new("admin")
         .brand_name("Admin")
         .login::<User>()
@@ -24,7 +26,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
         })
         .vite_theme("resources/css/filament/admin/theme.css")
         .navigation_groups([NavigationGroup::new("Settings").icon(Heroicon::OutlinedCog6Tooth)])
-        .resources([projects()])
+        .resources([projects])
         .pages([
             pages::dashboard::page()
                 .navigation_icon(Heroicon::OutlinedHome)
@@ -35,7 +37,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
             pages::publishing::page(),
             pages::teams::page(),
             pages::projects::page(shared_project_id),
-            pages::tables::page(),
+            tables,
             pages::file_uploads::page(upload_documents_to_s3),
             pages::site::page().navigation_group("Settings"),
             pages::billing::page().navigation_group("Settings"),

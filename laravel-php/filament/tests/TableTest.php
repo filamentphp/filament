@@ -27,7 +27,7 @@ it('requires one standalone data source and can clear `query()` before using `re
         ->query(static fn (): never => throw new LogicException('Query ran during validation.'))
         ->records(static fn (): array => []);
 
-    expect(fn () => $table->validate())->toThrow(LogicException::class, 'A standalone table needs columns and either a query or custom records.');
+    expect(fn () => $table->validate())->toThrow(LogicException::class, 'A table needs columns and either a query or custom records.');
     Panel::make('admin')->pages([Page::make('overview')->content([$table->query(null)])])->register();
     $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.records', []);
 });

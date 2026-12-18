@@ -866,12 +866,40 @@ fn a_query_table_rejects_custom_records() {
 }
 
 #[test]
-#[should_panic(expected = "configure records and list settings on the resource")]
-fn a_mounted_resource_table_rejects_a_query() {
-    let table = Table::new()
-        .resource::<Project, User>("projects")
-        .query(Project::query());
-    let _ = Page::new("settings").content([table]);
+fn a_resource_page_table_rejects_records_and_list_settings() {
+    type Configure = fn(Table) -> Table;
+    let projects = Resource::<Project, User>::new(Project::query);
+    let settings: [(&str, Configure); 7] = [
+        ("records", |table| table.query(Project::query())),
+        ("records", |table| {
+            table.records(|_, _| async { Ok(Vec::new()) })
+        }),
+        ("filters", |table| {
+            table.filters([Filter::new(Project::status)])
+        }),
+        ("sorting", |table| table.default_sort(Project::name)),
+        ("sorting", |table| {
+            table.default_sort_direction(Direction::Desc)
+        }),
+        ("page sizes", |table| table.paginated([5, 10])),
+        ("page sizes", |table| {
+            table.default_pagination_page_option(5)
+        }),
+    ];
+    for (setting, configure) in settings {
+        let table = projects.get_table();
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| configure(table)))
+            .expect_err(setting);
+        let message = panic
+            .downcast_ref::<String>()
+            .expect("formatted panic message");
+        assert_eq!(
+            message,
+            &format!(
+                "configure {setting} in the resource's `table()`, not on the table `get_table()` returns"
+            )
+        );
+    }
 }
 
 #[test]
@@ -887,7 +915,7 @@ async fn a_mounted_table_can_disable_or_replace_the_resources_record_url() {
             .columns([TextColumn::new(Project::name)])
             .record_url("/projects"),
     );
-    let table = || Table::new().resource::<Project, User>("projects");
+    let table = || projects.get_table();
     let page = Page::new("settings").content([
         table(),
         table()
@@ -929,6 +957,60 @@ async fn a_mounted_table_can_disable_or_replace_the_resources_record_url() {
 }
 
 #[laravel::test]
+async fn a_resource_page_table_reads_through_the_registered_resource_with_its_slug() {
+    let registered = scoped_projects().table(
+        Table::new()
+            .columns([TextColumn::new(Project::name)])
+            .record_url("/projects"),
+    );
+    let unscoped = Resource::<Project, User>::new(Project::query)
+        .table(Table::new().columns([TextColumn::new(Project::name)]));
+    let other_access = Resource::<Project, Access>::new(Project::query)
+        .table(Table::new().columns([TextColumn::new(Project::name)]));
+    let missing = Resource::<Project, User>::new(Project::query).slug("missing");
+    let pages = [
+        Page::new("settings").content([unscoped.get_table()]),
+        Page::new("other").content([other_access.get_table_from_extension()]),
+        Page::new("missing").content([missing.get_table()]),
+    ];
+    let panel = Panel::new("admin")
+        .middleware(membership)
+        .resources([registered])
+        .pages(pages);
+    let app = table_app(panel);
+    app.scope(async || {
+        seed().await?;
+        let user = member(2, 9);
+        let call = |component, method, arguments| {
+            app.post(common::PAGE).acting_as(&user).json(common::call(
+                component,
+                method,
+                arguments,
+                json!({}),
+            ))
+        };
+        call("projects", "getRecords", json!({}))
+            .await
+            .assert_ok()
+            .assert_json_path("result.total", 1)
+            .assert_json_path("result.records.0.key", "2");
+        call("projects", "openRecord", json!({"key":"1"}))
+            .await
+            .assert_not_found();
+        call("projects", "openRecord", json!({"key":"2"}))
+            .await
+            .assert_ok()
+            .assert_json_path("result", "/projects");
+        for path in ["/admin/other", "/admin/missing"] {
+            app.get(path).acting_as(&user).await.assert_server_error();
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("registered resource reads");
+}
+
+#[laravel::test]
 async fn a_bound_table_resolves_its_named_list_once_and_rechecks_access_when_opening_a_row() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&calls);
@@ -959,9 +1041,7 @@ async fn a_bound_table_resolves_its_named_list_once_and_rechecks_access_when_ope
                     Ok(format!("/projects/{}", record.key))
                 }),
         );
-    let table = Table::new()
-        .resource_from_extension::<Project, Access>("projects")
-        .list("active");
+    let table = projects.get_table_from_extension().list("active");
     let panel = Panel::new("admin")
         .middleware(membership)
         .resources([projects])
@@ -1035,20 +1115,22 @@ async fn a_mounted_table_overrides_the_resource_empty_state_and_heading_independ
                 Ok(empty_state.description("Create a project."))
             }),
     );
-    let table = || Table::new().resource::<Project, User>("projects");
+    let content = [
+        projects
+            .get_table()
+            .empty_state_heading("No active projects")
+            .empty_state(Text::new("Replaced"))
+            .without_empty_state(),
+        projects
+            .get_table()
+            .key("recent")
+            .empty_state(|_, empty_state: EmptyState| async move {
+                Ok(empty_state.description("Try changing the filters."))
+            }),
+    ];
     let panel = Panel::new("admin")
         .resources([projects])
-        .pages([Page::new("settings").content([
-            table()
-                .empty_state_heading("No active projects")
-                .empty_state(Text::new("Replaced"))
-                .without_empty_state(),
-            table()
-                .key("recent")
-                .empty_state(|_, empty_state: EmptyState| async move {
-                    Ok(empty_state.description("Try changing the filters."))
-                }),
-        ])]);
+        .pages([Page::new("settings").content(content)]);
     let app = table_app(panel);
     app.get(common::PAGE)
         .acting_as(&member(1, 7))
@@ -1170,19 +1252,17 @@ async fn page_columns_cannot_expand_the_users_projection_and_text_filters_keep_t
                     Filter::new("stage").attribute("status"),
                 ]),
         );
+    let content = [
+        projects.get_table(),
+        projects.get_table().key("custom").columns((
+            TextColumn::new("name").sortable(false),
+            TextColumn::new(Project::id),
+            TextColumn::new("status"),
+        )),
+    ];
     let panel = Panel::new("admin")
         .resources([projects])
-        .pages([Page::new("settings").content([
-            Table::new().resource::<Project, User>("projects"),
-            Table::new()
-                .key("custom")
-                .resource::<Project, User>("projects")
-                .columns((
-                    TextColumn::new("name").sortable(false),
-                    TextColumn::new(Project::id),
-                    TextColumn::new("status"),
-                )),
-        ])]);
+        .pages([Page::new("settings").content(content)]);
     let app = table_app(panel);
     app.scope(async || {
         seed().await?;

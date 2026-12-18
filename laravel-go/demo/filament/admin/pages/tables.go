@@ -45,7 +45,7 @@ var projects = []tableProject{
 	{"p11", "Website refresh", "open", "Design"},
 }
 
-func Tables() *filament.Page {
+func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 	return filament.NewPage("tables").Title("Project tables").Content(filament.NewSchema(
 		schemas.NewText(func(ctx *filament.Context) (string, error) {
 			selected := ctx.Request().URL.Query().Get("project")
@@ -70,7 +70,7 @@ func Tables() *filament.Page {
 				return "/admin/tables?project=" + url.QueryEscape(record.Key.(string)), nil
 			}),
 		schemas.NewSection("Your saved project").Contained(false).Schema([]filament.Component{
-			tables.NewTable().Resource("projects").List("saved"),
+			projectResource.GetTable().List("saved"),
 		}),
 		schemas.NewSection("Project tasks").Contained(false).Schema([]filament.Component{
 			tables.NewTable().Query[models.Task](func(ctx *filament.Context) (*model.Builder[models.Task], error) {

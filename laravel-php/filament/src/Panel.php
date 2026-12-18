@@ -145,8 +145,24 @@ class Panel
         return $this;
     }
 
+    /**
+     * @template TResource of Resources\Resource
+     *
+     * @param  string | class-string<TResource>  $slug
+     * @return ($slug is class-string<TResource> ? TResource : Resources\Resource)
+     */
     public function getResource(string $slug): Resources\Resource
     {
+        if (is_subclass_of($slug, Resources\Resource::class)) {
+            $resources = array_filter($this->resources, static fn (Resources\Resource $resource): bool => $resource::class === $slug);
+
+            if (count($resources) !== 1) {
+                throw new LogicException("Panel [{$this->id}] needs exactly one resource of class [{$slug}]. Look it up by slug instead.");
+            }
+
+            $slug = array_key_first($resources);
+        }
+
         $resource = $this->resources[$slug] ?? throw new LogicException("Panel [{$this->id}] has no resource with the slug [{$slug}].");
 
         if ($resource->getSlug() !== $slug) {

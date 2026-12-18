@@ -73,7 +73,7 @@ trait HasApi
     public function apiListSelection(Model $model, Api $api, ?string $name): ListSelection
     {
         $previous = $this->readingTable;
-        $this->readingTable = $this->getTable();
+        $this->readingTable = $this->getTableDefinition();
 
         try {
             $list = $api->applyToList($this->resolveList($name), $name);

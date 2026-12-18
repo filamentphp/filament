@@ -34,6 +34,7 @@ type ResourceReader interface {
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
 	paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
 	resourceTable() *Table
+	resourceModel() reflect.Type
 	resourceSlug() string
 	lockSlug()
 }
@@ -169,6 +170,29 @@ func (r *Resource[T]) Table(table *Table) *Resource[T] {
 	return r
 }
 
+// GetTable returns a table to mount on a page, with the columns, list
+// settings, empty state and record URL from [Resource.Table]. Its key defaults
+// to the slug. Reads go through the resource registered with this slug on the
+// request's panel, so its restrictions apply even when this resource isn't the
+// registered one.
+func (r *Resource[T]) GetTable() *Table {
+	table := NewTable()
+	if definition := r.table; definition != nil {
+		table.columns, table.defaults = definition.columns, definition.defaults
+		table.recordURL, table.recordURLSet = definition.recordURL, definition.recordURLSet
+		table.emptyState, table.emptyHeading = definition.emptyState, definition.emptyHeading
+		if definition.keySet {
+			table.Key(definition.key)
+		}
+	}
+	table.resource, table.resourceModel = r.slug, reflect.TypeFor[T]()
+	if !table.keySet {
+		table.ComponentBase.Key(r.slug)
+	}
+
+	return table
+}
+
 // List replaces the default list that named lists inherit from.
 func (r *Resource[T]) List(list *RecordList) *Resource[T] {
 	if list == nil {
@@ -301,6 +325,8 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 }
 
 func (r *Resource[T]) resourceTable() *Table { return r.table }
+
+func (r *Resource[T]) resourceModel() reflect.Type { return reflect.TypeFor[T]() }
 
 func (r *Resource[T]) resourceSlug() string { return r.slug }
 

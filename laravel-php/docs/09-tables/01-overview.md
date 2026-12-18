@@ -49,21 +49,24 @@ This example lets every caller read all projects. [Restrict the resource](../res
 
 ## Displaying a resource table
 
-[Register the resource](../resources/overview#registering-a-resource-on-a-panel), then add a `Table` to a [page](../panels/pages). Pass a [named list](../resources/overview#defining-named-lists) to `list()` or omit it to display the default list:
+[Register the resource](../resources/overview#registering-a-resource-on-a-panel), then add its `getTable()` to a [page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `getTableForList()`:
 
 ```php
+use App\Filament\Resources\Projects\ProjectResource;
 use Filament\Page;
-use Filament\Tables\Table;
 
 Page::make('overview')
     ->content([
-        Table::make()
-            ->resource('projects')
-            ->list('active'),
+        ProjectResource::make()
+            ->getTableForList('active'),
     ]);
 ```
 
+The resource fills the table's `query()` with the list's records from the resource registered on the current panel, so that panel's restrictions and tenancy apply. If the panel has no resource with the same slug and class, the read fails. Use `$panel->getResource(ProjectResource::class)` to retrieve the registered resource.
+
 Naming a list doesn't add a page or tab. The table uses the resource slug as its key. Use `key('active-projects')` to distinguish tables for the same resource on one page.
+
+The returned table is an ordinary table, so a page may change any of its settings. Replacing its `query()` replaces the resource's records.
 
 ### Inferring resource attributes and lists
 
@@ -71,7 +74,7 @@ Unless you declare [attributes](../resources/overview#restricting-attributes), t
 
 The bound column names also supply the list's default `only()` selection. If you declare `budget` for individual lookups but leave it out of the table, add it to `only()` to include it in a list.
 
-On a resource instance, `table()` supplies the table that `configureTable()` receives. `configureList()` receives a fresh list with the table defaults and any explicit `list()` settings applied. Named lists inherit the result. A page can replace the displayed columns, but can't grant access to more attributes.
+On a resource instance, `table()` supplies the table that `configureTable()` receives. `configureList()` receives a fresh list with the table defaults and any explicit `list()` settings applied. Named lists inherit the result.
 
 ### Filtering and sorting records
 
@@ -106,11 +109,11 @@ Table::make()
 Use `emptyState()` to customize the [empty state](../schemas/empty-states) shown when the table has no records. The callback receives the table's default `EmptyState`, including the heading set by `emptyStateHeading()`:
 
 ```php
+use App\Filament\Resources\Projects\ProjectResource;
 use Filament\Schemas\Components\EmptyState;
-use Filament\Tables\Table;
 
-Table::make()
-    ->resource('projects')
+ProjectResource::make()
+    ->getTable()
     ->emptyState(static fn (EmptyState $emptyState): EmptyState => $emptyState
         ->heading('No matching projects')
         ->description('Try changing the filters.'));
@@ -119,11 +122,11 @@ Table::make()
 To replace the empty state, return another schema component from the callback or pass it directly:
 
 ```php
+use App\Filament\Resources\Projects\ProjectResource;
 use Filament\Schemas\Components\Text;
-use Filament\Tables\Table;
 
-Table::make()
-    ->resource('projects')
+ProjectResource::make()
+    ->getTable()
     ->emptyState(Text::make('No matching projects.'));
 ```
 
@@ -156,14 +159,14 @@ TextColumn::make('reference')
 
 ## Opening records
 
-`recordUrl()` resolves the URL when the user opens a record. Filament checks that the record still belongs to the selected page and that the resource allows individual access. Authorize the destination independently.
+`recordUrl()` resolves the URL when the user opens a record. Filament checks that the record still belongs to the selected page. Authorize the destination independently.
 
 ```php
+use App\Filament\Resources\Projects\ProjectResource;
 use Filament\Resources\Record;
-use Filament\Tables\Table;
 
-Table::make()
-    ->resource('projects')
+ProjectResource::make()
+    ->getTable()
     ->recordUrl(static fn (Record $record): string => route('projects.show', $record->key));
 ```
 

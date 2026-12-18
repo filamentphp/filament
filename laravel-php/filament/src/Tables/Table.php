@@ -8,7 +8,6 @@ use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
-use Filament\Panel;
 use Filament\Resources\Attribute;
 use Filament\Resources\Concerns\ReadsModels;
 use Filament\Resources\Filters\Filter;
@@ -34,10 +33,6 @@ class Table extends Component
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
-    protected ?string $resource = null;
-
-    protected ?string $list = null;
-
     /** @var Builder<covariant Model> | Closure | null */
     protected Builder | Closure | null $query = null;
 
@@ -55,8 +50,6 @@ class Table extends Component
     protected string | Closure | null $emptyStateHeading = null;
 
     protected string | Closure | null $recordUrl = null;
-
-    protected bool $hasCustomRecordUrl = false;
 
     public static function make(): static
     {
@@ -85,7 +78,7 @@ class Table extends Component
 
     public function getKey(): string
     {
-        return parent::getKey() ?? $this->resource ?? 'table';
+        return parent::getKey() ?? 'table';
     }
 
     public function allowsRealtime(): bool
@@ -93,16 +86,10 @@ class Table extends Component
         return false;
     }
 
-    public function resource(string $slug): static
+    /** @internal */
+    public function listDefaults(RecordList $list): static
     {
-        $this->resource = $slug;
-
-        return $this;
-    }
-
-    public function list(?string $name): static
-    {
-        $this->list = $name;
+        $this->defaults = $list;
 
         return $this;
     }
@@ -203,14 +190,13 @@ class Table extends Component
 
     public function getEmptyState(Context $context): Component
     {
-        $defaults = $this->resource === null ? null : Panel::fromRequest($context->request)->getResource($this->resource)->getTableForMount($this);
-        $emptyState = $this->emptyState ?? $defaults?->emptyState;
+        $emptyState = $this->emptyState;
 
         if ($emptyState instanceof Component) {
             return $emptyState;
         }
 
-        $heading = $this->emptyStateHeading ?? $defaults?->emptyStateHeading;
+        $heading = $this->emptyStateHeading;
         $default = EmptyState::make($heading instanceof Closure
             ? fn (Context $context) => $this->evaluate($heading, $context->forComponent($this)) ?? 'No records'
             : ($heading ?? 'No records'))
@@ -237,7 +223,6 @@ class Table extends Component
     public function recordUrl(string | Closure | null $url): static
     {
         $this->recordUrl = $url;
-        $this->hasCustomRecordUrl = true;
 
         return $this;
     }
@@ -255,7 +240,7 @@ class Table extends Component
     /** @internal */
     public function getListDefaults(): RecordList
     {
-        if (($this->resource !== null) || ($this->query !== null) || ($this->records !== null) || ($this->list !== null)) {
+        if (($this->query !== null) || ($this->records !== null)) {
             throw new LogicException('A resource owns its table data source.');
         }
 
@@ -266,12 +251,8 @@ class Table extends Component
 
     public function validate(): void
     {
-        if ($this->resource !== null) {
-            if (($this->query !== null) || ($this->records !== null) || ($this->defaults !== null)) {
-                throw new LogicException('Configure records and list settings on the resource.');
-            }
-        } elseif ((($this->query === null) === ($this->records === null)) || ($this->list !== null) || ! $this->getColumns()) {
-            throw new LogicException('A standalone table needs columns and either a query or custom records.');
+        if ((($this->query === null) === ($this->records === null)) || ! $this->getColumns()) {
+            throw new LogicException('A table needs columns and either a query or custom records.');
         }
     }
 
@@ -325,17 +306,8 @@ class Table extends Component
             }
         }
 
-        $resource = $this->resource === null ? null : Panel::fromRequest($context->request)->getResource($this->resource);
-        $defaults = null;
-
         try {
-            if ($resource !== null) {
-                [$results, $selection, $defaults] = $resource->readList($this->list, $filters, $sort, $direction, $page, $perPage, mount: $this);
-                $rows = $results->items();
-                $total = $results->total();
-            } else {
-                [$rows, $total, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage);
-            }
+            [$rows, $total, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage);
         } catch (InvalidSelection $exception) {
             throw ValidationException::withMessages(['arguments.' . $exception->field => $exception->getMessage()]);
         }
@@ -349,20 +321,14 @@ class Table extends Component
             $records[$row->key] = $row;
         }
 
-        $url = $this->hasCustomRecordUrl ? $this->recordUrl : $defaults?->recordUrl;
+        $url = $this->recordUrl;
 
         if ($opening) {
             if (! is_string($key) || ! isset($records[$key]) || ($url === null)) {
                 abort(404);
             }
 
-            $record = $records[$key];
-
-            if (($resource !== null) && ($resource->find($record->key, only: [])?->key !== $record->key)) {
-                abort(404);
-            }
-
-            $destination = $context->evaluate($url, $this, ['record' => $record]);
+            $destination = $context->evaluate($url, $this, ['record' => $records[$key]]);
 
             if (! is_string($destination) || ($destination === '')) {
                 abort(404);
@@ -371,7 +337,7 @@ class Table extends Component
             return $destination;
         }
 
-        $columns = $this->getColumns() ?? $defaults?->getColumns();
+        $columns = $this->getColumns();
 
         if (! $columns) {
             throw new LogicException('A table needs columns.');
@@ -412,6 +378,10 @@ class Table extends Component
 
             $query = $this->modelQuery(clone $source);
             $attributes = $this->visibleAttributes($query->getModel(), $this->getBoundAttributes());
+
+            if ($list->getOnly() !== null) {
+                $attributes = array_intersect_key($attributes, array_flip($list->getOnly()));
+            }
             $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns());
             $results = $this->paginateQuery($query, $selection, $page, validateInput: true);
 

@@ -40,30 +40,35 @@ This example lets every caller read all projects. [Restrict the resource](../res
 
 ## Displaying a resource table
 
-Register the resource and the page on the same panel. Pass the model and caller types to `resource()` and use `list()` to select a named list instead of the default:
+Register the resource on the panel, then add its `get_table()` to a [page](../panels/pages). Use `list()` to select a [named list](../resources/overview#defining-named-lists) instead of the default:
 
 ```rust
 use filament::resources::Resource;
-use filament::tables::Table;
 use filament::{Page, Panel};
 use laravel::auth::Authenticate;
 
 use crate::models::{Project, User};
 
 fn panel(projects: Resource<Project, User>) -> Panel {
+    let overview = Page::new("overview")
+        .content([projects
+            .get_table()
+            .list("active")]);
+
     Panel::new("admin")
         .middleware(Authenticate)
         .resources([projects])
-        .pages([Page::new("projects")
-            .content([Table::new()
-                .resource::<Project, User>("projects")
-                .list("active")])])
+        .pages([overview])
 }
 ```
 
-If middleware provides a [verified membership](../resources/overview#reading-records-with-a-verified-membership), use `resource_from_extension::<Project, Membership>("projects")` instead. Filament reads the signed-in user or membership again on each request.
+If middleware provides a [verified membership](../resources/overview#reading-records-with-a-verified-membership), use `get_table_from_extension()` instead. Filament reads the signed-in user or membership again on each request.
 
-The table's key defaults to the resource slug, or `table` for a standalone table. Use `key("recent")` to distinguish tables on the same page.
+The table reads records through the resource registered on the current panel, so that panel's restrictions and tenancy apply. If the panel has no resource with the same slug, model and caller types, the read fails.
+
+Naming a list doesn't add a page or tab. The table uses the resource slug as its key, or `table` for a standalone table. Use `key("active-projects")` to distinguish tables for the same resource on one page.
+
+A page may change the table's columns, key, list, empty state and record URL. Configure records, filters, sorting and page sizes on the resource; setting them on the table `get_table()` returns panics.
 
 Use the schema's [visibility settings](../schemas/overview#hiding-components) and [column spans](../schemas/layouts#grid-column-spans) on the mounted table. Set `id()` and `extra_attributes()` to customize its outer element.
 
@@ -103,31 +108,37 @@ fn projects<A>() -> Table<A> {
 Use `empty_state()` to customize the [empty state](../schemas/empty-states) shown when the table has no records. The callback receives `Context` and the table's default `EmptyState`, including the heading set by `empty_state_heading()`:
 
 ```rust
+use filament::resources::Resource;
 use filament::schemas::EmptyState;
 use filament::tables::Table;
 
 use crate::models::{Project, User};
 
-Table::new()
-    .resource::<Project, User>("projects")
-    .empty_state(|_, empty_state: EmptyState| async move {
-        Ok(empty_state
-            .heading("No matching projects")
-            .description("Try changing the filters."))
-    })
+fn projects_table(projects: &Resource<Project, User>) -> Table {
+    projects
+        .get_table()
+        .empty_state(|_, empty_state: EmptyState| async move {
+            Ok(empty_state
+                .heading("No matching projects")
+                .description("Try changing the filters."))
+        })
+}
 ```
 
 To replace the empty state, return another schema component from the callback or pass it directly:
 
 ```rust
+use filament::resources::Resource;
 use filament::schemas::Text;
 use filament::tables::Table;
 
 use crate::models::{Project, User};
 
-Table::new()
-    .resource::<Project, User>("projects")
-    .empty_state(Text::new("No matching projects."))
+fn projects_table(projects: &Resource<Project, User>) -> Table {
+    projects
+        .get_table()
+        .empty_state(Text::new("No matching projects."))
+}
 ```
 
 If the table is inside a form, use an action with a modal form to collect input. The empty state can't contain a nested form or fields bound to the surrounding form.
@@ -251,7 +262,7 @@ Table::new()
 
 Use `default_sort()` instead of ordering the query. Leave limits and offsets to the table and use `records()` for unions or custom pagination.
 
-Calling `query()` again replaces the previous query. Use `without_query()` before switching to `resource()` or `records()`.
+Calling `query()` again replaces the previous query. Use `without_query()` before switching to `records()`.
 
 ## Supplying your own records
 
@@ -276,7 +287,7 @@ The callback receives `Context` and `filament::tables::ListOptions`. Restrict th
 
 With `paginated([10, 25])`, use `page` and `per_page` to load the requested page. Return `laravel::pagination::Paginator::new(rows, total, options.per_page, options.page)` with the count of all matching records.
 
-Use `without_records()` to remove a custom provider before switching to `query()` or `resource()`.
+Use `without_records()` to remove a custom provider before switching to `query()`.
 
 ## Creating a custom column
 

@@ -324,6 +324,29 @@ impl<M: Model, A> Resource<M, A> {
         self
     }
 
+    /// Returns a page table for this resource, keyed by its slug, as the authenticated request
+    /// user. Each read goes through the resource registered with this slug on the request's
+    /// panel, which supplies its columns, list settings, empty state and record URL.
+    #[must_use]
+    pub fn get_table(&self) -> Table
+    where
+        M: Serialize,
+        A: Authenticatable,
+    {
+        Table::for_resource::<M, A>(&self.slug)
+    }
+
+    /// Returns a page table like [`get_table()`](Self::get_table), using verified access added
+    /// to the request by middleware.
+    #[must_use]
+    pub fn get_table_from_extension(&self) -> Table
+    where
+        M: Serialize,
+        A: Send + Sync + 'static,
+    {
+        Table::for_resource_from_extension::<M, A>(&self.slug)
+    }
+
     pub(crate) fn table_definition(&self) -> Option<&Table<A>> {
         self.table.as_ref()
     }

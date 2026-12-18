@@ -179,7 +179,7 @@ func TestTableQueriesRequireColumnsAndExcludeOtherSourcesUntilRemoved(t *testing
 	}
 	rows := func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil }
 	for _, table := range []*tables.Table{
-		query().Resource("projects"), query().Records(rows), query().List("saved"), query().Columns(), query().WithoutQuery(),
+		query().Records(rows), query().List("saved"), query().Columns(), query().WithoutQuery(),
 	} {
 		if err := table.Validate(); err == nil {
 			t.Error("accepted an invalid table source")
@@ -207,8 +207,8 @@ func TestTablesReopenPointerBackedModelKeysUnlessTheMountDisablesNavigation(t *t
 	}
 	projects := filament.NewResource[project]().Table(tables.NewTable().Columns(tables.NewTextColumn("name")).RecordURL("/projects"))
 	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content([]filament.Component{
-		tables.NewTable().Resource("projects"),
-		tables.NewTable().Resource("projects").Key("disabled").RecordURL("/other").WithoutRecordURL(),
+		projects.GetTable(),
+		projects.GetTable().Key("disabled").RecordURL("/other").WithoutRecordURL(),
 		tables.NewTable().Query[project](model.Query[project]()).Columns(tables.NewTextColumn("name")).WithoutRecordURL().RecordURL("/projects"),
 	})))
 	if err := model.Create(client.Context(), &row); err != nil {
@@ -302,10 +302,10 @@ func TestTableBindingsSupplyResourceDefaultsWithoutRenderingDirectReads(t *testi
 }
 
 func TestAResourceTableInASharedActionModalUsesThePanelAndCurrentCaller(t *testing.T) {
-	sync := actions.NewAction("sync").
-		Modal(schemas.NewModal().Schema(filament.NewSchema(tables.NewTable().Resource("projects")))).
-		ContextHandler(func(context.Context) (bool, error) { return true, nil })
 	projects := scopedProjects().Table(tables.NewTable().Columns(tables.NewTextColumn("name")))
+	sync := actions.NewAction("sync").
+		Modal(schemas.NewModal().Schema(filament.NewSchema(projects.GetTable()))).
+		ContextHandler(func(context.Context) (bool, error) { return true, nil })
 	panel := filament.NewPanel("admin").Resources(projects).Actions(sync)
 	placement, err := actions.Lookup(panel, "sync")
 	if err != nil {
@@ -378,7 +378,7 @@ func TestTableControlsAndRowsShareAnAuthorizedListResolutionEvenOnEmptyPages(t *
 			return query.WhereEq("organization_id", 7)
 		})
 	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(
-		tables.NewTable().Resource("projects").List("active"),
+		projects.GetTable().List("active"),
 	))))
 	for _, row := range []project{
 		{ID: 1, Name: "Oak", OrganizationID: 7, Status: "open", Active: true},
@@ -425,10 +425,10 @@ func TestTableMountsOverrideTheEmptyStateAndItsHeadingIndependently(t *testing.T
 			return state.Description("Try changing the filters."), nil
 		}))
 	page := filament.NewPage("edit").Content(filament.NewSchema(
-		tables.NewTable().Resource("projects").Key("active").
+		projects.GetTable().Key("active").
 			EmptyState(schemas.NewText("Unused")).WithoutEmptyState().
 			EmptyStateHeading(func(*filament.Context) (string, error) { return "No active projects", nil }),
-		tables.NewTable().Resource("projects").Key("recent").
+		projects.GetTable().Key("recent").
 			EmptyState(func(_ *filament.Context, state *schemas.EmptyState) (filament.Component, error) {
 				return state.Footer("Create a project."), nil
 			}),
@@ -636,7 +636,7 @@ func TestTableFilterControlsPreserveCustomComparisonsAndShareSelectChoices(t *te
 			return append(inherited, filters.NewFilter("project").Attribute("name")), nil
 		}))
 	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(
-		tables.NewTable().Resource("projects"),
+		projects.GetTable(),
 	))))
 	if err := model.Create(client.Context(), &project{ID: 1, Name: "Oak", Status: "open"}); err != nil {
 		t.Fatal(err)
@@ -709,7 +709,7 @@ func TestTableOpeningSkipsUnusedControlsButStillEnforcesTheMountedSorts(t *testi
 			return []forms.SelectOption{forms.NewSelectOption("open", "Open")}, nil
 		})}).RecordURL("/projects"))
 	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(
-		tables.NewTable().Resource("projects").Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status").Sortable(false)),
+		projects.GetTable().Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status").Sortable(false)),
 	))))
 	if err := model.Create(client.Context(), &project{ID: 1, Name: "Oak", Status: "open"}); err != nil {
 		t.Fatal(err)
@@ -733,7 +733,7 @@ func TestTableOpeningRequiresCurrentPageMembershipAndIndependentRecordAccess(t *
 		AuthorizeRecordUsing(func(_ context.Context, row *project) error { return auth.Allow(row.Status == "open") }).
 		Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().Where("active", true).Only("name")})
 	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(
-		tables.NewTable().Key("current").Resource("projects").List("active").Columns(tables.NewTextColumn("name"), tables.NewTextColumn("budget")),
+		projects.GetTable().Key("current").List("active").Columns(tables.NewTextColumn("name"), tables.NewTextColumn("budget")),
 	))))
 	for _, row := range []project{{ID: 1, Status: "open"}, {ID: 2, Status: "closed", Active: true}, {ID: 3, Name: "Oak", Active: true, Status: "open"}} {
 		if err := model.Create(client.Context(), &row); err != nil {
@@ -749,5 +749,70 @@ func TestTableOpeningRequiresCurrentPageMembershipAndIndependentRecordAccess(t *
 		AssertOK().AssertJSONPath("result", "/projects/3/Oak/1")
 	if opened != 1 {
 		t.Fatalf("got %d URL callbacks, want one", opened)
+	}
+}
+
+func TestResourceTablesReadThroughTheResourceRegisteredOnThePanel(t *testing.T) {
+	definition := func() *filament.Resource[project] {
+		return filament.NewResource[project]().Table(tables.NewTable().Columns(tables.NewTextColumn("name")).RecordURL("/projects"))
+	}
+	registered := definition().ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
+		return query.WhereEq("organization_id", 7)
+	})
+	client := newClient(t, filament.NewPanel("admin").Resources(registered).Pages(filament.NewPage("edit").Content(filament.NewSchema(
+		definition().GetTable(),
+	))))
+	for _, row := range []project{{ID: 1, Name: "Oak", OrganizationID: 7}, {ID: 2, Name: "Elm", OrganizationID: 9}} {
+		if err := model.Create(client.Context(), &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.total", 1).
+		AssertProp("page.schema.0.props.records.0.key", "1")
+	client.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{}, nil)).AssertOK().AssertJSONPath("result.total", 1)
+	client.PostJSON(methodsURL, call("projects", "openRecord", map[string]any{"key": "2"}, nil)).AssertNotFound()
+	client.PostJSON(methodsURL, call("projects", "openRecord", map[string]any{"key": "1"}, nil)).AssertOK().AssertJSONPath("result", "/projects")
+}
+
+func TestResourceTablesFailWithoutAMatchingRegisteredResource(t *testing.T) {
+	type brief struct {
+		ID   int64
+		Name string
+	}
+	other := filament.NewResource[brief]().Slug("projects").Table(tables.NewTable().Columns(tables.NewTextColumn("name")))
+	for _, panel := range []*filament.Panel{
+		filament.NewPanel("admin"),
+		filament.NewPanel("admin").Resources(filament.NewResource[project]()),
+	} {
+		newClient(t, panel.Pages(filament.NewPage("edit").Content(filament.NewSchema(other.GetTable())))).
+			Get(editPage).AssertInternalServerError()
+	}
+}
+
+func TestResourceTablesRejectRecordAndListSettings(t *testing.T) {
+	table := func() *tables.Table {
+		return filament.NewResource[project]().Table(tables.NewTable().Columns(tables.NewTextColumn("name"))).GetTable()
+	}
+	rows := func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil }
+	for name, configure := range map[string]func(){
+		"Query":                       func() { table().Query[project](model.Query[project]()) },
+		"Records":                     func() { table().Records(rows) },
+		"Filters":                     func() { table().Filters([]filament.ListFilter{filters.NewFilter("name")}) },
+		"DefaultSort":                 func() { table().DefaultSort("name") },
+		"DefaultSortDirection":        func() { table().DefaultSortDirection(db.Desc) },
+		"Paginated":                   func() { table().Paginated(5) },
+		"DefaultPaginationPageOption": func() { table().DefaultPaginationPageOption(5) },
+	} {
+		func() {
+			defer func() {
+				if message, _ := recover().(string); !strings.Contains(message, "resource") {
+					t.Errorf("%s: got panic %q, want a message pointing to the resource", name, message)
+				}
+			}()
+			configure()
+		}()
+	}
+	if err := table().Key("active").List("active").Columns(tables.NewTextColumn("status")).EmptyStateHeading("None").RecordURL("/projects").Validate(); err != nil {
+		t.Fatal(err)
 	}
 }

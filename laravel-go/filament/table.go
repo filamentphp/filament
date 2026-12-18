@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"reflect"
@@ -23,6 +24,7 @@ type Table struct {
 	ComponentBase[*Table]
 	keySet           bool
 	resource, list   string
+	resourceModel    reflect.Type
 	columns          []Column
 	defaults         RecordList
 	query            func(*Context, listRead, ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
@@ -52,19 +54,6 @@ func (t *Table) Key(key string) *Table {
 	return t.ComponentBase.Key(key)
 }
 
-// Resource selects a resource in the current panel.
-func (t *Table) Resource(slug string) *Table {
-	if slug == "" {
-		panic("filament: a resource table needs a slug")
-	}
-	t.resource = slug
-	if !t.keySet {
-		t.ComponentBase.Key(slug)
-	}
-
-	return t
-}
-
 // List selects a named list instead of the resource's default list.
 func (t *Table) List(name string) *Table {
 	t.list = name
@@ -78,6 +67,7 @@ func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builde
 	if query == nil {
 		panic("filament: use WithoutQuery to remove the table query")
 	}
+	t.ensureNotFromResource("records")
 	source := NewProp[*model.Builder[T]](query)
 	key, _ := modelKey[T]()
 	t.query = func(ctx *Context, read listRead, request ListOptions) (*pagination.Paginator[Record], *resolvedList, error) {
@@ -118,6 +108,7 @@ func (t *Table) Records[T []Record | *pagination.Paginator[Record]](load func(ct
 	if load == nil {
 		panic("filament: Records takes a callback, not nil")
 	}
+	t.ensureNotFromResource("records")
 	switch callback := any(load).(type) {
 	case func(*Context, ListOptions) (*pagination.Paginator[Record], error):
 		t.records, t.paginatedRecords = callback, true
@@ -156,6 +147,7 @@ func (t *Table) Columns(columns ...Column) *Table {
 
 // Filters sets the filters offered by the table and its inferred list.
 func (t *Table) Filters[V []ListFilter | func(context.Context, []ListFilter) ([]ListFilter, error)](filters V) *Table {
+	t.ensureNotFromResource("filters")
 	t.defaults.Filters(filters)
 
 	return t
@@ -163,6 +155,7 @@ func (t *Table) Filters[V []ListFilter | func(context.Context, []ListFilter) ([]
 
 // DefaultSort orders records by a readable attribute when no sort is requested.
 func (t *Table) DefaultSort[V string | func(context.Context) (string, error)](column V) *Table {
+	t.ensureNotFromResource("sorting")
 	t.defaults.DefaultSort(column)
 
 	return t
@@ -170,6 +163,7 @@ func (t *Table) DefaultSort[V string | func(context.Context) (string, error)](co
 
 // DefaultSortDirection sets the direction for the default order.
 func (t *Table) DefaultSortDirection[V db.Direction | func(context.Context) (db.Direction, error)](direction V) *Table {
+	t.ensureNotFromResource("sorting")
 	t.defaults.DefaultSortDirection(direction)
 
 	return t
@@ -182,6 +176,7 @@ func (t *Table) Paginated(sizes ...int) *Table {
 
 // PaginationPageOptions accepts fixed page sizes or a callback for each read.
 func (t *Table) PaginationPageOptions[V []int | func(context.Context) ([]int, error)](sizes V) *Table {
+	t.ensureNotFromResource("page sizes")
 	t.defaults.PaginationPageOptions(sizes)
 
 	return t
@@ -189,6 +184,7 @@ func (t *Table) PaginationPageOptions[V []int | func(context.Context) ([]int, er
 
 // DefaultPaginationPageOption selects the initial page size.
 func (t *Table) DefaultPaginationPageOption[V int | func(context.Context) (int, error)](size V) *Table {
+	t.ensureNotFromResource("page sizes")
 	t.defaults.DefaultPaginationPageOption(size)
 
 	return t
@@ -261,13 +257,12 @@ func (t *Table) Validate() error {
 		return err
 	}
 	if t.resource != "" {
-		settings := &t.defaults
-		if t.query != nil || t.records != nil || settings.filters != nil || settings.amend != nil || settings.sort != nil || settings.direction != nil || settings.sizes != nil || settings.defaultSize != nil {
-			return errors.New("filament: configure records and list settings on the resource, not its mounted table")
-		}
-	} else if (t.query == nil) == (t.records == nil) || t.list != "" || len(t.columns) == 0 {
+		return nil
+	}
+	if (t.query == nil) == (t.records == nil) || t.list != "" || len(t.columns) == 0 {
 		return errors.New("filament: a standalone table needs columns and either a query or custom records")
-	} else if t.records != nil && t.paginatedRecords != (t.defaults.sizes != nil) {
+	}
+	if t.records != nil && t.paginatedRecords != (t.defaults.sizes != nil) {
 		return errors.New("filament: return a paginator for a paginated table and a slice otherwise")
 	}
 
@@ -313,6 +308,27 @@ func (t *Table) Methods() map[string]Method {
 	}
 }
 
+func (t *Table) ensureNotFromResource(setting string) {
+	if t.resource != "" {
+		panic("filament: configure " + setting + " on the table passed to the resource's Table method, not on the table GetTable returns")
+	}
+}
+
+// registeredResource reads through the resource on the request's panel, which
+// carries the panel's restrictions and tenancy, never through the resource
+// that returned the table.
+func (t *Table) registeredResource(ctx *Context) (ResourceReader, error) {
+	resource, err := memoOf(ctx).panel.Resource(t.resource)
+	if err != nil {
+		return nil, err
+	}
+	if resource.resourceModel() != t.resourceModel {
+		return nil, fmt.Errorf("filament: the panel's %q resource isn't for the %s model this table belongs to", t.resource, t.resourceModel)
+	}
+
+	return resource, nil
+}
+
 func (t *Table) emptyStateSchema(ctx *Context) ([]Component, error) {
 	if t.statePath != "" {
 		// The slot is inside StatePath, but both callbacks belong to the table.
@@ -320,7 +336,7 @@ func (t *Table) emptyStateSchema(ctx *Context) ([]Component, error) {
 	}
 	configure, heading := t.emptyState, t.emptyHeading
 	if t.resource != "" {
-		resource, err := memoOf(ctx).panel.Resource(t.resource)
+		resource, err := t.registeredResource(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -402,7 +418,7 @@ func (t Table) read(ctx *Context, arguments tableArguments, operation tableRead)
 	var resource ResourceReader
 	if t.resource != "" {
 		var err error
-		resource, err = memoOf(ctx).panel.Resource(t.resource)
+		resource, err = t.registeredResource(ctx)
 		if err != nil {
 			return nil, err
 		}

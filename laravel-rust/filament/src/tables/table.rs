@@ -255,22 +255,34 @@ impl<A> Table<A> {
     }
 
     /// Sets the list filters and their controls.
+    ///
+    /// # Panics
+    /// Panics on a table returned by a resource's `get_table()`.
     #[must_use]
     pub fn filters(mut self, filters: impl Into<Filters<A>>) -> Self {
+        self.ensure_not_from_resource("filters");
         self.defaults = self.defaults.filters(filters);
         self
     }
 
     /// Sets the initial order, ascending by default.
+    ///
+    /// # Panics
+    /// Panics on a table returned by a resource's `get_table()`.
     #[must_use]
     pub fn default_sort<Kind>(mut self, name: impl IntoDefaultSort<A, Kind>) -> Self {
+        self.ensure_not_from_resource("sorting");
         self.defaults = self.defaults.default_sort(name);
         self
     }
 
     /// Changes the default order's direction.
+    ///
+    /// # Panics
+    /// Panics on a table returned by a resource's `get_table()`.
     #[must_use]
     pub fn default_sort_direction(mut self, direction: impl Into<Rule<A, Direction>>) -> Self {
+        self.ensure_not_from_resource("sorting");
         self.defaults = self.defaults.default_sort_direction(direction);
         self
     }
@@ -285,18 +297,26 @@ impl<A> Table<A> {
     }
 
     /// Replaces the permitted page sizes.
+    ///
+    /// # Panics
+    /// Panics on a table returned by a resource's `get_table()`.
     #[must_use]
     pub fn pagination_page_options<I: IntoIterator<Item = u64>, Kind>(
         mut self,
         sizes: impl IntoItems<A, I, Kind>,
     ) -> Self {
+        self.ensure_not_from_resource("page sizes");
         self.defaults = self.defaults.pagination_page_options(sizes);
         self
     }
 
     /// Chooses the default size from the permitted page sizes.
+    ///
+    /// # Panics
+    /// Panics on a table returned by a resource's `get_table()`.
     #[must_use]
     pub fn default_pagination_page_option(mut self, size: impl Into<Rule<A, u64>>) -> Self {
+        self.ensure_not_from_resource("page sizes");
         self.defaults = self.defaults.default_pagination_page_option(size);
         self
     }
@@ -337,6 +357,16 @@ impl<A> Table<A> {
         self
     }
 
+    fn ensure_not_from_resource(&self, setting: &str) {
+        #[cfg(feature = "database")]
+        assert!(
+            self.resource.is_none(),
+            "configure {setting} in the resource's `table()`, not on the table `get_table()` returns"
+        );
+        #[cfg(not(feature = "database"))]
+        let _ = (self, setting);
+    }
+
     #[cfg(feature = "database")]
     pub(crate) fn validate_definition(&self) {
         assert!(
@@ -354,9 +384,13 @@ crate::component_builders!(@leaf Table);
 impl Table {
     /// Sets the eligible models for a standalone table. The table applies filters,
     /// ordering and pagination to a fresh query on each read.
+    ///
+    /// # Panics
+    /// Panics on a table returned by a resource's `get_table()`.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn query<M: Model + Serialize>(mut self, query: impl Into<Prop<Builder<M>>>) -> Self {
+        self.ensure_not_from_resource("records");
         let query = Arc::new(query.into());
         self.query = Some(Box::new(move |table, context, arguments| {
             let query = Arc::clone(&query);
@@ -378,6 +412,9 @@ impl Table {
 
     /// Loads records from a callback instead of a resource. Return all rows as a `Vec`,
     /// or a `Paginator` containing only the requested page and the total count.
+    ///
+    /// # Panics
+    /// Panics on a table returned by a resource's `get_table()`.
     #[must_use]
     pub fn records<Fut, R: Into<Records>>(
         mut self,
@@ -386,6 +423,7 @@ impl Table {
     where
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
+        self.ensure_not_from_resource("records");
         self.records = Some(Box::new(move |context, options| {
             let future = load(context, options);
             Box::pin(async move { Ok(future.await?.into()) })
@@ -400,14 +438,11 @@ impl Table {
         self
     }
 
-    /// Uses a resource registered on the current panel and the current authenticated user.
+    /// Reads through the resource registered with this slug on the request's panel, as the
+    /// authenticated request user.
     #[cfg(feature = "database")]
-    #[must_use]
-    pub fn resource<M: Model + Serialize, U: Authenticatable>(
-        self,
-        slug: impl Into<String>,
-    ) -> Self {
-        self.bind::<M, U>(slug, |table, context, slug, arguments| {
+    pub(crate) fn for_resource<M: Model + Serialize, U: Authenticatable>(slug: &str) -> Self {
+        Self::new().bind::<M, U>(slug, |table, context, slug, arguments| {
             Box::pin(async move {
                 let user = request_user::<U>(context.request()).await?;
                 let resource = context.panel.resource::<M, U>(slug)?;
@@ -418,14 +453,13 @@ impl Table {
         })
     }
 
-    /// Uses a resource with access verified by middleware on each request.
+    /// Reads through the resource registered with this slug on the request's panel, with access
+    /// verified by middleware on each request.
     #[cfg(feature = "database")]
-    #[must_use]
-    pub fn resource_from_extension<M: Model + Serialize, A: Send + Sync + 'static>(
-        self,
-        slug: impl Into<String>,
+    pub(crate) fn for_resource_from_extension<M: Model + Serialize, A: Send + Sync + 'static>(
+        slug: &str,
     ) -> Self {
-        self.bind::<M, A>(slug, |table, context, slug, arguments| {
+        Self::new().bind::<M, A>(slug, |table, context, slug, arguments| {
             Box::pin(async move {
                 let access = request_extension::<A>(context.request())?;
                 let resource = context.panel.resource::<M, A>(slug)?;
@@ -437,9 +471,9 @@ impl Table {
     }
 
     #[cfg(feature = "database")]
-    fn bind<M: Model, A: 'static>(mut self, slug: impl Into<String>, load: LoadResource) -> Self {
+    fn bind<M: Model, A: 'static>(mut self, slug: &str, load: LoadResource) -> Self {
         self.resource = Some(Binding {
-            slug: slug.into(),
+            slug: slug.to_owned(),
             load,
             empty_state: |context, slug| {
                 Ok(context
@@ -452,7 +486,7 @@ impl Table {
         self
     }
 
-    /// Selects a named list on the bound resource.
+    /// Selects a named list on the table's resource.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn list(mut self, name: impl Into<String>) -> Self {

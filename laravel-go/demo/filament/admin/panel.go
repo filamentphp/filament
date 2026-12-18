@@ -17,6 +17,8 @@ import (
 )
 
 func Panel(documents *filament.Upload, projectsPage *filament.Page) *filament.Panel {
+	projectResource := projects()
+
 	return filament.NewPanel("admin").
 		BrandName("Admin").
 		Login[models.User]().
@@ -27,7 +29,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page) *filament.Pa
 		ViteTheme("resources/css/filament/admin/theme.css").
 		NavigationGroups(filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth)).
 		Middleware(web.MiddlewareFunc(withProjectSelection)).
-		Resources(projects()).
+		Resources(projectResource).
 		Pages(
 			pages.Dashboard().
 				NavigationIcon(filament.HeroiconOutlinedHome).
@@ -38,7 +40,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page) *filament.Pa
 			pages.Publishing(),
 			pages.Teams(),
 			projectsPage,
-			pages.Tables(),
+			pages.Tables(projectResource),
 			pages.FileUploads(documents),
 			pages.Site().NavigationGroup("Settings"),
 			pages.Billing().NavigationGroup("Settings"),

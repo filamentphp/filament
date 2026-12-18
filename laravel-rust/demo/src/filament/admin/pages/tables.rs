@@ -1,5 +1,5 @@
 use filament::resources::filters::SelectFilter;
-use filament::resources::{AttributeName, Record};
+use filament::resources::{AttributeName, Record, Resource};
 use filament::schemas::{Section, Text};
 use filament::tables::{Column, Direction, ListOptions, Table, TextColumn};
 use filament::{Context, Page};
@@ -41,7 +41,7 @@ impl<A> StatusColumn<A> {
 
 filament::column_builders!(StatusColumn);
 
-pub fn page() -> Page {
+pub fn page(projects: &Resource<Project, Session>) -> Page {
     Page::new("tables").title("Project tables").content((
         Text::new(|context: Context| async move {
             let selected = context.request().query::<Selection>().await?.project;
@@ -72,9 +72,7 @@ pub fn page() -> Page {
             }),
         Section::new("Your saved project")
             .contained(false)
-            .schema([Table::new()
-                .resource_from_extension::<Project, Session>("projects")
-                .list("saved")]),
+            .schema([projects.get_table_from_extension().list("saved")]),
         Section::new("Project tasks")
             .contained(false)
             .schema([Table::new()

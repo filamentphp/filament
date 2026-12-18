@@ -162,7 +162,7 @@ it('keeps route changes on the panel that registered them and resets each select
         })
         ->modifyListUsing('active', static fn (RecordList $list) => $list->only([]));
     Panel::make('staff')->resources([$projects->api($api)])
-        ->pages([Page::make('overview')->content([Table::make()->resource('projects')])])->register();
+        ->pages([Page::make('overview')->content([$projects->getTable()])])->register();
     Panel::make('office')->resources([$projects->api($api->recordOnly(null)->defaultList()->modifyListUsing('active', null))])->register();
 
     $this->actingAs(new GenericUser(['id' => 1, 'tenant' => 9]));
@@ -321,7 +321,7 @@ it('validates free-form numeric comparisons and skips schema queries for a finit
         ->api(Api::make()->defaultList(static fn (RecordList $list) => $list->filters([
             SelectFilter::make('cost')->attribute('budget')->options([50 => 'Fifty']),
         ])));
-    Panel::make('staff')->resources([$projects])->pages([Page::make('overview')->content([Table::make()->resource('projects')])])->register();
+    Panel::make('staff')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
     $this->actingAs(new GenericUser(['id' => 1]));
 
     $read = fn (array $filters) => $this->postJson('/staff/overview', [

@@ -67,7 +67,7 @@ class Tables extends Page
                 })
                 ->recordUrl(static fn (Record $record): string => '/admin/tables?project=' . $record->key),
             Section::make('Your saved project')->contained(false)->schema([
-                Table::make()->resource('projects')->list('saved'),
+                ProjectResource::make()->getTableForList('saved'),
             ]),
             Section::make('Project tasks')->contained(false)->schema([
                 Table::make()->key('tasks')

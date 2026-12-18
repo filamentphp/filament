@@ -307,10 +307,10 @@ it('inherits the resource empty state and lets each mounted table replace it', f
         ->emptyState(static fn (EmptyState $default): EmptyState => $default->description('Create a project.')));
 
     Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([
-        Table::make()->resource('projects')->emptyStateHeading('No matches'),
-        Table::make()->resource('projects')->key('fixed')->emptyState(Text::make('Try again.')),
-        Table::make()->resource('projects')->key('dynamic')->emptyState(static fn (Table $table): Text => Text::make($table->getKey())),
-        Table::make()->resource('projects')->key('original')->emptyState(Text::make('Unused'))->emptyState(null),
+        $projects->getTable()->emptyStateHeading('No matches'),
+        $projects->getTable()->key('fixed')->emptyState(Text::make('Try again.')),
+        $projects->getTable()->key('dynamic')->emptyState(static fn (Table $table): Text => Text::make($table->getKey())),
+        $projects->getTable()->key('original')->emptyState(Text::make('Unused'))->emptyState(null),
     ])])->register();
 
     $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
@@ -319,14 +319,14 @@ it('inherits the resource empty state and lets each mounted table replace it', f
         ->assertJsonPath('props.page.schema.1.schema.0.schema.0.props.content', 'Try again.')
         ->assertJsonPath('props.page.schema.2.schema.0.schema.0.props.content', 'dynamic')
         ->assertJsonPath('props.page.schema.3.schema.0.schema.0.props.heading', 'No projects');
-    expect($projects->calls)->toBe(4);
+    expect($projects->calls)->toBe(8);
 });
 
 it('can disable an inherited `recordUrl()` on one table without disabling its siblings', function (): void {
     $projects = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')])->recordUrl('/projects'));
     Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([
-        Table::make()->resource('projects')->key('summary')->recordUrl(null),
-        Table::make()->resource('projects'),
+        $projects->getTable()->key('summary')->recordUrl(null),
+        $projects->getTable(),
     ])])->register();
 
     $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
@@ -335,6 +335,37 @@ it('can disable an inherited `recordUrl()` on one table without disabling its si
     $open = ['method' => 'openRecord', 'arguments' => ['key' => '1']];
     $this->postJson('/admin/overview', ['component' => 'summary', ...$open])->assertNotFound();
     $this->postJson('/admin/overview', ['component' => 'projects', ...$open])->assertOk()->assertJsonPath('result', '/projects');
+});
+
+it('reads a resource table through the resource registered on the panel', function (): void {
+    $registered = Resource::make(Project::class)
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->table(Table::make()->columns([TextColumn::make('name')]));
+    $unregistered = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')]));
+    Panel::make('admin')->resources([$registered])->pages([Page::make('overview')->content([$unregistered->getTable()])])->register();
+    $restricted = Project::query()->where('organization_id', 7)->count();
+
+    expect($restricted)->toBeGreaterThan(0)->toBeLessThan(Project::query()->count());
+    $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['page' => 1]])
+        ->assertOk()->assertJsonPath('result.total', $restricted);
+});
+
+it('rejects a resource table when the panel registers another resource under its slug', function (): void {
+    Panel::make('admin')->resources([Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')]))])
+        ->pages([Page::make('overview')->content([ProjectResource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')]))->getTable()])])->register();
+
+    $this->withoutExceptionHandling();
+    expect(fn () => $this->get('/admin/overview', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, "The panel's [projects] resource isn't the resource this table belongs to.");
+});
+
+it('looks up a registered resource by its class', function (): void {
+    $active = ActiveProjectResource::make();
+    $panel = Panel::make('staff')->resources([$active, Resource::make(ProjectBrief::class)]);
+
+    expect($panel->getResource(ActiveProjectResource::class))->toBe($active)
+        ->and(static fn () => $panel->getResource(ProjectResource::class))
+        ->toThrow(LogicException::class, 'needs exactly one resource of class');
 });
 
 it('filters, sorts and pages a standalone `query()` without mutating the builder', function (bool $dynamic): void {
@@ -381,7 +412,7 @@ it('mounts a named list, shares its controls and rechecks the selected key on ev
         })])->paginated([2, 5])->recordUrl(static fn (Record $project): string => '/projects/' . $project->key))
         ->lists(['active' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))]);
 
-    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([Table::make()->resource('projects')->list('active')])])->register();
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTableForList('active')])])->register();
     $read = ['component' => 'projects', 'method' => 'getRecords'];
     $arguments = ['sort' => 'name', 'direction' => 'desc', 'filters' => ['status' => 'open']];
     $this->postJson('/admin/overview', $read + ['arguments' => $arguments])->assertOk()
@@ -399,7 +430,7 @@ it('mounts a named list, shares its controls and rechecks the selected key on ev
     $open('5', $arguments)->assertOk()->assertJsonPath('result', '/projects/5');
     $open('1', $arguments)->assertNotFound();
     $before = $calls;
-    $open('4')->assertNotFound();
+    $open('4')->assertOk()->assertJsonPath('result', '/projects/4');
     expect($calls)->toBe($before);
     DB::table('projects')->where('id', 5)->update(['active' => false]);
     $open('5', $arguments)->assertNotFound();

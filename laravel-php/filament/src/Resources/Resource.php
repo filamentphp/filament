@@ -5,12 +5,14 @@ namespace Filament\Resources;
 use Closure;
 use Filament\Actions\Concerns\HasActions;
 use Filament\Context;
+use Filament\Panel;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -18,7 +20,6 @@ use InvalidArgumentException;
 use LogicException;
 use ReflectionMethod;
 use ReflectionProperty;
-use WeakMap;
 
 class Resource
 {
@@ -210,7 +211,7 @@ class Resource
     public function getAttributes(): array
     {
         if ($this->attributes === null) {
-            return array_values(($this->readingTable ?? $this->getTable())->getBoundAttributes());
+            return array_values($this->getTableDefinition()->getBoundAttributes());
         }
 
         $attributes = $this->attributes instanceof Closure
@@ -269,7 +270,46 @@ class Resource
 
     public function getTable(): Table
     {
-        return $this->configureTable($this->table === null ? Table::make() : clone $this->table);
+        return $this->getTableForList(null);
+    }
+
+    /**
+     * Fills the table's query with the list's records from the resource
+     * registered on the request's panel, so its restrictions and tenancy apply.
+     */
+    public function getTableForList(?string $list): Table
+    {
+        $table = $this->getTableDefinition();
+        $slug = $this->getSlug();
+        $class = static::class;
+        $model = $this->getModel();
+
+        if ($table->getKey() === 'table') {
+            $table->key($slug);
+        }
+
+        $previous = $this->readingTable;
+        $this->readingTable = $table;
+
+        try {
+            $definition = $this->resolveList($list);
+        } finally {
+            $this->readingTable = $previous;
+        }
+
+        return $table
+            ->listDefaults($definition)
+            ->query(static function (Request $request) use ($slug, $class, $model, $list): Builder {
+                $resource = Panel::fromRequest($request)->getResource($slug);
+
+                if (($resource::class !== $class) || ($resource->getModel() !== $model)) {
+                    throw new LogicException("The panel's [{$slug}] resource isn't the resource this table belongs to.");
+                }
+
+                $resource->authorizeViewAny();
+
+                return $resource->scopedQuery($resource->resolveList($list));
+            });
     }
 
     public function configureTable(Table $table): Table
@@ -277,19 +317,10 @@ class Resource
         return $table;
     }
 
-    /** @internal */
-    public function getTableForMount(Table $mount): Table
+    /** The table that supplies inferred attributes and list defaults. */
+    protected function getTableDefinition(): Table
     {
-        $attributes = request()->attributes;
-        $tables = $attributes->get('filament.mountedTables');
-
-        if (! $tables instanceof WeakMap) {
-            $attributes->set('filament.mountedTables', $tables = new WeakMap);
-        }
-
-        $table = $tables[$mount] ?? null;
-
-        return $table instanceof Table ? $table : ($tables[$mount] = $this->getTable());
+        return $this->readingTable ?? $this->configureTable($this->table === null ? Table::make() : clone $this->table);
     }
 
     public function list(?RecordList $list): static
@@ -305,7 +336,7 @@ class Resource
             return null;
         }
 
-        $defaults = ($this->readingTable ?? $this->getTable())->getListDefaults();
+        $defaults = $this->getTableDefinition()->getListDefaults();
 
         return $this->configureList($this->list->withDefaults($defaults, inferred: true));
     }
@@ -357,7 +388,12 @@ class Resource
     }
 
     /** @return Builder<Model> */
-    private function scopedQuery(?RecordList $list = null): Builder
+    /**
+     * @return Builder<Model>
+     *
+     * @internal
+     */
+    public function scopedQuery(?RecordList $list = null): Builder
     {
         $query = $this->modelQuery($this->getEloquentQuery());
 
@@ -439,7 +475,7 @@ class Resource
 
     /**
      * @param  array<string, mixed>  $filters
-     * @return array{LengthAwarePaginator<int, Record>, ListSelection, Table}
+     * @return array{LengthAwarePaginator<int, Record>, ListSelection}
      *
      * @internal
      */
@@ -451,12 +487,11 @@ class Resource
         int $page,
         ?int $perPage,
         ?Api $api = null,
-        ?Table $mount = null,
     ): array {
         $this->authorizeViewAny();
 
         $previous = $this->readingTable;
-        $table = $this->readingTable = $mount === null ? $this->getTable() : $this->getTableForMount($mount);
+        $this->readingTable = $this->getTableDefinition();
 
         try {
             $definition = $this->resolveList($list);
@@ -467,9 +502,8 @@ class Resource
             $this->readingTable = $previous;
         }
 
-        $columns = $mount === null ? null : ($mount->getColumns() ?? $table->getColumns() ?? []);
-        $selection = $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $api?->getOnly(), $columns);
+        $selection = $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $api?->getOnly());
 
-        return [$this->paginateQuery($query, $selection, $page, validateInput: ($api !== null) || ($mount !== null)), $selection, $table];
+        return [$this->paginateQuery($query, $selection, $page, validateInput: $api !== null), $selection];
     }
 }
