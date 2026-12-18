@@ -8,6 +8,8 @@ return [
 
         'heading' => 'Meldingen',
 
+        'unread_label' => 'Ongelezen melding',
+
         'actions' => [
 
             'clear' => [
