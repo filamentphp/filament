@@ -47,11 +47,11 @@ class ComponentManager implements ScopedComponentManager
         }
 
         app()->singletonIf(
-            ComponentManager::class,
+            self::class,
             fn (): ComponentManager => new ComponentManager,
         );
 
-        return app(ComponentManager::class);
+        return app(self::class);
     }
 
     public static function resolveScoped(): ScopedComponentManager
