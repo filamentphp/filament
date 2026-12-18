@@ -1994,7 +1994,7 @@ test('a nested table returns focus to a visible drag handle after deleting a sib
 // Freeze the first move midway and the reversal at its start, independent of frame rate.
 async function watchRowMotion(rows) {
     await rows.evaluateAll((items) => {
-        new MutationObserver(() => {
+        window.rowMotion = new MutationObserver(() => {
             window.rowPositions = items.map((item) => {
                 const motion = item
                     .getAnimations()
@@ -2008,7 +2008,8 @@ async function watchRowMotion(rows) {
                     : motion.effect.getTiming().duration / 2
                 return item.getBoundingClientRect().top
             })
-        }).observe(items[0].parentElement, { childList: true })
+        })
+        window.rowMotion.observe(items[0].parentElement, { childList: true })
     })
 }
 
@@ -3200,6 +3201,11 @@ test('`RepeaterField` labels, collapses and caps its items and reorders them by 
     await page.keyboard.press('ArrowDown')
     await expect(group.getByRole('heading').first()).toHaveText('Member 2')
     assert.equal(await page.evaluate(() => window.rowPositions.at(-1)), null)
+    // Release the paused rows so later clicks hit them where they settle.
+    await page.evaluate(() => {
+        window.rowMotion.disconnect()
+        for (const animation of document.getAnimations()) animation.finish()
+    })
     await page.keyboard.press('Escape')
     await group
         .getByRole('button', { name: 'Expand item 1 of members' })

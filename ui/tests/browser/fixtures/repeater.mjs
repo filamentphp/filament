@@ -2,6 +2,8 @@ import { build } from 'esbuild'
 import { resolve } from 'node:path'
 import { chromium } from 'playwright'
 
+import { addTheme } from './accessibility.mjs'
+
 export function repeater(
     items,
     {
@@ -146,10 +148,7 @@ export async function renderRepeater(
               ]
             : [component],
     )
-    await page.addStyleTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
-            .text,
-    })
+    await addTheme(page)
     await page.addScriptTag({
         content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
             .text,

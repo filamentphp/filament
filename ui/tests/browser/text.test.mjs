@@ -1,10 +1,11 @@
 import { build } from 'esbuild'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
+
+import { addTheme } from './fixtures/accessibility.mjs'
 
 async function renderText(context) {
     const dependencies = resolve('laravel-go/demo/node_modules')
@@ -31,12 +32,7 @@ async function renderText(context) {
         }),
     )
     await page.goto('https://example.test/')
-    await page.addStyleTag({
-        content: readFileSync(
-            resolve(dependencies, '@filament-hq/ui/core/theme.css'),
-            'utf8',
-        ),
-    })
+    await addTheme(page)
     await page.addScriptTag({
         content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
             .text,

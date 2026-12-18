@@ -4,6 +4,8 @@ import { resolve } from 'node:path'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
+import { addTheme } from './fixtures/accessibility.mjs'
+
 export async function schemaPage(context, schema, respond, setup) {
     const dependencies = resolve('laravel-php/demo/node_modules')
     const bundle = await build({
@@ -15,10 +17,6 @@ export async function schemaPage(context, schema, respond, setup) {
         nodePaths: [dependencies],
         alias: {
             '@filament-hq/ui/react': resolve('ui/react/index.ts'),
-            '@filament-hq/ui/theme.css': resolve(
-                dependencies,
-                '@filament-hq/ui/core/theme.css',
-            ),
             react: resolve(dependencies, 'react'),
             'react-dom': resolve(dependencies, 'react-dom'),
         },
@@ -47,10 +45,7 @@ export async function schemaPage(context, schema, respond, setup) {
     await page.evaluate((schema) => {
         window.exampleSchema = schema
     }, schema)
-    await page.addStyleTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
-            .text,
-    })
+    await addTheme(page)
     await page.addScriptTag({
         content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
             .text,

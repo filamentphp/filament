@@ -1304,54 +1304,59 @@ impl Tree {
             .transpose()
     }
 
-    pub(crate) async fn poll(
-        &self,
-        key: &str,
-        context: &Context,
-        state: &FormState,
-        arguments: &Map<String, Value>,
-    ) -> laravel::Result<Value> {
-        let Some(components) = arguments.get("components") else {
-            return Ok(json!(self.refresh_node(key, context, state).await?));
-        };
-        let components = components
-            .as_array()
-            .filter(|components| (1..=50).contains(&components.len()))
-            .ok_or_else(|| laravel::abort(422))?;
-        let mut distinct = BTreeSet::new();
-        let mut keys = Vec::with_capacity(components.len());
-        for component in components {
-            let component = component
-                .as_str()
-                .filter(|component| !component.trim().is_empty() && component.len() <= 1024)
+    /// Boxed like [`Tree::render`], so form and page method handlers stay small enough for
+    /// nested surface requests in debug builds.
+    pub(crate) fn poll<'f>(
+        &'f self,
+        key: &'f str,
+        context: &'f Context,
+        state: &'f FormState,
+        arguments: &'f Map<String, Value>,
+    ) -> PollFuture<'f> {
+        Box::pin(async move {
+            let Some(components) = arguments.get("components") else {
+                return Ok(json!(self.refresh_node(key, context, state).await?));
+            };
+            let components = components
+                .as_array()
+                .filter(|components| (1..=50).contains(&components.len()))
                 .ok_or_else(|| laravel::abort(422))?;
-            if !distinct.insert(component) {
+            let mut distinct = BTreeSet::new();
+            let mut keys = Vec::with_capacity(components.len());
+            for component in components {
+                let component = component
+                    .as_str()
+                    .filter(|component| !component.trim().is_empty() && component.len() <= 1024)
+                    .ok_or_else(|| laravel::abort(422))?;
+                if !distinct.insert(component) {
+                    return Err(laravel::abort(422));
+                }
+                keys.push(component);
+            }
+            if keys.first().copied() != Some(key) {
                 return Err(laravel::abort(422));
             }
-            keys.push(component);
-        }
-        if keys.first().copied() != Some(key) {
-            return Err(laravel::abort(422));
-        }
 
-        let request = LaravelContext::current()
-            .ok_or_else(|| laravel::Error::msg("automatic refreshes require a request context"))?;
-        let handler = request.part::<ErrorHandler>();
-        let mut results = Vec::with_capacity(keys.len());
-        for component in keys {
-            let (status, result) =
-                match panic::catch(self.refresh_node(component, context, state)).await {
-                    Ok(node) => (200, json!(node)),
-                    Err(error) => {
-                        // Laravel 0.2 exposes status mappings, but not its configured response renderer.
-                        let status = handler.reporter().status_of(&error).0;
-                        laravel::report(error);
-                        (status.as_u16(), Value::Null)
-                    }
-                };
-            results.push(json!({ "component": component, "status": status, "result": result }));
-        }
-        Ok(Value::Array(results))
+            let request = LaravelContext::current().ok_or_else(|| {
+                laravel::Error::msg("automatic refreshes require a request context")
+            })?;
+            let handler = request.part::<ErrorHandler>();
+            let mut results = Vec::with_capacity(keys.len());
+            for component in keys {
+                let (status, result) =
+                    match panic::catch(self.refresh_node(component, context, state)).await {
+                        Ok(node) => (200, json!(node)),
+                        Err(error) => {
+                            // Laravel 0.2 exposes status mappings, but not its configured response renderer.
+                            let status = handler.reporter().status_of(&error).0;
+                            laravel::report(error);
+                            (status.as_u16(), Value::Null)
+                        }
+                    };
+                results.push(json!({ "component": component, "status": status, "result": result }));
+            }
+            Ok(Value::Array(results))
+        })
     }
 
     async fn refresh_node(
@@ -1560,6 +1565,7 @@ impl Tree {
 
 type WalkFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<()>> + Send + 'f>>;
 type RenderFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<Node>> + Send + 'f>>;
+type PollFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<Value>> + Send + 'f>>;
 
 /// Slots and the body share one sibling order, but only the body inherits its schema's settings.
 pub(crate) struct Children<'a> {
