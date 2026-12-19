@@ -7,8 +7,7 @@
     border: 0;
     background-color: var(--fi-control-bg);
     color: var(--fi-button-color);
-    /* The edge is all that shows an unchecked box, so it needs the muted text color's contrast, not a field ring's. */
-    outline: var(--fi-border-width) solid var(--fi-muted-color);
+    outline: var(--fi-border-width) solid var(--fi-control-ring-color);
     box-shadow: var(--fi-control-shadow);
     transition:
         background-color var(--fi-motion-duration) var(--fi-motion-easing),
@@ -30,7 +29,7 @@
     }
 
     &:hover:where(:not([data-checked], [data-disabled])) {
-        outline-color: var(--fi-text-color);
+        outline-color: var(--fi-control-hover-ring-color);
     }
 
     &:focus-visible {

@@ -122,7 +122,10 @@ function useInputClipboard({
                     }}
                     onClick={() => copy(inputRef.current?.value ?? '')}
                 >
-                    <Icon alias="forms::components.text-input.actions.copy" />
+                    <Icon
+                        alias="forms::components.text-input.actions.copy"
+                        size="sm"
+                    />
                 </button>
                 <span
                     role="status"
@@ -260,6 +263,7 @@ export function TextInput({
                         ? 'forms::components.text-input.actions.hide-password'
                         : 'forms::components.text-input.actions.show-password'
                 }
+                size="sm"
             />
         </PasswordInputToggle>
     )
@@ -475,13 +479,19 @@ function NumberInputField({
                                 className="fi-input-wrp-step-btn"
                                 aria-label={`Decrease ${lcfirstPreservingAcronyms(label)}`}
                             >
-                                <span aria-hidden="true">−</span>
+                                <Icon
+                                    alias="forms::components.text-input.actions.decrement"
+                                    size="sm"
+                                />
                             </NumberInputDecrement>
                             <NumberInputIncrement
                                 className="fi-input-wrp-step-btn"
                                 aria-label={`Increase ${lcfirstPreservingAcronyms(label)}`}
                             >
-                                <span aria-hidden="true">+</span>
+                                <Icon
+                                    alias="forms::components.text-input.actions.increment"
+                                    size="sm"
+                                />
                             </NumberInputIncrement>
                             {copyButton}
                         </>

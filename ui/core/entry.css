@@ -324,9 +324,9 @@
 .fi-in-text-item {
     @apply relative inline-flex max-w-full items-center gap-1.5 align-top;
 
-    /* Use the item's direction, not the feedback message's `dir="auto"`. */
+    /* The value's tooltip shows the copy feedback, which stays a live region for screen readers. */
     & > .fi-clipboard-feedback {
-        @apply inset-x-auto;
+        @apply sr-only;
     }
 
     /* A colored value keeps its color as a link, as in Classic. */
@@ -340,7 +340,18 @@
 }
 
 .fi-in-text-item-icon {
-    @apply inline-flex shrink-0;
+    @apply inline-flex shrink-0 align-middle;
+
+    /* The value flows as inline text, where a badge's gap doesn't reach. */
+    &:not(.fi-badge > *) {
+        &.fi-icon-before {
+            @apply me-1.5;
+        }
+
+        &.fi-icon-after {
+            @apply ms-1.5;
+        }
+    }
 }
 
 .fi-in-text-list-limited-message {

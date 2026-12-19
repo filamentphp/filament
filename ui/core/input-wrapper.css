@@ -91,18 +91,76 @@
     color: var(--fi-placeholder-color);
 }
 
+/* An icon's box is wider than its glyph, so an icon at the frame's edge reaches into the padding to look as far in as text. An icon alone between the edge and a divider stays centered. */
+.fi-input-wrp-prefix:is(.fi-inline, :has(> :nth-child(2)))
+    > .fi-input-wrp-icon:first-child {
+    margin-inline-start: -0.25em;
+}
+
+.fi-input-wrp-suffix:is(.fi-inline, :has(> :nth-child(2)))
+    > .fi-input-wrp-icon:last-child {
+    margin-inline-end: -0.25em;
+}
+
 .fi-input-wrp-actions {
     @apply flex items-center gap-1;
 
     & > .fi-sc > .fi-sc-item > .fi-sc {
-        @apply flex items-center gap-1;
+        @apply flex items-center gap-0;
     }
 
-    .fi-input-wrp-suffix:has(> &:last-child) {
+    /* Attached buttons join into one strip, square where they meet each other or a divider. */
+    & > .fi-sc .fi-btn:not(.fi-btn-link) {
+        border-radius: 0;
+    }
+
+    /* A link has no padding of its own, so it gets a text inset inside the frame. */
+    & .fi-btn.fi-btn-link {
+        @apply px-fi-control-inline;
+    }
+
+    /* Attached buttons reach through the affix's inset to the frame's edge and the divider. Built-in buttons keep the inset. */
+    .fi-input-wrp-prefix > &:first-child > .fi-sc:first-child,
+    .fi-input-wrp-suffix:not(.fi-inline) > &:first-child > .fi-sc:first-child {
+        margin-inline-start: calc(var(--spacing, 0.25rem) * -1);
+    }
+
+    .fi-input-wrp-suffix > &:last-child > .fi-sc:last-child,
+    .fi-input-wrp-prefix:not(.fi-inline) > &:last-child > .fi-sc:last-child {
+        margin-inline-end: calc(var(--spacing, 0.25rem) * -1);
+    }
+
+    /* Corners at the frame's edge follow the frame. */
+    .fi-input-wrp-prefix
+        > &:first-child
+        > .fi-sc:first-child
+        > .fi-sc-item:first-child
+        > .fi-sc
+        > .fi-sc-item:first-child
+        > .fi-btn:not(.fi-btn-link) {
+        border-start-start-radius: var(--fi-corner-radius);
+        border-end-start-radius: var(--fi-corner-radius);
+    }
+
+    .fi-input-wrp-suffix
+        > &:last-child
+        > .fi-sc:last-child
+        > .fi-sc-item:last-child
+        > .fi-sc
+        > .fi-sc-item:last-child
+        > .fi-btn:not(.fi-btn-link) {
+        border-start-end-radius: var(--fi-corner-radius);
+        border-end-end-radius: var(--fi-corner-radius);
+    }
+
+    /* Buttons sit as close to the divider as to the frame. */
+    .fi-input-wrp-suffix:has(> &:last-child),
+    .fi-input-wrp-prefix:not(.fi-inline):has(> &:last-child) {
         @apply pe-1;
     }
 
-    .fi-input-wrp-prefix:has(> &:first-child) {
+    .fi-input-wrp-prefix:has(> &:first-child),
+    .fi-input-wrp-suffix:not(.fi-inline):has(> &:first-child) {
         @apply ps-1;
     }
 }
