@@ -54,10 +54,12 @@ export const iconAliases = {
     'forms::components.select.actions.create-option': 'heroicon-m-plus',
     'forms::components.select.actions.edit-option': 'heroicon-m-pencil-square',
     'forms::components.text-input.actions.copy':
-        'heroicon-m-clipboard-document-list',
+        'heroicon-c-clipboard-document-list',
+    'forms::components.text-input.actions.decrement': 'heroicon-c-minus',
     'forms::components.text-input.actions.hide-password':
-        'heroicon-m-eye-slash',
-    'forms::components.text-input.actions.show-password': 'heroicon-m-eye',
+        'heroicon-c-eye-slash',
+    'forms::components.text-input.actions.increment': 'heroicon-c-plus',
+    'forms::components.text-input.actions.show-password': 'heroicon-c-eye',
     'forms::review': 'heroicon-o-arrows-right-left',
     'modal.close-button': 'heroicon-m-x-mark',
     'pagination.next-button': 'heroicon-m-chevron-right',

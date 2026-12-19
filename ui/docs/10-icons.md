@@ -203,9 +203,11 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.select.actions.clear` | `heroicon-c-x-mark` | Button to clear a select |
 | `forms::components.select.actions.create-option` | `heroicon-m-plus` | Button to create an option |
 | `forms::components.select.actions.edit-option` | `heroicon-m-pencil-square` | Button to edit the selected option |
-| `forms::components.text-input.actions.copy` | `heroicon-m-clipboard-document-list` | Button to copy the value of a text input |
-| `forms::components.text-input.actions.hide-password` | `heroicon-m-eye-slash` | Button to hide the password in a text input |
-| `forms::components.text-input.actions.show-password` | `heroicon-m-eye` | Button to show the password in a text input |
+| `forms::components.text-input.actions.copy` | `heroicon-c-clipboard-document-list` | Button to copy the value of a text input |
+| `forms::components.text-input.actions.decrement` | `heroicon-c-minus` | Button to decrease the value of a numeric text input |
+| `forms::components.text-input.actions.hide-password` | `heroicon-c-eye-slash` | Button to hide the password in a text input |
+| `forms::components.text-input.actions.increment` | `heroicon-c-plus` | Button to increase the value of a numeric text input |
+| `forms::components.text-input.actions.show-password` | `heroicon-c-eye` | Button to show the password in a text input |
 | `forms::review` | `heroicon-o-arrows-right-left` | Heading when reviewing changes to a form |
 | `modal.close-button` | `heroicon-m-x-mark` | Button to close a modal |
 | `pagination.next-button` | `heroicon-m-chevron-right` | Button to go to the next page |
