@@ -1095,7 +1095,7 @@ export interface SelectFieldProps extends FieldProps, AffixProps {
     placeholder: string | null
     /** Use the browser's single select when the options don't require the enhanced control. */
     native: boolean
-    /** Text in place of the skeleton while the enhanced control loads. */
+    /** Text in place of the chosen option or placeholder while the enhanced control loads. */
     loadingPlaceholder: string | null
     /** Retain the query when leaving the list to create or edit an option. */
     managesOptions?: boolean

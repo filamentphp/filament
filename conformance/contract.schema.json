@@ -5077,7 +5077,7 @@
                         "string",
                         "null"
                     ],
-                    "description": "Text in place of the skeleton while the enhanced control loads."
+                    "description": "Text in place of the chosen option or placeholder while the enhanced control loads."
                 },
                 "managesOptions": {
                     "type": "boolean",

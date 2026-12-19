@@ -37,7 +37,7 @@ Select::new("status")
 
 ### Customizing the loading placeholder
 
-Use `loading_placeholder()` to show text instead of a skeleton while the JavaScript select loads. Use `without_loading_placeholder()` to restore the skeleton. To change the message while searching for options, use [`searching_message()`](#setting-a-custom-searching-message).
+Use `loading_placeholder()` to show text in place of the chosen option or placeholder while the JavaScript select loads. Use `without_loading_placeholder()` to show the chosen option again. To change the message while searching for options, use [`searching_message()`](#setting-a-custom-searching-message).
 
 ```rust
 use filament::forms::Select;

@@ -181,7 +181,7 @@ export const reviewer = builtInRenderers.select
 
 The renderer converts between a single key and a list of keys when `multiple` changes. Rendering `SelectField` directly handles the control and its actions, but doesn't register that conversion.
 
-For a standalone control, use `Select` with `value` and `onValueChange`, or `defaultValue`. A plain single select is native by default. Set `native={false}` to use the JavaScript control, or enable `searchable`, `search`, `multiple` or HTML labels. `loadingPlaceholder` replaces the skeleton while the control loads. `searchingMessage` applies while a search runs.
+For a standalone control, use `Select` with `value` and `onValueChange`, or `defaultValue`. A plain single select is native by default. Set `native={false}` to use the JavaScript control, or enable `searchable`, `search`, `multiple` or HTML labels. `loadingPlaceholder` replaces the chosen option or placeholder while the control loads. `searchingMessage` applies while a search runs.
 
 Pass the backend's option `label` and selected `optionLabels` through unchanged. Filament renders strings literally, sanitizes HTML without interactive links, and uses the accompanying plain text for filtering and accessible names. Keep both search results and selected labels restricted to records the user may see.
 

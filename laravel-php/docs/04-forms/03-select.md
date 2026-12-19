@@ -37,7 +37,7 @@ Select::make('status')
 
 ### Customizing the loading placeholder
 
-Use `loadingPlaceholder()` to show text instead of a skeleton while the JavaScript select loads. Pass `null` to restore the skeleton. To change the message while searching for options, use [`searchingMessage()`](#setting-a-custom-searching-message).
+Use `loadingPlaceholder()` to show text in place of the chosen option or placeholder while the JavaScript select loads. Pass `null` to show the chosen option again. To change the message while searching for options, use [`searchingMessage()`](#setting-a-custom-searching-message).
 
 ```php
 use Filament\Forms\Components\Select;
