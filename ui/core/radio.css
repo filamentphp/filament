@@ -48,8 +48,9 @@
 
         & .fi-radio-input:focus-visible {
             outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
-            box-shadow: 0 0 0 var(--fi-focus-halo-width)
-                var(--fi-focus-halo-color);
+            box-shadow:
+                var(--fi-control-shadow),
+                0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
         }
     }
 
@@ -95,16 +96,20 @@
     }
 
     & .fi-radio-input {
-        @apply text-fi-muted grid size-4 shrink-0 cursor-[inherit] place-items-center rounded-full bg-transparent p-0 outline-none;
+        @apply text-fi-muted grid size-4 shrink-0 cursor-[inherit] place-items-center rounded-full p-0 outline-none;
 
-        border: var(--fi-border-width) solid currentColor;
+        border: var(--fi-border-width) solid var(--fi-control-ring-color);
+        background-color: var(--fi-control-bg);
+        box-shadow: var(--fi-control-shadow);
 
         &[data-checked] {
             color: var(--fi-selected-indicator-color);
+            border-color: currentColor;
         }
 
         &.fi-invalid {
             color: var(--fi-danger-ring-color);
+            border-color: currentColor;
         }
 
         & > * {
