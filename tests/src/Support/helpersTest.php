@@ -219,6 +219,38 @@ describe('`is_app_url()`', function (): void {
         'email' => ['mailto:help@app.example.test', false],
         'script' => ['javascript:alert(1)', false],
     ]);
+
+    it('resolves the host of each request only once', function (): void {
+        $createRequest = fn (string $host): Request => new class($host) extends Request
+        {
+            public int $hostResolutionCount = 0;
+
+            public function __construct(protected string $host)
+            {
+                parent::__construct();
+            }
+
+            public function getHost(): string
+            {
+                $this->hostResolutionCount++;
+
+                return $this->host;
+            }
+        };
+
+        app()->instance('request', $firstRequest = $createRequest('app.example.test'));
+
+        expect(is_app_url('https://app.example.test/orders/1'))->toBeTrue()
+            ->and(is_app_url('https://app.example.test/orders/2'))->toBeTrue()
+            ->and(is_app_url('https://other.example.test/orders/1'))->toBeFalse()
+            ->and($firstRequest->hostResolutionCount)->toBe(1);
+
+        app()->instance('request', $secondRequest = $createRequest('other.example.test'));
+
+        expect(is_app_url('https://other.example.test/orders/1'))->toBeTrue()
+            ->and(is_app_url('https://app.example.test/orders/1'))->toBeFalse()
+            ->and($secondRequest->hostResolutionCount)->toBe(1);
+    });
 });
 
 describe('`generate_icon_html()`', function (): void {
