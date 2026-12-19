@@ -110,7 +110,7 @@
     }
 
     /* A link has no padding of its own, so it gets some inside the frame. */
-    & .fi-btn-link {
+    & .fi-btn.fi-btn-link {
         @apply px-2;
     }
 

@@ -95,14 +95,26 @@
     }
 }
 
+/* A hint's first line is as tall as its label's, so a lone icon or link centers on the label. */
 .fi-fo-field-wrp-hint,
 .fi-in-entry-wrp-hint {
     @apply flex flex-wrap items-center gap-x-3 gap-y-1;
+
+    min-height: 1lh;
+}
+
+.fi-fo-field-wrp-hint {
+    @apply text-fi-tight;
+}
+
+/* Outranks the text's own line height, so the text matches its label's. */
+.fi-fo-field-wrp-hint > .fi-fo-field-wrp-hint-content {
+    @apply text-fi-tight;
 }
 
 .fi-fo-field-wrp-hint-content,
 .fi-in-entry-wrp-hint-content {
-    @apply text-fi-tight inline-flex items-center gap-x-1;
+    @apply inline-flex items-center gap-x-1;
 }
 
 .fi-fo-field-wrp-hint-icon,
