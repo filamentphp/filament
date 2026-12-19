@@ -24,10 +24,10 @@ abstract class Entry extends Component
     protected bool $hasState = false;
 
     // Keep `Stringable` objects intact until `getState()` can reject them instead of coercing records to JSON.
-    /** @var string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null */
+    /** @var string | int | float | bool | iterable<array-key, mixed> | Expression<string | int | float | bool | null> | Closure | null */
     protected mixed $state = null;
 
-    /** @var string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null */
+    /** @var string | int | float | bool | iterable<array-key, mixed> | Expression<string | int | float | bool | null> | Closure | null */
     protected mixed $default = null;
 
     /** @var Alignment | Expression<Alignment | string> | Closure(mixed ...): (Alignment | string) */
@@ -47,7 +47,7 @@ abstract class Entry extends Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $shouldOpenUrlInNewTab = false;
 
-    /** @param string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null $state */
+    /** @param string | int | float | bool | iterable<array-key, mixed> | Expression<string | int | float | bool | null> | Closure | null $state */
     public function state(mixed $state): static
     {
         $this->hasState = true;
@@ -56,7 +56,7 @@ abstract class Entry extends Component
         return $this;
     }
 
-    /** @param string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null $state */
+    /** @param string | int | float | bool | iterable<array-key, mixed> | Expression<string | int | float | bool | null> | Closure | null $state */
     public function default(mixed $state): static
     {
         $this->default = $state;
