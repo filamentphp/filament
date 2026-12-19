@@ -132,11 +132,12 @@ select.fi-input.fi-select-input {
     color: var(--fi-placeholder-color);
 }
 
+/* A group's label is a small caption above its options, lined up with their text. */
 .fi-select-input-option-group {
     @apply grid;
 
     & .fi-dropdown-header {
-        @apply p-fi-item text-fi-tight text-fi-muted;
+        @apply px-fi-item text-fi-caption text-fi-muted pt-1.5 pb-1;
 
         font-weight: var(--font-weight-medium, 500);
     }
