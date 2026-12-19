@@ -19,7 +19,7 @@ Schema::new([KeyValueEntry::new("meta")])
     } }))
 ```
 
-The state may be a JSON object of keys and values, or a list of rows with `key` and `value`, such as `[{ "key": "og:type", "value": "website" }]`. Rows display in the order you give them.
+The state may be a JSON object of keys and values, or a list of rows with `key` and `value`, such as `[{ "key": "og:type", "value": "website" }]`. Rows display in the order you give them. A list of plain values uses each position, starting at 0, as its key.
 
 Keys and values display as plain text. `0` and `false` display as they are, a `null` value displays as an empty cell, and a nested object or list displays as JSON. Any other state, such as a string, fails the render.
 

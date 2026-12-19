@@ -24,7 +24,7 @@ filament.NewSchema(
 	}))
 ```
 
-The state may be a map, whose keys display in sorted order, or a slice of rows with `key` and `value`, such as `[]map[string]any{{"key": "og:type", "value": "website"}}` or a slice of structs with those JSON names. Rows display in the order you give them, so use rows to choose the order.
+The state may be a map, whose keys display in sorted order, or a slice of rows with `key` and `value`, such as `[]map[string]any{{"key": "og:type", "value": "website"}}` or a slice of structs with those JSON names. Rows display in the order you give them, so use rows to choose the order. A list of plain values uses each position, starting at 0, as its key.
 
 Keys and values display as plain text. `0` and `false` display as they are, a `nil` value displays as an empty cell, and a nested map or slice displays as JSON. Any other state, such as a string, fails the render.
 
