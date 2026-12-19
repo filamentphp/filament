@@ -32,5 +32,6 @@
 @import './text.css' layer(filament.components);
 @import './entry.css' layer(filament.components);
 @import './repeatable-table.css' layer(filament.components);
+@import './key-value-entry.css' layer(filament.components);
 @import './table.css' layer(filament.components);
 @import './unordered-list.css' layer(filament.components);
