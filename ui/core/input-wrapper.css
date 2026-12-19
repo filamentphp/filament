@@ -109,11 +109,19 @@
         @apply flex items-center gap-1;
     }
 
-    .fi-input-wrp-suffix:has(> &:last-child) {
+    /* A link has no padding of its own, so it gets some inside the frame. */
+    & .fi-btn-link {
+        @apply px-2;
+    }
+
+    /* Buttons sit as close to the divider as to the frame. */
+    .fi-input-wrp-suffix:has(> &:last-child),
+    .fi-input-wrp-prefix:not(.fi-inline):has(> &:last-child) {
         @apply pe-1;
     }
 
-    .fi-input-wrp-prefix:has(> &:first-child) {
+    .fi-input-wrp-prefix:has(> &:first-child),
+    .fi-input-wrp-suffix:not(.fi-inline):has(> &:first-child) {
         @apply ps-1;
     }
 }
