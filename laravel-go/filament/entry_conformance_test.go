@@ -71,6 +71,31 @@ func textEntriesConformancePage() *filament.Page {
 	})))
 }
 
+func keyValueEntriesConformancePage() *filament.Page {
+	return filament.NewPage("key-value-entries").Content(filament.NewSchema(
+		infolists.NewKeyValueEntry("meta"),
+		infolists.NewKeyValueEntry("settings").KeyLabel("Property").
+			ValueLabel(func(ctx *filament.Context) (string, error) {
+				rows, _ := ctx.EntryState().([]any)
+
+				return fmt.Sprintf("%d settings", len(rows)), nil
+			}).
+			InlineLabel(true).URL("/settings").Tooltip("All settings"),
+		infolists.NewKeyValueEntry("missing").Default(map[string]any{"fallback": "yes"}),
+		infolists.NewKeyValueEntry("empty").Placeholder("Nothing").EmptyTooltip("None yet"),
+		infolists.NewKeyValueEntry("meta").Key("override").
+			State(func(*filament.Context) (any, error) { return map[string]string{"b": "B", "a": "A"}, nil }).
+			AlignEnd(),
+	).Subject(filament.NewMapSubject(map[string]any{
+		"meta": map[string]any{"1": "one", "archived": false, "nested": map[string]any{"mode": "dark/light"}, "notes": nil, "zero": 0},
+		"settings": []any{
+			map[string]any{"key": "2", "value": "two"},
+			map[string]any{"key": 1, "value": "one"},
+		},
+		"empty": map[string]any{},
+	})))
+}
+
 func repeatableEntriesConformancePage() *filament.Page {
 	return filament.NewPage("repeatable-entries").Content(filament.NewSchema(
 		infolists.NewRepeatableEntry("account.teams").Grid(2).Columns(2).AboveLabel("Our teams").Schema([]filament.Component{
