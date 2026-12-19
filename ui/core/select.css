@@ -196,6 +196,8 @@ select.fi-input.fi-select-input {
 
     width: var(--anchor-width);
     max-height: min(var(--fi-select-max-height), var(--available-height));
+    /* Scrolling past the end of the list neither bounces the options nor scrolls the page behind them. */
+    overscroll-behavior: none;
     border: 0;
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
     box-shadow: var(--fi-overlay-shadow);
@@ -213,15 +215,22 @@ select.fi-input.fi-select-input {
     &[data-ending-style] {
         transition-duration: var(--fi-motion-exit-duration);
     }
+
+    /* Options scrolled into view by the keyboard stop below the search box. */
+    &:has(> .fi-select-input-search-ctn) {
+        scroll-padding-top: calc(
+            var(--fi-control-min-height) + var(--fi-option-list-padding)
+        );
+    }
 }
 
+/* The search box stays at the top while the options scroll beneath it. */
 .fi-select-input-search-ctn {
-    @apply px-fi-control-inline py-fi-control-block;
+    @apply bg-fi-surface px-fi-control-inline py-fi-control-block sticky top-0 z-10;
 
     min-height: var(--fi-control-min-height);
     border: 0;
     border-bottom: var(--fi-border-width) solid var(--fi-divider-subtle-color);
-    background: transparent;
     color: var(--fi-text-color);
     font: inherit;
     font-size: var(--fi-font-size-body);
