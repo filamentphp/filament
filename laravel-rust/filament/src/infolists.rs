@@ -1,9 +1,11 @@
 //! Infolists: read-only entries in ordinary [schemas](crate::Schema).
 //!
-//! Use [`TextEntry`] for plain text, [`RepeatableEntry`] for collections, or build a custom entry with [`Entry::custom`]
-//! and [`entry_builders!`](crate::entry_builders).
+//! Use [`TextEntry`] for plain text, [`KeyValueEntry`] for named values, [`RepeatableEntry`] for
+//! collections, or build a custom entry with [`Entry::custom`] and
+//! [`entry_builders!`](crate::entry_builders).
 
 mod entry;
+mod key_value_entry;
 mod repeatable_entry;
 mod text_entry;
 
@@ -18,6 +20,7 @@ use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::Hint;
 
 pub use entry::Entry;
+pub use key_value_entry::KeyValueEntry;
 pub use repeatable_entry::{RepeatableEntry, RepeatableState};
 pub use text_entry::{FormattedState, TextEntry};
 

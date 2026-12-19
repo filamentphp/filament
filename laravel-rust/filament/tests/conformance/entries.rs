@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
-use filament::infolists::{Entry, RepeatableEntry, TextEntry};
+use filament::infolists::{Entry, KeyValueEntry, RepeatableEntry, TextEntry};
 use filament::schemas::{Breakpoint, Component, CustomComponent, Section, TableColumn};
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, Page, Schema,
@@ -234,6 +234,37 @@ pub(super) fn text() -> Page {
     }));
 
     Page::new("text-entries").content(schema)
+}
+
+pub(super) fn key_value() -> Page {
+    let schema = Schema::new(vec![
+        KeyValueEntry::new("meta"),
+        KeyValueEntry::new("settings")
+            .key_label("Property")
+            .value_label(|context: Context| async move {
+                let count = context.entry_state().as_array().map_or(0, Vec::len);
+                Ok(format!("{count} settings"))
+            })
+            .inline_label(true)
+            .url("/settings")
+            .tooltip("All settings"),
+        KeyValueEntry::new("missing")
+            .default(json!({ "fallback": "yes" })),
+        KeyValueEntry::new("empty")
+            .placeholder("Nothing")
+            .empty_tooltip("None yet"),
+        KeyValueEntry::new("meta")
+            .key("override")
+            .state(|_| async { Ok(json!({ "a": "A", "b": "B" })) })
+            .align_end(),
+    ])
+    .subject(json!({
+        "meta": { "1": "one", "archived": false, "nested": { "mode": "dark/light" }, "notes": null, "zero": 0 },
+        "settings": [{ "key": "2", "value": "two" }, { "key": 1, "value": "one" }],
+        "empty": {}
+    }));
+
+    Page::new("key-value-entries").content(schema)
 }
 
 pub(super) fn repeatable() -> Page {
