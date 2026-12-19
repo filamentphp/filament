@@ -38,7 +38,7 @@
                                             },
                                             {
                                                 "key": "nested",
-                                                "value": "{\"mode\":\"dark/light\"}"
+                                                "value": "{\"mode\":\"dark/light\",\"sizes\":[1,2.5]}"
                                             },
                                             { "key": "notes", "value": null },
                                             { "key": "zero", "value": 0 }

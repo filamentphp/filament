@@ -259,7 +259,7 @@ pub(super) fn key_value() -> Page {
             .align_end(),
     ])
     .subject(json!({
-        "meta": { "1": "one", "archived": false, "nested": { "mode": "dark/light" }, "notes": null, "zero": 0 },
+        "meta": { "1": "one", "archived": false, "nested": { "mode": "dark/light", "sizes": [1.0, 2.5] }, "notes": null, "zero": 0 },
         "settings": [{ "key": "2", "value": "two" }, { "key": 1, "value": "one" }],
         "empty": {}
     }));

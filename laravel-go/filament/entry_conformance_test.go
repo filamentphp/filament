@@ -87,7 +87,7 @@ func keyValueEntriesConformancePage() *filament.Page {
 			State(func(*filament.Context) (any, error) { return map[string]string{"b": "B", "a": "A"}, nil }).
 			AlignEnd(),
 	).Subject(filament.NewMapSubject(map[string]any{
-		"meta": map[string]any{"1": "one", "archived": false, "nested": map[string]any{"mode": "dark/light"}, "notes": nil, "zero": 0},
+		"meta": map[string]any{"1": "one", "archived": false, "nested": map[string]any{"mode": "dark/light", "sizes": []any{1.0, 2.5}}, "notes": nil, "zero": 0},
 		"settings": []any{
 			map[string]any{"key": "2", "value": "two"},
 			map[string]any{"key": 1, "value": "one"},
