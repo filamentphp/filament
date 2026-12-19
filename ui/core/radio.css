@@ -33,6 +33,14 @@
         }
     }
 
+    /* Where an option's text runs to more lines, its radio centers on the label's first line. */
+    &.fi-fo-radio-cards .fi-fo-radio-label,
+    & .fi-fo-radio-label:has(.fi-fo-radio-label-description) {
+        & .fi-radio-input {
+            margin-block-start: calc((var(--fi-line-height-tight) - 1rem) / 2);
+        }
+    }
+
     & :where(.fi-fo-radio-label-description) {
         @apply text-fi-label block whitespace-pre-wrap;
 
@@ -46,6 +54,15 @@
             @apply items-center;
         }
 
+        /* An option with a description keeps a plain option's padding around its text. */
+        & .fi-fo-radio-label:has(.fi-fo-radio-label-description) {
+            @apply items-start;
+
+            padding-block: calc(
+                (var(--fi-control-min-height) - var(--fi-line-height-tight)) / 2
+            );
+        }
+
         & .fi-radio-input:focus-visible {
             outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
             box-shadow:
@@ -54,29 +71,32 @@
         }
     }
 
+    /* A card is a solid control like an input. Choosing it colors only its ring. */
     &.fi-fo-radio-cards .fi-fo-radio-label {
         @apply rounded-fi px-fi-control-inline py-fi-control-inline;
 
+        background-color: var(--fi-control-bg);
         outline: var(--fi-border-width) solid var(--fi-control-ring-color);
         box-shadow: var(--fi-control-shadow);
         transition:
-            background-color var(--fi-motion-duration) var(--fi-motion-easing),
             outline-color var(--fi-motion-duration) var(--fi-motion-easing),
             box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
 
+        /* A faint tint over the card's own fill, half the usual hover fill, in both themes. */
         &:where(:hover:not(:has([data-disabled]))) {
-            @apply bg-fi-hover;
-
             outline-color: var(--fi-control-hover-ring-color);
+            background-image: linear-gradient(
+                color-mix(in oklab, var(--fi-hover-fill) 50%, transparent),
+                color-mix(in oklab, var(--fi-hover-fill) 50%, transparent)
+            );
         }
 
         &:has([data-checked]) {
             outline-color: var(--fi-selected-indicator-color);
-            background-color: color-mix(
-                in oklab,
-                var(--fi-selected-indicator-color) 6%,
-                transparent
-            );
+        }
+
+        &:has([data-disabled]) {
+            background-color: var(--fi-control-disabled-bg);
         }
 
         &:has(:focus-visible) {
