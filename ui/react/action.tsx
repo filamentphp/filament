@@ -78,6 +78,8 @@ interface ButtonScope {
     componentKey?: string
     /** Replaces the button's label and styling, such as with an entry's value that runs the action. */
     content?: ReactNode
+    /** Draws buttons inside an input's frame in their color alone, without a fill. */
+    attached?: boolean
 }
 
 /** Lets a component arrange schema buttons without replacing their renderers or operations. */
@@ -782,10 +784,11 @@ export function Action({
             trigger: kind,
             icon,
             size,
-            outlined,
+            outlined: outlined || scope.attached,
             hiddenLabel,
             iconPosition,
-            iconSize,
+            // Inside an input's frame, icons match the built-in buttons'.
+            iconSize: iconSize ?? (scope.attached ? 'sm' : undefined),
             labeledFrom,
             badge,
             badgeColor,

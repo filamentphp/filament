@@ -103,54 +103,70 @@
 }
 
 .fi-input-wrp-actions {
-    @apply flex items-center gap-1;
+    @apply flex items-center;
+
+    /* Room for a divider with the same inset on each side as the affix's own. */
+    gap: calc(var(--spacing, 0.25rem) * 2 + var(--fi-border-width));
 
     & > .fi-sc > .fi-sc-item > .fi-sc {
-        @apply flex items-center gap-0;
+        @apply flex items-center;
+
+        gap: calc(var(--spacing, 0.25rem) * 2 + var(--fi-border-width));
     }
 
-    /* Attached buttons join into one strip, square where they meet each other or a divider. */
+    /* Attached buttons match the built-in copy, reveal and step buttons: inset evenly from the frame, as tall as they are, with corners concentric to the frame. They draw in their color alone. */
     & > .fi-sc .fi-btn:not(.fi-btn-link) {
-        border-radius: 0;
+        @apply min-h-0 px-2 py-0;
+
+        height: calc(
+            var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
+        );
+        border-radius: max(
+            0px,
+            calc(var(--fi-corner-radius) - var(--spacing, 0.25rem))
+        );
+        box-shadow: none;
+
+        &.fi-btn-icon-only {
+            @apply min-w-0 p-0;
+
+            width: calc(
+                var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
+            );
+        }
+
+        &:focus-visible {
+            outline-offset: calc(var(--fi-focus-width) * -1);
+        }
+
+        &:active:not(:disabled, [aria-disabled='true']) {
+            transform: none;
+        }
+    }
+
+    /* A divider between neighbouring buttons shows that each is its own action. It runs the frame's full height, like the affix's own. */
+    & > * + *,
+    & > .fi-sc > .fi-sc-item + .fi-sc-item,
+    & > .fi-sc > .fi-sc-item > .fi-sc > .fi-sc-item + .fi-sc-item {
+        position: relative;
+
+        &::before {
+            content: '';
+            position: absolute;
+            inset-inline-start: calc(
+                (var(--spacing, 0.25rem) + var(--fi-border-width)) * -1
+            );
+            top: 50%;
+            height: var(--fi-control-min-height);
+            translate: 0 -50%;
+            border-inline-start: var(--fi-border-width) solid
+                var(--fi-divider-color);
+        }
     }
 
     /* A link has no padding of its own, so it gets a text inset inside the frame. */
     & .fi-btn.fi-btn-link {
-        @apply px-fi-control-inline;
-    }
-
-    /* Attached buttons reach through the affix's inset to the frame's edge and the divider. Built-in buttons keep the inset. */
-    .fi-input-wrp-prefix > &:first-child > .fi-sc:first-child,
-    .fi-input-wrp-suffix:not(.fi-inline) > &:first-child > .fi-sc:first-child {
-        margin-inline-start: calc(var(--spacing, 0.25rem) * -1);
-    }
-
-    .fi-input-wrp-suffix > &:last-child > .fi-sc:last-child,
-    .fi-input-wrp-prefix:not(.fi-inline) > &:last-child > .fi-sc:last-child {
-        margin-inline-end: calc(var(--spacing, 0.25rem) * -1);
-    }
-
-    /* Corners at the frame's edge follow the frame. */
-    .fi-input-wrp-prefix
-        > &:first-child
-        > .fi-sc:first-child
-        > .fi-sc-item:first-child
-        > .fi-sc
-        > .fi-sc-item:first-child
-        > .fi-btn:not(.fi-btn-link) {
-        border-start-start-radius: var(--fi-corner-radius);
-        border-end-start-radius: var(--fi-corner-radius);
-    }
-
-    .fi-input-wrp-suffix
-        > &:last-child
-        > .fi-sc:last-child
-        > .fi-sc-item:last-child
-        > .fi-sc
-        > .fi-sc-item:last-child
-        > .fi-btn:not(.fi-btn-link) {
-        border-start-end-radius: var(--fi-corner-radius);
-        border-end-end-radius: var(--fi-corner-radius);
+        @apply px-2;
     }
 
     /* Buttons sit as close to the divider as to the frame. */
