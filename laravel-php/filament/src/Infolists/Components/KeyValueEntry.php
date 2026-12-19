@@ -6,6 +6,7 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use LogicException;
+use stdClass;
 use Stringable;
 
 /**
@@ -54,6 +55,10 @@ class KeyValueEntry extends Entry
             return null;
         }
 
+        if ($state instanceof stdClass) {
+            $state = (array) $state;
+        }
+
         if (! is_iterable($state)) {
             throw new LogicException('A key-value entry requires a map of keys to values or a list of rows.');
         }
@@ -63,8 +68,7 @@ class KeyValueEntry extends Entry
 
         if (static::isListOfRows($state)) {
             foreach ($state as $row) {
-                $row = (array) $row;
-                $rows[] = static::row($row['key'] ?? null, $row['value'] ?? null);
+                $rows[] = static::row(data_get($row, 'key'), data_get($row, 'value'));
             }
         } else {
             foreach ($state as $key => $value) {

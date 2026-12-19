@@ -5,6 +5,7 @@ use Filament\Expression;
 use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Schema;
 use Illuminate\Http\Request;
+use Illuminate\Support\Fluent;
 use Illuminate\Support\HtmlString;
 
 function renderKeyValueEntry(KeyValueEntry $entry, array $subject = []): object
@@ -28,6 +29,16 @@ it('reads rows from collections, keeps text plain and passes the rows to present
         ->and($props->valueLabel)->toBe('["Ä","a/b"]')
         ->and($props->state)->toBeNull();
 });
+
+it('reads decoded JSON objects and rows of `Arrayable` objects', function (mixed $state): void {
+    $entry = KeyValueEntry::make('meta')->state($state);
+
+    expect($entry->getState(new Context(Request::create('/'))))->toBe([['key' => 'a', 'value' => 1]]);
+})->with([
+    'decoded JSON object' => [json_decode('{"a":1}')],
+    'fluent rows' => [[new Fluent(['key' => 'a', 'value' => 1])]],
+    'collection rows' => [collect([collect(['key' => 'a', 'value' => 1])])],
+]);
 
 it('returns the rows from `getState()`', function (): void {
     $entry = KeyValueEntry::make('meta')->state([['key' => 7, 'value' => true]]);
