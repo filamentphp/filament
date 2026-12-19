@@ -1,0 +1,136 @@
+{
+    "description": "Key-value entries send named values as ordered rows of plain values. Integer keys become text, zero, false and null values keep their rows, and nested values become JSON text. A missing collection uses the default, and an empty one shows the placeholder. Labels, links and tooltips work as on other entries.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/key-value-entries",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "key-value-entry",
+                                    "props": {
+                                        "label": "Meta",
+                                        "state": null,
+                                        "placeholder": "No entries",
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "keyLabel": "Key",
+                                        "valueLabel": "Value",
+                                        "rows": [
+                                            { "key": "1", "value": "one" },
+                                            {
+                                                "key": "archived",
+                                                "value": false
+                                            },
+                                            {
+                                                "key": "nested",
+                                                "value": "{\"mode\":\"dark/light\"}"
+                                            },
+                                            { "key": "notes", "value": null },
+                                            { "key": "zero", "value": 0 }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "key-value-entry",
+                                    "props": {
+                                        "label": "Settings",
+                                        "state": null,
+                                        "placeholder": "No entries",
+                                        "hiddenLabel": false,
+                                        "inlineLabel": true,
+                                        "alignment": "start",
+                                        "tooltip": "All settings",
+                                        "url": "/settings",
+                                        "openUrlInNewTab": false,
+                                        "keyLabel": "Property",
+                                        "valueLabel": "2 settings",
+                                        "rows": [
+                                            { "key": "2", "value": "two" },
+                                            { "key": "1", "value": "one" }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "key-value-entry",
+                                    "props": {
+                                        "label": "Missing",
+                                        "state": null,
+                                        "placeholder": "No entries",
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "keyLabel": "Key",
+                                        "valueLabel": "Value",
+                                        "rows": [
+                                            {
+                                                "key": "fallback",
+                                                "value": "yes"
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "key-value-entry",
+                                    "props": {
+                                        "label": "Empty",
+                                        "state": null,
+                                        "placeholder": "Nothing",
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "emptyTooltip": "None yet",
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "keyLabel": "Key",
+                                        "valueLabel": "Value",
+                                        "rows": []
+                                    }
+                                },
+                                {
+                                    "type": "key-value-entry",
+                                    "key": "override",
+                                    "props": {
+                                        "label": "Meta",
+                                        "state": null,
+                                        "placeholder": "No entries",
+                                        "hiddenLabel": false,
+                                        "inlineLabel": false,
+                                        "alignment": "end",
+                                        "tooltip": null,
+                                        "url": null,
+                                        "openUrlInNewTab": false,
+                                        "keyLabel": "Key",
+                                        "valueLabel": "Value",
+                                        "rows": [
+                                            { "key": "a", "value": "A" },
+                                            { "key": "b", "value": "B" }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}
