@@ -61,15 +61,6 @@ pub(super) struct KeyValueSettings {
     value_label: Prop<String>,
 }
 
-impl Default for KeyValueSettings {
-    fn default() -> Self {
-        Self {
-            key_label: Prop::fixed(KEY_LABEL.to_owned()),
-            value_label: Prop::fixed(VALUE_LABEL.to_owned()),
-        }
-    }
-}
-
 impl KeyValueSettings {
     /// Converts a map or a list of rows into ordered rows, or `null` when there are none.
     pub(super) fn normalize(state: Value) -> laravel::Result<Value> {
@@ -85,10 +76,12 @@ impl KeyValueSettings {
             {
                 items
                     .into_iter()
-                    .map(|item| {
-                        let mut item = item.as_object().cloned().unwrap_or_default();
-                        let key = item.remove("key").unwrap_or_default();
-                        row(key, item.remove("value").unwrap_or_default())
+                    .map(|item| match item {
+                        Value::Object(mut item) => row(
+                            item.remove("key").unwrap_or_default(),
+                            item.remove("value").unwrap_or_default(),
+                        ),
+                        _ => row(Value::Null, Value::Null),
                     })
                     .collect::<laravel::Result<Vec<_>>>()?
             }
@@ -132,6 +125,15 @@ impl KeyValueSettings {
     }
 }
 
+impl Default for KeyValueSettings {
+    fn default() -> Self {
+        Self {
+            key_label: Prop::fixed(KEY_LABEL.to_owned()),
+            value_label: Prop::fixed(VALUE_LABEL.to_owned()),
+        }
+    }
+}
+
 fn row(key: Value, value: Value) -> laravel::Result<Value> {
     let key = match key {
         Value::String(key) => key,
@@ -143,9 +145,38 @@ fn row(key: Value, value: Value) -> laravel::Result<Value> {
         }
     };
     let value = match value {
-        Value::Array(_) | Value::Object(_) => Value::String(value.to_string()),
+        Value::Array(_) | Value::Object(_) => {
+            Value::String(whole_floats_as_integers(value).to_string())
+        }
         value => browser_number(value),
     };
 
     Ok(json!({ "key": key, "value": value }))
+}
+
+/// Writes `1.0` as `1` in nested JSON, as Laravel PHP and Laravel Go do.
+fn whole_floats_as_integers(value: Value) -> Value {
+    match value {
+        Value::Number(number) => match number.as_f64() {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "the value is a whole number within the `i64` range"
+            )]
+            Some(float)
+                if number.is_f64()
+                    && float.fract() == 0.0
+                    && float.abs() < 9_223_372_036_854_775_808.0 =>
+            {
+                Value::from(float as i64)
+            }
+            _ => Value::Number(number),
+        },
+        Value::Array(items) => items.into_iter().map(whole_floats_as_integers).collect(),
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(key, value)| (key, whole_floats_as_integers(value)))
+                .collect(),
+        ),
+        value => value,
+    }
 }
