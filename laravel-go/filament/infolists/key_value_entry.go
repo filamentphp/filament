@@ -145,6 +145,9 @@ func rowKey(key any) (string, error) {
 		if _, err := key.Int64(); err == nil {
 			return key.String(), nil
 		}
+		if _, err := strconv.ParseUint(key.String(), 10, 64); err == nil {
+			return key.String(), nil
+		}
 	}
 
 	return "", errors.New("filament: each key-value row requires a string or integer key")
