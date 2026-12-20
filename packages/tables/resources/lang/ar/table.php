@@ -7,9 +7,29 @@ return [
     'column_manager' => [
         'heading' => 'الأعمدة',
 
+        'position' => 'الموضع :position من :count.',
+
+        'position_in_group' => 'الموضع :position من :count في :group.',
+
+        'reordered' => 'تم نقل :column إلى الموضع :position من :count.',
+
+        'reordered_deferred' => 'تم نقل :column إلى الموضع :position من :count. طبّق الأعمدة لحفظ تغييراتك.',
+
+        'reordered_in_group' => 'تم نقل :column إلى الموضع :position من :count في :group.',
+
+        'reordered_in_group_deferred' => 'تم نقل :column إلى الموضع :position من :count في :group. طبّق الأعمدة لحفظ تغييراتك.',
+
         'actions' => [
             'apply' => [
                 'label' => 'تطبيق الأعمدة',
+            ],
+
+            'move_up' => [
+                'label' => 'تحريك :column لأعلى',
+            ],
+
+            'move_down' => [
+                'label' => 'تحريك :column لأسفل',
             ],
 
             'reset' => [
@@ -39,6 +59,13 @@ return [
             'searching_message' => 'جارٍ البحث...',
 
             'search_prompt' => 'ابدأ الكتابة للبحث...',
+        ],
+
+        'editable' => [
+            'saving' => 'جارٍ حفظ التغيير...',
+            'saved' => 'تم حفظ التغيير.',
+            'failure' => 'تعذر تأكيد الحفظ. يرجى تحديث الصفحة قبل المحاولة مرة أخرى.',
+            'unavailable' => 'لم يعد بالإمكان تعديل هذا العنصر.',
         ],
 
         'text' => [
@@ -115,6 +142,14 @@ return [
 
         'enable_reordering' => [
             'label' => 'إعادة ترتيب السجلات',
+        ],
+
+        'move_record_up' => [
+            'label' => 'تحريك :label لأعلى',
+        ],
+
+        'move_record_down' => [
+            'label' => 'تحريك :label لأسفل',
         ],
 
         'filter' => [
@@ -215,6 +250,11 @@ return [
     ],
 
     'reorder_indicator' => 'قم بسحب وإسقاط السجلات بالترتيب.',
+
+    'reordering' => [
+        'position' => ':label، الموضع :position من :count.',
+        'moved' => 'تم نقل :label إلى الموضع :position من :count.',
+    ],
 
     'selection_indicator' => [
         'selected_count' => '{1} تم تحديد سجل واحد|{2} تم تحديد سجلين|[3,10] تم تحديد :count سجلات|[11,*] تم تحديد :count سجلاً',
