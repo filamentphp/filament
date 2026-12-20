@@ -6,6 +6,7 @@ use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\RichEditor\SlashCommand;
 use Filament\Pages\Page;
 use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\Forms\RichEditor\MinimalControlsCalloutBlock;
 
 class RichEditorSlashCommandsBrowserTest extends Page
 {
@@ -27,10 +28,13 @@ class RichEditorSlashCommandsBrowserTest extends Page
                 RichEditor::make('content')
                     ->label('Content')
                     ->toolbarButtons([['bold']])
+                    ->customBlocks([MinimalControlsCalloutBlock::class])
                     ->slashCommands([
                         SlashCommand::make('h2')
                             ->label('Section heading'),
                         'Lists' => ['bulletList'],
+                        'link',
+                        MinimalControlsCalloutBlock::class,
                         SlashCommand::make('divider')
                             ->label('Divider line')
                             ->jsHandler('$getEditor()?.chain().focus().setHorizontalRule().run()'),

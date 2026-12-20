@@ -2730,6 +2730,26 @@ describe('browser interactions', function (): void {
             ->assertNoAccessibilityIssues();
     });
 
+    it('can run slash commands that open the link and custom block modals', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $content = '[data-testid="slash-commands-rich-editor"] [role="textbox"]';
+
+        visit('/rich-editor-slash-commands-browser-test')
+            ->click($content)
+            ->keys(':focus', ['/', 'l', 'i', 'n', 'k', 'Enter'])
+            ->assertPresent('[role="dialog"] input:focus')
+            ->keys(':focus', [...str_split('https://filamentphp.com'), 'Enter'])
+            ->assertPresent($content . ' a[href="https://filamentphp.com"]')
+            ->click($content)
+            ->keys(':focus', ['End', 'Enter', '/', 'c', 'a', 'l', 'l', 'Enter'])
+            ->assertPresent('[data-testid="minimal-controls-message-input"]')
+            ->type('[data-testid="minimal-controls-message-input"]', 'Inserted from a slash command')
+            ->keys('[data-testid="minimal-controls-message-input"]', 'Enter')
+            ->assertSeeIn($content . ' [data-testid="rich-editor-custom-block"]', 'Inserted from a slash command')
+            ->assertNoSmoke();
+    });
+
     it('keeps the typed text when slash commands are dismissed with Escape', function (): void {
         $this->actingAs(User::factory()->create());
 
