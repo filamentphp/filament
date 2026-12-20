@@ -204,7 +204,7 @@ class PartialsComponentHook extends ComponentHook
 
         if (! empty($discoveredChildren)) {
             $previousChildren = store($this->component)->get('previousChildren', []);
-            store($this->component)->set('previousChildren', array_merge($previousChildren, $discoveredChildren));
+            store($this->component)->set('previousChildren', array_replace($previousChildren, $discoveredChildren));
         }
 
         $context->addEffect('partials', $partials);
