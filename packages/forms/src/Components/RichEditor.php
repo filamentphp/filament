@@ -1555,7 +1555,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
             return SlashCommand::make($command::getId())
                 ->label($command::getLabel())
                 ->icon($command::getIcon())
-                ->jsHandler('$wire.mountAction(\'customBlock\', { editorSelection, id: ' . Js::from($command::getId()) . ', mode: \'insert\' }, { schemaComponent: ' . Js::from($this->getKey()) . ' })')
+                ->jsHandler('$wire.mountAction(\'customBlock\', { editorSelection, id: ' . Js::from($command::getId()) . ", mode: 'insert' }, { schemaComponent: " . Js::from($this->getKey()) . ' })')
                 ->editor($this);
         }
 

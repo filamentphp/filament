@@ -27,9 +27,9 @@ use Filament\Tests\Fixtures\Models\UserWithJsonAccessor;
 use Filament\Tests\Fixtures\RichEditor\TestRichContentPlugin;
 use Filament\Tests\Fixtures\RichEditor\TestRichContentPluginWithoutToolbarButtons;
 use Filament\Tests\TestCase;
-use Illuminate\Support\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -1214,7 +1214,7 @@ describe('configuration and state', function (): void {
                 'name' => 'callout',
                 'label' => MinimalControlsCalloutBlock::getLabel(),
             ])
-                ->and($commands[0]['jsHandler'])->toContain('$wire.mountAction(\'customBlock\'', '"callout"', 'mode: \'insert\'');
+                ->and($commands[0]['jsHandler'])->toContain('$wire.mountAction(\'customBlock\'', '"callout"', "mode: 'insert'");
         });
 
         it('throws an exception for a slash command that cannot be found', function () use ($getEditor): void {

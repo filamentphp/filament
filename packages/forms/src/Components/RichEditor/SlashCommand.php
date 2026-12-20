@@ -11,8 +11,6 @@ use Illuminate\Support\Js;
 
 class SlashCommand extends Component
 {
-    protected string $name;
-
     protected string | Htmlable | Closure | null $label = null;
 
     protected string | BackedEnum | Htmlable | Closure | null $icon = null;
@@ -28,10 +26,7 @@ class SlashCommand extends Component
 
     protected string $evaluationIdentifier = 'command';
 
-    final public function __construct(string $name)
-    {
-        $this->name = $name;
-    }
+    final public function __construct(protected string $name) {}
 
     public static function make(string $name): static
     {
