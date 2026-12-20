@@ -336,7 +336,7 @@ Keep lazy loading enabled if you need fresh data or opening arguments. Preloadin
 
 ## Presenting a slideover
 
-Use `slideOver()` to slide the modal in from the right in left-to-right layouts or the left in right-to-left layouts. Use `slideOverPosition(SlideOverPosition::Start)` to open it from the opposite side:
+Use `slideOver()` to slide the modal in from the right in left-to-right layouts or the left in right-to-left layouts. Its header and footer actions always stay in view while the content scrolls. Use `slideOverPosition(SlideOverPosition::Start)` to open it from the opposite side:
 
 ```php
 use Filament\Actions\Action;

@@ -31,6 +31,35 @@ import { Icon, hasIcon } from './icon'
 export const modalFieldSelector =
     ':is(input:not([type="hidden"]), textarea, select, [role="combobox"], [role="radio"][tabindex="0"]):not(:disabled, [aria-disabled="true"], [aria-hidden="true"])'
 
+/** Marks whether content sits above or below a modal's visible area, so its sticky header and footer show a divider only while content scrolls beneath them. */
+function trackScrolledContent(element: HTMLElement | null) {
+    if (!element) return
+    const update = () => {
+        element.toggleAttribute('data-fi-content-above', element.scrollTop > 0)
+        element.toggleAttribute(
+            'data-fi-content-below',
+            Math.ceil(element.scrollTop + element.clientHeight) <
+                element.scrollHeight,
+        )
+    }
+    // Content growing or shrinking changes the scroll height without a scroll.
+    const resizes = new ResizeObserver(update)
+    const observe = () => {
+        resizes.disconnect()
+        resizes.observe(element)
+        for (const child of element.children) resizes.observe(child)
+    }
+    const children = new MutationObserver(observe)
+    observe()
+    children.observe(element, { childList: true })
+    element.addEventListener('scroll', update, { passive: true })
+    return () => {
+        resizes.disconnect()
+        children.disconnect()
+        element.removeEventListener('scroll', update)
+    }
+}
+
 function AlertRoot({
     closeOnOutsidePress,
     ...props
@@ -147,8 +176,14 @@ export function Modal({
                             }
                             data-fi-width={width}
                             data-fi-alignment={alignment}
-                            data-fi-sticky-header={stickyHeader || undefined}
-                            data-fi-sticky-footer={stickyFooter || undefined}
+                            // A slide-over always keeps its heading and actions in view.
+                            data-fi-sticky-header={
+                                stickyHeader || slideOver || undefined
+                            }
+                            data-fi-sticky-footer={
+                                stickyFooter || slideOver || undefined
+                            }
+                            ref={trackScrolledContent}
                             finalFocus={finalFocus}
                             initialFocus={initialFocus}
                             aria-label={heading.trim() ? undefined : 'Details'}

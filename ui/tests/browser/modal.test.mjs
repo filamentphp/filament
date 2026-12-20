@@ -125,7 +125,7 @@ test('an uncontrolled modal without tabbable children keeps keyboard scrolling i
     await page.waitForFunction(() => window.scrollY === 0)
 })
 
-test('a customized slideover pins its actions and dismisses only the targeted dialog', async (context) => {
+test('a customized slideover pins its actions, divides them only from scrolled content and dismisses only the targeted dialog', async (context) => {
     const page = await renderWorkspace(context, { width: 960, height: 568 })
     await page.evaluate(() => (document.documentElement.dir = 'rtl'))
     const trigger = page.getByRole('button', { name: 'History' })
@@ -138,6 +138,11 @@ test('a customized slideover pins its actions and dismisses only the targeted di
     await expect(search).toBeFocused()
     await expect(dialog.getByText('Workspace', { exact: true })).toBeVisible()
     await expect(restore).toBeInViewport({ ratio: 1 })
+    const header = dialog.locator('.fi-modal-header')
+    const footer = dialog.locator('.fi-modal-footer')
+    const transparent = 'rgba(0, 0, 0, 0)'
+    await expect(header).toHaveCSS('border-bottom-color', transparent)
+    await expect(footer).not.toHaveCSS('border-top-color', transparent)
     const panel = await dialog.boundingBox()
     assert.equal(panel.x + panel.width, page.viewportSize().width)
     assert.equal(panel.width, 24 * 16)
@@ -160,6 +165,8 @@ test('a customized slideover pins its actions and dismisses only the targeted di
 
     await page.keyboard.press('End')
     await expect(dialog.getByText('Revision 40')).toBeInViewport({ ratio: 1 })
+    await expect(header).not.toHaveCSS('border-bottom-color', transparent)
+    await expect(footer).toHaveCSS('border-top-color', transparent)
     await expect(close).toBeInViewport({ ratio: 1 })
     await page.keyboard.press('Tab')
     await expect(close).toBeFocused()
@@ -167,11 +174,16 @@ test('a customized slideover pins its actions and dismisses only the targeted di
     await expect(trigger).toBeFocused()
 })
 
-test('a slide-over follows the draft width and position and respects physical alignment', async (context) => {
+test('a slide-over follows the draft width and position, respects physical alignment and pins its header and footer', async (context) => {
     const editor = modalButton('settings.edit')
     const modal = editor.surfaces.modal
     modal.content = surfaceContent({ name: 'Ada' }, [surfaceField()])
-    Object.assign(modal.props, { slideOver: true, alignment: 'right' })
+    Object.assign(modal.props, {
+        slideOver: true,
+        stickyHeader: false,
+        stickyFooter: false,
+        alignment: 'right',
+    })
     const wide = { eq: [{ state: 'name' }, { value: 'Wide' }] }
     modal.expressions = {
         width: { if: [wide, { value: '5xl' }, { value: 'sm' }] },
@@ -192,6 +204,14 @@ test('a slide-over follows the draft width and position and respects physical al
     await edit.click()
     await expect(dialog).toHaveCSS('width', '384px')
     assert.equal((await dialog.boundingBox()).x, 896)
+    await expect(dialog.locator('.fi-modal-header')).toHaveCSS(
+        'position',
+        'sticky',
+    )
+    const footer = dialog.locator('.fi-modal-footer')
+    await expect(footer).toHaveCSS('position', 'sticky')
+    const footerBounds = await footer.boundingBox()
+    assert.equal(footerBounds.y + footerBounds.height, 720)
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await page.getByRole('textbox').fill('Wide')
