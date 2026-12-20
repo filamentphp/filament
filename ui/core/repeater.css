@@ -107,9 +107,9 @@
         }
     }
 
-    /* Small ghost buttons, like an input's attached actions. */
+    /* Small square ghost buttons, like an input's attached actions. Actions with a label keep their own size. */
     & .fi-fo-repeater-item-handle,
-    & .fi-fo-repeater-item-action {
+    & .fi-fo-repeater-item-action.fi-btn-icon-only {
         @apply min-h-0 min-w-0 p-0;
 
         width: calc(var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2);
@@ -237,7 +237,7 @@
         }
 
         & .fi-fo-repeater-item-handle,
-        & .fi-fo-repeater-item-action {
+        & .fi-fo-repeater-item-action.fi-btn-icon-only {
             @apply min-h-0 min-w-0 p-0;
 
             width: calc(
@@ -524,7 +524,7 @@
             }
 
             & .fi-fo-repeater-item-handle,
-            & .fi-fo-repeater-item-action {
+            & .fi-fo-repeater-item-action.fi-btn-icon-only {
                 @apply min-h-0 min-w-0 p-0;
 
                 width: calc(
