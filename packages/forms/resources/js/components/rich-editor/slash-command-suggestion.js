@@ -184,6 +184,10 @@ export default ({ commands, noSlashCommandSearchResultsMessage }) => ({
                 if (isDismissed) return false
 
                 if (props.event.key === 'Escape') {
+                    // Stop Escape reaching a modal or slide-over that contains the editor, so that
+                    // dismissing the menu does not also close it.
+                    props.event.stopPropagation()
+
                     removeDropdown()
                     isDismissed = true
 
