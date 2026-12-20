@@ -20,6 +20,7 @@ import { validationMessages } from '../core/object'
 import { useComponentColor } from './colors'
 import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
+import { TableCellErrors } from './repeatable-table'
 import { textColors } from './text'
 
 /** The field settings a standalone control, such as `TextInput`, passes on to its wrapper. */
@@ -252,43 +253,47 @@ export function FieldWrapper({
                         {helperText}
                     </FieldDescription>
                 ))}
-            {errors.length > 0 && slots.aboveErrorMessage}
-            {errors.length > 1 &&
-                (group ? (
-                    <ul
-                        id={field.errorId}
-                        className="fi-fo-field-wrp-error-list"
-                    >
-                        {errorItems}
-                    </ul>
-                ) : (
-                    <FieldError
-                        id={field.errorId}
-                        match
-                        className="fi-fo-field-wrp-error-list"
-                        render={<ul />}
-                    >
-                        {errorItems}
-                    </FieldError>
-                ))}
-            {errors.length === 1 &&
-                (group ? (
-                    <p
-                        id={field.errorId}
-                        className="fi-fo-field-wrp-error-message"
-                    >
-                        {errorMessage(errors[0])}
-                    </p>
-                ) : (
-                    <FieldError
-                        id={field.errorId}
-                        match
-                        className="fi-fo-field-wrp-error-message"
-                    >
-                        {errorMessage(errors[0])}
-                    </FieldError>
-                ))}
-            {errors.length > 0 && slots.belowErrorMessage}
+            {errors.length > 0 && (
+                <TableCellErrors>
+                    {slots.aboveErrorMessage}
+                    {errors.length > 1 &&
+                        (group ? (
+                            <ul
+                                id={field.errorId}
+                                className="fi-fo-field-wrp-error-list"
+                            >
+                                {errorItems}
+                            </ul>
+                        ) : (
+                            <FieldError
+                                id={field.errorId}
+                                match
+                                className="fi-fo-field-wrp-error-list"
+                                render={<ul />}
+                            >
+                                {errorItems}
+                            </FieldError>
+                        ))}
+                    {errors.length === 1 &&
+                        (group ? (
+                            <p
+                                id={field.errorId}
+                                className="fi-fo-field-wrp-error-message"
+                            >
+                                {errorMessage(errors[0])}
+                            </p>
+                        ) : (
+                            <FieldError
+                                id={field.errorId}
+                                match
+                                className="fi-fo-field-wrp-error-message"
+                            >
+                                {errorMessage(errors[0])}
+                            </FieldError>
+                        ))}
+                    {slots.belowErrorMessage}
+                </TableCellErrors>
+            )}
         </div>
     )
 

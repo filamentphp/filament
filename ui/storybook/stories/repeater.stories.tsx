@@ -10,6 +10,7 @@ import {
     select,
     textInput,
 } from './support/schema'
+import { rejectWith } from './support/server'
 
 const tasks = {
     tasks: ['design', 'build', 'launch'],
@@ -129,8 +130,17 @@ export const Simple: Story = {
     ),
 }
 
-/** `table` lays rows out under one heading per field. */
+/** `table` lays rows out under one heading per field. Saving rejects a quantity twice and a price, to show cells' errors. */
 export const Table: Story = {
+    parameters: {
+        server: rejectWith({
+            'lines.two.quantity': [
+                'Order at most 10.',
+                'Order in multiples of 5.',
+            ],
+            'lines.three.price': 'Hosting is billed at $59 a month.',
+        }),
+    },
     render: () => (
         <SchemaStory
             wide
@@ -216,6 +226,9 @@ export const Table: Story = {
             ]}
         />
     ),
+    play: async ({ canvas, userEvent }) => {
+        await userEvent.click(canvas.getByRole('button', { name: 'Save' }))
+    },
 }
 
 /** `grid` places rows in columns. */
