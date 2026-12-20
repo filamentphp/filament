@@ -85,11 +85,45 @@
     }
 }
 
+/* The header's buttons eat into its padding, so their icons sit close to the content's edge rather than the header's. */
 .fi-fo-repeater-item-header {
-    @apply gap-fi-action px-fi-group flex min-w-0 items-center py-3;
+    @apply flex min-w-0 items-center p-2;
 
     & > .fi-fo-repeater-item-header-end-actions {
         @apply ms-auto;
+    }
+
+    & > .fi-fo-repeater-item-header-start-actions,
+    & > .fi-fo-repeater-item-header-end-actions {
+        @apply gap-0.5;
+
+        /* Buttons kept only for screen readers take no room. */
+        & > .fi-sc:not(:has(.fi-btn:not(.fi-fo-repeater-item-hidden-action))) {
+            @apply contents;
+
+            & > .fi-sc-item {
+                @apply contents;
+            }
+        }
+    }
+
+    /* Small ghost buttons, like an input's attached actions. */
+    & .fi-fo-repeater-item-handle,
+    & .fi-fo-repeater-item-action {
+        @apply min-h-0 min-w-0 p-0;
+
+        width: calc(var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2);
+        height: calc(
+            var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
+        );
+        border-radius: max(
+            0px,
+            calc(var(--fi-corner-radius) - var(--spacing, 0.25rem))
+        );
+
+        & .fi-icon {
+            @apply size-4;
+        }
     }
 }
 
@@ -98,7 +132,13 @@
 }
 
 .fi-fo-repeater-item-header-label {
-    @apply text-fi-label text-fi-body m-0 min-w-0;
+    @apply text-fi-label text-fi-body m-0 min-w-0 px-1;
+
+    /* Without buttons before it, the label lines up with the content. */
+    &:first-child,
+    .fi-fo-repeater-item-header-start-actions:empty + & {
+        @apply ps-2;
+    }
 
     font-weight: var(--font-weight-medium, 500);
 
@@ -274,6 +314,10 @@
 
 .fi-fo-repeater-item-actions {
     @apply gap-fi-action flex flex-wrap items-center;
+
+    &.fi-fo-repeater-item-header {
+        @apply gap-1;
+    }
 
     & > .fi-fo-repeater-item-header-end-actions {
         @apply ms-auto;
