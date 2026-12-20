@@ -125,3 +125,24 @@ it('preserves disabled row checkboxes at the selection limit', function (): void
         ->assertScript('JSON.parse(document.querySelector(\'[data-testid="submitted-keys"]\').textContent).sort((first, second) => Number(first) - Number(second))', array_values(array_map(strval(...), $posts->skip(1)->modelKeys())))
         ->assertNoSmoke();
 });
+
+it('uses the plural form of the locale for the count of selected records', function (): void {
+    Artisan::call('filament:assets');
+    app()->setLocale('ru');
+    $this->actingAs(User::factory()->create());
+    $posts = Post::factory()->count(5)->create(['is_published' => true]);
+    $page = visit('/table-query-selection-browser-test?pageSize=5');
+
+    $page->click('thead input[type="checkbox"]')
+        ->assertSee('Выбрано 5 записей');
+
+    $page->click('tbody input[type="checkbox"][value="' . $posts[0]->id . '"]')
+        ->assertSee('Выбраны 4 записи');
+
+    foreach ($posts->slice(1, 3) as $post) {
+        $page->click('tbody input[type="checkbox"][value="' . $post->id . '"]');
+    }
+
+    $page->assertSee('Выбрана 1 запись')
+        ->assertNoSmoke();
+});

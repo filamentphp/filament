@@ -1,5 +1,5 @@
 // https://github.com/laravel/framework/blob/5299c22321c0f1ea8ff770b84a6c6469c4d6edec/src/Illuminate/Translation/MessageSelector.php#L15
-export default (text, number, variables) => {
+export default (text, number, variables, locale = 'en') => {
     const extract = (segments, number) => {
         for (const part of segments) {
             const line = extractFromString(part, number)
@@ -81,8 +81,168 @@ export default (text, number, variables) => {
 
     segments = stripConditions(segments)
 
+    const pluralIndex = getPluralIndex(locale, number)
+
     return replace(
-        segments.length > 1 && number > 1 ? segments[1] : segments[0],
+        segments.length === 1 || segments[pluralIndex] === undefined
+            ? segments[0]
+            : segments[pluralIndex],
         variables,
     )
+}
+
+// https://github.com/laravel/framework/blob/f0d2a18ff7f856fc4b7a3a902af1829aa1b5c29f/src/Illuminate/Translation/MessageSelector.php#L111
+// The rules of each language there are the same for all of its regions.
+const getPluralIndex = (locale, number) => {
+    const n = Math.abs(number)
+
+    switch (locale.split(/[-_]/)[0]) {
+        case 'az':
+        case 'bo':
+        case 'dz':
+        case 'id':
+        case 'ja':
+        case 'jv':
+        case 'ka':
+        case 'km':
+        case 'kn':
+        case 'ko':
+        case 'ms':
+        case 'th':
+        case 'tr':
+        case 'vi':
+        case 'zh':
+            return 0
+        case 'af':
+        case 'bn':
+        case 'bg':
+        case 'ca':
+        case 'da':
+        case 'de':
+        case 'el':
+        case 'en':
+        case 'eo':
+        case 'es':
+        case 'et':
+        case 'eu':
+        case 'fa':
+        case 'fi':
+        case 'fo':
+        case 'fur':
+        case 'fy':
+        case 'gl':
+        case 'gu':
+        case 'ha':
+        case 'he':
+        case 'hu':
+        case 'is':
+        case 'it':
+        case 'ku':
+        case 'lb':
+        case 'ml':
+        case 'mn':
+        case 'mr':
+        case 'nah':
+        case 'nb':
+        case 'ne':
+        case 'nl':
+        case 'nn':
+        case 'no':
+        case 'om':
+        case 'or':
+        case 'pa':
+        case 'pap':
+        case 'ps':
+        case 'pt':
+        case 'so':
+        case 'sq':
+        case 'sv':
+        case 'sw':
+        case 'ta':
+        case 'te':
+        case 'tk':
+        case 'ur':
+        case 'zu':
+            return n == 1 ? 0 : 1
+        case 'am':
+        case 'bh':
+        case 'fil':
+        case 'fr':
+        case 'gun':
+        case 'hi':
+        case 'hy':
+        case 'ln':
+        case 'mg':
+        case 'nso':
+        case 'ti':
+        case 'wa':
+        case 'xbr':
+            return n == 0 || n == 1 ? 0 : 1
+        case 'be':
+        case 'bs':
+        case 'hr':
+        case 'ru':
+        case 'sr':
+        case 'uk':
+            return n % 10 == 1 && n % 100 != 11
+                ? 0
+                : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)
+                  ? 1
+                  : 2
+        case 'cs':
+        case 'sk':
+            return n == 1 ? 0 : n >= 2 && n <= 4 ? 1 : 2
+        case 'ga':
+            return n == 1 ? 0 : n == 2 ? 1 : 2
+        case 'lt':
+            return n % 10 == 1 && n % 100 != 11
+                ? 0
+                : n % 10 >= 2 && (n % 100 < 10 || n % 100 >= 20)
+                  ? 1
+                  : 2
+        case 'sl':
+            return n % 100 == 1
+                ? 0
+                : n % 100 == 2
+                  ? 1
+                  : n % 100 == 3 || n % 100 == 4
+                    ? 2
+                    : 3
+        case 'mk':
+            return n % 10 == 1 ? 0 : 1
+        case 'mt':
+            return n == 1
+                ? 0
+                : n == 0 || (n % 100 > 1 && n % 100 < 11)
+                  ? 1
+                  : n % 100 > 10 && n % 100 < 20
+                    ? 2
+                    : 3
+        case 'lv':
+            return n == 0 ? 0 : n % 10 == 1 && n % 100 != 11 ? 1 : 2
+        case 'pl':
+            return n == 1
+                ? 0
+                : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)
+                  ? 1
+                  : 2
+        case 'cy':
+            return n == 1 ? 0 : n == 2 ? 1 : n == 8 || n == 11 ? 2 : 3
+        case 'ro':
+            return n == 1 ? 0 : n == 0 || (n % 100 > 0 && n % 100 < 20) ? 1 : 2
+        case 'ar':
+            return n == 0
+                ? 0
+                : n == 1
+                  ? 1
+                  : n == 2
+                    ? 2
+                    : n % 100 >= 3 && n % 100 <= 10
+                      ? 3
+                      : n % 100 >= 11 && n % 100 <= 99
+                        ? 4
+                        : 5
+        default:
+            return 0
+    }
 }
