@@ -1197,6 +1197,117 @@ RichContentRenderer::make($record->content)
 > ))
 > ```
 
+## Using slash commands
+
+Slash commands allow users to run editor tools and insert custom blocks without using the toolbar. When the user types `/` at the start of a line or after a space, a dropdown appears listing the available commands. Typing after the `/` filters the list, and selecting a command removes the typed text and runs the command.
+
+To enable slash commands, pass the names of the [toolbar buttons](#customizing-the-toolbar-buttons) that should be available to the `slashCommands()` method. A slash command runs in the same way as its toolbar button, using the same label and icon, so the tool doesn't need to be in the toolbar for its command to work:
+
+```php
+use Filament\Forms\Components\RichEditor;
+
+RichEditor::make('content')
+    ->slashCommands([
+        'h2',
+        'h3',
+        'bulletList',
+        'orderedList',
+        'blockquote',
+        'table',
+    ])
+```
+
+<UtilityInjection set="formFields">As well as allowing a static value, the `slashCommands()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+
+You may also pass a collection, such as one built from another array of commands.
+
+### Inserting custom blocks with slash commands
+
+You may pass the class name of a [custom block](#using-custom-blocks) to `slashCommands()`. The command uses the block's label and icon, and opens the block's modal in the same way as clicking the block in the custom blocks panel:
+
+```php
+use Filament\Forms\Components\RichEditor;
+
+RichEditor::make('content')
+    ->customBlocks([
+        HeroBlock::class,
+        CallToActionBlock::class,
+    ])
+    ->slashCommands([
+        'h2',
+        'bulletList',
+        HeroBlock::class,
+        CallToActionBlock::class,
+    ])
+```
+
+### Grouping slash commands
+
+To group commands under headings in the dropdown, use a string key for the group label and an array of commands as the value. Ungrouped commands are listed first:
+
+```php
+use Filament\Forms\Components\RichEditor;
+
+RichEditor::make('content')
+    ->slashCommands([
+        'paragraph',
+        'Headings' => ['h2', 'h3'],
+        'Lists' => ['bulletList', 'orderedList'],
+        'Blocks' => [HeroBlock::class, CallToActionBlock::class],
+    ])
+```
+
+Typing a group label after the `/` also matches every command in that group.
+
+### Customizing slash commands
+
+To change the label or icon of a command, or to add search keywords, pass a `SlashCommand` object with the name of the tool:
+
+```php
+use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\SlashCommand;
+use Filament\Support\Icons\Heroicon;
+
+RichEditor::make('content')
+    ->slashCommands([
+        SlashCommand::make('h2')
+            ->label('Section heading')
+            ->icon(Heroicon::Bars3BottomLeft)
+            ->keywords(['title', 'section']),
+        'bulletList',
+    ])
+```
+
+A `SlashCommand` that doesn't match a tool needs a `jsHandler()`, which can access the TipTap editor instance through `$getEditor()` in the same way as a [plugin tool](#extending-the-rich-editor):
+
+```php
+use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\SlashCommand;
+use Filament\Support\Icons\Heroicon;
+
+RichEditor::make('content')
+    ->slashCommands([
+        SlashCommand::make('divider')
+            ->label('Divider')
+            ->icon(Heroicon::Minus)
+            ->jsHandler('$getEditor()?.chain().focus().setHorizontalRule().run()'),
+    ])
+```
+
+Alternatively, `action()` mounts one of the editor's actions, such as an action registered by a plugin's `getEditorActions()` method, with the current selection in its `editorSelection` argument.
+
+### Changing the slash command trigger character
+
+By default, slash commands are triggered by `/`. You may change this using the `slashCommandTriggerCharacter()` method:
+
+```php
+use Filament\Forms\Components\RichEditor;
+
+RichEditor::make('content')
+    ->slashCommands(['h2', 'bulletList'])
+    ->slashCommandTriggerCharacter('>')
+```
+
 ## Registering rich content attributes
 
 There are elements of the rich editor configuration that apply to both the editor and the renderer. For example, if you are using [private images](#using-private-images-in-the-editor), [custom blocks](#using-custom-blocks), [merge tags](#using-merge-tags), [mentions](#using-mentions), or [plugins](#extending-the-rich-editor), you need to ensure that the same configuration is used in both places. To do this, Filament provides you with a way to register rich content attributes that can be used in both the editor and the renderer. If a plugin implements `HasFileAttachmentProvider`, the file attachment provider is automatically resolved from the plugin, so you do not need to call `fileAttachmentProvider()` on the attribute or on the renderer.
