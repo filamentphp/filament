@@ -63,12 +63,12 @@ return [
 
         'max_rows' => [
             'title' => 'CSV file upload hi a lian lutuk',
-            'body' => 'Vawikhatah row 1 ai a tam a lâkluh theiloh.|Vawikhatah rows :count ai a tam a lâkluh theiloh',
+            'body' => 'Vawikhatah rows :count ai a tam a lâkluh theiloh',
         ],
 
         'started' => [
             'title' => 'Lâkluh a intan e.',
-            'body' => 'I lâkluh a intan a, row 1 background ah a insiam ang.|I lâkluh a intan a, rows :count background ah a insiam ang.',
+            'body' => 'I lâkluh a intan a, rows :count background ah a insiam ang.',
         ],
 
     ],

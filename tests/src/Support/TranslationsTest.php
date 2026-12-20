@@ -64,6 +64,17 @@ it('has every plural form of its locale in a translation that is chosen by a cou
                 continue;
             }
 
+            // Arabic writes 2 as a word, so start at 3
+            if (str_contains($englishTranslations[$key], ':count')) {
+                foreach (range(3, 199) as $number) {
+                    if (! str_contains($selector->choose($translation, $number, $locale), ':count')) {
+                        $invalid[] = basename(dirname($file, 4)) . "/{$locale}/" . basename($file, '.php') . ": {$key} ({$number})";
+
+                        break;
+                    }
+                }
+            }
+
             $forms = explode('|', $translation);
 
             // A single form is used for every number, and forms with conditions such as `{1}` or `[2,*]` are chosen by them
