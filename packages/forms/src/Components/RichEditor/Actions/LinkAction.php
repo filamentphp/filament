@@ -46,6 +46,33 @@ class LinkAction
                     return;
                 }
 
+                // With nothing selected and the cursor outside an existing link, such as when the
+                // action is run from a slash command, there is no text to link, so insert the URL
+                // itself as linked text.
+                if ($isSingleCharacterSelection && blank($arguments['url'] ?? null)) {
+                    $component->runCommands(
+                        [
+                            EditorCommand::make(
+                                'insertContent',
+                                arguments: [[
+                                    'type' => 'text',
+                                    'text' => $data['url'],
+                                    'marks' => [[
+                                        'type' => 'link',
+                                        'attrs' => [
+                                            'href' => $data['url'],
+                                            'target' => $data['shouldOpenInNewTab'] ? '_blank' : null,
+                                        ],
+                                    ]],
+                                ]],
+                            ),
+                        ],
+                        editorSelection: $arguments['editorSelection'],
+                    );
+
+                    return;
+                }
+
                 $component->runCommands(
                     [
                         ...($isSingleCharacterSelection ? [EditorCommand::make(
