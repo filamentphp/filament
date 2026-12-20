@@ -207,7 +207,7 @@ Select::make('priority')
     ]);
 ```
 
-`SelectOption::make()` accepts a string, integer, float, boolean or backed enum value.
+`SelectOption::make()` accepts a string, integer, float, boolean or backed enum value. A value that isn't one of the options fails validation.
 
 Pass an [enum](#using-an-enum-for-the-options) class, or a list of its cases, to submit the chosen case:
 

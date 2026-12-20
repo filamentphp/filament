@@ -978,6 +978,20 @@ fn typed_choices() -> Page {
                 .multiple(true)
                 .options(OrderStatus::VARIANTS)
                 .into(),
+            Select::new("stage")
+                .options([
+                    SelectOption::new(1, "Archived").disabled(true),
+                    SelectOption::new(2, "Active"),
+                ])
+                .disabled(true)
+                .submitted_when_disabled(true)
+                .into(),
+            Select::new("owner")
+                .get_search_results_using(|_, _: String| async { Ok(Vec::new()) })
+                .get_option_labels_using(|_, _: Vec<String>| async {
+                    Ok(vec![SelectOption::new(7, "Ada")])
+                })
+                .into(),
         ],
     )
     .fill_using(|_| async {
@@ -986,6 +1000,8 @@ fn typed_choices() -> Page {
             "priority": 2,
             "public": false,
             "statuses": [OrderStatus::Pending],
+            "stage": 1,
+            "owner": 7,
         }))
     })])
 }

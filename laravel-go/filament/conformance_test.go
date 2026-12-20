@@ -2055,12 +2055,21 @@ func conformanceSelectGroups() *filament.Page {
 // conformanceTypedChoices returns selects whose options hold an enum, a
 // number and a boolean, filled with typed values.
 func conformanceTypedChoices() *filament.Page {
+	archived := forms.NewSelectOption(1, "Archived")
+	archived.Disabled = true
+
 	return filament.NewPage("typed-choices").Content([]filament.Component{recordingConformanceFormWithFill("choices",
-		map[string]any{"status": orderStatusShipped, "priority": 2, "public": false, "statuses": []any{orderStatusPending}},
+		map[string]any{"status": orderStatusShipped, "priority": 2, "public": false, "statuses": []any{orderStatusPending}, "stage": 1, "owner": 7},
 		forms.NewSelect("status").Options(forms.SelectOptions(orderStatuses...)),
 		forms.NewSelect("priority").Options([]forms.SelectOption{forms.NewSelectOption(1, "Low"), forms.NewSelectOption(2, "High")}),
 		forms.NewSelect("public").Boolean().BooleanTrueLabel("Public").BooleanFalseLabel("Private"),
 		forms.NewSelect("statuses").Multiple(true).Options(forms.SelectOptions(orderStatuses...)),
+		forms.NewSelect("stage").Options([]forms.SelectOption{archived, forms.NewSelectOption(2, "Active")}).Disabled(true).SubmittedWhenDisabled(true),
+		forms.NewSelect("owner").
+			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return nil, nil }).
+			GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) {
+				return []forms.SelectOption{forms.NewSelectOption(7, "Ada")}, nil
+			}),
 	)})
 }
 

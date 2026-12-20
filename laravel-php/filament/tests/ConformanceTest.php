@@ -1676,7 +1676,11 @@ class ConformanceFixture
             Select::make('priority')->options([SelectOption::make(1, 'Low'), SelectOption::make(2, 'High')]),
             Select::make('public')->boolean('Public', 'Private'),
             Select::make('statuses')->multiple()->options([OrderStatus::Pending, OrderStatus::Shipped]),
-        ], ['status' => OrderStatus::Shipped, 'priority' => 2, 'public' => false, 'statuses' => [OrderStatus::Pending]])]);
+            Select::make('stage')->options([SelectOption::make(1, 'Archived')->disabled(), SelectOption::make(2, 'Active')])->disabled()->submittedWhenDisabled(),
+            Select::make('owner')
+                ->getSearchResultsUsing(static fn (): array => [])
+                ->getOptionLabelsUsing(static fn (): array => [SelectOption::make(7, 'Ada')]),
+        ], ['status' => OrderStatus::Shipped, 'priority' => 2, 'public' => false, 'statuses' => [OrderStatus::Pending], 'stage' => 1, 'owner' => 7])]);
     }
 
     protected static function optionPredicatesPage(): Page

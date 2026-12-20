@@ -229,32 +229,11 @@ forms.NewSelect("technologies").
 
 The form submits the chosen options' values as a list, or an empty list when nothing is chosen.
 
-## Grouping options
-
-You can group options together under a label, to organize them better. To do this, pass groups made with `forms.NewSelectOptionGroup()` to `Options()`. Its first argument is the group's label, and the rest are the options in that group:
-
-```go
-import "github.com/filamentphp/filament-laravel-go/forms"
-
-forms.NewSelect("status").
-	Searchable(true).
-	Options([]forms.SelectOption{
-		forms.NewSelectOptionGroup("In Process",
-			forms.NewSelectOption("draft", "Draft"),
-			forms.NewSelectOption("reviewing", "Reviewing"),
-		),
-		forms.NewSelectOptionGroup("Reviewed",
-			forms.NewSelectOption("published", "Published"),
-			forms.NewSelectOption("rejected", "Rejected"),
-		),
-	})
-```
-
-Groups work the same way in an [expression](#changing-the-options-in-the-browser) and in the results of [`GetSearchResultsUsing()`](#returning-custom-search-results). Groups cannot contain groups.
-
 ## Using typed values
 
-The browser holds each option's value as text, and the form submits the chosen option's own value. To use a named type's constants as options, give the type a `Label()` method and pass its values to `forms.SelectOptions()`:
+The browser holds each option's value as text. After validation, the form submits the chosen option's own value. Validation rules, and callbacks and expressions that read the field before submission, see the text, such as `"2"`.
+
+To use a named type's constants as options, give the type a `Label()` method and pass its values to `forms.SelectOptions()`:
 
 ```go
 import (
@@ -334,6 +313,31 @@ forms.NewSelect("public").
 	BooleanTrueLabel("Public").
 	BooleanFalseLabel("Private")
 ```
+
+Calling `Options()` afterwards replaces the boolean options.
+
+## Grouping options
+
+You can group options together under a label, to organize them better. To do this, pass groups made with `forms.NewSelectOptionGroup()` to `Options()`. Its first argument is the group's label, and the rest are the options in that group:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewSelect("status").
+	Searchable(true).
+	Options([]forms.SelectOption{
+		forms.NewSelectOptionGroup("In Process",
+			forms.NewSelectOption("draft", "Draft"),
+			forms.NewSelectOption("reviewing", "Reviewing"),
+		),
+		forms.NewSelectOptionGroup("Reviewed",
+			forms.NewSelectOption("published", "Published"),
+			forms.NewSelectOption("rejected", "Rejected"),
+		),
+	})
+```
+
+Groups work the same way in an [expression](#changing-the-options-in-the-browser) and in the results of [`GetSearchResultsUsing()`](#returning-custom-search-results). Groups cannot contain groups.
 
 ## Changing the options based on other fields
 

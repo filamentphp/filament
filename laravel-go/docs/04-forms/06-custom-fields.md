@@ -155,7 +155,7 @@ For a [custom file picker](upload-policies), implement `filament.UploadComponent
 - `DefaultState()` returns the value the field starts with when the form fills none. `nil` by default.
 - `BrowserState()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds.
 - `SubmittedState()` converts the cleaned value after `ValidateState()` and before additional validation rules, such as empty text to `nil`.
-- `SubmitValue(ctx *filament.Context, value any) (any, error)` converts a scalar field's value after validation and before the field's `SubmitUsing()` callback. For example, a [boolean radio group](radio#setting-boolean-options) validates `"0"` and `"1"` and submits `false` and `true`.
+- `SubmitValue(ctx *filament.Context, value any) (any, error)` converts a scalar field's value after validation and before the field's `SubmitUsing()` callback. For example, a [boolean radio group](radio#setting-boolean-options) validates `"0"` and `"1"` and submits `false` and `true`, and a [select](select#using-typed-values) submits its chosen option's typed value.
 
 Handle unvalidated values in `SubmittedState()`. When validating one repeater item, [`Distinct()`](repeater#distinct-state-validation) also calls it on the matching fields in other items without running their `ValidateState()` or `SubmitUsing()`.
 

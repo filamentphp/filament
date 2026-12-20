@@ -512,7 +512,8 @@ class Select extends Field
      */
     protected function getResolvedOptionValues(Context $context, array $values): array
     {
-        $values = array_values(array_filter($values, is_string(...)));
+        // Validation bounds the values, but a repeater item's snapshot submits without it.
+        $values = array_slice(array_values(array_unique(array_filter($values, is_string(...)))), 0, static::MAX_LABELS);
         $key = $this->getResolvedOptionValuesKey($context, $values);
         $resolved = self::$resolvedOptionValues[$context->request][$key] ?? null;
 
@@ -549,17 +550,23 @@ class Select extends Field
         });
         // Label callback results are disabled after filtering to the requested values, and conflicting duplicates are rejected there.
         $siblingValues = $this->searchesServer() ? null : $this->getSiblingRepeaterItemValues($context);
+        $disabledValues = [];
 
         foreach ($options as $option) {
             $items = array_key_exists('options', $option) ? $option['options'] : [$option];
             $normalizedItems = array_column($items, 0);
 
             foreach ($siblingValues === null ? $normalizedItems : $this->disableOptions($context, $normalizedItems, $siblingValues) as $index => $normalized) {
-                if (! ($normalized['disabled'] ?? false) && ! array_key_exists($normalized['value'], $values)) {
+                if ($normalized['disabled'] ?? false) {
+                    $disabledValues += [$normalized['value'] => $items[$index][1]];
+                } elseif (! array_key_exists($normalized['value'], $values)) {
                     $values[$normalized['value']] = $items[$index][1];
                 }
             }
         }
+
+        // An enabled option wins a shared value, but a field submitted while disabled or hidden can hold a disabled option's value without validation.
+        $values += $disabledValues;
 
         $enum = $this->getEnum($context);
 

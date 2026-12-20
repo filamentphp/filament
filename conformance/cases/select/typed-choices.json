@@ -1,5 +1,5 @@
 {
-    "description": "Options created with an enum, a number or a boolean reach the browser as text, with the filled value as its option's text, and submit the chosen option's own value: an enum's backing value, a number and a boolean. A boolean select uses `\"1\"` and `\"0\"` like a boolean radio, and keeps `false` distinct from nothing chosen, which submits `null`. A value that isn't an option fails validation.",
+    "description": "Options created with an enum, a number or a boolean reach the browser as text, with the filled value as its option's text, and submit the chosen option's own value: an enum's backing value, a number and a boolean. A boolean select uses `\"1\"` and `\"0\"` like a boolean radio, and keeps `false` distinct from nothing chosen, which submits `null`. A disabled field that keeps a disabled option's value still submits that option's own value, and a select that searches the server submits the value its label callback returns. A value that isn't an option fails validation.",
     "steps": [
         {
             "request": {
@@ -28,7 +28,9 @@
                                             "status": "shipped",
                                             "priority": "2",
                                             "public": "0",
-                                            "statuses": ["pending"]
+                                            "statuses": ["pending"],
+                                            "stage": "1",
+                                            "owner": "7"
                                         }
                                     },
                                     "schema": [
@@ -69,6 +71,8 @@
                                             }
                                         },
                                         "$any",
+                                        "$any",
+                                        "$any",
                                         "$any"
                                     ]
                                 }
@@ -85,7 +89,7 @@
                 "json": {
                     "component": "choices",
                     "method": "submit",
-                    "state": { "status": "shipped", "priority": "2", "public": "0", "statuses": ["pending", "shipped"] }
+                    "state": { "status": "shipped", "priority": "2", "public": "0", "statuses": ["pending", "shipped"], "stage": "1", "owner": "7" }
                 }
             },
             "response": {
@@ -99,11 +103,13 @@
                             "$any",
                             "$any",
                             "$any",
+                            "$any",
+                            "$any",
                             {
                                 "type": "text",
                                 "key": "choices.received",
                                 "props": {
-                                    "content": "priority: 2, public: false, status: \"shipped\", statuses.0: \"pending\", statuses.1: \"shipped\"",
+                                    "content": "owner: 7, priority: 2, public: false, stage: 1, status: \"shipped\", statuses.0: \"pending\", statuses.1: \"shipped\"",
                                     "color": "gray",
                                     "size": null,
                                     "weight": null,
@@ -122,7 +128,7 @@
                 "json": {
                     "component": "choices",
                     "method": "submit",
-                    "state": { "status": "pending", "priority": "1", "public": "", "statuses": [] }
+                    "state": { "status": "pending", "priority": "1", "public": "", "statuses": [], "stage": "1", "owner": "" }
                 }
             },
             "response": {
@@ -136,11 +142,13 @@
                             "$any",
                             "$any",
                             "$any",
+                            "$any",
+                            "$any",
                             {
                                 "type": "text",
                                 "key": "choices.received",
                                 "props": {
-                                    "content": "priority: 1, public: null, status: \"pending\", statuses: []",
+                                    "content": "owner: null, priority: 1, public: null, stage: 1, status: \"pending\", statuses: []",
                                     "color": "gray",
                                     "size": null,
                                     "weight": null,

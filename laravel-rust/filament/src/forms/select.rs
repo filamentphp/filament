@@ -765,13 +765,8 @@ impl Select {
     ) -> laravel::Result<Map<String, Value>> {
         let mut option_labels = Map::new();
 
-        // The browser decides which values the state holds, and each label may query the
-        // database, so each value is looked up once, and only the first ones.
         let state = context.state().get(field.state_path());
-        let mut values = Self::values(&state);
-        let mut seen = BTreeSet::new();
-        values.retain(|value| seen.insert(*value));
-        values.truncate(MAX_LABELS);
+        let values = first_unique_values(Self::values(&state));
         let selected_options = if self.search.is_some() {
             self.selected_options(context, &values).await?
         } else {
@@ -1128,16 +1123,23 @@ impl Field for Select {
     /// holds. A value that isn't an option's stays as it is.
     fn submit_value<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            let values = Self::values(&value);
+            let mut values = Self::values(&value);
             if values.is_empty() {
                 return Ok(value);
             }
 
+            // Validation bounds the values, but a repeater item's snapshot submits without it.
+            if self.search.is_some() {
+                values = first_unique_values(values);
+            }
+
+            // An enabled option wins a shared value, but a field submitted while disabled or
+            // hidden can hold a disabled option's value without validation.
+            let mut options = self.valid_options(context, &values).await?;
+            options.sort_by_key(|option| option.disabled);
             let mut keys = HashMap::new();
-            for option in self.valid_options(context, &values).await? {
-                if !option.disabled {
-                    keys.entry(option.value).or_insert(option.key);
-                }
+            for option in options {
+                keys.entry(option.value).or_insert(option.key);
             }
 
             let key = |item: Value| match item.as_str().and_then(|text| keys.get(text)) {
@@ -1359,6 +1361,16 @@ fn enabled_labels(options: &[SelectOption]) -> HashMap<&str, &SelectOptionLabel>
     }
 
     labels
+}
+
+/// The first [`MAX_LABELS`] distinct values, in order. The browser decides which values the
+/// state holds, and each label lookup may query the database.
+fn first_unique_values(mut values: Vec<&str>) -> Vec<&str> {
+    let mut seen = BTreeSet::new();
+    values.retain(|value| seen.insert(*value));
+    values.truncate(MAX_LABELS);
+
+    values
 }
 
 /// A bool, or each bool in a list, as `"1"` or `"0"`.

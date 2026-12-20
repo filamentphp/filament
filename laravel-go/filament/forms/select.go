@@ -670,15 +670,26 @@ func (s *Select) SubmitValue(ctx *filament.Context, value any) (any, error) {
 
 	keys := map[string]any{"1": true, "0": false}
 	if !s.boolean {
+		// Validation bounds the values, but a repeater item's snapshot submits
+		// without it.
+		if s.search != nil {
+			values = firstUniqueValues(values)
+		}
+
 		options, err := s.validOptions(ctx, values)
 		if err != nil {
 			return nil, err
 		}
 
+		// An enabled option wins a shared value, but a field submitted while
+		// disabled or hidden can hold a disabled option's value without
+		// validation.
 		keys = make(map[string]any, len(options))
-		for _, option := range options {
-			if _, seen := keys[option.Value]; !seen && !option.Disabled {
-				keys[option.Value] = option.Key()
+		for _, disabled := range []bool{false, true} {
+			for _, option := range options {
+				if _, seen := keys[option.Value]; !seen && option.Disabled == disabled {
+					keys[option.Value] = option.Key()
+				}
 			}
 		}
 	}
@@ -868,20 +879,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	}
 
 	labels := map[string]any{}
-
-	// The browser decides which values the state holds, and each label may
-	// query the database, so each value is looked up once, and only the
-	// first ones.
-	values := selectedValues(ctx.State.Get(field.StatePath()))
-	seen := map[string]bool{}
-	values = slices.DeleteFunc(values, func(value string) bool {
-		repeated := seen[value]
-		seen[value] = true
-
-		return repeated
-	})
-
-	values = values[:min(len(values), maxLabels)]
+	values := firstUniqueValues(selectedValues(ctx.State.Get(field.StatePath())))
 	selectedOptions := flattenOptions(options)
 	if s.search != nil {
 		selectedOptions, err = s.selectedOptions(ctx, values)
@@ -1260,6 +1258,21 @@ func booleanText(value any) any {
 	}
 
 	return value
+}
+
+// firstUniqueValues returns the first maxLabels distinct values, in order.
+// The browser decides which values the state holds, and each label lookup
+// may query the database.
+func firstUniqueValues(values []string) []string {
+	seen := map[string]bool{}
+	values = slices.DeleteFunc(values, func(value string) bool {
+		repeated := seen[value]
+		seen[value] = true
+
+		return repeated
+	})
+
+	return values[:min(len(values), maxLabels)]
 }
 
 func selectedValues(value any) []string {

@@ -641,6 +641,38 @@ it('renders a server-searched select when the form state holds a value that cann
         ->assertJsonPath('props.page.schema.0.schema.1.props.optionLabels', ['7' => 'Ada']);
 });
 
+it('looks up a bounded number of unique labels for a repeater item snapshot, which skips validation', function (): void {
+    $lookups = [];
+    $snapshot = null;
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->fillUsing(static fn (): array => ['members' => ['ada' => ['owners' => []]]])->schema([
+            Repeater::make('members')
+                ->extraItemActions([
+                    Action::make('snapshot')->action(function (Context $context) use (&$snapshot): void {
+                        $snapshot = $context->getParentRepeaterItemStateSnapshot();
+                    }),
+                ])
+                ->schema([
+                    Select::make('owners')->multiple()
+                        ->getSearchResultsUsing(static fn (): array => [])
+                        ->getOptionLabelsUsing(function (array $values) use (&$lookups): array {
+                            $lookups[] = $values;
+
+                            return [SelectOption::make(7, 'Ada')];
+                        }),
+                ]),
+        ]),
+    ])])->register();
+
+    $lookups = [];
+    $this->postJson('/admin/settings', ['component' => 'form.members.ada.@extraItemActions.snapshot', 'method' => 'action', 'state' => [
+        'members' => ['ada'], 'members.ada.owners' => ['7', '7', ...array_map(strval(...), range(8, 200))],
+    ]])->assertOk();
+
+    expect($lookups)->not->toBeEmpty()->each->toBe(['7', ...array_map(strval(...), range(8, 106))])
+        ->and($snapshot['owners'][0])->toBe(7);
+});
+
 it('removes an option chosen in one repeater item from the same select in the others with `fixIndistinctState()`', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([

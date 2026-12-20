@@ -2531,6 +2531,12 @@ async fn walk_items(
     Ok(())
 }
 
+/// What a field loaded with [`Memo::remember`], with the form values it loaded it for.
+type Remembered = (Arc<Map<String, Value>>, Arc<dyn Any + Send + Sync>);
+
+/// The address of the field that remembers a value, and what it loaded the value for.
+pub(crate) type RememberKey = (usize, String);
+
 /// What one request worked out about its forms, which it reuses rather than run their
 /// callbacks again, as they may query the database: each form's filled values, and its
 /// components resolved for the values it last needed them for, which the next step of a request
@@ -2544,12 +2550,6 @@ pub(crate) struct Memo {
     trees: Mutex<HashMap<String, Arc<Tree>>>,
     remembered: Mutex<HashMap<RememberKey, Remembered>>,
 }
-
-/// What a field loaded with [`Memo::remember`], with the form values it loaded it for.
-type Remembered = (Arc<Map<String, Value>>, Arc<dyn Any + Send + Sync>);
-
-/// The address of the field that remembers a value, and what it loaded the value for.
-pub(crate) type RememberKey = (usize, String);
 
 impl Memo {
     /// The filled values of the form whose absolute key is `form`, once loaded.
