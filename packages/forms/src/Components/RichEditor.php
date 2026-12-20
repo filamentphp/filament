@@ -1552,6 +1552,10 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
         }
 
         if (is_a($command, RichContentCustomBlock::class, allow_string: true)) {
+            if (blank($this->getCustomBlock($command::getId()))) {
+                throw new LogicException("Slash command custom block [{$command}] must also be registered with `customBlocks()`.");
+            }
+
             return SlashCommand::make($command::getId())
                 ->label($command::getLabel())
                 ->icon($command::getIcon())

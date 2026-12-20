@@ -1217,6 +1217,10 @@ describe('configuration and state', function (): void {
                 ->and($commands[0]['jsHandler'])->toContain('$wire.mountAction(\'customBlock\'', '"callout"', "mode: 'insert'");
         });
 
+        it('throws an exception for a custom block slash command that is not registered with `customBlocks()`', function () use ($getEditor): void {
+            $getEditor(RichEditor::make('content')->slashCommands([MinimalControlsCalloutBlock::class]))->getSlashCommandsForJs();
+        })->throws(LogicException::class, 'must also be registered with `customBlocks()`');
+
         it('throws an exception for a slash command that cannot be found', function () use ($getEditor): void {
             $getEditor(RichEditor::make('content')->slashCommands(['missing']))->getSlashCommandsForJs();
         })->throws(LogicException::class, 'Slash command [missing] cannot be found.');
