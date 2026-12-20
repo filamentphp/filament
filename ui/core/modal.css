@@ -76,7 +76,7 @@
         @apply bg-fi-surface p-fi-section -mx-fi-section sticky z-10;
     }
 
-    /* Each divider shows only while content scrolls beneath its edge. */
+    /* No dividers, except in a slide-over while content scrolls beneath its edge. */
     &[data-fi-sticky-header] > .fi-modal-header {
         @apply top-0;
 

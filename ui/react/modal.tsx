@@ -31,7 +31,7 @@ import { Icon, hasIcon } from './icon'
 export const modalFieldSelector =
     ':is(input:not([type="hidden"]), textarea, select, [role="combobox"], [role="radio"][tabindex="0"]):not(:disabled, [aria-disabled="true"], [aria-hidden="true"])'
 
-/** Marks whether content sits above or below a modal's visible area, so its sticky header and footer show a divider only while content scrolls beneath them. */
+/** Marks whether content sits above or below a slide-over's visible area, so its header and footer show a divider only while content scrolls beneath them. */
 function trackScrolledContent(element: HTMLElement | null) {
     if (!element) return
     const update = () => {
@@ -183,7 +183,8 @@ export function Modal({
                             data-fi-sticky-footer={
                                 stickyFooter || slideOver || undefined
                             }
-                            ref={trackScrolledContent}
+                            // Regular modals have no dividers.
+                            ref={slideOver ? trackScrolledContent : undefined}
                             finalFocus={finalFocus}
                             initialFocus={initialFocus}
                             aria-label={heading.trim() ? undefined : 'Details'}
