@@ -54,7 +54,7 @@ return [
             'actions' => [
 
                 'download_failed_rows_csv' => [
-                    'label' => 'Prenesi informacije o neuspešni vrstici|Prenesi informacije o neuspešnih vrsticah',
+                    'label' => 'Prenesi informacije o neuspešni vrstici|Prenesi informacije o neuspešnih vrsticah|Prenesi informacije o neuspešnih vrsticah|Prenesi informacije o neuspešnih vrsticah',
                 ],
 
             ],
@@ -63,12 +63,12 @@ return [
 
         'max_rows' => [
             'title' => 'Naložena CSV datoteka je prevelika',
-            'body' => 'Naenkrat lahko uvozite največ 1 vrstico.|Naenkrat lahko uvozite največ :count vrstic.',
+            'body' => 'Naenkrat lahko uvozite največ :count vrstico.|Naenkrat lahko uvozite največ :count vrstic.|Naenkrat lahko uvozite največ :count vrstic.|Naenkrat lahko uvozite največ :count vrstic.',
         ],
 
         'started' => [
             'title' => 'Uvoz se je začel',
-            'body' => 'Vaš uvoz se je začel in 1 vrstica bo obdelana v ozadju.|Vaš uvoz se je začel in :count vrstic bo obdelanih v ozadju.',
+            'body' => 'Vaš uvoz se je začel in :count vrstica bo obdelana v ozadju.|Vaš uvoz se je začel in :count vrstic bo obdelanih v ozadju.|Vaš uvoz se je začel in :count vrstic bo obdelanih v ozadju.|Vaš uvoz se je začel in :count vrstic bo obdelanih v ozadju.',
         ],
 
     ],

@@ -29,7 +29,7 @@ return [
     'columns' => [
 
         'actions' => [
-            'label' => 'Akcia|Akcie',
+            'label' => 'Akcia|Akcie|Akcie',
         ],
 
         'icon' => [
