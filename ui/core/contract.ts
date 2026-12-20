@@ -134,6 +134,7 @@ export interface SchemaComponentProps {
         slot: string
     }
     text: TextProps
+    image: ImageProps
     button: ActionProps
     /** A footer position for an action or group rendered against a local form. */
     'footer-action': { form: string; action: string }
@@ -653,6 +654,19 @@ export interface TextProps {
     /** Sent with the message when copying is configured. */
     copyable?: boolean
     copyMessage?: string | null
+}
+
+/** A standalone image, independent of record or form state. */
+export interface ImageProps {
+    extraAttributes?: ExtraAttributes
+    url: string
+    /** Meaningful alternative text, or empty text for a decorative image. */
+    alt: string
+    imageWidth: number | string | null
+    imageHeight: number | string | null
+    alignment: Alignment
+    tooltip: string | null
+    circular: boolean
 }
 
 /** The label and empty state shared by scalar and collection entries. */

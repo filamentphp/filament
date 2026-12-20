@@ -42,6 +42,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Fieldset;
+use Filament\Schemas\Components\Image;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -465,6 +466,7 @@ class ConformanceFixture
             ])]),
             static::subjectPage(), static::persistencePage(), static::manualEditPage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(), static::textPresentationPage(),
             static::emptyStatesPage(),
+            static::schemaImagesPage(),
             Page::make('lock-resolution')->content([$lockResolution]),
             Page::make('protected-defaults')->content([static::recordingForm('form', [
                 Repeater::make('items')->defaultItems(0)->schema([
@@ -1795,6 +1797,23 @@ class ConformanceFixture
                 EmptyState::make(Expression::when(Expression::state('query')->isFilled(), then: 'No matches', otherwise: 'No users'))
                     ->description(static fn (Get $get): string => 'Search: ' . $get('query'))
                     ->compact(Expression::state('query')->isFilled()),
+            ]),
+        ]);
+    }
+
+    protected static function schemaImagesPage(): Page
+    {
+        return Page::make('schema-images')->content([
+            Image::make('/images/banner.png', 'Team at the launch')->key('banner'),
+            Image::make('/images/texture.png', '')->key('decoration')->imageSize(48)->circular()->alignCenter(),
+            Form::make('images')->schema([
+                TextInput::make('title')->default('North')->live(),
+                Image::make(
+                    static fn (Context $context): string => '/images/' . $context->getString('title') . '.png',
+                    static fn (Context $context): string => $context->getString('title') . ' office',
+                )->key('dynamic')->imageWidth(240)->imageHeight('auto')->alignEnd()
+                    ->tooltip(static fn (Context $context): string => $context->getString('title') . ' details')
+                    ->extraAttributes(['data-image' => 'office']),
             ]),
         ]);
     }

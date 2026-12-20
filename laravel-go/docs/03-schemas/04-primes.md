@@ -278,3 +278,96 @@ Fields may be items too. The list doesn't display named slots, but fields inside
 The list isn't shown when every item is hidden. To hide a custom component's item, use [`Hidden()`](overview#hiding-components) rather than rendering nothing in React. Only include data the user may see.
 
 <DynamicSetting language="go" methods="NewUnorderedList()" expressions="none" />
+
+## Showing an image
+
+You may display an image using `schemas.NewImage()`. Describe its content in the required alternative text, or pass an empty string for a decorative image:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewImage("/images/team.png", "Team at the launch")
+```
+
+You may replace the source using `URL()` and the alternative text using `Alt()`. Only use image URLs from sources you trust.
+
+Only provide URLs the current user may access; hiding an image or knowing its URL never grants permission to read a private file, so its serving endpoint must enforce authorization. The browser accepts relative and HTTP(S) URLs, and does not render other URL schemes.
+
+Decorative images have no accessible name or tooltip and do not enter the keyboard tab order.
+
+<DynamicSetting language="go" methods="NewImage() URL() Alt()" expressions="browser" />
+
+### Sizing an image
+
+Images are `8rem` tall by default, with an automatic width. You may change either dimension using `ImageWidth()` and `ImageHeight()`, passing integer pixels or a CSS string:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewImage("/images/team.png", "Team at the launch").
+	ImageWidth(240).
+	ImageHeight("auto")
+```
+
+Use `ImageSize()` to set both dimensions. `WithoutImageWidth()` restores the automatic width, and `WithoutImageHeight()` restores the default height of `8rem`.
+
+The image keeps its natural proportions inside its box. Set the height to `"auto"` when the width should determine its proportional height.
+
+<DynamicSetting language="go" methods="ImageWidth() ImageHeight() ImageSize()" expressions="browser" />
+
+### Aligning an image
+
+Images align to the start by default. You may use `AlignCenter()`, `AlignEnd()`, `AlignLeft()` or `AlignRight()`, and restore the default using `AlignStart()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewImage("/images/team.png", "Team at the launch").
+	AlignCenter()
+```
+
+You may also pass a `filament.Alignment` to `Alignment()`.
+
+Start and end follow the text direction; left and right stay physical.
+
+<DynamicSetting language="go" methods="Alignment()" expressions="browser" />
+
+### Adding a tooltip to an image
+
+Use `Tooltip()` for additional information on hover and keyboard focus. The tooltip describes the image without replacing its alt text; an identical tooltip is omitted to avoid repeating its name. `WithoutTooltip()` clears it:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewImage("/images/office.jpg", "Our London office").
+	Tooltip("Open Monday to Friday")
+```
+
+<DynamicSetting language="go" methods="Tooltip()" expressions="browser" />
+
+### Displaying an avatar
+
+Use `Circular()` with equal dimensions for a circular avatar. Circular images crop to fill their box; pass `false` to restore the ordinary image:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewImage("/images/ada.jpg", "Ada Lovelace").
+	ImageSize(64).
+	Circular(true)
+```
+
+<DynamicSetting language="go" methods="Circular()" expressions="browser" />
+
+### Adding image attributes
+
+Use `ExtraAttributes()` for classes and safe HTML attributes. Image settings control the source, dimensions and accessible name; event handlers and attributes that override those settings are ignored:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewImage("/images/office.jpg", "Our London office").
+	ExtraAttributes(map[string]string{"loading": "lazy", "data-office": "london"})
+```
+
+Custom components may send the same [`ImageProps`](../../../ui/docs/03-custom-components.md#reusing-standalone-images) and use the exported React `Image` component.

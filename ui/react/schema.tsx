@@ -40,6 +40,7 @@ import {
 import { EmptyState } from './empty-state'
 import { FileUpload } from './file-upload'
 import { Fieldset } from './fieldset'
+import { Image } from './image'
 import { Form, FormContext, LocalFieldContext, useFieldState } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
@@ -120,6 +121,7 @@ export const builtInRenderers: {
         { layoutOnly: true },
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
+    image: (props: SchemaComponentProps['image']) => <Image {...props} />,
     'footer-action': (props: SchemaComponentProps['footer-action']) => (
         <FooterAction {...props} />
     ),

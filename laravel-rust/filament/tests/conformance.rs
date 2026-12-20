@@ -42,7 +42,7 @@ use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Center, Component, CustomComponent, EmptyState, HeadingLevel, Method, Modal,
+    Breakpoint, Center, Component, CustomComponent, EmptyState, HeadingLevel, Image, Method, Modal,
     Section, Span, TableColumn, Text, UnorderedList,
 };
 use filament::{
@@ -204,6 +204,7 @@ fn fixture() -> Panel {
         ),
         combinations(),
         schema_layout(),
+        schema_images(),
         dynamic_items(),
         section_slots::page(),
         section_slots::labels(),
@@ -2758,6 +2759,45 @@ fn empty_states() -> Page {
                     ))
                 })
                 .compact(state("query").is_filled()),
+        )),
+    ))
+}
+
+fn schema_images() -> Page {
+    Page::new("schema-images").content((
+        Image::new("/images/banner.png", "Team at the launch").key("banner"),
+        Image::new("/images/texture.png", "")
+            .key("decoration")
+            .image_size(48)
+            .circular(true)
+            .align_center(),
+        Form::new("images").schema((
+            TextInput::new("title").default("North").live(true),
+            Image::new(
+                |context: Context| async move {
+                    Ok(format!(
+                        "/images/{}.png",
+                        context.get_string("title").unwrap_or_default()
+                    ))
+                },
+                |context: Context| async move {
+                    Ok(format!(
+                        "{} office",
+                        context.get_string("title").unwrap_or_default()
+                    ))
+                },
+            )
+            .key("dynamic")
+            .image_width(240)
+            .image_height("auto")
+            .align_end()
+            .tooltip(|context: Context| async move {
+                Ok(format!(
+                    "{} details",
+                    context.get_string("title").unwrap_or_default()
+                ))
+            })
+            .extra_attributes([("data-image", "office")]),
         )),
     ))
 }
