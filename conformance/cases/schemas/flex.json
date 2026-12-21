@@ -1,0 +1,294 @@
+{
+    "description": "Flex reuses ordinary schemas and scoped children. Breakpoints and growth follow expressions, alignment and custom growth follow request callbacks, and partial updates preserve nested values and validation. Clearing declarations restores defaults, and actions keep their natural width unless they grow.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/flex-layout",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "profile",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "mode": "wide",
+                                            "details.name": "Ada",
+                                            "details.city": "York"
+                                        }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "type": "flex",
+                                            "key": "profile.row",
+                                            "props": {
+                                                "from": "md",
+                                                "alignment": "between",
+                                                "verticalAlignment": "end"
+                                            },
+                                            "expressions": {
+                                                "from": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "mode"
+                                                                },
+                                                                {
+                                                                    "value": "wide"
+                                                                }
+                                                            ]
+                                                        },
+                                                        { "value": "md" },
+                                                        { "value": "xl" }
+                                                    ]
+                                                }
+                                            },
+                                            "schemaLayout": {
+                                                "gap": "compact"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "profile.row.name",
+                                                    "grow": true,
+                                                    "growWhen": {
+                                                        "eq": [
+                                                            { "state": "mode" },
+                                                            { "value": "wide" }
+                                                        ]
+                                                    },
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "name": "details.name",
+                                                        "required": true
+                                                    }
+                                                },
+                                                {
+                                                    "type": "custom",
+                                                    "key": "profile.row.custom",
+                                                    "grow": false,
+                                                    "props": {},
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "profile.row.custom.city",
+                                                            "grow": false,
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "details.city",
+                                                                "required": true
+                                                            }
+                                                        },
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "profile.row.custom.secret",
+                                                            "hidden": true,
+                                                            "props": {}
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "flex",
+                                            "key": "profile.defaults",
+                                            "props": {
+                                                "from": "default",
+                                                "alignment": "start",
+                                                "verticalAlignment": "start"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "text",
+                                                    "props": {
+                                                        "content": "Intrinsic",
+                                                        "color": "gray",
+                                                        "size": null,
+                                                        "weight": null,
+                                                        "badge": false
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "button",
+                                                    "key": "profile.defaults.save",
+                                                    "grow": false
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "action-group",
+                                                    "key": "profile.defaults.more",
+                                                    "grow": true
+                                                }
+                                            ]
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/flex-layout",
+                "json": {
+                    "component": "profile",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "old": { "mode": "wide" },
+                    "state": {
+                        "mode": "narrow",
+                        "details.name": "Grace",
+                        "details.city": "London"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "profile.row": {
+                            "type": "flex",
+                            "key": "profile.row",
+                            "props": {
+                                "from": "xl",
+                                "alignment": "end",
+                                "verticalAlignment": "end"
+                            },
+                            "expressions": {
+                                "from": {
+                                    "if": [
+                                        {
+                                            "eq": [
+                                                { "state": "mode" },
+                                                { "value": "wide" }
+                                            ]
+                                        },
+                                        { "value": "md" },
+                                        { "value": "xl" }
+                                    ]
+                                }
+                            },
+                            "schemaLayout": { "gap": "compact" },
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "grow": false,
+                                    "growWhen": {
+                                        "eq": [
+                                            { "state": "mode" },
+                                            { "value": "wide" }
+                                        ]
+                                    },
+                                    "props": {
+                                        "$etc": true,
+                                        "name": "details.name"
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "type": "custom",
+                                    "grow": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "grow": false,
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "details.city"
+                                            }
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "profile.row.custom.secret",
+                                            "hidden": true,
+                                            "props": {}
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/flex-layout",
+                "json": {
+                    "component": "profile",
+                    "method": "submit",
+                    "state": {
+                        "mode": "narrow",
+                        "details.name": "",
+                        "details.city": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": { "details.name": "$any", "details.city": "$any" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/flex-layout",
+                "json": {
+                    "component": "profile",
+                    "method": "submit",
+                    "state": {
+                        "mode": "narrow",
+                        "details.name": "Grace",
+                        "details.city": "London"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "key": "profile.received",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "details.city: \"London\", details.name: \"Grace\", mode: \"narrow\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -15,12 +15,38 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Image;
+use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\Slot;
 use Filament\Schemas\TableColumn;
 use Illuminate\Http\Request;
+
+it('keeps fixed `Flex` alignment shortcuts locally editable and callback conditions server-rendered', function (string $method, string $prop, string $alignment): void {
+    foreach ([true, false, static fn (): bool => true, static fn (): bool => false] as $condition) {
+        $flex = Flex::make([TextInput::make('name')])->alignEnd()->verticallyAlignEnd()->{$method}($condition);
+        $node = Form::make('edit')->schema([
+            Repeater::make('members')->schema([$flex]),
+        ])->render(new Context(Request::create('/')), 'edit');
+
+        $enabled = $condition instanceof Closure ? $condition() : $condition;
+
+        expect($node['schema'][0]['schema'][0]['schema'][0]['props']->{$prop})->toBe($enabled ? $alignment : 'start')
+            ->and($node['props']['localItems']['fields']->members['mode'])->toBe($condition instanceof Closure ? 'existing' : 'create');
+    }
+})->with([
+    ['alignStart', 'alignment', 'start'],
+    ['alignCenter', 'alignment', 'center'],
+    ['alignEnd', 'alignment', 'end'],
+    ['alignBetween', 'alignment', 'between'],
+    ['alignJustify', 'alignment', 'justify'],
+    ['alignLeft', 'alignment', 'left'],
+    ['alignRight', 'alignment', 'right'],
+    ['verticallyAlignStart', 'verticalAlignment', 'start'],
+    ['verticallyAlignCenter', 'verticalAlignment', 'center'],
+    ['verticallyAlignEnd', 'verticalAlignment', 'end'],
+]);
 
 it('renders one example of each empty nested item and its `fromState()` preview with scoped expressions', function (): void {
     $role = Expression::switch(Expression::state('role'), otherwise: null, cases: [['member', 'Member']]);

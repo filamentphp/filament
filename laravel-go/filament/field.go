@@ -239,6 +239,7 @@ type fieldSettings struct {
 	required                 Prop[bool]
 	disabled                 Prop[bool]
 	hidden                   Prop[bool]
+	grow                     *Prop[bool]
 	submitted                Prop[bool]
 	submittedHidden          Prop[bool]
 	submittedDisabled        Prop[bool]
@@ -421,6 +422,20 @@ func (f *FieldBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error) | E
 // expressions too.
 func (f *FieldBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) | Expression[bool]](hidden V) Self {
 	f.hidden = NewProp[bool](hidden)
+
+	return f.self
+}
+
+// Grow controls whether this child fills the available space in a Flex layout.
+func (f *FieldBase[Self]) Grow[V bool | func(ctx *Context) (bool, error) | Expression[bool]](condition V) Self {
+	f.grow = new(NewProp[bool](condition))
+
+	return f.self
+}
+
+// WithoutGrow restores the parent layout's default growth.
+func (f *FieldBase[Self]) WithoutGrow() Self {
+	f.grow = nil
 
 	return f.self
 }

@@ -4,6 +4,7 @@ export type {
     AffixProps,
     Alignment,
     CenterProps,
+    FlexProps,
     CollectionItemProps,
     Color,
     ActionGroupProps,
@@ -67,6 +68,7 @@ export type {
 export { UploadError } from '../core/upload'
 export { Image } from './image'
 export { FileUpload } from './file-upload'
+export { Flex } from './flex'
 export { useUpload } from './upload'
 export { canCloneFiles } from './upload-queue'
 export { Select, SelectField, type SelectProps } from './select'

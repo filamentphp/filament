@@ -1475,6 +1475,15 @@ impl Tree {
                     key: entry.key.clone(),
                     hidden: false,
                     hidden_when: own.hidden_when,
+                    grow: match &node.grow {
+                        Some(grow) => Some(grow.resolve_in(&at, state).await?),
+                        // Actions keep their natural width in a flex layout unless they opt in to growth.
+                        None => node.is_action.then_some(false),
+                    },
+                    grow_when: node
+                        .grow
+                        .as_ref()
+                        .and_then(|grow| grow.expression_at(at.container_levels())),
                     realtime,
                     polling_interval,
                     items_from,
@@ -1498,6 +1507,11 @@ impl Tree {
                     )
                     .await?;
                 node.hidden_when = own.hidden_when;
+                if let Some(grow) = &form.grow {
+                    let at = self.at(context, index);
+                    node.grow = Some(grow.resolve_in(&at, state).await?);
+                    node.grow_when = grow.expression_at(at.container_levels());
+                }
                 Ok(node)
             }),
             Inner::Field(field) => Box::pin(async move {

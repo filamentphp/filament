@@ -87,6 +87,7 @@ pub struct Form {
     pub(crate) persistence: Option<PersistentForm>,
     pub(crate) protects_against_conflicts: bool,
     pub(crate) hidden: Prop<bool>,
+    pub(crate) grow: Option<Prop<bool>>,
     pub(crate) disabled: Prop<bool>,
     pub(crate) id: Option<Box<Prop<String>>>,
     extra_attributes: Vec<Prop<BTreeMap<String, Value>>>,
@@ -117,6 +118,7 @@ impl Form {
             persistence: None,
             protects_against_conflicts: false,
             hidden: Prop::fixed(false),
+            grow: None,
             disabled: Prop::fixed(false),
             id: None,
             extra_attributes: Vec::new(),
@@ -152,6 +154,20 @@ impl Form {
     #[must_use]
     pub fn hidden(mut self, hidden: impl Into<Prop<bool>>) -> Self {
         self.hidden = hidden.into();
+        self
+    }
+
+    /// Sets whether this child grows inside a flex layout.
+    #[must_use]
+    pub fn grow(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.grow = Some(condition.into());
+        self
+    }
+
+    /// Restores the parent layout's default growth.
+    #[must_use]
+    pub fn without_grow(mut self) -> Self {
+        self.grow = None;
         self
     }
 
@@ -719,6 +735,8 @@ impl Form {
             key: Some(key.to_owned()).filter(|key| !key.is_empty()),
             hidden: false,
             hidden_when: None,
+            grow: None,
+            grow_when: None,
             realtime: None,
             polling_interval: None,
             items_from: None,

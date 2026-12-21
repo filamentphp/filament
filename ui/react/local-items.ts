@@ -115,6 +115,9 @@ function updateSchema(
                     statePath,
                 )
             }
+            if (template.growWhen) {
+                node.growWhen = scopedExpression(template.growWhen, statePath)
+            }
             if (template.expressions) {
                 node.expressions = Object.fromEntries(
                     Object.entries(template.expressions).map(([prop, rule]) => [

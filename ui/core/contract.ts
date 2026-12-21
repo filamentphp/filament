@@ -124,6 +124,7 @@ export interface Page {
  */
 export interface SchemaComponentProps {
     center: CenterProps
+    flex: FlexProps
     fieldset: FieldsetProps
     section: SectionProps
     'simple-header': SimpleHeaderProps
@@ -213,6 +214,10 @@ export type BuiltInSchemaComponent = {
         surfaces?: Record<string, ModalSurfaceDefinition>
         schemaLayout?: SchemaLayout
         columnSpan?: ColumnSpan
+        /** Whether this child grows in a flex layout. Defaults to true. */
+        grow?: boolean
+        /** A boolean expression controlling growth in the surrounding flex layout. */
+        growWhen?: Expression
     }
 }[keyof SchemaComponentProps]
 
@@ -235,6 +240,8 @@ export interface CustomSchemaComponent {
     surfaces?: Record<string, ModalSurfaceDefinition>
     schemaLayout?: SchemaLayout
     columnSpan?: ColumnSpan
+    grow?: boolean
+    growWhen?: Expression
 }
 
 /**
@@ -363,6 +370,14 @@ export interface CenterProps {
     extraAttributes?: ExtraAttributes
 }
 
+/** Ordinary schema children stacked below a breakpoint and side by side above it. */
+export interface FlexProps {
+    from: 'default' | 'sm' | 'md' | 'lg' | 'xl' | '2xl'
+    alignment: Alignment
+    verticalAlignment: VerticalAlignment
+    extraAttributes?: ExtraAttributes
+}
+
 /** A semantic group of related schema components, named by its legend. */
 export interface FieldsetProps {
     label: TextContent | null
@@ -447,7 +462,7 @@ export type Color = string
 export type Alignment =
     'start' | 'left' | 'center' | 'end' | 'right' | 'justify' | 'between'
 
-/** Where a table column's cells sit vertically. */
+/** Where items sit vertically, such as a table column's cells or a flex row's children. */
 export type VerticalAlignment = 'start' | 'center' | 'end'
 
 /** A text's font size. */

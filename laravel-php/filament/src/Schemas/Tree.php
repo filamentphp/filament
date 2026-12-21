@@ -651,6 +651,8 @@ class Tree
             $node['columnSpan'] = $span;
         }
 
+        $node += $component->getGrowthProps($here);
+
         if ($component instanceof Form) {
             return [...$node, ...$component->render($context, $entry->key, $this->isDisabled || $entry->isDisabled($context, $state), $formFill[$entry->key] ?? [])];
         }

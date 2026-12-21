@@ -104,6 +104,81 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "flex"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/FlexProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -163,6 +238,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -222,6 +305,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -281,6 +372,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -340,6 +439,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -410,6 +517,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -469,6 +584,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -528,6 +651,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -587,6 +718,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -660,6 +799,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -719,6 +866,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -778,6 +933,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -837,6 +1000,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -899,6 +1070,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -958,6 +1137,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -1017,6 +1204,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -1076,6 +1271,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -1135,6 +1338,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -1194,6 +1405,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -1253,6 +1472,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -1312,6 +1539,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -1371,6 +1606,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -1430,6 +1673,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -1489,6 +1740,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -1548,6 +1807,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -1607,6 +1874,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -1666,6 +1941,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -1725,6 +2008,14 @@
                         },
                         "columnSpan": {
                             "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
                         }
                     },
                     "required": [
@@ -2383,6 +2674,47 @@
             "additionalProperties": false,
             "description": "Each value applies from its viewport breakpoint until the next supplied value.",
             "minProperties": 1
+        },
+        "FlexProps": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "type": "string",
+                    "enum": [
+                        "default",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
+                    ]
+                },
+                "alignment": {
+                    "$ref": "#/definitions/Alignment"
+                },
+                "verticalAlignment": {
+                    "$ref": "#/definitions/VerticalAlignment"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "from",
+                "alignment",
+                "verticalAlignment"
+            ],
+            "additionalProperties": false,
+            "description": "Ordinary schema children stacked below a breakpoint and side by side above it."
+        },
+        "VerticalAlignment": {
+            "type": "string",
+            "enum": [
+                "start",
+                "center",
+                "end"
+            ],
+            "description": "Where items sit vertically, such as a table column's cells or a flex row's children."
         },
         "FieldsetProps": {
             "type": "object",
@@ -3701,15 +4033,6 @@
                 "width"
             ],
             "additionalProperties": false
-        },
-        "VerticalAlignment": {
-            "type": "string",
-            "enum": [
-                "start",
-                "center",
-                "end"
-            ],
-            "description": "Where a table column's cells sit vertically."
         },
         "KeyValueEntryProps": {
             "type": "object",
@@ -5869,6 +6192,7 @@
                     "not": {
                         "enum": [
                             "center",
+                            "flex",
                             "fieldset",
                             "section",
                             "simple-header",
@@ -5945,6 +6269,12 @@
                 },
                 "columnSpan": {
                     "$ref": "#/definitions/ColumnSpan"
+                },
+                "grow": {
+                    "type": "boolean"
+                },
+                "growWhen": {
+                    "$ref": "#/definitions/Expression"
                 }
             },
             "required": [
@@ -6170,6 +6500,9 @@
                 "center": {
                     "$ref": "#/definitions/CenterProps"
                 },
+                "flex": {
+                    "$ref": "#/definitions/FlexProps"
+                },
                 "fieldset": {
                     "$ref": "#/definitions/FieldsetProps"
                 },
@@ -6282,6 +6615,7 @@
             },
             "required": [
                 "center",
+                "flex",
                 "fieldset",
                 "section",
                 "simple-header",

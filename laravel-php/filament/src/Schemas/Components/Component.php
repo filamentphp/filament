@@ -94,6 +94,9 @@ abstract class Component
     /** @var array<string, int | 'full'> */
     protected array $columnSpan = [];
 
+    /** @var bool | Expression<bool> | Closure(mixed ...): (bool | null) | null */
+    protected bool | Expression | Closure | null $canGrow = null;
+
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isHidden = false;
 
@@ -482,6 +485,38 @@ abstract class Component
     public function getColumnSpan(): array
     {
         return $this->columnSpan;
+    }
+
+    /** @param bool | Expression<bool> | Closure | null $condition */
+    public function grow(bool | Expression | Closure | null $condition = true): static
+    {
+        $this->canGrow = $condition;
+
+        return $this;
+    }
+
+    /** @internal
+     * @return array{grow?: bool, growWhen?: array<string, mixed>}
+     */
+    public function getGrowthProps(Context $context): array
+    {
+        if ($this->canGrow === null) {
+            return [];
+        }
+
+        $condition = $this->canGrow;
+
+        if ($condition instanceof Closure) {
+            $condition = $this->evaluate($condition, $context->inside('')) ?? true;
+        }
+
+        $growth = ['grow' => $context->evaluateBoolean($condition, $this)];
+
+        if ($condition instanceof Expression) {
+            $growth['growWhen'] = $condition->toArray($context->getContainer());
+        }
+
+        return $growth;
     }
 
     /** @param bool | Expression<bool> | Closure $condition */

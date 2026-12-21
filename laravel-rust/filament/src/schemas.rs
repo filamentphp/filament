@@ -8,6 +8,7 @@ mod dropdown;
 mod dropdown_item;
 mod empty_state;
 mod fieldset;
+mod flex;
 mod hint;
 mod icon_button;
 mod image;
@@ -50,6 +51,7 @@ pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};
 pub use dropdown_item::DropdownItem;
 pub use empty_state::EmptyState;
 pub use fieldset::Fieldset;
+pub use flex::Flex;
 #[doc(hidden)]
 pub use hint::Hint;
 pub use hint::IntoHintAction;
@@ -665,6 +667,20 @@ macro_rules! component_builders {
                 self
             }
 
+            /// Sets whether this child grows inside a flex layout.
+            #[must_use]
+            pub fn grow(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.component = self.component.grow(condition);
+                self
+            }
+
+            /// Restores the parent layout's default growth.
+            #[must_use]
+            pub fn without_grow(mut self) -> Self {
+                self.component = self.component.without_grow();
+                self
+            }
+
             /// Sets whether the component shows, the opposite of `hidden()`.
             #[must_use]
             pub fn visible(mut self, visible: impl Into<$crate::props::Prop<bool>>) -> Self {
@@ -768,6 +784,7 @@ pub struct CustomComponent {
     pub(crate) authorized: Option<Arc<Prop<bool>>>,
     /// Whether it's hidden, with everything inside it.
     pub(crate) hidden: Prop<bool>,
+    pub(crate) grow: Option<Prop<bool>>,
     /// Whether it's disabled, with every field inside it.
     pub(crate) disabled: Prop<bool>,
     /// The checks that `validate_using()` added.
@@ -894,6 +911,7 @@ impl CustomComponent {
             after_state_updated: None,
             authorized: None,
             hidden: Prop::fixed(false),
+            grow: None,
             disabled: Prop::fixed(false),
             validators: Validators::default(),
             item_schema_validator: ItemSchemaValidator::default(),
@@ -1191,6 +1209,20 @@ impl CustomComponent {
     #[must_use]
     pub fn hidden(mut self, hidden: impl Into<Prop<bool>>) -> Self {
         self.hidden = hidden.into();
+        self
+    }
+
+    /// Sets whether this child grows inside a flex layout: a boolean, callback or expression.
+    #[must_use]
+    pub fn grow(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.grow = Some(condition.into());
+        self
+    }
+
+    /// Restores the parent layout's default growth.
+    #[must_use]
+    pub fn without_grow(mut self) -> Self {
+        self.grow = None;
         self
     }
 
@@ -1863,6 +1895,10 @@ pub(crate) struct Node {
     /// The expression that hides the component in the browser as the user changes the form.
     #[serde(rename = "hiddenWhen", skip_serializing_if = "Option::is_none")]
     pub(crate) hidden_when: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) grow: Option<bool>,
+    #[serde(rename = "growWhen", skip_serializing_if = "Option::is_none")]
+    pub(crate) grow_when: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) realtime: Option<crate::realtime::Subscription>,
     #[serde(rename = "pollingInterval", skip_serializing_if = "Option::is_none")]
