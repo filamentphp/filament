@@ -13,7 +13,7 @@ return [
     'columns' => [
 
         'actions' => [
-            'label' => 'Akcija|Akcije',
+            'label' => 'Akcija|Akcije|Akcije',
         ],
 
         'text' => [

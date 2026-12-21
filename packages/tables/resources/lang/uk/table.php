@@ -24,7 +24,7 @@ return [
     'columns' => [
 
         'actions' => [
-            'label' => 'Дія|Дії',
+            'label' => 'Дія|Дії|Дії',
         ],
 
         'select' => [

@@ -54,7 +54,7 @@ return [
             'actions' => [
 
                 'download_failed_rows_csv' => [
-                    'label' => 'Descarcă informațiiler despre câmpul ce a avut eroaro|Descarcă informații despre câmpurile ce au auvt erori',
+                    'label' => 'Descarcă informațiile despre câmpul ce a avut eroare|Descarcă informații despre câmpurile ce au avut erori|Descarcă informații despre câmpurile ce au avut erori',
                 ],
 
             ],
@@ -63,12 +63,12 @@ return [
 
         'max_rows' => [
             'title' => 'Fișierul CSV file este prea mare',
-            'body' => 'Nu este permis importul a mai mult de o linile într-un singur fișier.|Nu este permis imporutl a mai mult de :count linii într-un singur fișier.',
+            'body' => 'Nu este permis importul a mai mult de o linie într-un singur fișier.|Nu este permis importul a mai mult de :count linii într-un singur fișier.|Nu este permis importul a mai mult de :count de linii într-un singur fișier.',
         ],
 
         'started' => [
             'title' => 'Importul a început',
-            'body' => 'Importul dumneavostră a început, iar rândul va fi procesa în fundal.|Importul dumneavoastră a început, iar cele :count rânduri vor fi procesate în fundal.',
+            'body' => 'Importul dumneavoastră a început, iar rândul va fi procesat în fundal.|Importul dumneavoastră a început, iar cele :count rânduri vor fi procesate în fundal.|Importul dumneavoastră a început, iar cele :count de rânduri vor fi procesate în fundal.',
         ],
 
     ],

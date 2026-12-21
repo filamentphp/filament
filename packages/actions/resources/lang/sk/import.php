@@ -54,7 +54,7 @@ return [
             'actions' => [
 
                 'download_failed_rows_csv' => [
-                    'label' => 'Stiahnuť informácie o chybnom riadku|Stiahnuť informácie o chybných riadkoch',
+                    'label' => 'Stiahnuť informácie o chybnom riadku|Stiahnuť informácie o chybných riadkoch|Stiahnuť informácie o chybných riadkoch',
                 ],
 
             ],
@@ -63,12 +63,12 @@ return [
 
         'max_rows' => [
             'title' => 'Nahraný CSV súbor je príliš veľký',
-            'body' => 'Naraz nemôžete importovať viac ako 1 riadok.|Naraz nemôžete importovať viac ako :count riadkov.',
+            'body' => 'Naraz nemôžete importovať viac ako 1 riadok.|Naraz nemôžete importovať viac ako :count riadky.|Naraz nemôžete importovať viac ako :count riadkov.',
         ],
 
         'started' => [
             'title' => 'Import zahájený',
-            'body' => 'Import bol zahájený a 1 riadok sa spracuje na pozadí.|Import bol zahájený a :count riadkov sa spracuje na pozadí.',
+            'body' => 'Import bol zahájený a 1 riadok sa spracuje na pozadí.|Import bol zahájený a :count riadky sa spracujú na pozadí.|Import bol zahájený a :count riadkov sa spracuje na pozadí.',
         ],
 
     ],
