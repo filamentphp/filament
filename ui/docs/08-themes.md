@@ -137,6 +137,7 @@ Sizes default to Tailwind's `--text-*` scale. Line heights are `rem` lengths, so
 | `--fi-control-density`, `--fi-layout-density` | Factors from `0.5` to `1.5`, both defaulting to `1`, that scale control and layout spacing |
 | `--fi-control-min-height` | Minimum height of inputs, buttons, navigation items and options |
 | `--fi-control-padding-inline`, `--fi-control-padding-block`, `--fi-control-gap` | Control padding and gaps |
+| `--fi-inset-button-size`, `--fi-inset-button-radius` | Size and rounding of square icon buttons embedded in a control or a repeater item's header, such as an input's copy button and attached actions. A select's smaller clear button keeps `--fi-small-radius` |
 | `--fi-item-padding`, `--fi-option-list-padding` | Padding in options and around option lists |
 | `--fi-field-gap`, `--fi-schema-gap`, `--fi-section-padding`, `--fi-group-spacing`, `--fi-action-gap`, `--fi-page-padding` | Layout spacing |
 | `--fi-content-width`, `--fi-select-max-height` | Maximum content width on ordinary panel pages and maximum select popup height |

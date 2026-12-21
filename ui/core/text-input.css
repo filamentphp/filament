@@ -4,13 +4,10 @@
 .fi-input-wrp-step-btn {
     @apply flex shrink-0 items-center justify-center self-center p-0;
 
-    width: calc(var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2);
-    height: calc(var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2);
+    width: var(--fi-inset-button-size);
+    height: var(--fi-inset-button-size);
     border: 0;
-    border-radius: max(
-        0px,
-        calc(var(--fi-corner-radius) - var(--spacing, 0.25rem))
-    );
+    border-radius: var(--fi-inset-button-radius);
     background: transparent;
     color: var(--fi-muted-color);
     cursor: pointer;
@@ -38,18 +35,10 @@
 }
 
 .fi-input-wrp-copy-ctn {
-    @apply relative flex shrink-0 self-center;
-}
+    @apply flex shrink-0 self-center;
 
-/* Copy feedback shows as a tooltip above the button and stays a live region while empty. */
-.fi-clipboard-feedback {
-    @apply bg-fi-surface rounded-fi text-fi-tight absolute end-0 bottom-full z-10 mb-2 w-max max-w-xs px-3 py-2 wrap-anywhere;
-
-    color: var(--fi-text-color);
-    box-shadow: var(--fi-overlay-shadow);
-    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
-
-    &:empty {
+    /* The copy button's tooltip shows the result, which stays a live region for screen readers. */
+    & > .fi-clipboard-feedback {
         @apply sr-only;
     }
 }

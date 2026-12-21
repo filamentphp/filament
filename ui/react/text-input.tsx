@@ -12,6 +12,7 @@ import {
     NumberInputGroup,
     NumberInputIncrement,
 } from '@ui-sdk/react/number-input'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import {
     type HTMLAttributes,
     type InputEventHandler,
@@ -30,7 +31,7 @@ import type {
     TextInputFieldProps,
 } from '../core/contract'
 import { lcfirstPreservingAcronyms } from '../core/string'
-import { useClipboard } from './clipboard'
+import { useClipboard, useFeedbackTooltip } from './clipboard'
 import { useField } from './component-methods'
 import {
     FieldWrapper,
@@ -100,33 +101,51 @@ function useInputClipboard({
         disabled: disabled || !copyable,
         copyMessage,
     })
+    const [open, setOpen] = useFeedbackTooltip(feedback)
 
     return {
         inputRef,
         copyButton: copyable && (
             <span className="fi-input-wrp-copy-ctn">
-                <button
-                    type="button"
-                    className="fi-input-wrp-copy-btn"
-                    aria-label={`Copy ${lcfirstPreservingAcronyms(label)}`}
-                    disabled={disabled}
-                    aria-disabled={pending || undefined}
-                    onPointerDown={(event) => {
-                        // Blurring before the click can round a number or send a live update.
-                        if (
-                            event.button === 0 &&
-                            inputRef.current?.matches(':focus')
-                        ) {
-                            event.preventDefault()
-                        }
-                    }}
-                    onClick={() => copy(inputRef.current?.value ?? '')}
+                {/* The result shows in a tooltip like an action button's, which stays open on press. */}
+                <Tooltip
+                    type="description"
+                    closeOnPress={false}
+                    open={!!feedback && open}
+                    onOpenChange={setOpen}
                 >
-                    <Icon
-                        alias="forms::components.text-input.actions.copy"
-                        size="sm"
+                    <TooltipTrigger
+                        render={
+                            <button
+                                type="button"
+                                className="fi-input-wrp-copy-btn"
+                                aria-label={`Copy ${lcfirstPreservingAcronyms(label)}`}
+                                disabled={disabled}
+                                aria-disabled={pending || undefined}
+                                onPointerDown={(event) => {
+                                    // Blurring before the click can round a number or send a live update.
+                                    if (
+                                        event.button === 0 &&
+                                        inputRef.current?.matches(':focus')
+                                    ) {
+                                        event.preventDefault()
+                                    }
+                                }}
+                                onClick={() =>
+                                    copy(inputRef.current?.value ?? '')
+                                }
+                            >
+                                <Icon
+                                    alias="forms::components.text-input.actions.copy"
+                                    size="sm"
+                                />
+                            </button>
+                        }
                     />
-                </button>
+                    <TooltipContent className="fi-btn-tooltip">
+                        {feedback}
+                    </TooltipContent>
+                </Tooltip>
                 <span
                     role="status"
                     aria-atomic="true"

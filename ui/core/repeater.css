@@ -112,14 +112,9 @@
     & .fi-fo-repeater-item-action.fi-btn-icon-only {
         @apply min-h-0 min-w-0 p-0;
 
-        width: calc(var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2);
-        height: calc(
-            var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
-        );
-        border-radius: max(
-            0px,
-            calc(var(--fi-corner-radius) - var(--spacing, 0.25rem))
-        );
+        width: var(--fi-inset-button-size);
+        height: var(--fi-inset-button-size);
+        border-radius: var(--fi-inset-button-radius);
 
         & .fi-icon {
             @apply size-4;
@@ -240,16 +235,9 @@
         & .fi-fo-repeater-item-action.fi-btn-icon-only {
             @apply min-h-0 min-w-0 p-0;
 
-            width: calc(
-                var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
-            );
-            height: calc(
-                var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
-            );
-            border-radius: max(
-                0px,
-                calc(var(--fi-corner-radius) - var(--spacing, 0.25rem))
-            );
+            width: var(--fi-inset-button-size);
+            height: var(--fi-inset-button-size);
+            border-radius: var(--fi-inset-button-radius);
 
             & .fi-icon {
                 @apply size-4;
@@ -527,16 +515,9 @@
             & .fi-fo-repeater-item-action.fi-btn-icon-only {
                 @apply min-h-0 min-w-0 p-0;
 
-                width: calc(
-                    var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
-                );
-                height: calc(
-                    var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
-                );
-                border-radius: max(
-                    0px,
-                    calc(var(--fi-corner-radius) - var(--spacing, 0.25rem))
-                );
+                width: var(--fi-inset-button-size);
+                height: var(--fi-inset-button-size);
+                border-radius: var(--fi-inset-button-radius);
 
                 & .fi-icon {
                     @apply size-4;

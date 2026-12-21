@@ -131,6 +131,14 @@ select.fi-input.fi-select-input {
     background: transparent;
     color: var(--fi-muted-color);
     cursor: pointer;
+    transition:
+        background-color var(--fi-motion-duration) var(--fi-motion-easing),
+        color var(--fi-motion-duration) var(--fi-motion-easing);
+
+    /* Fills on hover like an input's copy, reveal and step buttons. */
+    &:hover {
+        background-color: var(--fi-hover-fill);
+    }
 
     &:hover,
     &:focus-visible {

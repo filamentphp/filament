@@ -1,8 +1,9 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import { type ReactNode, useState } from 'react'
+import type { ReactNode } from 'react'
 
 import type { EntryLabelProps, EntryProps } from '../../core/contract'
 import { ButtonScope } from '../action'
+import { useFeedbackTooltip } from '../clipboard'
 import { Hint } from '../field-wrapper'
 import { withAttributes } from '../input-attributes'
 
@@ -42,19 +43,13 @@ export function EntryValue({
     /** The entry's `action` slot, which renders its own button around the value, unless it is a link. */
     action?: ReactNode
 }) {
-    const [open, setOpen] = useState(false)
     const hasContent =
         typeof content === 'string' ? !!content.trim() : content != null
     const hasTooltip = hasContent && !!tooltip?.trim()
     const copies = hasContent && !isSafeUrl(url) && !action && !!onCopy
     const copied = copies ? copyFeedback : ''
     const message = copied || (hasTooltip ? tooltip : '')
-    // New feedback opens the tooltip, which then closes on Escape, blur or leaving like any other.
-    const [shownFeedback, setShownFeedback] = useState(copied)
-    if (copied !== shownFeedback) {
-        setShownFeedback(copied)
-        if (copied) setOpen(true)
-    }
+    const [open, setOpen] = useFeedbackTooltip(copied)
     const display =
         hasContent && isSafeUrl(url) ? (
             <a

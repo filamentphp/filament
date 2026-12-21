@@ -71,3 +71,16 @@ export function useClipboard({
 
     return { copy, feedback, pending }
 }
+
+/** A copy control's tooltip state: new feedback opens it, then it closes on Escape, blur or leaving like any other. */
+export function useFeedbackTooltip(feedback: string) {
+    const [open, setOpen] = useState(false)
+    const [shownFeedback, setShownFeedback] = useState(feedback)
+
+    if (feedback !== shownFeedback) {
+        setShownFeedback(feedback)
+        if (feedback) setOpen(true)
+    }
+
+    return [open, setOpen] as const
+}

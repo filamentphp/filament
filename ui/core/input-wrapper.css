@@ -118,21 +118,14 @@
     & > .fi-sc .fi-btn:not(.fi-btn-link) {
         @apply min-h-0 px-2 py-0;
 
-        height: calc(
-            var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
-        );
-        border-radius: max(
-            0px,
-            calc(var(--fi-corner-radius) - var(--spacing, 0.25rem))
-        );
+        height: var(--fi-inset-button-size);
+        border-radius: var(--fi-inset-button-radius);
         box-shadow: none;
 
         &.fi-btn-icon-only {
             @apply min-w-0 p-0;
 
-            width: calc(
-                var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
-            );
+            width: var(--fi-inset-button-size);
         }
 
         &:focus-visible {
