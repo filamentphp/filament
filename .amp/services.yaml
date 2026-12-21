@@ -53,3 +53,12 @@ services:
       url: /admin
       title: Neo demo (Laravel Go)
       description: Sign in with admin@example.com and password "password".
+  storybook:
+    command: >-
+      npx storybook dev --port "$PORT" --no-open --ci
+    cwd: ui/storybook
+    health: /
+    portal:
+      url: /
+      title: Storybook (Neo UI)
+      description: Stories for the shared React components in ui/. Use the toolbar to switch theme, direction, density and radius.

@@ -1,0 +1,563 @@
+import {
+    type ActionGroupProps,
+    type ActionProps,
+    type AffixProps,
+    type CustomSchemaComponent,
+    type FieldProps,
+    type FormValue,
+    type LocalItems,
+    type ModalProps,
+    Schema,
+    type SchemaComponent,
+    type SchemaComponentProps,
+    type SchemaLayout,
+    type TextContent,
+} from '@filament-hq/ui/react'
+
+// Pages provide their methods URL through this context, which isn't public API.
+// Importing the copied file keeps it the same module instance that `Schema` reads.
+import { MethodsUrlContext } from '../../node_modules/@filament-hq/ui/react/call-method'
+import { methodsUrl } from './server'
+
+type Props<Type extends keyof SchemaComponentProps> = SchemaComponentProps[Type]
+type TextEntryItem = NonNullable<Props<'text-entry'>['items']>[number]
+
+/** A schema component's optional parts, besides its props. */
+type Extra = Partial<Omit<CustomSchemaComponent, 'type' | 'props' | 'hidden'>>
+
+/** Renders a schema as a Filament page would, with the story's server answering its methods. */
+export function SchemaStory({
+    schema,
+    layout,
+    wide = false,
+}: {
+    schema: SchemaComponent[]
+    layout?: SchemaLayout
+    wide?: boolean
+}) {
+    return (
+        <MethodsUrlContext.Provider value={methodsUrl}>
+            <div className={wide ? 'story-stack story-wide' : 'story-stack'}>
+                <Schema schema={schema} layout={layout} />
+            </div>
+        </MethodsUrlContext.Provider>
+    )
+}
+
+/** A component of a built-in `type`, with its props and optional children. */
+export function component<Type extends keyof SchemaComponentProps>(
+    type: Type,
+    props: Props<Type>,
+    extra: Extra = {},
+): SchemaComponent {
+    return { type, props, ...extra } as SchemaComponent
+}
+
+/** A named slot, such as `suffixActions`, `hintActions`, `afterHeader` or `footer`. */
+export function slot(name: string, schema: SchemaComponent[]): SchemaComponent {
+    return component('slot', { slot: name }, { schema })
+}
+
+/** Each repeater's template row and the values a new row starts with. */
+const repeaterTemplates = new WeakMap<
+    SchemaComponent,
+    {
+        name: string
+        template: SchemaComponent
+        state: Record<string, FormValue>
+    }
+>()
+
+/**
+ * The form's `localItems`, so its repeaters add, clone, move and delete rows
+ * in the browser. Its schema mirrors the form's, with a template in place of
+ * each repeater and hidden nodes for everything else.
+ */
+function localItemsFor(schema: SchemaComponent[]): LocalItems | undefined {
+    const fields: LocalItems['fields'] = {}
+    const state: Record<string, FormValue> = {}
+    const mirror = (node: SchemaComponent): SchemaComponent => {
+        const repeater = repeaterTemplates.get(node)
+        if (repeater) {
+            fields[repeater.name] = { limit: 20, mode: 'create' }
+            Object.assign(state, repeater.state)
+            return repeater.template
+        }
+        if (node.hidden || !node.schema?.length) {
+            return { type: node.type, hidden: true, props: {} }
+        }
+        return { ...node, schema: node.schema.map(mirror) }
+    }
+    const mirrored = schema.map(mirror)
+
+    return Object.keys(fields).length
+        ? { limit: 100, fields, state, schema: mirrored }
+        : undefined
+}
+
+/** A form around fields, with a Save button unless `submitActionLabel` is null. */
+export function form(
+    schema: SchemaComponent[],
+    state: Record<string, FormValue> = {},
+    {
+        key = 'form',
+        submitActionLabel = 'Save',
+        schemaLayout,
+    }: {
+        key?: string
+        submitActionLabel?: string | null
+        schemaLayout?: SchemaLayout
+    } = {},
+): SchemaComponent {
+    const localItems = localItemsFor(schema)
+
+    return component(
+        'form',
+        { state, submitActionLabel, ...(localItems && { localItems }) },
+        { key, schema, schemaLayout },
+    )
+}
+
+const fieldDefaults = {
+    helperText: null,
+    required: false,
+    disabled: false,
+    live: null,
+} satisfies Partial<FieldProps>
+
+export const affixDefaults: AffixProps = {
+    prefix: null,
+    suffix: null,
+    prefixIcon: null,
+    suffixIcon: null,
+    prefixIconColor: 'gray',
+    suffixIconColor: 'gray',
+    inlinePrefix: false,
+    inlineSuffix: false,
+}
+
+export function textInputProps(
+    name: string,
+    label: string,
+    props: Partial<Props<'text-input'>> = {},
+): Props<'text-input'> {
+    return {
+        ...fieldDefaults,
+        ...affixDefaults,
+        name,
+        label,
+        type: 'text',
+        placeholder: null,
+        maxLength: null,
+        minLength: null,
+        inputMode: null,
+        autocomplete: null,
+        autocapitalize: null,
+        readOnly: false,
+        datalist: [],
+        revealable: false,
+        minValue: null,
+        maxValue: null,
+        step: null,
+        ...props,
+    }
+}
+
+export const textInput = (
+    name: string,
+    label: string,
+    props: Partial<Props<'text-input'>> = {},
+    extra: Extra = {},
+) => component('text-input', textInputProps(name, label, props), extra)
+
+export function selectProps(
+    name: string,
+    label: string,
+    props: Partial<Props<'select'>> = {},
+): Props<'select'> {
+    return {
+        ...fieldDefaults,
+        ...affixDefaults,
+        name,
+        label,
+        // The backends' English default, which a disabled select doesn't get.
+        placeholder: props.disabled ? null : 'Select an option',
+        native: false,
+        loadingPlaceholder: null,
+        multiple: false,
+        searchable: false,
+        searchesServer: false,
+        options: [],
+        optionLabels: {},
+        searchDebounce: 1000,
+        optionsLimit: 50,
+        searchLabels: true,
+        searchValues: false,
+        wrapOptionLabels: true,
+        minItems: null,
+        maxItems: null,
+        maxItemsMessage: 'Only :count can be selected.',
+        selectablePlaceholder: true,
+        noOptionsMessage: 'No options available.',
+        noSearchResultsMessage: 'No options match your search.',
+        searchPrompt: 'Start typing to search',
+        searchingMessage: 'Searching...',
+        ...props,
+    }
+}
+
+export const select = (
+    name: string,
+    label: string,
+    props: Partial<Props<'select'>> = {},
+    extra: Extra = {},
+) => component('select', selectProps(name, label, props), extra)
+
+export function checkboxProps(
+    name: string,
+    label: string,
+    props: Partial<Props<'checkbox'>> = {},
+): Props<'checkbox'> {
+    return { ...fieldDefaults, name, label, inline: true, ...props }
+}
+
+export const checkbox = (
+    name: string,
+    label: string,
+    props: Partial<Props<'checkbox'>> = {},
+    extra: Extra = {},
+) => component('checkbox', checkboxProps(name, label, props), extra)
+
+export function radioProps(
+    name: string,
+    label: string,
+    props: Partial<Props<'radio'>> = {},
+): Props<'radio'> {
+    return {
+        ...fieldDefaults,
+        name,
+        label,
+        options: [],
+        descriptions: {},
+        inline: false,
+        cards: false,
+        ...props,
+    }
+}
+
+export const radio = (
+    name: string,
+    label: string,
+    props: Partial<Props<'radio'>> = {},
+    extra: Extra = {},
+) => component('radio', radioProps(name, label, props), extra)
+
+export function fileUploadProps(
+    name: string,
+    label: string,
+    props: Partial<Props<'file-upload'>> = {},
+): Props<'file-upload'> {
+    return {
+        ...fieldDefaults,
+        name,
+        label,
+        direct: false,
+        acceptedFileTypes: [],
+        mimeTypeMap: {},
+        minSize: null,
+        maxSize: 12288,
+        chunkSize: null,
+        fetchFileInformation: false,
+        multiple: false,
+        minFiles: 0,
+        maxFiles: props.multiple ? 30 : 1,
+        maxParallelUploads: 2,
+        withFileNames: false,
+        reorderable: false,
+        deletable: true,
+        pasteable: true,
+        previewable: true,
+        openable: false,
+        downloadable: false,
+        panelLayout: null,
+        avatar: false,
+        // The backends' English defaults.
+        placeholder: props.multiple ? 'Choose files' : 'Choose file',
+        uploadingMessage: 'Uploading file...',
+        uploadFailedMessage: 'Upload failed.',
+        image: null,
+        ...props,
+    }
+}
+
+export function sectionProps(
+    props: Partial<Props<'section'>> = {},
+): Props<'section'> {
+    return { heading: null, description: null, ...props }
+}
+
+export const section = (
+    props: Partial<Props<'section'>>,
+    schema: SchemaComponent[],
+    extra: Extra = {},
+) => component('section', sectionProps(props), { schema, ...extra })
+
+/** A schema button. Without `action` or `url`, it does nothing when clicked. */
+export const button = (
+    label: string,
+    props: Partial<ActionProps> = {},
+    extra: Extra = {},
+) => component('button', { label, ...props }, extra)
+
+/**
+ * A button whose action runs on the story's server, showing its pending state
+ * meanwhile. Like a backend's, it calls the `action` method of the component
+ * keyed `actions.<name>`.
+ */
+export const methodButton = (
+    label: string,
+    name: string,
+    props: Partial<ActionProps> = {},
+    extra: Extra = {},
+) =>
+    button(
+        label,
+        { action: { method: 'action', writing: false }, ...props },
+        { key: `actions.${name}`, ...extra },
+    )
+
+/** A button that asks for confirmation in a modal, then runs its action. */
+export function confirmedButton(
+    label: string,
+    name: string,
+    modal: Partial<ModalProps> & Pick<ModalProps, 'heading'>,
+    props: Partial<ActionProps> = {},
+): SchemaComponent {
+    return button(
+        label,
+        {
+            actionName: name,
+            action: { method: 'action', writing: true },
+            surface: 'modal',
+            ...props,
+        },
+        {
+            key: `actions.${name}`,
+            surfaces: {
+                modal: {
+                    key: 'modal',
+                    applyForm: null,
+                    unsavedChangesAlert: false,
+                    action: true,
+                    defaultFooter: true,
+                    closeAfterSubmit: true,
+                    props: {
+                        // The backends' English default for a modal that runs an action.
+                        description: 'Are you sure you would like to do this?',
+                        submitActionLabel: 'Confirm',
+                        cancelActionLabel: 'Cancel',
+                        ...modal,
+                    },
+                    content: {
+                        schema: [
+                            slot('footer', [
+                                button('Cancel', {
+                                    modalLabel: 'cancel',
+                                    close: true,
+                                    color: 'gray',
+                                }),
+                                button(modal.submitActionLabel ?? 'Confirm', {
+                                    modalLabel: 'submit',
+                                    submit: true,
+                                    color: props.color ?? 'primary',
+                                }),
+                            ]),
+                        ],
+                    },
+                },
+            },
+        },
+    )
+}
+
+export const actionGroup = (
+    label: string,
+    actions: SchemaComponent[],
+    props: Partial<ActionGroupProps> = {},
+) => component('action-group', { label, ...props }, { schema: actions })
+
+export const text = (
+    content: TextContent,
+    props: Partial<Props<'text'>> = {},
+) =>
+    component('text', {
+        content,
+        color: 'gray',
+        size: null,
+        weight: null,
+        badge: false,
+        ...props,
+    })
+
+export function repeaterProps(
+    name: string,
+    label: string,
+    props: Partial<Props<'repeater'>> = {},
+): Props<'repeater'> {
+    return {
+        ...fieldDefaults,
+        name,
+        label,
+        addActionLabel: '',
+        addable: true,
+        cloneable: false,
+        reorderable: true,
+        reorderableWithDragAndDrop: true,
+        reorderableWithButtons: false,
+        addBetween: false,
+        addBetweenActionLabel: 'Insert between',
+        addActionAlignment: 'center',
+        minItems: null,
+        maxItems: null,
+        collapsible: false,
+        collapsed: false,
+        itemNumbers: false,
+        itemHeaders: true,
+        truncateItemLabel: true,
+        labelBetweenItems: null,
+        compact: false,
+        simple: false,
+        ...props,
+    }
+}
+
+/**
+ * A repeater in a form keyed `form`, with a row for each item key. `fields`
+ * gives a row's fields from its state path prefix, such as `tasks.a1`, and
+ * `defaults` the values of a new row's fields, by field name.
+ */
+export function repeater(
+    name: string,
+    label: string,
+    items: string[],
+    fields: (path: string) => SchemaComponent[],
+    {
+        props = {},
+        defaults = {},
+        itemLabel,
+    }: {
+        props?: Partial<Props<'repeater'>>
+        defaults?: Record<string, FormValue>
+        itemLabel?: (item: string) => string
+    } = {},
+): SchemaComponent {
+    // The template row has no label, as a backend sends `null` for a blank one.
+    const row = (item: string) =>
+        component(
+            'repeater-item',
+            {
+                item,
+                ...(itemLabel &&
+                    item !== '__fi__' && { label: itemLabel(item) }),
+            },
+            { key: `form.${name}.${item}`, schema: fields(`${name}.${item}`) },
+        )
+    const build = (keys: string[]) =>
+        component('repeater', repeaterProps(name, label, props), {
+            key: `form.${name}`,
+            schema: keys.map(row),
+        })
+    const node = build(items)
+    repeaterTemplates.set(node, {
+        name,
+        template: build(['__fi__']),
+        state: Object.fromEntries(
+            Object.entries(defaults).map(([field, value]) => [
+                `${name}.__fi__.${field}`,
+                value,
+            ]),
+        ),
+    })
+
+    return node
+}
+
+export function fieldset(
+    label: string,
+    schema: SchemaComponent[],
+    props: Partial<Props<'fieldset'>> = {},
+) {
+    return component('fieldset', { label, ...props }, { schema })
+}
+
+export function emptyState(
+    heading: string,
+    props: Partial<Props<'empty-state'>> = {},
+    footer: SchemaComponent[] = [],
+) {
+    return component(
+        'empty-state',
+        { heading, description: null, ...props },
+        { schema: footer.length ? [slot('footer', footer)] : [] },
+    )
+}
+
+export function textEntryProps(
+    label: string,
+    state: Props<'text-entry'>['state'],
+    props: Partial<Props<'text-entry'>> = {},
+): Props<'text-entry'> {
+    return {
+        label,
+        state,
+        placeholder: null,
+        hiddenLabel: false,
+        inlineLabel: false,
+        alignment: 'start',
+        tooltip: null,
+        url: null,
+        openUrlInNewTab: false,
+        ...props,
+    }
+}
+
+export const textEntry = (
+    label: string,
+    state: Props<'text-entry'>['state'],
+    props: Partial<Props<'text-entry'>> = {},
+    extra: Extra = {},
+) => component('text-entry', textEntryProps(label, state, props), extra)
+
+/** A formatted value of a `text-entry`'s `items`, with no decorations unless given. */
+export function entryItem(
+    text: string,
+    props: Partial<TextEntryItem> = {},
+): TextEntryItem {
+    return {
+        prefix: null,
+        text,
+        suffix: null,
+        copyableState: null,
+        color: null,
+        icon: null,
+        iconColor: null,
+        url: null,
+        tooltip: null,
+        ...props,
+    }
+}
+
+/** Lays components out in a row, as actions are. */
+export const inline: SchemaLayout = { alignment: 'start', gap: 'compact' }
+
+/** A labelled row of components, for comparing variations. */
+export const row = (label: string, schema: SchemaComponent[]) =>
+    component(
+        'fieldset',
+        { label, contained: false },
+        { schema, schemaLayout: inline },
+    )
+
+/** Options for selects and radios, from value and label pairs. */
+export const options = (entries: Record<string, string>) =>
+    Object.entries(entries).map(([value, label]) => ({ value, label }))
