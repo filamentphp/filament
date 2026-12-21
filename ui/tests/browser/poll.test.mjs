@@ -366,6 +366,7 @@ test('polling batches use form state and discard responses for an older filter',
         ],
         (request) =>
             refreshResponse(request, (key) => total(request.state.period, key)),
+        pauseClock,
     )
     let release
     const waiting = new Promise((resolve) => {
@@ -393,6 +394,7 @@ test('polling batches use form state and discard responses for an older filter',
             json: refreshResponse(request, (key) => total('Old month', key)),
         })
     })
+    await page.clock.runFor(60)
     await expect.poll(() => first).toBe(false)
     await page.getByLabel('Period').fill('year')
     let fulfilled = false
@@ -401,9 +403,10 @@ test('polling batches use form state and discard responses for an older filter',
     })
     release()
     await expect.poll(() => fulfilled).toBe(true)
-    await page.waitForTimeout(100)
+    await page.clock.runFor(100)
     await expect(page.getByText('Old month', { exact: true })).toHaveCount(0)
     next()
+    await page.clock.runFor(60)
     await expect(page.getByText('year', { exact: true })).toHaveCount(2)
     await expect(page.getByLabel('Period')).toHaveValue('year')
 })
