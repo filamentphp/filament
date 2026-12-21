@@ -136,6 +136,64 @@ Filament rejects a submitted value whose option `GetOptionLabelsUsing()` doesn't
 
 To show a list before the user types, such as the newest records, also pass `Options()`. Search results replace it while the search input has text.
 
+### Paginating search results
+
+Use `GetPaginatedSearchResultsUsing()` instead of `GetSearchResultsUsing()` to let users load more matches with the Load more button or the Page Down key. The callback receives the context, the search text, the page number starting at `1`, and the [number of options per page](#limiting-the-number-of-options) (50 by default):
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/model"
+	"go.laravel.com/pagination"
+
+	"app/models"
+)
+
+func authorOptions(authors []models.User) []forms.SelectOption {
+	options := make([]forms.SelectOption, 0, len(authors))
+	for _, author := range authors {
+		options = append(options, forms.NewSelectOption(author.ID, author.Name))
+	}
+
+	return options
+}
+
+forms.NewSelect("author_id").
+	OptionsLimit(25).
+	GetPaginatedSearchResultsUsing(func(ctx *filament.Context, search string, page, perPage int) (forms.SelectOptionPage, error) {
+		authors, err := model.Query[models.User]().
+			WhereEq("is_active", true).
+			Where("name", "like", "%"+search+"%").
+			OrderBy("name").
+			OrderBy("id").
+			SimplePaginate(ctx, pagination.Page{Number: page, Size: perPage})
+		if err != nil {
+			return forms.SelectOptionPage{}, err
+		}
+
+		return forms.SelectOptionPage{Options: authorOptions(authors.Items()), HasMore: authors.HasMorePages()}, nil
+	}).
+	GetOptionLabelsUsing(func(ctx *filament.Context, values []string) ([]forms.SelectOption, error) {
+		authors, err := model.Query[models.User]().
+			WhereEq("is_active", true).
+			WhereIn("id", values).
+			Get(ctx)
+
+		return authorOptions(authors), err
+	})
+```
+
+<DynamicSetting language="go" methods="GetPaginatedSearchResultsUsing()" expressions="none" />
+
+Use a stable order, such as `name` followed by `id` when names can repeat. Laravel's `SimplePaginate()` fetches one extra row to determine `HasMore` without counting all matches.
+
+Return at most `perPage` options. [Group headings](#grouping-options) don't count towards the limit, and a group may span pages.
+
+`GetOptionLabelsUsing()` is still required. Look up all chosen values in one query with the same eligibility restrictions, regardless of the current search or page.
+
+The last search callback you set replaces the other. Use `WithoutServerSearch()` to remove both the search and label callbacks without removing `Options()`.
+
 ### Setting a custom no search results message
 
 You may change the message shown when no options match the search, using the `NoSearchResultsMessage()` method:
@@ -702,7 +760,7 @@ forms.NewSelect("category_id").
 
 ## Limiting the number of options
 
-You can limit the number of options that are displayed in a searchable select or multi-select using the `OptionsLimit()` method. The default is 50:
+You can limit the number of options that are displayed in a searchable select or multi-select using the `OptionsLimit()` method. The default is 50. For [paginated search results](#paginating-search-results), this limit applies to each page:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"

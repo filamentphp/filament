@@ -12,7 +12,7 @@ import {
     selectProps,
     slot,
 } from './support/schema'
-import { rejectWith } from './support/server'
+import { rejectWith, type Server } from './support/server'
 
 const countries = options({
     gb: 'United Kingdom',
@@ -140,6 +140,76 @@ export const Variations: Story = {
                         timezone: 'Europe/London',
                         plan: 'team',
                     },
+                ),
+            ]}
+        />
+    ),
+}
+
+const projects = options({
+    'atlas-brand': 'Atlas · Brand refresh',
+    'atlas-checkout': 'Atlas · Checkout redesign',
+    'atlas-design': 'Atlas · Design system',
+    'atlas-mobile': 'Atlas · Mobile storefront',
+    'atlas-orders': 'Atlas · Order tracking',
+    'atlas-rewards': 'Atlas · Rewards program',
+    'atlas-support': 'Atlas · Support center',
+    'harbor-bookings': 'Harbor · Booking calendar',
+    'harbor-guide': 'Harbor · Guest guide',
+    'harbor-map': 'Harbor · Marina map',
+    'harbor-portal': 'Harbor · Owner portal',
+    'harbor-rates': 'Harbor · Seasonal rates',
+})
+
+const pageSize = 3
+let failNextPage = false
+
+const projectServer: Server = (request) => {
+    if (request.method !== 'searchPage') return { result: null }
+
+    const { search, page } = request.arguments
+    const query = String(search).trim().toLowerCase()
+    if (page === 1) failNextPage = query === 'harbor'
+    if (page === 2 && failNextPage && query === 'harbor') {
+        failNextPage = false
+        throw new Error('Could not load more projects.')
+    }
+
+    const matches = projects.filter(({ label }) =>
+        label.toLowerCase().includes(query),
+    )
+    const start = (Number(page) - 1) * pageSize
+
+    return {
+        result: {
+            options: matches.slice(start, start + pageSize),
+            hasMore: start + pageSize < matches.length,
+        },
+    }
+}
+
+/** Search for “Atlas” to browse three pages or “Harbor” to retry the second page. */
+export const PaginatedSearch: Story = {
+    parameters: { server: projectServer },
+    render: () => (
+        <SchemaStory
+            schema={[
+                form(
+                    [
+                        select('project', 'Project', {
+                            searchable: true,
+                            searchesServer: true,
+                            searchesPages: true,
+                            optionsLimit: pageSize,
+                            searchDebounce: 250,
+                            placeholder: 'Find a project',
+                            searchPrompt: 'Search by client or project name',
+                            helperText:
+                                'Try “Atlas” or “Harbor” to see more projects.',
+                            noSearchResultsMessage: 'No matching projects.',
+                        }),
+                    ],
+                    { project: null },
                 ),
             ]}
         />

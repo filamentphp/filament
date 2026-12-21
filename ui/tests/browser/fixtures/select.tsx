@@ -257,10 +257,10 @@ function LocalExample() {
     )
 }
 
-async function search(query: string, signal: AbortSignal) {
+async function search(query: string, signal: AbortSignal, page?: number) {
     const response = await fetch('/search', {
         method: 'POST',
-        body: JSON.stringify({ query, startedAt: Date.now() }),
+        body: JSON.stringify({ query, page, startedAt: Date.now() }),
         signal,
     })
 
@@ -411,14 +411,31 @@ function PresentationExample() {
 function RemoteExample() {
     const [owner, setOwner] = useState<string | string[] | null>(null)
     const [reviewers, setReviewers] = useState<string | string[] | null>(null)
+    const [team, setTeam] = useState('')
+    const source =
+        location.pathname === '/pages'
+            ? {
+                  searchPage: (
+                      query: string,
+                      page: number,
+                      signal: AbortSignal,
+                  ) => search(team + query, signal, page),
+                  searchDebounce: 0,
+                  optionsLimit: 1,
+                  options: [{ value: 'initial', label: 'Initial' }],
+              }
+            : { search }
 
     return (
         <main>
             <h1>Remote select</h1>
+            {location.pathname === '/pages' && (
+                <button onClick={() => setTeam('Team ')}>Switch team</button>
+            )}
             <Select
                 name="owner"
                 label="Owner"
-                search={search}
+                {...source}
                 defaultValue={
                     location.pathname === '/labels'
                         ? 'existing'
@@ -434,7 +451,7 @@ function RemoteExample() {
                 label="Reviewers"
                 multiple
                 searchable
-                search={search}
+                {...source}
                 onValueChange={setReviewers}
                 {...(location.pathname === '/translated' && translated)}
             />

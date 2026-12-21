@@ -25,6 +25,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
+use Filament\Forms\SelectOptionPage;
 use Filament\Forms\Set;
 use Filament\Heroicon;
 use Filament\IconPosition;
@@ -1666,6 +1667,14 @@ class ConformanceFixture
                 ->getSearchResultsUsing(static fn (string $search): array => ['3' => 'Match ' . $search])
                 ->getOptionLabelsUsing(static fn (array $values): array => array_map(static fn (string $value): SelectOption => SelectOption::make($value, 'User ' . $value), $values)),
             Select::make('limited')->searchable()->optionsLimit(1)->searchValues(Expression::state('initial')->is('7'))->options(['a' => 'Alpha', 'b' => 'Beta']),
+            Select::make('projects')->multiple()->optionsLimit(2)
+                ->getPaginatedSearchResultsUsing(static function (string $search, int $page, int $perPage): SelectOptionPage {
+                    $projects = ['1' => $search, '2' => $search, '3' => $search . ' South'];
+
+                    return SelectOptionPage::make(['Projects' => array_slice($projects, ($page - 1) * $perPage, $perPage, true)], hasMore: $page * $perPage < count($projects));
+                })
+                ->disableOptionWhen(static fn (string $value): bool => $value === '3')
+                ->getOptionLabelsUsing(static fn (array $values): array => array_intersect_key(['1' => 'Oak', '2' => 'Oak', '3' => 'Oak South', '4' => 'Elm'], array_flip($values))),
         ])]);
     }
 

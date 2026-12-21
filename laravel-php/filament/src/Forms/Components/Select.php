@@ -11,6 +11,7 @@ use Filament\Forms\Components\Concerns\ManagesOptions;
 use Filament\Forms\Concerns\CanLimitItemCount;
 use Filament\Forms\Rules\SelectValue;
 use Filament\Forms\SelectOption;
+use Filament\Forms\SelectOptionPage;
 use Filament\Schemas\Method;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
@@ -87,6 +88,8 @@ class Select extends Field
     protected int | Expression | Closure $optionsLimit = 50;
 
     protected ?Closure $getSearchResultsUsing = null;
+
+    protected bool $searchesPages = false;
 
     protected ?Closure $getOptionLabelsUsing = null;
 
@@ -306,6 +309,15 @@ class Select extends Field
     public function getSearchResultsUsing(?Closure $callback): static
     {
         $this->getSearchResultsUsing = $callback;
+        $this->searchesPages = false;
+
+        return $this;
+    }
+
+    public function getPaginatedSearchResultsUsing(?Closure $callback): static
+    {
+        $this->getSearchResultsUsing = $callback;
+        $this->searchesPages = $callback !== null;
 
         return $this;
     }
@@ -332,7 +344,9 @@ class Select extends Field
     public function validate(): void
     {
         if (($this->getSearchResultsUsing === null) !== ($this->getOptionLabelsUsing === null)) {
-            throw new LogicException('A select must configure getSearchResultsUsing() and getOptionLabelsUsing() together; the label callback validates chosen values.');
+            $search = $this->searchesPages ? 'getPaginatedSearchResultsUsing' : 'getSearchResultsUsing';
+
+            throw new LogicException("A select must configure {$search}() and getOptionLabelsUsing() together; the label callback validates chosen values.");
         }
 
         if (is_int($this->searchDebounce) && $this->searchDebounce < 0) {
@@ -542,7 +556,7 @@ class Select extends Field
             return parent::getMethods();
         }
 
-        return [...parent::getMethods(), 'search' => Method::make(function (Context $context, array $arguments): array {
+        return [...parent::getMethods(), ($this->searchesPages ? 'searchPage' : 'search') => Method::make(function (Context $context, array $arguments): array {
             if (! isset($arguments['search']) || ! is_string($arguments['search'])) {
                 throw ValidationException::withMessages(['arguments.search' => 'The search field is required.']);
             }
@@ -550,8 +564,42 @@ class Select extends Field
             $isolated = clone $context;
             $isolated->state = clone $context->state;
 
-            return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->getSearchResultsUsing, $isolated, ['search' => $arguments['search']])));
+            if (! $this->searchesPages) {
+                return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->getSearchResultsUsing, $isolated, ['search' => $arguments['search']])));
+            }
+
+            $page = $arguments['page'] ?? null;
+
+            if (! is_int($page) || $page < 1 || $page > 4294967295) {
+                throw ValidationException::withMessages(['arguments.page' => 'The page must be a positive integer.']);
+            }
+
+            $perPage = $this->getOptionsLimit($context);
+            $results = $this->evaluate($this->getSearchResultsUsing, $isolated, ['search' => $arguments['search'], 'page' => $page, 'perPage' => $perPage]);
+
+            if (! $results instanceof SelectOptionPage) {
+                throw new LogicException('getPaginatedSearchResultsUsing() must return a SelectOptionPage.');
+            }
+
+            $options = $this->normalizeOptions($results->options);
+
+            if (count(static::flattenOptions($options)) > $perPage) {
+                throw new LogicException('A search page cannot exceed optionsLimit().');
+            }
+
+            return ['options' => $this->applyOptionDisabling($context, $options), 'hasMore' => $results->hasMore];
         })];
+    }
+
+    public function getOptionsLimit(Context $context): int
+    {
+        $limit = $context->prop('optionsLimit', $this->optionsLimit, $this);
+
+        if (! is_int($limit) || $limit < 1) {
+            throw new LogicException('optionsLimit() must be a positive integer.');
+        }
+
+        return $limit;
     }
 
     public function getProps(Context $context): array
@@ -577,11 +625,7 @@ class Select extends Field
             }
         }
 
-        $optionsLimit = $context->prop('optionsLimit', $this->optionsLimit, $this);
-
-        if (! is_int($optionsLimit) || $optionsLimit < 1) {
-            throw new LogicException('optionsLimit() must be a positive integer.');
-        }
+        $optionsLimit = $this->getOptionsLimit($context);
 
         if (! $this->hasDisabledOptions() && $this->options instanceof Expression) {
             $context->prop('options', $this->options, $this);
@@ -600,6 +644,7 @@ class Select extends Field
             'multiple' => $this->evaluateBoolean($this->isMultiple, $context, 'multiple'),
             'searchable' => $this->searchesServer() || $this->evaluateBoolean($this->isSearchable, $context, 'searchable'),
             'searchesServer' => $this->searchesServer(),
+            ...($this->searchesPages ? ['searchesPages' => true] : []),
             'options' => $options,
             'optionLabels' => (object) $optionLabels,
             'searchDebounce' => $this->getSearchDebounce($context),

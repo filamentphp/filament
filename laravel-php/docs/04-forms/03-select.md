@@ -106,6 +106,47 @@ Filament rejects a submitted value whose label `getOptionLabelsUsing()` doesn't 
 
 To show a list before the user types, such as the newest records, also pass `options()`. Search results replace it while the search input has text.
 
+### Paginating search results
+
+Use `getPaginatedSearchResultsUsing()` instead of `getSearchResultsUsing()` to let users load more matches with the Load more button or the Page Down key. The callback receives the search text, the page number starting at `1`, and the [number of options per page](#limiting-the-number-of-options) (50 by default):
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+use Filament\Forms\SelectOptionPage;
+
+Select::make('author_id')
+    ->optionsLimit(25)
+    ->getPaginatedSearchResultsUsing(function (string $search, int $page, int $perPage): SelectOptionPage {
+        $authors = User::query()
+            ->where('is_active', true)
+            ->where('name', 'like', "%{$search}%")
+            ->orderBy('name')
+            ->orderBy('id')
+            ->simplePaginate($perPage, page: $page);
+
+        return SelectOptionPage::make(
+            collect($authors->items())->pluck('name', 'id'),
+            hasMore: $authors->hasMorePages(),
+        );
+    })
+    ->getOptionLabelsUsing(fn (array $values): array => User::query()
+        ->where('is_active', true)
+        ->whereKey($values)
+        ->pluck('name', 'id')
+        ->all());
+```
+
+<DynamicSetting language="php" methods="getPaginatedSearchResultsUsing()" expressions="none" />
+
+Use a stable order, such as `name` followed by `id` when names can repeat. Laravel's `simplePaginate()` fetches one extra row to determine `hasMore` without counting all matches.
+
+Return at most `$perPage` options. [Group headings](#grouping-options) don't count towards the limit, and a group may span pages.
+
+`getOptionLabelsUsing()` is still required. Look up all chosen values in one query with the same eligibility restrictions, regardless of the current search or page.
+
+The last search callback you set replaces the other. To remove server search, pass `null` to both the active search method and `getOptionLabelsUsing()`.
+
 ### Setting a custom no search results message
 
 You may change the message shown when no options match the search, using the `noSearchResultsMessage()` method:
@@ -602,7 +643,7 @@ Select::make('category_id')
 
 ## Limiting the number of options
 
-You can limit the number of options that are displayed in a searchable select or multi-select using the `optionsLimit()` method. The default is 50:
+You can limit the number of options that are displayed in a searchable select or multi-select using the `optionsLimit()` method. The default is 50. For [paginated search results](#paginating-search-results), this limit applies to each page:
 
 ```php
 use Filament\Forms\Components\Select;

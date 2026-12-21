@@ -11,13 +11,18 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
+use Filament\Forms\SelectOptionPage;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
+
+class SelectTestAuthor extends Model {}
 
 enum SelectTestPriority
 {
@@ -333,6 +338,110 @@ it('searches with injected search text and scoped protected state without runnin
     }
 });
 
+it('replaces and clears ordinary and paginated search callbacks', function (): void {
+    $search = static fn (): never => throw new RuntimeException('Search ran during configuration');
+    $select = Select::make('author')->getSearchResultsUsing($search)->getPaginatedSearchResultsUsing($search);
+    expect($select->getMethods())->toHaveKey('searchPage')->not->toHaveKey('search');
+
+    $select->getSearchResultsUsing($search);
+    expect($select->getMethods())->toHaveKey('search')->not->toHaveKey('searchPage');
+
+    $select->getSearchResultsUsing(null);
+    expect($select->searchesServer())->toBeFalse();
+
+    $select->getPaginatedSearchResultsUsing($search)->getPaginatedSearchResultsUsing(null);
+    expect($select->searchesServer())->toBeFalse();
+});
+
+it('isolates paginated search writes from option disabling and injects the scoped page size', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            Section::make('Team')->key('team')->statePath('team')->schema([
+                TextInput::make('country')->default('fr')->disabled(),
+                Select::make('owner')
+                    ->optionsLimit(static fn (Get $get): int => $get('country') === 'fr' ? 2 : 1)
+                    ->getPaginatedSearchResultsUsing(static function (Context $context, int $perPage, string $search, int $page): SelectOptionPage {
+                        $context->set('country', 'changed');
+
+                        return SelectOptionPage::make(['Members' => [1 => "{$search}:{$page}:{$perPage}"]], hasMore: false);
+                    })
+                    ->disableOptionWhen(static fn (Get $get): bool => $get('country') === 'fr')
+                    ->getOptionLabelsUsing(static fn (): never => throw new RuntimeException('Search resolved labels')),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'form.team.owner', 'method' => 'searchPage',
+        'arguments' => ['search' => 'Ada', 'page' => 3, 'perPage' => 999],
+        'state' => ['team.country' => 'forged', 'team.owner' => '1'],
+    ])->assertOk()->assertExactJson(['result' => [
+        'options' => [['label' => 'Members', 'options' => [['value' => '1', 'label' => 'Ada:3:2', 'disabled' => true]]]],
+        'hasMore' => false,
+    ]]);
+});
+
+it('rejects invalid paginated search results when the callback runs', function (Closure $search, string $message): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            Select::make('author')->optionsLimit(1)
+                ->getPaginatedSearchResultsUsing($search)
+                ->getOptionLabelsUsing(static fn (): array => []),
+        ]),
+    ])])->register();
+
+    expect(fn () => $this->withoutExceptionHandling()->postJson('/admin/settings', [
+        'component' => 'form.author', 'method' => 'searchPage', 'arguments' => ['search' => 'Ada', 'page' => 1],
+    ]))->toThrow(LogicException::class, $message);
+})->with([
+    'plain options' => [static fn (): array => [1 => 'Ada'], 'must return a SelectOptionPage'],
+    'oversized group' => [static fn (): SelectOptionPage => SelectOptionPage::make(['Authors' => [1 => 'Ada', 2 => 'Adam']], hasMore: false), 'cannot exceed optionsLimit()'],
+]);
+
+it('loads at most one page and a lookahead row from 10,000 authors and batches selected labels separately', function (): void {
+    DB::statement('create table select_test_authors (id integer primary key, name text)');
+    DB::statement("with recursive numbers(n) as (values(1) union all select n + 1 from numbers where n < 10000)
+        insert into select_test_authors select n, 'Ada' from numbers");
+    $loaded = 0;
+    SelectTestAuthor::retrieved(static function () use (&$loaded): void {
+        $loaded++;
+    });
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            Select::make('authors')->multiple()->default(['1', '10000'])
+                ->getPaginatedSearchResultsUsing(static function (string $search, int $page, int $perPage): SelectOptionPage {
+                    $authors = SelectTestAuthor::query()->where('name', 'like', "%{$search}%")
+                        ->orderBy('name')->orderBy('id')->simplePaginate($perPage, page: $page);
+
+                    return SelectOptionPage::make(collect($authors->items())->pluck('name', 'id'), hasMore: $authors->hasMorePages());
+                })
+                ->getOptionLabelsUsing(static fn (array $values): array => SelectTestAuthor::query()->whereKey($values)->get()->pluck('name', 'id')->all()),
+        ]),
+    ])])->register();
+
+    DB::enableQueryLog();
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.searchesServer', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.props.searchesPages', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.props.options', [])
+        ->assertJsonPath('props.page.schema.0.schema.0.props.optionLabels', [1 => 'Ada', 10000 => 'Ada']);
+    expect(DB::getQueryLog())->toHaveCount(1)->and($loaded)->toBe(2);
+
+    foreach ([1, 2, 200] as $page) {
+        DB::flushQueryLog();
+        $loaded = 0;
+        $this->postJson('/admin/settings', [
+            'component' => 'form.authors', 'method' => 'searchPage', 'arguments' => ['search' => 'Ada', 'page' => $page],
+            'state' => ['authors' => ['1', '10000']],
+        ])->assertOk()->assertJsonCount(50, 'result.options')
+            ->assertJsonPath('result.options.0.value', (string) (($page - 1) * 50 + 1))
+            ->assertJsonPath('result.options.49.value', (string) ($page * 50))
+            ->assertJsonPath('result.hasMore', $page < 200);
+        expect(DB::getQueryLog())->toHaveCount(1)->and($loaded)->toBe($page < 200 ? 51 : 50);
+    }
+});
+
 it('uses the remote resolver for labels and eligibility even for initial options', function (): void {
     $initial = [SelectOption::make('1', 'Ada'), SelectOption::make('2', 'Grace')];
     Panel::make('admin')->pages([Page::make('settings')->content([
@@ -415,6 +524,7 @@ it('checks invalid fixed `Select` configuration without evaluating callbacks', f
     Panel::make('admin')->pages([Page::make('settings')->content([Form::make('form')->schema([$configure(Select::make('choice'))])])])->register();
 })->with([
     'missing resolver callback' => [static fn (Select $select): Select => $select->getSearchResultsUsing(static fn (): array => [])],
+    'missing resolver for paginated search' => [static fn (Select $select): Select => $select->getPaginatedSearchResultsUsing(static fn (): never => throw new RuntimeException)],
     'missing search callback' => [static fn (Select $select): Select => $select->getOptionLabelsUsing(static fn (): array => [])],
 ])->throws(LogicException::class);
 

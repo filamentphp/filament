@@ -1998,6 +1998,29 @@ func conformanceSelects() *filament.Page {
 			OptionsLimit(1).
 			SearchValues(filament.State("initial").Is("7")).
 			Options([]forms.SelectOption{forms.NewSelectOption("a", "Alpha"), forms.NewSelectOption("b", "Beta")}),
+		forms.NewSelect("projects").Multiple(true).OptionsLimit(2).
+			GetPaginatedSearchResultsUsing(func(_ *filament.Context, search string, page, perPage int) (forms.SelectOptionPage, error) {
+				projects := []forms.SelectOption{forms.NewSelectOption("1", search), forms.NewSelectOption("2", search), forms.NewSelectOption("3", search+" South")}
+				start := min((page-1)*perPage, len(projects))
+				end := min(start+perPage, len(projects))
+
+				return forms.SelectOptionPage{
+					Options: []forms.SelectOption{forms.NewSelectOptionGroup("Projects", projects[start:end]...)},
+					HasMore: end < len(projects),
+				}, nil
+			}).
+			DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "3", nil }).
+			GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+				projects := map[string]string{"1": "Oak", "2": "Oak", "3": "Oak South", "4": "Elm"}
+				var options []forms.SelectOption
+				for _, value := range values {
+					if label, ok := projects[value]; ok {
+						options = append(options, forms.NewSelectOption(value, label))
+					}
+				}
+
+				return options, nil
+			}),
 	).FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"initial": "7", "limited": "b"}, nil
 	})})

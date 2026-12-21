@@ -1,6 +1,7 @@
 package filament_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -8,6 +9,9 @@ import (
 	"time"
 
 	gocmp "github.com/google/go-cmp/cmp"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+	"go.laravel.com/pagination"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
@@ -630,6 +634,133 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 	assertSubmitted(t, submit(client, map[string]any{"owner": "2", "reviewers": []string{"1", "3"}}))
 	assertErrors(t, submit(client, map[string]any{"owner": "3", "reviewers": []string{"1", "9"}}), "reviewers")
 	assertErrors(t, submit(client, map[string]any{"owner": "9", "reviewers": []string{"1", "9"}}), "owner", "reviewers")
+}
+
+func TestASelectOnlyExposesItsLastSearchMethod(t *testing.T) {
+	searchPage := func(*filament.Context, string, int, int) (forms.SelectOptionPage, error) {
+		panic("search ran during configuration")
+	}
+	field := forms.NewSelect("owner").GetSearchResultsUsing(searchPeople).GetPaginatedSearchResultsUsing(searchPage)
+	if err := field.Validate(); err == nil || !strings.Contains(err.Error(), "GetOptionLabelsUsing") {
+		t.Fatalf("missing label resolver: got %v, want a GetOptionLabelsUsing error", err)
+	}
+	methods := field.Methods()
+	if _, ok := methods["searchPage"]; !ok || len(methods) != 1 {
+		t.Fatalf("got %v, want only searchPage", methods)
+	}
+	methods = field.GetSearchResultsUsing(searchPeople).Methods()
+	if _, ok := methods["search"]; !ok || len(methods) != 1 {
+		t.Fatalf("got %v, want only search", methods)
+	}
+	for _, remote := range []*forms.Select{field, forms.NewSelect("author").GetPaginatedSearchResultsUsing(searchPage)} {
+		remote.GetOptionLabelsUsing(resolvePeople).WithoutServerSearch()
+		if err := remote.Validate(); err != nil || len(remote.Methods()) != 0 {
+			t.Fatalf("got methods %v and error %v, want no methods or validation errors", remote.Methods(), err)
+		}
+	}
+}
+
+func TestASelectIsolatesPaginatedSearchAndResolvesThePageSizeInScope(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		schemas.NewSection("Team").Key("team").StatePath("team").Schema([]filament.Component{
+			forms.NewTextInput("country").Default("fr").Disabled(true),
+			forms.NewSelect("owner").
+				OptionsLimit(filament.When(filament.State("country").Is("fr"), 2, 1)).
+				GetPaginatedSearchResultsUsing(func(ctx *filament.Context, search string, page, perPage int) (forms.SelectOptionPage, error) {
+					ctx.Set("country", "changed")
+
+					return forms.SelectOptionPage{Options: []forms.SelectOption{forms.NewSelectOption("1", fmt.Sprintf("%s:%d:%d", search, page, perPage))}}, nil
+				}).
+				DisableOptionWhen(func(ctx *filament.Context, _, _ string) (bool, error) { return ctx.String("country") == "fr", nil }).
+				GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { panic("search resolved labels") }),
+		}),
+	}))
+	request := map[string]any{
+		"component": "form.team.owner", "method": "searchPage",
+		"arguments": map[string]any{"search": "Ada", "page": 4294967295, "perPage": 999},
+		"state":     map[string]any{"team.country": "forged", "team.owner": "1"},
+	}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result", map[string]any{
+		"options": []map[string]any{{"value": "1", "label": "Ada:4294967295:2", "disabled": true}}, "hasMore": false,
+	})
+	for _, page := range []any{nil, "1", -1, 0, 1.5, 4294967296} {
+		request["arguments"] = map[string]any{"search": "Ada", "page": page}
+		client.PostJSON(methodsURL, request).AssertUnprocessable()
+	}
+	request["arguments"] = map[string]any{"page": 1}
+	client.PostJSON(methodsURL, request).AssertUnprocessable()
+}
+
+func TestASelectRejectsOversizedSearchPagesIncludingGroupedOptions(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewSelect("owner").OptionsLimit(2).
+			GetPaginatedSearchResultsUsing(func(*filament.Context, string, int, int) (forms.SelectOptionPage, error) {
+				return forms.SelectOptionPage{Options: []forms.SelectOption{forms.NewSelectOptionGroup("People", people...)}}, nil
+			}).GetOptionLabelsUsing(resolvePeople),
+	}))
+	client.PostJSON(methodsURL, map[string]any{
+		"component": "form.owner", "method": "searchPage", "arguments": map[string]any{"search": "Ada", "page": 1},
+	}).AssertStatus(500)
+}
+
+func TestASelectLoadsOnePageAndALookaheadRowAndBatchesLabelsSeparately(t *testing.T) {
+	options := func(users []panelUser) []forms.SelectOption {
+		results := make([]forms.SelectOption, 0, len(users))
+		for _, user := range users {
+			results = append(results, forms.NewSelectOption(user.ID, user.Name))
+		}
+
+		return results
+	}
+	form := forms.NewForm("form").Schema([]filament.Component{
+		forms.NewSelect("authors").Multiple(true).Default([]string{"1", "10000"}).
+			GetPaginatedSearchResultsUsing(func(ctx *filament.Context, search string, page, perPage int) (forms.SelectOptionPage, error) {
+				authors, err := model.Query[panelUser]().Where("name", "like", "%"+search+"%").OrderBy("name").OrderBy("id").
+					SimplePaginate(ctx, pagination.Page{Number: page, Size: perPage})
+				if err != nil {
+					return forms.SelectOptionPage{}, err
+				}
+
+				return forms.SelectOptionPage{Options: options(authors.Items()), HasMore: authors.HasMorePages()}, nil
+			}).GetOptionLabelsUsing(func(ctx *filament.Context, values []string) ([]forms.SelectOption, error) {
+			users, err := model.Query[panelUser]().WhereIn("id", values).Get(ctx)
+
+			return options(users), err
+		}),
+	})
+	var queries []string
+	client := newAppWithQueryListener(t, false, func(_ context.Context, query db.ExecutedQuery) {
+		if strings.Contains(query.SQL, "panel_users") {
+			queries = append(queries, query.SQL)
+		}
+	}, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{form})))
+	for start := 1; start <= 10000; start += 200 {
+		rows := make([]db.Values, 200)
+		for index := range rows {
+			id := start + index
+			rows[index] = db.Values{"id": id, "name": "Ada", "email": fmt.Sprintf("%d@example.com", id), "password": ""}
+		}
+		if err := db.Table("panel_users").Insert(client.Context(), rows...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queries = nil
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.options", []any{}).
+		AssertProp("page.schema.0.schema.0.props.optionLabels", map[string]any{"1": "Ada", "10000": "Ada"})
+	if len(queries) != 1 {
+		t.Fatalf("got %v, want one label query", queries)
+	}
+	for _, page := range []int{1, 2, 200} {
+		queries = nil
+		client.PostJSON(methodsURL, map[string]any{
+			"component": "form.authors", "method": "searchPage", "arguments": map[string]any{"search": "Ada", "page": page},
+			"state": map[string]any{"authors": []string{"1", "10000"}},
+		}).AssertOK().AssertJSONCount("result.options", 50).AssertJSONPath("result.options.0.value", fmt.Sprint((page-1)*50+1)).
+			AssertJSONPath("result.options.49.value", fmt.Sprint(page*50)).AssertJSONPath("result.hasMore", page < 200)
+		if len(queries) != 1 || !strings.Contains(queries[0], " limit 51") {
+			t.Fatalf("got %v, want one query limited to 51 rows", queries)
+		}
+	}
 }
 
 func TestARemoteResolverCannotMutateTheExpectedIDsOrTheirOrder(t *testing.T) {

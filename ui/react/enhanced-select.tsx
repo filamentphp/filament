@@ -34,9 +34,9 @@ import {
     SelectValue,
 } from '@ui-sdk/react/select'
 import { useEffect, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 
-import type { SelectOption, TextContent } from '../core/contract'
+import type { FormValue, SelectOption, TextContent } from '../core/contract'
 import { ownValue } from '../core/object'
 import { lcfirstPreservingAcronyms } from '../core/string'
 import { FieldWrapper } from './field-wrapper'
@@ -62,6 +62,7 @@ function listOption(option: SelectOption) {
 const emptyLabels = {}
 
 export function EnhancedSelect({
+    formValues,
     name,
     label,
     id,
@@ -75,7 +76,8 @@ export function EnhancedSelect({
     multiple = false,
     searchable = false,
     managesOptions,
-    search,
+    search: searchList,
+    searchPage,
     searchDebounce = 1000,
     optionsLimit = 50,
     searchLabels = true,
@@ -97,12 +99,32 @@ export function EnhancedSelect({
     extraAttributes,
     wrapper,
     ...affixes
-}: SelectProps) {
+}: SelectProps & { formValues?: Record<string, FormValue> }) {
     const { prefixActions, suffixActions } = wrapper?.slots ?? {}
     const inputWrapper = { ...affixes, prefixActions, suffixActions }
+    const search = searchPage ?? searchList
     const results = useAsyncOptions<SelectEntry>(
-        (query, { signal }) =>
-            search ? search(query, signal) : Promise.resolve([]),
+        async (query, { signal, page }) => {
+            if (searchPage) {
+                const { options, hasMore } = await searchPage(
+                    query,
+                    page + 1,
+                    signal,
+                )
+
+                // Schema methods enforce the current limit, which may depend on unsynced edits.
+                if (
+                    !formValues &&
+                    flattenOptions(options).length > optionsLimit
+                ) {
+                    throw new Error('A search page cannot exceed optionsLimit.')
+                }
+
+                return { items: options, hasMore }
+            }
+
+            return searchList ? searchList(query, signal) : []
+        },
         {
             debounce:
                 Number.isFinite(searchDebounce) && searchDebounce >= 0
@@ -117,17 +139,16 @@ export function EnhancedSelect({
     useEffect(() => {
         setQuery('')
     }, [multiple, filterable])
-    const remoteQuery = search ? query : ''
-    useEffect(() => {
-        results.setQuery(remoteQuery)
-    }, [remoteQuery])
-    // A refreshed schema can change which records match, even when their labels stay the same.
+    const remoteQuery = search && (!searchPage || query.trim()) ? query : ''
+    const pageSource = searchPage && (formValues ?? searchPage)
     const selectedLabels = managesOptions && search ? optionLabels : undefined
+    const pageSize = searchPage ? optionsLimit : undefined
     useEffect(() => {
-        if (selectedLabels && remoteQuery.trim()) {
-            results.reload()
-        }
-    }, [selectedLabels])
+        // A changed form can affect both eligibility and page offsets. Clear retained
+        // matches before restarting so a failed first page can't revive them.
+        results.setQuery('')
+        if (remoteQuery) results.setQuery(remoteQuery)
+    }, [remoteQuery, selectedLabels, pageSize, pageSource])
     // Remembers the labels of options the user chose, which a new search may not include.
     const [chosenLabels, setChosenLabels] = useState<
         Record<string, TextContent>
@@ -147,15 +168,21 @@ export function EnhancedSelect({
     // Its list opens under the whole row of badges, not only its button.
     const [badges, setBadges] = useState<HTMLElement | null>(null)
     const options = distinctOptions(initialOptions)
-    const matches = search
-        ? query.trim()
-            ? distinctOptions(results.items)
+    const paging = searchPage && !!query.trim()
+    const matches = paging
+        ? joinGroups(distinctOptions(results.items))
+        : search
+          ? query.trim()
+              ? distinctOptions(results.items)
+              : options
+          : filterable
+            ? matchOptions(options, query, searchLabels, searchValues)
             : options
-        : filterable
-          ? matchOptions(options, query, searchLabels, searchValues)
-          : options
     const entries =
-        filterable && Number.isInteger(optionsLimit) && optionsLimit > 0
+        !paging &&
+        filterable &&
+        Number.isInteger(optionsLimit) &&
+        optionsLimit > 0
             ? limitOptions(matches, optionsLimit)
             : matches
     const flatEntries = flattenOptions(entries)
@@ -288,9 +315,9 @@ export function EnhancedSelect({
                             </SelectItemIndicator>
                         </SelectItem>
                     ),
-                    (group, children) => (
+                    (group, children, firstValue) => (
                         <SelectGroup
-                            key={`group:${group}`}
+                            key={`group:${firstValue}`}
                             className="fi-select-input-option-group"
                         >
                             <SelectGroupLabel className="fi-dropdown-header">
@@ -303,6 +330,24 @@ export function EnhancedSelect({
             }
         </SelectList>
     )
+    const failed = results.status === 'error'
+    const canPage =
+        paging &&
+        results.status !== 'loading' &&
+        results.query === query &&
+        (failed || results.hasMore)
+    const pageAction = results.hasMore ? results.loadMore : results.reload
+    const handlePageKey = (event: KeyboardEvent) => {
+        if (
+            canPage &&
+            event.key === 'PageDown' &&
+            !event.nativeEvent.isComposing
+        ) {
+            event.preventDefault()
+            event.stopPropagation()
+            pageAction()
+        }
+    }
     const messages = (
         empty: typeof SelectEmpty | typeof ComboboxEmpty,
         status: typeof SelectStatus | typeof ComboboxStatus,
@@ -327,17 +372,49 @@ export function EnhancedSelect({
                     }
                 </Empty>
                 {search && (
-                    <Status className="fi-select-input-message">
-                        {(state) =>
-                            state.loading
-                                ? searchingMessage || 'Searching...'
-                                : results.status === 'error'
-                                  ? 'The search failed. Try again.'
-                                  : state.count > 0
-                                    ? countMessage(state.count)
-                                    : null
-                        }
-                    </Status>
+                    <div
+                        className={paging ? 'fi-select-input-page' : undefined}
+                    >
+                        <Status className="fi-select-input-message" dir="auto">
+                            {({ loading, count }) => {
+                                if (loading)
+                                    return searchingMessage || 'Searching...'
+                                if (failed && !paging)
+                                    return 'The search failed. Try again.'
+                                if (canPage)
+                                    return (
+                                        <>
+                                            {failed
+                                                ? 'The search failed.'
+                                                : countMessage(count)}
+                                            <span className="fi-sr-only">
+                                                {failed
+                                                    ? ' Press Page Down to retry.'
+                                                    : ' Press Page Down to load more.'}
+                                            </span>
+                                        </>
+                                    )
+                                if (!count) return null
+
+                                return paging
+                                    ? `${countMessage(count)}. End of results.`
+                                    : countMessage(count)
+                            }}
+                        </Status>
+                        {canPage && (
+                            <button
+                                type="button"
+                                className="fi-select-input-page-action"
+                                tabIndex={-1}
+                                aria-keyshortcuts="PageDown"
+                                onMouseDown={(event) => event.preventDefault()}
+                                onClick={pageAction}
+                            >
+                                {failed ? 'Retry' : 'Load more'}
+                                <kbd aria-hidden="true">Page Down</kbd>
+                            </button>
+                        )}
+                    </div>
                 )}
             </>
         )
@@ -409,6 +486,7 @@ export function EnhancedSelect({
                                 }
                             </ComboboxValue>
                             <ComboboxInput
+                                onKeyDownCapture={handlePageKey}
                                 {...withInputAttributes(extraInputAttributes, {
                                     id,
                                     className: 'fi-input',
@@ -450,9 +528,9 @@ export function EnhancedSelect({
                                             </ComboboxItemIndicator>
                                         </ComboboxItem>
                                     ),
-                                    (group, children) => (
+                                    (group, children, firstValue) => (
                                         <ComboboxGroup
-                                            key={`group:${group}`}
+                                            key={`group:${firstValue}`}
                                             className="fi-select-input-option-group"
                                         >
                                             <ComboboxGroupLabel className="fi-dropdown-header">
@@ -632,7 +710,10 @@ export function EnhancedSelect({
                             )}
                         </div>
                     </InputWrapper>
-                    <SelectContent className={panelClass}>
+                    <SelectContent
+                        className={panelClass}
+                        onKeyDownCapture={handlePageKey}
+                    >
                         {(searchable || search) && (
                             <SelectInput
                                 className="fi-select-input-search-ctn"
@@ -657,11 +738,15 @@ type ListEntries = (
 function renderEntries(
     entries: ListEntries,
     item: (option: ListOption) => ReactNode,
-    group: (label: string, children: ReactNode) => ReactNode,
+    group: (
+        label: string,
+        children: ReactNode,
+        firstValue: string,
+    ) => ReactNode,
 ) {
     return entries.map((entry) =>
         'type' in entry && entry.type === 'group'
-            ? group(entry.label, entry.items.map(item))
+            ? group(entry.label, entry.items.map(item), entry.items[0].value)
             : item(entry as ListOption),
     )
 }
@@ -694,6 +779,26 @@ function matchOptions(
 
         return options.length > 0 ? [{ label: entry.label, options }] : []
     })
+}
+
+// A group can continue on the next page. `distinctOptions` gives each group a fresh list.
+function joinGroups(entries: SelectEntry[]) {
+    const joined: SelectEntry[] = []
+    for (const entry of entries) {
+        const previous = joined.at(-1)
+        if (
+            previous &&
+            isGroup(previous) &&
+            isGroup(entry) &&
+            previous.label === entry.label
+        ) {
+            previous.options.push(...entry.options)
+        } else {
+            joined.push(entry)
+        }
+    }
+
+    return joined
 }
 
 // At most `limit` options, counting those inside groups.

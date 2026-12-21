@@ -36,7 +36,8 @@ use filament::actions::{Action, ActionGroup};
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
     BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
-    InputType, Radio, Repeater, ResolvedField, Select, SelectOption, TextInput, Toggle,
+    InputType, Radio, Repeater, ResolvedField, Select, SelectOption, SelectOptionPage, TextInput,
+    Toggle,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
@@ -1582,6 +1583,35 @@ fn selects() -> Page {
                 .options_limit(1)
                 .search_values(state("initial").is("7"))
                 .options([("a", "Alpha"), ("b", "Beta")]),
+            Select::new("projects")
+                .multiple(true)
+                .options_limit(2)
+                .get_paginated_search_results_using(|_, search, page, per_page| async move {
+                    let projects = [
+                        ("1", search.clone()),
+                        ("2", search.clone()),
+                        ("3", format!("{search} South")),
+                    ];
+                    let has_more = page * per_page < projects.len() as u64;
+                    let options = projects
+                        .into_iter()
+                        .skip(usize::try_from((page - 1) * per_page)?)
+                        .take(usize::try_from(per_page)?);
+                    Ok(SelectOptionPage::new(
+                        [SelectOption::group("Projects", options)],
+                        has_more,
+                    ))
+                })
+                .disable_option_when(|_, value, _| async move { Ok(value == "3") })
+                .get_option_labels_using(|_, values| async move {
+                    Ok(
+                        [("1", "Oak"), ("2", "Oak"), ("3", "Oak South"), ("4", "Elm")]
+                            .into_iter()
+                            .filter(|(value, _)| values.iter().any(|chosen| chosen == value))
+                            .map(SelectOption::from)
+                            .collect(),
+                    )
+                }),
         ),
     )
     .fill_using(|_| async { Ok(json!({ "initial": "7", "limited": "b" })) });

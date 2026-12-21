@@ -316,6 +316,44 @@ select.fi-input.fi-select-input {
     }
 }
 
+.fi-select-input-page {
+    @apply bg-fi-surface sticky bottom-0 flex flex-wrap items-center justify-between;
+
+    &:has(> :not(:empty)) {
+        border-top: var(--fi-border-width) solid var(--fi-divider-subtle-color);
+    }
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
+}
+
+.fi-dropdown-panel:has(> .fi-select-input-page) {
+    scroll-padding-bottom: var(--fi-control-min-height);
+}
+
+.fi-select-input-page-action {
+    @apply px-fi-control-inline py-fi-item gap-fi-control-gap text-fi-text inline-flex cursor-pointer items-center;
+
+    min-height: var(--fi-control-min-height);
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-weight: var(--font-weight-medium, 500);
+
+    & kbd {
+        @apply text-fi-muted rounded-fi-option px-1;
+
+        border: var(--fi-border-width) solid var(--fi-divider-subtle-color);
+        font: inherit;
+        font-size: var(--text-xs, 0.75rem);
+    }
+
+    &:hover {
+        background-color: var(--fi-hover-fill);
+    }
+}
+
 .fi-select-input-message {
     @apply px-fi-control-inline py-fi-item text-fi-tight text-fi-muted;
 

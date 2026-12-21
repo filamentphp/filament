@@ -131,6 +131,57 @@ Filament rejects a submitted value whose option `get_option_labels_using()` does
 
 To show a list before the user types, such as the newest records, also pass `options()`. Search results replace it while the search input has text.
 
+### Paginating search results
+
+Use `get_paginated_search_results_using()` instead of `get_search_results_using()` to let users load more matches with the Load more button or the Page Down key. The callback receives the context, the search text, the page number starting at `1`, and the [number of options per page](#limiting-the-number-of-options) (50 by default):
+
+```rust
+use filament::forms::{Select, SelectOption, SelectOptionPage};
+
+use crate::models::User;
+
+Select::new("author_id")
+    .options_limit(25)
+    .get_paginated_search_results_using(|_, search, page, per_page| async move {
+        let authors = User::query()
+            .filter(User::editor.eq(true))
+            .filter(User::email.contains(&search))
+            .order_by(User::email.asc())
+            .order_by(User::id.asc())
+            .simple_paginate(per_page)
+            .page(page)
+            .await?;
+
+        let has_more = authors.has_more_pages();
+        let options = authors.into_items().into_iter().map(|user| (user.id, user.email));
+
+        Ok(SelectOptionPage::new(options, has_more))
+    })
+    .get_option_labels_using(|_, values| async move {
+        let ids: Vec<u64> = values.iter().filter_map(|value| value.parse().ok()).collect();
+        let authors = User::query()
+            .filter(User::editor.eq(true))
+            .filter(User::id.is_in(ids))
+            .get()
+            .await?;
+
+        Ok(authors
+            .into_iter()
+            .map(|user| SelectOption::new(user.id, user.email))
+            .collect())
+    })
+```
+
+<DynamicSetting language="rust" methods="get_paginated_search_results_using()" expressions="none" />
+
+Use a stable order, such as `email` followed by `id` when email addresses can repeat. Laravel's `simple_paginate()` fetches one extra row to determine `has_more` without counting all matches.
+
+Return at most `per_page` options. [Group headings](#grouping-options) don't count towards the limit, and a group may span pages.
+
+`get_option_labels_using()` is still required. Look up all chosen values in one query with the same eligibility restrictions, regardless of the current search or page.
+
+The last search callback you set replaces the other. Use `without_server_search()` to remove the search callback and `get_option_labels_using()` together.
+
 ### Setting a custom no search results message
 
 You may change the message shown when no options match the search, using the `no_search_results_message()` method:
@@ -682,7 +733,7 @@ Select::new("category_id")
 
 ## Limiting the number of options
 
-You can limit the number of options that are displayed in a searchable select or multi-select using the `options_limit()` method. The default is 50:
+You can limit the number of options that are displayed in a searchable select or multi-select using the `options_limit()` method. The default is 50. For [paginated search results](#paginating-search-results), this limit applies to each page:
 
 ```rust
 use filament::forms::Select;

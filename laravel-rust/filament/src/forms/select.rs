@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
+use std::num::NonZeroU32;
 use std::ptr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,9 +25,37 @@ use actions::OptionActions;
 
 pub use actions::SelectActionCustomizer;
 
-type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
+#[derive(Clone)]
+enum SearchFn {
+    All(Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>),
+    Paginated(
+        Arc<dyn Fn(Context, String, u64, u64) -> CallbackFuture<SelectOptionPage> + Send + Sync>,
+    ),
+}
+
 type ResolveFn =
     Arc<dyn Fn(Context, Vec<String>) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
+
+/// One page of results from [`Select::get_paginated_search_results_using`].
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectOptionPage {
+    /// Matching options, optionally grouped.
+    pub options: Vec<SelectOption>,
+    /// Whether the user can load another page.
+    pub has_more: bool,
+}
+
+impl SelectOptionPage {
+    /// Creates a page with at most [`Select::options_limit`] options, excluding group headings.
+    #[must_use]
+    pub fn new(options: impl IntoIterator<Item = impl Into<SelectOption>>, has_more: bool) -> Self {
+        Self {
+            options: options.into_iter().map(Into::into).collect(),
+            has_more,
+        }
+    }
+}
 
 /// An option's literal text or explicitly marked HTML. Pass strings or [`HtmlString`]
 /// directly to [`SelectOption::new`] or as the label in a tuple.
@@ -271,7 +300,7 @@ pub struct Select {
     pub(super) multiple: Prop<bool>,
     pub(super) searchable: Prop<bool>,
     pub(super) options: Prop<Vec<SelectOption>>,
-    pub(super) search: Option<SearchFn>,
+    search: Option<SearchFn>,
     get_option_labels: Option<ResolveFn>,
     disabling: OptionDisabling,
     search_debounce: Prop<Duration>,
@@ -493,9 +522,33 @@ impl Select {
         F: Fn(Context, String) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
     {
-        self.search = Some(Arc::new(move |context, query| {
+        self.search = Some(SearchFn::All(Arc::new(move |context, query| {
             Box::pin(search(context, query))
-        }));
+        })));
+        self
+    }
+
+    /// Searches the server one page at a time. The callback receives the context, search
+    /// text, page number starting at 1 and [`Select::options_limit`]. Return options in a
+    /// stable order and apply the same authorization in [`Select::get_option_labels_using`].
+    /// The last search callback set replaces the other.
+    #[must_use]
+    pub fn get_paginated_search_results_using<F, Fut>(mut self, search: F) -> Self
+    where
+        F: Fn(Context, String, u64, u64) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<SelectOptionPage>> + Send + 'static,
+    {
+        self.search = Some(SearchFn::Paginated(Arc::new(
+            move |context, query, page, per_page| Box::pin(search(context, query, page, per_page)),
+        )));
+        self
+    }
+
+    /// Removes the ordinary or paginated search callback and its label resolver together.
+    #[must_use]
+    pub fn without_server_search(mut self) -> Self {
+        self.search = None;
+        self.get_option_labels = None;
         self
     }
 
@@ -510,8 +563,8 @@ impl Select {
 
     /// Sets the most matching options the list shows while the user can filter it, 50 until
     /// you set it: a positive number such as `20`, a closure, or an
-    /// [`Expression`](crate::expression::Expression). It limits what the browser shows, not
-    /// what a search callback returns, and chosen values keep their labels.
+    /// [`Expression`](crate::expression::Expression). For paginated searches this limits
+    /// each page. Otherwise it only limits what the browser shows.
     #[must_use]
     pub fn options_limit(mut self, limit: impl Into<Prop<u32>>) -> Self {
         self.options_limit = limit.into();
@@ -955,6 +1008,9 @@ impl Field for Select {
             if self.actions.enabled() {
                 props = props.insert("managesOptions", true);
             }
+            if matches!(self.search, Some(SearchFn::Paginated(_))) {
+                props = props.insert("searchesPages", true);
+            }
 
             let props = if self.search.is_some() {
                 props.insert("searchable", true)
@@ -1152,17 +1208,21 @@ impl Field for Select {
         })
     }
 
-    /// What the select's React component calls: `search`, for a select with
-    /// [`Select::get_search_results_using`], which takes `{ "search": "..." }`.
     fn methods(&self) -> BTreeMap<String, Method> {
         #[derive(Deserialize)]
         struct Search {
             search: Option<String>,
         }
 
+        #[derive(Deserialize)]
+        struct SearchPage {
+            search: String,
+            page: NonZeroU32,
+        }
+
         let mut methods = BTreeMap::new();
 
-        if let Some(search_using) = self.search.clone() {
+        if let Some(SearchFn::All(search_using)) = self.search.clone() {
             let select = self.clone();
             methods.insert(
                 "search".to_owned(),
@@ -1189,6 +1249,46 @@ impl Field for Select {
             );
         }
 
+        if let Some(SearchFn::Paginated(search_using)) = self.search.clone() {
+            let select = self.clone();
+            methods.insert(
+                "searchPage".to_owned(),
+                Method::new(move |context: Context, arguments: SearchPage| {
+                    let search_using = Arc::clone(&search_using);
+                    let select = select.clone();
+
+                    async move {
+                        let per_page = select.positive_options_limit(&context).await?;
+                        let results = search_using(
+                            context.with_state(context.state().snapshot()),
+                            arguments.search,
+                            arguments.page.get().into(),
+                            per_page.into(),
+                        )
+                        .await?;
+                        let options = checked_groups(results.options)?;
+                        let count: usize = options
+                            .iter()
+                            .map(|option| option.options().map_or(1, <[_]>::len))
+                            .sum();
+                        if count > per_page as usize {
+                            return Err(laravel::Error::msg(
+                                "a search page cannot exceed options_limit()",
+                            ));
+                        }
+
+                        Ok(SelectOptionPage {
+                            options: select
+                                .disabling
+                                .apply(&context, &select.field.name, options)
+                                .await?,
+                            has_more: results.has_more,
+                        })
+                    }
+                }),
+            );
+        }
+
         methods
     }
 
@@ -1196,10 +1296,14 @@ impl Field for Select {
         let mut problems = Vec::new();
 
         if self.search.is_some() != self.get_option_labels.is_some() {
-            problems.push(
-                "a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values"
-                    .to_owned(),
-            );
+            let search = if matches!(self.search, Some(SearchFn::Paginated(_))) {
+                "get_paginated_search_results_using"
+            } else {
+                "get_search_results_using"
+            };
+            problems.push(format!(
+                "a select must configure {search}() and get_option_labels_using() together; the label callback validates chosen values"
+            ));
         }
 
         if self

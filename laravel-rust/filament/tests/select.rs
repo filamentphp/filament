@@ -8,10 +8,12 @@ use std::time::Duration;
 
 use filament::actions::Action;
 use filament::expression::{state, when};
-use filament::forms::{Form, Select, SelectOption, TextInput};
+use filament::forms::{Field, Form, Select, SelectOption, SelectOptionPage, TextInput};
 use filament::schemas::{CustomComponent, Modal, Section};
-use filament::{Color, Context, HasLabel, HtmlString, Schema};
+use filament::{Color, Context, HasLabel, HtmlString, Page, Panel, Schema};
 use laravel::Enum as _;
+use laravel::db::{self, values};
+use laravel::model::model;
 use laravel::testing::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -890,6 +892,221 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
         .await
         .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "city": "paris" })));
+}
+
+#[test]
+fn only_the_last_search_callback_is_registered_and_it_requires_a_label_resolver() {
+    let select = Select::new("owner")
+        .get_search_results_using(|_, _| async { panic!("early search") })
+        .get_paginated_search_results_using(|_, _, _, _| async { panic!("early search") });
+    assert_eq!(
+        select.methods().into_keys().collect::<Vec<_>>(),
+        ["searchPage"]
+    );
+    assert!(select.validate().unwrap_err()[0].contains("get_paginated_search_results_using()"));
+
+    let paginated = select.get_option_labels_using(|_, _| async { panic!("early lookup") });
+    let ordinary = paginated
+        .clone()
+        .get_search_results_using(|_, _| async { panic!("early search") });
+    assert_eq!(
+        ordinary.methods().into_keys().collect::<Vec<_>>(),
+        ["search"]
+    );
+
+    for select in [paginated, ordinary] {
+        select.validate().expect("paired callbacks");
+        let local = select.without_server_search();
+        assert!(local.methods().is_empty());
+        local.validate().expect("no label resolver left behind");
+    }
+}
+
+#[laravel::test]
+async fn a_search_page_uses_the_scoped_limit_and_isolates_writes_from_option_disabling() {
+    let app = common::form_app(
+        Form::new("settings").schema([Section::new("Team").key("team").state_path("team").schema(
+            (
+                TextInput::new("country").default("fr").disabled(true),
+                Select::new("owner")
+                    .options_limit(|context: Context| async move {
+                        Ok(if context.get_string("country").as_deref() == Some("fr") {
+                            2_u32
+                        } else {
+                            1
+                        })
+                    })
+                    .get_paginated_search_results_using(
+                        |context, search, page, per_page| async move {
+                            context.set("country", "changed");
+                            Ok(SelectOptionPage::new(
+                                [(1, format!("{search}:{page}:{per_page}"))],
+                                false,
+                            ))
+                        },
+                    )
+                    .disable_option_when(|context, _, _| async move {
+                        Ok(context.get_string("country").as_deref() == Some("fr"))
+                    })
+                    .get_option_labels_using(|_, _| async { panic!("search resolved labels") }),
+            ),
+        )]),
+    );
+    let request = |arguments| {
+        common::call(
+            "settings.team.owner",
+            "searchPage",
+            arguments,
+            json!({"team.country":"forged", "team.owner":"1"}),
+        )
+    };
+    app.post(METHODS)
+        .json(request(
+            json!({"search":"Ada", "page":u32::MAX, "perPage":999}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result",
+            json!({
+                "options":[{"value":"1", "label":"Ada:4294967295:2", "disabled":true}],
+                "hasMore":false
+            }),
+        );
+
+    for arguments in [
+        json!({"search":"Ada"}),
+        json!({"page":1}),
+        json!({"search":"Ada", "page":-1}),
+        json!({"search":"Ada", "page":"1"}),
+        json!({"search":"Ada", "page":1.5}),
+        json!({"search":"Ada", "page":4_294_967_296_u64}),
+    ] {
+        app.post(METHODS)
+            .json(request(arguments))
+            .await
+            .assert_status(422);
+    }
+}
+
+#[laravel::test]
+async fn a_search_page_cannot_exceed_the_limit_inside_a_group() {
+    let app = common::form_app(
+        Form::new("settings").schema([Select::new("owner")
+            .options_limit(1)
+            .get_paginated_search_results_using(|_, _, _, _| async {
+                Ok(SelectOptionPage::new(
+                    [SelectOption::group("Authors", [(1, "Ada"), (2, "Adam")])],
+                    false,
+                ))
+            })
+            .get_option_labels_using(|_, _| async { Ok(Vec::new()) })]),
+    );
+    app.post(METHODS)
+        .json(common::call(
+            "settings.owner",
+            "searchPage",
+            json!({"search":"Ada", "page":1}),
+            json!({}),
+        ))
+        .await
+        .assert_status(500);
+}
+
+db::migrations!(fn migrations = "tests/fixtures/resources");
+
+#[model]
+struct Project {
+    id: u64,
+    name: String,
+}
+
+#[laravel::test]
+async fn a_paginated_select_batches_chosen_labels_and_queries_once_per_page() {
+    let select = Select::new("projects")
+        .multiple(true)
+        .default(["1", "10000"])
+        .get_paginated_search_results_using(|_, search, page, per_page| async move {
+            let projects = Project::query()
+                .filter(Project::name.contains(&search))
+                .order_by(Project::name.asc())
+                .order_by(Project::id.asc())
+                .simple_paginate(per_page)
+                .page(page)
+                .await?;
+            let has_more = projects.has_more_pages();
+            Ok(SelectOptionPage::new(
+                projects
+                    .into_items()
+                    .into_iter()
+                    .map(|project| (project.id, project.name)),
+                has_more,
+            ))
+        })
+        .get_option_labels_using(|_, values| async move {
+            let ids: Vec<u64> = values
+                .iter()
+                .filter_map(|value| value.parse().ok())
+                .collect();
+            let projects = Project::query()
+                .filter(Project::id.is_in(ids))
+                .get()
+                .await?;
+            Ok(projects
+                .into_iter()
+                .map(|project| SelectOption::new(project.id, project.name))
+                .collect())
+        });
+    let form = Form::new("settings").schema([select]);
+    let app =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+            .with_migrations(migrations())
+            .create();
+    app.scope(async || {
+        for start in (1..=10_000).step_by(100) {
+            let rows = (start..start + 100).map(|id| values! {
+                id: id, organization_id: 1, active: true, name: "Oak", status: "open", budget: 123,
+            }).collect::<Vec<_>>();
+            db::table("projects").insert(rows).await?;
+        }
+        let queries = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&queries);
+        db::listen(move |query| {
+            log.lock().expect("query log").push(query.sql.clone());
+        });
+        app.get(PAGE).await.assert_inertia().equals(
+            "page.schema.0.schema.0.props.optionLabels",
+            json!({"1":"Oak", "10000":"Oak"}),
+        );
+        assert_eq!(queries.lock().expect("query log").len(), 1);
+
+        for page in [1, 2, 200] {
+            queries.lock().expect("query log").clear();
+            app.post(METHODS)
+                .json(common::call(
+                    "settings.projects",
+                    "searchPage",
+                    json!({"search":"Oak", "page":page}),
+                    json!({"projects":["1", "10000"]}),
+                ))
+                .await
+                .assert_ok()
+                .assert_json_path("result.options.0.value", ((page - 1) * 50 + 1).to_string())
+                .assert_json_path("result.options.49.value", (page * 50).to_string())
+                .assert_json_path("result.hasMore", page < 200);
+            let queries = queries.lock().expect("query log");
+            assert_eq!(queries.len(), 1);
+            let mut sql = queries[0].split_whitespace();
+            assert_eq!(
+                sql.find(|word| word.eq_ignore_ascii_case("limit"))
+                    .and_then(|_| sql.next()),
+                Some("51")
+            );
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("paginated search");
 }
 
 /// A select of people that searches the server, counting its label lookups.

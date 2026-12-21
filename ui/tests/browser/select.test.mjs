@@ -1155,7 +1155,154 @@ test('a `Select` keeps English plural rules for its English fallback on a non-En
     ).toHaveText('21 results')
 })
 
+for (const change of ['query', 'source']) {
+    test(`a late second page cannot extend a new ${change} or remove an existing choice`, async (context) => {
+        const release = Promise.withResolvers()
+        context.after(() => release.resolve())
+        const page = await renderSelect(
+            context,
+            async (route) => {
+                const { query, page: number } = route.request().postDataJSON()
+                if (number === 2) await release.promise
+
+                return route.fulfill({
+                    json: {
+                        options: [
+                            { value: query + number, label: query + number },
+                        ],
+                        hasMore: query === 'Old' && number === 1,
+                    },
+                })
+            },
+            '/pages',
+        )
+        const input = page.getByRole('combobox', {
+            name: 'Reviewers',
+            exact: true,
+        })
+        await input.click()
+        await page.getByRole('option', { name: 'Initial' }).click()
+        await input.fill('Old')
+        const next = page.waitForRequest(
+            (request) =>
+                request.url().endsWith('/search') &&
+                request.postDataJSON().page === 2,
+        )
+        await page.getByRole('button', { name: 'Load more' }).click()
+        await next
+        await expect(
+            page.getByRole('status').filter({ hasText: 'Searching...' }),
+        ).toBeVisible()
+        const cancelled = page.waitForEvent(
+            'requestfailed',
+            (request) =>
+                request.url().endsWith('/search') &&
+                request.postDataJSON().page === 2,
+        )
+        if (change === 'query') {
+            await input.fill('New')
+        } else {
+            // Simulate an external source change without moving focus out of the open picker.
+            await page
+                .getByRole('button', { name: 'Switch team' })
+                .dispatchEvent('click')
+        }
+        await cancelled
+        const expected = change === 'query' ? 'New1' : 'Team Old1'
+        await expect(page.getByRole('option')).toHaveText([expected])
+        release.resolve()
+        await page.clock.runFor(100)
+        await expect(page.getByRole('option')).toHaveText([expected])
+        await expect(
+            page.getByRole('button', { name: 'Remove Initial' }),
+        ).toBeVisible()
+    })
+}
+
 for (const multiple of [false, true]) {
+    test(`paginated ${multiple ? 'multiple' : 'single'} search retries the same page and resets on edits`, async (context) => {
+        const requests = []
+        const page = await renderSelect(
+            context,
+            (route) => {
+                const { query, page: number } = route.request().postDataJSON()
+                requests.push([query, number])
+                if (requests.length === 2 || requests.length === 4) {
+                    return route.fulfill({ status: 503 })
+                }
+
+                return route.fulfill({
+                    json: {
+                        options: [
+                            {
+                                label: 'People',
+                                options: [
+                                    {
+                                        value: `${query}${number}`,
+                                        label: `${query} ${number}`,
+                                    },
+                                ],
+                            },
+                        ],
+                        hasMore: number === 1,
+                    },
+                })
+            },
+            '/pages',
+        )
+        const control = page.getByRole('combobox', {
+            name: multiple ? 'Reviewers' : 'Owner',
+            exact: true,
+        })
+        await control.click()
+        const input = multiple
+            ? control
+            : page.getByLabel('Search owner', { exact: true })
+        const options = page.getByRole('option')
+        const retry = page.getByRole('button', { name: 'Retry' })
+        await input.fill('Ada')
+        await expect(options).toHaveText(['Ada 1'])
+        // Moving the pointer over a single select's results can focus an option.
+        if (!multiple) await options.first().focus()
+        await page.keyboard.press('PageDown')
+        await expect(retry).toBeVisible()
+        await expect(
+            page
+                .getByRole('status')
+                .filter({ hasText: 'Press Page Down to retry.' }),
+        ).toBeVisible()
+        await expect(options).toHaveText(['Ada 1'])
+        await retry.click()
+        await expect(multiple ? input : options.first()).toBeFocused()
+        await expect(options).toHaveText(['Ada 1', 'Ada 2'])
+        await expect(
+            page.getByRole('status').filter({ hasText: 'End of results.' }),
+        ).toBeVisible()
+        await input.fill('Ben')
+        await expect(retry).toBeVisible()
+        await expect(options).toHaveCount(0)
+        await input.press('PageDown')
+        await page.getByRole('button', { name: 'Load more' }).click()
+        await expect(options).toHaveText(['Ben 1', 'Ben 2'])
+        if (multiple) {
+            await options.last().click()
+            await expect(input).toHaveValue('')
+            await expect(
+                page.getByRole('button', { name: 'Remove Ben 2' }),
+            ).toBeVisible()
+        }
+        await input.fill('')
+        await expect(options).toHaveText(['Initial'])
+        assert.deepEqual(requests, [
+            ['Ada', 1],
+            ['Ada', 2],
+            ['Ada', 2],
+            ['Ben', 1],
+            ['Ben', 1],
+            ['Ben', 2],
+        ])
+    })
+
     test(`a remote ${multiple ? 'multiple' : 'single'} \`Select\` remembers chosen labels across searches`, async (context) => {
         const page = await renderSelect(
             context,

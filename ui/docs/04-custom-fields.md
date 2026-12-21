@@ -171,7 +171,7 @@ Copying needs HTTPS. Only copy text the user can already see.
 
 ## Reusing a select
 
-If your custom field sends `SelectFieldProps`, [reuse the select renderer](custom-components#reusing-a-built-in-renderer). It binds the selection to the form, calls the field's `search` method for remote options and displays its create and edit actions:
+If your custom field sends `SelectFieldProps`, [reuse the select renderer](custom-components#reusing-a-built-in-renderer). It binds the selection to the form, calls the field's `search` or `searchPage` method for remote options and displays its create and edit actions:
 
 ```tsx
 import { builtInRenderers } from '@filament-hq/ui/react'
@@ -181,9 +181,52 @@ export const reviewer = builtInRenderers.select
 
 The renderer converts between a single key and a list of keys when `multiple` changes. Rendering `SelectField` directly handles the control and its actions, but doesn't register that conversion.
 
-For a standalone control, use `Select` with `value` and `onValueChange`, or `defaultValue`. A plain single select is native by default. Set `native={false}` to use the JavaScript control, or enable `searchable`, `search`, `multiple` or HTML labels. `loadingPlaceholder` replaces the chosen option or placeholder while the control loads. `searchingMessage` applies while a search runs.
+For a standalone control, use `Select` with `value` and `onValueChange`, or `defaultValue`. A plain single select is native by default. Set `native={false}` to use the JavaScript control, or enable `searchable`, `search`, `searchPage`, `multiple` or HTML labels. `loadingPlaceholder` replaces the chosen option or placeholder while the control loads. `searchingMessage` applies while a search runs.
 
 Pass the backend's option `label` and selected `optionLabels` through unchanged. Filament renders strings literally, sanitizes HTML without interactive links, and uses the accompanying plain text for filtering and accessible names. Keep both search results and selected labels restricted to records the user may see.
+
+### Paginating search results
+
+For a custom schema field, set `searchesServer` and `searchesPages` to `true`. Its `searchPage` method receives `{ search, page }` and returns `{ options, hasMore }`.
+
+For a standalone `Select`, pass `searchPage(query, page, signal)` instead of `search`. Pages start at `1`. Return the matching options or groups and whether another page is available:
+
+```tsx
+import { Select } from '@filament-hq/ui/react'
+import { useCallback } from 'react'
+
+export function ProjectPicker({ csrfToken }: { csrfToken: string }) {
+    const searchPage = useCallback(async (query: string, page: number, signal: AbortSignal) => {
+        const response = await fetch('/projects/search', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrfToken,
+                Accept: 'application/json',
+            },
+            body: JSON.stringify({ search: query, page }),
+            signal,
+        })
+
+        if (!response.ok) throw new Error('Could not load projects.')
+
+        return response.json()
+    }, [csrfToken])
+
+    return (
+        <Select
+            name="project_id"
+            label="Project"
+            optionsLimit={20}
+            searchPage={searchPage}
+        />
+    )
+}
+```
+
+Changing the `searchPage` callback restarts the search on page one. Use `useCallback()` to keep loaded pages across unrelated renders.
+
+Set the page size on the server to match `optionsLimit` (`50` by default). A group can span pages, so count individual options rather than groups.
 
 ## Reusing a radio group
 

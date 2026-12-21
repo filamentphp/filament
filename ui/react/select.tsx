@@ -32,6 +32,11 @@ import { InputWrapper, inputClassName } from './input-wrapper'
 /** An option, or a group of options under a label. */
 export type SelectEntry = SelectOption | SelectOptionGroup
 
+interface SelectOptionPage {
+    options: SelectEntry[]
+    hasMore: boolean
+}
+
 export interface SelectProps extends Partial<AffixProps> {
     /** The field's hint, slots and other wrapper settings. */
     wrapper?: FieldWrapperSettings
@@ -69,9 +74,15 @@ export interface SelectProps extends Partial<AffixProps> {
      * `options`, which then show until the user types.
      */
     search?: (query: string, signal: AbortSignal) => Promise<SelectEntry[]>
-    /** How long typing must pause before `search` runs, in milliseconds, as the select mounts. Defaults to 1000. */
+    /** Loads one page of matches at a time, starting at page 1. */
+    searchPage?: (
+        query: string,
+        page: number,
+        signal: AbortSignal,
+    ) => Promise<SelectOptionPage>
+    /** How long typing must pause before a search runs, in milliseconds, as the select mounts. Defaults to 1000. */
     searchDebounce?: number
-    /** The most matching options the list shows while the user can filter it. Defaults to 50. */
+    /** Maximum matches to show, per page for `searchPage`. Defaults to 50. */
     optionsLimit?: number
     /** Whether filtering `options` matches their labels. Defaults to `true`. */
     searchLabels?: boolean
@@ -106,6 +117,13 @@ const EnhancedSelect = lazy(async () => ({
 }))
 
 export function Select(props: SelectProps) {
+    return <SelectControl {...props} />
+}
+
+function SelectControl({
+    formValues,
+    ...props
+}: SelectProps & { formValues?: Record<string, FormValue> }) {
     const {
         native = true,
         searchable,
@@ -128,6 +146,7 @@ export function Select(props: SelectProps) {
         native &&
         !searchable &&
         !search &&
+        !props.searchPage &&
         !multiple &&
         flattenOptions(props.options ?? []).every(
             (item) => typeof item.label === 'string',
@@ -156,6 +175,7 @@ export function Select(props: SelectProps) {
         >
             <EnhancedSelect
                 {...props}
+                formValues={formValues}
                 value={multiple ? value : (single ?? null)}
                 onValueChange={change}
             />
@@ -530,6 +550,7 @@ export function SelectField({
     placeholder,
     helperText,
     searchesServer,
+    searchesPages,
     options,
     live,
     slots,
@@ -591,8 +612,9 @@ export function SelectField({
     })
 
     return (
-        <Select
+        <SelectControl
             {...props}
+            formValues={form?.values}
             wrapper={fieldWrapperSettings(props, slots)}
             name={name}
             id={field.id}
@@ -605,9 +627,19 @@ export function SelectField({
             onValueChange={field.commit}
             disabled={props.disabled || (searchesServer && !form)}
             search={
-                searchesServer && form
+                searchesServer && !searchesPages && form
                     ? (search, signal) =>
                           call<SelectEntry[]>('search', { search }, signal)
+                    : undefined
+            }
+            searchPage={
+                searchesPages && form
+                    ? (search, page, signal) =>
+                          call<SelectOptionPage>(
+                              'searchPage',
+                              { search, page },
+                              signal,
+                          )
                     : undefined
             }
             error={field.error}

@@ -6207,6 +6207,10 @@
                     "type": "boolean",
                     "description": "Whether typing searches the server instead of filtering `options`."
                 },
+                "searchesPages": {
+                    "type": "boolean",
+                    "description": "Whether the server returns one page at a time through `searchPage`."
+                },
                 "options": {
                     "type": "array",
                     "items": {
@@ -6234,7 +6238,7 @@
                 },
                 "optionsLimit": {
                     "$ref": "#/definitions/SelectOptionsLimit",
-                    "description": "The most matching options the list shows while the user can filter it. Chosen values keep their labels."
+                    "description": "The most matching options the list shows while the user can filter it, per page for paginated searches. Chosen values keep their labels."
                 },
                 "searchLabels": {
                     "type": "boolean",
