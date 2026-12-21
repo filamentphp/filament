@@ -16,6 +16,7 @@ const reactNames: Record<string, string> = {
     novalidate: 'noValidate',
     readonly: 'readOnly',
     spellcheck: 'spellCheck',
+    srcset: 'srcSet',
     tabindex: 'tabIndex',
 }
 

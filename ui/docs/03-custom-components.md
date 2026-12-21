@@ -60,6 +60,24 @@ const select: ComponentRenderer<SelectFieldProps> = (props, context) => (
 registerComponents({ select: Object.assign(select, builtInRenderers.select) })
 ```
 
+### Reusing standalone images
+
+Use the exported `Image` and `ImageProps` in a custom renderer, or register `builtInRenderers.image` under your component's type:
+
+```tsx
+import { Image, type ImageProps, registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    'office-image': (props: ImageProps) => <Image {...props} />,
+})
+```
+
+Send `url`, `alt`, `imageWidth`, `imageHeight`, `alignment`, `tooltip` and `circular`, with optional `extraAttributes`. Dimensions accept numbers in pixels or CSS lengths; the defaults are automatic width, `8rem` height, `start` alignment, no tooltip and `false` for `circular`.
+
+Provide meaningful `alt` for informative images or an empty string for decoration. Decorative images are hidden from assistive technology and ignore tooltips; informative tooltips describe the image on hover and focus, and an identical tooltip is omitted to avoid repeating the alt text. Relative, HTTP(S), `blob:` and `data:image/` URLs are accepted, and image-serving endpoints must authorize private-file access regardless of visibility.
+
+Expressions and hidden state use the same schema rendering APIs as other components. Extra attributes cannot replace the image's source, dimensions or accessible name, or add event handlers. They may add `srcset` and `sizes` for responsive images.
+
 ## Rendering a component
 
 A renderer receives the node's `props` and a `ComponentRendererContext` object. Destructure the properties you need:

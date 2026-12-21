@@ -58,12 +58,14 @@ export type {
     TextInputFieldProps,
     CheckboxFieldProps,
     TextProps,
+    ImageProps,
     TextSize,
     FontWeight,
     UnorderedListProps,
     UploadFile,
 } from '../core/contract'
 export { UploadError } from '../core/upload'
+export { Image } from './image'
 export { FileUpload } from './file-upload'
 export { useUpload } from './upload'
 export { canCloneFiles } from './upload-queue'

@@ -400,6 +400,30 @@ export const text = (
         ...props,
     })
 
+export function imageProps(
+    url: string,
+    alt: string,
+    props: Partial<Props<'image'>> = {},
+): Props<'image'> {
+    return {
+        url,
+        alt,
+        imageWidth: null,
+        imageHeight: '8rem',
+        alignment: 'start',
+        tooltip: null,
+        circular: false,
+        ...props,
+    }
+}
+
+export const image = (
+    url: string,
+    alt: string,
+    props: Partial<Props<'image'>> = {},
+    extra: Extra = {},
+) => component('image', imageProps(url, alt, props), extra)
+
 export function repeaterProps(
     name: string,
     label: string,

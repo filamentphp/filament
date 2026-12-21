@@ -58,6 +58,7 @@ orderedList.hideWhenEmpty = true
 registerComponents({
     amount: builtInRenderers['text-input'],
     members: builtInRenderers.repeater,
+    'office-image': builtInRenderers.image,
     summary,
     card: (_props, { slots }) => <Card {...slots} />,
     rating: (props: RatingFieldProps, { slots }) => (
