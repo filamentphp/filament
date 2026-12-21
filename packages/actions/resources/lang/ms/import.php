@@ -62,12 +62,12 @@ return [
 
         'max_rows' => [
             'title' => 'Fail CSV yang dimuat naik terlalu besar',
-            'body' => 'Anda tidak boleh mengimport lebih daripada 1 baris sekaligus.|Anda tidak boleh mengimport lebih daripada :count baris sekaligus.',
+            'body' => 'Anda tidak boleh mengimport lebih daripada :count baris sekaligus.',
         ],
 
         'started' => [
             'title' => 'Import dimulakan',
-            'body' => 'Import anda telah bermula dan 1 baris akan diproses di latar belakang.|Import anda telah bermula dan :count baris akan diproses di latar belakang.',
+            'body' => 'Import anda telah bermula dan :count baris akan diproses di latar belakang.',
         ],
 
     ],

@@ -12,7 +12,9 @@ use Filament\Schemas\Components\EmbeddedSchema;
 use Filament\Schemas\Schema;
 use Filament\Support\Contracts\HasLabel;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
+use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Models\Post;
 use Illuminate\Support\HtmlString;
 use Livewire\Attributes\Url;
@@ -64,6 +66,15 @@ class InfolistEntriesBrowserTest extends Page
                     ->state(NavigationGroupEnum::Users)
                     ->prose()
                     ->extraAttributes(['data-testid' => 'enum-label']),
+                TextEntry::make('enum_value')
+                    ->state(StringBackedEnum::Two)
+                    ->limit(2)
+                    ->prefix('Value: ')
+                    ->extraAttributes(['data-testid' => 'enum-value-entry']),
+                TextEntry::make('enum_zero')
+                    ->state(IntegerBackedEnum::Zero)
+                    ->copyable()
+                    ->extraAttributes(['data-testid' => 'enum-zero-entry']),
                 TextEntry::make('trusted_label')
                     ->state(new class implements HasLabel
                     {

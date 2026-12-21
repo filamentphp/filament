@@ -242,7 +242,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'Editarea fișierelor SVG nu este recomandată deoarece poate rezulta în pierderea calității la scalare.\n Sunteți sigur că doriți să continuați?',
+                    'confirmation' => "Editarea fișierelor SVG nu este recomandată deoarece poate rezulta în pierderea calității la scalare.\n Sunteți sigur că doriți să continuați?",
                     'disabled' => 'Editarea fișierelor SVG este dezactivată deoarece poate rezulta în pierderea calității la scalare.',
                 ],
 

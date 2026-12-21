@@ -134,4 +134,4 @@ SpatieTagsEntry::make('tags')
 
 The [type](https://spatie.be/docs/laravel-tags/advanced-usage/using-types) allows you to group tags into collections.
 
-The tags entry supports all the customization options of the [text entry](https://filamentphp.com/docs/infolists/entries/text).
+The tags entry supports all the customization options of the [text entry](https://filamentphp.com/docs/infolists/text-entry).

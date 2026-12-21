@@ -171,8 +171,8 @@ class Component extends ViewComponent
         return [
             'key' => $this->getKey(),
             'exposedMethods' => $this->getExposedMethodNames(),
-            'path' => $parentComponent instanceof Component ? $parentComponent->getStatePath() : $this->getStatePath(),
-            'containerPath' => $parentComponent instanceof Component ? $parentComponent->getContainer()->getStatePath() : $container->getStatePath(),
+            'path' => $parentComponent instanceof self ? $parentComponent->getStatePath() : $this->getStatePath(),
+            'containerPath' => $parentComponent instanceof self ? $parentComponent->getContainer()->getStatePath() : $container->getStatePath(),
         ];
     }
 
