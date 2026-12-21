@@ -23,6 +23,12 @@
         translate: 0 -50%;
     }
 
+    /* Off without a color, the track is a light neutral that recedes, and an icon in the thumb takes the muted text color. */
+    &:where(:not(.fi-color)) {
+        background-color: var(--fi-toggle-off-bg);
+        color: var(--fi-muted-color);
+    }
+
     &:focus-visible {
         outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
         box-shadow:

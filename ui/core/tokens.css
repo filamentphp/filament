@@ -190,6 +190,7 @@
     --fi-surface-ring-color: oklch(0 0 0 / 0.08);
     --fi-control-bg: oklch(1 0 0);
     --fi-control-disabled-bg: oklch(0 0 0 / 0.02);
+    --fi-toggle-off-bg: var(--gray-200);
     --fi-control-ring-color: oklch(0 0 0 / 0.08);
     --fi-control-hover-ring-color: oklch(0 0 0 / 0.1);
     --fi-hover-fill: oklch(0 0 0 / 0.035);
@@ -354,6 +355,7 @@
     --fi-surface-ring-color: oklch(1 0 0 / 0.1);
     --fi-control-bg: oklch(1 0 0 / 0.04);
     --fi-control-disabled-bg: transparent;
+    --fi-toggle-off-bg: var(--gray-700);
     --fi-control-ring-color: oklch(1 0 0 / 0.08);
     --fi-control-hover-ring-color: oklch(1 0 0 / 0.1);
     --fi-hover-fill: oklch(1 0 0 / 0.04);

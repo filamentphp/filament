@@ -59,7 +59,7 @@ The icons are decorative. The switch's position shows whether it's on, and scree
 
 ## Customizing the color of the toggle button
 
-The switch is `Color::Primary` while on and `Color::Gray` while off. You may change the colors with `on_color()` and `off_color()`:
+The switch is `Color::Primary` while on and a light neutral while off. You may change the colors with `on_color()` and `off_color()`. Setting `off_color(Color::Gray)` gives the off switch a darker gray than the default:
 
 ```rust
 use filament::Color;

@@ -1077,8 +1077,8 @@ export interface ToggleFieldProps extends FieldProps {
     offIcon: string | null
     /** The switch's color while it's on, `primary` by default. */
     onColor: Color
-    /** The switch's color while it's off, `gray` by default. */
-    offColor: Color
+    /** The switch's color while it's off. `null`, the default, draws a light neutral track. */
+    offColor: Color | null
 }
 
 /** The `props` of a `radio` component. Its state is one option value or `null`. */

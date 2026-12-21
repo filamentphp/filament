@@ -1215,6 +1215,7 @@ fn toggles() -> Page {
                     Color::Warning,
                     Color::Primary,
                 ))
+                .off_color(Color::Gray)
                 .into(),
             Toggle::new("terms").accepted(true).into(),
             Toggle::new("minor").declined(true).into(),

@@ -125,3 +125,21 @@ export const States: Story = {
         await userEvent.click(canvas.getByRole('button', { name: 'Save' }))
     },
 }
+
+export const OffColors: Story = {
+    render: () => (
+        <SchemaStory
+            schema={[
+                form(
+                    [
+                        toggle('unset', 'Default'),
+                        toggle('gray', 'Gray', { offColor: 'gray' }),
+                        toggle('danger', 'Danger', { offColor: 'danger' }),
+                    ],
+                    { unset: false, gray: false, danger: false },
+                    { submitActionLabel: null },
+                ),
+            ]}
+        />
+    ),
+}

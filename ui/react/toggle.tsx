@@ -62,10 +62,9 @@ export function ToggleField(
     const invalid = validationMessages(field.error).length > 0
     const isInline = inline && !props.inlineLabel && !props.hiddenLabel
     const isOn = field.value === true
-    const colorReference = useComponentColor(
-        isOn ? onColor : offColor,
-        trackColors,
-    )
+    // Off without a color, the track takes the light `--fi-toggle-off-bg` instead.
+    const color = isOn ? onColor : offColor
+    const colorReference = useComponentColor(color, trackColors)
     const icon = isOn ? onIcon : offIcon
 
     return (
@@ -85,8 +84,11 @@ export function ToggleField(
                 className={[
                     attributes.className,
                     isOn ? 'fi-toggle-on' : 'fi-toggle-off',
+                    color != null && 'fi-color',
                     invalid ? 'fi-invalid' : 'fi-valid',
-                ].join(' ')}
+                ]
+                    .filter(Boolean)
+                    .join(' ')}
                 checked={isOn}
                 disabled={disabled}
                 onCheckedChange={(checked) => choose(checked)}

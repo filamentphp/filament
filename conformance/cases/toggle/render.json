@@ -1,5 +1,5 @@
 {
-    "description": "A toggle renders as `toggle` with the shared field props, `inline`, which is `true` unless `inline(false)` sets it or a fixed `inlineLabel()` overrides it, `onIcon` and `offIcon`, which are `null` until set, and `onColor` and `offColor`, which default to `primary` and `gray`. A closure or an expression can work out an icon or a color. Its state is `true` or `false`, loaded as a checkbox's is, and a repeater adds toggle items in the browser.",
+    "description": "A toggle renders as `toggle` with the shared field props, `inline`, which is `true` unless `inline(false)` sets it or a fixed `inlineLabel()` overrides it, `onIcon` and `offIcon`, which are `null` until set, and `onColor`, which defaults to `primary`, and `offColor`, which is `null` until set, so the browser draws the switch as a light neutral while off. Setting `offColor` to `gray` sends `gray`. A closure or an expression can work out an icon or a color. Its state is `true` or `false`, loaded as a checkbox's is, and a repeater adds toggle items in the browser.",
     "steps": [
         {
             "request": {
@@ -62,7 +62,7 @@
                                                 "onIcon": null,
                                                 "offIcon": null,
                                                 "onColor": "primary",
-                                                "offColor": "gray"
+                                                "offColor": null
                                             }
                                         },
                                         {
@@ -140,7 +140,7 @@
                                                 "onIcon": null,
                                                 "offIcon": null,
                                                 "onColor": "primary",
-                                                "offColor": "gray",
+                                                "offColor": null,
                                                 "inlineLabel": true
                                             }
                                         },
@@ -160,7 +160,7 @@
                                                 "onIcon": null,
                                                 "offIcon": null,
                                                 "onColor": "primary",
-                                                "offColor": "gray"
+                                                "offColor": null
                                             }
                                         },
                                         {
@@ -178,7 +178,7 @@
                                                 "onIcon": null,
                                                 "offIcon": null,
                                                 "onColor": "primary",
-                                                "offColor": "gray"
+                                                "offColor": null
                                             }
                                         },
                                         "$any",

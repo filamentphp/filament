@@ -241,7 +241,7 @@ export function toggleProps(
         onIcon: null,
         offIcon: null,
         onColor: 'primary',
-        offColor: 'gray',
+        offColor: null,
         ...props,
     }
 }

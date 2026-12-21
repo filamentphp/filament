@@ -1559,7 +1559,7 @@ class ConformanceFixture
             Toggle::make('alerts')->onIcon('heroicon-m-bell')->offIcon('heroicon-m-bell-slash')
                 ->onColor('success')->offColor('danger')->inline(false),
             Toggle::make('beta')->onIcon(static fn (): string => 'heroicon-m-beaker')
-                ->onColor(Expression::when(Expression::state('admin')->isTrue(), then: 'warning', otherwise: 'primary')),
+                ->onColor(Expression::when(Expression::state('admin')->isTrue(), then: 'warning', otherwise: 'primary'))->offColor('gray'),
             Toggle::make('terms')->accepted(),
             Toggle::make('minor')->declined(),
             Toggle::make('owner')->inlineLabel(),

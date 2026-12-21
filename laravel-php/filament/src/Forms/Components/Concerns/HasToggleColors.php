@@ -33,8 +33,10 @@ trait HasToggleColors
     }
 
     /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null $color */
-    private function evaluateToggleColor(string | BackedEnum | Expression | Closure | null $color, string $default, Context $context, string $name): string
+    private function evaluateToggleColor(string | BackedEnum | Expression | Closure | null $color, ?string $default, Context $context, string $name): ?string
     {
-        return Color::resolveName($context->prop($name, $color instanceof Expression ? $color->orIfNull($default) : $color, $this) ?? $default, 'toggle');
+        $color = $context->prop($name, (($default !== null) && ($color instanceof Expression)) ? $color->orIfNull($default) : $color, $this) ?? $default;
+
+        return $color === null ? null : Color::resolveName($color, 'toggle');
     }
 }

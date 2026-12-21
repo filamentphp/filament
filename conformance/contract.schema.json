@@ -4558,8 +4558,15 @@
                     "description": "The switch's color while it's on, `primary` by default."
                 },
                 "offColor": {
-                    "$ref": "#/definitions/Color",
-                    "description": "The switch's color while it's off, `gray` by default."
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The switch's color while it's off. `null`, the default, draws a light neutral track."
                 }
             },
             "required": [

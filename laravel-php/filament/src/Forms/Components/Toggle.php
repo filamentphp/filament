@@ -43,7 +43,7 @@ class Toggle extends Field
         $props['onIcon'] = $this->evaluateToggleIcon($this->onIcon, $context, 'onIcon');
         $props['offIcon'] = $this->evaluateToggleIcon($this->offIcon, $context, 'offIcon');
         $props['onColor'] = $this->evaluateToggleColor($this->onColor, 'primary', $context, 'onColor');
-        $props['offColor'] = $this->evaluateToggleColor($this->offColor, 'gray', $context, 'offColor');
+        $props['offColor'] = $this->evaluateToggleColor($this->offColor, null, $context, 'offColor');
 
         return $props;
     }

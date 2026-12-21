@@ -2023,7 +2023,8 @@ func conformanceToggles() *filament.Page {
 			OnColor(filament.ColorSuccess).OffColor(filament.ColorDanger).Inline(false),
 		forms.NewToggle("beta").
 			OnIcon(func(*filament.Context) (string, error) { return "heroicon-m-beaker", nil }).
-			OnColor(filament.When(filament.State("admin").IsTrue(), filament.ColorWarning, filament.ColorPrimary)),
+			OnColor(filament.When(filament.State("admin").IsTrue(), filament.ColorWarning, filament.ColorPrimary)).
+			OffColor(filament.ColorGray),
 		forms.NewToggle("terms").Accepted(true),
 		forms.NewToggle("minor").Declined(true),
 		forms.NewToggle("owner").InlineLabel(true),

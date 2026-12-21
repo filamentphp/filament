@@ -50,7 +50,7 @@ The icons are decorative. The switch's position shows whether it's on, and scree
 
 ## Customizing the color of the toggle button
 
-The switch is `primary` while on and `gray` while off. You may change the colors with `onColor()` and `offColor()`:
+The switch is `primary` while on and a light neutral while off. You may change the colors with `onColor()` and `offColor()`. Setting `offColor('gray')` gives the off switch a darker gray than the default:
 
 ```php
 use Filament\Forms\Components\Toggle;

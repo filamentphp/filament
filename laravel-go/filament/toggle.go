@@ -27,9 +27,8 @@ var _ Field = (*Toggle)(nil)
 // `is_admin` is labelled "Is admin".
 func NewToggle(name string) *Toggle {
 	toggle := &Toggle{
-		inline:   fixed(true),
-		onColor:  NewProp[Color](ColorPrimary),
-		offColor: NewProp[Color](ColorGray),
+		inline:  fixed(true),
+		onColor: NewProp[Color](ColorPrimary),
 	}
 	toggle.FieldBase = NewFieldBase(toggle, "toggle", name)
 	toggle.typeRule = booleanTypeRule
@@ -79,7 +78,8 @@ func (t *Toggle) OnColor[V Color | func(ctx *Context) (Color, error) | Expressio
 	return t
 }
 
-// OffColor sets the switch's color while it's off, [ColorGray] by default.
+// OffColor sets the switch's color while it's off. Until it's set, the
+// switch is a light neutral.
 func (t *Toggle) OffColor[V Color | func(ctx *Context) (Color, error) | Expression[Color]](color V) *Toggle {
 	t.offColor = NewProp[Color](color)
 
@@ -141,6 +141,15 @@ func (t *Toggle) SubmittedState(_ *Context, value any) (any, error) {
 	return submittedBoolean(value), nil
 }
 
+// colorOrNull returns color, or nil when it's unset.
+func colorOrNull(color Color) any {
+	if color == "" {
+		return nil
+	}
+
+	return color
+}
+
 // Props returns where the label sits and the switch's icons and colors.
 func (t *Toggle) Props(_ *Context, field ResolvedField) (any, error) {
 	props := map[string]any{
@@ -148,7 +157,7 @@ func (t *Toggle) Props(_ *Context, field ResolvedField) (any, error) {
 		"onIcon":   MapProp(t.onIcon, wire.TextOrNull),
 		"offIcon":  MapProp(t.offIcon, wire.TextOrNull),
 		"onColor":  t.onColor,
-		"offColor": t.offColor,
+		"offColor": MapProp(t.offColor, colorOrNull),
 	}
 	if field.fixedInlineLabel {
 		props["inline"] = false

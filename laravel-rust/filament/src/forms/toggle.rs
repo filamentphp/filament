@@ -21,7 +21,7 @@ pub struct Toggle {
     on_icon: Prop<String>,
     off_icon: Prop<String>,
     on_color: Prop<Color>,
-    off_color: Prop<Color>,
+    off_color: Prop<Option<Color>>,
     fix_indistinct_state: IndistinctStateFix,
 }
 
@@ -40,7 +40,7 @@ impl Toggle {
             on_icon: Prop::fixed(String::new()),
             off_icon: Prop::fixed(String::new()),
             on_color: Prop::fixed(Color::Primary),
-            off_color: Prop::fixed(Color::Gray),
+            off_color: Prop::fixed(None),
             fix_indistinct_state: None,
         }
     }
@@ -85,10 +85,10 @@ impl Toggle {
         self
     }
 
-    /// Sets the switch's color while it's off, [`Color::Gray`] by default.
+    /// Sets the switch's color while it's off. Until it's set, the switch is a light neutral.
     #[must_use]
     pub fn off_color(mut self, color: impl Into<Prop<Color>>) -> Self {
-        self.off_color = color.into();
+        self.off_color = color.into().optional();
         self
     }
 

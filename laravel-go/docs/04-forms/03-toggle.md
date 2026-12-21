@@ -58,7 +58,7 @@ The icons are decorative. The switch's position shows whether it's on, and scree
 
 ## Customizing the color of the toggle button
 
-The switch is `filament.ColorPrimary` while on and `filament.ColorGray` while off. You may change the colors with `OnColor()` and `OffColor()`:
+The switch is `filament.ColorPrimary` while on and a light neutral while off. You may change the colors with `OnColor()` and `OffColor()`. Setting `OffColor(filament.ColorGray)` gives the off switch a darker gray than the default:
 
 ```go
 import (
