@@ -767,6 +767,21 @@ describe('rendering', function (): void {
             ->toContain("state: 'INF'")
             ->toContain('data-option-label="INF"');
     });
+
+    it('renders grouped options in a native select column', function (): void {
+        $column = SelectColumn::make('rating')
+            ->table(livewire(TestTableWithSelectColumn::class)->instance()->getTable())
+            ->record(Post::factory()->create(['rating' => 3]))
+            ->options(['Ratings' => [1 => 'One', 3 => 'Three']])
+            ->disableOptionWhen(static fn ($value): bool => (string) $value === '1');
+
+        expect($column->toEmbeddedHtml())
+            ->toContain('<optgroup label="Ratings">')
+            ->not->toContain('value="Ratings"')
+            ->toMatch('/<option\s+disabled\s+value="1"\s*>\s*One\s*<\/option>/')
+            ->toMatch('/<option\s+value="3"\s*>\s*Three\s*<\/option>/')
+            ->toContain('data-option-label="Three"');
+    });
 });
 
 describe('relationship options, labels, and updates', function (): void {
