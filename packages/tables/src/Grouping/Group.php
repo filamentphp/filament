@@ -318,6 +318,8 @@ class Group extends Component
 
         if ($title instanceof LabelInterface) {
             $title = $title->getLabel();
+        } elseif ($title instanceof BackedEnum) {
+            $title = (string) $title->value;
         }
 
         if ($title instanceof Htmlable) {
