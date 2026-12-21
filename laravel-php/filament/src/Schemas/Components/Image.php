@@ -6,6 +6,7 @@ use Closure;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
+use LogicException;
 
 class Image extends Component
 {
@@ -151,13 +152,27 @@ class Image extends Component
     public function getProps(Context $context): array
     {
         return [
-            'url' => $context->prop('url', $this->url, $this),
-            'alt' => $context->prop('alt', $this->alt, $this),
+            'url' => $this->getTextProp($context, 'url', $this->url),
+            'alt' => $this->getTextProp($context, 'alt', $this->alt),
             'imageWidth' => $context->prop('imageWidth', $this->imageWidth, $this),
             'imageHeight' => $context->prop('imageHeight', $this->imageHeight, $this) ?? '8rem',
             'alignment' => Alignment::resolve($this->alignment, $context, 'alignment', $this),
-            'tooltip' => $context->prop('tooltip', $this->tooltip, $this),
+            'tooltip' => $this->getTextProp($context, 'tooltip', $this->tooltip),
             'circular' => $this->evaluateBoolean($this->isCircular, $context, 'circular'),
         ];
+    }
+
+    /** @param string | Expression<string | null> | Closure | null $setting */
+    protected function getTextProp(Context $context, string $name, string | Expression | Closure | null $setting): ?string
+    {
+        $normalize = static fn (mixed $value): ?string => is_string($value) || (($name === 'tooltip') && ($value === null))
+            ? $value
+            : throw new LogicException("The image {$name} must be a string" . (($name === 'tooltip') ? ' or null.' : '.'));
+
+        if ($setting instanceof Expression) {
+            $setting = $setting->mapResults($normalize);
+        }
+
+        return $normalize($context->prop($name, $setting, $this));
     }
 }

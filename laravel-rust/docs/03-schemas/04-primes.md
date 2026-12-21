@@ -333,7 +333,7 @@ Image::new("/images/avatar.png", "Alex Morgan")
 
 ### Adding a tooltip to an image
 
-You may add a tooltip using `tooltip()`, and remove it using `without_tooltip()`. Don't put information the user needs only in a tooltip:
+You may add a tooltip using `tooltip()`, and remove it using `without_tooltip()`. Decorative images and tooltips matching the alternative text don't show a tooltip. Don't put information the user needs only in a tooltip:
 
 ```rust
 use filament::schemas::Image;

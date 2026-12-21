@@ -120,6 +120,21 @@ it('honors conditions on image alignment shortcuts and replaces them with `align
     ['alignLeft', 'left'], ['alignRight', 'right'],
 ]);
 
+it('rejects invalid image text from callbacks and inactive expression branches', function (string $setting, bool $expression): void {
+    $this->withoutExceptionHandling();
+
+    $value = $expression
+        ? Expression::when(Expression::value(true)->is(true), then: 'Valid text', otherwise: false)
+        : static fn (): array => ['not text'];
+
+    Panel::make('admin')->pages([
+        Page::make('images')->content([Image::make('/office.png', 'Office')->{$setting}($value)]),
+    ])->register();
+
+    expect(fn () => $this->get('/admin/images', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, "The image {$setting} must be a string");
+})->with(['url', 'alt', 'tooltip'])->with([false, true]);
+
 it('resolves callbacks per request and sends no hidden content or children', function (): void {
     Panel::make('admin')->pages([
         Page::make('dashboard')->content([
