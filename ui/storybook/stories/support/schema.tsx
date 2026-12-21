@@ -228,6 +228,31 @@ export const checkbox = (
     extra: Extra = {},
 ) => component('checkbox', checkboxProps(name, label, props), extra)
 
+export function toggleProps(
+    name: string,
+    label: string,
+    props: Partial<Props<'toggle'>> = {},
+): Props<'toggle'> {
+    return {
+        ...fieldDefaults,
+        name,
+        label,
+        inline: true,
+        onIcon: null,
+        offIcon: null,
+        onColor: 'primary',
+        offColor: 'gray',
+        ...props,
+    }
+}
+
+export const toggle = (
+    name: string,
+    label: string,
+    props: Partial<Props<'toggle'>> = {},
+    extra: Extra = {},
+) => component('toggle', toggleProps(name, label, props), extra)
+
 export function radioProps(
     name: string,
     label: string,
