@@ -1125,6 +1125,36 @@ test('`KeyValueEntry` pairs each value with its key as plain text, keeping zero 
         keyValue('Settings', [{ key: 'theme', value: 'dark' }], {
             keyLabel: 'Setting',
             url: '/settings',
+            tooltip: 'Open settings',
+            inlineLabel: true,
+        }),
+        {
+            ...keyValue('Options', [{ key: 'size', value: 'large' }], {
+                tooltip: 'Edit options',
+            }),
+            schema: [
+                {
+                    type: 'slot',
+                    key: 'options.@action',
+                    props: { slot: 'action' },
+                    schema: [
+                        {
+                            type: 'button',
+                            key: 'options.@action.edit',
+                            props: {
+                                label: 'Edit',
+                                disabled: false,
+                                trigger: 'button',
+                                url: null,
+                                action: { method: 'action', writing: false },
+                            },
+                        },
+                    ],
+                },
+            ],
+        },
+        keyValue('Notes', [{ key: 'status', value: 'pinned' }], {
+            tooltip: 'Saved by editors',
         }),
         keyValue('Empty', []),
     ])
@@ -1146,11 +1176,74 @@ test('`KeyValueEntry` pairs each value with its key as plain text, keeping zero 
         '',
     ])
     await expect(metadata.locator('b, i')).toHaveCount(0)
+    // The link and the action cover the table instead of wrapping it, so the table keeps its rows and headers.
     const settings = page.getByRole('link', { name: 'Settings' })
     await expect(settings).toHaveAttribute('href', '/settings')
+    await expect(settings.locator('table')).toHaveCount(0)
+    await settings.focus()
+    await expect(settings).toHaveAccessibleDescription('Open settings')
+    const settingsTable = page.getByRole('table', { name: 'Settings' })
     await expect(
-        settings.getByRole('columnheader', { name: 'Setting' }),
+        settingsTable.getByRole('columnheader', { name: 'Setting' }),
     ).toBeVisible()
+    assert.deepEqual(
+        await settings.boundingBox(),
+        await settingsTable.boundingBox(),
+    )
+    const options = page.getByRole('button', { name: 'Options' })
+    await expect(options.locator('table')).toHaveCount(0)
+    await expect(
+        page.getByRole('table', { name: 'Options' }).getByRole('rowheader'),
+    ).toHaveText(['size'])
+    // The entry's tooltip describes the whole table, not the action's empty wrapper.
+    await options.hover()
+    const optionsBox = await page
+        .getByRole('table', { name: 'Options' })
+        .boundingBox()
+    const optionsTooltip = await page
+        .getByRole('tooltip', { name: 'Edit options' })
+        .boundingBox()
+    assert.ok(
+        optionsTooltip.y + optionsTooltip.height <= optionsBox.y ||
+            optionsTooltip.y >= optionsBox.y + optionsBox.height,
+    )
+    await page.mouse.move(0, 0)
+    await page.route('http://filament.test/', (route) =>
+        route.fulfill({
+            json: { result: null, outcome: 'failure', message: 'Not saved' },
+        }),
+    )
+    const run = page.waitForRequest((request) => request.method() === 'POST')
+    await options.click()
+    assert.equal((await run).postDataJSON().component, 'options.@action.edit')
+    // A failed action's message stays below the table instead of covering it.
+    const optionsTable = await page
+        .getByRole('table', { name: 'Options' })
+        .boundingBox()
+    const failure = await page.getByRole('alert').boundingBox()
+    assert.ok(failure.y >= optionsTable.y + optionsTable.height)
+    assert.deepEqual(await options.boundingBox(), optionsTable)
+
+    // A tooltip alone describes the table itself, so its text stays selectable.
+    const notes = page.getByRole('group', { name: 'Notes' })
+    await expect(notes.getByRole('table', { name: 'Notes' })).toBeVisible()
+    await expect(notes.getByRole('link')).toHaveCount(0)
+    await expect(notes.getByRole('button')).toHaveCount(0)
+    await notes.getByRole('cell', { name: 'pinned' }).click({ timeout: 2000 })
+
+    // Like a field's, an inline label stacks above the table on narrow screens.
+    const settingsLabel = page
+        .getByRole('group', { name: 'Settings' })
+        .locator('.fi-in-entry-label')
+    const labelBox = await settingsLabel.boundingBox()
+    const tableBox = await settingsTable.boundingBox()
+    assert.ok(labelBox.x + labelBox.width <= tableBox.x)
+    assert.equal(labelBox.y, tableBox.y)
+    await page.setViewportSize({ width: 390, height: 720 })
+    const narrowLabelBox = await settingsLabel.boundingBox()
+    const narrowTableBox = await settingsTable.boundingBox()
+    assert.ok(narrowLabelBox.y + narrowLabelBox.height <= narrowTableBox.y)
+    assert.equal(narrowLabelBox.x, narrowTableBox.x)
     await expect(
         page.getByRole('group', { name: 'Empty' }).getByText('No entries'),
     ).toBeVisible()

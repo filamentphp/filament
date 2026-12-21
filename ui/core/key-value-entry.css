@@ -1,20 +1,40 @@
-/* A link, button or tooltip trigger around the table spans the content. */
-.fi-in-entry-content > :has(> .fi-in-key-value) {
-    @apply block;
+/* A tooltip-only table is its own tooltip trigger, so its text stays selectable and its focus ring follows its corners. */
+.fi-in-entry-content > span[tabindex]:has(> .fi-in-key-value) {
+    @apply rounded-fi-surface block no-underline;
 }
 
-/* The whole table is the link, action or tooltip trigger, so its text stays plain and its focus ring follows its corners. */
-.fi-in-entry-content :is(a, button, span[tabindex]):has(> .fi-in-key-value) {
-    @apply rounded-fi-surface block no-underline;
+/* A link or action covers the table instead of wrapping it, like a clickable table row's button, so the table keeps its rows and headers for screen readers. */
+.fi-in-key-value-ctn {
+    @apply relative;
 
-    color: inherit;
+    anchor-scope: --fi-in-key-value;
+
+    & > .fi-in-key-value {
+        anchor-name: --fi-in-key-value;
+    }
+
+    /* The control matches the table, so a failed action's message below it stays outside the control. */
+    & > a,
+    & .fi-in-entry-action {
+        @apply rounded-fi-surface absolute inset-0;
+
+        position-anchor: --fi-in-key-value;
+        inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+    }
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
 
     /* Like a clickable card, a linked table's rows take half the usual hover fill, so the header still stands out. */
-    &:is(a, button):not(
-            :disabled,
-            [data-disabled],
-            [aria-disabled='true']
-        ):hover
+    &:has(
+            > a:hover,
+            .fi-in-entry-action:not(
+                    :disabled,
+                    [data-disabled],
+                    [aria-disabled='true']
+                ):hover
+        )
         > .fi-in-key-value
         tbody
         :is(th, td) {
@@ -23,11 +43,6 @@
             var(--fi-hover-fill) 50%,
             transparent
         );
-    }
-
-    & > .fi-in-key-value tbody :is(th, td) {
-        transition: background-color var(--fi-motion-duration)
-            var(--fi-motion-easing);
     }
 }
 
@@ -56,6 +71,8 @@
 
     & tbody :is(th, td) {
         border-block-start: var(--fi-border-width) solid var(--fi-divider-color);
+        transition: background-color var(--fi-motion-duration)
+            var(--fi-motion-easing);
     }
 
     & :is(th, td) + :is(th, td) {

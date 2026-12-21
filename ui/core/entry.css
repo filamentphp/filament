@@ -12,10 +12,13 @@
 .fi-in-entry {
     @apply gap-fi-field text-fi-body text-fi-text grid min-w-0 grid-cols-1 items-start wrap-anywhere;
 
+    /* Like a field's, an inline label stacks above its value on narrow screens. */
     &.fi-in-entry-has-inline-label {
-        @apply gap-x-4;
+        @media (width >= 40rem) {
+            @apply gap-x-4;
 
-        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+            grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+        }
     }
 }
 
