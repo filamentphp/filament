@@ -57,6 +57,9 @@ function trackScrolledContent(element: HTMLElement | null) {
         resizes.disconnect()
         children.disconnect()
         element.removeEventListener('scroll', update)
+        // A slide-over that becomes a regular modal keeps this element, so drop its dividers.
+        element.removeAttribute('data-fi-content-above')
+        element.removeAttribute('data-fi-content-below')
     }
 }
 
@@ -176,13 +179,8 @@ export function Modal({
                             }
                             data-fi-width={width}
                             data-fi-alignment={alignment}
-                            // A slide-over always keeps its heading and actions in view.
-                            data-fi-sticky-header={
-                                stickyHeader || slideOver || undefined
-                            }
-                            data-fi-sticky-footer={
-                                stickyFooter || slideOver || undefined
-                            }
+                            data-fi-sticky-header={stickyHeader || undefined}
+                            data-fi-sticky-footer={stickyFooter || undefined}
                             // Regular modals have no dividers.
                             ref={slideOver ? trackScrolledContent : undefined}
                             finalFocus={finalFocus}

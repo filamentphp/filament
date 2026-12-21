@@ -174,20 +174,16 @@ test('a customized slideover pins its actions, divides them only from scrolled c
     await expect(trigger).toBeFocused()
 })
 
-test('a slide-over follows the draft width and position, respects physical alignment and pins its header and footer', async (context) => {
+test('a slide-over follows the draft width and position, respects physical alignment and pins its header and footer unless told not to', async (context) => {
     const editor = modalButton('settings.edit')
     const modal = editor.surfaces.modal
     modal.content = surfaceContent({ name: 'Ada' }, [surfaceField()])
-    Object.assign(modal.props, {
-        slideOver: true,
-        stickyHeader: false,
-        stickyFooter: false,
-        alignment: 'right',
-    })
+    Object.assign(modal.props, { slideOver: true, alignment: 'right' })
     const wide = { eq: [{ state: 'name' }, { value: 'Wide' }] }
     modal.expressions = {
         width: { if: [wide, { value: '5xl' }, { value: 'sm' }] },
         slideOverPosition: { if: [wide, { value: 'start' }, { value: 'end' }] },
+        stickyHeader: { if: [wide, { value: false }, { value: true }] },
     }
     const page = await renderRepeater(context, undefined, {
         state: { name: '' },
@@ -223,6 +219,12 @@ test('a slide-over follows the draft width and position, respects physical align
         'right',
     )
     await expect(dialog.getByRole('textbox')).toBeFocused()
+    // An explicit `false` unpins the header, while the unset footer stays pinned.
+    await expect(dialog.locator('.fi-modal-header')).toHaveCSS(
+        'position',
+        'static',
+    )
+    await expect(footer).toHaveCSS('position', 'sticky')
 })
 
 test('a prepared modal focuses its first field without stealing focus from the close button', async (context) => {

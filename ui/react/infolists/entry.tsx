@@ -49,6 +49,12 @@ export function EntryValue({
     const copies = hasContent && !isSafeUrl(url) && !action && !!onCopy
     const copied = copies ? copyFeedback : ''
     const message = copied || (hasTooltip ? tooltip : '')
+    // New feedback opens the tooltip, which then closes on Escape, blur or leaving like any other.
+    const [shownFeedback, setShownFeedback] = useState(copied)
+    if (copied !== shownFeedback) {
+        setShownFeedback(copied)
+        if (copied) setOpen(true)
+    }
     const display =
         hasContent && isSafeUrl(url) ? (
             <a
@@ -88,7 +94,7 @@ export function EntryValue({
         <Tooltip
             type="description"
             closeOnPress={!copies}
-            open={!!message && (open || !!copied)}
+            open={!!message && open}
             onOpenChange={setOpen}
         >
             <TooltipTrigger render={display} />

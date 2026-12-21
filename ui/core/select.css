@@ -56,7 +56,10 @@ select.fi-input.fi-select-input {
 }
 
 /* While the enhanced control loads, the closed field shows its value, with a spinner for a chevron that fades in only if loading takes a while. */
-.fi-select-input-btn.fi-select-input-loading {
+:is(
+    .fi-select-input-btn,
+    .fi-select-input-value-badges-ctn
+).fi-select-input-loading {
     cursor: progress;
 
     &::after {
@@ -74,10 +77,11 @@ select.fi-input.fi-select-input {
             animation: fi-select-loading-in var(--fi-motion-duration) 300ms both;
         }
     }
-}
 
-.fi-select-input-value-badges {
-    @apply flex flex-wrap gap-1.5;
+    /* Stands in for the search input, which is a line tall even when empty. */
+    & > .fi-input {
+        min-height: 1lh;
+    }
 }
 
 @keyframes fi-select-loading-in {

@@ -118,18 +118,17 @@
     & .fi-radio-input {
         @apply text-fi-muted grid size-4 shrink-0 cursor-[inherit] place-items-center rounded-full p-0 outline-none;
 
-        border: var(--fi-border-width) solid var(--fi-control-ring-color);
+        /* Like a checkbox, the edge is all that shows an unchosen radio, so it takes the muted text color's contrast. */
+        border: var(--fi-border-width) solid currentColor;
         background-color: var(--fi-control-bg);
         box-shadow: var(--fi-control-shadow);
 
         &[data-checked] {
             color: var(--fi-selected-indicator-color);
-            border-color: currentColor;
         }
 
         &.fi-invalid {
             color: var(--fi-danger-ring-color);
-            border-color: currentColor;
         }
 
         & > * {

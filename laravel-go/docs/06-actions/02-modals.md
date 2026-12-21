@@ -350,7 +350,7 @@ Keep lazy loading enabled if you need fresh data or opening arguments. Preloadin
 
 ## Presenting a slideover
 
-Use `SlideOver(true)` to slide the modal in from the right in left-to-right layouts or the left in right-to-left layouts. Its header and footer actions always stay in view while the content scrolls. Use `SlideOverPosition(filament.SlideOverPositionStart)` to open it from the opposite side:
+Use `SlideOver(true)` to slide the modal in from the right in left-to-right layouts or the left in right-to-left layouts. Its header and footer stay in view while the content scrolls, unless you pass `false` to `StickyHeader()` or `StickyFooter()`. Use `SlideOverPosition(filament.SlideOverPositionStart)` to open it from the opposite side:
 
 ```go
 import (

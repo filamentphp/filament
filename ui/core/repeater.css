@@ -192,7 +192,7 @@
 /* A simple item whose field has an input frame reads as one input with attached actions: the actions share the frame's outline, with square inner corners, a divider before each button and buttons inset like an input's own. */
 .fi-fo-repeater-item[data-simple]:has(
         > .fi-fo-repeater-item-content .fi-input-wrp
-    ) {
+    ):has(> .fi-fo-repeater-item-actions) {
     @apply flex-nowrap gap-0;
 
     /* The field's outline draws over the shared edge, so its hover, focus and error colors show there. */
@@ -303,10 +303,10 @@
         }
     }
 
-    /* Hovering either part darkens the whole frame. */
+    /* Hovering either part darkens the whole frame, except an error's ring. */
     &:has(.fi-input-wrp:hover, > .fi-fo-repeater-item-actions:hover) {
         & > .fi-fo-repeater-item-actions,
-        & .fi-input-wrp:not(:focus-within) {
+        & .fi-fo-field:not([data-invalid]) .fi-input-wrp:not(:focus-within) {
             outline-color: var(--fi-control-hover-ring-color);
         }
     }

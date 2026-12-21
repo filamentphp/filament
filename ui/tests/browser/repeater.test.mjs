@@ -2345,6 +2345,12 @@ test('a table repeater keeps its fields, validation and action focus when its co
     await names.first().focus()
     await expect(message).toBeHidden()
     await expect(names.nth(1)).toHaveAccessibleDescription('Enter a member.')
+    // Hovering opens it too, and Escape still dismisses it while focus stays in another cell.
+    await names.nth(1).hover()
+    await expect(message).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(message).toBeHidden()
+    await expect(names.first()).toBeFocused()
     await page.evaluate(() => {
         document.querySelector('main').style.width = '575px'
     })

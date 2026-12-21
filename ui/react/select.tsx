@@ -186,14 +186,20 @@ function LoadingSelect(props: SelectProps) {
     const { prefixActions, suffixActions } = wrapper?.slots ?? {}
     const options = flattenOptions(props.options ?? [])
     const chosen = (toList(value === undefined ? defaultValue : value) ?? [])
-        .map((choice) =>
-            plainLabel(
+        .map((choice) => ({
+            value: choice,
+            label: plainLabel(
                 optionLabels?.[choice] ??
                     options.find((option) => option.value === choice)?.label ??
                     choice,
             ),
-        )
-        .filter(Boolean)
+        }))
+        .filter((choice) => choice.label)
+    const loading = (
+        <span role="status" className="fi-sr-only">
+            Loading…
+        </span>
+    )
 
     return (
         <FieldWrapper
@@ -211,56 +217,77 @@ function LoadingSelect(props: SelectProps) {
                 prefixActions={prefixActions}
                 suffixActions={suffixActions}
             >
-                <div className="fi-select-input fi-select-input-ctn">
+                {multiple && !loadingPlaceholder ? (
+                    // The loaded control's badges, remove buttons and input, so the field keeps its height when it arrives.
                     <div
                         className={[
-                            inputClassName(
-                                props,
-                                !!prefixActions,
-                                !!suffixActions,
-                            ),
-                            'fi-select-input-btn fi-select-input-loading',
-                        ].join(' ')}
+                            'fi-select-input fi-select-input-ctn fi-select-input-ctn-multiple fi-select-input-value-badges-ctn fi-select-input-loading',
+                            props.wrapOptionLabels === false &&
+                                'fi-select-input-ctn-option-labels-not-wrapped',
+                        ]
+                            .filter(Boolean)
+                            .join(' ')}
                         aria-busy="true"
                     >
-                        <span className="fi-select-input-value-ctn">
-                            {loadingPlaceholder ? (
-                                <span
-                                    role="status"
-                                    className="fi-select-input-placeholder"
-                                >
-                                    {loadingPlaceholder}
+                        {chosen.map((choice) => (
+                            <span key={choice.value} className="fi-badge">
+                                {choice.label}
+                                {!disabled && (
+                                    <span
+                                        className="fi-badge-delete-btn"
+                                        aria-hidden="true"
+                                    />
+                                )}
+                            </span>
+                        ))}
+                        <span className="fi-input">
+                            {chosen.length === 0 && (
+                                <span className="fi-select-input-placeholder">
+                                    {placeholder}
                                 </span>
-                            ) : (
-                                <>
-                                    {chosen.length === 0 ? (
-                                        <span className="fi-select-input-placeholder">
-                                            {placeholder}
-                                        </span>
-                                    ) : multiple ? (
-                                        <span className="fi-select-input-value-badges">
-                                            {chosen.map((choice, index) => (
-                                                <span
-                                                    key={index}
-                                                    className="fi-badge"
-                                                >
-                                                    {choice}
-                                                </span>
-                                            ))}
-                                        </span>
-                                    ) : (
-                                        <span className="fi-select-input-value-label">
-                                            {chosen[0]}
-                                        </span>
-                                    )}
-                                    <span role="status" className="fi-sr-only">
-                                        Loading…
-                                    </span>
-                                </>
                             )}
                         </span>
+                        {loading}
                     </div>
-                </div>
+                ) : (
+                    <div className="fi-select-input fi-select-input-ctn">
+                        <div
+                            className={[
+                                inputClassName(
+                                    props,
+                                    !!prefixActions,
+                                    !!suffixActions,
+                                ),
+                                'fi-select-input-btn fi-select-input-loading',
+                            ].join(' ')}
+                            aria-busy="true"
+                        >
+                            <span className="fi-select-input-value-ctn">
+                                {loadingPlaceholder ? (
+                                    <span
+                                        role="status"
+                                        className="fi-select-input-placeholder"
+                                    >
+                                        {loadingPlaceholder}
+                                    </span>
+                                ) : (
+                                    <>
+                                        {chosen.length === 0 ? (
+                                            <span className="fi-select-input-placeholder">
+                                                {placeholder}
+                                            </span>
+                                        ) : (
+                                            <span className="fi-select-input-value-label">
+                                                {chosen[0].label}
+                                            </span>
+                                        )}
+                                        {loading}
+                                    </>
+                                )}
+                            </span>
+                        </div>
+                    </div>
+                )}
             </InputWrapper>
         </FieldWrapper>
     )

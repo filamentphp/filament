@@ -178,7 +178,7 @@ export function TableCellErrors({ children }: { children: ReactNode }) {
     useLayoutEffect(() => {
         const element = popover.current
         if (!cell || !element) return
-        // Escape hides it until the cell is focused or hovered again (WCAG 1.4.13).
+        // Escape hides it until the cell is focused or hovered again (WCAG 1.4.13), wherever focus is, since hovering alone opens it.
         let dismissed = false
         let closing: number | undefined
 
@@ -248,7 +248,7 @@ export function TableCellErrors({ children }: { children: ReactNode }) {
         cell.addEventListener('focusout', leave)
         cell.addEventListener('pointerenter', enter)
         cell.addEventListener('pointerleave', leave)
-        cell.addEventListener('keydown', escape)
+        document.addEventListener('keydown', escape)
         element.addEventListener('pointerenter', show)
         element.addEventListener('pointerleave', leave)
         window.addEventListener('scroll', reposition, true)
@@ -260,7 +260,7 @@ export function TableCellErrors({ children }: { children: ReactNode }) {
             cell.removeEventListener('focusout', leave)
             cell.removeEventListener('pointerenter', enter)
             cell.removeEventListener('pointerleave', leave)
-            cell.removeEventListener('keydown', escape)
+            document.removeEventListener('keydown', escape)
             element.removeEventListener('pointerenter', show)
             element.removeEventListener('pointerleave', leave)
             window.removeEventListener('scroll', reposition, true)

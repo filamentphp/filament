@@ -258,6 +258,14 @@ test('`TextEntry` anchors copy feedback above the value', async (context) => {
             (await button.boundingBox()).y,
         )
     }
+    // The failure message never clears by itself, so it must still close like any tooltip.
+    await button.press('Escape')
+    await expect(feedback).toBeHidden()
+    await button.click()
+    await expect(feedback).toContainText('Could not copy')
+    await button.blur()
+    await page.mouse.move(0, 0)
+    await expect(feedback).toBeHidden()
 })
 
 test('`TextEntry` keeps physical alignment in RTL for text and badge lists', async (context) => {
