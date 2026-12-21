@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use filament::actions::Action;
 use filament::forms::{FileUpload, Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation};
+use filament::resources::pages::ListRecords;
 use filament::resources::{Record, Resource};
 use filament::schemas::{Method, Section, Text};
 use filament::tables::{Table, TextColumn};
@@ -190,6 +191,298 @@ async fn methods_url(app: &Application, path: &str) -> String {
         .as_str()
         .unwrap()
         .to_owned()
+}
+
+fn resource_pages_app() -> Application {
+    let projects = || {
+        Resource::<_, User>::new(Project::query)
+            .authorize_resource_using(|user: &User| user.id == 7)
+            .model_label("work item")
+            .navigation_label("Work")
+            .navigation_sort(1)
+            .table(|table| table.columns([TextColumn::new(Project::sponsor_id)]))
+            .pages([
+                (
+                    "index",
+                    ListRecords::route("/")
+                        .navigation_sort(3)
+                        .without_navigation_sort(),
+                ),
+                (
+                    "history",
+                    Page::route("/{record}/history").header_actions([Action::new("identity")
+                        .action(Method::write(|context: Context, _: Value| async move {
+                            Ok(json!([
+                                context.resource_slug(),
+                                context.resource_page_name(),
+                                context.request().route("record"),
+                                context.request().uri().query()
+                            ]))
+                        }))]),
+                ),
+            ])
+    };
+    let catalogue = Arc::new(
+        Resource::<_, User>::new(Project::query)
+            .slug("catalogue")
+            .scope_to_tenant(false)
+            .plural_model_label("catalogue")
+            .navigation_sort(2)
+            .table(|table| table.columns([TextColumn::new(Project::sponsor_id)]))
+            .pages([("index", ListRecords::route("/"))]),
+    );
+    let staff = Panel::new("staff")
+        .pages([])
+        .resources([catalogue.clone()])
+        .resources([projects()]);
+    let workspace = panel()
+        .resources([projects()])
+        .resources([catalogue])
+        .pages([]);
+    common::configure([staff])
+        .with_providers(|providers| {
+            providers.add(workspace);
+        })
+        .with_migrations(migrations())
+        .create()
+}
+
+#[laravel::test]
+async fn resource_pages_authorize_navigation_visits_and_methods_and_scope_the_default_table()
+-> laravel::Result<()> {
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../conformance/resource-pages.json"))?;
+    let app = resource_pages_app();
+    app.scope(seed_projects).await?;
+    let blocked = User { id: 8, ..member() };
+    for visit in cases["visits"].as_array().unwrap() {
+        let user = if visit["blocked"] == true {
+            blocked.clone()
+        } else {
+            member()
+        };
+        let path = visit["path"].as_str().unwrap();
+        let props = app
+            .get(path)
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .assert_inertia();
+        props
+            .equals("page.title", visit["title"].clone())
+            .equals("page.methodsUrl", path);
+        let items = props
+            .prop("panel.navigation.0.items")
+            .unwrap()
+            .as_array()
+            .unwrap();
+        let labels: Value = items.iter().map(|item| item["label"].clone()).collect();
+        assert_eq!(labels, visit["navigation"]);
+        let active: Value = items
+            .iter()
+            .filter(|item| item["active"] == true)
+            .map(|item| item["label"].clone())
+            .collect();
+        assert_eq!(active, json!([visit["active"]]));
+    }
+    for path in cases["denied"].as_array().unwrap() {
+        let path = path.as_str().unwrap();
+        app.get(path).acting_as(&blocked).await.assert_forbidden();
+        app.post(path)
+            .acting_as(&blocked)
+            .json(common::call("projects", "getRecords", json!({}), json!({})))
+            .await
+            .assert_forbidden();
+    }
+    for table in cases["tables"].as_array().unwrap() {
+        let url = methods_url(&app, table["path"].as_str().unwrap()).await;
+        let result = app
+            .post(&url)
+            .acting_as(&member())
+            .json(common::call(
+                table["key"].as_str().unwrap(),
+                "getRecords",
+                json!({}),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        let keys: Value = result["result"]["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| record["key"].clone())
+            .collect();
+        assert_eq!(keys, table["records"]);
+    }
+    let path = "/staff/projects/11/history?tab=work";
+    assert_eq!(methods_url(&app, path).await, path);
+    app.post(path)
+        .acting_as(&member())
+        .json(common::call(
+            "headerActions.identity",
+            "action",
+            json!({}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result", json!(["projects", "history", "11", "tab=work"]));
+    app.get("/staff")
+        .acting_as(&blocked)
+        .await
+        .assert_redirect_to("/staff/catalogue");
+    app.get("/app/west/projects")
+        .acting_as(&member())
+        .await
+        .assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
+async fn resource_pages_generate_urls_only_for_registered_destinations() -> laravel::Result<()> {
+    let projects = Arc::new(
+        Resource::<_, User>::new(Project::query)
+            .table(|table| table.columns([TextColumn::new(Project::name)]))
+            .pages([
+                ("index", ListRecords::route("/")),
+                ("history", Page::route("/{record}/history")),
+            ]),
+    );
+    assert!(projects.has_page("history"));
+    assert!(projects.url().build().is_err());
+    let links = projects.clone();
+    let page = Page::new("links").content([Text::new(move |context: Context| {
+        ready(links.url().context(&context).absolute(false).build())
+    })]);
+    let app = app([
+        panel().resources([projects.clone()]).pages([page]),
+        Panel::new("staff")
+            .can_access_panel::<User>(true)
+            .tenant::<Organization>()
+            .tenant_domain("{tenant:slug}.example.com")
+            .resources([projects.clone()]),
+    ]);
+    app.scope(async || {
+        seed().await?;
+        let south = Organization::find_or_fail(2).await?;
+        assert!(projects.url().tenant(&south).build().is_err());
+        assert!(
+            projects
+                .url()
+                .panel("unknown")
+                .tenant(&south)
+                .build()
+                .is_err()
+        );
+        assert!(projects.url().panel("app").build().is_err());
+        assert!(
+            projects
+                .url()
+                .panel("app")
+                .page("other")
+                .tenant(&south)
+                .build()
+                .is_err()
+        );
+        assert!(
+            projects
+                .url()
+                .panel("app")
+                .page("history")
+                .tenant(&south)
+                .build()
+                .is_err()
+        );
+        assert_eq!(
+            projects
+                .url()
+                .panel("app")
+                .page("history")
+                .record(11)
+                .query("tab", "work")
+                .tenant(&south)
+                .absolute(false)
+                .build()?,
+            "/app/south/projects/11/history?tab=work"
+        );
+        assert_eq!(
+            projects
+                .url()
+                .panel("staff")
+                .tenant(&south)
+                .absolute(false)
+                .build()?,
+            "http://south.example.com/staff/projects"
+        );
+        app.get("/app/north/links")
+            .acting_as(&member())
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.schema.0.props.content", "/app/north/projects");
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn resource_pages_cannot_shadow_panel_pages() {
+    let projects = Resource::<_, User>::new(Project::query)
+        .table(|table| table.columns([TextColumn::new(Project::name)]))
+        .pages([("index", ListRecords::route("/"))]);
+    let app = common::app([Panel::new("staff")
+        .resources([projects])
+        .pages([Page::new("projects")])]);
+    let error = app.boot().await.unwrap_err().to_string();
+    assert!(error.contains("same slug"), "{error}");
+}
+
+#[laravel::test]
+async fn resource_pages_prefer_static_siblings_and_preserve_label_capitalization() {
+    for reverse in [false, true] {
+        let mut pages = [
+            ("show", Page::route("/{record}")),
+            (
+                "index",
+                ListRecords::route("/browse").content([Text::new("Keys")]),
+            ),
+        ];
+        if reverse {
+            pages.reverse();
+        }
+        let projects = Resource::<_, User>::new(Project::query)
+            .plural_model_label("API keys")
+            .pages(pages);
+        let app = common::app([Panel::new("staff").pages([]).resources([projects])]);
+        for (slug, title) in [("browse", "API Keys"), ("11", "Show")] {
+            app.get(format!("/staff/projects/{slug}"))
+                .acting_as(&member())
+                .await
+                .assert_ok()
+                .assert_inertia()
+                .equals("page.title", title)
+                .equals("panel.navigation.0.items.0.label", "API Keys");
+        }
+    }
+}
+
+#[laravel::test]
+async fn resource_pages_reject_overlapping_dynamic_paths_in_either_order() {
+    for reverse in [false, true] {
+        let mut pages = [
+            ("history", Page::route("/{record}/history")),
+            ("archive", Page::route("/archive/{record}")),
+        ];
+        if reverse {
+            pages.reverse();
+        }
+        let projects = Resource::<_, User>::new(Project::query).pages(pages);
+        let app = common::app([Panel::new("staff").resources([projects])]);
+        let error = app.boot().await.unwrap_err().to_string();
+        assert!(error.contains("dynamic route overlaps"), "{error}");
+    }
 }
 
 #[laravel::test]

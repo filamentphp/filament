@@ -54,6 +54,41 @@ function ItemContent({
     )
 }
 
+export function PageHeader({ page }: { page: Page }) {
+    if (page.header?.length) {
+        return (
+            <header className="fi-header">
+                <h1 className="fi-sr-only">{page.heading}</h1>
+                <Schema schema={page.header} layout={page.headerLayout} />
+            </header>
+        )
+    }
+
+    return (
+        <header
+            className={
+                page.subheading
+                    ? 'fi-header fi-header-has-subheading'
+                    : 'fi-header'
+            }
+        >
+            <div>
+                <h1 className="fi-header-heading">{page.heading}</h1>
+                {page.subheading && (
+                    <p className="fi-header-subheading">{page.subheading}</p>
+                )}
+            </div>
+            {!!page.headerActions?.length && (
+                <Schema
+                    className="fi-header-actions-ctn"
+                    schema={page.headerActions}
+                    layout={{ alignment: 'start', gap: 'compact' }}
+                />
+            )}
+        </header>
+    )
+}
+
 export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
     // Group menus render outside the topbar, like Classic's teleported dropdowns,
     // so they don't inherit a theme's topbar colors.
@@ -170,27 +205,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
             </div>
             <div className="fi-main-ctn">
                 <main id="fi-main-content" className="fi-main" tabIndex={-1}>
-                    <div className="fi-page">
-                        <header
-                            className={
-                                page.subheading
-                                    ? 'fi-header fi-header-has-subheading'
-                                    : 'fi-header'
-                            }
-                        >
-                            <div>
-                                <h1 className="fi-header-heading">
-                                    {page.heading}
-                                </h1>
-                                {page.subheading && (
-                                    <p className="fi-header-subheading">
-                                        {page.subheading}
-                                    </p>
-                                )}
-                            </div>
-                        </header>
-                        <div className="fi-page-content">{children}</div>
-                    </div>
+                    <div className="fi-page">{children}</div>
                 </main>
             </div>
         </div>

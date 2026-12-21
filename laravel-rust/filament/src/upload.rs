@@ -530,10 +530,12 @@ impl Middleware for UploadThrottle {
         // Laravel's throttle needs the owned request. Share the already loaded input with
         // the component callbacks without consuming the stream or resolving the tree twice.
         let loaded = request.into_http().map(|_| Bytes::new());
-        let context = Context::new(
+        let context = Context::for_page(
             Request::from_http(loaded.clone().map(Into::into)),
             Arc::clone(&self.panel),
-        );
+            &self.page,
+        )
+        .await?;
         let context = self
             .page
             .upload_context(

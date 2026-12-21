@@ -1,4 +1,4 @@
-use std::any::{TypeId, type_name};
+use std::any::{Any, TypeId, type_name};
 use std::collections::HashMap;
 use std::fmt;
 use std::marker::PhantomData;
@@ -71,11 +71,13 @@ impl<User: Authenticatable, Current: 'static> Panel<User, Current> {
                 "choose the tenant type before configuring a resolver or scoped models"
             );
             tenancy.identify = identify;
+            tenancy.route_key = route_key::<T>;
             tenancy.slug = None;
             tenancy.relationship = T::META.name.snake();
         } else {
             self.settings.tenancy = Some(Tenancy {
                 identify,
+                route_key: route_key::<T>,
                 slug: None,
                 relationship: T::META.name.snake(),
                 models: HashMap::new(),
@@ -281,6 +283,7 @@ type Resolve = dyn Fn(&Request, String) -> CallbackFuture<Instance> + Send + Syn
 #[derive(Clone)]
 pub(super) struct Tenancy {
     identify: Identify,
+    route_key: fn(&Settings, &dyn Any) -> laravel::Result<String>,
     slug: Option<AttributeName<String>>,
     relationship: String,
     pub(super) models: HashMap<TypeId, Instance>,
@@ -444,6 +447,68 @@ impl Verified {
     }
 }
 
+impl Settings {
+    pub(crate) fn resource_prefix(
+        &self,
+        tenant: Option<&(dyn Any + Send + Sync)>,
+        origin: &str,
+        absolute: bool,
+    ) -> laravel::Result<String> {
+        let mut prefix = if absolute {
+            origin.trim_end_matches('/').to_owned()
+        } else {
+            String::new()
+        };
+        if let Some(tenancy) = &self.tenancy {
+            let tenant =
+                tenant.ok_or_else(|| laravel::Error::msg("supply a tenant for this panel"))?;
+            let key = (tenancy.route_key)(self, tenant)?;
+            if let Some(domain) = self.tenant_routes.domain() {
+                prefix = tenant_origin(origin, domain, &key)?;
+            }
+            prefix.push_str(&self.tenant_routes.path(self, &segment(&key)?));
+        } else {
+            prefix.push_str(&self.path);
+        }
+        Ok(prefix)
+    }
+}
+
+fn route_key<T: Model + RouteParam>(panel: &Settings, tenant: &dyn Any) -> laravel::Result<String> {
+    let field = panel
+        .tenancy
+        .as_ref()
+        .and_then(|tenancy| tenancy.slug.as_ref())
+        .map(AttributeName::resolve::<T>)
+        .transpose()?
+        .or(panel.tenant_routes.domain_field.as_deref());
+    tenant
+        .downcast_ref::<T>()
+        .ok_or_else(|| laravel::Error::msg("wrong tenant model for this panel"))?
+        .__to_route_field(field)
+        .map_err(laravel::Error::msg)
+}
+
+pub(crate) fn segment(key: &str) -> laravel::Result<String> {
+    if matches!(key, "" | "." | "..") || key.contains(['/', '\\']) {
+        return Err(laravel::abort(404));
+    }
+    Ok(utf8_percent_encode(key, SEGMENT).to_string())
+}
+
+fn tenant_origin(origin: &str, domain: &str, key: &str) -> laravel::Result<String> {
+    let host = domain.replace("{tenant}", key);
+    if !host
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b".-_".contains(&byte))
+    {
+        return Err(laravel::abort(404));
+    }
+    let mut origin = Url::parse(origin)?;
+    origin.set_host(Some(&host))?;
+    Ok(origin.origin().ascii_serialization())
+}
+
 async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
     panel: &Arc<Settings>,
     request: &mut Request,
@@ -516,24 +581,12 @@ async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
     let key = tenant
         .__to_route_field(field)
         .map_err(laravel::Error::msg)?;
-    if matches!(key.as_str(), "" | "." | "..") || key.contains(['/', '\\']) {
-        return Err(laravel::abort(404));
-    }
     let origin = if let Some(domain) = &routes.domain {
-        let host = domain.replace("{tenant}", &key);
-        if !host
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b".-_".contains(&byte))
-        {
-            return Err(laravel::abort(404));
-        }
-        let mut origin = Url::parse(&request.origin())?;
-        origin.set_host(Some(&host))?;
-        origin.origin().ascii_serialization()
+        tenant_origin(&request.origin(), domain, &key)?
     } else {
         String::new()
     };
-    let key = utf8_percent_encode(&key, SEGMENT).to_string();
+    let key = segment(&key)?;
     let path = routes.path(panel, &key);
     let viewer = serde_json::to_string(&(
         type_name::<User>(),

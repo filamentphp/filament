@@ -1,0 +1,431 @@
+//! Pages registered under a resource slug.
+
+use std::any::Any;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, Weak};
+
+use laravel::auth::{Access, Authenticatable};
+use laravel::model::Model;
+use laravel::str::Str;
+use laravel::url::RouteParam;
+use serde::Serialize;
+use url::form_urlencoded;
+
+use super::{Resource, valid_segment};
+pub use crate::Page;
+use crate::page::{AuthorizePage, ResourcePage};
+use crate::panel::Settings;
+use crate::panel::tenancy::{Verified, segment};
+use crate::{Context, Schema};
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Kind {
+    List,
+    Custom,
+}
+
+/// A resource page displaying the default resource table.
+#[derive(Debug)]
+pub struct ListRecords;
+
+impl ListRecords {
+    /// Sets the path relative to the resource slug.
+    #[must_use]
+    pub fn route(path: impl Into<String>) -> Page {
+        let mut page = Page::new(path);
+        page.route_kind = Some(Kind::List);
+        page
+    }
+}
+
+impl Page {
+    /// Creates a custom resource page, optionally with a `{record}` path segment.
+    #[must_use]
+    pub fn route(path: impl Into<String>) -> Self {
+        let mut page = Self::new(path);
+        page.route_kind = Some(Kind::Custom);
+        page
+    }
+}
+
+// The panel owns its resources. Keep only a weak reference back to each live panel.
+pub(crate) type Panels = Arc<Mutex<BTreeMap<String, (Weak<Settings>, String)>>>;
+type ListTable<M, A> = fn(&Resource<M, A>) -> Schema;
+
+pub(super) struct Pages<M: Model, A> {
+    pub(super) panels: Panels,
+    routes: Vec<(String, Page)>,
+    authorize: Option<AuthorizePage>,
+    table: Option<ListTable<M, A>>,
+    label: String,
+    plural: Option<String>,
+    title_case: bool,
+    navigation: Page,
+}
+
+impl<M: Model, A> Pages<M, A> {
+    pub(super) fn new() -> Self {
+        Self {
+            panels: Panels::default(),
+            routes: Vec::new(),
+            authorize: None,
+            table: None,
+            label: M::META.name.kebab().replace('-', " "),
+            plural: None,
+            title_case: true,
+            navigation: Page::new(""),
+        }
+    }
+}
+
+impl<M: Model, A: 'static> Resource<M, A> {
+    /// Replaces the resource pages, reading as the authenticated user.
+    ///
+    /// # Panics
+    /// Panics for blank or duplicate names or invalid paths.
+    #[must_use]
+    pub fn pages(self, pages: impl IntoIterator<Item = (impl Into<String>, Page)>) -> Self
+    where
+        M: Serialize,
+        A: Authenticatable,
+    {
+        self.with_pages(
+            pages,
+            |context, slug| {
+                Box::pin(async move {
+                    let Some(user) = context.request().user::<A>().await? else {
+                        return Ok(Access::deny_with_status(401));
+                    };
+                    context
+                        .panel
+                        .resource::<M, A>(slug)?
+                        .view_any_authorization_response(&user)
+                        .await
+                })
+            },
+            |resource| Schema::new([resource.get_table()]),
+        )
+    }
+
+    /// Like [`pages()`](Self::pages), using verified access added by middleware.
+    ///
+    /// # Panics
+    /// Panics for blank or duplicate names or invalid paths.
+    #[must_use]
+    pub fn pages_from_extension(
+        self,
+        pages: impl IntoIterator<Item = (impl Into<String>, Page)>,
+    ) -> Self
+    where
+        M: Serialize,
+        A: Send + Sync,
+    {
+        self.with_pages(
+            pages,
+            |context, slug| {
+                Box::pin(async move {
+                    let Some(access) = context.request().extension::<A>() else {
+                        return Ok(Access::deny_with_status(403));
+                    };
+                    context
+                        .panel
+                        .resource::<M, A>(slug)?
+                        .view_any_authorization_response(access)
+                        .await
+                })
+            },
+            |resource| Schema::new([resource.get_table_from_extension()]),
+        )
+    }
+
+    fn with_pages(
+        mut self,
+        pages: impl IntoIterator<Item = (impl Into<String>, Page)>,
+        authorize: AuthorizePage,
+        table: ListTable<M, A>,
+    ) -> Self {
+        self.pages.authorize = Some(authorize);
+        self.pages.table = Some(table);
+        self.pages.routes.clear();
+        for (name, page) in pages {
+            let name = name.into();
+            assert!(
+                valid_segment(&name) && !self.has_page(&name),
+                "invalid or duplicate resource page name [{name}]"
+            );
+            let path = page.slug().trim_matches('/');
+            assert!(
+                page.route_kind.is_some()
+                    && (path.is_empty()
+                        || path
+                            .split('/')
+                            .all(|part| valid_segment(part) || part == "{record}"))
+                    && path.matches("{record}").count() <= usize::from(name != "index"),
+                "invalid resource page path [{path}]"
+            );
+            self.pages.routes.push((name, page));
+        }
+        self
+    }
+
+    /// Whether this resource offers a named page.
+    #[must_use]
+    pub fn has_page(&self, name: &str) -> bool {
+        self.pages.routes.iter().any(|(key, _)| key == name)
+    }
+
+    /// Overrides the singular label inferred from the model name.
+    #[must_use]
+    pub fn model_label(mut self, label: impl Into<String>) -> Self {
+        self.pages.label = label.into();
+        self
+    }
+
+    /// Overrides the plural of the model label.
+    #[must_use]
+    pub fn plural_model_label(mut self, label: impl Into<String>) -> Self {
+        self.pages.plural = Some(label.into()).filter(|label| !label.trim().is_empty());
+        self
+    }
+
+    /// Whether to capitalize each word in titles and navigation labels.
+    #[must_use]
+    pub fn title_case_model_label(mut self, condition: bool) -> Self {
+        self.pages.title_case = condition;
+        self
+    }
+
+    /// Sets the index page's navigation label independently of its title.
+    #[must_use]
+    pub fn navigation_label(mut self, label: impl Into<String>) -> Self {
+        self.pages.navigation = self.pages.navigation.navigation_label(label);
+        self
+    }
+
+    /// Sets the icon beside the resource in navigation.
+    #[must_use]
+    pub fn navigation_icon(mut self, icon: impl Into<String>) -> Self {
+        self.pages.navigation = self.pages.navigation.navigation_icon(icon);
+        self
+    }
+
+    /// Sets the navigation icon while any resource page is open.
+    #[must_use]
+    pub fn active_navigation_icon(mut self, icon: impl Into<String>) -> Self {
+        self.pages.navigation = self.pages.navigation.active_navigation_icon(icon);
+        self
+    }
+
+    /// Groups the index page with other navigation items.
+    #[must_use]
+    pub fn navigation_group(mut self, group: impl Into<String>) -> Self {
+        self.pages.navigation = self.pages.navigation.navigation_group(group);
+        self
+    }
+
+    /// Sets the resource's navigation position, lowest first.
+    #[must_use]
+    pub fn navigation_sort(mut self, sort: i32) -> Self {
+        self.pages.navigation = self.pages.navigation.navigation_sort(sort);
+        self
+    }
+
+    /// Whether to link to the resource's index page in navigation.
+    #[must_use]
+    pub fn register_navigation(mut self, condition: bool) -> Self {
+        self.pages.navigation = self.pages.navigation.register_navigation(condition);
+        self
+    }
+
+    pub(super) fn register_pages(&self) -> Vec<Arc<Page>> {
+        if self.pages.routes.is_empty() {
+            return Vec::new();
+        }
+        assert!(
+            valid_segment(&self.slug),
+            "invalid resource page slug [{}]",
+            self.slug
+        );
+        let mut label = self
+            .pages
+            .plural
+            .clone()
+            .unwrap_or_else(|| self.pages.label.plural());
+        if self.pages.title_case {
+            label = label
+                .split(' ')
+                .map(Str::upper_first)
+                .collect::<Vec<_>>()
+                .join(" ");
+        }
+        let defaults = self.pages.navigation.clone().title(&label);
+        self.pages
+            .routes
+            .iter()
+            .map(|(name, page)| {
+                let mut page = page.clone();
+                let title = if matches!(page.route_kind, Some(Kind::List)) {
+                    if !page.has_content {
+                        page = page.content(self.pages.table.expect("list table")(self));
+                    }
+                    label.clone()
+                } else {
+                    name.headline()
+                };
+                let resource = ResourcePage {
+                    slug: self.slug.clone(),
+                    name: name.clone(),
+                    authorize: self.pages.authorize.expect("page access"),
+                };
+                page.on_resource(resource, &defaults, title).prepare()
+            })
+            .collect()
+    }
+
+    /// Starts an absolute URL to this instance's index page.
+    pub fn url(&self) -> ResourceUrl<'_> {
+        ResourceUrl {
+            panels: &self.pages.panels,
+            slug: &self.slug,
+            page: "index",
+            panel: None,
+            context: None,
+            tenant: None,
+            record: None,
+            query: Vec::new(),
+            absolute: true,
+        }
+    }
+}
+
+/// A URL to a page on a registered resource.
+#[derive(Debug)]
+#[must_use]
+pub struct ResourceUrl<'a> {
+    panels: &'a Panels,
+    slug: &'a str,
+    page: &'a str,
+    panel: Option<&'a str>,
+    context: Option<&'a Context>,
+    tenant: Option<&'a (dyn Any + Send + Sync)>,
+    record: Option<String>,
+    query: Vec<(String, String)>,
+    absolute: bool,
+}
+
+impl<'a> ResourceUrl<'a> {
+    /// Selects a named page instead of `index`.
+    pub fn page(mut self, name: &'a str) -> Self {
+        self.page = name;
+        self
+    }
+
+    /// Selects a destination panel by ID.
+    pub fn panel(mut self, id: &'a str) -> Self {
+        self.panel = Some(id);
+        self
+    }
+
+    /// Uses the current panel, tenant and request origin as defaults.
+    pub fn context(mut self, context: &'a Context) -> Self {
+        self.context = Some(context);
+        self
+    }
+
+    /// Selects the destination tenant.
+    pub fn tenant<T: Model>(mut self, tenant: &'a T) -> Self {
+        self.tenant = Some(tenant);
+        self
+    }
+
+    /// Supplies a model, resource record or key for the `{record}` path segment.
+    pub fn record(mut self, record: impl RouteParam) -> Self {
+        self.record = Some(record.to_route_param());
+        self
+    }
+
+    /// Appends a query parameter.
+    pub fn query(mut self, key: impl Into<String>, value: impl RouteParam) -> Self {
+        self.query.push((key.into(), value.to_route_param()));
+        self
+    }
+
+    /// Whether to include the origin. Tenant domains always include it.
+    pub fn absolute(mut self, condition: bool) -> Self {
+        self.absolute = condition;
+        self
+    }
+
+    /// Builds the URL without granting access to the destination.
+    ///
+    /// # Errors
+    /// Returns an error for an unknown or ambiguous destination or missing parameter.
+    pub fn build(mut self) -> laravel::Result<String> {
+        let (panel, origin) = {
+            let mut panels = self
+                .panels
+                .lock()
+                .map_err(|_| laravel::Error::msg("resource panel lock failed"))?;
+            panels.retain(|_, (panel, _)| panel.strong_count() > 0);
+            let current = self
+                .context
+                .map(|context| context.panel.id.as_str())
+                .filter(|id| panels.contains_key(*id));
+            let target = self.panel.or(current).or_else(|| {
+                panels
+                    .keys()
+                    .next()
+                    .filter(|_| panels.len() == 1)
+                    .map(String::as_str)
+            });
+            target
+                .and_then(|id| panels.get(id))
+                .and_then(|(panel, origin)| Some((panel.upgrade()?, origin.clone())))
+                .ok_or_else(|| laravel::Error::msg("specify a registered panel for the resource"))?
+        };
+        let page = panel
+            .pages
+            .iter()
+            .find(|page| {
+                page.resource.as_ref().is_some_and(|resource| {
+                    resource.slug == self.slug && resource.name == self.page
+                })
+            })
+            .ok_or_else(|| {
+                laravel::Error::msg(format!(
+                    "resource [{}] has no page [{}]",
+                    self.slug, self.page
+                ))
+            })?;
+        let mut slug = page.slug().to_owned();
+        if slug.contains("{record}") {
+            let key = self
+                .record
+                .as_deref()
+                .ok_or_else(|| laravel::Error::msg("supply a record key"))?;
+            slug = slug.replace("{record}", &segment(key)?);
+        } else if let Some(record) = self.record {
+            self.query.push(("record".to_owned(), record));
+        }
+        let tenant = self.tenant.or_else(|| {
+            self.context?
+                .request()
+                .extension::<Verified>()
+                .map(|verified| verified.model.as_ref())
+        });
+        let origin = self
+            .context
+            .map_or(origin, |context| context.request().origin());
+        let prefix = panel.resource_prefix(tenant, &origin, self.absolute)?;
+        let mut url = format!("{}/{slug}", prefix.trim_end_matches('/'));
+        if !self.query.is_empty() {
+            url.push('?');
+            url.push_str(
+                &form_urlencoded::Serializer::new(String::new())
+                    .extend_pairs(self.query)
+                    .finish(),
+            );
+        }
+        Ok(url)
+    }
+}

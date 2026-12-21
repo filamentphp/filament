@@ -97,6 +97,10 @@ export interface Page {
     simple?: boolean
     heading: string
     subheading?: string
+    /** Replaces the visible heading, subheading and header actions. */
+    header?: SchemaComponent[]
+    headerLayout?: SchemaLayout
+    headerActions?: SchemaComponent[]
     schema: SchemaComponent[]
     schemaLayout?: SchemaLayout
 

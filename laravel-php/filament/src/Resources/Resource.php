@@ -26,6 +26,9 @@ class Resource
     use Concerns\BelongsToTenant;
     use Concerns\EvaluatesResourceCallbacks;
     use Concerns\HasApi;
+    use Concerns\HasLabels;
+    use Concerns\HasNavigation;
+    use Concerns\HasPages;
     use Concerns\ReadsModels;
     use HasActions;
 

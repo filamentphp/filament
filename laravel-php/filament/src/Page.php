@@ -3,10 +3,12 @@
 namespace Filament;
 
 use BackedEnum;
+use Filament\Actions\ActionTrigger;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
 use Filament\Http\UploadRequest;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Tree;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Str;
@@ -20,6 +22,12 @@ class Page
     protected ?string $heading = null;
 
     protected ?string $subheading = null;
+
+    /** @var list<Component | string | Htmlable> | Schema */
+    protected array | Schema $header = [];
+
+    /** @var list<ActionTrigger> */
+    protected array $headerActions = [];
 
     protected ?string $navigationLabel = null;
 
@@ -84,6 +92,38 @@ class Page
     public function getSubheading(): ?string
     {
         return filled($this->subheading) ? $this->subheading : null;
+    }
+
+    /** @param list<Component | string | Htmlable> | Schema $components */
+    public function header(array | Schema $components): static
+    {
+        $this->header = Schema::from($components);
+
+        return $this;
+    }
+
+    public function getHeader(): Schema
+    {
+        return $this->configureHeader($this->schemaForConfiguration($this->header, 'configureHeader'));
+    }
+
+    public function configureHeader(Schema $schema): Schema
+    {
+        return $schema;
+    }
+
+    /** @param list<ActionTrigger> $actions */
+    public function headerActions(array $actions): static
+    {
+        $this->headerActions = $actions;
+
+        return $this;
+    }
+
+    /** @return list<ActionTrigger> */
+    public function getHeaderActions(): array
+    {
+        return $this->headerActions;
     }
 
     public function navigationLabel(?string $label): static
@@ -168,14 +208,18 @@ class Page
 
     public function getContent(): Schema
     {
-        // Only copy existing components when a page hook can modify them.
-        $schema = match (true) {
-            $this->content === [] => Schema::make(),
-            new ReflectionMethod($this, 'configureContent')->getDeclaringClass()->name === self::class => Schema::from($this->content),
-            default => Schema::forConfiguration($this->content),
-        };
+        return $this->configureContent($this->schemaForConfiguration($this->content, 'configureContent'));
+    }
 
-        return $this->configureContent($schema);
+    /** @param list<Component | string | Htmlable> | Schema $components */
+    private function schemaForConfiguration(array | Schema $components, string $hook): Schema
+    {
+        // Only copy existing components when a page hook can modify them.
+        return match (true) {
+            $components === [] => Schema::make(),
+            new ReflectionMethod($this, $hook)->getDeclaringClass()->name === self::class => Schema::from($components),
+            default => Schema::forConfiguration($components),
+        };
     }
 
     public function configureContent(Schema $schema): Schema
@@ -183,9 +227,40 @@ class Page
         return $schema;
     }
 
+    /** @internal */
+    public function getPageSchema(): Schema
+    {
+        return $this->pageSchemaWithHeader()[0];
+    }
+
+    /** @return array{Schema, 'header' | 'headerActions' | null} */
+    private function pageSchemaWithHeader(): array
+    {
+        $content = $this->getContent();
+
+        if ($this->isSimple()) {
+            return [$content, null];
+        }
+
+        $header = $this->getHeader();
+        $key = 'header';
+
+        if ($header->getComponents() === []) {
+            $header = $this->getHeaderActions();
+            $key = 'headerActions';
+
+            if ($header === []) {
+                return [$content, null];
+            }
+        }
+
+        // Append the keyed container so content keeps its original keys and positions.
+        return [(clone $content)->components([...$content->getComponents(), Flex::make($header)->key($key)]), $key];
+    }
+
     public function validate(): void
     {
-        Schema::validate($this->getContent());
+        Schema::validate($this->getPageSchema());
     }
 
     /**
@@ -195,7 +270,7 @@ class Page
     public function call(Context $context, array | UploadRequest $request): array | Upload
     {
         $state = new FormState;
-        $tree = new Tree($this->getContent(), $context, $state);
+        $tree = new Tree($this->getPageSchema(), $context, $state);
         $component = $request instanceof UploadRequest ? $request->component : $request['component'];
         $form = $request instanceof UploadRequest ? $request->form : ($request['form'] ?? null);
 
@@ -247,19 +322,41 @@ class Page
         return $this instanceof SimplePage;
     }
 
-    /** @return array{title: string, simple?: true, heading: string, subheading?: string, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
+    /** @return array{title: string, simple?: true, heading: string, subheading?: string, header?: list<array<string, mixed>>, headerLayout?: array<string, mixed>, headerActions?: list<array<string, mixed>>, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
     public function getProps(Context $context, string $url): array
     {
-        $content = $this->getContent();
+        [$content, $headerKey] = $this->pageSchemaWithHeader();
+        $tree = new Tree($content, $context, $context->state);
         $subheading = $this->getSubheading();
+        $header = [];
+        $schema = [];
+
+        foreach ($tree->entries as $entry) {
+            if ($entry->ancestors !== []) {
+                continue;
+            }
+
+            if ($entry->key !== $headerKey) {
+                $schema[] = $tree->renderNode($entry, $context, $context->state);
+
+                continue;
+            }
+
+            $header[$headerKey] = $tree->render($context, $context->state, $entry);
+
+            if (isset($entry->schemaLayoutProps['schemaLayout'])) {
+                $header['headerLayout'] = $entry->schemaLayoutProps['schemaLayout'];
+            }
+        }
 
         return [
             'title' => $this->getTitle(),
             ...($this->isSimple() ? ['simple' => true] : []),
             'heading' => $this->getHeading(),
             ...($subheading === null ? [] : ['subheading' => $subheading]),
+            ...$header,
             'methodsUrl' => $url,
-            'schema' => Schema::render($content, $context),
+            'schema' => $schema,
             ...$content->getLayoutProps(),
         ];
     }

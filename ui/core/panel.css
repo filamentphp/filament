@@ -200,6 +200,30 @@
     @apply gap-fi-schema grid;
 }
 
+.fi-header {
+    @apply flex min-w-0 flex-col;
+
+    gap: calc(var(--fi-schema-gap) * 2 / 3);
+
+    & > .fi-sr-only {
+        @apply sr-only;
+    }
+
+    & > .fi-header-actions-ctn {
+        @apply max-w-full;
+
+        &:empty {
+            @apply hidden;
+        }
+    }
+
+    @media (width >= 40rem) {
+        &:has(> .fi-header-actions-ctn) {
+            @apply flex-row flex-wrap items-center justify-between;
+        }
+    }
+}
+
 .fi-header-heading {
     @apply text-fi-heading m-0;
 

@@ -69,7 +69,9 @@ type Panel struct {
 	requestPasswordResetPage func(*RequestPasswordResetPage)
 	resetPasswordPage        func(*ResetPasswordPage)
 	emailVerificationPage    func(*EmailVerificationPage)
+	panelPages               []*Page
 	pages                    []*Page
+	orderedResources         []ResourceReader
 	resources                map[string]ResourceReader
 	apis                     []resourceAPI
 	groups                   []*NavigationGroup
@@ -81,7 +83,7 @@ func NewPanel(id string) *Panel {
 	return &Panel{
 		id:                      id,
 		path:                    normalizePath(id),
-		pages:                   []*Page{NewPage("dashboard")},
+		panelPages:              []*Page{NewPage("dashboard")},
 		simpleProfilePage:       true,
 		emailChangeVerification: new(fixed(false)),
 		emailChangePrefix:       "email-change-verification",
@@ -187,7 +189,7 @@ func (p *Panel) NavigationGroups(groups ...*NavigationGroup) *Panel {
 // order unless [Page.NavigationSort] changes it, and the panel's own path
 // redirects to the first.
 func (p *Panel) Pages(pages ...*Page) *Panel {
-	p.pages = slices.Clone(pages)
+	p.panelPages = slices.Clone(pages)
 
 	return p
 }
@@ -205,6 +207,7 @@ func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 		}
 		resource.registerPanel(p)
 		p.resources[slug] = resource
+		p.orderedResources = append(p.orderedResources, resource)
 		if api := resource.resourceAPI(); api.enabled {
 			p.apis = append(p.apis, resourceAPI{resource, api})
 		}
@@ -234,6 +237,15 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	}
 	if err := p.bootTenancy(); err != nil {
 		return err
+	}
+	// Laravel may register the same package in more than one application.
+	p.pages = slices.Clip(p.panelPages)
+	for _, resource := range p.orderedResources {
+		pages, err := resource.resourcePages()
+		if err != nil {
+			return err
+		}
+		p.pages = append(p.pages, pages...)
 	}
 
 	var screens []authScreen
@@ -298,26 +310,26 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 		name := "filament." + p.id
 		assets := p.assets()
-		first := "/" + p.pages[0].slug
-		if navigation := p.navigation("", nil); len(navigation) > 0 {
-			first = navigation[0].Items[0].URL
-		}
-		route, path := p.tenantRoutes(route, func(r *web.Request) *web.Response {
-			destination := strings.TrimSuffix(p.requestPath(r), "/") + first
-			if !strings.HasPrefix(destination, "/") && !strings.HasPrefix(destination, r.Root()+"/") {
-				return inertia.Location(destination)
-			}
-
-			return web.Redirect(destination)
-		})
+		route, path := p.tenantRoutes(route, p.redirectToFirstPage)
 
 		for _, page := range p.pages {
 			url := pageURL(path, page)
 			pageName := name + ".pages." + page.slug
+			pageRoute := route
+			if page.resource != nil {
+				pageName = resourceRouteName(p.id, page.resource.resourceSlug(), page.name)
+				pageRoute = route.Middleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+					if err := page.resource.AuthorizeViewAny(p.withMemo(r, page)); err != nil {
+						return web.Fail(err)
+					}
+
+					return next(r)
+				}))
+			}
 
 			// Inertia renders the root view with the request this middleware
 			// passes on, so filamentVite reads the panel's assets from it.
-			route.Middleware(assets).Get(url, func(r *web.Request) *web.Response {
+			pageRoute.Middleware(assets).Get(url, func(r *web.Request) *web.Response {
 				return p.renderPage(r, page, pageView{url: methodsURL(r, tenantSignature(r)), current: page, actions: p.actions})
 			}).Name(pageName)
 
@@ -325,7 +337,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			// than the app's default body limit, and decoding a body costs
 			// several times its size. The route's limit applies before any
 			// middleware reads the body, such as to find a CSRF token.
-			route.Post(url, p.callMethod(page, nil)).Name(pageName + ".methods").Limits(web.Limits{
+			pageRoute.Post(url, p.callMethod(page, nil)).Name(pageName + ".methods").Limits(web.Limits{
 				Body: maxEditBody, Uploads: uploadLimits[page], Files: 1,
 			})
 		}
@@ -507,7 +519,10 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		Navigation: []navigationGroup{},
 	}
 	if view.current != nil {
-		panel.Navigation = p.navigation(panel.Path, view.current)
+		panel.Navigation, err = p.navigation(ctx, view.current)
+		if err != nil {
+			return web.Fail(err)
+		}
 	}
 	if view.actions != nil {
 		state := NewFormState(nil)
@@ -533,9 +548,57 @@ func submissionFailure(r *web.Request, err error) *web.Response {
 	return web.Fail(err)
 }
 
+func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
+	ctx := p.withMemo(r, nil)
+	navigation, err := p.navigation(ctx, nil)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	var destination string
+	if len(navigation) > 0 {
+		destination = navigation[0].Items[0].URL
+	} else {
+		// Only hidden pages can be accessible but absent from navigation.
+		for _, page := range p.pages {
+			if !page.hiddenFromNavigation {
+				continue
+			}
+			allowed, err := page.canNavigate(ctx)
+			if err != nil {
+				return web.Fail(err)
+			}
+			if allowed {
+				destination = pageURL(p.requestPath(ctx), page)
+				break
+			}
+		}
+	}
+	if destination == "" {
+		return web.Abort(http.StatusForbidden)
+	}
+	if !strings.HasPrefix(destination, "/") && !strings.HasPrefix(destination, r.Root()+"/") {
+		return inertia.Location(destination)
+	}
+
+	return web.Redirect(destination)
+}
+
+func (p *Page) canNavigate(ctx context.Context) (bool, error) {
+	if p.resource == nil {
+		return true, nil
+	}
+	if p.name != "index" {
+		return false, nil
+	}
+
+	return p.resource.CanViewAny(ctx)
+}
+
 // navigation returns the panel's navigation with current active. Pages
 // without a sort count as -1, and equal sorts keep their order in [Panel.Pages].
-func (p *Panel) navigation(path string, current *Page) []navigationGroup {
+func (p *Panel) navigation(ctx context.Context, current *Page) ([]navigationGroup, error) {
+	path := p.requestPath(ctx)
 	pages := slices.DeleteFunc(slices.Clone(p.pages), func(page *Page) bool { return page.hiddenFromNavigation })
 	slices.SortStableFunc(pages, func(first, second *Page) int { return cmp.Compare(first.navigationSort, second.navigationSort) })
 
@@ -544,7 +607,14 @@ func (p *Panel) navigation(path string, current *Page) []navigationGroup {
 	navigation := []navigationGroup{{}}
 	sorts := []int{-1}
 	for _, page := range pages {
-		active := page == current
+		allowed, err := page.canNavigate(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			continue
+		}
+		active := page == current || page.resource != nil && current != nil && page.resource == current.resource
 		icon := page.navigationIcon
 		if active {
 			icon = cmp.Or(page.activeNavigationIcon, icon)
@@ -584,7 +654,7 @@ func (p *Panel) navigation(path string, current *Page) []navigationGroup {
 		}
 	}
 
-	return sorted
+	return sorted, nil
 }
 
 type panelThemeKey struct{}
@@ -655,7 +725,7 @@ const (
 // Only JSON method calls can carry an edit baseline. Keep Laravel's original
 // text field limit for multipart forms, independently of the uploaded files.
 func (p *Panel) limitFormBody(request *web.Request, next web.Next) *web.Response {
-	if request.Method == http.MethodPost && !request.IsJSON() && request.RouteIs("filament."+p.id+".pages.*.methods") {
+	if request.Method == http.MethodPost && !request.IsJSON() && request.RouteIs("filament."+p.id+".pages.*.methods", "filament."+p.id+".resources.*.methods") {
 		limits := request.Limits()
 		limits.Body = maxMethodBody
 		request.SetLimits(limits)
@@ -769,7 +839,12 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 					return afterSubmit(r)
 				}
 
-				return web.Redirect(withQuery(r, pageURL(p.requestPath(r), page)))
+				destination := pageURL(p.requestPath(r), page)
+				if page.resource != nil {
+					destination = strings.Replace(destination, "{record}", url.PathEscape(r.PathValue("record")), 1)
+				}
+
+				return web.Redirect(withQuery(r, destination))
 			}
 		}
 

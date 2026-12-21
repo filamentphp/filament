@@ -1,0 +1,175 @@
+package filament
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+
+	"go.laravel.com/str"
+)
+
+var resourcePagePath = regexp.MustCompile(`^[\w-]+(?:/(?:[\w-]+|\{record\}))*$`)
+
+// NewResourcePage starts a page at a path relative to its resource slug.
+func NewResourcePage(path string) *Page {
+	page := NewPage(path)
+	page.resourcePage = true
+
+	return page
+}
+
+// NewListRecords starts a resource page with the resource's table as its content.
+func NewListRecords(path string) *Page {
+	page := NewResourcePage(path)
+	page.listRecords = true
+
+	return page
+}
+
+// ResourcePage returns the resource and registered page name, or nil and "" outside a resource page.
+func (c *Context) ResourcePage() (ResourceReader, string) {
+	memo := memoOf(c)
+	for memo != nil && memo.owner != nil {
+		memo = memoOf(memo.owner)
+	}
+	if memo == nil || memo.page == nil {
+		return nil, ""
+	}
+
+	return memo.page.resource, memo.page.name
+}
+
+// Pages replaces the resource's named pages. Only index appears in navigation.
+func (r *Resource[T]) Pages(pages map[string]*Page) *Resource[T] {
+	if len(r.panels) > 0 {
+		panic("filament: set the resource pages before registering it on a panel")
+	}
+	r.pages = maps.Clone(pages)
+
+	return r
+}
+
+// HasPage reports whether the resource offers a page by this name.
+func (r *Resource[T]) HasPage(name string) bool { return r.pages[name] != nil }
+
+// ModelLabel sets the singular name used to infer the plural label.
+func (r *Resource[T]) ModelLabel(label string) *Resource[T] {
+	r.modelLabel = label
+
+	return r
+}
+
+// PluralModelLabel sets the default list title and navigation label.
+func (r *Resource[T]) PluralModelLabel(label string) *Resource[T] {
+	r.pluralModelLabel = label
+
+	return r
+}
+
+// TitleCaseModelLabel sets whether to capitalize the words in the model label.
+func (r *Resource[T]) TitleCaseModelLabel(condition bool) *Resource[T] {
+	r.titleCaseModelLabel = condition
+
+	return r
+}
+
+// NavigationLabel sets the resource's navigation label independently of its list title.
+func (r *Resource[T]) NavigationLabel(label string) *Resource[T] {
+	r.navigation.navigationLabel = label
+
+	return r
+}
+
+// NavigationIcon sets the icon of the resource's navigation item.
+func (r *Resource[T]) NavigationIcon(icon string) *Resource[T] {
+	r.navigation.navigationIcon = icon
+
+	return r
+}
+
+// ActiveNavigationIcon sets the navigation icon while any resource page is open.
+func (r *Resource[T]) ActiveNavigationIcon(icon string) *Resource[T] {
+	r.navigation.activeNavigationIcon = icon
+
+	return r
+}
+
+// NavigationGroup puts the resource's navigation item in this group.
+func (r *Resource[T]) NavigationGroup(group string) *Resource[T] {
+	r.navigation.navigationGroup = group
+
+	return r
+}
+
+// NavigationSort sets the position of the resource's navigation item.
+func (r *Resource[T]) NavigationSort(sort int) *Resource[T] {
+	r.navigation.navigationSort = sort
+
+	return r
+}
+
+// RegisterNavigation sets whether to show the index page in navigation.
+func (r *Resource[T]) RegisterNavigation(condition bool) *Resource[T] {
+	r.navigation.hiddenFromNavigation = !condition
+
+	return r
+}
+
+func (r *Resource[T]) resourcePages() ([]*Page, error) {
+	if len(r.pages) == 0 {
+		return nil, nil
+	}
+
+	label := cmp.Or(r.modelLabel, strings.ReplaceAll(str.Kebab(reflect.TypeFor[T]().Name()), "-", " "))
+	plural := cmp.Or(r.pluralModelLabel, str.Plural(label))
+	if r.titleCaseModelLabel {
+		plural = str.Title(plural)
+	}
+
+	pages := make([]*Page, 0, len(r.pages))
+	for _, name := range slices.Sorted(maps.Keys(r.pages)) {
+		declaration := r.pages[name]
+		if !apiSegment.MatchString(name) || declaration == nil || !declaration.resourcePage {
+			return nil, fmt.Errorf("filament: invalid page %q on resource %q", name, r.slug)
+		}
+		page := *declaration
+		page.name, page.resource = name, r
+		page.slug = strings.TrimRight(r.slug+"/"+strings.TrimLeft(page.slug, "/"), "/")
+		records := strings.Count(page.slug, "{record}")
+		if !resourcePagePath.MatchString(page.slug) || records > 1 || name == "index" && records != 0 {
+			return nil, fmt.Errorf("filament: invalid resource page path %q", page.slug)
+		}
+
+		if page.listRecords {
+			page.title = cmp.Or(page.title, plural)
+			if page.content == nil {
+				page.content = NewSchema(r.GetTable())
+			}
+		} else {
+			page.title = cmp.Or(page.title, str.Headline(name))
+		}
+
+		defaults := r.navigation
+		page.hiddenFromNavigation = name != "index" || page.hiddenFromNavigation || defaults.hiddenFromNavigation
+		page.navigationLabel = cmp.Or(page.navigationLabel, defaults.navigationLabel, plural)
+		page.navigationGroup = cmp.Or(page.navigationGroup, defaults.navigationGroup)
+		if page.navigationIcon == "" {
+			page.navigationIcon = defaults.navigationIcon
+			page.activeNavigationIcon = cmp.Or(page.activeNavigationIcon, defaults.activeNavigationIcon)
+		}
+		if !page.navigationSortSet {
+			page.navigationSort = defaults.navigationSort
+		}
+		pages = append(pages, &page)
+	}
+
+	return pages, nil
+}
+
+func resourceRouteName(panel, slug, name string) string {
+	return "filament." + panel + ".resources." + slug + "." + name
+}

@@ -193,7 +193,7 @@ class MethodController
         abort_if($key === '' || strlen($key) > 1024, 404);
 
         try {
-            $tree = new Tree($page->getContent(), $context, $context->state);
+            $tree = new Tree($page->getPageSchema(), $context, $context->state);
             $entry = $tree->find($key);
 
             if (! $entry?->component instanceof Form || ! $entry->component->shouldSubmitDirectly() || $entry->isHidden($context, $context->state)) {

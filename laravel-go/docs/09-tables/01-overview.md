@@ -47,7 +47,7 @@ This example lets every caller read all projects. [Restrict the resource](../res
 
 ## Displaying a resource table
 
-Register `Projects()` with `Resources()` on the panel, then add its `GetTable()` to a [page](../panels/pages), for example by registering `Overview(Projects())` with `Pages()`. To display a [named list](../resources/overview#defining-named-lists), use `GetTableForList()`:
+[Add a list page](../resources/listing-records) to `Projects()` before registering the resource with `Resources()` on the panel. Alternatively, place its `GetTable()` on a [custom page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `GetTableForList()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"

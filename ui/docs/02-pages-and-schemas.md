@@ -17,6 +17,12 @@ Components [call methods](custom-components#calling-methods-on-the-server) at `m
 
 Filament renders `panel.actions` in the topbar or below a simple page. Panel actions only support URLs, not server methods, form submissions or modals. With `postToUrl: true`, a panel action such as Sign out posts to its same-origin `url` through Inertia in the current tab.
 
+### Rendering page headers
+
+Filament renders `page.headerActions` beside the heading, or below it on narrow screens. Server actions call the page's `methodsUrl` with keys such as `headerActions.export`.
+
+The `page.header` schema and its optional `page.headerLayout` replace the visible heading, subheading and header actions. Filament keeps `page.heading` as a visually hidden level-one heading. Components in this schema use keys such as `header.export`.
+
 ### Rendering simple pages
 
 When `page.simple` is `true`, Filament renders the schema without the topbar or page header. Both submission modes work with either layout.

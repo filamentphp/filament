@@ -40,7 +40,7 @@ use url::form_urlencoded;
 use self::auth::{Accounts, PanelAccess};
 use crate::actions::{Action, Actions, RegisteredAction};
 use crate::navigation::NavigationGroup;
-use crate::page::{Page, PageProps, filled};
+use crate::page::{Page, PageProps, ResourcePage, filled};
 #[cfg(feature = "database")]
 use crate::resources::{RegisteredResource, Registration, Resource, open_api, valid_segment};
 use crate::schemas::Node;
@@ -212,7 +212,11 @@ impl<User, Tenant> Panel<User, Tenant> {
     /// item.
     #[must_use]
     pub fn pages(mut self, pages: impl IntoIterator<Item = Page>) -> Self {
-        self.settings.pages = pages.into_iter().map(Arc::new).collect();
+        self.settings.pages = pages.into_iter().map(Page::prepare).collect();
+        #[cfg(feature = "database")]
+        for resource in &self.settings.resources {
+            self.settings.pages.extend(resource.pages.iter().cloned());
+        }
         self
     }
 
@@ -277,7 +281,7 @@ impl<User, Tenant> Panel<User, Tenant> {
         self
     }
 
-    /// Adds resources and any API routes they enable without adding pages.
+    /// Adds resources with their registered pages and API routes.
     ///
     /// # Panics
     ///
@@ -300,6 +304,7 @@ impl<User, Tenant> Panel<User, Tenant> {
                     .entry(*model)
                     .or_insert_with(|| Arc::clone(scope));
             }
+            self.settings.pages.extend(resource.pages.iter().cloned());
             self.settings.resources.push(resource);
         }
         let mut slugs = BTreeSet::new();
@@ -355,7 +360,7 @@ pub(crate) struct Settings {
     open_api: bool,
     #[cfg(feature = "database")]
     modify_open_api: Option<ModifyOpenApi>,
-    pages: Vec<Arc<Page>>,
+    pub(crate) pages: Vec<Arc<Page>>,
     #[cfg(feature = "database")]
     pub(crate) resources: Vec<Registration>,
     #[cfg(feature = "database")]
@@ -410,19 +415,33 @@ impl Settings {
     }
 
     fn home(self: &Arc<Self>, route: &mut Router, path: &str) {
-        let first = self
-            .navigation()
-            .first()
-            .and_then(|group| group.pages.first().copied())
-            .or(self.pages.first());
-        if let Some(first) = first {
-            let slug = first.slug().to_owned();
+        if !self.pages.is_empty() {
             let panel = Arc::clone(self);
             route.get(path, move |request: Request| async move {
+                let context = Context::new(request, Arc::clone(&panel));
+                let navigation = panel.navigation(&context).await?;
+                let mut first = navigation
+                    .first()
+                    .and_then(|group| group.pages.first().copied());
+                if first.is_none() {
+                    for page in &panel.pages {
+                        if page
+                            .resource
+                            .as_ref()
+                            .is_none_or(|resource| resource.name == "index")
+                            && page.access(&context).await?.allowed()
+                        {
+                            first = Some(page);
+                            break;
+                        }
+                    }
+                }
+                let slug = first.or_abort(403)?.slug();
+                let request = context.request();
                 let origin = request
                     .extension::<TenantRoute>()
                     .map_or("", |route| &route.origin);
-                let path = panel.current_path(&request).trim_end_matches('/');
+                let path = panel.current_path(request).trim_end_matches('/');
                 let destination = format!("{origin}{path}/{slug}");
                 if !origin.is_empty() && origin != request.origin() {
                     return inertia::location(destination).map(IntoResponse::into_response);
@@ -440,7 +459,11 @@ impl Settings {
         if let Some(route) = request.extension::<TenantRoute>() {
             return route.methods_url.clone();
         }
-        let mut url = self.url(page);
+        let mut url = if page.resource.is_some() {
+            request.path().to_owned()
+        } else {
+            self.url(page)
+        };
         if let Some(query) = request.uri().query() {
             url.push('?');
             url.push_str(query);
@@ -456,12 +479,13 @@ impl Settings {
     /// that [`Panel::navigation_groups`] registers, in its order, then the others in the order
     /// of their first page. Pages without a sort count as `-1`, and a stable sort keeps pages
     /// that sort the same in their registration order.
-    fn navigation(&self) -> Vec<Navigation<'_>> {
-        let mut pages: Vec<&Arc<Page>> = self
-            .pages
-            .iter()
-            .filter(|page| page.registers_navigation())
-            .collect();
+    async fn navigation(&self, context: &Context) -> laravel::Result<Vec<Navigation<'_>>> {
+        let mut pages = Vec::new();
+        for page in &self.pages {
+            if page.registers_navigation() && page.access(context).await?.allowed() {
+                pages.push(page);
+            }
+        }
         pages.sort_by_key(|page| page.navigation_sort_value());
 
         let mut groups: Vec<Navigation<'_>> = Vec::new();
@@ -491,11 +515,18 @@ impl Settings {
         }
         // Stable, so groups in the same position keep the order of their first page.
         groups.sort_by_key(|group| group.position);
-        groups
+        Ok(groups)
     }
 
-    fn navigation_props(&self, current: &Page, path: &str) -> Vec<NavigationGroupProps> {
-        self.navigation()
+    async fn navigation_props(
+        &self,
+        current: &Page,
+        path: &str,
+        context: &Context,
+    ) -> laravel::Result<Vec<NavigationGroupProps>> {
+        Ok(self
+            .navigation(context)
+            .await?
             .into_iter()
             .map(|group| NavigationGroupProps {
                 label: group.label.map(str::to_owned),
@@ -504,7 +535,12 @@ impl Settings {
                     .pages
                     .into_iter()
                     .map(|page| {
-                        let active = page.slug() == current.slug();
+                        let active = page.slug() == current.slug()
+                            || page
+                                .resource
+                                .as_ref()
+                                .zip(current.resource.as_ref())
+                                .is_some_and(|(item, current)| item.slug == current.slug);
 
                         NavigationItem {
                             label: page.navigation_label_text(),
@@ -515,7 +551,7 @@ impl Settings {
                     })
                     .collect(),
             })
-            .collect()
+            .collect())
     }
 
     fn brand_name(&self) -> String {
@@ -552,7 +588,10 @@ impl Settings {
             id: self.id.clone(),
             path: path.to_owned(),
             brand_name: self.brand_name(),
-            navigation: current.map_or_else(Vec::new, |page| self.navigation_props(page, path)),
+            navigation: match current {
+                Some(page) => self.navigation_props(page, path, context).await?,
+                None => Vec::new(),
+            },
             actions: (!actions.is_empty()).then_some(actions),
         };
         let mut response = inertia::render("filament/Page", props! { panel, page })
@@ -622,10 +661,8 @@ impl Settings {
         for page in account_pages.chain(&self.pages) {
             let location = format!("{panel}, page \"{}\"", page.slug());
 
-            if !slugs.insert(page.slug()) {
-                problems.push(format!(
-                    "{location}: another page in the panel has the same slug"
-                ));
+            if let Err(problem) = register_slug(&mut slugs, page.slug()) {
+                problems.push(format!("{location}: {problem}"));
             }
 
             for problem in page.problems(filesystems).await? {
@@ -656,11 +693,18 @@ impl fmt::Debug for ModifyOpenApi {
 }
 
 #[cfg(feature = "database")]
-fn register_api_routes<User>(
+fn register_resources<User>(
     app: &mut Registrar,
     panel: Arc<Settings>,
     accounts: Option<&Arc<Accounts<User>>>,
 ) {
+    for resource in &panel.resources {
+        resource.panels.lock().expect("resource panels").insert(
+            panel.id.clone(),
+            (Arc::downgrade(&panel), app.config().app.url.clone()),
+        );
+    }
+
     let mut middleware = MiddlewareGroup::new()
         .with(panel.api_middleware.clone())
         .with(auth::require_api_user)
@@ -777,6 +821,35 @@ fn continuation(
 }
 
 impl Context {
+    pub(crate) async fn for_page(
+        mut request: Request,
+        panel: Arc<Settings>,
+        page: &Page,
+    ) -> laravel::Result<Self> {
+        if let Some(resource) = &page.resource {
+            request.extensions_mut().insert(resource.clone());
+        }
+        let context = Self::new(request, panel);
+        page.access(&context).await?.authorize()?;
+        Ok(context)
+    }
+
+    /// The resource slug of the current page, if any.
+    #[must_use]
+    pub fn resource_slug(&self) -> Option<&str> {
+        self.request()
+            .extension::<ResourcePage>()
+            .map(|page| page.slug.as_str())
+    }
+
+    /// The registered resource page name, such as `index` or `history`.
+    #[must_use]
+    pub fn resource_page_name(&self) -> Option<&str> {
+        self.request()
+            .extension::<ResourcePage>()
+            .map(|page| page.name.as_str())
+    }
+
     pub(crate) fn tenant_viewer(&self) -> Option<&str> {
         self.request()
             .extension::<TenantRoute>()
@@ -830,7 +903,7 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
 
         #[cfg(feature = "database")]
         if panel.open_api || !panel.resources.is_empty() {
-            register_api_routes(app, Arc::clone(&panel), accounts.as_ref());
+            register_resources(app, Arc::clone(&panel), accounts.as_ref());
         }
 
         let register = move |route: &mut Router| {
@@ -858,7 +931,7 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
                     posts.extend(accounts.pages(&panel).iter().map(|page| page.slug()));
                 }
                 for page in &panel.pages {
-                    if !posts.insert(page.slug()) {
+                    if register_slug(&mut posts, page.slug()).is_err() {
                         continue;
                     }
                     let url = format!("{}/{}", path.trim_end_matches('/'), page.slug());
@@ -866,7 +939,8 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
                     let post_panel = Arc::clone(&panel);
                     route
                         .post(&url, move |request: Request| async move {
-                            let context = Context::new(request, post_panel);
+                            let context =
+                                Context::for_page(request, post_panel, &post_page).await?;
                             let response = dispatch(&post_page, &context, None).await?;
                             Ok::<_, laravel::Error>(response.unwrap_or_else(|| {
                                 Redirect::to(
@@ -882,7 +956,7 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
 
                     route.get(&url, move |request: Request| async move {
                         let url = panel.url_with_query(&page, &request);
-                        let context = Context::new(request, Arc::clone(&panel));
+                        let context = Context::for_page(request, Arc::clone(&panel), &page).await?;
                         let props = page.props(url, &context).await?;
                         panel
                             .render_page(&context, props, Some(&page), protected)
@@ -967,6 +1041,26 @@ fn index_position(index: usize) -> i64 {
 /// The IDs of the app's panels that have booted.
 #[derive(Default)]
 struct PanelIds(Mutex<BTreeSet<String>>);
+
+fn register_slug<'a>(slugs: &mut BTreeSet<&'a str>, slug: &'a str) -> Result<(), String> {
+    if !slugs.insert(slug) {
+        return Err("another page in the panel has the same slug".to_owned());
+    }
+    // Laravel gives static routes priority. Two templates must not match the same path.
+    if slug.contains('{')
+        && let Some(other) = slugs.iter().copied().find(|other| {
+            *other != slug
+                && other.contains('{')
+                && other.split('/').count() == slug.split('/').count()
+                && other.split('/').zip(slug.split('/')).all(|(left, right)| {
+                    left == right || left.starts_with('{') || right.starts_with('{')
+                })
+        })
+    {
+        return Err(format!("dynamic route overlaps page \"{other}\""));
+    }
+    Ok(())
+}
 
 /// `path` with a leading `/` and without a trailing one, or `/` when it's empty.
 fn normalize_path(path: &str) -> String {

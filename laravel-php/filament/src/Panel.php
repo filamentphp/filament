@@ -14,6 +14,8 @@ use Filament\Panel\Concerns\HasAuth;
 use Filament\Panel\Concerns\HasProfile;
 use Filament\Panel\Concerns\HasResourceApi;
 use Filament\Panel\Concerns\HasTenancy;
+use Filament\Resources\Pages\Page as ResourcePage;
+use Filament\Resources\Resource;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -124,6 +126,10 @@ class Panel
                 $page = app($page);
             }
 
+            if ($page instanceof ResourcePage) {
+                throw new LogicException('Register resource pages on their resource.');
+            }
+
             if (is_string($page) || $page instanceof AuthPage) {
                 throw new LogicException('Register account pages using their authentication methods instead of `pages()`.');
             }
@@ -189,6 +195,31 @@ class Panel
         $slugs = $this->validateAuth();
         $this->validateProfile($slugs);
 
+        // Register literal paths before record parameters, regardless of declaration order.
+        $recordPages = [];
+
+        foreach ($this->resources as $resource) {
+            foreach ($resource->getPages() as $name => $page) {
+                $page = (clone $page)->registerOnResource($resource, $name);
+
+                if (! str_contains($page->getSlug(), '{record}')) {
+                    $this->pages[] = $page;
+
+                    continue;
+                }
+
+                foreach ($recordPages as $other) {
+                    if ($page->overlaps($other)) {
+                        throw new LogicException("Resource page [{$page->getSlug()}] overlaps [{$other->getSlug()}].");
+                    }
+                }
+
+                $recordPages[] = $page;
+            }
+        }
+
+        array_push($this->pages, ...$recordPages);
+
         foreach ($this->pages as $page) {
             if (isset($slugs[$page->getSlug()])) {
                 throw new LogicException("Panel [{$this->id}] has more than one page with the slug [{$page->getSlug()}].");
@@ -238,15 +269,19 @@ class Panel
                 ->name($this->hasTenancy() ? '.tenant' : '.home');
 
             foreach ($this->pages as $page) {
+                $name = $page instanceof ResourcePage
+                    ? '.resources.' . $page->getResource()->getSlug() . '.' . $page->getName()
+                    : '.pages.' . $page->getSlug();
+
                 Route::get($page->getSlug(), PageController::class)
                     ->defaults('filamentPanel', $this->id)
                     ->defaults('filamentPage', $page->getSlug())
-                    ->name('.pages.' . $page->getSlug());
+                    ->name($name);
 
                 Route::post($page->getSlug(), MethodController::class)
                     ->defaults('filamentPanel', $this->id)
                     ->defaults('filamentPage', $page->getSlug())
-                    ->name('.pages.' . $page->getSlug() . '.methods');
+                    ->name($name . '.methods');
             }
         });
 
@@ -265,7 +300,9 @@ class Panel
 
     protected function redirectToFirstPage(Request $request): HttpResponse
     {
-        $first = $this->getNavigation()[0]['pages'][0] ?? $this->pages[0];
+        $first = $this->getNavigation()[0]['pages'][0]
+            ?? array_find($this->pages, static fn (Page $page): bool => ! ($page instanceof ResourcePage) || ($page->getName() === 'index' && $page->getResource()->canViewAny()))
+            ?? abort(403);
         $tenant = $request->attributes->get('filament.tenant');
         $path = $tenant instanceof Model ? $this->tenantPath($tenant, $this->hasTenantDomain()) : $this->path;
         $url = rtrim($path, '/') . '/' . $first->getSlug();
@@ -292,8 +329,53 @@ class Panel
         }
 
         $query = $request->getQueryString() ?? '';
+        $path = $page instanceof ResourcePage ? $request->getBaseUrl() . $request->getPathInfo() : $this->url($page);
 
-        return $this->url($page) . ($query === '' ? '' : '?' . $query);
+        return $path . ($query === '' ? '' : '?' . $query);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<mixed>  $parameters
+     */
+    public function resourcePageUrl(Resource $resource, string $name, array $parameters, bool $isAbsolute, ?Model $tenant): string
+    {
+        $page = array_find($this->pages, static fn (Page $page): bool => $page instanceof ResourcePage && $page->getResource() === $resource && $page->getName() === $name);
+
+        if (! $page) {
+            throw new LogicException("Resource [{$resource->getSlug()}] has no page [{$name}] on panel [{$this->id}].");
+        }
+
+        if (str_contains($page->getSlug(), '{record}')) {
+            $record = $parameters['record'] ?? null;
+            $key = match (true) {
+                $record instanceof Resources\Record => $record->key,
+                $record instanceof Model => $record->getRouteKey(),
+                default => $record,
+            };
+
+            if ((! is_int($key) && ! is_string($key)) || in_array($key, ['', '.', '..'], true) || strpbrk((string) $key, '/\\') !== false) {
+                throw new LogicException("Supply a record key for page [{$name}].");
+            }
+
+            $parameters['record'] = $key;
+        }
+
+        if ($this->hasTenancy()) {
+            $tenant ??= request()->attributes->get('filament.tenant');
+            $model = $this->getTenantModel();
+
+            if (! $model || ! $tenant instanceof $model) {
+                throw new LogicException("Supply a tenant for panel [{$this->id}].");
+            }
+
+            $slug = $this->getTenantSlugAttribute();
+            $parameters['tenant'] = $slug === null ? $tenant->getRouteKey() : $tenant->getAttribute($slug);
+            $isAbsolute = $isAbsolute || $this->hasTenantDomain();
+        }
+
+        return route("filament.{$this->id}.resources.{$resource->getSlug()}.{$name}", $parameters, $isAbsolute);
     }
 
     /** @param array<string, mixed> $panel */
@@ -324,6 +406,10 @@ class Panel
     {
         foreach ($this->pages as $page) {
             if ($page->getSlug() === $slug) {
+                if ($page instanceof ResourcePage) {
+                    $page->getResource()->authorizeViewAny();
+                }
+
                 return $page;
             }
         }
@@ -368,7 +454,7 @@ class Panel
      */
     public function getNavigation(): array
     {
-        $pages = array_values(array_filter($this->pages, static fn (Page $page): bool => $page->shouldRegisterNavigation()));
+        $pages = array_values(array_filter($this->pages, static fn (Page $page): bool => $page->shouldRegisterNavigation() && (! ($page instanceof ResourcePage) || $page->getResource()->canViewAny())));
         // Pages without a sort count as -1, and equal sorts keep their registration order.
         usort($pages, static fn (Page $first, Page $second): int => ($first->getNavigationSort() ?? -1) <=> ($second->getNavigationSort() ?? -1));
 
@@ -444,7 +530,7 @@ class Panel
             ...($group['label'] === null ? [] : ['label' => $group['label']]),
             ...($group['icon'] === null ? [] : ['icon' => static::serializeIcon($group['icon'])]),
             'items' => array_map(function (Page $page) use ($current): array {
-                $active = $page === $current;
+                $active = $page === $current || ($page instanceof ResourcePage && $current instanceof ResourcePage && $page->getResource() === $current->getResource());
                 $icon = $active ? $page->getActiveNavigationIcon() : $page->getNavigationIcon();
 
                 return [

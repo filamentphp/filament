@@ -40,7 +40,9 @@ This example lets every caller read all projects. [Restrict the resource](../res
 
 ## Displaying a resource table
 
-Register the resource on the panel, then add its `get_table()` to a [page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `get_table_for_list()`:
+To display the table on its own [list page](../resources/listing-records), configure `pages()` on the resource before registering it on the panel.
+
+To place the table on another [page](../panels/pages), add `get_table()` to its content. To display a [named list](../resources/overview#defining-named-lists), use `get_table_for_list()`:
 
 ```rust
 use filament::resources::Resource;

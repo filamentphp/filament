@@ -953,6 +953,44 @@ async fn a_mounted_table_can_disable_or_replace_the_resources_record_url() {
 }
 
 #[laravel::test]
+async fn resource_pages_hide_missing_callers_without_hiding_policy_errors() {
+    let projects = Resource::<_, User>::new(Project::query)
+        .authorize_resource_using(|_: &User| async { Err::<bool, _>(laravel::abort(503)) })
+        .pages([("index", Page::route("/"))]);
+    let catalogue = Resource::<_, Access>::new(Project::query)
+        .slug("catalogue")
+        .pages_from_extension([("index", Page::route("/"))]);
+    let panel = Panel::new("staff")
+        .resources([projects])
+        .resources([catalogue]);
+    let app = common::configure([panel])
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .create();
+    app.get("/staff")
+        .await
+        .assert_redirect_to("/staff/dashboard");
+    app.get("/staff/dashboard")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("panel.navigation.0.items.0.label", "Dashboard")
+        .missing("panel.navigation.0.items.1");
+    for (path, status) in [("/staff/projects", 401), ("/staff/catalogue", 403)] {
+        app.get(path).await.assert_status(status);
+        app.post(path)
+            .json(common::call("example", "action", json!({}), json!({})))
+            .await
+            .assert_status(status);
+    }
+    app.get("/staff/dashboard")
+        .acting_as(&editor())
+        .await
+        .assert_status(503);
+}
+
+#[laravel::test]
 async fn a_resource_page_table_reads_through_the_registered_resource_with_its_slug() {
     let registered =
         scoped_projects().table(|table| table.columns([TextColumn::new(Project::name)]));

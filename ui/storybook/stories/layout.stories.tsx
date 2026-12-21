@@ -1,15 +1,18 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
+import { MethodsUrlContext } from '../node_modules/@filament-hq/ui/react/call-method'
+import { PageHeader } from '../node_modules/@filament-hq/ui/react/panel-layout'
 import {
     button,
     component,
+    methodButton,
     SchemaStory,
     section,
     text,
     textInput,
     form,
 } from './support/schema'
-import { delay, type Server } from './support/server'
+import { delay, methodsUrl, type Server } from './support/server'
 
 const meta = {
     title: 'Layout/Other',
@@ -42,6 +45,60 @@ export const LazyLoading: Story = {
                 ),
             ]}
         />
+    ),
+}
+
+const reports = {
+    title: 'Reports',
+    heading: 'Quarterly reports',
+    subheading: 'Financial results for your team.',
+    methodsUrl,
+    schema: [],
+}
+
+export const HeaderActions: Story = {
+    render: () => (
+        <MethodsUrlContext.Provider value={methodsUrl}>
+            <div className="story-stack story-wide">
+                <PageHeader
+                    page={{
+                        ...reports,
+                        headerActions: [
+                            methodButton(
+                                'Export reports',
+                                'export',
+                                {},
+                                { key: 'headerActions.export' },
+                            ),
+                        ],
+                    }}
+                />
+            </div>
+        </MethodsUrlContext.Provider>
+    ),
+}
+
+export const CustomHeader: Story = {
+    render: () => (
+        <MethodsUrlContext.Provider value={methodsUrl}>
+            <div className="story-stack story-wide">
+                <PageHeader
+                    page={{
+                        ...reports,
+                        header: [
+                            text('Financial results for the last quarter'),
+                            methodButton(
+                                'Export reports',
+                                'export',
+                                {},
+                                { key: 'header.export' },
+                            ),
+                        ],
+                        headerLayout: { alignment: 'between' },
+                    }}
+                />
+            </div>
+        </MethodsUrlContext.Provider>
     ),
 }
 

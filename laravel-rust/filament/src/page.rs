@@ -1,20 +1,44 @@
+use std::sync::Arc;
+
 use laravel::OrAbort;
+use laravel::auth::Access;
 use laravel::config::filesystems::Filesystems;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::actions::ActionGroupItem;
 use crate::context::ActionStop;
+use crate::forms::BoxFuture;
 use crate::panel::MethodRequest;
+#[cfg(feature = "database")]
+use crate::resources::pages::Kind;
 use crate::schemas::{
-    Component, Dispatch, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
+    Component, Dispatch, Flex, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
 };
 use crate::tree::{self, Mode, Tree};
 use crate::{Context, Schema};
+
+pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str) -> BoxFuture<'a, Access>;
+
+#[derive(Clone, Debug)]
+pub(crate) struct ResourcePage {
+    pub(crate) slug: String,
+    pub(crate) name: String,
+    pub(crate) authorize: AuthorizePage,
+}
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
 #[derive(Clone, Debug)]
 pub struct Page {
     slug: String,
+    pub(crate) resource: Option<ResourcePage>,
+    #[cfg(feature = "database")]
+    pub(crate) route_kind: Option<Kind>,
+    #[cfg(feature = "database")]
+    pub(crate) has_content: bool,
+    header: Option<Box<Schema>>,
+    header_actions: Vec<Component>,
+    header_key: Option<&'static str>,
     is_simple: bool,
     title: Option<String>,
     heading: Option<String>,
@@ -35,6 +59,14 @@ impl Page {
     pub fn new(slug: impl Into<String>) -> Self {
         Self {
             slug: slug.into(),
+            resource: None,
+            #[cfg(feature = "database")]
+            route_kind: None,
+            #[cfg(feature = "database")]
+            has_content: false,
+            header: None,
+            header_actions: Vec::new(),
+            header_key: None,
             is_simple: false,
             title: None,
             heading: None,
@@ -81,6 +113,23 @@ impl Page {
         self
     }
 
+    /// Replaces the visible heading, subheading and header actions with a schema.
+    #[must_use]
+    pub fn header(mut self, schema: impl Into<Schema>) -> Self {
+        self.header = Some(Box::new(schema.into()));
+        self
+    }
+
+    /// Sets the actions beside the page heading.
+    #[must_use]
+    pub fn header_actions(
+        mut self,
+        actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
+    ) -> Self {
+        self.header_actions = actions.into_iter().map(|action| action.into().0).collect();
+        self
+    }
+
     /// Sets the page's label in the panel's navigation instead of its title.
     #[must_use]
     pub fn navigation_label(mut self, label: impl Into<String>) -> Self {
@@ -116,6 +165,13 @@ impl Page {
         self
     }
 
+    /// Restores the resource's navigation position, or the default for a standalone page.
+    #[must_use]
+    pub fn without_navigation_sort(mut self) -> Self {
+        self.navigation_sort = None;
+        self
+    }
+
     /// Puts the page in a group with this label in the panel's navigation. Pages without a group
     /// come first, then each group in the order of its first page.
     #[must_use]
@@ -137,6 +193,75 @@ impl Page {
     #[must_use]
     pub fn content(mut self, content: impl Into<Schema>) -> Self {
         self.schema = content.into();
+        #[cfg(feature = "database")]
+        {
+            self.has_content = true;
+        }
+        self
+    }
+
+    pub(crate) fn prepare(mut self) -> Arc<Self> {
+        #[cfg(feature = "database")]
+        assert!(
+            self.route_kind.is_none() || self.resource.is_some(),
+            "register resource pages on their resource"
+        );
+        if !self.is_simple {
+            let header = self
+                .header
+                .take()
+                .filter(|schema| !schema.components.is_empty());
+            let slot = if let Some(header) = header {
+                Some(("header", *header))
+            } else if !self.header_actions.is_empty() {
+                Some((
+                    "headerActions",
+                    Schema::new(std::mem::take(&mut self.header_actions)),
+                ))
+            } else {
+                None
+            };
+            if let Some((key, schema)) = slot {
+                // Append the container so the original content keeps its positions and keys.
+                Arc::make_mut(&mut self.schema.components).push(Flex::new(schema).key(key).into());
+                self.header_key = Some(key);
+            }
+        }
+        Arc::new(self)
+    }
+
+    pub(crate) async fn access(&self, context: &Context) -> laravel::Result<Access> {
+        match &self.resource {
+            Some(resource) => (resource.authorize)(context, &resource.slug).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn on_resource(
+        mut self,
+        resource: ResourcePage,
+        defaults: &Self,
+        title: String,
+    ) -> Self {
+        format!("{}/{}", resource.slug, self.slug.trim_start_matches('/'))
+            .trim_end_matches('/')
+            .clone_into(&mut self.slug);
+        self.title.get_or_insert(title);
+        self.registers_navigation &= resource.name == "index" && defaults.registers_navigation;
+        self.navigation_label
+            .get_or_insert_with(|| defaults.navigation_label_text());
+        if self.navigation_icon.is_none() {
+            self.navigation_icon.clone_from(&defaults.navigation_icon);
+            self.active_navigation_icon = self
+                .active_navigation_icon
+                .or_else(|| defaults.active_navigation_icon.clone());
+        }
+        self.navigation_group = self
+            .navigation_group
+            .or_else(|| defaults.navigation_group.clone());
+        self.navigation_sort = self.navigation_sort.or(defaults.navigation_sort);
+        self.resource = Some(resource);
         self
     }
 
@@ -182,15 +307,32 @@ impl Page {
     pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
         let tree = self.tree(context).await?;
         let title = self.title_text();
+        let mut schema = tree
+            .render_all(&tree.roots, context, context.state())
+            .await?;
+        let mut header = Vec::new();
+        let mut header_actions = Vec::new();
+        let mut header_layout = SchemaLayout::default();
+        if let Some(key) = self.header_key
+            && let Some(node) = schema.pop()
+        {
+            if key == "header" {
+                header = node.schema;
+                header_layout = node.schema_layout;
+            } else {
+                header_actions = node.schema;
+            }
+        }
         Ok(PageProps {
             simple: self.is_simple,
             heading: self.heading.clone().unwrap_or_else(|| title.clone()),
             title,
             subheading: self.subheading.clone(),
             methods_url: url,
-            schema: tree
-                .render_all(&tree.roots, context, context.state())
-                .await?,
+            schema,
+            header,
+            header_actions,
+            header_layout,
             schema_layout: self.schema.layout.clone(),
         })
     }
@@ -605,6 +747,12 @@ pub(crate) struct PageProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     subheading: Option<String>,
     methods_url: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    header: Vec<Node>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    header_actions: Vec<Node>,
+    #[serde(skip_serializing_if = "SchemaLayout::is_default")]
+    header_layout: SchemaLayout,
     schema: Vec<Node>,
     #[serde(skip_serializing_if = "SchemaLayout::is_default")]
     schema_layout: SchemaLayout,

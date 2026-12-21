@@ -827,8 +827,14 @@ type multipartUploadState struct {
 // paths as they do for a method's JSON body, including configured exceptions.
 func (p *Panel) decodeUploadState(limits map[*Page]int64) web.Middleware {
 	paths := make(map[string]bool, len(limits))
+	var recordPaths []*regexp.Regexp
 	for page := range limits {
-		paths[p.url(page)] = true
+		path := p.url(page)
+		if before, after, ok := strings.Cut(path, "{record}"); ok {
+			recordPaths = append(recordPaths, regexp.MustCompile("^"+regexp.QuoteMeta(before)+"[^/]+"+regexp.QuoteMeta(after)+"$"))
+		} else {
+			paths[path] = true
+		}
 	}
 
 	return web.MiddlewareFunc(func(request *web.Request, next web.Next) *web.Response {
@@ -842,7 +848,7 @@ func (p *Panel) decodeUploadState(limits map[*Page]int64) web.Middleware {
 			}
 		}
 		mediaType, _, _ := mime.ParseMediaType(request.Header.Get("Content-Type"))
-		if mediaType != "multipart/form-data" || !paths[path] {
+		if mediaType != "multipart/form-data" || !paths[path] && !slices.ContainsFunc(recordPaths, func(pattern *regexp.Regexp) bool { return pattern.MatchString(path) }) {
 			return next(request)
 		}
 
@@ -1202,6 +1208,9 @@ func (u *Upload) binding(ctx *Context, scope, purpose string) string {
 	memo := memoOf(ctx)
 	form := strings.Join(ctx.where.tree.rootKeys, ".")
 	identity := fmt.Appendf(nil, "filament:%q:%q:%q:%q:%q:%q:%q:%q:%q:%q", purpose, memo.panel.id, memo.page.slug, form, ctx.where.key, u.name, scope, u.temporaryDisk, disk.Bucket, disk.Endpoint)
+	if memo.page.resource != nil {
+		identity = fmt.Appendf(identity, ":%q", memo.request.PathValue("record"))
+	}
 	if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok {
 		identity = fmt.Appendf(identity, ":%q", tenant.signature)
 	}

@@ -12,24 +12,35 @@ import (
 // Page is a page of a panel, served at the panel's path followed by its slug,
 // such as /admin/settings.
 type Page struct {
-	slug                 string
-	title                string
-	simple               bool
-	heading              string
-	subheading           string
+	pageNavigation
+	slug          string
+	resource      ResourceReader
+	resourcePage  bool
+	name          string
+	listRecords   bool
+	header        *Schema
+	headerActions *Schema
+	title         string
+	simple        bool
+	heading       string
+	subheading    string
+	content       *Schema
+}
+
+type pageNavigation struct {
 	navigationLabel      string
 	navigationIcon       string
 	activeNavigationIcon string
 	navigationSort       int
+	navigationSortSet    bool
 	navigationGroup      string
 	hiddenFromNavigation bool
-	content              *Schema
 }
 
 // NewPage returns a page with this slug. Its title is the slug as a headline,
 // such as "Site Settings" for site-settings, until [Page.Title] sets one.
 func NewPage(slug string) *Page {
-	return &Page{slug: slug, navigationSort: -1}
+	return &Page{slug: slug, pageNavigation: pageNavigation{navigationSort: -1}}
 }
 
 // NewSimplePage returns a page without the panel navigation or page header.
@@ -63,6 +74,23 @@ func (p *Page) Subheading(subheading string) *Page {
 	return p
 }
 
+// Header replaces the heading, subheading and header actions with a schema.
+func (p *Page) Header[V fixedSchemaContent](components V) *Page {
+	p.header = fixedSchema(components)
+
+	return p
+}
+
+// HeaderActions places actions and groups beside the heading.
+func (p *Page) HeaderActions(actions ...ActionGroupItem) *Page {
+	p.headerActions = NewSchema()
+	for _, action := range actions {
+		p.headerActions.components = append(p.headerActions.components, action)
+	}
+
+	return p
+}
+
 // NavigationLabel sets the label of the page's item in the panel's
 // navigation.
 func (p *Page) NavigationLabel(label string) *Page {
@@ -92,6 +120,15 @@ func (p *Page) ActiveNavigationIcon(icon string) *Page {
 // as -1. Pages with the same number keep their order in [Panel.Pages].
 func (p *Page) NavigationSort(sort int) *Page {
 	p.navigationSort = sort
+	p.navigationSortSet = true
+
+	return p
+}
+
+// WithoutNavigationSort restores the resource's sort, or -1 for an ordinary page.
+func (p *Page) WithoutNavigationSort() *Page {
+	p.navigationSort = -1
+	p.navigationSortSet = false
 
 	return p
 }
@@ -135,17 +172,36 @@ func (p *Page) displayTitle() string {
 }
 
 type pageProps struct {
-	Title        string       `json:"title"`
-	Simple       bool         `json:"simple,omitzero"`
-	Heading      string       `json:"heading"`
-	Subheading   string       `json:"subheading,omitempty"`
-	MethodsURL   string       `json:"methodsUrl"`
-	Schema       []wireNode   `json:"schema"`
-	SchemaLayout schemaLayout `json:"schemaLayout,omitzero"`
+	Title         string       `json:"title"`
+	Simple        bool         `json:"simple,omitzero"`
+	Heading       string       `json:"heading"`
+	Subheading    string       `json:"subheading,omitempty"`
+	Header        []wireNode   `json:"header,omitempty"`
+	HeaderLayout  schemaLayout `json:"headerLayout,omitzero"`
+	HeaderActions []wireNode   `json:"headerActions,omitempty"`
+	MethodsURL    string       `json:"methodsUrl"`
+	Schema        []wireNode   `json:"schema"`
+	SchemaLayout  schemaLayout `json:"schemaLayout,omitzero"`
+}
+
+func (p *Page) pageSchema() *Schema {
+	header, key := p.header, "header"
+	if len(header.children()) == 0 {
+		header, key = p.headerActions, "headerActions"
+	}
+	if p.simple || len(header.children()) == 0 {
+		return p.content
+	}
+
+	// Append the keyed container so the content keeps its positions and keys.
+	schema := p.content.snapshot()
+	schema.components = append(schema.components, NewFlex(header).Key(key))
+
+	return schema
 }
 
 func (p *Page) tree(ctx context.Context, state *FormState) (*tree, error) {
-	return resolveTree(p.content, nil, resolveMode{live: true, page: true, ctx: ctx, state: state})
+	return resolveTree(p.pageSchema(), nil, resolveMode{live: true, page: true, ctx: ctx, state: state})
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
@@ -155,9 +211,12 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 		return pageProps{}, err
 	}
 	schema, err := resolved.renderRoots(ctx, state)
+	if err != nil {
+		return pageProps{}, err
+	}
 	title := p.displayTitle()
 
-	return pageProps{
+	props := pageProps{
 		Title:        title,
 		Simple:       p.simple,
 		Heading:      cmp.Or(p.heading, title),
@@ -165,7 +224,18 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 		MethodsURL:   url,
 		Schema:       schema,
 		SchemaLayout: p.content.wireLayout(),
-	}, err
+	}
+	if len(schema) > len(p.content.children()) {
+		header := schema[len(schema)-1]
+		props.Schema = schema[:len(schema)-1]
+		if header.Key == "header" {
+			props.Header, props.HeaderLayout = header.Schema, header.SchemaLayout
+		} else {
+			props.HeaderActions = header.Schema
+		}
+	}
+
+	return props, nil
 }
 
 func (p *Page) submitForm(ctx context.Context, key string, input map[string]any) error {

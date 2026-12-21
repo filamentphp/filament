@@ -70,7 +70,10 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 			list(pageAt.problem("another page in the panel has the same slug"))
 		}
 
-		resolved, err := resolveTree(page.content, nil, resolveMode{page: true})
+		if page.resourcePage && page.resource == nil {
+			list(pageAt.problem("register resource pages on their resource"))
+		}
+		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true})
 		if err != nil {
 			return nil, err
 		}

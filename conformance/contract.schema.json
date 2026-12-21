@@ -7036,6 +7036,22 @@
                 "subheading": {
                     "type": "string"
                 },
+                "header": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "Replaces the visible heading, subheading and header actions."
+                },
+                "headerLayout": {
+                    "$ref": "#/definitions/SchemaLayout"
+                },
+                "headerActions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
                 "schema": {
                     "type": "array",
                     "items": {

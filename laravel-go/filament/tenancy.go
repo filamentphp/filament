@@ -311,7 +311,7 @@ func (p *Panel) identifyTenant(r *web.Request, next web.Next) *web.Response {
 	if tenant == nil {
 		return web.Abort(http.StatusNotFound)
 	}
-	if r.RouteIs("filament." + p.id + ".pages.*") {
+	if r.RouteIs("filament."+p.id+".pages.*", "filament."+p.id+".resources.*") {
 		// Keep each tab bound to the original caller, tenant and query, even
 		// if the slug changes hands or someone signs into another account.
 		submitted, ok := methodsSignature(r)
@@ -323,7 +323,7 @@ func (p *Panel) identifyTenant(r *web.Request, next web.Next) *web.Response {
 			return web.Fail(err)
 		}
 		mac := hmac.New(sha256.New, encrypter.Keys()[0])
-		_, _ = fmt.Fprintf(mac, "%q:%q:%T:%q:%T:%q:%q", p.id, r.Route().URI, user, auth.ID(r), tenant.record, fmt.Sprint(tenant.key), r.URL.RawQuery)
+		_, _ = fmt.Fprintf(mac, "%q:%q:%T:%q:%T:%q:%q:%q", p.id, r.Route().URI, user, auth.ID(r), tenant.record, fmt.Sprint(tenant.key), r.PathValue("record"), r.URL.RawQuery)
 		tenant.signature = hex.EncodeToString(mac.Sum(nil))
 		if r.Method == http.MethodPost && !hmac.Equal([]byte(tenant.signature), []byte(submitted)) {
 			return web.Abort(http.StatusNotFound)

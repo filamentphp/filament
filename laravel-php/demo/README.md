@@ -27,6 +27,12 @@ If you change the administrator’s email address or password, use the new crede
 
 Sign out and open `/account/register` to try [registration](../docs/02-panels/05-authentication.md). Open the verification link from `storage/logs/laravel.log` in the same browser. To try password reset, sign out and request a link at `/account/login`.
 
+## Trying resource lists
+
+Open `/app/project-templates` and click **Name** to sort the shared templates. Any signed-in user can see this list. Only administrators can open `/app/organizations`, which lists the workspaces they own.
+
+Select **north** or **south** to open that workspace’s project list. Click **Open project editor**, save a project and brief, then choose **Project list** in the sidebar. Switch workspaces to see the other organization’s list.
+
 ## Trying real-time updates
 
 Save a test project at `/admin/projects` and open it in two tabs of the same session. Edit the brief in one tab, rename the project and save in the other, then click **Refresh** in the first tab. The name changes without replacing your draft.

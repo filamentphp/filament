@@ -1,6 +1,62 @@
 use app::models::{Organization, Project, ProjectBrief, User};
 use app::seeders;
+use laravel::model::create;
 use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn members_share_templates_but_only_admins_can_open_their_own_organizations(
+    app: Application,
+) -> laravel::Result<()> {
+    app.seed(seeders::admin).await;
+    let admin = User::query().first_or_fail().await?;
+    let member = User::factory().create().await?;
+    create!(Organization {
+        user_id: member.id,
+        slug: "east"
+    })
+    .await?;
+    app.get("/app/project-templates")
+        .await
+        .assert_unauthorized();
+    let response = app.get("/app/project-templates").acting_as(&member).await;
+    response
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.records.0.cells.0.props.state",
+            "Design review",
+        )
+        .equals("page.schema.0.props.total", 3);
+    response.assert_dont_see("Workspaces");
+    app.get("/app/organizations")
+        .acting_as(&member)
+        .await
+        .assert_forbidden();
+    app.post("/app/organizations")
+        .acting_as(&member)
+        .json(json!({"component":"organizations", "method":"getRecords"}))
+        .await
+        .assert_forbidden();
+    let props = app
+        .get("/app/organizations")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    props
+        .equals("page.title", "Workspaces")
+        .equals("page.schema.0.props.total", 2)
+        .equals("page.schema.0.props.records.0.cells.0.props.state", "north")
+        .equals("page.schema.0.props.records.1.cells.0.props.state", "south");
+    let key = props.prop("page.schema.0.props.records.1.key").unwrap();
+    app.post("/app/organizations")
+        .acting_as(&admin)
+        .json(json!({"component":"organizations", "method":"openRecord", "arguments":{"key":key}}))
+        .await
+        .assert_ok()
+        .assert_json_path("result", "/workspace/south/projects/list");
+    Ok(())
+}
 
 #[laravel::test]
 async fn the_demo_admin_shares_templates_but_keeps_projects_and_briefs_private(
@@ -91,6 +147,15 @@ async fn the_demo_admin_shares_templates_but_keeps_projects_and_briefs_private(
         "page.schema.0.schema.0.props.state",
         json!({"name":"Garden", "brief.summary":"Plant a tree"}),
     );
+    for (editor, name) in [(north, "Harbour"), (south, "Garden")] {
+        get(&format!("{editor}/list"))
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.headerActions.0.props.url", editor)
+            .equals("page.schema.0.props.total", 1)
+            .equals("page.schema.0.props.records.0.cells.0.props.state", name);
+    }
     let member = User::factory().create().await?;
     app.get(north).acting_as(&member).await.assert_not_found();
     Ok(())

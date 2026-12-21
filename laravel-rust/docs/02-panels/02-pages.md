@@ -175,3 +175,20 @@ use filament::Page;
 Page::new("dashboard")
     .subheading("Here is what changed since your last visit.")
 ```
+
+## Customizing the page header
+
+To place actions beside the heading, use `header_actions()`:
+
+```rust
+use filament::actions::Action;
+use filament::Page;
+
+Page::new("dashboard")
+    .header_actions([
+        Action::new("reports")
+            .url("/admin/reports"),
+    ])
+```
+
+To replace the heading, subheading and actions together, pass a schema to `header()`. An empty schema restores the default header. [Simple pages](#using-a-simple-page) use their own header in the content instead.

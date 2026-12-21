@@ -25,13 +25,14 @@ pub(crate) fn configure_panels(
             if shared_project_id.is_some() {
                 providers.add(Realtime::new().observe::<Project>());
             }
+            let workspace = crate::filament::workspace::panel();
             providers
                 .add(crate::filament::admin::panel(
                     upload_documents_to_s3,
                     shared_project_id,
                 ))
-                .add(crate::filament::app::panel())
-                .add(crate::filament::workspace::panel())
+                .add(crate::filament::app::panel(workspace.clone()))
+                .add(workspace)
                 .add(account::panel());
         })
         .with_migrations(migrations())

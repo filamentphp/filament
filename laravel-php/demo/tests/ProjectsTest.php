@@ -105,6 +105,11 @@ it('keeps the brief open in each organization while sharing the template catalog
     expect(Project::count())->toBe(2)
         ->and(Project::whereRelation('organization', 'slug', 'north')->sole()->brief->summary)->toBe('Open the pier')
         ->and(Project::whereRelation('organization', 'slug', 'south')->sole()->brief->summary)->toBe('Harvest');
+
+    foreach (['north' => 'Harbour', 'south' => 'Orchard'] as $slug => $name) {
+        $list = $this->get("/workspace/{$slug}/projects/list")->assertOk()->viewData('page')['props']['page'];
+        expect(data_get($list, 'schema.0.props.records.*.cells.0.props.state'))->toBe([$name]);
+    }
 });
 
 it('creates a project with owned tasks and continues editing through a server session', function (): void {

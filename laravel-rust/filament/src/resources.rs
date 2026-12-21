@@ -6,6 +6,8 @@ mod api;
 mod attribute;
 mod attribute_name;
 pub mod filters;
+#[cfg(feature = "database")]
+pub mod pages;
 mod record_list;
 
 use std::fmt;
@@ -19,6 +21,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+use laravel::url::RouteParam;
 #[cfg(feature = "database")]
 use laravel::{
     OrAbort,
@@ -31,8 +34,6 @@ use laravel::{
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-#[cfg(feature = "database")]
-use crate::Context;
 #[cfg(feature = "database")]
 use crate::actions::{Action, Actions, RegisteredAction};
 #[cfg(feature = "database")]
@@ -48,6 +49,8 @@ use crate::subject::Instance;
 use crate::tables::Direction;
 #[cfg(feature = "database")]
 use crate::tables::{Caller, ResolveAccess, Table};
+#[cfg(feature = "database")]
+use crate::{Context, Page};
 #[cfg(feature = "database")]
 pub use api::Api;
 #[cfg(feature = "database")]
@@ -187,6 +190,7 @@ impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoI
 #[cfg(feature = "database")]
 pub struct Resource<M: Model, A> {
     slug: String,
+    pages: pages::Pages<M, A>,
     query: fn() -> Builder<M>,
     is_scoped_to_tenant: bool,
     tenant_relationship: Option<String>,
@@ -212,6 +216,7 @@ impl<M: Model, A> Resource<M, A> {
     pub fn new(query: fn() -> Builder<M>) -> Self {
         Self {
             slug: M::META.name.plural().kebab(),
+            pages: pages::Pages::new(),
             query,
             is_scoped_to_tenant: true,
             tenant_relationship: None,
@@ -605,6 +610,8 @@ pub struct RegisteredResource<Tenant = Public> {
 #[derive(Clone, Debug)]
 pub(crate) struct Registration {
     pub(crate) slug: String,
+    pub(crate) pages: Vec<Arc<Page>>,
+    pub(crate) panels: pages::Panels,
     pub(crate) definition: Arc<dyn api::Definition>,
     pub(crate) is_scoped_to_tenant: bool,
     pub(crate) tenant_scope: Option<(TypeId, Instance)>,
@@ -622,6 +629,8 @@ impl<T> RegisteredResource<T> {
         Self {
             registration: Registration {
                 slug: resource.slug.clone(),
+                pages: resource.register_pages(),
+                panels: Arc::clone(&resource.pages.panels),
                 is_scoped_to_tenant: resource.is_scoped_to_tenant,
                 tenant_scope: scope.map(|scope| (TypeId::of::<M>(), scope)),
                 definition: resource,
@@ -715,6 +724,12 @@ pub struct Record<K> {
     pub key: K,
     /// Only the selected attributes serialized by the model.
     pub attributes: Map<String, Value>,
+}
+
+impl<K: RouteParam> RouteParam for Record<K> {
+    fn to_route_param(&self) -> String {
+        self.key.to_route_param()
+    }
 }
 
 #[cfg(feature = "database")]

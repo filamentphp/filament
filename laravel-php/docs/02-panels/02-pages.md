@@ -185,3 +185,20 @@ use Filament\Page;
 Page::make('dashboard')
     ->subheading('Here is what changed since your last visit.');
 ```
+
+## Customizing the page header
+
+To place actions beside the heading, override `getHeaderActions()` on your page class or use `headerActions()` on an instance:
+
+```php
+use Filament\Actions\Action;
+use Filament\Page;
+
+Page::make('dashboard')
+    ->headerActions([
+        Action::make('reports')
+            ->url('/admin/reports'),
+    ]);
+```
+
+To replace the heading, subheading and actions together, override `configureHeader()` or pass a schema to `header()`. An empty schema restores the default header. [Simple pages](#using-a-simple-page) use their own header in the content instead.

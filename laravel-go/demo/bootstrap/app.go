@@ -28,6 +28,7 @@ import (
 func Options() laravel.Options {
 	documents := pages.Documents()
 	projects := filament.NewPage("projects")
+	workspaces := workspace.Panel()
 	updates := realtime.New()
 
 	return laravel.Options{
@@ -45,8 +46,8 @@ func Options() laravel.Options {
 		Packages: []laravel.Package{
 			updates,
 			admin.Panel(documents, projects),
-			apppanel.Panel(),
-			workspace.Panel(),
+			apppanel.Panel(workspaces),
+			workspaces,
 			account.Panel(),
 		},
 		// The panels register their own routes.

@@ -16,6 +16,8 @@ use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Filament\Resources\Api;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
@@ -115,6 +117,123 @@ beforeEach(function (): void {
     $this->member->id = 7;
     $this->actingAs($this->member);
 });
+
+it('serves the registered resource pages and rechecks access on every request', function (): void {
+    $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/resource-pages.json'), true, flags: JSON_THROW_ON_ERROR);
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $projects = Resource::make(Project::class)
+        ->authorizeResourceUsing(static fn (): bool => ! request()->headers->has('Blocked'))
+        ->modelLabel('work item')->navigationLabel('Work')->navigationSort(1)
+        ->table(Table::make()->columns([TextColumn::make('sponsor_id')]))
+        ->pages(['index' => ListRecords::route('/'), 'history' => ResourcePage::route('/{record}/history')]);
+    $catalogue = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)
+        ->pluralModelLabel('catalogue')->navigationSort(2)
+        ->table(Table::make()->columns([TextColumn::make('sponsor_id')]))
+        ->pages(['index' => ListRecords::route('/')]);
+    Panel::make('staff')->pages([])->resources([$catalogue, $projects])->register();
+    Panel::make('app')->tenant(Organization::class, 'slug')->pages([])->resources([$projects, $catalogue])->register();
+
+    foreach ($cases['visits'] as $visit) {
+        $headers = ['X-Inertia' => 'true'] + (empty($visit['blocked']) ? [] : ['Blocked' => 'true']);
+        $items = $this->get($visit['path'], $headers)->assertOk()
+            ->assertJsonPath('props.page.title', $visit['title'])
+            ->assertJsonPath('props.page.methodsUrl', $visit['path'])
+            ->json('props.panel.navigation.0.items');
+        expect(array_column($items, 'label'))->toBe($visit['navigation'])
+            ->and(array_column(array_filter($items, static fn (array $item): bool => $item['active']), 'label'))->toBe([$visit['active']]);
+    }
+
+    foreach ($cases['denied'] as $path) {
+        $this->getJson($path, ['Blocked' => 'true'])->assertForbidden();
+        $this->postJson($path, ['component' => 'projects', 'method' => 'getRecords'], ['Blocked' => 'true'])->assertForbidden();
+    }
+
+    foreach ($cases['tables'] as $case) {
+        $url = $this->get($case['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+        $records = $this->postJson($url, ['component' => $case['key'], 'method' => 'getRecords'])->assertOk()->json('result.records');
+        expect(array_column($records, 'key'))->toBe($case['records']);
+    }
+
+    $this->get('/staff', ['Blocked' => 'true'])->assertRedirect('/staff/catalogue');
+    $this->getJson('/app/west/projects')->assertNotFound();
+    expect($projects->getUrl('history', ['record' => Project::findOrFail(11), 'tab' => 'work'], isAbsolute: false, panel: 'staff'))->toBe('/staff/projects/11/history?tab=work')
+        ->and($projects->getUrl(panel: 'app', tenant: Organization::findOrFail(2)))->toBe('http://localhost/app/south/projects');
+});
+
+it('keeps the server-side page and record on cached component routes', function (): void {
+    $projects = Resource::make(Project::class);
+    $history = ResourcePage::route('/{record}/history')->headerActions([
+        Action::make('link')->action(static function (Request $request): string {
+            $page = Panel::fromRequest($request)->getPage($request->route('filamentPage'));
+
+            return $page->getResource()->getUrl($page->getName(), ['record' => $request->route('record')], isAbsolute: false);
+        }),
+    ]);
+    $projects->pages(['history' => $history]);
+    Panel::make('staff')->resources([$projects])->register();
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->register();
+    $routes = Route::getRoutes();
+
+    foreach ($routes as $route) {
+        $route->prepareForSerialization();
+    }
+
+    Route::setCompiledRoutes($routes->compile());
+    $path = '/app/north/projects/11/history';
+    $url = $this->get($path, ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($url, ['component' => 'headerActions.link', 'method' => 'action', 'arguments' => ['record' => 12]])
+        ->assertOk()->assertJsonPath('result', $path);
+});
+
+it('requires an offered page, a registered panel and an identified tenant', function (): void {
+    $projects = Resource::make(Project::class)->pages(['history' => ResourcePage::route('/{record}/history')]);
+    Panel::make('staff')->tenant(Organization::class)->tenantDomain('{tenant:slug}.example.com')->tenant(null)->resources([$projects])->register();
+    Panel::make('app')->tenant(Organization::class)->tenantDomain('{tenant:slug}.example.com')->resources([$projects])->register();
+
+    expect($projects->hasPage('index'))->toBeFalse()
+        ->and($projects->getUrl('history', ['record' => 12], isAbsolute: false, panel: 'staff'))->toBe('/staff/projects/12/history')
+        ->and($projects->getUrl('history', ['record' => 12], isAbsolute: false, panel: 'app', tenant: Organization::findOrFail(2)))->toBe('http://south.example.com/app/projects/12/history');
+    expect(static fn () => $projects->getUrl(panel: 'staff'))->toThrow(LogicException::class);
+    expect(static fn () => $projects->getUrl('history', panel: 'staff'))->toThrow(LogicException::class);
+    expect(static fn () => $projects->getUrl('history', ['record' => '../other'], panel: 'staff'))->toThrow(LogicException::class);
+    expect(static fn () => $projects->getUrl('history', ['record' => 12]))->toThrow(LogicException::class);
+    expect(static fn () => $projects->getUrl('history', ['record' => 12], panel: 'app'))->toThrow(LogicException::class);
+    expect(static fn () => $projects->getUrl('history', ['record' => 12], panel: 'other'))->toThrow(LogicException::class);
+});
+
+it('prefers literal routes and preserves model route keys in record links', function (): void {
+    $projects = Resource::make(Project::class)->pages([
+        'history' => ResourcePage::route('/{record}'),
+        'index' => ResourcePage::route('/list')->title('Browse'),
+    ]);
+    Panel::make('staff')->resources([$projects])->register();
+    $project = new class extends Project
+    {
+        public function getRouteKeyName(): string
+        {
+            return 'slug';
+        }
+    };
+    $project->id = 11;
+    $project->slug = 'north?#%20';
+    $this->get($projects->getUrl(), ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.title', 'Browse');
+    expect($projects->getUrl('history', ['record' => $project], isAbsolute: false))->toBe('/staff/projects/north%3F%23%2520')
+        ->and($projects->getUrl('history', ['record' => new Record(11, [])], isAbsolute: false))->toBe('/staff/projects/11');
+});
+
+it('rejects ambiguous record pages', function (): void {
+    Panel::make('staff')->resources([Resource::make(Project::class)->pages([
+        'history' => ResourcePage::route('/{record}/history'),
+        'archive' => ResourcePage::route('/archive/{record}'),
+    ])])->register();
+})->throws(LogicException::class, 'overlaps');
+
+it('rejects collisions between resource and panel pages', function (): void {
+    Panel::make('staff')->pages([Page::make('projects')])->resources([
+        Resource::make(Project::class)->pages(['index' => ListRecords::route('/')]),
+    ])->register();
+})->throws(LogicException::class, 'more than one page');
 
 it('scopes application queries by model and resource queries by their own relationship', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
@@ -589,16 +708,18 @@ it('keeps the original tenant and user across tabs, account changes and reassign
     expect($saved)->toBe([1]);
 });
 
-it('keeps temporary files with the original tenant even with a shared upload scope', function (): void {
+it('keeps temporary files with the original tenant and record even with a shared upload scope', function (): void {
     Storage::fake('local');
     $upload = Upload::make('documents')->scopeUsing(static fn (): string => 'member')->acceptedFileTypes(['text/plain'])->maxSize(1);
-    Panel::make('app')->tenant(Organization::class)->pages([Page::make('projects')->content([
+    $history = ResourcePage::route('/{record}/history')->content([
         Form::make('files')->schema([FileUpload::make('brief')->upload($upload)]),
-    ])])->register();
+    ]);
+    Panel::make('app')->tenant(Organization::class)->resources([Resource::make(Project::class)->pages(['history' => $history])])->register();
 
-    $visit = fn (int $id): string => $this->get("/app/{$id}/projects", ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
-    $north = $visit(1);
-    $south = $visit(2);
+    $visit = fn (int $tenant, int $record): string => $this->get("/app/{$tenant}/projects/{$record}/history", ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $north = $visit(1, 11);
+    $south = $visit(2, 11);
+    $otherProject = $visit(1, 13);
     $file = UploadedFile::fake()->createWithContent('brief.txt', 'Project brief');
     $reference = $this->post($north, ['component' => 'files.brief', 'file' => $file], [
         'Accept' => 'application/json', 'Content-Type' => 'multipart/form-data; boundary=files', 'X-Filament-Upload' => 'upload',
@@ -607,6 +728,7 @@ it('keeps temporary files with the original tenant even with a shared upload sco
     $this->withHeader('X-Filament-Upload', 'metadata');
     $this->postJson($north, $metadata)->assertOk();
     $this->postJson($south, $metadata)->assertNotFound();
+    $this->postJson($otherProject, $metadata)->assertNotFound();
 });
 
 it('keeps protected edits and live refreshes on the original tenant when a slug moves', function (): void {

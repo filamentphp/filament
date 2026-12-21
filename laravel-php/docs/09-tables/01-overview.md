@@ -49,7 +49,7 @@ This example lets every caller read all projects. [Restrict the resource](../res
 
 ## Displaying a resource table
 
-[Register the resource](../resources/overview#registering-a-resource-on-a-panel), then add its `getTable()` to a [page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `getTableForList()`:
+[Add a list page](../resources/listing-records) before [registering the resource](../resources/overview#registering-a-resource-on-a-panel), or place its `getTable()` on a [custom page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `getTableForList()`:
 
 ```php
 use App\Filament\Resources\Projects\ProjectResource;

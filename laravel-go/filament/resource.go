@@ -30,6 +30,8 @@ type ResourceReader interface {
 	ActionSource
 	AuthorizeViewAny(ctx context.Context) error
 	CanViewAny(ctx context.Context) (bool, error)
+	HasPage(name string) bool
+	URL() *ResourceURL
 	Find(ctx context.Context, key any, only ...string) (*Record, error)
 	Paginate(ctx context.Context, options ...ListOptions) (*pagination.Paginator[Record], error)
 	resourceAPI() API
@@ -37,6 +39,7 @@ type ResourceReader interface {
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
 	paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
 	resourceSlug() string
+	resourcePages() ([]*Page, error)
 	registerPanel(*Panel)
 	tenantScopedModel() reflect.Type
 }
@@ -44,20 +47,25 @@ type ResourceReader interface {
 // Resource scopes reads and action lookups of a Laravel Go model to the current caller.
 type Resource[T any] struct {
 	actionRegistry
-	slug              string
-	panels            []*Panel
-	isScopedToTenant  bool
-	ownership         string
-	key               db.Field
-	keyType           reflect.Type
-	modifiers         []func(context.Context, *model.Builder[T]) *model.Builder[T]
-	authorizeResource func(context.Context) error
-	authorizeRecord   func(context.Context, *T) error
-	attributes        func(context.Context) ([]ResourceAttribute, error)
-	table             *Table
-	list              *RecordList
-	lists             map[string]*RecordList
-	api               API
+	slug                string
+	panels              []*Panel
+	pages               map[string]*Page
+	modelLabel          string
+	pluralModelLabel    string
+	titleCaseModelLabel bool
+	navigation          pageNavigation
+	isScopedToTenant    bool
+	ownership           string
+	key                 db.Field
+	keyType             reflect.Type
+	modifiers           []func(context.Context, *model.Builder[T]) *model.Builder[T]
+	authorizeResource   func(context.Context) error
+	authorizeRecord     func(context.Context, *T) error
+	attributes          func(context.Context) ([]ResourceAttribute, error)
+	table               *Table
+	list                *RecordList
+	lists               map[string]*RecordList
+	api                 API
 }
 
 // NewResource starts with an unscoped query and a default list, returning keys only.
@@ -65,12 +73,14 @@ func NewResource[T any]() *Resource[T] {
 	key, keyType := modelKey[T]()
 
 	return &Resource[T]{
-		slug:             str.Plural(str.Kebab(reflect.TypeFor[T]().Name())),
-		isScopedToTenant: true,
-		key:              key,
-		keyType:          keyType,
-		list:             NewRecordList(),
-		api:              *NewAPI().Enabled(false),
+		slug:                str.Plural(str.Kebab(reflect.TypeFor[T]().Name())),
+		titleCaseModelLabel: true,
+		navigation:          pageNavigation{navigationSort: -1},
+		isScopedToTenant:    true,
+		key:                 key,
+		keyType:             keyType,
+		list:                NewRecordList(),
+		api:                 *NewAPI().Enabled(false),
 	}
 }
 

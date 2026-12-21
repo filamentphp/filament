@@ -2,10 +2,11 @@
 
 mod common;
 
+use filament::actions::{Action, ActionGroup};
 use filament::forms::{Form, Select, TextInput};
 use filament::navigation::NavigationGroup;
-use filament::schemas::{Section, Text};
-use filament::{Context, Heroicon, Page, Panel, Subject};
+use filament::schemas::{Method, Section, Text};
+use filament::{Context, Heroicon, Page, Panel, Schema, Subject};
 use laravel::cookie::EncryptCookies;
 use laravel::http::client::Attachment;
 use laravel::http::middleware::PreventRequestForgery;
@@ -13,6 +14,7 @@ use laravel::http::{Middleware, MiddlewareGroup, Next, Request, Response, middle
 use laravel::inertia;
 use laravel::session::StartSession;
 use laravel::testing::prelude::*;
+use serde_json::Value;
 
 use common::{Submission, Submitted};
 
@@ -23,6 +25,62 @@ fn pages() -> [Page; 2] {
             .title("Settings")
             .content([Text::new("Hello")]),
     ]
+}
+
+#[laravel::test]
+async fn page_headers_keep_content_keys_and_only_dispatch_the_visible_actions() {
+    let export = |result: &'static str| {
+        Action::new("export").action(Method::write(move |_: Context, _: Value| async move {
+            Ok(result)
+        }))
+    };
+    let reports = Page::new("reports")
+        .header_actions([ActionGroup::new("tools").actions([export("Header")])])
+        .content([export("Content")]);
+    let custom = Page::new("summary")
+        .heading("Summary")
+        .header_actions([export("Hidden")])
+        .header(Schema::new((Text::new("Quarterly reports"), export("Custom"))).columns(2));
+    let simple = Page::simple("join").header([export("Hidden")]);
+    let app = common::app([Panel::new("admin").pages([reports, custom, simple])]);
+    app.get("/admin/reports")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.headerActions.0.schema.0.key",
+            "headerActions.tools.export",
+        )
+        .equals("page.schema.0.key", "export");
+    app.get("/admin/summary")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.heading", "Summary")
+        .equals("page.headerLayout.columns.lg", 2)
+        .equals("page.header.1.key", "header.export");
+    let call = |path: &str, key: &str| {
+        app.post(path)
+            .json(common::call(key, "action", json!({}), json!({})))
+    };
+    call("/admin/reports", "headerActions.tools.export")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Header");
+    call("/admin/reports", "export")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Content");
+    call("/admin/summary", "header.export")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Custom");
+    call("/admin/summary", "headerActions.export")
+        .await
+        .assert_not_found();
+    call("/admin/join", "header.export")
+        .await
+        .assert_not_found();
 }
 
 #[laravel::test]

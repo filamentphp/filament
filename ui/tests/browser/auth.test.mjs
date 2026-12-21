@@ -902,6 +902,87 @@ test('changing initial direct form state resets only that form on a preserved pa
     )
 })
 
+for (const custom of [false, true]) {
+    test(`a ${custom ? 'custom' : 'standard'} page header keeps the heading and calls the page method`, async (context) => {
+        const key = custom ? 'header.export' : 'headerActions.export'
+        const action = {
+            type: 'button',
+            key,
+            props: {
+                label: 'Export reports',
+                action: { method: 'action', writing: false },
+            },
+        }
+        const page = await start(context, {
+            component: 'filament/Page',
+            url: '/admin/reports',
+            version: null,
+            props: {
+                panel,
+                errors: {},
+                page: {
+                    title: 'Reports',
+                    heading: 'Quarterly reports',
+                    subheading: 'Latest financial results',
+                    methodsUrl: '/admin/reports?year=2026',
+                    schema: [text('Report details')],
+                    ...(custom
+                        ? {
+                              header: [text('2026 results'), action],
+                              headerLayout: { alignment: 'between' },
+                          }
+                        : { headerActions: [action] }),
+                },
+            },
+        })
+        const heading = page.getByRole('heading', { level: 1 })
+        await expect(heading).toHaveText('Quarterly reports')
+        const button = page.getByRole('button', { name: 'Export reports' })
+        await expect(page.locator('header')).toContainText('Export reports')
+        await expect(page.locator('.fi-page-content')).toHaveText(
+            'Report details',
+        )
+        if (custom) {
+            await expect(heading).toHaveCSS('position', 'absolute')
+            await expect(
+                page.getByText('Latest financial results'),
+            ).toHaveCount(0)
+            await expect(
+                page.locator('header [data-alignment="between"]'),
+            ).toContainText('2026 results')
+        } else {
+            await expect(
+                page.getByText('Latest financial results'),
+            ).toBeVisible()
+            expect((await button.boundingBox()).y).toBeGreaterThan(
+                (await heading.boundingBox()).y,
+            )
+            await page.setViewportSize({ width: 1024, height: 768 })
+            expect((await button.boundingBox()).x).toBeGreaterThan(
+                (await heading.boundingBox()).x,
+            )
+            await page.locator('html').evaluate((root) => (root.dir = 'rtl'))
+            expect((await button.boundingBox()).x).toBeLessThan(
+                (await heading.boundingBox()).x,
+            )
+        }
+
+        await page.route(
+            'https://filament.test/admin/reports?year=2026',
+            (route) => route.fulfill({ json: { result: null } }),
+        )
+        const request = page.waitForRequest(
+            (request) => request.method() === 'POST',
+        )
+        await button.press('Enter')
+        expect((await request).postDataJSON()).toMatchObject({
+            component: key,
+            method: 'action',
+        })
+        await assertAccessible(page)
+    })
+}
+
 test('panel actions post once through Inertia without changing ordinary URL actions', async (context) => {
     const login = account('login')
     const registration = account('register')
