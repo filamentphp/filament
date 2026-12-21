@@ -77,13 +77,13 @@ impl Flex {
         self.alignment(Alignment::Justify)
     }
 
-    /// Aligns children to the physical left.
+    /// Aligns children at the logical start, like `align_start()`.
     #[must_use]
     pub fn align_left(self) -> Self {
         self.alignment(Alignment::Left)
     }
 
-    /// Aligns children to the physical right.
+    /// Aligns children at the logical end, like `align_end()`.
     #[must_use]
     pub fn align_right(self) -> Self {
         self.alignment(Alignment::Right)
