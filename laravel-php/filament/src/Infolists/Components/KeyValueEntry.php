@@ -55,7 +55,9 @@ class KeyValueEntry extends Entry
             return null;
         }
 
-        if ($state instanceof stdClass) {
+        $isMap = $state instanceof stdClass;
+
+        if ($isMap) {
             $state = (array) $state;
         }
 
@@ -66,7 +68,7 @@ class KeyValueEntry extends Entry
         $state = is_array($state) ? $state : iterator_to_array($state);
         $rows = [];
 
-        if (static::isListOfRows($state)) {
+        if ((! $isMap) && static::isListOfRows($state)) {
             foreach ($state as $row) {
                 $rows[] = static::row(data_get($row, 'key'), data_get($row, 'value'));
             }
@@ -86,13 +88,7 @@ class KeyValueEntry extends Entry
             return false;
         }
 
-        foreach ($state as $item) {
-            if (! (is_array($item) || is_object($item))) {
-                return false;
-            }
-        }
-
-        return true;
+        return array_all($state, static fn (mixed $item): bool => is_array($item) || is_object($item));
     }
 
     /** @return Row */

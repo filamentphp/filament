@@ -4,6 +4,7 @@ mod common;
 
 use filament::expression::{state, when};
 use filament::infolists::KeyValueEntry;
+use filament::schemas::CustomComponent;
 use filament::{Page, Panel, Schema};
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -46,6 +47,37 @@ async fn rows_keep_list_order_plain_text_and_large_numbers_exact() {
         schema[1]["props"]["rows"],
         json!([{ "key": "0", "value": "a" }, { "key": "1", "value": "b" }])
     );
+}
+
+#[laravel::test]
+async fn custom_entries_keep_their_props_and_normalize_named_values() {
+    let schema = render(vec![
+        KeyValueEntry::custom(
+            "meta",
+            CustomComponent::new("product-details", json!({ "highlight": true })),
+        )
+        .state(json!({ "stock": 0, "tags": ["sale"] }))
+        .key_label("Property")
+        .value_label("Setting"),
+        KeyValueEntry::custom("empty", CustomComponent::new("product-details", ())),
+    ])
+    .await;
+
+    assert_eq!(schema[0]["type"], "product-details");
+    let props = &schema[0]["props"];
+    assert_eq!(props["highlight"], true);
+    assert_eq!(props["state"], Value::Null);
+    assert_eq!(props["keyLabel"], "Property");
+    assert_eq!(props["valueLabel"], "Setting");
+    assert_eq!(
+        props["rows"],
+        json!([
+            { "key": "stock", "value": 0 },
+            { "key": "tags", "value": "[\"sale\"]" }
+        ])
+    );
+    assert_eq!(schema[1]["props"]["rows"], json!([]));
+    assert_eq!(schema[1]["props"]["placeholder"], "No entries");
 }
 
 #[laravel::test]

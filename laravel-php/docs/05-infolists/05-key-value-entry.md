@@ -21,9 +21,9 @@ Schema::make()
     ]);
 ```
 
-The state may be an array or collection of keys and values, or a list of rows with `key` and `value`, such as `[['key' => 'og:type', 'value' => 'website']]`. Rows display in the order you give them. If you store the values in an Eloquent model, add an `array` [cast](https://laravel.com/docs/eloquent-mutators#array-and-json-casting) to the attribute.
+The state may be an array, collection or decoded JSON object of keys and values, or a list of rows with `key` and `value`, such as `[['key' => 'og:type', 'value' => 'website']]`. Rows display in the order you give them. If you store the values in an Eloquent model, add an `array` [cast](https://laravel.com/docs/eloquent-mutators#array-and-json-casting) to the attribute.
 
-Keys and values display as plain text. `0` and `false` display as they are, a `null` value displays as an empty cell, and a nested array displays as JSON. Any other state, such as a string, fails the render.
+Keys and values display as plain text. `0` and `false` display as they are, a `null` value displays as an empty cell, and a nested array or object displays as JSON. Any other state, such as a string, fails the render.
 
 ## Customizing the column labels
 

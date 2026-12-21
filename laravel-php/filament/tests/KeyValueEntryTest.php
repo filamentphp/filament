@@ -30,14 +30,16 @@ it('reads rows from collections, keeps text plain and passes the rows to present
         ->and($props->state)->toBeNull();
 });
 
-it('reads decoded JSON objects and rows of `Arrayable` objects', function (mixed $state): void {
+it('reads decoded JSON objects and rows of `Arrayable` objects', function (mixed $state, array $rows): void {
     $entry = KeyValueEntry::make('meta')->state($state);
 
-    expect($entry->getState(new Context(Request::create('/'))))->toBe([['key' => 'a', 'value' => 1]]);
+    expect($entry->getState(new Context(Request::create('/'))))->toBe($rows);
 })->with([
-    'decoded JSON object' => [json_decode('{"a":1}')],
-    'fluent rows' => [[new Fluent(['key' => 'a', 'value' => 1])]],
-    'collection rows' => [collect([collect(['key' => 'a', 'value' => 1])])],
+    'decoded JSON object' => [json_decode('{"a":1}'), [['key' => 'a', 'value' => 1]]],
+    'numeric JSON object keys' => [json_decode('{"0":{"nested":"A"}}'), [['key' => '0', 'value' => '{"nested":"A"}']]],
+    'JSON object resembling rows' => [json_decode('{"0":{"key":"sku","value":"ABC"}}'), [['key' => '0', 'value' => '{"key":"sku","value":"ABC"}']]],
+    'fluent rows' => [[new Fluent(['key' => 'a', 'value' => 1])], [['key' => 'a', 'value' => 1]]],
+    'collection rows' => [collect([collect(['key' => 'a', 'value' => 1])]), [['key' => 'a', 'value' => 1]]],
 ]);
 
 it('returns the rows from `getState()`', function (): void {

@@ -49,3 +49,16 @@ KeyValueEntry::new("meta")
 ```
 
 The entry also supports the [shared entry settings](overview#presenting-the-value), such as `label()`, `url()`, `tooltip()` and `action()`, which apply to the whole table.
+
+## Creating a custom key-value entry
+
+Use `KeyValueEntry::custom()` to keep the normalized rows and column labels with your own [custom entry renderer](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry):
+
+```rust
+use filament::infolists::KeyValueEntry;
+use filament::schemas::CustomComponent;
+
+KeyValueEntry::custom("meta", CustomComponent::new("product-details", ()))
+    .key_label("Property")
+    .value_label("Setting")
+```

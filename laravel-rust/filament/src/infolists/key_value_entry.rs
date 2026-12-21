@@ -28,8 +28,17 @@ impl KeyValueEntry {
     /// Panics if any path segment or the generated label is blank.
     #[must_use]
     pub fn new(path: impl Into<String>) -> Self {
-        let mut component = Entry::custom(path, CustomComponent::new("key-value-entry", ()))
-            .placeholder(PLACEHOLDER);
+        Self::custom(path, CustomComponent::new("key-value-entry", ()))
+    }
+
+    /// Adds the key-value entry's normalization and presentation settings to a custom component.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any path segment or the generated label is blank.
+    #[must_use]
+    pub fn custom(path: impl Into<String>, component: CustomComponent) -> Self {
+        let mut component = Entry::custom(path, component).placeholder(PLACEHOLDER);
         component.key_value_mut();
         Self { component }
     }
