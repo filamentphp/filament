@@ -58,6 +58,7 @@ export type {
     TextEntryProps,
     TextInputFieldProps,
     CheckboxFieldProps,
+    ToggleFieldProps,
     TextProps,
     ImageProps,
     TextSize,
@@ -122,5 +123,6 @@ export {
 } from './input-wrapper'
 export { TextInput, type TextInputProps } from './text-input'
 export { CheckboxField } from './checkbox'
+export { ToggleField } from './toggle'
 export { RadioField } from './radio'
 export { FieldWrapper, type FieldWrapperProps } from './field-wrapper'

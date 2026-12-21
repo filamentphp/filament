@@ -151,6 +151,7 @@ export interface SchemaComponentProps {
     'text-input': TextInputFieldProps
     hidden: FieldProps
     checkbox: CheckboxFieldProps
+    toggle: ToggleFieldProps
     radio: RadioFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
@@ -1111,6 +1112,20 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
 export interface CheckboxFieldProps extends FieldProps {
     /** Shows the label beside the box instead of above it. `inlineLabel` takes precedence. */
     inline: boolean
+}
+
+/** The `props` of a `toggle` component, an on/off switch. Its state is `true` or `false`. */
+export interface ToggleFieldProps extends FieldProps {
+    /** Shows the label beside the switch instead of above it. `inlineLabel` takes precedence. */
+    inline: boolean
+    /** An icon name shown in the switch while it's on. */
+    onIcon: string | null
+    /** An icon name shown in the switch while it's off. */
+    offIcon: string | null
+    /** The switch's color while it's on, `primary` by default. */
+    onColor: Color
+    /** The switch's color while it's off. `null`, the default, draws a light neutral track. */
+    offColor: Color | null
 }
 
 /** The `props` of a `radio` component. Its state is one option value or `null`. */

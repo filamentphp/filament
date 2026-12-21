@@ -174,6 +174,11 @@ test('a live editor keeps focus, pending clears and conflict protection through 
             old: { brief: 'First' },
             state: { name: 'Reconnected', brief: '' },
         })
+    await expect(
+        page
+            .getByRole('alert')
+            .getByText('Review your summary.', { exact: true }),
+    ).toBeVisible()
     await page.route('http://filament.test/', (route) =>
         route.fulfill({ status: 403 }),
     )

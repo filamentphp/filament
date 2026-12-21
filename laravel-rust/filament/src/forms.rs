@@ -849,6 +849,7 @@ mod rule_shortcut;
 mod select;
 mod state;
 mod text_input;
+mod toggle;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -890,6 +891,7 @@ pub use select::{Select, SelectActionCustomizer, SelectDefault, SelectOption, Se
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
 pub use text_input::{InputType, IntoNumericBound, TextInput};
+pub use toggle::Toggle;
 
 pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send>>;
 

@@ -65,6 +65,7 @@ import { RefreshScopeContext } from './surface-context'
 import { Table, TextColumn } from './table'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
+import { ToggleField } from './toggle'
 import { UnorderedList } from './unordered-list'
 import { canCloneFiles } from './upload-queue'
 import { type SurfaceAnchor, SurfaceOwner, SurfaceTrigger } from './use-surface'
@@ -227,6 +228,9 @@ export const builtInRenderers: {
     checkbox: ((props, { slots }) => (
         <CheckboxField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['checkbox']>,
+    toggle: ((props, { slots }) => (
+        <ToggleField {...props} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['toggle']>,
     radio: ((props, { slots }) => (
         <RadioField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['radio']>,

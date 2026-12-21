@@ -1,0 +1,115 @@
+/* The inline layout and label styles are shared with the checkbox in `checkbox.css`. */
+.fi-toggle {
+    @apply relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 align-middle;
+
+    margin-block: calc(
+        (var(--fi-control-min-height) - var(--spacing, 0.25rem) * 6) / 2
+    );
+    border: 0;
+    background-color: var(--fi-toggle-bg);
+    box-shadow: inset 0 0 0 var(--fi-border-width) var(--fi-control-ring-color);
+    color: var(--fi-toggle-bg);
+    transition:
+        background-color var(--fi-motion-duration) var(--fi-motion-easing),
+        outline-color var(--fi-motion-duration) var(--fi-motion-easing),
+        box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
+
+    &::before {
+        @apply absolute inset-x-0;
+
+        content: '';
+        top: 50%;
+        height: var(--fi-control-min-height);
+        translate: 0 -50%;
+    }
+
+    /* Off without a color, the track is a light neutral that recedes, and an icon in the thumb takes the muted text color. */
+    &:where(:not(.fi-color)) {
+        background-color: var(--fi-toggle-off-bg);
+        color: var(--fi-muted-color);
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        box-shadow:
+            inset 0 0 0 var(--fi-border-width) var(--fi-control-ring-color),
+            0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+    }
+
+    /* The track's fill can be any color, so the error edge sits outside it, as a checkbox's does. */
+    &.fi-invalid {
+        outline: var(--fi-border-width) solid var(--fi-danger-ring-color);
+
+        &:focus-visible {
+            outline-width: var(--fi-focus-width);
+            box-shadow:
+                inset 0 0 0 var(--fi-border-width) var(--fi-control-ring-color),
+                0 0 0 var(--fi-focus-halo-width) var(--fi-danger-halo-color);
+        }
+    }
+
+    /* Disabled, the track recedes into the surface whether on or off, so a disabled on toggle can't read as an enabled off one; the thumb's side still shows the value. */
+    &[data-disabled] {
+        @apply cursor-not-allowed;
+
+        background-color: var(--fi-control-disabled-bg);
+        color: var(--fi-surface-bg);
+
+        & .fi-toggle-thumb {
+            background-color: var(--fi-muted-color);
+        }
+    }
+
+    & .fi-toggle-thumb {
+        @apply pointer-events-none relative flex size-5 items-center justify-center rounded-full;
+
+        inset-inline-start: 0;
+        background-color: var(--fi-toggle-thumb-bg);
+        box-shadow: var(--fi-control-shadow);
+        transition: inset-inline-start var(--fi-motion-duration)
+            var(--fi-motion-easing);
+
+        &[data-checked] {
+            inset-inline-start: calc(var(--spacing, 0.25rem) * 5);
+        }
+
+        & .fi-icon {
+            @apply size-3;
+        }
+    }
+
+    @media (forced-colors: active) {
+        outline: var(--fi-border-width) solid ButtonText;
+        outline-offset: 0;
+
+        &:focus-visible {
+            outline-width: var(--fi-focus-width);
+            outline-offset: var(--fi-focus-offset);
+        }
+
+        &[data-checked] {
+            background-color: Highlight;
+        }
+
+        & .fi-toggle-thumb {
+            forced-color-adjust: none;
+            background-color: ButtonText;
+        }
+
+        &[data-disabled] {
+            outline-color: GrayText;
+
+            & .fi-toggle-thumb {
+                background-color: GrayText;
+            }
+
+            &[data-checked] {
+                background-color: GrayText;
+
+                & .fi-toggle-thumb {
+                    background-color: Canvas;
+                }
+            }
+        }
+    }
+}
