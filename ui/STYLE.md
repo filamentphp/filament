@@ -27,12 +27,23 @@ How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `r
 ### Design direction
 
 - Build a calm, crisp, precise interface. Let content and custom themes carry the personality; use hierarchy, alignment and consistent states before decoration.
-- Start with the corresponding Classic component: inspect its markup, CSS and rendered states to understand its spacing, hierarchy and interactions. Keep what works, then modernize details within the shared system. Judge a departure next to neighboring components, not in isolation.
 - Keep comfortable density rather than making everything compact. With the default foundations and density, controls are at least 36px high, label gaps are 8px, and card padding and schema gaps are 24px. Tighten a specific relationship when it improves clarity; don't shrink the whole interface to polish one component.
 - Inputs, buttons and dropdowns share the corner baseline, currently 6px. Cards use twice that baseline. For closely inset shapes, such as options inside dropdowns or items inside navigation tracks, subtract the inset from the outer radius and clamp at zero to keep corners concentric. Independent components inside cards retain their own shape roles.
 - Keep labels, buttons and metadata medium weight, headings semibold, and supporting text quieter than values. Pair font sizes with line heights, tighten heading tracking as size grows, and balance headings or pretty-wrap short descriptions. Use tabular numbers where values align or change in place.
 - Use low-alpha neutral rings and soft elevation instead of heavy borders. Dividers and hover fills should adapt to the surface beneath them. Dark layers need their own contrast and faint inset highlights, not inverted light shadows. Solid buttons get a subtle inner edge and top highlight.
 - Keep selected labels neutral and strong; put accent color in an icon or small indicator. Raise active items from recessed tracks. Fields use a 1px focus edge and soft 3px halo without changing size. Keep hover subtle, button press feedback small, and motion short with faster exits. Preserve visible focus and reduced-motion behavior.
+- When an edge alone shows a control or its state, such as an unchecked checkbox or radio, give it at least 3:1 contrast with the surface beneath, as the muted text color has.
+- Align what the eye reads, not boxes. An icon's box is wider than its glyph, so an icon at a padded edge reaches about `0.25em` into the padding to line up with text in neighboring rows, while an icon alone stays centered. A checkbox, radio or hint icon beside text centers on the text's first line, and an unpadded link lines up with the text around it.
+- Attached parts read as one control: they share the frame's outline and elevation, with square inner corners, one shared edge and a full-height divider before each separate action. The frame's own outline draws the shared edge, so its hover, focus and error colors show there. Key the joined treatment to the parts actually rendered, so a frame without visible attachments keeps its own corners.
+- Buttons embedded in a control or an item header draw only their icon until hovered, fill with `--fi-hover-fill` on hover, keep their focus ring inside themselves and don't move on press. Square icon buttons take `--fi-inset-button-size` and `--fi-inset-button-radius`.
+- Loading states stand in for the loaded component's parts at the same size, and spinners fade in only when loading takes a while, so a fast load neither flashes nor shifts the layout.
+- Show transient feedback and details revealed on hover, such as a copy result or a compact cell's errors, in a tooltip or popover anchored to its trigger. It opens on hover and keyboard focus and closes on Escape, blur and leaving, so no message stays pinned over content. Announce results through a visually hidden live region that is mounted from the start.
+
+### Porting a Classic component
+
+- Render the Classic component in each state in the Classic demo and read its Blade view and CSS. List its parts, hook classes, states and spacing relationships. Keep its hook names and what works, then modernize details within the shared system.
+- Translate Classic's literal utilities into roles instead of copying values: the input frame's `ring-gray-950/10` becomes `--fi-control-ring-color`, `rounded-lg` the corner baseline, and its 2px `ring-primary-600` focus the 1px focus edge and halo.
+- Judge each departure next to neighboring Neo components, not in isolation, and compare the result with Classic's rendered states.
 
 ### Writing and choosing tokens
 
@@ -51,7 +62,7 @@ How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `r
 - The Vite plugin compiles Filament's CSS separately from the app's, so app prefixes and compile-time theme settings don't affect it, but runtime foundation variables do ([Themes](docs/08-themes.md)). Don't import Tailwind Preflight or scan app markup from Filament's CSS.
 - `core/reset.css` normalizes box sizing only inside component roots, including popups; add new standalone roots there. Reset a component's heading and paragraph margins in its own stylesheet. Only `core/base.css`, loaded by the panel theme, may reset the whole document.
 - App themes and custom component CSS stay unlayered, so they override Filament without specificity escalation or `!important`.
-- Use UI SDK's public state attributes for SDK components and semantic attributes for native controls. Order interaction rules hover, focus-visible, active, then disabled; invalid and selected combinations keep their own focus and disabled treatments.
+- Use UI SDK's public state attributes for SDK components and semantic attributes for native controls. Order interaction rules hover, focus-visible, active, then disabled; invalid and selected combinations keep their own hover, focus and disabled treatments.
 
 ### Extending and reviewing the system
 
