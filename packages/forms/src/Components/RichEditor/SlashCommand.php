@@ -95,9 +95,6 @@ class SlashCommand extends Component
         return array_values($this->evaluate($this->keywords));
     }
 
-    /**
-     * Mounts an editor action when the command is selected, in the same way as `RichEditorTool::action()`.
-     */
     public function action(string | Closure | null $action = null, string | Closure | null $arguments = null): static
     {
         $this->jsHandler(static fn (SlashCommand $command): string => 'mountToolAction(' . Js::from($command->evaluate($action) ?? $command->getName()) . ', { editorSelection, ...' . ($command->evaluate($arguments) ?? '{}') . ' }, $el)');
