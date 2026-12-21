@@ -213,6 +213,7 @@ fn fixture() -> Panel {
         entries::page(),
         entries::text(),
         entries::repeatable(),
+        entries::key_value(),
         form_settings(),
         subjects::page(),
         Page::new("hidden-fields").content([recording(

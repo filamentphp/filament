@@ -45,6 +45,7 @@ import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
 import { HiddenField } from './hidden'
 import { withAttributes } from './input-attributes'
+import { KeyValueEntry } from './infolists/key-value-entry'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
@@ -148,6 +149,14 @@ export const builtInRenderers: {
             { children, schema }: ComponentRendererContext,
         ) => <RepeatableItem schema={schema}>{children}</RepeatableItem>,
         { hideWhenEmpty: true, scopesIds: true },
+    ),
+    'key-value-entry': (
+        props: SchemaComponentProps['key-value-entry'],
+        { children, slots },
+    ) => (
+        <KeyValueEntry {...props} slots={slots}>
+            {children}
+        </KeyValueEntry>
     ),
     table: Object.assign(
         ((props, { key, schema }) => (

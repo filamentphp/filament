@@ -141,6 +141,7 @@ export interface SchemaComponentProps {
     'text-entry': TextEntryProps
     'repeatable-entry': RepeatableEntryProps
     'repeatable-item': Record<string, never>
+    'key-value-entry': KeyValueEntryProps
     table: TableProps
     'text-column': TextColumnProps
     'unordered-list': UnorderedListProps
@@ -750,6 +751,23 @@ export interface RepeatableEntryProps extends EntryLabelProps {
     contained: boolean
     /** One heading per immediate component in the item schema, including hidden cells. */
     table: TableColumn[] | null
+}
+
+/**
+ * A labelled table of named values, sent with a `null` state. An empty `rows`
+ * displays the placeholder.
+ */
+export interface KeyValueEntryProps extends EntryProps {
+    keyLabel: string
+    valueLabel: string
+    /** In the server's order. Nested values arrive as JSON text. */
+    rows: KeyValueRow[]
+}
+
+/** One named value, in the order the server sends it. */
+export interface KeyValueRow {
+    key: string
+    value: string | number | boolean | null
 }
 
 export interface TableColumn {

@@ -28,6 +28,7 @@ use Filament\Heroicon;
 use Filament\IconPosition;
 use Filament\IconSize;
 use Filament\Infolists\Components\Entry;
+use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Navigation\NavigationGroup;
@@ -772,6 +773,7 @@ class ConformanceFixture
             static::entriesPage(),
             static::textEntriesPage(),
             static::repeatableEntriesPage(),
+            static::keyValueEntriesPage(),
             Page::make('form-settings')->content([
                 Form::make('draft')->key('shown')->extraAttributes(['class' => 'compact', 'data-step' => 'one'])->schema([TextInput::make('name')]),
                 Form::make('concealed')->hidden()->submitUsing(static fn (): null => null)->schema([TextInput::make('name')]),
@@ -941,6 +943,24 @@ class ConformanceFixture
                     Repeater::make('teams')->defaultItems(0)->schema([TextInput::make('title')]),
                     RepeatableEntry::make('teams')->schema([TextEntry::make('/contacts.0.name')]),
                 ])),
+        ]));
+    }
+
+    protected static function keyValueEntriesPage(): Page
+    {
+        $schema = Schema::make()->subject([
+            'meta' => [1 => 'one', 'archived' => false, 'nested' => ['mode' => 'dark/light', 'sizes' => [1.0, 2.5]], 'notes' => null, 'zero' => 0],
+            'settings' => [['key' => '2', 'value' => 'two'], ['key' => 1, 'value' => 'one']],
+            'empty' => [],
+        ]);
+
+        return Page::make('key-value-entries')->content($schema->components([
+            KeyValueEntry::make('meta'),
+            KeyValueEntry::make('settings')->keyLabel('Property')->valueLabel(static fn (array $state): string => count($state) . ' settings')
+                ->inlineLabel()->url('/settings')->tooltip('All settings'),
+            KeyValueEntry::make('missing')->default(['fallback' => 'yes']),
+            KeyValueEntry::make('empty')->placeholder('Nothing')->emptyTooltip('None yet'),
+            KeyValueEntry::make('meta')->key('override')->state(static fn (): array => ['a' => 'A', 'b' => 'B'])->alignEnd(),
         ]));
     }
 

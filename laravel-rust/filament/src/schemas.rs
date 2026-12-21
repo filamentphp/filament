@@ -1503,7 +1503,10 @@ impl CustomComponent {
                         || character == b'-'),
             "invalid slot name"
         );
-        if matches!(self.kind.as_str(), "text-entry" | "repeatable-entry") {
+        if matches!(
+            self.kind.as_str(),
+            "text-entry" | "repeatable-entry" | "key-value-entry"
+        ) {
             assert!(
                 matches!(
                     name,
