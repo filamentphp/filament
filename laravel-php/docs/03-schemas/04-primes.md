@@ -68,7 +68,7 @@ Image::make('/images/office.jpg', 'Our London office')
     ->alignment(Alignment::Center);
 ```
 
-Start and end follow the text direction; left and right stay physical.
+Images follow the text direction: left aligns like start, and right like end.
 
 Each alignment shortcut accepts a boolean or callback condition; a false condition restores start alignment.
 

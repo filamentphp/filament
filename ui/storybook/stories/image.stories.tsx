@@ -61,7 +61,7 @@ export const SizingAndCropping: Story = {
     ),
 }
 
-/** Logical start/end follow the Direction toolbar; left/right stay physical. */
+/** Every alignment follows the Direction toolbar: left aligns like start, right like end. */
 export const Alignment: Story = {
     render: () => (
         <SchemaStory

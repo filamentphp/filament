@@ -61,6 +61,16 @@ test('standalone images and custom aliases preserve proportions and protect thei
             }),
             type: 'office-image',
         },
+        image('left', {
+            alt: 'Left office',
+            imageWidth: 64,
+            alignment: 'left',
+        }),
+        image('right', {
+            alt: 'Right office',
+            imageWidth: 64,
+            alignment: 'right',
+        }),
         image('avatar', {
             alt: 'Ada Lovelace',
             imageWidth: 64,
@@ -140,6 +150,18 @@ test('standalone images and custom aliases preserve proportions and protect thei
     await expect(
         page.getByRole('img', { name: 'Unavailable' }),
     ).not.toHaveAttribute('src')
+    const offset = (name) =>
+        page
+            .getByRole('img', { name })
+            .evaluate(
+                (image) =>
+                    image.getBoundingClientRect().x -
+                    image.parentElement.getBoundingClientRect().x,
+            )
+    assert.ok((await offset('Right office')) > (await offset('Left office')))
+    await page.evaluate(() => (document.documentElement.dir = 'rtl'))
+    assert.ok((await offset('Left office')) > (await offset('Right office')))
+    await page.evaluate(() => (document.documentElement.dir = 'ltr'))
     await checkAccessibility(page)
 })
 

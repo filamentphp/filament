@@ -328,7 +328,7 @@ schemas.NewImage("/images/team.png", "Team at the launch").
 
 You may also pass a `filament.Alignment` to `Alignment()`.
 
-Start and end follow the text direction; left and right stay physical.
+Images follow the text direction: left aligns like start, and right like end.
 
 <DynamicSetting language="go" methods="Alignment()" expressions="browser" />
 

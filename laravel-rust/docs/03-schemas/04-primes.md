@@ -315,6 +315,8 @@ Image::new("/images/team.png", "The team outside the office")
     .align_center()
 ```
 
+Images follow the text direction: left aligns like start, and right like end.
+
 <DynamicSetting language="rust" methods="alignment()" expressions="browser" />
 
 ### Making an image circular
