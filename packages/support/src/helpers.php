@@ -31,6 +31,7 @@ use Illuminate\View\ComponentSlot;
 use IntlChar;
 use ReflectionClass;
 use Throwable;
+use WeakMap;
 
 if (! function_exists('Filament\Support\encode_key_segments')) {
     function encode_key_segments(string ...$segments): string
@@ -207,7 +208,19 @@ if (! function_exists('Filament\Support\is_app_url')) {
 
         $urlHost = parse_url($url, PHP_URL_HOST);
 
-        return (! $urlHost) || $urlHost === request()->getHost();
+        if (! $urlHost) {
+            return true;
+        }
+
+        // A table can render hundreds of links, and `getHost()` checks the trusted
+        // proxies on every call, so the host is only resolved once per request.
+        /** @var ?WeakMap<Request, string> $requestHosts */
+        static $requestHosts = null;
+        $requestHosts ??= new WeakMap;
+
+        $request = request();
+
+        return $urlHost === ($requestHosts[$request] ??= $request->getHost());
     }
 }
 
