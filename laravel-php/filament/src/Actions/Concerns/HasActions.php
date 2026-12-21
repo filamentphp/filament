@@ -53,13 +53,28 @@ trait HasActions
         return $registered;
     }
 
-    public function getAction(string $name): Action
+    /** @return array<string, Action> */
+    private function registeredActions(): array
     {
         // An override may build fresh actions. Keep their identity stable until `actions()` replaces them.
-        $this->registeredActions ??= new ReflectionMethod($this, 'getActions')->getDeclaringClass()->name === self::class
+        return $this->registeredActions ??= new ReflectionMethod($this, 'getActions')->getDeclaringClass()->name === self::class
             ? $this->actions
             : $this->indexActions($this->getActions());
-        $action = $this->registeredActions[$name] ?? throw new LogicException("Unknown action [{$name}].");
+    }
+
+    /**
+     * @return list<string>
+     *
+     * @internal
+     */
+    public function getRegisteredActionNames(): array
+    {
+        return array_map(strval(...), array_keys($this->registeredActions()));
+    }
+
+    public function getAction(string $name): Action
+    {
+        $action = $this->registeredActions()[$name] ?? throw new LogicException("Unknown action [{$name}].");
 
         return $action->copyForConfiguration()->bindRegistration(function (?Context $context) use ($name, $action): void {
             $registered = ($this->registeredActions[$name] ?? null) === $action;

@@ -12,8 +12,10 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -48,6 +50,8 @@ class Resource
     protected ?Closure $authorizeResourceUsing = null;
 
     protected ?Closure $authorizeRecordUsing = null;
+
+    protected ?Closure $readIdentifierUsing = null;
 
     /** @var list<Attribute | AttributeGroup> | Closure | null */
     protected array | Closure | null $attributes = null;
@@ -429,6 +433,39 @@ class Resource
         return $query;
     }
 
+    public function readIdentifierUsing(?Closure $callback): static
+    {
+        $this->readIdentifierUsing = $callback;
+
+        return $this;
+    }
+
+    public function hasReadIdentifier(): bool
+    {
+        return $this->readIdentifierUsing !== null;
+    }
+
+    public function getReadIdentifier(Model $record): ?string
+    {
+        if ($this->readIdentifierUsing === null) {
+            return null;
+        }
+
+        $version = $this->evaluate($this->readIdentifierUsing, ['record' => $record]);
+
+        if (! is_int($version) && ! is_string($version)) {
+            throw new LogicException('A read identifier must be a string or integer.');
+        }
+
+        $tenant = request()->attributes->get('filament.tenant');
+
+        return hash_hmac('sha256', serialize([
+            request()->route('filamentPanel'), $tenant instanceof Model ? $tenant->getKey() : null,
+            Context::currentUser()?->getAuthIdentifier(), $this->getSlug(), $record::class,
+            $record->getConnection()->getName(), $record->getKey(), $version,
+        ]), Crypt::getKey());
+    }
+
     protected function resolveRecord(int | string $key): ?Model
     {
         $query = $this->scopedQuery();
@@ -436,10 +473,27 @@ class Resource
         return $query->whereKey($key)->first([$query->qualifyColumn('*')]);
     }
 
-    /** @internal */
-    public function resolveActionRecord(int | string $key): Model
+    /**
+     * @param  Builder<Model> | null  $query
+     *
+     * @internal
+     */
+    public function resolveActionRecord(int | string $key, ?Builder $query = null, bool $lock = false): Model
     {
-        return $this->resolveRecord($key) ?? throw (new ModelNotFoundException)->setModel($this->getModel(), [$key]);
+        if ($query === null) {
+            return $this->resolveRecord($key) ?? throw (new ModelNotFoundException)->setModel($this->getModel(), [$key]);
+        }
+
+        if ($lock) {
+            // SQLite ignores `FOR UPDATE`. Reserve the writer before reading, even in a deferred transaction.
+            if ($query->getQuery()->getGrammar() instanceof SQLiteGrammar) {
+                (clone $query)->toBase()->whereRaw('0 = 1')->update([$query->getModel()->getKeyName() => null]);
+            }
+
+            $query->lockForUpdate();
+        }
+
+        return $query->whereKey($key)->firstOrFail([$query->qualifyColumn('*')]);
     }
 
     /** @param list<string> | null $only */

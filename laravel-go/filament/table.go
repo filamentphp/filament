@@ -77,7 +77,7 @@ func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builde
 		}
 
 		// Count each joined model once without comparing columns such as PostgreSQL JSON.
-		return paginateModels(ctx, scope.Reorder().GroupBy(key.Column), key, selection)
+		return paginateModels(ctx, scope.Reorder().GroupBy(key.Column), key, selection, nil)
 	}
 
 	return t

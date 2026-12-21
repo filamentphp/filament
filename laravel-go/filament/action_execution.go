@@ -109,18 +109,29 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 		}
 	}
 
+	identifier, supplied := ctx.mount["readIdentifier"]
+	check := a.recordBinding != nil && (a.recordBinding.required || supplied)
 	run := func(transaction context.Context) (any, error) {
 		here := *ctx
 		here.Context = transaction
 		here.actionReplacement = nil
 		here.actionFeedback = &actionOutcome{}
+		handler := a.handler
+		if check {
+			value, _ := identifier.(string)
+			var err error
+			handler, err = a.recordBinding.checked(&here, value)
+			if err != nil {
+				return nil, err
+			}
+		}
 
 		if a.before != nil {
 			if err := a.before(&here); err != nil {
 				return nil, err
 			}
 		}
-		result, err := a.handler.call(&here, arguments)
+		result, err := handler.call(&here, arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -146,10 +157,13 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 
 	var result any
 	var err error
-	if a.transaction {
+	if a.transaction || check {
 		result, err = runActionTransaction(ctx, run)
 	} else {
 		result, err = run(ctx.Context)
+	}
+	if rejectedStaleRecord(err) {
+		return actionOutcome{outcome: "failure", message: staleRecordMessage}, nil
 	}
 	if err != nil {
 		return resolveActionOutcome(nil, err)
@@ -176,10 +190,11 @@ func markActionUncertain(ctx *Context) {
 
 // TransactionValue reports after-commit failures but returns success. Commit
 // returns the failure so the action can't confirm work that didn't finish.
-func runActionTransaction(ctx *Context, run func(context.Context) (any, error)) (result any, err error) {
+func runActionTransaction[R any](ctx context.Context, run func(context.Context) (R, error)) (result R, err error) {
+	var zero R
 	transaction, err := db.From(ctx).Begin(ctx)
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
 	// Rollback is a no-op after commit and also runs on panic.
 	defer func() {
@@ -190,12 +205,14 @@ func runActionTransaction(ctx *Context, run func(context.Context) (any, error)) 
 
 	result, err = run(transaction.Context(ctx))
 	if err != nil {
-		return nil, err
+		return result, err
 	}
 	if err := transaction.Commit(ctx); err != nil {
-		markActionUncertain(ctx)
+		if here, ok := ctx.(*Context); ok && memoOf(here) != nil && memoOf(here).method != nil {
+			markActionUncertain(here)
+		}
 
-		return nil, err
+		return zero, &web.Error{Status: http.StatusInternalServerError, Err: err}
 	}
 
 	return result, nil

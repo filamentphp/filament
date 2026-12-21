@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::actions::Action;
+use filament::actions::{Action, ActionApi, StaleRecord};
 use filament::forms::TextInput;
 use filament::resources::filters::{Filter, SelectFilter};
 use filament::resources::{
@@ -19,6 +19,7 @@ use filament::tables::{Column, Table, TextColumn};
 use filament::{Context, Page, Panel, Subject};
 use laravel::OrAbort;
 use laravel::auth;
+use laravel::config::database::ConnectionConfig;
 use laravel::db::{self, Decode, Direction, Row, values};
 use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
@@ -265,6 +266,401 @@ fn scoped_projects() -> Resource<Project, User> {
 }
 
 #[laravel::test]
+async fn checked_actions_lock_and_write_on_the_scoped_query_connection() {
+    let app = common::configure([])
+        .with_config(|config, _| {
+            config.database.connections.insert(
+                "organization".to_owned(),
+                ConnectionConfig::new("sqlite::memory:"),
+            );
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        seed().await?;
+        let connection = db::connection("organization")?;
+        connection
+            .schema()
+            .create("projects", |table| {
+                table.id();
+                table.big_integer("organization_id");
+                table.boolean("active");
+                table.string("name");
+                table.string("status");
+                table.big_integer("budget");
+            })
+            .await?;
+        connection
+            .table("projects")
+            .insert(values! {
+                id: 1_u64,
+                organization_id: 7_i64,
+                active: true,
+                name: "Oak",
+                status: "open",
+                budget: 60_i64,
+            })
+            .await?;
+
+        let rename = Action::new("rename")
+            .handler(async |user: &User, project: Project, input: Rename| {
+                assert!(db::connection("organization")?.in_transaction());
+                rename_project(user, project, input).await
+            })
+            .requires_read_identifier(true);
+        let projects = Resource::new(|| Project::query().connection("organization"))
+            .modify_query_using(|user: &User, query| {
+                query.filter(Project::organization_id.eq(user.organization_id))
+            })
+            .read_identifier_using(|project| project.name.clone())
+            .actions([&rename]);
+        let user = editor();
+        let identifier = projects
+            .find(&user, 1)
+            .await?
+            .unwrap()
+            .read_identifier
+            .unwrap();
+        let default = scoped_projects().read_identifier_using(|project| project.name.clone());
+        let other = default
+            .find(&user, 1)
+            .await?
+            .unwrap()
+            .read_identifier
+            .unwrap();
+        assert_ne!(other, identifier);
+        let input = Rename {
+            name: "Birch".to_owned(),
+        };
+        rename
+            .run_with_read_identifier(&projects, &user, 1, input, &identifier)
+            .await?;
+        assert_eq!(Project::find_or_fail(1).await?.name, "Oak");
+        let project = Project::query()
+            .connection("organization")
+            .find_or_fail(1)
+            .await?;
+        assert_eq!(project.name, "Birch");
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the modal and direct calls continue from the shared HTTP cases"
+)]
+async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
+    let action = |name: &str| {
+        Action::new(name)
+            .schema([TextInput::new("name").required(true).max_length(40)])
+            .handler(rename_project)
+    };
+    let private = action("private").api(true).api(false);
+    let reject = Action::new("reject")
+        .schema([TextInput::new("name").required(true)])
+        .handler(
+            async |user: &User, project: Project, input: Rename| -> laravel::Result<()> {
+                rename_project(user, project, input).await?;
+                Err(InvalidInput::new().with("name", "Already taken.").into())
+            },
+        )
+        .api(true);
+    let optional = action("optional").api(
+        ActionApi::new()
+            .result_using(|_, _: &Project| panic!("removed projection"))
+            .input([("name", "name")])
+            .without_result_using(),
+    );
+    let reset = action("reset").api(
+        ActionApi::new()
+            .result_using(|_, project: &Project| Ok(json!({"name": project.name})))
+            .input_using(|_, _| async { panic!("removed input mapper") })
+            .without_input(),
+    );
+    let rename = action("rename").requires_read_identifier(true).api(
+        ActionApi::new()
+            .input([("display_name", "name")])
+            .result_using(|_, project: &Project| Ok(json!({"name":project.name}))),
+    );
+    let calls = Arc::new(AtomicUsize::new(0));
+    let projections = Arc::clone(&calls);
+    let independent = Action::new("independent")
+        .before(|_| async { panic!("UI hook") })
+        .handler(rename_project)
+        .api(
+            ActionApi::new()
+                .input_using(|_, input| async move {
+                    let name = input
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| InvalidInput::new().with("label", "Required."))?;
+                    Ok(Rename {
+                        name: name.to_owned(),
+                    })
+                })
+                .result_using(move |context, project: &Project| {
+                    projections.fetch_add(1, Ordering::SeqCst);
+                    match project.name.as_str() {
+                        "Failed" => context.failure("Failed")?,
+                        "Partial" => context.partial_success("Partial")?,
+                        "Unknown" => context.unknown("Unknown")?,
+                        _ => return Err(InvalidInput::new().with("name", "Private").into()),
+                    }
+                    Ok(Value::Null)
+                }),
+        );
+    let original_resource = Arc::new(scoped_projects().actions([&rename]));
+    let replacement = rename
+        .for_subject(&original_resource)
+        .unwrap()
+        .key("replacement")
+        .handler(rename_project);
+    let projects = Arc::new(
+        scoped_projects()
+            .api(true)
+            .read_identifier_using(|project| project.name.clone())
+            .actions([
+                &private,
+                &reject,
+                &optional,
+                &rename,
+                &independent,
+                &reset,
+                &replacement,
+            ]),
+    );
+    let button = rename
+        .for_subject(&projects)
+        .unwrap()
+        .subject(
+            Subject::of::<Project>().resolve_using(|_| async { Project::find_or_fail(1).await }),
+        )
+        .after(|context| async move { context.partial_success("Saved. Receipt not sent.") });
+    let panel = Panel::new("studio")
+        .resources([Arc::clone(&projects)])
+        .pages([Page::new("edit").content([button])]);
+    let staff = Panel::new("staff").resources([Arc::clone(&projects)]);
+    let app = common::configure([])
+        .with_providers(|providers| {
+            providers.add(panel);
+            providers.add(staff);
+        })
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        seed().await?;
+        let user = editor();
+        let url = "/api/studio/projects/1";
+        let read = async || {
+            let body = app.get(url).acting_as(&user).await.assert_ok().json();
+            body["data"]["meta"]["readIdentifier"].clone()
+        };
+        let original = read().await;
+        assert!(original.is_string());
+        let direct = projects
+            .find(&user, 1)
+            .await?
+            .unwrap()
+            .read_identifier
+            .unwrap();
+        let other = User { id: 12, ..editor() };
+        assert!(
+            optional
+                .run_with_read_identifier(
+                    &projects,
+                    &other,
+                    1,
+                    Rename {
+                        name: "Wrong".to_owned()
+                    },
+                    &direct,
+                )
+                .await
+                .unwrap_err()
+                .is::<StaleRecord>()
+        );
+        let page = app
+            .get("/studio/edit")
+            .acting_as(&user)
+            .header("X-Inertia", "true")
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(
+            page["props"]["page"]["schema"][0]["props"]["arguments"]["readIdentifier"],
+            original
+        );
+        let post = async |user: &User, action: &str, meta: Value| {
+            app.post(format!("{url}/actions/{action}"))
+                .acting_as(user)
+                .header("Content-Type", "application/vnd.api+json")
+                .header("Accept", "application/vnd.api+json")
+                .body(json!({"meta": meta}).to_string())
+                .await
+        };
+        let staff = app
+            .get("/api/staff/projects/1")
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json();
+        let foreign = &staff["data"]["meta"]["readIdentifier"];
+        assert!(foreign.is_string());
+        post(
+            &user,
+            "optional",
+            json!({"input":{"name":"Wrong"},"readIdentifier":foreign}),
+        )
+        .await
+        .assert_status(409);
+        let rejected = post(&user, "reject", json!({"input":{"name":"Rolled back"}}))
+            .await
+            .assert_status(422)
+            .json();
+        assert_eq!(rejected["meta"]["outcome"], "rejected");
+        assert_eq!(
+            rejected["errors"][0]["source"]["pointer"],
+            "/meta/input/name"
+        );
+        assert_eq!(Project::find_or_fail(1).await?.name, "Oak");
+        let unexpected = json!({"input":{"name":"Unexpected"},"readIdentifier": original});
+        post(&user, "replacement", unexpected.clone())
+            .await
+            .assert_status(404);
+        let rejected = post(&user, "rename", unexpected)
+            .await
+            .assert_status(422)
+            .json();
+        assert_eq!(rejected["meta"]["outcome"], "rejected");
+        assert!(rejected["errors"][0].get("source").is_none());
+        let mut saved = json!("Oak");
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../../../conformance/api-actions.json"))?;
+        for case in cases {
+            let mut meta = json!({"input":case.get("input").cloned().unwrap_or_else(||json!({}))});
+            if let Some(identifier) = case["identifier"].as_str() {
+                meta["readIdentifier"] = match identifier {
+                    "current" => read().await,
+                    "original" => original.clone(),
+                    _ => json!(identifier),
+                };
+            }
+            let response = post(&user, case["action"].as_str().unwrap(), meta).await;
+            response.assert_status(u16::try_from(case["status"].as_u64().unwrap()).unwrap());
+            if case.get("outcome").is_some() {
+                let body = response.json();
+                assert_eq!(body["meta"]["outcome"], case["outcome"]);
+                assert_eq!(body["meta"]["result"], case["result"]);
+                assert!(body.get("data").is_none());
+                if let Some(pointer) = case.get("pointer") {
+                    assert_eq!(body["errors"][0]["source"]["pointer"], *pointer);
+                }
+            }
+            if let Some(name) = case.get("saved") {
+                saved = name.clone();
+            }
+            assert_eq!(saved, Project::find_or_fail(1).await?.name);
+        }
+        let submit = async |identifier: Value| {
+            let arguments = json!({
+                "surface": "modal", "key": "modal", "mount": {"readIdentifier": identifier},
+                "request": common::call("form", "submit", json!({}), json!({"name":"Panel"}))
+            });
+            app.post("/studio/edit")
+                .acting_as(&user)
+                .json(common::call("rename", "applySurface", arguments, json!({})))
+                .await
+        };
+        submit(original.clone()).await.assert_ok();
+        assert_eq!(Project::find_or_fail(1).await?.name, "Winter");
+        let feedback = submit(read().await).await.assert_ok().json();
+        assert_eq!(feedback["result"]["outcome"], "partialSuccess");
+        assert_eq!(feedback["result"]["message"], "Saved. Receipt not sent.");
+        assert_eq!(Project::find_or_fail(1).await?.name, "Panel");
+        let input = || Rename {
+            name: "Import".to_owned(),
+        };
+        assert!(
+            rename
+                .run(&projects, &user, 1, input())
+                .await
+                .unwrap_err()
+                .is::<StaleRecord>()
+        );
+        assert!(
+            optional
+                .run_with_read_identifier(&projects, &user, 1, input(), &direct)
+                .await
+                .unwrap_err()
+                .is::<StaleRecord>()
+        );
+        let current = projects
+            .find(&user, 1)
+            .await?
+            .unwrap()
+            .read_identifier
+            .unwrap();
+        let saved: Project = rename
+            .run_with_read_identifier(&projects, &user, 1, input(), &current)
+            .await?;
+        assert_eq!(saved.name, "Import");
+        let viewer = User {
+            editor: false,
+            ..editor()
+        };
+        post(&viewer, "optional", json!({"input":{"name":"Denied"}}))
+            .await
+            .assert_status(403);
+        let outsider = User {
+            organization_id: 9,
+            ..editor()
+        };
+        post(&outsider, "optional", json!({"input":{"name":"Denied"}}))
+            .await
+            .assert_status(404);
+        post(&user, "optional", json!({"input":{}}))
+            .await
+            .assert_status(422);
+        post(&user, "independent", json!({"input":{}}))
+            .await
+            .assert_status(422);
+        for (label, outcome) in [
+            ("Failed", "failure"),
+            ("Partial", "partialSuccess"),
+            ("Unknown", "unknown"),
+        ] {
+            let body = post(&user, "independent", json!({"input":{"label":label}}))
+                .await
+                .assert_ok()
+                .json();
+            assert_eq!(body["meta"], json!({"outcome":outcome,"message":label}));
+        }
+        let committed = json!({"input":{"label":"Committed"},"readIdentifier": read().await});
+        let body = post(&user, "independent", committed)
+            .await
+            .assert_status(500)
+            .json();
+        assert_eq!(body["meta"], json!({"outcome":"unknown"}));
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
+        assert_eq!(Project::find_or_fail(1).await?.name, "Committed");
+        let reset = post(&user, "reset", json!({"input":{"name":"Restored"}}))
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(reset["meta"]["result"], json!({"name":"Restored"}));
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
 async fn a_registered_handler_uses_fresh_scoped_records_without_read_policies_or_ui_hooks() {
     let app = common::configure([]).with_migrations(migrations()).create();
     app.scope(async || {
@@ -457,9 +853,18 @@ async fn a_record_handler_without_input_loads_the_scoped_key_for_both_interfaces
     let archive = Action::new("archive").record_handler(archive_project);
     let sync = Action::new("sync").handler(sync_catalogue);
     let projects = Arc::new(scoped_projects().actions([&archive, &sync]));
-    let button = archive.for_subject(&projects).unwrap().subject(
-        Subject::of::<Project>().resolve_using(|_| async { Project::find_or_fail(1).await }),
-    );
+    let button = archive
+        .for_subject(&projects)
+        .unwrap()
+        .subject(
+            Subject::of::<Project>().resolve_using(|_| async { Project::find_or_fail(1).await }),
+        )
+        .after(|context| async move {
+            assert!(context.parent_subject::<Project>()?.is_none());
+            context.replace_subject(Project::find_or_fail(1).await?)?;
+            assert!(!context.subject::<Project>()?.unwrap().active);
+            Ok(())
+        });
     let panel = Panel::new("studio").pages([Page::new("projects").content([button])]);
     let app = common::configure([panel])
         .with_migrations(migrations())

@@ -2,10 +2,16 @@
 
 mod action;
 mod action_group;
+#[cfg(feature = "database")]
+mod api;
 mod handle;
 
 pub use action::{Action, FormFill, ParentActions, ParentForm};
 pub use action_group::{ActionGroup, ActionGroupItem};
+#[cfg(feature = "database")]
+pub use api::{ActionApi, StaleRecord};
+#[cfg(feature = "database")]
+pub(crate) use api::{ActionResponse, Endpoint};
 pub(crate) use handle::Actions;
 pub use handle::{ActionHandle, Handler, RegisteredAction};
 

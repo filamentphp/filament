@@ -3,6 +3,8 @@
 namespace Filament\Panel\Concerns;
 
 use Closure;
+use Filament\Actions\Action;
+use Filament\Http\ActionController;
 use Filament\Http\AuthenticatePanel;
 use Filament\Http\JsonApi;
 use Filament\Http\OpenApiController;
@@ -22,6 +24,9 @@ trait HasResourceApi
 
     /** @var array<string, Api> */
     private array $resourceApis = [];
+
+    /** @var array<string, array<string, Action>> */
+    private array $apiActions = [];
 
     /** @var list<string> */
     private array $browserPathsUnderApi = [];
@@ -81,12 +86,25 @@ trait HasResourceApi
     {
         $api = $resource->resolveApi();
 
+        foreach ($resource->getRegisteredActionNames() as $name) {
+            $action = $resource->getAction($name);
+            $exposed = $api->isEnabled() && $action->getApi() !== null;
+
+            if ($action->isReadIdentifierRequired() || $exposed) {
+                $action->prepareRecordAction();
+            }
+
+            if ($exposed) {
+                $this->apiActions[$slug][$name] = $action;
+            }
+        }
+
         if (! $api->isEnabled()) {
             return;
         }
 
-        foreach ([$this->id, $slug, ...$api->getLists()] as $segment) {
-            if (! preg_match('/\A[a-zA-Z0-9_-]+\z/', $segment)) {
+        foreach ([$this->id, $slug, ...$api->getLists(), ...array_keys($this->apiActions[$slug] ?? [])] as $segment) {
+            if (! preg_match('/\A[a-zA-Z0-9_-]+\z/', (string) $segment)) {
                 throw new LogicException("Invalid resource API path segment [{$segment}].");
             }
         }
@@ -198,6 +216,7 @@ trait HasResourceApi
             if ($api && match (true) {
                 $key === null => $api->hasDefaultList(),
                 $list === null => $api->hasRecord(),
+                str_starts_with($list, 'actions/') => isset($this->apiActions[$resource][substr($list, 8)]),
                 default => ($key === 'lists') && in_array($list, $api->getLists(), true),
             }) {
                 throw new LogicException("Panel path [{$path}] overlaps a resource API route.");
@@ -209,6 +228,12 @@ trait HasResourceApi
     public function getResourceApi(string $slug): Api
     {
         return clone ($this->resourceApis[$slug] ?? abort(404));
+    }
+
+    /** @internal */
+    public function getApiAction(string $slug, string $name): Action
+    {
+        return ($this->apiActions[$slug][$name] ?? abort(404))->copyForConfiguration();
     }
 
     private function registerResourceApiRoutes(): void
@@ -240,6 +265,11 @@ trait HasResourceApi
                     foreach ($api->getRoutes() as $name => $route) {
                         Route::get($route['path'], ['uses' => ResourceController::class, 'as' => $name])
                             ->setDefaults(isset($route['list']) ? [...$defaults, 'filamentList' => $route['list']] : $defaults);
+                    }
+
+                    foreach (array_keys($this->apiActions[$slug] ?? []) as $name) {
+                        Route::post('{key}/actions/' . $name, ['uses' => ActionController::class, 'as' => 'actions.' . $name])
+                            ->setDefaults([...$defaults, 'filamentAction' => (string) $name]);
                     }
                 });
         }

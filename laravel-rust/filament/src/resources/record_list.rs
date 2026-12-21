@@ -630,7 +630,10 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         let page = query.paginate(list.size).page(self.page).await?;
 
         let checked = |model: &M| {
-            let record = project(model, &attributes)?;
+            let mut record = project(model, &attributes)?;
+            if let ListSource::Resource(resource) = &self.source {
+                record.read_identifier = resource.read_identifier(self.access, model)?;
+            }
             if required
                 .iter()
                 .any(|name| !record.attributes.contains_key(*name))

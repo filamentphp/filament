@@ -1,5 +1,5 @@
 ---
-title: Read-only API
+title: Resource API
 ---
 
 ## Enabling the API
@@ -21,7 +21,7 @@ Panel::make('staff')
     ->register();
 ```
 
-This registers `GET /api/staff/projects/{key}` and `GET /api/staff/projects`. The URL uses the panel ID regardless of the panel's browser path. On a panel with [tenancy](../panels/tenancy), the URL includes the tenant the same way page URLs do, such as `GET /api/staff/{tenant}/projects`. An unknown tenant, or one the user can't access, returns 404. Use letters `a` to `z` or `A` to `Z`, digits, hyphens and underscores in IDs, resource slugs and exposed list names.
+This registers `GET /api/staff/projects/{key}` and `GET /api/staff/projects`. The URL uses the panel ID regardless of the panel's browser path. On a panel with [tenancy](../panels/tenancy), the URL includes the tenant the same way page URLs do, such as `GET /api/staff/{tenant}/projects`. An unknown tenant, or one the user can't access, returns 404. Use letters `a` to `z` or `A` to `Z`, digits, hyphens and underscores in IDs, resource slugs and exposed list and action names.
 
 Configure your guard in the `api` middleware group or `apiMiddleware()`. Filament requires an authenticated user before running the panel's shared `middleware()`. The panel's access and email verification requirements still apply. [Restrict the resource query](overview#restricting-records) to the user's verified organization before Filament counts or retrieves records.
 
@@ -91,7 +91,130 @@ You may replace settings inferred from the table. The resource's access rules, e
 
 Modify the supplied `RecordList` in each callback. You may request the current `$user` and container services. Use `recordOnly(null)`, `defaultList(true)` or `modifyListUsing('active', null)` to restore the corresponding defaults.
 
+## Exposing a record action
+
+Call `api()` on a [shared action](../actions/overview#sharing-an-action-across-interfaces) as well as its resource. For example, register this action on the `orders` resource to expose `POST /api/staff/orders/{key}/actions/refund`:
+
+```php
+use App\Actions\RefundOrder;
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+
+public function getActions(): array
+{
+    return [
+        Action::make('refund')
+            ->schema([
+                TextInput::make('amount')
+                    ->integer()
+                    ->minValue(1)
+                    ->required(),
+                TextInput::make('reason')
+                    ->required(),
+            ])
+            ->api()
+            ->action(RefundOrder::class),
+    ];
+}
+```
+
+`RefundOrder` receives the scoped order, the authenticated user and the validated input. Authorize the refund and check the refundable balance in the handler. The API skips the button's authorization, confirmation, hooks, rate limit, notifications and redirects.
+
+Send `Content-Type: application/vnd.api+json` and `Accept: application/vnd.api+json`. For a refund of 2,500 cents, send:
+
+```json
+{
+    "meta": {
+        "input": { "amount": 2500, "reason": "Damaged item" }
+    }
+}
+```
+
+By default, the API uses the registered action's fields, server validation and submission transformations. Changes to that schema also affect the API. Customizing a button copy doesn't change the route. Before registration, call `api()` again to restore the defaults or `api(false)` to remove exposure.
+
+### Mapping inputs and results
+
+Use `input()` to rename fields and map validation errors back to the request. List every field once. Use `resultUsing()` to return only information the caller may see. Without it, the handler's return value stays on the server.
+
+```php
+use Filament\Actions\Action;
+use Filament\Actions\ActionApi;
+
+function exposeRefund(Action $refund): Action
+{
+    return $refund
+        ->api(static fn (ActionApi $api) => $api
+            ->input(['amount_cents' => 'amount', 'reason'])
+            ->resultUsing(static function (Action $action, array $result): array {
+                if (! $result['receipt_sent']) {
+                    $action->partialSuccess('Refund issued. Receipt not sent.');
+                }
+
+                return ['refund_id' => $result['id']];
+            }));
+}
+```
+
+An error on `amount` returns `422` with `errors[0].source.pointer` set to `/meta/input/amount_cents`. Errors without a matching input apply to the whole action.
+
+Use `inputUsing()` to validate and map an independent request, including for an action without a UI. Supply this callback for dynamic schemas, layouts, hidden inputs, uploads or collections instead of inferring fields:
+
+```php
+use Filament\Actions\ActionApi;
+
+ActionApi::make()
+    ->inputUsing(static function (array $data): array {
+        $input = validator($data, [
+            'amount_cents' => ['required', 'integer', 'min:1'],
+            'reason' => ['required', 'string'],
+        ])->validate();
+
+        return ['amount' => $input['amount_cents'], 'reason' => $input['reason']];
+    });
+```
+
+Use `input(null)` to restore field inference or `resultUsing(null)` to keep the result private. Each leaves the other setting alone.
+
+### Rejecting stale records
+
+Use `readIdentifierUsing()` to choose which changes invalidate a read. Return a string or integer. For example, invalidate a refund when the amount already refunded changes:
+
+```php
+use App\Models\Order;
+use Filament\Resources\Resource;
+
+Resource::make(Order::class)
+    ->readIdentifierUsing(static fn (Order $record): int => $record->refunded_amount)
+    ->api();
+```
+
+Copy `data.meta.readIdentifier` from the record response into `meta.readIdentifier` beside `input`. The identifier belongs to the caller, panel, tenant, resource and record.
+
+Add `->requiresReadIdentifier()` to the refund action before registration to require an identifier for every caller. The button then sends it automatically. Pass `false` before registration to make it optional again.
+
+When an identifier is required or supplied, Filament locks the scoped record and checks the identifier inside the write transaction. A missing required identifier or a string that no longer matches returns `409`. A non-string returns `400`. Read the record again and review the change before submitting a new request.
+
+### Handling the outcome
+
+Read `meta.outcome` before acting on `meta.result`, even on a `200` response. A normal return reports `success`. The API runs the handler in a database transaction. Validation errors and stale reads roll it back and report `rejected`.
+
+In `resultUsing()`, use `failure()` if nothing completed, `partialSuccess()` if only some work completed, or `unknown()` if you can't confirm what happened. Reporting an outcome doesn't undo the handler's writes or a refund sent to a payment provider.
+
+```json
+{
+    "meta": {
+        "outcome": "partialSuccess",
+        "message": "Refund issued. Receipt not sent.",
+        "result": { "refund_id": "rf_123" }
+    }
+}
+```
+
+If the response is lost, unreadable or reports `unknown`, check the result before continuing. Never automatically repeat an uncertain write. A later `404` doesn't tell you whether the first attempt succeeded.
+
 ## Generating an OpenAPI document
+
+The generated document describes reads only.
 
 Add `openApi()` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:
 

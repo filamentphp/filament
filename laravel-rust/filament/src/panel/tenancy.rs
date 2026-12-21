@@ -413,9 +413,18 @@ impl Middleware for IdentifyTenant {
 pub(crate) struct Verified {
     pub(crate) panel: Arc<Settings>,
     pub(crate) model: Instance,
+    pub(crate) key: String,
 }
 
 impl Verified {
+    fn new<T: Model>(panel: &Arc<Settings>, tenant: &T) -> Self {
+        Self {
+            panel: Arc::clone(panel),
+            model: Arc::new(tenant.clone()),
+            key: T::META.key.get(tenant).to_string(),
+        }
+    }
+
     pub(crate) fn current() -> Option<Self> {
         Self::slot()?.get().cloned()
     }
@@ -568,10 +577,7 @@ async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
         return Err(laravel::abort(404));
     }
 
-    let verified = Verified {
-        panel: Arc::clone(panel),
-        model: Arc::new(tenant.clone()),
-    };
+    let verified = Verified::new(panel, &tenant);
     if api {
         verified.remember(request)?;
         request.extensions_mut().insert(tenant);

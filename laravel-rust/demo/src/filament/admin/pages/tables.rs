@@ -116,15 +116,15 @@ async fn load_projects(
         .into_iter()
         .skip(((options.page - 1) * options.per_page) as usize)
         .take(options.per_page as usize)
-        .map(|(key, name, status, team)| Record {
-            key: key.to_owned(),
-            attributes: [
-                ("name".to_owned(), name.into()),
-                ("status".to_owned(), status.into()),
-                ("team".to_owned(), team.into()),
-            ]
-            .into_iter()
-            .collect(),
+        .map(|(key, name, status, team)| {
+            Record::new(
+                key.to_owned(),
+                [
+                    ("name", name.into()),
+                    ("status", status.into()),
+                    ("team", team.into()),
+                ],
+            )
         })
         .collect();
     Ok(Paginator::new(rows, total, options.per_page, options.page))

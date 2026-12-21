@@ -271,6 +271,21 @@ impl Context {
         )
     }
 
+    // A scoped re-read refreshes the current subject, not a child. The owner still
+    // publishes the same pending replacement only after the write succeeds.
+    #[cfg(feature = "database")]
+    pub(crate) fn with_fresh_record<M: Send + Sync + 'static>(mut self, model: M) -> Self {
+        self.subject = Some(Arc::new(Scope {
+            subject_type: TypeId::of::<M>(),
+            instance: Mutex::new(InstanceState {
+                value: Some(Arc::new(model)),
+                ..InstanceState::default()
+            }),
+            parent: self.subject.as_ref().and_then(|scope| scope.parent.clone()),
+        }));
+        self
+    }
+
     pub(crate) fn for_instance(&self, subject_type: TypeId, value: Option<Instance>) -> Self {
         self.with_subject(Some(Arc::new(Scope {
             subject_type,

@@ -29,11 +29,21 @@ namespace App\Models {
     /** @property string $name */
     class Project extends Model {}
 
+    /** @property int $refunded_amount */
+    class Order extends Model {}
+
     class Task extends Model {}
 
     class Category extends Model {}
 
     class Comment extends Model {}
+}
+
+namespace App\Actions {
+    interface RefundOrder
+    {
+        public function __invoke(\App\Models\Order $record, array $data, \App\Models\User $user): array;
+    }
 }
 
 namespace App\Enums {

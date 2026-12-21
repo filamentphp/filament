@@ -13,6 +13,8 @@ use crate::Panel;
 #[cfg(feature = "database")]
 use crate::resources::Resource;
 use crate::schemas::Method;
+#[cfg(feature = "database")]
+use crate::{Context, actions::StaleRecord, context::ActionStop, forms::BoxFuture};
 
 /// The handler's signature determines where its action can be registered.
 pub trait Handler<S> {}
@@ -30,8 +32,8 @@ impl<F, A, M: Model, I, R> Handler<((A, M), (I,), R)> for F where
 /// The typed entry point returned by [`Action::handler`].
 #[derive(Debug)]
 pub struct ActionHandle<F, S> {
-    action: Arc<Action>,
-    handler: Arc<F>,
+    pub(super) action: Arc<Action>,
+    pub(super) handler: Arc<F>,
     signature: PhantomData<fn() -> S>,
 }
 
@@ -122,8 +124,34 @@ where
         key: M::Key,
     ) -> laravel::Result<R> {
         self.require(resource)?;
-        let model = resource.action_record(access, key).await?;
-        (self.handler)(access, model).await
+        resource
+            .with_action_record(
+                access,
+                key,
+                self.action.requires_read_identifier,
+                None,
+                async |model| (self.handler)(access, model).await,
+            )
+            .await
+    }
+
+    /// Runs only if the scoped record still matches this read.
+    ///
+    /// # Errors
+    /// Returns registration, lookup, freshness and handler errors.
+    pub async fn run_with_read_identifier(
+        &self,
+        resource: &Resource<M, A>,
+        access: &A,
+        key: M::Key,
+        identifier: &str,
+    ) -> laravel::Result<R> {
+        self.require(resource)?;
+        resource
+            .with_action_record(access, key, true, Some(identifier), async |model| {
+                (self.handler)(access, model).await
+            })
+            .await
     }
 }
 
@@ -144,13 +172,66 @@ where
         input: I,
     ) -> laravel::Result<R> {
         self.require(resource)?;
-        let model = resource.action_record(access, key).await?;
-        (self.handler)(access, model, input).await
+        resource
+            .with_action_record(
+                access,
+                key,
+                self.action.requires_read_identifier,
+                None,
+                async |model| (self.handler)(access, model, input).await,
+            )
+            .await
+    }
+
+    /// Runs only if the scoped record still matches this read.
+    ///
+    /// # Errors
+    /// Returns registration, lookup, freshness and handler errors.
+    pub async fn run_with_read_identifier(
+        &self,
+        resource: &Resource<M, A>,
+        access: &A,
+        key: M::Key,
+        input: I,
+        identifier: &str,
+    ) -> laravel::Result<R> {
+        self.require(resource)?;
+        resource
+            .with_action_record(access, key, true, Some(identifier), async |model| {
+                (self.handler)(access, model, input).await
+            })
+            .await
+    }
+}
+
+#[cfg(feature = "database")]
+type Identifier = Arc<dyn Fn(&Context) -> BoxFuture<'_, Option<String>> + Send + Sync>;
+
+#[cfg(feature = "database")]
+#[derive(Clone)]
+pub(super) struct RecordBinding {
+    pub(super) identifier: Identifier,
+    pub(super) wrap: Arc<dyn Fn(Method, bool) -> Method + Send + Sync>,
+}
+
+#[cfg(feature = "database")]
+impl std::fmt::Debug for RecordBinding {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RecordBinding")
+            .finish_non_exhaustive()
     }
 }
 
 #[cfg(feature = "database")]
 impl<F, A: Authenticatable, M: Model, Input, R> ActionHandle<F, ((A, M), Input, R)> {
+    /// Requires a current read identifier for every invocation, including direct calls.
+    #[must_use]
+    pub fn requires_read_identifier(mut self, required: bool) -> Self {
+        Arc::make_mut(&mut self.action).requires_read_identifier = required;
+        self
+    }
+
     /// Binds a copy to the signed-in user, current subject's key and validated form input.
     /// The handler's native result stays on the server.
     ///
@@ -163,21 +244,104 @@ impl<F, A: Authenticatable, M: Model, Input, R> ActionHandle<F, ((A, M), Input, 
     {
         self.require(resource.as_ref())?;
         let is_registered = resource.registration(Arc::clone(&self.action));
-        let resource = Arc::clone(resource);
         let handler = Arc::clone(&self.handler);
-        let method = Method::write(move |context, input: Data| {
-            let resource = Arc::clone(&resource);
+        let method = Method::write(move |mut context, input: Data| {
             let handler = Arc::clone(&handler);
             async move {
                 let user = context.request().user::<A>().await?.or_abort(401)?;
+                // A hook's pending replacement must not retarget the checked handler.
+                context.replacement = None;
                 let subject = context.subject::<M>()?.or_abort(404)?;
-                let key = M::META.key.get(&subject).clone();
-                let model = resource.action_record(&user, key).await?;
-                handler.invoke(&user, (model,), input).await?;
+                handler.invoke(&user, ((*subject).clone(),), input).await?;
                 Ok(())
             }
         });
-        Ok(self.action.bind(method, is_registered))
+        let mut action = self.action.bind(method, is_registered);
+        let required = action.requires_read_identifier;
+        let source = Arc::clone(resource);
+        let resource = Arc::clone(resource);
+        action.record = Some(RecordBinding {
+            identifier: Arc::new(move |context| {
+                let resource = Arc::clone(&source);
+                Box::pin(async move {
+                    let Some(subject) = context.subject::<M>()? else {
+                        return Ok(None);
+                    };
+                    let user = context.request().user::<A>().await?.or_abort(401)?;
+                    resource.read_identifier(&user, &subject)
+                })
+            }),
+            wrap: Arc::new(move |method, validated| {
+                let resource = Arc::clone(&resource);
+                Method {
+                    mode: method.mode,
+                    validate_parent: method.validate_parent,
+                    function: Arc::new(move |context, arguments| {
+                        let resource = Arc::clone(&resource);
+                        let method = method.clone();
+                        Box::pin(async move {
+                            let user = context.request().user::<A>().await?.or_abort(401)?;
+                            let subject = context.subject::<M>()?.or_abort(404)?;
+                            let key = M::META.key.get(&subject).clone();
+                            let mount = if validated {
+                                context.arguments()
+                            } else {
+                                &arguments
+                            };
+                            let identifier = mount
+                                .get("readIdentifier")
+                                .map(|value| value.as_str().unwrap_or_default().to_owned());
+                            let mut completed = false;
+                            let result = resource
+                                .with_action_record(
+                                    &user,
+                                    key,
+                                    required,
+                                    identifier.as_deref(),
+                                    async |model| {
+                                        let result = method
+                                            .call(context.with_fresh_record(model), arguments)
+                                            .await;
+                                        // Feedback is a normal return. A halt or cancellation
+                                        // interrupts the lifecycle and rolls back the write.
+                                        match result {
+                                            Err(error)
+                                                if matches!(
+                                                    error.downcast_ref::<ActionStop>(),
+                                                    None | Some(
+                                                        ActionStop::Halt | ActionStop::Cancel
+                                                    )
+                                                ) =>
+                                            {
+                                                Err(error)
+                                            }
+                                            result => {
+                                                completed = true;
+                                                Ok(result)
+                                            }
+                                        }
+                                    },
+                                )
+                                .await;
+                            match result {
+                                Err(error) if completed => {
+                                    laravel::report(error);
+                                    Err(ActionStop::Unknown(
+                                        "Check the result before continuing.".to_owned(),
+                                    )
+                                    .into())
+                                }
+                                Err(error) if error.is::<StaleRecord>() => {
+                                    Err(ActionStop::Failure(StaleRecord.to_string()).into())
+                                }
+                                result => result?,
+                            }
+                        })
+                    }),
+                }
+            }),
+        });
+        Ok(action)
     }
 }
 
@@ -298,6 +462,11 @@ impl<A: 'static, M: Model> UserActionSource<A> for Arc<Resource<M, A>> {
 pub struct Actions(BTreeMap<String, Arc<Action>>);
 
 impl Actions {
+    #[cfg(feature = "database")]
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &Arc<Action>)> {
+        self.0.iter()
+    }
+
     pub(crate) fn new<Owner, const N: usize>(handles: [&dyn RegisteredAction<Owner>; N]) -> Self {
         let mut actions = BTreeMap::new();
         for handle in handles {
@@ -321,7 +490,7 @@ impl Actions {
     pub(crate) fn get(&self, name: &str) -> laravel::Result<Action> {
         self.0
             .get(name)
-            .map(|action| (**action).clone())
+            .map(|action| action.placement())
             .ok_or_else(|| laravel::Error::msg(format!("unknown action [{name}]")))
     }
 }

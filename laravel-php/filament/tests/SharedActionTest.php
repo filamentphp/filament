@@ -4,8 +4,11 @@ namespace Shared;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionApi;
+use Filament\Actions\StaleRecord;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
+use Filament\Http\JsonApi;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\RecordList;
@@ -14,6 +17,7 @@ use Filament\Schemas\Components\Modal;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\GenericUser;
+use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Contracts\Validation\Factory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -102,6 +106,14 @@ class RenameProject
     }
 }
 
+class ArchiveProject
+{
+    public function __invoke(Project $record): bool
+    {
+        return $record->name !== 'Original' && $record->delete();
+    }
+}
+
 class SyncCatalogue
 {
     public function __invoke(array $data, User $user): int
@@ -115,6 +127,14 @@ class CompareMembers
     public function __invoke(Member $record, Organization $organization, Member $user): array
     {
         return [$record->getKey(), $organization->getKey(), $user->getKey()];
+    }
+}
+
+class CurrentMember
+{
+    public function __invoke(#[CurrentUser] Member $actor): Member
+    {
+        return $actor;
     }
 }
 
@@ -140,6 +160,179 @@ beforeEach(function (): void {
                 ->schema([TextInput::make('name')->required()->maxLength(80)])
                 ->action(RenameProject::class),
         ]);
+});
+
+it('runs the same project action over HTTP and rejects stale modal submissions', function (): void {
+    $this->actingAs($this->editor);
+    $rename = $this->projects->getActions()[0];
+    $this->projects->authorizeRecordUsing(static fn (): bool => true)
+        ->api()
+        ->readIdentifierUsing(static fn (Project $record): string => $record->name)
+        ->actions([
+            (clone $rename)->key('private')->api()->api(false),
+            (clone $rename)->key('optional')->api(),
+            $rename->requiresReadIdentifier()->api(static fn (ActionApi $api) => $api
+                ->input(['display_name' => 'name'])
+                ->resultUsing(static fn (Project $result): array => ['name' => $result->name])),
+        ]);
+    $button = $this->projects->getAction('rename')->subject(static fn (): Project => Project::findOrFail(42));
+    Panel::make('studio')->resources([$this->projects])->pages([Page::make('edit')->content([$button])])->register();
+    $url = '/api/studio/projects/42';
+    $read = fn () => $this->get($url)->assertOk()->json('data.meta.readIdentifier');
+    $original = $read();
+    expect($original)->toBeString()->not->toBeEmpty();
+    $arguments = $this->get('/studio/edit', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.arguments');
+    expect($arguments['readIdentifier'])->toBe($original);
+    $saved = 'Original';
+
+    foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/api-actions.json'), true, flags: JSON_THROW_ON_ERROR) as $case) {
+        $meta = ['input' => (object) ($case['input'] ?? [])];
+
+        if (isset($case['identifier'])) {
+            $meta['readIdentifier'] = match ($case['identifier']) {
+                'current' => $read(),
+                'original' => $original,
+                default => $case['identifier'],
+            };
+        }
+
+        $response = $this->postJson($url . '/actions/' . $case['action'], ['meta' => $meta], ['Accept' => JsonApi::MEDIA_TYPE, 'Content-Type' => JsonApi::MEDIA_TYPE])->assertStatus($case['status']);
+
+        if (isset($case['outcome'])) {
+            $response->assertJsonPath('meta.outcome', $case['outcome'])->assertJsonPath('meta.result', $case['result'] ?? null)->assertJsonMissingPath('data');
+        }
+
+        if (isset($case['pointer'])) {
+            $response->assertJsonPath('errors.0.source.pointer', $case['pointer']);
+        }
+
+        $saved = $case['saved'] ?? $saved;
+        expect(DB::table('projects')->value('name'))->toBe($saved);
+    }
+
+    $submit = fn (array $mount) => $this->postJson('/studio/edit', [
+        'component' => 'rename', 'method' => 'applySurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => $mount, 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['name' => 'Panel'], 'arguments' => (object) [],
+        ]],
+    ]);
+    $submit($arguments)->assertOk();
+    expect(DB::table('projects')->value('name'))->toBe('Winter');
+    $submit(['readIdentifier' => $read()])->assertOk();
+    expect(DB::table('projects')->value('name'))->toBe('Panel');
+    expect(fn () => $button->run(42, ['name' => 'Import'], $original))->toThrow(StaleRecord::class);
+    expect(fn () => $button->requiresReadIdentifier(false))->toThrow(LogicException::class, 'before registering');
+});
+
+it('locks the project on the connection selected by the resource', function (): void {
+    $this->actingAs($this->editor);
+    config(['database.connections.organization' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+    $connection = DB::connection('organization');
+    $connection->statement('create table projects (id integer primary key, name text)');
+    $connection->table('projects')->insert(['id' => 42, 'name' => 'Original']);
+    $projects = new class(Project::class) extends Resource
+    {
+        protected function getEloquentQuery(): Builder
+        {
+            return Project::on('organization');
+        }
+    };
+    $projects->actions($this->projects->getActions())
+        ->authorizeRecordUsing(static fn (): bool => true)
+        ->readIdentifierUsing(static fn (Project $record): string => $record->name);
+    $identifier = $projects->find(42)->readIdentifier;
+    expect($identifier)->not->toBe($projects->getReadIdentifier(Project::findOrFail(42)));
+    Project::retrieved(static function (Project $project): void {
+        expect($project->getConnection()->transactionLevel())->toBeGreaterThan(0);
+    });
+    $projects->getAction('rename')->run(42, ['name' => 'Changed'], $identifier);
+    expect($connection->table('projects')->value('name'))->toBe('Changed')
+        ->and(DB::table('projects')->value('name'))->toBe('Original');
+});
+
+it('keeps HTTP input and outcomes independent of UI hooks and never repeats an uncertain write', function (): void {
+    $calls = 0;
+    Project::saved(static function (Project $project) use (&$calls): void {
+        $calls++;
+
+        if ($project->name === 'Rejected') {
+            throw ValidationException::withMessages(['title' => 'Choose another name.']);
+        }
+    });
+    $fail = static fn () => throw new LogicException('Unexpected UI hook.');
+    $action = Action::make('rename')->action(RenameProject::class)->before($fail)->after($fail)
+        ->successRedirectUrl('/private')
+        ->api(static fn (ActionApi $api) => $api
+            ->inputUsing(static function (array $data, Project $project): array {
+                expect($project->getKey())->toBe(42);
+                abort_if($data['title'] === 'Denied', 403);
+                $validated = validator($data, ['title' => 'required|string|max:20'])->validate();
+
+                return ['name' => $validated['title']];
+            })
+            ->resultUsing(static function (Project $result, Action $action): array {
+                if ($result->name === 'Lost') {
+                    throw ValidationException::withMessages(['private' => 'Internal response error.']);
+                }
+
+                $action->partialSuccess('Saved. Notification failed.');
+
+                return ['title' => $result->name];
+            }));
+    $this->projects->actions([$action])->api();
+    Panel::make('studio')->resources([$this->projects])->pages([])->register();
+    $post = fn (string $title) => $this->postJson('/api/studio/projects/42/actions/rename', ['meta' => ['input' => ['title' => $title]]], [
+        'Accept' => JsonApi::MEDIA_TYPE, 'Content-Type' => JsonApi::MEDIA_TYPE,
+    ]);
+    $post('Guest')->assertUnauthorized();
+    $this->actingAs(new User(8, true));
+    $post('Other tenant')->assertNotFound();
+    $this->actingAs(new User(7, false));
+    $post('Viewer')->assertForbidden();
+    $this->actingAs($this->editor);
+    $post('Denied')->assertForbidden();
+    $post(str_repeat('A', 21))->assertUnprocessable()->assertJsonPath('errors.0.source.pointer', '/meta/input/title');
+    expect($calls)->toBe(0);
+    $post('Rejected')->assertUnprocessable()->assertJsonPath('meta.outcome', 'rejected');
+    expect($calls)->toBe(1)->and(DB::table('projects')->value('name'))->toBe('Original');
+    $post('Summer')->assertOk()->assertExactJson(['meta' => [
+        'outcome' => 'partialSuccess', 'message' => 'Saved. Notification failed.', 'result' => ['title' => 'Summer'],
+    ]]);
+    $post('Lost')->assertStatus(500)->assertJsonPath('meta.outcome', 'unknown')->assertDontSee('Internal response error.');
+    expect($calls)->toBe(3)->and(DB::table('projects')->value('name'))->toBe('Lost');
+});
+
+it('reports a confirmed failure without exposing the native result', function (): void {
+    $this->actingAs($this->editor);
+    $this->projects->api()->actions([
+        Action::make('archive')->action(ArchiveProject::class)
+            ->api(static fn (ActionApi $api) => $api->resultUsing(static function (bool $result, Action $action): void {
+                if (! $result) {
+                    $action->failure('The original project cannot be archived.');
+                }
+            })),
+    ]);
+    Panel::make('studio')->resources([$this->projects])->pages([])->register();
+    $this->postJson('/api/studio/projects/42/actions/archive', ['meta' => ['input' => (object) []]], [
+        'Accept' => JsonApi::MEDIA_TYPE, 'Content-Type' => JsonApi::MEDIA_TYPE,
+    ])->assertOk()->assertExactJson(['meta' => ['outcome' => 'failure', 'message' => 'The original project cannot be archived.']]);
+    expect(DB::table('projects')->count())->toBe(1);
+});
+
+it('binds read identifiers to the original record and caller even when optional', function (): void {
+    $this->actingAs($this->editor);
+    DB::table('projects')->insert(['id' => 43, 'organization' => 7, 'name' => 'Original']);
+    $this->projects->authorizeRecordUsing(static fn (): bool => true)
+        ->readIdentifierUsing(static fn (Project $record): string => $record->name);
+    $rename = $this->projects->getAction('rename');
+    $identifier = $this->projects->find(42)->readIdentifier;
+    expect(fn () => $rename->run(43, ['name' => 'Wrong'], $identifier))->toThrow(StaleRecord::class);
+    $other = new User(7, true);
+    $other->id = 12;
+    $this->actingAs($other);
+    expect(fn () => $rename->run(42, ['name' => 'Wrong'], $identifier))->toThrow(StaleRecord::class);
+    $this->actingAs($this->editor);
+    expect($rename->run(42, ['name' => 'Right'], $identifier)->name)->toBe('Right');
 });
 
 it('runs against a fresh scoped record independently of reads and UI hooks', function (): void {
@@ -184,6 +377,15 @@ it('rejects duplicate names across class and instance action definitions', funct
     $projects = ProjectResource::make()->actions([Action::make('rename')]);
 
     expect(fn () => $projects->getAction('rename'))->toThrow(LogicException::class, 'duplicate action name');
+});
+
+it('does not expose a handler that only receives the `CurrentUser` as a record action', function (): void {
+    $members = Resource::make(Member::class)->api()->actions([
+        Action::make('current')->api()->action(CurrentMember::class),
+    ]);
+
+    expect(fn () => Panel::make('studio')->resources([$members])->pages([])->register())
+        ->toThrow(LogicException::class, 'accepts the resource record');
 });
 
 it('distinguishes the authenticated `$user` from the scoped `$record` of the same type', function (): void {

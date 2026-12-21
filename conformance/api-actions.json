@@ -1,0 +1,12 @@
+[
+    {"action":"private", "status":404},
+    {"action":"rename", "input":{"display_name":"Missing"}, "status":409, "outcome":"rejected"},
+    {"action":"optional", "identifier":"invalid", "input":{"name":"Changed"}, "status":409, "outcome":"rejected"},
+    {"action":"rename", "identifier":"current", "input":{"display_name":""}, "status":422, "outcome":"rejected", "pointer":"/meta/input/display_name"},
+    {"action":"rename", "identifier":"current", "input":{"display_name":"New", "name":"Unexpected"}, "status":422, "outcome":"rejected"},
+    {"action":"rename", "identifier":"current", "input":{"display_name":"ADMIN"}, "status":422, "outcome":"rejected", "pointer":"/meta/input/display_name"},
+    {"action":"rename", "identifier":"current", "input":{"display_name":" Spring "}, "status":200, "outcome":"success", "result":{"name":"Spring"}, "saved":"Spring"},
+    {"action":"rename", "identifier":"original", "input":{"display_name":"Overwrite"}, "status":409, "outcome":"rejected"},
+    {"action":"optional", "input":{"name":"Autumn"}, "status":200, "outcome":"success", "saved":"Autumn"},
+    {"action":"rename", "identifier":"current", "input":{"display_name":"Winter"}, "status":200, "outcome":"success", "result":{"name":"Winter"}, "saved":"Winter"}
+]

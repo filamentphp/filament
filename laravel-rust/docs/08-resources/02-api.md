@@ -1,5 +1,5 @@
 ---
-title: Read-only API
+title: Resource API
 ---
 
 ## Enabling the API
@@ -102,7 +102,189 @@ Api::new()
 
 Use `without_record_only()`, `default_list(true)` or `without_modify_list_using("active")` to restore the corresponding defaults.
 
+## Exposing a record action
+
+Call `api(true)` on a [shared action](../actions/overview#sharing-an-action-across-interfaces) as well as its resource. For example, add a refund to the [scoped](overview#restricting-records) `orders` resource on the `staff` panel to expose `POST /api/staff/orders/{key}/actions/refund`:
+
+```rust
+use filament::actions::Action;
+use filament::forms::TextInput;
+use filament::resources::Resource;
+use laravel::validation::InvalidInput;
+
+use crate::models::User;
+
+fn expose(orders: Resource<Order, User>) -> Resource<Order, User> {
+    let refund = Action::new("refund")
+        .schema([
+            TextInput::new("amount")
+                .integer()
+                .min_value(1)
+                .required(true),
+            TextInput::new("reason")
+                .required(true),
+        ])
+        .handler(refund_order)
+        .api(true);
+
+    orders
+        .actions([&refund])
+        .api(true)
+}
+
+#[laravel::model::model]
+struct Order { id: u64, organization_id: u64, refundable_cents: i64, refund_reason: String }
+
+#[derive(serde::Deserialize)]
+struct Refund { amount: i64, reason: String }
+
+async fn refund_order(user: &User, mut order: Order, input: Refund) -> laravel::Result<()> {
+    if !user.editor || user.organization_id != order.organization_id {
+        return Err(laravel::abort(403));
+    }
+    if !(1..=order.refundable_cents).contains(&input.amount) {
+        return Err(InvalidInput::new().with("amount", "Enter a refundable amount.").into());
+    }
+    if input.reason.trim().is_empty() {
+        return Err(InvalidInput::new().with("reason", "Enter a reason.").into());
+    }
+
+    let remaining = order.refundable_cents - input.amount;
+    order.update()
+        .refundable_cents(remaining)
+        .refund_reason(input.reason)
+        .await?;
+    Ok(())
+}
+```
+
+Authorize the refund and check the refundable balance in `refund_order()`. The API skips the button's authorization, confirmation, hooks, rate limit, notifications and redirects.
+
+Send `Content-Type: application/vnd.api+json` and `Accept: application/vnd.api+json`. For a refund of 2,500 cents, send:
+
+```json
+{
+    "meta": {
+        "input": { "amount": 2500, "reason": "Damaged item" }
+    }
+}
+```
+
+By default, the API uses the registered action's fields, server validation and submission transformations. Changes to that schema also affect the API. Customizing a button copy doesn't change the route. Pass `api(false)` before registration to remove exposure and reset the action's API settings.
+
+### Mapping inputs and results
+
+Use `input()` to rename fields and map validation errors back to the request. List every field once. Use `result_using()` to return only information the caller may see. Without it, the handler's return value stays on the server.
+
+For example, if your handler returns a receipt, pass the following `ActionApi` to `api()` instead of `true`:
+
+```rust
+use filament::actions::ActionApi;
+use serde_json::json;
+
+struct Receipt {
+    id: String,
+    sent: bool,
+}
+
+fn refund_api<Input>() -> ActionApi<Input, Receipt> {
+    ActionApi::new()
+        .input([("amount_cents", "amount"), ("reason", "reason")])
+        .result_using(|context, receipt: &Receipt| {
+            if !receipt.sent {
+                context.partial_success("Refund issued. Receipt not sent.")?;
+            }
+
+            Ok(json!({"refund_id": receipt.id}))
+        })
+}
+```
+
+An error on `amount` returns `422` with `errors[0].source.pointer` set to `/meta/input/amount_cents`. Errors without a matching input apply to the whole action.
+
+Use `input_using()` to validate and map an independent request, including for an action without a UI. Supply this callback for dynamic schemas, layouts, hidden inputs, uploads or collections instead of inferring fields:
+
+```rust
+use filament::actions::ActionApi;
+use laravel::validation::InvalidInput;
+use serde::Deserialize;
+use serde_json::Value;
+
+#[derive(Deserialize)]
+struct Refund {
+    amount: i64,
+    reason: String,
+}
+
+fn refund_api<Output>() -> ActionApi<Refund, Output> {
+    ActionApi::new()
+        .input_using(|_, input| async move {
+            let amount = input.get("amount_cents")
+                .and_then(Value::as_i64)
+                .filter(|amount| *amount > 0)
+                .ok_or_else(|| InvalidInput::new().with("amount_cents", "Enter a positive amount."))?;
+            let reason = input.get("reason")
+                .and_then(Value::as_str)
+                .filter(|reason| !reason.trim().is_empty())
+                .ok_or_else(|| InvalidInput::new().with("reason", "Enter a reason."))?;
+
+            Ok(Refund { amount, reason: reason.to_owned() })
+        })
+}
+```
+
+Use `without_input()` to restore inferred fields or `without_result_using()` to keep the result private.
+
+### Rejecting stale records
+
+Use `read_identifier_using()` to choose which changes invalidate a read. Return a string or integer. For example, invalidate a refund when the refundable balance changes:
+
+```rust
+use filament::resources::Resource;
+use laravel::model::model;
+
+use crate::models::User;
+
+#[model]
+struct Order {
+    id: u64,
+    refundable_cents: i64,
+}
+
+fn versioned(orders: Resource<Order, User>) -> Resource<Order, User> {
+    orders.read_identifier_using(|order| order.refundable_cents)
+}
+```
+
+Copy `data.meta.readIdentifier` from the record response into `meta.readIdentifier` beside `input`. The identifier belongs to the caller, panel, tenant, resource and record.
+
+Add `.requires_read_identifier(true)` after `.handler(refund_order)` before registration to require an identifier for every caller. The button then sends it automatically. Pass `false` before registration to make it optional again.
+
+When an identifier is required or supplied, Filament locks the scoped record and checks the identifier inside the write transaction. A missing required identifier or a string that no longer matches returns `409`. A non-string returns `400`. Read the record again and review the change before submitting a new request.
+
+### Handling the outcome
+
+Read `meta.outcome` before acting on `meta.result`. A normal return reports `success`. Validation errors and stale reads report `rejected`.
+
+The API runs the handler in a transaction on the record's database connection. Returning `InvalidInput` rolls back writes on that connection, not external effects such as payments.
+
+In `result_using()`, use `context.failure(message)` if nothing completed, `context.partial_success(message)` if only some work completed, or `context.unknown(message)` if you can't confirm what happened. Return `Value::Null` to omit `meta.result`. Reporting an outcome doesn't undo the handler's writes or a refund sent to a payment provider.
+
+```json
+{
+    "meta": {
+        "outcome": "partialSuccess",
+        "message": "Refund issued. Receipt not sent.",
+        "result": { "refund_id": "rf_123" }
+    }
+}
+```
+
+If the response is lost, unreadable or reports `unknown`, check the result before continuing. Never automatically repeat an uncertain write. A later `404` doesn't tell you whether the first attempt succeeded.
+
 ## Generating an OpenAPI document
+
+The generated document describes reads only.
 
 Add `open_api(true)` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:
 

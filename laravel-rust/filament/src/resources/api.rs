@@ -20,7 +20,11 @@ use super::{
     AttributeName, IntoAttributeNames, InvalidSelection, Paginate, Record, RecordList, Resource,
     request_extension, request_user,
 };
+use crate::Context;
+use crate::actions::Endpoint as ActionEndpoint;
 use crate::forms::BoxFuture;
+use crate::panel::Settings;
+use crate::tables::ResolveAccess;
 
 pub(crate) const MEDIA_TYPE: &str = "application/vnd.api+json";
 
@@ -292,6 +296,7 @@ type Describe<M, A> = for<'a> fn(
 // don't require an authenticated user type or a serializable model at registration.
 pub(super) struct Exposure<M: Model, A> {
     settings: Api<A>,
+    access: ResolveAccess<A>,
     read: Read<M, A>,
     describe: Describe<M, A>,
 }
@@ -306,6 +311,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     {
         self.with_api(
             api,
+            super::request_user_access,
             |resource, request, endpoint| {
                 Box::pin(async move {
                     let user = request_user(request).await?;
@@ -327,6 +333,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     pub fn api_from_extension(self, api: impl ApiConfiguration<A>) -> Self {
         self.with_api(
             api,
+            super::request_extension_access,
             |resource, request, endpoint| {
                 Box::pin(async move {
                     let access = request_extension(request)?;
@@ -345,12 +352,14 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     fn with_api(
         mut self,
         api: impl ApiConfiguration<A>,
+        access: ResolveAccess<A>,
         read: Read<M, A>,
         describe: Describe<M, A>,
     ) -> Self {
         let current = self.api.map_or_default(|api| api.settings);
         self.api = Some(Exposure {
             settings: api.configure(current),
+            access,
             read,
             describe,
         });
@@ -381,6 +390,9 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 r#type: &self.slug,
                 id: record.key.to_string(),
                 attributes: record.attributes,
+                meta: record
+                    .read_identifier
+                    .map(|identifier| serde_json::json!({"readIdentifier": identifier})),
             }
         };
         if let Some(list) = list {
@@ -417,6 +429,8 @@ struct ResourceObject<'a> {
     r#type: &'a str,
     id: String,
     attributes: Map<String, Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    meta: Option<Value>,
 }
 
 #[derive(Serialize)]
@@ -436,7 +450,7 @@ struct Meta {
 
 pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
     fn validate_api(&self, panel: &str);
-    fn api_routes(self: Arc<Self>, route: &mut Router, prefix: &str);
+    fn api_routes(self: Arc<Self>, route: &mut Router, prefix: &str, panel: &Arc<Settings>);
     fn open_api_paths<'a>(
         &'a self,
         request: &'a Request,
@@ -447,6 +461,16 @@ pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
 
 impl<M: Model, A: 'static> Definition for Resource<M, A> {
     fn validate_api(&self, panel: &str) {
+        for (name, action) in self.actions.iter() {
+            assert!(
+                !action.requires_read_identifier || self.version.is_some(),
+                "configure read_identifier_using() for [{name}]"
+            );
+            assert!(
+                action.api.is_none() || valid_segment(name),
+                "invalid API action name [{name}]"
+            );
+        }
         let Some(api) = self.api.as_ref().filter(|api| api.settings.enabled) else {
             return;
         };
@@ -469,12 +493,31 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
         }
     }
 
-    fn api_routes(self: Arc<Self>, route: &mut Router, prefix: &str) {
+    fn api_routes(self: Arc<Self>, route: &mut Router, prefix: &str, panel: &Arc<Settings>) {
         let Some(api) = self.api.as_ref().filter(|api| api.settings.enabled) else {
             return;
         };
         let read = api.read;
         let base = format!("{prefix}/{}", self.slug);
+        for (name, action) in self.actions.iter() {
+            let Some(endpoint) = &action.api else {
+                continue;
+            };
+            let endpoint = Arc::clone(endpoint)
+                .downcast::<ActionEndpoint<M, A>>()
+                .expect("registered resource handler");
+            let resource = Arc::clone(&self);
+            let panel = Arc::clone(panel);
+            let required = action.requires_read_identifier;
+            let access = api.access;
+            route.post(
+                &format!("{base}/{{key}}/actions/{name}"),
+                move |request: Request| async move {
+                    let context = Context::new(request, panel);
+                    endpoint(&resource, &context, access, required).await
+                },
+            );
+        }
         for (path, endpoint) in api.settings.routes(&base, self.list.is_some()) {
             let resource = Arc::clone(&self);
             route.get(&path, move |request: Request| async move {

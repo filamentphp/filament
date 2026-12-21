@@ -42,6 +42,8 @@ Shared HTTP cases keep Filament's implementations aligned with each other and wi
 
 The native database tests use [shared action cases](shared-actions.json) to rename a project directly and through two modal forms with different limits. The handler trims the name and rejects a reserved name in either placement. The model returned to a direct caller stays out of the modal response.
 
+The [action API cases](api-actions.json) run in order against the same project. Post `meta.input` and, when specified, `meta.readIdentifier` to the named record action. `current` uses the latest read and `original` uses the first. The `rename` action requires an identifier and maps `display_name` to `name`. The `optional` action infers `name` and returns no application data. Check the stored name after each request, including rejections.
+
 ## A case
 
 Each file in `cases/<area>/` is one case, with steps that run in order against a fresh app:

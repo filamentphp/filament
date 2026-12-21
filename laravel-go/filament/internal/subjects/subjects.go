@@ -1,4 +1,4 @@
-// Package subjects shares real-time channel identities between page reads and writes.
+// Package subjects shares model identities between reads and writes.
 package subjects
 
 import (
@@ -70,6 +70,11 @@ func (r *Registry[C]) modelDigest(ctx context.Context, record any) (string, erro
 		return "", errors.New("filament: real-time updates require a string, integer or UUID primary key")
 	}
 
+	return ModelDigest(ctx, typeOf, id)
+}
+
+// ModelDigest identifies a model on the configured database selected by ctx.
+func ModelDigest(ctx context.Context, typeOf reflect.Type, id string) (string, error) {
 	// Models don't retain a connection. Transactions and their outer contexts share the writer pool.
 	database := config.From(ctx).Database
 	var name string
@@ -85,7 +90,7 @@ func (r *Registry[C]) modelDigest(ctx context.Context, record any) (string, erro
 	if name == "" {
 		// A nil binding clears the context override so From resolves the application's default pool.
 		if pool == nil || db.From((*db.DB)(nil).Context(ctx)).Pool() != pool {
-			return "", errors.New("filament: real-time updates on a runtime database require an explicit subject key")
+			return "", errors.New("filament: model identity requires a configured database connection")
 		}
 		name = database.Default
 	}

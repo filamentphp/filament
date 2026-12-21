@@ -530,7 +530,11 @@ You may also register an ordinary UI action alongside a typed handler with `acti
 
 After validating an import row, pass the resource, verified caller, record key and mapped input to `run()`, as in `rename_from_row` above. In a job, verify the caller's access when the job runs.
 
-`run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. Registration doesn't create a route.
+`run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. Registration doesn't create a route unless you [expose the record action](../resources/api#exposing-a-record-action).
+
+To [reject stale records](../resources/api#rejecting-stale-records), pass the record's `read_identifier` to `rename.run_with_read_identifier(&projects, user, id, input, identifier).await`. Read the record in the same caller, panel and tenant scope as the action. Outside a panel request, use an identifier issued outside a panel request.
+
+The call returns the handler's native result. Check `error.is::<filament::actions::StaleRecord>()` for a stale identifier or a call to `run()` when the action requires an identifier. Unlike `protect_against_conflicts(true)`, this check doesn't merge drafts.
 
 Direct calls don't run panel middleware or check [`can_access_panel()`](../panels/authentication). Enforce permissions that apply to every caller in the handler.
 

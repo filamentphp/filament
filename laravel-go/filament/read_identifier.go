@@ -1,0 +1,115 @@
+package filament
+
+import (
+	"context"
+	"crypto/hmac"
+	"errors"
+	"reflect"
+
+	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/subjects"
+	"go.laravel.com/auth"
+)
+
+const staleRecordMessage = "Refresh the record and review your changes before continuing."
+
+// ErrStaleRecord signals that the caller must review a fresh record before continuing.
+var ErrStaleRecord = errors.New("filament: missing or stale read identifier")
+
+func rejectedStaleRecord(err error) bool {
+	return err == ErrStaleRecord //nolint:errorlint // An after-commit failure can wrap the same error after the write succeeded.
+}
+
+// RequiresReadIdentifier rejects calls without a matching read on this resource.
+func (a *Action) RequiresReadIdentifier(required bool) *Action {
+	if a.isRegistered != nil {
+		panic("filament: set RequiresReadIdentifier on the action definition, not a copy from actions.Lookup")
+	}
+	a.requiresReadIdentifier = required
+
+	return a
+}
+
+// ReadIdentifierUsing selects a version that changes on every relevant write.
+func (r *Resource[T]) ReadIdentifierUsing[V ~string | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64](version func(context.Context, *T) (V, error)) *Resource[T] {
+	if version == nil {
+		panic("filament: use WithoutReadIdentifierUsing to remove the version callback")
+	}
+	r.version = func(ctx context.Context, record *T) (string, error) {
+		value, err := version(ctx, record)
+		return keys.String(reflect.ValueOf(value)), err
+	}
+
+	return r
+}
+
+// WithoutReadIdentifierUsing stops issuing read identifiers on this resource.
+func (r *Resource[T]) WithoutReadIdentifierUsing() *Resource[T] {
+	r.version = nil
+	return r
+}
+
+func (r *Resource[T]) checkReadIdentifiers(at location) []error {
+	if r.version != nil {
+		return nil
+	}
+	var problems []error
+	for name, action := range r.actionRegistry {
+		if action.template.requiresReadIdentifier {
+			problems = append(problems, at.and("action", name).problem("configure ReadIdentifierUsing on the resource"))
+		}
+	}
+
+	return problems
+}
+
+func (r *Resource[T]) readIdentifier(ctx context.Context, record *T) (string, error) {
+	if r.version == nil {
+		return "", nil
+	}
+	key, err := keys.Model(r.key.Value(reflect.ValueOf(record).Elem()).Interface())
+	if err != nil {
+		return "", err
+	}
+	version, err := r.version(ctx, record)
+	if err != nil {
+		return "", err
+	}
+	identity, err := subjects.ModelDigest(ctx, reflect.TypeFor[T](), key)
+	if err != nil {
+		return "", err
+	}
+	var panel, tenantKeyValue string
+	memo := memoOf(ctx)
+	for memo != nil && memo.owner != nil {
+		memo = memoOf(memo.owner)
+	}
+	if memo != nil && memo.panel != nil {
+		panel = memo.panel.id
+	}
+	if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok {
+		panel = tenant.panel.id
+		tenantKeyValue, err = keys.Model(tenant.key)
+		if err != nil {
+			return "", err
+		}
+	}
+
+	return subjects.Digest(ctx, "read", panel, tenantKeyValue, auth.ID(ctx), r.slug, identity, version)
+}
+
+func (r *Resource[T]) actionRecord(ctx context.Context, key any, check bool, identifier *string) (T, error) {
+	record, err := r.findModel(ctx, key, check)
+	if err != nil || !check {
+		return record, err
+	}
+	current, err := r.readIdentifier(ctx, &record)
+	if err != nil {
+		return record, err
+	}
+	if current == "" || identifier == nil || !hmac.Equal([]byte(current), []byte(*identifier)) {
+		return record, ErrStaleRecord
+	}
+
+	return record, nil
+}

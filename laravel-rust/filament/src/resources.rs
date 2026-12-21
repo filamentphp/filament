@@ -26,11 +26,14 @@ use laravel::url::RouteParam;
 use laravel::{
     OrAbort,
     auth::{Ability, Access, Authenticatable},
-    db::{Builder, Condition, Value as DatabaseValue},
+    crypt::Encrypter,
+    db::{self, Builder, Condition, Value as DatabaseValue},
     http::Request,
     model::Model,
     str::Str,
 };
+#[cfg(feature = "database")]
+use laravel_core::crypt::hmac;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -108,6 +111,8 @@ fn request_extension_access<A: Send + Sync + 'static>(
 
 #[cfg(feature = "database")]
 type Scope<M, A> = Box<dyn Fn(&A, Builder<M>) -> Builder<M> + Send + Sync>;
+#[cfg(feature = "database")]
+type Version<M, A> = Box<dyn Fn(&A, &M) -> laravel::Result<Value> + Send + Sync>;
 #[cfg(feature = "database")]
 type ConfigureTable<A> = Arc<dyn Fn(Table<A>) -> Table<A> + Send + Sync>;
 #[cfg(feature = "database")]
@@ -203,6 +208,7 @@ pub struct Resource<M: Model, A> {
     list: Option<Arc<RecordList<A>>>,
     lists: BTreeMap<&'static str, Arc<RecordList<A>>>,
     pub(crate) actions: Actions,
+    version: Option<Version<M, A>>,
     api: Option<api::Exposure<M, A>>,
 }
 
@@ -229,6 +235,7 @@ impl<M: Model, A> Resource<M, A> {
             list: Some(Arc::new(RecordList::new())),
             lists: BTreeMap::new(),
             actions: Actions::default(),
+            version: None,
             api: None,
         }
     }
@@ -513,7 +520,60 @@ impl<M: Model, A> Resource<M, A> {
         self
     }
 
-    /// Replaces the resource's shared actions without adding routes.
+    /// Issues scoped read identifiers using a string or integer revision of each record.
+    #[must_use]
+    pub fn read_identifier_using<V: Serialize>(
+        mut self,
+        version: impl Fn(&M) -> V + Send + Sync + 'static,
+    ) -> Self
+    where
+        A: Authenticatable,
+    {
+        self.version = Some(Box::new(move |access, model| {
+            let revision = serde_json::to_value(version(model))?;
+            if !revision.is_string() && !revision.is_u64() && !revision.is_i64() {
+                return Err(laravel::Error::msg(
+                    "expected a string or integer record version",
+                ));
+            }
+            Ok(serde_json::to_value((access.auth_id(), revision))?)
+        }));
+        self
+    }
+
+    /// Stops issuing read identifiers.
+    #[must_use]
+    pub fn without_read_identifier_using(mut self) -> Self {
+        self.version = None;
+        self
+    }
+
+    pub(crate) fn read_identifier(&self, access: &A, model: &M) -> laravel::Result<Option<String>> {
+        let Some(payload) = self.read_binding(access, model)? else {
+            return Ok(None);
+        };
+        let encrypter = Encrypter::from_config(&laravel::config().app)?;
+        Ok(Some(hmac::sign(encrypter.key(), [payload])))
+    }
+
+    fn read_binding(&self, access: &A, model: &M) -> laravel::Result<Option<Vec<u8>>> {
+        let Some(version) = &self.version else {
+            return Ok(None);
+        };
+        let payload = serde_json::to_vec(&(
+            "filament.readIdentifier",
+            crate::panel::CurrentPanel::id(),
+            Verified::current().map(|tenant| tenant.key),
+            &self.slug,
+            M::META.name,
+            model.__connection().name(),
+            M::META.key.get(model).to_string(),
+            version(access, model)?,
+        ))?;
+        Ok(Some(payload))
+    }
+
+    /// Replaces the resource's shared actions.
     ///
     /// # Panics
     /// Panics for blank or duplicate names.
@@ -546,8 +606,62 @@ impl<M: Model, A> Resource<M, A> {
         Paginate::new(ListSource::Resource(self), access)
     }
 
-    pub(crate) async fn action_record(&self, access: &A, key: M::Key) -> laravel::Result<M> {
-        self.scoped(access, Some(&key))?.find_or_fail(key).await
+    pub(crate) async fn with_action_record<R>(
+        &self,
+        access: &A,
+        key: M::Key,
+        required: bool,
+        identifier: Option<&str>,
+        run: impl AsyncFnOnce(M) -> laravel::Result<R>,
+    ) -> laravel::Result<R> {
+        if !required && identifier.is_none() {
+            let query = self.scoped(access, Some(&key))?;
+            return run(query.find_or_fail(key).await?).await;
+        }
+        self.action_transaction(access, key, required, identifier, run)
+            .await
+    }
+
+    pub(crate) async fn action_transaction<R>(
+        &self,
+        access: &A,
+        key: M::Key,
+        required: bool,
+        identifier: Option<&str>,
+        run: impl AsyncFnOnce(M) -> laravel::Result<R>,
+    ) -> laravel::Result<R> {
+        let query = self.scoped(access, Some(&key))?;
+        // Laravel 0.4 exposes the effective connection on hydrated models, not builders.
+        // Use this lookup only to locate the writer. Run on a fresh read inside the transaction.
+        let source = query
+            .clone()
+            .use_write_connection()
+            .find_or_fail(key.clone())
+            .await?;
+        let name = source.__connection().name().ok_or_else(|| {
+            laravel::Error::msg("the scoped action record has no database connection")
+        })?;
+        let connection = db::connection(name)?;
+        // Laravel reserves the SQLite writer with BEGIN IMMEDIATE. Never retry the handler.
+        connection
+            .transaction(async |_| {
+                let query = query.connection(connection.name());
+                if !required && identifier.is_none() {
+                    return run(query.find_or_fail(key).await?).await;
+                }
+                let model = query.lock_for_update().find_or_fail(key).await?;
+                let Some((identifier, payload)) =
+                    identifier.zip(self.read_binding(access, &model)?)
+                else {
+                    return Err(laravel::Error::new(409, crate::actions::StaleRecord));
+                };
+                let encrypter = Encrypter::from_config(&laravel::config().app)?;
+                if !hmac::verify(encrypter.key(), [payload], identifier) {
+                    return Err(laravel::Error::new(409, crate::actions::StaleRecord));
+                }
+                run(model).await
+            })
+            .await
     }
 
     fn scoped(&self, access: &A, key: Option<&M::Key>) -> laravel::Result<Builder<M>> {
@@ -712,7 +826,9 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
                 self.only.as_deref(),
                 |_| false,
             )?;
-            Ok(Some(project(&model, &attributes.fields)?))
+            let mut record = project(&model, &attributes.fields)?;
+            record.read_identifier = self.resource.read_identifier(self.access, &model)?;
+            Ok(Some(record))
         })
     }
 }
@@ -724,6 +840,24 @@ pub struct Record<K> {
     pub key: K,
     /// Only the selected attributes serialized by the model.
     pub attributes: Map<String, Value>,
+    /// The scoped record revision, when configured.
+    #[serde(skip_serializing_if = "Option::is_none", rename = "readIdentifier")]
+    pub read_identifier: Option<String>,
+}
+
+impl<K> Record<K> {
+    /// Creates a record from its key and readable attributes.
+    #[must_use]
+    pub fn new(key: K, attributes: impl IntoIterator<Item = (impl Into<String>, Value)>) -> Self {
+        Self {
+            key,
+            attributes: attributes
+                .into_iter()
+                .map(|(name, value)| (name.into(), value))
+                .collect(),
+            read_identifier: None,
+        }
+    }
 }
 
 impl<K: RouteParam> RouteParam for Record<K> {
@@ -752,7 +886,11 @@ fn project<M: Model + Serialize>(
             }
         }
     }
-    Ok(Record { key, attributes })
+    Ok(Record {
+        key,
+        attributes,
+        read_identifier: None,
+    })
 }
 
 #[cfg(feature = "database")]

@@ -24,7 +24,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md) and [action groups](docs/06-actions/03-grouping-actions.md)
 - [Shared actions](docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page
 - [Resources](docs/08-resources/01-overview.md) with [list pages](docs/08-resources/03-listing-records.md), scoped lookups, readable attributes, named lists, filtering, sorting and pagination
-- An opt-in [read-only API](docs/08-resources/02-api.md) for individual records and lists, with an optional OpenAPI 3.1 document for the current caller
+- An opt-in [resource API](docs/08-resources/02-api.md) for individual records, lists and shared record actions, with an optional OpenAPI 3.1 document for reads
 - [Tables](docs/09-tables/01-overview.md) with resource lists, Eloquent queries or application records, text and custom columns, and record links
 
 Standard create, view and edit pages, notifications, widgets, and belongs-to and many-to-many persistence aren't available yet.

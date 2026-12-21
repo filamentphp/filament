@@ -820,6 +820,27 @@ impl Form {
         })
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) async fn action_input(
+        &self,
+        context: &Context,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<Value> {
+        let form = self
+            .bound(context, "input")
+            .await?
+            .with_subject(context.subject.clone());
+        let (bound, state, _) = self.resolve_bound(form, "input", input).await?;
+        match self
+            .handle_submit(&bound, "input", &state, input, None, None)
+            .await?
+        {
+            Submission::Accepted(data) => Ok(data.result),
+            Submission::Invalid(errors) => Err(errors.into_input().into()),
+            _ => unreachable!("validation does not save"),
+        }
+    }
+
     /// Submit a form directly without syncing or reloading its draft.
     pub(crate) async fn submit_once(
         &self,

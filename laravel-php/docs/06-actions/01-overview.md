@@ -433,7 +433,7 @@ Register `ProjectResource::class` on the panel and use `$panel->getResource('pro
 
 On a resource instance, pass the same list to `actions()`. Each call replaces the instance definitions and invalidates earlier copies. To include those definitions in an override, spread `...parent::getActions()` into the list.
 
-Filament registers the definitions on the first `getAction()` lookup. Use unique, nonblank keys and keep request-dependent logic in callbacks.
+Filament resolves the definitions when you register the resource on a panel or first call `getAction()`. Use unique, nonblank keys and keep request-dependent logic in callbacks.
 
 ### Writing the handler
 
@@ -524,7 +524,9 @@ function renameFromRow(Resource $projects, int $id, array $row): Project
 }
 ```
 
-`run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. Registration doesn't create a route.
+`run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. To [expose a record action over HTTP](../resources/api#exposing-a-record-action), call `api()` on both the resource and the action.
+
+For an action with `requiresReadIdentifier()`, the button sends the [read identifier](../resources/api#rejecting-stale-records) from its saved subject. When calling the action yourself, pass the identifier from the original read as `run($id, $data, readIdentifier: $record->readIdentifier)`. Catch `Filament\Actions\StaleRecord` to ask the caller to review the updated record. This check rejects stale actions without merging drafts like `protectAgainstConflicts()`.
 
 Direct calls don't run panel middleware or check [`canAccessPanel()`](../panels/authentication). In a job, supply the authenticated user and verified organization scope. Enforce permissions that apply to every caller in the handler.
 

@@ -36,6 +36,9 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 	if (p.hasOpenAPI || len(p.apis) > 0) && !apiSegment.MatchString(p.id) {
 		list(location{"panel", p.id}.problem("invalid API panel ID"))
 	}
+	for slug, resource := range p.resources {
+		list(resource.checkReadIdentifiers(location{"panel", p.id}.and("resource", slug))...)
+	}
 	for _, api := range p.apis {
 		list(api.check(p.id)...)
 	}

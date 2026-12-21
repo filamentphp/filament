@@ -5,6 +5,7 @@ namespace Filament\Http;
 use Filament\Panel;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\Record;
+use Filament\Resources\Resource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -33,25 +34,7 @@ class ResourceController
             if ($key !== null) {
                 abort_unless($api->hasRecord(), 404);
 
-                $model = app($resource->getModel());
-
-                if (in_array($model->getKeyType(), ['int', 'integer'], true)) {
-                    if (! preg_match('/\A-?[0-9]+\z/', $key)) {
-                        abort(404);
-                    }
-
-                    $digits = ltrim($key, '-0') ?: '0';
-                    $key = filter_var(str_starts_with($key, '-') ? "-{$digits}" : $digits, FILTER_VALIDATE_INT);
-
-                    if ($key === false) {
-                        abort(404);
-                    }
-                } elseif (in_array($model->getKeyName(), $model->uniqueIds(), true)) {
-                    // Let Eloquent validate UUIDs and ULIDs without fetching an unscoped record.
-                    $model->resolveRouteBindingQuery($model, $key, $model->getKeyName());
-                }
-
-                $record = $resource->find($key, $api->getRecordOnly()) ?? abort(404);
+                $record = $resource->find(self::recordKey($resource, $key), $api->getRecordOnly()) ?? abort(404);
 
                 return response()->json(['data' => $this->record($record, $slug, $fields)]);
             }
@@ -73,6 +56,30 @@ class ResourceController
         }
     }
 
+    /** @internal */
+    public static function recordKey(Resource $resource, string $key): int | string
+    {
+        $model = app($resource->getModel());
+
+        if (in_array($model->getKeyType(), ['int', 'integer'], true)) {
+            if (! preg_match('/\A-?[0-9]+\z/', $key)) {
+                abort(404);
+            }
+
+            $digits = ltrim($key, '-0') ?: '0';
+            $key = filter_var(str_starts_with($key, '-') ? "-{$digits}" : $digits, FILTER_VALIDATE_INT);
+
+            if ($key === false) {
+                abort(404);
+            }
+        } elseif (in_array($model->getKeyName(), $model->uniqueIds(), true)) {
+            // Let Eloquent validate UUIDs and ULIDs without fetching an unscoped record.
+            $model->resolveRouteBindingQuery($model, $key, $model->getKeyName());
+        }
+
+        return $key;
+    }
+
     private function invalid(string $parameter): JsonResponse
     {
         return response()->json(['errors' => [[
@@ -84,7 +91,7 @@ class ResourceController
 
     /**
      * @param  array<string, true> | null  $fields
-     * @return array{type: string, id: string, attributes: object}
+     * @return array{type: string, id: string, attributes: object, meta?: array{readIdentifier: string}}
      */
     private function record(Record $record, string $slug, ?array $fields): array
     {
@@ -94,6 +101,7 @@ class ResourceController
             'type' => $slug,
             'id' => (string) $record->key,
             'attributes' => (object) array_filter($attributes, JsonApi::isAttribute(...), ARRAY_FILTER_USE_KEY),
+            ...($record->readIdentifier === null ? [] : ['meta' => ['readIdentifier' => $record->readIdentifier]]),
         ];
     }
 

@@ -1,5 +1,5 @@
 ---
-title: Read-only API
+title: Resource API
 ---
 
 ## Enabling the API
@@ -27,7 +27,7 @@ func StaffPanel[T any](projects *filament.Resource[T], apiTokens func(*web.Reque
 }
 ```
 
-This registers `GET /api/staff/projects/{key}` and `GET /api/staff/projects`. The URL uses the panel ID regardless of the panel's browser path. On a panel with [tenancy](../panels/tenancy), the URL includes the tenant the same way page URLs do, such as `GET /api/staff/{tenant}/projects`. An unknown tenant, or one the user can't access, returns 404. Use letters `a` to `z` or `A` to `Z`, digits, hyphens and underscores in IDs, resource slugs and exposed list names.
+This registers `GET /api/staff/projects/{key}` and `GET /api/staff/projects`. The URL uses the panel ID regardless of the panel's browser path. On a panel with [tenancy](../panels/tenancy), the URL includes the tenant the same way page URLs do, such as `GET /api/staff/{tenant}/projects`. An unknown tenant, or one the user can't access, returns 404. Use letters `a` to `z` or `A` to `Z`, digits, hyphens and underscores in IDs, resource slugs and exposed list and action names.
 
 Install the request guard in `APIMiddleware()` for JSON:API authentication errors. Laravel's global and API group middleware run first and format their own errors.
 
@@ -109,7 +109,172 @@ filament.NewAPI().
 
 Returning `nil, nil` keeps the supplied list. Returning an error stops the request.
 
+## Exposing a record action
+
+Call `API(true)` on a [shared action](../actions/overview#sharing-an-action-across-interfaces) as well as its resource. For example, register `Orders(refundOrder)` on the `staff` panel to expose `POST /api/staff/orders/{key}/actions/refund`:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+type Order struct {
+	ID, RefundedAmount int64
+}
+
+type RefundInput struct {
+	Amount int64  `json:"amount"`
+	Reason string `json:"reason"`
+}
+
+type Refund struct {
+	ID          string
+	ReceiptSent bool
+}
+
+func Orders(refundOrder func(context.Context, *Order, RefundInput) (Refund, error)) *filament.Resource[Order] {
+	refund := actions.NewAction("refund").
+		Schema([]filament.Component{
+			forms.NewTextInput("amount").
+				Integer().
+				MinValue(1).
+				Required(true),
+			forms.NewTextInput("reason").
+				Required(true),
+		}).
+		API(true).
+		Handler(refundOrder)
+
+	return filament.NewResource[Order]().
+		API(true).
+		Actions(refund)
+}
+```
+
+`refundOrder` receives the caller's context, the scoped order and the validated input. Authorize the refund and check the refundable balance in the handler. The API skips the button's authorization, confirmation, hooks, rate limit, notifications and redirects.
+
+Send `Content-Type: application/vnd.api+json` and `Accept: application/vnd.api+json`. For a refund of 2,500 cents, send:
+
+```json
+{
+    "meta": {
+        "input": { "amount": 2500, "reason": "Damaged item" }
+    }
+}
+```
+
+By default, the API uses the registered action's fields, server validation and submission transformations. Changes to that schema also affect the API. Customizing a button copy doesn't change the route. Pass `API(false)` to remove exposure before registration.
+
+### Mapping inputs and results
+
+Replace the action's `API(true)` with `API(configureRefund)` to rename fields and map validation errors back to the request. List every field once. Use `ResultUsing()` to return only information the caller may see. Without it, the handler's return value stays on the server.
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+type Refund struct {
+	ID          string
+	ReceiptSent bool
+}
+
+func configureRefund(api *filament.ActionAPI) *filament.ActionAPI {
+	return api.Input(map[string]string{"amount_cents": "amount", "reason": "reason"}).
+		ResultUsing(func(ctx *filament.Context, result Refund) (map[string]string, error) {
+			if !result.ReceiptSent {
+				ctx.PartialSuccess("Refund issued. Receipt not sent.")
+			}
+
+			return map[string]string{"refund_id": result.ID}, nil
+		})
+}
+```
+
+An error on `amount` returns `422` with `errors[0].source.pointer` set to `/meta/input/amount_cents`. Errors without a matching input apply to the whole action.
+
+Use `WithoutInput()` to restore field inference after `Input()` or `InputUsing()`. Use `WithoutResultUsing()` to keep the result private without changing the input.
+
+Use `InputUsing()` to validate and map an independent request, including for an action without a UI. Supply this callback for dynamic schemas, layouts, hidden inputs, uploads or collections instead of inferring fields:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/web"
+)
+
+func configureRename[T any](api *filament.ActionAPI) *filament.ActionAPI {
+	return api.InputUsing(func(ctx context.Context, record *T, input map[string]any) (string, error) {
+		name, ok := input["display_name"].(string)
+		if !ok || name == "" {
+			invalid := &web.InputError{}
+			invalid.Fields.Add("display_name", "Enter a name.")
+
+			return "", invalid
+		}
+
+		return name, nil
+	})
+}
+```
+
+### Rejecting stale records
+
+Use `ReadIdentifierUsing()` to choose which changes invalidate a read. Return a string or integer. For example, invalidate a refund when the amount already refunded changes:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+type Order struct {
+	ID, RefundedAmount int64
+}
+
+filament.NewResource[Order]().
+	ReadIdentifierUsing(func(ctx context.Context, record *Order) (int64, error) {
+		return record.RefundedAmount, nil
+	}).
+	API(true)
+```
+
+Copy `data.meta.readIdentifier` from the record response into `meta.readIdentifier` beside `input`. The identifier belongs to the caller, panel, tenant, database connection, resource and record. Use a configured Laravel database connection for these reads and writes.
+
+Add `RequiresReadIdentifier(true)` before `Handler()` to require an identifier for every caller. The button then sends it automatically. Pass `false` before registration to make it optional again. Use `WithoutReadIdentifierUsing()` to stop issuing identifiers when no action requires them.
+
+For a [direct call](../actions/overview#running-an-action-without-a-page), pass the identifier from `orders.Find(ctx, id)` to `refund.RunWithReadIdentifier(ctx, orders, id, input, record.ReadIdentifier)` in the same scope.
+
+When an identifier is required or supplied, Filament locks the scoped record and checks the identifier inside the write transaction. A missing required identifier or a string that no longer matches returns `409`. A non-string returns `400`. Read the record again and review the change before submitting a new request.
+
+### Handling the outcome
+
+Read `meta.outcome` before acting on `meta.result`. A normal return reports `success`. Validation errors and stale reads report `rejected`.
+
+The API runs the handler in a database transaction, even without a read identifier. Return an error from the handler to roll back writes made on that connection using the supplied context. `ResultUsing()` runs after the transaction, so an error there reports `unknown`.
+
+In `ResultUsing()`, use `ctx.Failure()` if nothing completed, `ctx.PartialSuccess()` if only some work completed, or `ctx.Unknown()` if you can't confirm what happened. Reporting an outcome doesn't undo the handler's writes or a refund sent to a payment provider.
+
+```json
+{
+    "meta": {
+        "outcome": "partialSuccess",
+        "message": "Refund issued. Receipt not sent.",
+        "result": { "refund_id": "rf_123" }
+    }
+}
+```
+
+If the response is lost, unreadable or reports `unknown`, check the result before continuing. Never automatically repeat an uncertain write. A later `404` doesn't tell you whether the first attempt succeeded.
+
 ## Generating an OpenAPI document
+
+The generated document describes reads only.
 
 Add `OpenAPI(true)` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:
 

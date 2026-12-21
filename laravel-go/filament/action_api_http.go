@@ -1,0 +1,109 @@
+package filament
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"go.laravel.com/web"
+)
+
+func (a resourceAPI) run(action registeredAction) web.Handler {
+	return func(r *web.Request) *web.Response {
+		if !action.isRegistered(nil) {
+			return web.Abort(http.StatusNotFound)
+		}
+		mediaType, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
+		if !strings.EqualFold(strings.TrimSpace(mediaType), jsonAPIMediaType) {
+			return web.Abort(http.StatusUnsupportedMediaType)
+		}
+		document, err := r.Bind[map[string]any]()
+		meta, _ := document["meta"].(map[string]any)
+		input, ok := meta["input"].(map[string]any)
+		if err != nil || r.URL.RawQuery != "" || len(document) != 1 || !ok {
+			return web.Abort(http.StatusBadRequest)
+		}
+		var identifier *string
+		if value, present := meta["readIdentifier"]; present {
+			text, ok := value.(string)
+			if !ok || len(meta) != 2 {
+				return web.Abort(http.StatusBadRequest)
+			}
+			identifier = &text
+		} else if len(meta) != 1 {
+			return web.Abort(http.StatusBadRequest)
+		}
+
+		ctx := a.panel.withMemo(r, nil)
+		result, err := action.binding.runAPI(ctx, r.PathValue("key"), input, identifier)
+		if rejectedStaleRecord(err) {
+			return web.Fail(&web.Error{Status: http.StatusConflict, Err: err})
+		}
+		if err != nil {
+			return web.Fail(err)
+		}
+
+		output := map[string]any{"outcome": "success"}
+		if project := action.template.api.resultUsing; project != nil {
+			here := newContext(ctx, nil)
+			here.actionFeedback = &actionOutcome{}
+			value, err := project(here, result)
+			// Even a validation error from the projection can follow a committed write.
+			if err != nil {
+				return web.Fail(&web.Error{Status: http.StatusInternalServerError, Err: err})
+			}
+			if value != nil {
+				output["result"] = value
+			}
+			if feedback := here.actionFeedback; feedback.outcome != "" {
+				output["outcome"] = feedback.outcome
+				output["message"] = feedback.message
+			}
+		}
+
+		return web.JSON(map[string]any{"meta": output})
+	}
+}
+
+func (a *ActionAPI) response(r *web.Request, next web.Next) *web.Response {
+	response := jsonAPIResponse(r, next).WithHeader("Cache-Control", "private, no-store")
+	var problems []map[string]any
+	outcome := "rejected"
+	switch {
+	case response.Status >= http.StatusInternalServerError:
+		outcome = "unknown"
+		problems = []map[string]any{{"status": "500", "title": "Check the result before continuing."}}
+	case response.Status == http.StatusConflict && errors.Is(response.Cause(), ErrStaleRecord):
+		problems = []map[string]any{{"status": "409", "code": "stale", "detail": staleRecordMessage}}
+	case response.Status == http.StatusUnprocessableEntity:
+		invalid, ok := errors.AsType[*web.InputError](response.Cause())
+		if !ok {
+			return response
+		}
+		for field, messages := range invalid.Fields.All() {
+			name := ""
+			if a.input == nil {
+				name = field
+			}
+			for public, internal := range a.input {
+				if internal == field {
+					name = public
+					break
+				}
+			}
+			pointer := "/meta/input/" + strings.ReplaceAll(strings.ReplaceAll(name, "~", "~0"), "/", "~1")
+			for _, message := range messages {
+				problem := map[string]any{"status": "422", "detail": message}
+				if name != "" {
+					problem["source"] = map[string]string{"pointer": pointer}
+				}
+				problems = append(problems, problem)
+			}
+		}
+	default:
+		return response
+	}
+	response.Body = web.JSON(map[string]any{"meta": map[string]string{"outcome": outcome}, "errors": problems}).Body
+
+	return response
+}

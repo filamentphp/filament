@@ -77,6 +77,9 @@ type ActionBase[Self any] struct {
 	color                                           *Prop[Color]
 	handler                                         Method
 	isRegistered                                    func(*Context) bool
+	recordBinding                                   *recordBinding
+	api                                             *ActionAPI
+	requiresReadIdentifier                          bool
 	submit                                          any
 	refreshForm                                     any
 	refreshOnly                                     []string
@@ -293,6 +296,7 @@ func (a *ActionBase[Self]) FailureRedirectURL[V textSetting](url V) Self {
 // for a read. A form requires a write.
 func (a *ActionBase[Self]) Action(handler Method) Self {
 	a.isRegistered = nil
+	a.recordBinding = nil
 	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
 
 	return a.self
@@ -470,6 +474,17 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 		return Node{}, errors.New("filament: an icon button needs an icon")
 	}
 	props := a.options.props(ctx, a.label, a.disabled)
+	if a.recordBinding != nil && a.recordBinding.required {
+		identifier, err := a.recordBinding.identifier(ctx)
+		if err != nil {
+			return Node{}, err
+		}
+		arguments := map[string]any{}
+		defaults, _ := props["arguments"].(map[string]any)
+		maps.Copy(arguments, defaults)
+		arguments["readIdentifier"] = identifier
+		props["arguments"] = arguments
+	}
 	maps.Copy(props, triggerProps(trigger))
 	if a.icon.dynamic() || icon != "" {
 		props["icon"] = MapProp(Prop[string]{value: icon, expr: a.icon.expr, resolved: true}, wire.TextOrNull)

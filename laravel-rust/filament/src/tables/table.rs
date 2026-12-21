@@ -611,6 +611,7 @@ impl<A> Table<A> {
             .into_iter()
             .map(|record| Record {
                 key: record.key.to_string(),
+                read_identifier: record.read_identifier,
                 attributes: record.attributes,
             })
             .collect();

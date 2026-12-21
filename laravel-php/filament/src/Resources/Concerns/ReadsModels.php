@@ -7,6 +7,7 @@ use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
+use Filament\Resources\Resource;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
@@ -216,6 +217,6 @@ trait ReadsModels
             $values[$attribute] = $record->getAttributeValue($attribute);
         }
 
-        return app(Record::class, ['key' => $key, 'attributes' => $values]);
+        return app(Record::class, ['key' => $key, 'attributes' => $values, 'readIdentifier' => $this instanceof Resource ? $this->getReadIdentifier($record) : null]);
     }
 }

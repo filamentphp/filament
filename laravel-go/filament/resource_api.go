@@ -19,6 +19,8 @@ import (
 
 type resourceAPI struct {
 	resource ResourceReader
+	panel    *Panel
+	actions  actionRegistry
 	API
 }
 
@@ -40,6 +42,14 @@ func (a resourceAPI) check(panel string) []error {
 			problems = append(problems, at.and("list", name).problem("API lists need unique, valid names of registered lists"))
 		}
 		seen[name] = true
+	}
+	for name, action := range a.actions {
+		where := at.and("action", name)
+		if !apiSegment.MatchString(name) || action.binding == nil {
+			problems = append(problems, where.problem("API actions need a valid name and a shared record handler"))
+		} else if err := action.template.checkAPI(); err != nil {
+			problems = append(problems, where.problem(err.Error()))
+		}
 	}
 
 	return problems
@@ -90,6 +100,9 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, _ *config.Config) {
 	}
 	reads := protected(jsonAPIResponse)
 	for _, api := range p.apis {
+		for name, action := range api.actions {
+			protected(action.template.api.response).Post("/"+api.resource.resourceSlug()+"/{key}/actions/"+name, api.run(action))
+		}
 		for _, endpoint := range api.routes() {
 			if endpoint.operation == "show" {
 				reads.Get(endpoint.path, api.find)
@@ -108,7 +121,7 @@ func (a resourceAPI) find(r *web.Request) *web.Response {
 
 	// Laravel's Find parses the route text as the model's key type, including
 	// custom text unmarshallers, and treats unparseable keys as not found.
-	record, err := a.resource.Find(r, r.PathValue("key"), intersectAllowed(a.only, a.recordOnly)...)
+	record, err := a.resource.Find(a.panel.withMemo(r, nil), r.PathValue("key"), intersectAllowed(a.only, a.recordOnly)...)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -130,7 +143,7 @@ func (a resourceAPI) list(name string) web.Handler {
 			return invalidAPISelection(invalid)
 		}
 		selection.List = name
-		page, _, err := a.resource.paginate(r, a.listRead(name), selection.ListOptions)
+		page, _, err := a.resource.paginate(a.panel.withMemo(r, nil), a.listRead(name), selection.ListOptions)
 		if invalid, ok := errors.AsType[InvalidSelection](err); ok {
 			return invalidAPISelection(apiParameter(string(invalid)))
 		}
@@ -155,9 +168,10 @@ func (a resourceAPI) list(name string) web.Handler {
 }
 
 type apiObject struct {
-	Type       string         `json:"type"`
-	ID         string         `json:"id"`
-	Attributes map[string]any `json:"attributes"`
+	Type       string            `json:"type"`
+	ID         string            `json:"id"`
+	Attributes map[string]any    `json:"attributes"`
+	Meta       map[string]string `json:"meta,omitempty"`
 }
 
 func (a resourceAPI) object(record Record, fields map[string]bool) (apiObject, error) {
@@ -171,7 +185,12 @@ func (a resourceAPI) object(record Record, fields map[string]bool) (apiObject, e
 		return apiObject{}, err
 	}
 
-	return apiObject{Type: a.resource.resourceSlug(), ID: id, Attributes: record.Attributes}, nil
+	object := apiObject{Type: a.resource.resourceSlug(), ID: id, Attributes: record.Attributes}
+	if record.ReadIdentifier != "" {
+		object.Meta = map[string]string{"readIdentifier": record.ReadIdentifier}
+	}
+
+	return object, nil
 }
 
 type apiSelection struct {

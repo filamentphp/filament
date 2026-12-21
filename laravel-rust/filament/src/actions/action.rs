@@ -13,6 +13,8 @@ use laravel::rate_limit::{self, Limit};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+#[cfg(feature = "database")]
+use super::handle::RecordBinding;
 use super::{ActionHandle, Actions, Handler, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::context::ActionStop;
@@ -123,27 +125,43 @@ impl Lifecycle {
                         response.replacement = state.replacement;
                         return Ok(response);
                     };
-                    #[cfg(feature = "database")]
-                    if feedback.is_terminal()
-                        && let Some(transaction) = db::observe_transaction()
-                    {
-                        match transaction.outcome() {
-                            Some(TransactionOutcome::Committed) => {}
-                            None => {
-                                let message = "The transaction has not committed yet. Check the result before continuing.";
-                                return Err(ActionStop::Unknown(message.to_owned()).into());
-                            }
-                            Some(outcome) => {
-                                return Err(laravel::Error::msg(format!(
-                                    "cannot report action feedback after transaction outcome {outcome:?}"
-                                )));
-                            }
-                        }
-                    }
                     Err(feedback.into())
                 })
             }),
         }
+    }
+
+    #[cfg(feature = "database")]
+    fn settle(method: &mut Method) {
+        // Check for an enclosing transaction only after both the action and freshness
+        // transactions have finished. A pending outer commit still makes feedback uncertain.
+        let execute = Arc::clone(&method.function);
+        method.function = Arc::new(move |context, arguments| {
+            let result = execute(context, arguments);
+            Box::pin(async move {
+                let result = result.await;
+                if let Err(error) = &result
+                    && error
+                        .downcast_ref::<ActionStop>()
+                        .is_some_and(ActionStop::is_terminal)
+                    && let Some(transaction) = db::observe_transaction()
+                {
+                    match transaction.outcome() {
+                        Some(TransactionOutcome::Committed) => {}
+                        None => {
+                            let message = "The transaction has not committed yet. Check the result before continuing.";
+                            return Err(ActionStop::Unknown(message.to_owned()).into());
+                        }
+                        Some(outcome) => {
+                            return Err(laravel::Error::msg(format!(
+                                "cannot report action feedback after transaction outcome {outcome:?}"
+                            )));
+                        }
+                    }
+                }
+                result
+            })
+        });
     }
 }
 
@@ -284,6 +302,12 @@ enum Fill {
 /// A named schema button. Its trigger, operation and modal settings are independent.
 #[derive(Clone, Debug)]
 pub struct Action {
+    #[cfg(feature = "database")]
+    pub(crate) api: Option<crate::subject::Instance>,
+    #[cfg(feature = "database")]
+    pub(super) record: Option<RecordBinding>,
+    #[cfg(feature = "database")]
+    pub(crate) requires_read_identifier: bool,
     component: CustomComponent,
     triggers: Box<Triggers>,
     settings: Box<ActionSettings>,
@@ -295,7 +319,7 @@ pub struct Action {
     color: Option<Prop<Color>>,
     hidden_trigger: bool,
     operation: Option<Operation>,
-    schema: Option<Prop<Schema>>,
+    pub(super) schema: Option<Prop<Schema>>,
     fill: Option<Fill>,
     requires_confirmation: Option<Prop<bool>>,
     modal_label: Option<&'static str>,
@@ -331,6 +355,12 @@ impl Action {
     pub fn new(name: impl Into<String>) -> Self {
         let name = name.into();
         Self {
+            #[cfg(feature = "database")]
+            api: None,
+            #[cfg(feature = "database")]
+            record: None,
+            #[cfg(feature = "database")]
+            requires_read_identifier: false,
             label: default_label(&name).into(),
             component: CustomComponent::new("button", ())
                 .key(name)
@@ -358,10 +388,31 @@ impl Action {
         self.component.key.as_deref().unwrap_or_default()
     }
 
+    pub(super) fn placement(&self) -> Self {
+        #[cfg(not(feature = "database"))]
+        return self.clone();
+        #[cfg(feature = "database")]
+        Self {
+            api: None,
+            requires_read_identifier: false,
+            ..self.clone()
+        }
+    }
+
+    fn replace_operation(&mut self, operation: Option<Operation>) {
+        #[cfg(feature = "database")]
+        {
+            self.api = None;
+            self.record = None;
+            self.requires_read_identifier = false;
+        }
+        self.operation = operation;
+    }
+
     /// Attaches a typed handler for application code. This doesn't expose a browser method.
     #[must_use]
     pub fn handler<S, F: Handler<S>>(mut self, handler: F) -> ActionHandle<F, S> {
-        self.operation = Some(Operation::Unbound);
+        self.replace_operation(Some(Operation::Unbound));
         ActionHandle::new(self, handler)
     }
 
@@ -375,7 +426,7 @@ impl Action {
     where
         F: AsyncFn(&A, M) -> laravel::Result<R>,
     {
-        self.operation = Some(Operation::Unbound);
+        self.replace_operation(Some(Operation::Unbound));
         ActionHandle::new(self, handler)
     }
 
@@ -384,7 +435,11 @@ impl Action {
         method: Method,
         is_registered: impl Fn(&Actions) -> bool + Send + Sync + 'static,
     ) -> Self {
-        let mut action = self.clone();
+        let mut action = self.placement();
+        #[cfg(feature = "database")]
+        {
+            action.requires_read_identifier = self.requires_read_identifier;
+        }
         action.operation = Some(Operation::Call(
             method,
             Call::Shared(Arc::new(is_registered)),
@@ -611,7 +666,7 @@ impl Action {
     /// Replaces the operation with navigation.
     #[must_use]
     pub fn url(mut self, url: impl Into<Prop<String>>) -> Self {
-        self.operation = Some(Operation::Navigate(url.into()));
+        self.replace_operation(Some(Operation::Navigate(url.into())));
         self
     }
 
@@ -637,20 +692,20 @@ impl Action {
     /// instead of untrusted method arguments and must be a [`Method::write`].
     #[must_use]
     pub fn action(mut self, method: Method) -> Self {
-        self.operation = Some(Operation::Call(method, Call::Method));
+        self.replace_operation(Some(Operation::Call(method, Call::Method)));
         self
     }
 
     /// Clears the operation and any form refresh configured on it.
     #[must_use]
     pub fn without_action(mut self) -> Self {
-        self.operation = None;
+        self.replace_operation(None);
         self.component.action_node().refresh_form = None;
         self
     }
 
     pub(crate) fn repeater_action(mut self, method: Method, operation: &'static str) -> Self {
-        self.operation = Some(Operation::Call(method, Call::Repeater(operation)));
+        self.replace_operation(Some(Operation::Call(method, Call::Repeater(operation))));
         self
     }
 
@@ -658,14 +713,14 @@ impl Action {
     /// or confirms the opening operation.
     #[must_use]
     pub fn submit(mut self) -> Self {
-        self.operation = Some(Operation::Submit(None));
+        self.replace_operation(Some(Operation::Submit(None)));
         self
     }
 
     /// Submits the form with this exact local key.
     #[must_use]
     pub fn submit_form(mut self, key: impl Into<String>) -> Self {
-        self.operation = Some(Operation::Submit(Some(key.into())));
+        self.replace_operation(Some(Operation::Submit(Some(key.into()))));
         self
     }
 
@@ -702,7 +757,7 @@ impl Action {
     /// Dismisses the current surface.
     #[must_use]
     pub fn close(mut self) -> Self {
-        self.operation = Some(Operation::Close);
+        self.replace_operation(Some(Operation::Close));
         self
     }
 
@@ -832,6 +887,12 @@ impl Action {
         self.validate()?;
         let validate_parent = self.lifecycle.validate_parent;
         let mut props = Props::new();
+        if let Some(arguments) = self.arguments.take() {
+            props = props.insert("arguments", arguments);
+        }
+        if let Some(paths) = self.reset_form_after_submit.take() {
+            props = props.insert("resetFormAfterSubmit", paths);
+        }
         if let Some(refresh) = &self.component.action_node().refresh_form {
             if matches!(
                 self.operation,
@@ -930,6 +991,12 @@ impl Action {
                 self.schema.is_some(),
                 call.clone(),
             );
+            #[cfg(feature = "database")]
+            if let Some(record) = &self.record {
+                *method = (record.wrap)(method.clone(), self.schema.is_some());
+            }
+            #[cfg(feature = "database")]
+            Lifecycle::settle(method);
         }
         if let Some(schema) = self.schema.take() {
             self.requires_confirmation = None;
@@ -1021,6 +1088,21 @@ impl<Owner> RegisteredAction<Owner> for Action {
     }
 }
 
+#[cfg(feature = "database")]
+impl RecordBinding {
+    async fn add_read_identifier(
+        &self,
+        props: &mut Props,
+        context: &Context,
+    ) -> laravel::Result<()> {
+        if let Some(identifier) = (self.identifier)(context).await? {
+            let arguments = props.values.entry("arguments").or_insert_with(|| json!({}));
+            arguments["readIdentifier"] = Value::String(identifier);
+        }
+        Ok(())
+    }
+}
+
 impl From<Action> for Component {
     fn from(mut action: Action) -> Self {
         let mut base = match action.configure() {
@@ -1030,12 +1112,6 @@ impl From<Action> for Component {
                 return action.component.into();
             }
         };
-        if let Some(arguments) = action.arguments {
-            base = base.insert("arguments", arguments);
-        }
-        if let Some(paths) = action.reset_form_after_submit {
-            base = base.insert("resetFormAfterSubmit", paths);
-        }
         if action.component.surfaces.has_modal()
             || action
                 .component
@@ -1059,6 +1135,8 @@ impl From<Action> for Component {
                 base = base.insert(name, target);
             }
         }
+        #[cfg(feature = "database")]
+        let record = action.record.filter(|_| action.requires_read_identifier);
         let settings = Arc::new((
             action.label,
             action.icon,
@@ -1073,6 +1151,8 @@ impl From<Action> for Component {
             .component
             .props(move |context: Context| {
                 let settings = Arc::clone(&settings);
+                #[cfg(feature = "database")]
+                let record = record.clone();
                 async move {
                     let (label, icon, color, operation, confirmation, base, triggers, optional) =
                         &*settings;
@@ -1084,6 +1164,10 @@ impl From<Action> for Component {
                         .await?
                         .insert("action", ())
                         .insert("url", ());
+                    #[cfg(feature = "database")]
+                    if let Some(record) = record {
+                        record.add_read_identifier(&mut props, &context).await?;
+                    }
                     let trigger;
                     (props, trigger) = triggers.render(props, &context, false).await?;
                     if trigger == "iconButton" && props.values["icon"].is_null() {

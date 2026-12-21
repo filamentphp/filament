@@ -31,9 +31,17 @@ type registeredAction struct {
 	template *Action
 	method   Method
 	owner    ActionSource
+	binding  *recordBinding
 }
 
-// Actions replaces the resource's named actions without adding routes.
+type recordBinding struct {
+	required   bool
+	identifier func(*Context) (string, error)
+	checked    func(*Context, string) (Method, error)
+	runAPI     func(context.Context, string, map[string]any, *string) (any, error)
+}
+
+// Actions replaces the resource's named actions.
 func (r *Resource[T]) Actions(actions ...RegisteredAction) *Resource[T] {
 	r.actionRegistry = registerActions(r, actions)
 
@@ -55,6 +63,9 @@ func registerActions(source ActionSource, actions []RegisteredAction) actionRegi
 		if strings.TrimSpace(name) == "" || registry[name].template != nil {
 			panic("filament: each action needs a unique, non-empty name")
 		}
+		if registered.template.requiresReadIdentifier && registered.binding == nil {
+			panic("filament: RequiresReadIdentifier needs a shared record handler")
+		}
 		registry[name] = registered
 	}
 
@@ -68,9 +79,12 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 		return nil, fmt.Errorf("filament: unknown action %q", name)
 	}
 	action := registered.template.snapshot()
+	action.api = nil
+	action.requiresReadIdentifier = false
 	if registered.method.call != nil {
 		action.Action(registered.method)
 		action.isRegistered = registered.isRegistered
+		action.recordBinding = registered.binding
 	}
 
 	return action, nil
@@ -102,6 +116,9 @@ func (a *Action) registration(ActionSource) registeredAction {
 func (a *Action) snapshot() *Action {
 	copy := *a
 	copy.self, copy.owner = &copy, &copy
+	if a.api != nil {
+		copy.api = new(*a.api)
+	}
 	copy.trigger = cloneTrigger(a.trigger)
 	copy.defaultTrigger = cloneTrigger(a.defaultTrigger)
 	copy.options = maps.Clone(a.options)
@@ -145,16 +162,40 @@ func (a *Action) Handler[T, Input, Result any](call func(context.Context, *T, In
 }
 
 func (h *recordHandler[T, Input, Result]) Run(ctx context.Context, resource *Resource[T], key any, input Input) (Result, error) {
+	return h.run(ctx, resource, key, nil, false, func(context.Context, *T) (Input, error) { return input, nil })
+}
+
+func (h *recordHandler[T, Input, Result]) RunWithReadIdentifier(ctx context.Context, resource *Resource[T], key any, input Input, identifier string) (Result, error) {
+	return h.run(ctx, resource, key, &identifier, false, func(context.Context, *T) (Input, error) { return input, nil })
+}
+
+func (h *recordHandler[T, Input, Result]) run(ctx context.Context, resource *Resource[T], key any, identifier *string, viaAPI bool, prepare func(context.Context, *T) (Input, error)) (Result, error) {
 	var zero Result
 	if err := checkAction(ctx, resource, h.template); err != nil {
 		return zero, err
 	}
-	record, err := resource.findModel(ctx, key)
-	if err != nil {
-		return zero, err
+	if h.template.requiresReadIdentifier && resource.version == nil {
+		return zero, errors.New("filament: configure ReadIdentifierUsing on the resource")
+	}
+	check := h.template.requiresReadIdentifier || identifier != nil
+	run := func(ctx context.Context) (Result, error) {
+		record, err := resource.actionRecord(ctx, key, check, identifier)
+		if err != nil {
+			return zero, err
+		}
+		input, err := prepare(ctx, &record)
+		if err != nil {
+			return zero, err
+		}
+
+		return h.call(ctx, &record, input)
+	}
+	// A rejected API request must not leave writes behind, even without a freshness check.
+	if viaAPI || check {
+		return runActionTransaction(ctx, run)
 	}
 
-	return h.call(ctx, &record, input)
+	return run(ctx)
 }
 
 func (h *recordHandler[T, Input, Result]) registration(source ActionSource) registeredAction {
@@ -162,7 +203,7 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 	if !ok {
 		panic(fmt.Sprintf("filament: action %q needs a resource for %v", h.template.GetKey(), reflect.TypeFor[T]()))
 	}
-	method := NewWriteMethod(func(ctx *Context, input Input) (any, error) {
+	subjectKey := func(ctx *Context) (any, error) {
 		subject, err := ctx.Subject[T]()
 		if err != nil {
 			return nil, err
@@ -174,12 +215,62 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 		if !key.IsValid() || key.IsZero() {
 			return nil, errors.New("filament: a record action needs a saved model subject")
 		}
-		_, err = h.Run(ctx.Context, resource, key.Interface(), input)
+
+		return key.Interface(), nil
+	}
+	method := NewWriteMethod(func(ctx *Context, input Input) (any, error) {
+		key, err := subjectKey(ctx)
+		if err != nil {
+			return nil, err
+		}
+		_, err = h.Run(ctx.Context, resource, key, input)
 
 		return nil, err
 	})
+	binding := &recordBinding{
+		required: h.template.requiresReadIdentifier,
+		identifier: func(ctx *Context) (string, error) {
+			subject, err := ctx.Subject[T]()
+			if err != nil || subject == nil {
+				return "", err
+			}
 
-	return registeredAction{h.template, method, source}
+			return resource.readIdentifier(ctx, subject)
+		},
+		checked: func(ctx *Context, identifier string) (Method, error) {
+			if err := checkAction(ctx, resource, h.template); err != nil {
+				return Method{}, err
+			}
+			key, err := subjectKey(ctx)
+			if err != nil {
+				return Method{}, err
+			}
+			record, err := resource.actionRecord(ctx, key, true, &identifier)
+			if err != nil {
+				return Method{}, err
+			}
+
+			return NewWriteMethod(func(ctx *Context, input Input) (any, error) {
+				_, err := h.call(ctx.Context, &record, input)
+				return nil, err
+			}), nil
+		},
+	}
+	if api := h.template.api; api != nil {
+		if _, ok := api.inputUsing.(func(context.Context, *T, map[string]any) (Input, error)); api.inputUsing != nil && !ok {
+			panic("filament: InputUsing must match the handler's record and input types")
+		}
+		if api.resultType != nil && api.resultType != reflect.TypeFor[Result]() {
+			panic("filament: ResultUsing must match the handler's result type")
+		}
+		binding.runAPI = func(ctx context.Context, key string, raw map[string]any, identifier *string) (any, error) {
+			return h.run(ctx, resource, key, identifier, true, func(ctx context.Context, record *T) (Input, error) {
+				return actionInput[T, Input](ctx, record, h.template, raw)
+			})
+		}
+	}
+
+	return registeredAction{template: h.template, method: method, owner: source, binding: binding}
 }
 
 type recordOnlyHandler[T, Result any] struct {
@@ -199,6 +290,10 @@ func (a *Action) RecordHandler[T, Result any](call func(context.Context, *T) (Re
 
 func (h *recordOnlyHandler[T, Result]) Run(ctx context.Context, resource *Resource[T], key any) (Result, error) {
 	return h.recordHandler.Run(ctx, resource, key, struct{}{})
+}
+
+func (h *recordOnlyHandler[T, Result]) RunWithReadIdentifier(ctx context.Context, resource *Resource[T], key any, identifier string) (Result, error) {
+	return h.recordHandler.RunWithReadIdentifier(ctx, resource, key, struct{}{}, identifier)
 }
 
 type inputHandler[Input, Result any] struct {
@@ -232,7 +327,7 @@ func (h *inputHandler[Input, Result]) registration(source ActionSource) register
 		return nil, err
 	})
 
-	return registeredAction{h.template, method, source}
+	return registeredAction{template: h.template, method: method, owner: source}
 }
 
 type contextHandler[Result any] struct {

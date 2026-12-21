@@ -5,10 +5,12 @@ namespace Filament\Actions\Concerns;
 use Closure;
 use Filament\Actions\ActionInterrupted;
 use Filament\Actions\ActionResult;
+use Filament\Actions\StaleRecord;
 use Filament\Context;
 use Filament\Schemas\Method;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
@@ -159,8 +161,28 @@ trait RunsActions
     {
         if ($this->handler !== null) {
             $this->ensureRegistered?->__invoke($context);
+
+            if ($this->requiresReadIdentifier || array_key_exists('readIdentifier', $arguments)) {
+                $identifier = $arguments['readIdentifier'] ?? null;
+                unset($arguments['readIdentifier']);
+
+                try {
+                    return $this->withCurrentRecord(null, $context, is_string($identifier) ? $identifier : '', static fn (self $action): mixed => $action->executeChecked($context, $arguments, $data));
+                } catch (StaleRecord $exception) {
+                    throw new ActionInterrupted('failure', true, $exception->getMessage());
+                }
+            }
         }
 
+        return $this->executeChecked($context, $arguments, $data);
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     * @param  array<array-key, mixed>  $data
+     */
+    private function executeChecked(Context $context, array $arguments, array $data): mixed
+    {
         if ($this->validatesParentForm && $context->getParentData() === null) {
             throw new LogicException('validateParentForm() requires a writing action inside a form.');
         }
@@ -215,10 +237,10 @@ trait RunsActions
         return $result;
     }
 
-    private function runInTransaction(Closure $run): mixed
+    private function runInTransaction(Closure $run, ?ConnectionInterface $connection = null): mixed
     {
         try {
-            return DB::transaction(function () use ($run): mixed {
+            return ($connection ?? DB::connection())->transaction(function () use ($run): mixed {
                 try {
                     return $run();
                 } catch (Throwable $exception) {

@@ -561,9 +561,13 @@ For example, after validating an import row, call `project, err := rename.Run(ct
 
 `Run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. In a job, supply the same [verified scope](../resources/overview#reading-records-outside-a-request) and use `ctx = auth.WithUser(ctx, &user)` with a trusted user.
 
+Set `RequiresReadIdentifier(true)` on the definition before `Handler()` or `RecordHandler()`, not on a copy from `actions.Lookup()`. The button sends the [read identifier](../resources/api#rejecting-stale-records) from its saved subject automatically.
+
+For a direct call, pass the original record's identifier to `rename.RunWithReadIdentifier(ctx, projects, id, input, record.ReadIdentifier)`. This checks the locked record in a transaction and returns the handler's native result. If `errors.Is(err, filament.ErrStaleRecord)`, ask the caller to review the updated record. Unlike `ProtectAgainstConflicts()`, this check doesn't merge drafts.
+
 Direct calls don't run panel middleware or check [`CanAccessPanel()`](../panels/authentication). Enforce permissions that apply to every caller in the handler.
 
-For a handler that needs a record but no input, use `RecordHandler()` and call `Run(ctx, projects, id)`.
+For a handler that needs a record but no input, use `RecordHandler()` and call `Run(ctx, projects, id)` or `RunWithReadIdentifier(ctx, projects, id, record.ReadIdentifier)`.
 
 From a form's `SubmitUsing()` callback, map the submitted data in the same way and [map validation errors](#associating-errors-with-inputs) back to the form fields. For ordinary model edits, use [model persistence](../forms/persistence) instead.
 
@@ -591,7 +595,7 @@ func syncProducts(ctx context.Context, syncCatalogue func(context.Context) (int,
 
 For an operation that accepts input but no record, use `InputHandler()` and call `Run(ctx, panel, input)`.
 
-`Actions()` replaces the named actions without creating routes. Use unique, nonblank names and register the original handler on each panel or resource, not a copy from `actions.Lookup()`.
+`Actions()` replaces the named actions. Use unique, nonblank names and register the original handler on each panel or resource, not a copy from `actions.Lookup()`. To [expose a record action over HTTP](../resources/api#exposing-a-record-action), call `API(true)` on both the resource and the action.
 
 For a panel action, look up the button on the panel that serves the page. A button from another panel can't run the shared handler here.
 

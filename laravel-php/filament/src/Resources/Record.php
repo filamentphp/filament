@@ -8,5 +8,6 @@ class Record
     public function __construct(
         public readonly int | string $key,
         public readonly array $attributes,
+        public readonly ?string $readIdentifier = null,
     ) {}
 }

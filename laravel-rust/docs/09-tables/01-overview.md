@@ -275,10 +275,7 @@ Table::new()
     .key("recent")
     .columns([TextColumn::new("name")])
     .records(|_, _| async {
-        Ok(vec![Record {
-            key: "p7".to_owned(),
-            attributes: [("name".to_owned(), "Oak".into())].into_iter().collect(),
-        }])
+        Ok(vec![Record::new("p7".to_owned(), [("name", "Oak".into())])])
     })
 ```
 

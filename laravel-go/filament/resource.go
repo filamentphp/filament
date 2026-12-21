@@ -21,8 +21,9 @@ import (
 
 // Record contains the model key and only the attributes allowed for this read.
 type Record struct {
-	Key        any            `json:"key"`
-	Attributes map[string]any `json:"attributes"`
+	Key            any            `json:"key"`
+	Attributes     map[string]any `json:"attributes"`
+	ReadIdentifier string         `json:"readIdentifier,omitempty"`
 }
 
 // ResourceReader lets a panel look up resources for different model types by slug.
@@ -35,6 +36,8 @@ type ResourceReader interface {
 	Find(ctx context.Context, key any, only ...string) (*Record, error)
 	Paginate(ctx context.Context, options ...ListOptions) (*pagination.Paginator[Record], error)
 	resourceAPI() API
+	apiActions() actionRegistry
+	checkReadIdentifiers(location) []error
 	hasList(name string) bool
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
 	paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
@@ -61,6 +64,7 @@ type Resource[T any] struct {
 	modifiers           []func(context.Context, *model.Builder[T]) *model.Builder[T]
 	authorizeResource   func(context.Context) error
 	authorizeRecord     func(context.Context, *T) error
+	version             func(context.Context, *T) (string, error)
 	attributes          func(context.Context) ([]ResourceAttribute, error)
 	table               *Table
 	list                *RecordList
@@ -298,7 +302,7 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 		return nil, err
 	}
 
-	record, err := r.findModel(ctx, key)
+	record, err := r.findModel(ctx, key, false)
 	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
 		return nil, nil
 	}
@@ -314,6 +318,10 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 		return nil, err
 	}
 	result := projectModel(record, r.key, fields)
+	result.ReadIdentifier, err = r.readIdentifier(ctx, &record)
+	if err != nil {
+		return nil, err
+	}
 
 	return &result, nil
 }
@@ -340,16 +348,28 @@ func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...Li
 		return nil, nil, err
 	}
 
-	return paginateModels(ctx, query, r.key, selection)
+	return paginateModels(ctx, query, r.key, selection, r)
 }
 
-func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList) (*pagination.Paginator[Record], *resolvedList, error) {
+func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList, resource *Resource[T]) (*pagination.Paginator[Record], *resolvedList, error) {
 	results, err := selection.definition.apply(ctx, query, selection, key.Column)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	return results.Map(func(record T) Record { return projectModel(record, key, selection.fields) }), selection, nil
+	page := results.Map(func(record T) Record {
+		item := projectModel(record, key, selection.fields)
+		if resource != nil && err == nil {
+			item.ReadIdentifier, err = resource.readIdentifier(ctx, &record)
+		}
+
+		return item
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return page, selection, nil
 }
 
 func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ...ListOptions) (*resolvedList, error) {
@@ -456,7 +476,7 @@ func (r *Resource[T]) verifiedTenant(ctx context.Context) (*identifiedTenant, er
 	return nil, web.Errorf(http.StatusForbidden, "A verified tenant is required for this resource.")
 }
 
-func (r *Resource[T]) findModel(ctx context.Context, key any) (T, error) {
+func (r *Resource[T]) findModel(ctx context.Context, key any, lock bool) (T, error) {
 	var zero T
 	value := reflect.ValueOf(key)
 	if !keys.IsScalar(value.Kind()) && reflect.TypeOf(key) != r.keyType {
@@ -477,6 +497,15 @@ func (r *Resource[T]) findModel(ctx context.Context, key any) (T, error) {
 	query, err := r.query(ctx, lookup, nil)
 	if err != nil {
 		return zero, err
+	}
+	if lock {
+		// SQLite ignores FOR UPDATE. Reserve the writer before reading in a deferred transaction.
+		if db.From(ctx).Dialect() == db.SQLite {
+			if _, err := query.WhereRaw("0 = 1").Update(ctx, db.Values{r.key.Column: nil}); err != nil {
+				return zero, err
+			}
+		}
+		query = query.LockForUpdate()
 	}
 
 	return query.Find(ctx, key)

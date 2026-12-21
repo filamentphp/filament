@@ -173,16 +173,14 @@ async fn a_standalone_table_supplies_the_validated_selection_and_keeps_its_local
             assert_eq!(options.sort.as_deref(), Some("name"));
             assert!(matches!(options.direction, Direction::Desc));
             assert_eq!((options.page, options.per_page), (2, 2));
-            let record = Record {
-                key: "9007199254740993".to_owned(),
-                attributes: [
-                    ("name".to_owned(), "Oak".into()),
-                    ("status".to_owned(), "open".into()),
-                    ("private".to_owned(), "not a cell".into()),
-                ]
-                .into_iter()
-                .collect(),
-            };
+            let record = Record::new(
+                "9007199254740993".to_owned(),
+                [
+                    ("name", "Oak".into()),
+                    ("status", "open".into()),
+                    ("private", "not a cell".into()),
+                ],
+            );
             Ok(Paginator::new(
                 vec![record],
                 3,
@@ -237,12 +235,10 @@ async fn only_final_cell_values_outside_the_safe_integer_range_are_sent_as_text(
             TextColumn::new("boundary").state(-9_007_199_254_740_991_i64),
         ))
         .records(|_, _| async {
-            Ok(vec![Record {
-                key: "invoice".to_owned(),
-                attributes: [("amount".to_owned(), u64::MAX.into())]
-                    .into_iter()
-                    .collect(),
-            }])
+            Ok(vec![Record::new(
+                "invoice".to_owned(),
+                [("amount", u64::MAX.into())],
+            )])
         });
     let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
     app.get(common::PAGE)

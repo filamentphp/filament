@@ -29,6 +29,8 @@ use laravel::model::Model;
 use laravel::routing::Router;
 use laravel::validation::InvalidInput;
 #[cfg(feature = "database")]
+use laravel_core::context::{Context as LaravelContext, Internals, RequestState};
+#[cfg(feature = "database")]
 use laravel_core::crypt::hmac;
 use laravel_http::http::identity::Identify;
 use percent_encoding::percent_decode_str;
@@ -693,6 +695,36 @@ impl fmt::Debug for ModifyOpenApi {
 }
 
 #[cfg(feature = "database")]
+#[derive(Clone)]
+pub(crate) struct CurrentPanel(String);
+
+#[cfg(feature = "database")]
+impl CurrentPanel {
+    fn slot() -> Option<Arc<OnceLock<Self>>> {
+        LaravelContext::current().and_then(|context| context.request().map(RequestState::local))
+    }
+
+    pub(crate) fn id() -> Option<String> {
+        Self::slot()?.get().map(|panel| panel.0.clone())
+    }
+}
+
+#[cfg(feature = "database")]
+impl laravel::http::Middleware for CurrentPanel {
+    async fn handle(
+        &self,
+        request: Request,
+        next: laravel::http::Next,
+    ) -> laravel::Result<Response> {
+        Self::slot()
+            .or_abort(403)?
+            .set(self.clone())
+            .map_err(|_| laravel::abort(403))?;
+        Ok(next.run(request).await)
+    }
+}
+
+#[cfg(feature = "database")]
 fn register_resources<User>(
     app: &mut Registrar,
     panel: Arc<Settings>,
@@ -706,6 +738,7 @@ fn register_resources<User>(
     }
 
     let mut middleware = MiddlewareGroup::new()
+        .with(CurrentPanel(panel.id.clone()))
         .with(panel.api_middleware.clone())
         .with(auth::require_api_user)
         .with(panel.middleware.clone());
@@ -754,7 +787,7 @@ fn register_resources<User>(
             .group(|route| {
                 mount(route, &|route, prefix| {
                     for resource in &panel.resources {
-                        Arc::clone(&resource.definition).api_routes(route, prefix);
+                        Arc::clone(&resource.definition).api_routes(route, prefix, &panel);
                     }
                 });
             });
@@ -912,6 +945,8 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
                 .clone()
                 .unwrap_or_default()
                 .with(panel.middleware.clone());
+            #[cfg(feature = "database")]
+            middleware.prepend(CurrentPanel(panel.id.clone()));
             let protected = accounts.is_some();
             if let Some(accounts) = &accounts {
                 route.middleware(middleware.clone()).group(|route| {

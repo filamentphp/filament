@@ -17,11 +17,13 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Container\ContextualAttribute;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Reflector;
 use LogicException;
 use ReflectionAttribute;
 use ReflectionMethod;
+use ReflectionParameter;
 
 class Action extends ActionTrigger
 {
@@ -63,6 +65,12 @@ class Action extends ActionTrigger
     protected ?Closure $ensureRegistered = null;
 
     protected ?Resource $resource = null;
+
+    protected ?ActionApi $api = null;
+
+    protected bool $requiresReadIdentifier = false;
+
+    private ?Model $checkedRecord = null;
 
     protected ?string $repeaterOperation = null;
 
@@ -389,6 +397,10 @@ class Action extends ActionTrigger
 
     private function clearOperation(): void
     {
+        if ($this->ensureRegistered !== null && $this->handler !== null) {
+            $this->api = null;
+        }
+
         $this->handler = null;
         $this->action = null;
         $this->repeaterOperation = null;
@@ -406,11 +418,158 @@ class Action extends ActionTrigger
         return $this;
     }
 
-    public function run(int | string | null $key = null, mixed $data = []): mixed
+    /** @param bool | ActionApi | (Closure(ActionApi): (ActionApi | null | void)) $api */
+    public function api(bool | ActionApi | Closure $api = true): static
+    {
+        $configuration = $api instanceof ActionApi ? $api : ActionApi::make();
+
+        if ($api instanceof Closure) {
+            $result = $api($configuration);
+
+            if ($result !== null && ! $result instanceof ActionApi) {
+                throw new LogicException('An action API callback must return an ActionApi or nothing.');
+            }
+
+            $configuration = $result ?? $configuration;
+        }
+
+        $this->api = $api === false ? null : clone $configuration;
+
+        return $this;
+    }
+
+    public function getApi(): ?ActionApi
+    {
+        return $this->api === null ? null : clone $this->api;
+    }
+
+    /** @internal */
+    public function prepareRecordAction(): void
+    {
+        if (($this->handler === null) || ($this->resource === null)) {
+            throw new LogicException('An API action needs a shared resource handler.');
+        }
+
+        $parameters = new ReflectionMethod($this->handler, '__invoke')->getParameters();
+
+        if (! array_any($parameters, $this->isRecordParameter(...))) {
+            throw new LogicException('An API action or read identifier requires a handler that accepts the resource record.');
+        }
+
+        if ($this->requiresReadIdentifier && ! $this->resource->hasReadIdentifier()) {
+            throw new LogicException('Configure `readIdentifierUsing()` on the resource.');
+        }
+
+        if ($this->api !== null) {
+            $this->api = clone $this->api;
+            $this->api->prepare($this->actionSchema);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     *
+     * @internal
+     */
+    public function runForApi(Context $context, int | string $key, array $input, ?string $identifier): mixed
+    {
+        $this->ensureRegistered?->__invoke($context);
+        $api = $this->api ?? abort(404);
+
+        return $this->withCurrentRecord($key, null, $identifier, static function (Action $action, Model $record) use ($context, $key, $input, $api): mixed {
+            $data = $api->validateInput($context, $action, $record, $action->actionSchema, $input);
+
+            return $action->invokeHandler($key, $data, null);
+        });
+    }
+
+    /**
+     * @return array{outcome: string, message?: string, result?: mixed}
+     *
+     * @internal
+     */
+    public function apiResult(Context $context, mixed $result): array
+    {
+        $action = clone $this;
+        $data = $this->api?->result($context, $action, $result);
+
+        return [
+            'outcome' => $action->feedback->outcome ?? 'success',
+            ...($action->feedback === null ? [] : ['message' => $action->feedback->getMessage()]),
+            ...($data === null ? [] : ['result' => $data]),
+        ];
+    }
+
+    public function requiresReadIdentifier(bool $condition = true): static
+    {
+        if ($this->ensureRegistered !== null) {
+            throw new LogicException('Set `requiresReadIdentifier()` before registering the action.');
+        }
+
+        $this->requiresReadIdentifier = $condition;
+
+        return $this;
+    }
+
+    public function isReadIdentifierRequired(): bool
+    {
+        return $this->requiresReadIdentifier;
+    }
+
+    public function run(int | string | null $key = null, mixed $data = [], ?string $readIdentifier = null): mixed
     {
         $this->ensureRegistered?->__invoke(null);
 
-        return $this->invokeHandler($key, $data, null);
+        if (! $this->requiresReadIdentifier && $readIdentifier === null) {
+            $action = clone $this;
+            $action->checkedRecord = null;
+
+            return $action->invokeHandler($key, $data, null);
+        }
+
+        return $this->withCurrentRecord($key, null, $readIdentifier, static fn (Action $action): mixed => $action->invokeHandler($key, $data, null));
+    }
+
+    private function withCurrentRecord(int | string | null $key, ?Context $context, ?string $identifier, Closure $run): mixed
+    {
+        Context::currentUser() ?? throw new AuthenticationException;
+        $resource = $this->resource ?? throw new LogicException('Read identifiers require a resource action.');
+        $query = $resource->scopedQuery();
+
+        $result = $this->runInTransaction(function () use ($resource, $query, $key, $context, $identifier, $run): mixed {
+            $check = $this->requiresReadIdentifier || $identifier !== null;
+            $record = $this->resolveHandlerRecord($key, $context, $query, $check);
+
+            if ($check && ($identifier === null || ($current = $resource->getReadIdentifier($record)) === null || ! hash_equals($current, $identifier))) {
+                throw new StaleRecord('Refresh the record and review your changes before continuing.');
+            }
+
+            $action = clone $this;
+            $action->checkedRecord = $record;
+
+            return $run($action, $record);
+        }, $query->getConnection());
+
+        if ($result instanceof ActionInterrupted) {
+            throw $result;
+        }
+
+        return $result;
+    }
+
+    private function isRecordParameter(ReflectionParameter $parameter): bool
+    {
+        if ($parameter->getName() === 'record') {
+            return true;
+        }
+
+        if ($this->resource === null || in_array($parameter->getName(), ['data', 'user'], true) || $parameter->getAttributes(ContextualAttribute::class, ReflectionAttribute::IS_INSTANCEOF) !== []) {
+            return false;
+        }
+
+        $type = Reflector::getParameterClassName($parameter);
+
+        return $type !== null && is_a($this->resource->getModel(), $type, true);
     }
 
     private function invokeHandler(int | string | null $key, mixed $data, ?Context $context): mixed
@@ -440,7 +599,7 @@ class Action extends ActionTrigger
             }
 
             if ($name === 'record') {
-                $arguments[$name] = $record ??= $this->resolveHandlerRecord($key, $context);
+                $arguments[$name] = $record ??= $this->checkedRecord ?? $this->resolveHandlerRecord($key, $context);
 
                 continue;
             }
@@ -455,7 +614,7 @@ class Action extends ActionTrigger
                 continue;
             }
 
-            $isRecord = $this->resource !== null && is_a($this->resource->getModel(), $type, true);
+            $isRecord = $this->isRecordParameter($parameter);
 
             if (is_a($type, Authenticatable::class, true) && $user instanceof $type) {
                 if ($isRecord) {
@@ -464,20 +623,21 @@ class Action extends ActionTrigger
 
                 $arguments[$name] = $user;
             } elseif ($isRecord) {
-                $arguments[$name] = $record ??= $this->resolveHandlerRecord($key, $context);
+                $arguments[$name] = $record ??= $this->checkedRecord ?? $this->resolveHandlerRecord($key, $context);
             } elseif (is_a($type, Model::class, true) && ! app()->bound($type) && ! $parameter->isDefaultValueAvailable()) {
                 throw new LogicException("Action [{$this->key}] cannot resolve model [{$type}] without a matching resource or container binding.");
             }
         }
 
-        if (($key !== null) && ($record === null)) {
+        if (($key !== null || $this->checkedRecord !== null) && ($record === null)) {
             throw new LogicException("Action [{$this->key}] does not take a record.");
         }
 
         return app()->call($handler, $arguments);
     }
 
-    private function resolveHandlerRecord(int | string | null $key, ?Context $context): Model
+    /** @param Builder<Model> | null $query */
+    private function resolveHandlerRecord(int | string | null $key, ?Context $context, ?Builder $query = null, bool $lock = false): Model
     {
         $resource = $this->resource ?? throw new LogicException("Action [{$this->key}] needs a resource.");
 
@@ -496,7 +656,7 @@ class Action extends ActionTrigger
             throw new LogicException("Action [{$this->key}] needs a record key.");
         }
 
-        return $resource->resolveActionRecord($key);
+        return $resource->resolveActionRecord($key, $query, $lock);
     }
 
     /** @internal */
@@ -588,6 +748,10 @@ class Action extends ActionTrigger
     public function getProps(Context $context): array
     {
         $props = parent::getProps($context);
+
+        if ($this->handler !== null && $this->requiresReadIdentifier && $this->resource !== null && ($subject = $context->getSubject()) instanceof Model) {
+            $props['arguments'] = (object) [...(array) ($props['arguments'] ?? []), 'readIdentifier' => $this->resource->getReadIdentifier($subject)];
+        }
 
         if ($props['trigger'] === 'iconButton' && ! isset($props['icon'])) {
             throw new LogicException('An icon button needs an icon.');

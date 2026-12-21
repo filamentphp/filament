@@ -209,7 +209,7 @@ func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 		p.resources[slug] = resource
 		p.orderedResources = append(p.orderedResources, resource)
 		if api := resource.resourceAPI(); api.enabled {
-			p.apis = append(p.apis, resourceAPI{resource, api})
+			p.apis = append(p.apis, resourceAPI{resource: resource, API: api, panel: p, actions: resource.apiActions()})
 		}
 	}
 
