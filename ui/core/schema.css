@@ -71,9 +71,11 @@
         @apply list-item;
     }
 
-    /* A renderer can return only hidden inputs. Keep them in the form without reserving a cell. */
+    /* A renderer can return only hidden inputs, or an icon whose pack failed to load. Keep them in the form without reserving a cell. */
     &:empty,
-    &:has(> *):not(:has(> :not([hidden], input[type='hidden']))) {
+    &:has(> *):not(
+            :has(> :not([hidden], input[type='hidden'], .fi-sc-icon:empty))
+        ) {
         @apply contents;
     }
 

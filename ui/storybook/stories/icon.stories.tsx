@@ -20,12 +20,14 @@ const examples = [
     'information-circle',
 ]
 
+const sizes = ['xs', 'sm', 'md', 'lg', 'xl', '2xl'] as const
+
 const meta = {
     title: 'Foundations/Icon',
     component: Icon,
     args: { name: 'heroicon-sparkles', size: 'md' },
     argTypes: {
-        size: { control: 'inline-radio', options: ['sm', 'md', 'lg'] },
+        size: { control: 'inline-radio', options: sizes },
     },
     render: (args) => (
         <div className="story-row">
@@ -40,11 +42,11 @@ type Story = StoryObj<typeof meta>
 /** Heroicons by name, such as `heroicon-sparkles`, or with a variant: `heroicon-o-`, `-s-`, `-m-` or `-c-`. */
 export const Playground: Story = {}
 
-/** Without a variant, `sm` draws micro, `md` mini and `lg` solid icons. */
+/** Without a variant, `xs` and `sm` draw micro, `md` mini, and `lg` and larger solid icons. */
 export const Sizes: Story = {
     render: () => (
         <Rows>
-            {(['sm', 'md', 'lg'] as const).map((size) => (
+            {sizes.map((size) => (
                 <Row key={size} label={size}>
                     {examples.map((name) => (
                         <Icon

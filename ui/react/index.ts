@@ -31,6 +31,7 @@ export type {
     FormValue,
     HeadingLevel,
     HiddenSchemaComponent,
+    IconSize,
     KeyValueEntryProps,
     KeyValueRow,
     LocalItems,
@@ -45,6 +46,7 @@ export type {
     Responsive,
     SchemaComponent,
     SchemaComponentProps,
+    SchemaIconProps,
     SchemaLayout,
     SectionProps,
     SelectFieldProps,
@@ -106,6 +108,7 @@ export { EmptyState } from './empty-state'
 export { sanitizeRichContent } from './rich-content'
 export { TextColumn } from './table'
 export { Text } from './text'
+export { SchemaIcon } from './schema-icon'
 export { Entry, EntryLayout } from './infolists/entry'
 export { KeyValueEntry } from './infolists/key-value-entry'
 export { RepeatableEntry } from './infolists/repeatable-entry'

@@ -1,12 +1,24 @@
 .fi-icon {
     @apply inline-block size-5 shrink-0 align-middle;
 
+    &.fi-size-xs {
+        @apply size-3;
+    }
+
     &.fi-size-sm {
         @apply size-4;
     }
 
     &.fi-size-lg {
         @apply size-6;
+    }
+
+    &.fi-size-xl {
+        @apply size-7;
+    }
+
+    &.fi-size-2xl {
+        @apply size-8;
     }
 
     & > svg {

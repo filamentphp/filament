@@ -3,6 +3,7 @@ pub mod contact;
 pub mod dashboard;
 pub mod empty_states;
 pub mod file_uploads;
+pub mod icons;
 pub mod projects;
 pub mod publishing;
 pub mod sections;

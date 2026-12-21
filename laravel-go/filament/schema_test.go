@@ -363,6 +363,35 @@ func TestTextRejectsUnsupportedStylingWithTheValueInTheError(t *testing.T) {
 	}
 }
 
+func TestIconSizeExpressionsSendEmptySizesAsNull(t *testing.T) {
+	approved := filament.State("approved").IsTrue()
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewCheckbox("approved"),
+		schemas.NewIcon(filament.HeroiconClock).Size(filament.When(approved, filament.IconSizeLarge, filament.IconSize(""))),
+		schemas.NewSection("Review").Icon(filament.HeroiconClock).
+			IconSize(filament.When(approved, filament.IconSize(""), filament.IconSizeSmall)),
+	}))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.1.props.size", nil).
+		AssertProp("page.schema.0.schema.1.expressions.size.if.1.value", "lg").
+		AssertProp("page.schema.0.schema.1.expressions.size.if.2.value", nil).
+		AssertProp("page.schema.0.schema.2.props.iconSize", "sm").
+		AssertProp("page.schema.0.schema.2.expressions.iconSize.if.1.value", nil)
+}
+
+func TestIconsRejectUnsupportedSizesEvenInInactiveBranches(t *testing.T) {
+	ctx := &filament.Context{Context: context.Background(), State: filament.NewFormState(nil)}
+	const want = `filament: unsupported standalone icon size ["3xl"]`
+	icon := schemas.NewIcon(filament.HeroiconStar).
+		Size(filament.When(filament.Value(true).Is(true), filament.IconSizeTwoExtraLarge, filament.IconSize("3xl")))
+
+	if _, err := icon.Render(ctx); err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+	newPage(t, icon).Get(editPage).AssertInternalServerError()
+}
+
 func TestSectionsRejectIconSizesTheIconCannotDraw(t *testing.T) {
 	ctx := &filament.Context{Context: context.Background(), State: filament.NewFormState(nil)}
 	const want = `filament: unsupported section icon size ["2xl"]`

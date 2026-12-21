@@ -45,6 +45,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Fieldset;
+use Filament\Schemas\Components\Icon;
 use Filament\Schemas\Components\Image;
 use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Modal;
@@ -470,6 +471,7 @@ class ConformanceFixture
             ])]),
             static::subjectPage(), static::persistencePage(), static::manualEditPage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(), static::textPresentationPage(),
             static::emptyStatesPage(),
+            static::iconsPage(),
             static::schemaImagesPage(),
             Page::make('lock-resolution')->content([$lockResolution]),
             Page::make('protected-defaults')->content([static::recordingForm('form', [
@@ -1841,6 +1843,26 @@ class ConformanceFixture
                 EmptyState::make(Expression::when(Expression::state('query')->isFilled(), then: 'No matches', otherwise: 'No users'))
                     ->description(static fn (Get $get): string => 'Search: ' . $get('query'))
                     ->compact(Expression::state('query')->isFilled()),
+            ]),
+        ]);
+    }
+
+    protected static function iconsPage(): Page
+    {
+        $filled = Expression::state('name')->isFilled();
+
+        return Page::make('icons')->content([
+            Icon::make(Heroicon::Clock),
+            Icon::make('old')->icon('modal.close-button')->color('brand')->size(IconSize::TwoExtraLarge)
+                ->extraAttributes(['aria-label' => 'Dismissed']),
+            static::recordingForm('profile', [
+                TextInput::make('name')->default('Ada'),
+                Icon::make(Expression::when($filled, then: Heroicon::CheckCircle, otherwise: Heroicon::Clock))->key('status')
+                    ->color(Expression::when($filled, then: Color::Success, otherwise: Color::Warning))
+                    ->size(Expression::when($filled, then: IconSize::Large, otherwise: IconSize::ExtraSmall))
+                    ->tooltip(Expression::when($filled, then: 'Complete', otherwise: 'Missing name')),
+                Icon::make(static fn (Get $get): string => $get('name') === 'Ada' ? 'brand-mark' : '')
+                    ->tooltip(static fn (Get $get): string => 'Member: ' . $get('name')),
             ]),
         ]);
     }

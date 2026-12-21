@@ -36,6 +36,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
                 .subheading("Your workspace at a glance."),
             pages::sections::page(),
             pages::empty_states::page(),
+            pages::icons::page(),
             pages::contact::page(),
             pages::publishing::page(),
             pages::teams::page(),

@@ -552,6 +552,13 @@ export function emptyState(
     )
 }
 
+/** A standalone schema icon. Like the backends, it always sends a color and omits unset settings. */
+export const schemaIcon = (
+    icon: string,
+    props: Partial<Props<'icon'>> = {},
+    extra: Extra = {},
+) => component('icon', { icon, color: 'primary', ...props }, extra)
+
 const entryDefaults = {
     hiddenLabel: false,
     inlineLabel: false,

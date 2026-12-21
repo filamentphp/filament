@@ -14,6 +14,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
+use Filament\IconSize;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -21,6 +22,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
+use Filament\Schemas\Components\Icon;
 use Filament\Schemas\Components\Image;
 use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Modal;
@@ -424,6 +426,29 @@ it('includes rejected `Text` styling values in errors', function (string $settin
     expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
         ->toThrow(LogicException::class, sprintf('Unsupported %s [%s].', $setting === 'weight' ? 'font weight' : "text {$setting}", var_export($value, true)));
 })->with([['color', 'bad name'], ['size', 'huge'], ['weight', 'heavy']])->with(['fixed', 'callback', 'expression']);
+
+it('restores standalone icon defaults for callbacks and browser expressions', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Icon::make('brand-mark')->color('danger')->color(static fn () => null)->size(IconSize::Large)->size('')->tooltip('Old')->tooltip(null),
+        Icon::make('brand-mark')->color(Expression::when(Expression::all(), then: 'success', otherwise: null))
+            ->size(Expression::when(Expression::all(), then: 'xl', otherwise: '')),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props', ['icon' => 'brand-mark', 'color' => 'primary', 'size' => null])
+        ->assertJsonPath('props.page.schema.1.expressions.color.if.2.value', 'primary')
+        ->assertJsonPath('props.page.schema.1.expressions.size.if.2.value', null);
+});
+
+it('rejects unsupported standalone icon sizes even in inactive branches', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Icon::make('brand-mark')->size(Expression::when(Expression::all(), then: '2xl', otherwise: '3xl')),
+    ])])->register();
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, "Unsupported icon size ['3xl'].");
+});
 
 it('rejects section icon sizes the icon cannot draw', function (): void {
     Panel::make('admin')->pages([
