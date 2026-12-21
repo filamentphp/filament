@@ -57,6 +57,7 @@ type Panel struct {
 	registration             bool
 	passwordReset            bool
 	verification             bool
+	emailVerifier            any
 	requiresVerification     *bool
 	revealablePasswords      Prop[bool]
 	loginPage                func(*LoginPage)

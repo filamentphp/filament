@@ -304,12 +304,14 @@ impl Field for Radio {
         Box::pin(async move { Ok(if value == "" { Value::Null } else { value }) })
     }
 
-    fn submit_value(&self, value: Value) -> Value {
-        if self.boolean_labels.is_some() && !value.is_null() {
-            Value::Bool(value == "1")
-        } else {
-            value
-        }
+    fn submit_value<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            Ok(if self.boolean_labels.is_some() && !value.is_null() {
+                Value::Bool(value == "1")
+            } else {
+                value
+            })
+        })
     }
 
     fn validate_state<'a>(

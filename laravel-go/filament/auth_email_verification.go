@@ -33,7 +33,7 @@ func (a *PanelLogin[U]) buildEmailVerificationPage(brand string) authScreen {
 }
 
 func (a *PanelLogin[U]) sendVerification(r *web.Request, user *U) error {
-	return auth.SendVerificationLinkWith(r, user, func(ctx context.Context, user *U, link string) error {
+	return a.emailVerifier.(emailVerifier[U]).send(r, user, func(ctx context.Context, user *U, link string) error {
 		link, err := a.verifyRoute.panelLink(ctx, link)
 		if err != nil {
 			return err
@@ -44,7 +44,7 @@ func (a *PanelLogin[U]) sendVerification(r *web.Request, user *U) error {
 }
 
 func (a *PanelLogin[U]) verifyEmail(r *web.Request) *web.Response {
-	user, err := auth.VerifyEmail[U](r)
+	user, err := a.emailVerifier.(emailVerifier[U]).verify(r)
 	if err != nil {
 		return web.Fail(err)
 	}

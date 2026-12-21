@@ -11,14 +11,14 @@ use laravel::config::database::{Host, Source};
 use laravel::container::{self, Registrar};
 use laravel::crypt::Encrypter;
 #[cfg(feature = "database")]
-use laravel::db::{self, AnyConnection};
+use laravel::db::{self, Connection};
 #[cfg(feature = "database")]
 use laravel::event::Event;
 use laravel::foundation::ServiceProvider;
 #[cfg(feature = "database")]
 use laravel::model::{Created, Deleted, Model, Updated};
 use laravel::{OrAbort, broadcast};
-use laravel_http::broadcast::{grant, validate_socket};
+use laravel_http::broadcast::{connection, grant, validate_socket};
 use laravel_http::crypt::hmac;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -152,7 +152,7 @@ impl Realtime {
             scope,
             &context.panel.id,
             request.full_url(),
-            &context.surface_path,
+            &*context.surface_path,
             key,
             kind,
             &channel,
@@ -193,7 +193,8 @@ impl Subscription {
             .or_abort(403)?;
         let config = laravel::config();
         let broadcasting = &config.broadcasting;
-        let Ok(ConnectionConfig::Reverb(settings)) = broadcasting.connection(&broadcasting.default)
+        let Ok(ConnectionConfig::Reverb(settings)) =
+            connection(broadcasting, &broadcasting.default)
         else {
             return Err(laravel::abort(403));
         };
@@ -276,7 +277,7 @@ async fn send(channel: String) -> laravel::Result<()> {
 }
 
 #[cfg(feature = "database")]
-fn destination<M: Model>(record: &M) -> laravel::Result<(AnyConnection, String)> {
+fn destination<M: Model>(record: &M) -> laravel::Result<(Connection, String)> {
     let key = serde_json::to_value(M::META.key.get(record))?;
     if key.is_null() || key == "" {
         return Err(laravel::Error::msg(

@@ -1,6 +1,6 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(transaction: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(transaction: &mut Transaction<'_>) -> laravel::Result<()> {
     transaction
         .schema()
         .create("tasks", |table| {

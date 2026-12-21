@@ -21,7 +21,7 @@ forms.NewSelect("status").
 
 Each pair is an option's value and label. For [option groups](#grouping-options) or [disabled options](#disabling-specific-options), pass a `[]forms.SelectOption` instead, made with `forms.NewSelectOption("draft", "Draft")`.
 
-`forms.NewSelectOption()` accepts string and integer keys, including named types. The form submits the chosen value as a string, or `null` when nothing is chosen. You can reuse the same options in a [resource filter](../resources/overview#filtering-and-sorting-a-list).
+`forms.NewSelectOption()` accepts string and integer keys, including named types. The form submits the chosen option's [typed value](#using-typed-values), or `nil` when nothing is chosen. You can reuse the same options in a [resource filter](../resources/overview#filtering-and-sorting-a-list).
 
 ## Enabling the JavaScript select
 
@@ -227,7 +227,94 @@ forms.NewSelect("technologies").
 
 <DynamicSetting language="go" methods="Multiple()" expressions="browser" />
 
-The form submits the chosen values as a list of strings, or an empty list when nothing is chosen.
+The form submits the chosen options' values as a list, or an empty list when nothing is chosen.
+
+## Using typed values
+
+The browser holds each option's value as text. After validation, the form submits the chosen option's own value. Validation rules, and callbacks and expressions that read the field before submission, see the text, such as `"2"`.
+
+To use a named type's constants as options, give the type a `Label()` method and pass its values to `forms.SelectOptions()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+type OrderStatus string
+
+const (
+	OrderStatusPending OrderStatus = "pending"
+	OrderStatusShipped OrderStatus = "shipped"
+)
+
+var OrderStatuses = []OrderStatus{OrderStatusPending, OrderStatusShipped}
+
+func (s OrderStatus) Label() string {
+	switch s {
+	case OrderStatusShipped:
+		return "Shipped"
+	default:
+		return "Pending"
+	}
+}
+
+var _ filament.HasLabel = OrderStatus("")
+
+var statusSelect = forms.NewSelect("status").
+	Options(forms.SelectOptions(OrderStatuses...))
+```
+
+The form submits an `OrderStatus`, which decodes into a field of that type in a [typed submit handler](overview#submitting-a-form). Options made with integer keys submit numbers:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewSelect("priority").
+	Options([]forms.SelectOption{
+		forms.NewSelectOption(1, "Low"),
+		forms.NewSelectOption(2, "High"),
+	})
+```
+
+A [multi-select](#multi-select) submits a list of the chosen options' values. A value that isn't one of the options fails validation. Options returned by [`GetOptionLabelsUsing()`](#returning-custom-search-results) submit their keys the same way.
+
+### Setting boolean options
+
+Use `Boolean()` for **Yes** and **No** options. The form submits `true`, `false` or `nil` if neither option is chosen. Use a `*bool` in a typed submit handler to distinguish `false` from `nil`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+type Visibility struct {
+	Public *bool `json:"public"`
+}
+
+var visibilityForm = forms.NewForm("visibility").
+	Schema([]filament.Component{
+		forms.NewSelect("public").
+			Boolean(),
+	}).
+	SubmitUsing(func(ctx *filament.Context, submitted Visibility) error {
+		return nil
+	})
+```
+
+When reading the field in a callback or expression before submission, use `"1"` for **Yes** and `"0"` for **No**. You may customize either label with `BooleanTrueLabel()` or `BooleanFalseLabel()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewSelect("public").
+	Boolean().
+	BooleanTrueLabel("Public").
+	BooleanFalseLabel("Private")
+```
+
+Calling `Options()` afterwards replaces the boolean options.
 
 ## Grouping options
 
@@ -251,31 +338,6 @@ forms.NewSelect("status").
 ```
 
 Groups work the same way in an [expression](#changing-the-options-in-the-browser) and in the results of [`GetSearchResultsUsing()`](#returning-custom-search-results). Groups cannot contain groups.
-
-## Using typed constants for the options
-
-To use typed constants as options, pass their string values and labels to `Options()`:
-
-```go
-import "github.com/filamentphp/filament-laravel-go/forms"
-
-type Status string
-
-const (
-	StatusDraft     Status = "draft"
-	StatusReviewing Status = "reviewing"
-	StatusPublished Status = "published"
-)
-
-forms.NewSelect("status").
-	Options([][2]string{
-		{string(StatusDraft), "Draft"},
-		{string(StatusReviewing), "Reviewing"},
-		{string(StatusPublished), "Published"},
-	})
-```
-
-The form submits the constant's value as a string and rejects any value that isn't one of the listed options.
 
 ## Changing the options based on other fields
 

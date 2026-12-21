@@ -219,13 +219,15 @@ fn checked_image_key(path: &str, reference: &str) -> String {
 
 fn submitted_references<'a>(value: Option<&'a InputValue>, references: &mut Vec<&'a str>) {
     match value {
-        Some(InputValue::String(reference)) => references.push(reference),
-        Some(InputValue::Array(files)) => {
+        Some(value) if let Some(reference) = value.as_str() => references.push(reference),
+        Some(value) if let Some(files) = value.as_array() => {
             for file in files {
                 submitted_references(Some(file), references);
             }
         }
-        Some(InputValue::Object(file)) => submitted_references(file.get("reference"), references),
+        Some(value) if value.is_object() => {
+            submitted_references(value.get("reference"), references);
+        }
         _ => {}
     }
 }

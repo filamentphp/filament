@@ -5,6 +5,7 @@ use Filament\Context;
 use Filament\Contracts\HasLabel;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -576,6 +577,100 @@ it('labels enum options and accepts only enum cases', function (): void {
 
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['status' => 'published', 'subset' => 'draft']])
         ->assertOk()->assertJsonMissingPath('errors');
+});
+
+it('submits typed option values after validation, keeps array keys as text and resolves server-searched choices once', function (): void {
+    $submitted = null;
+    $resolved = 0;
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->fillUsing(static fn (): array => ['priority' => SelectTestPriority::Low, 'replaced' => true])->submitUsing(function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        })->schema([
+            Select::make('priority')->options(SelectTestPriority::class),
+            Select::make('subset')->enum(SelectTestStatus::class)->options(['draft' => 'Draft']),
+            Select::make('rate')->options([SelectOption::make(1.5, 'Reduced'), SelectOption::make(true, 'Yes')])->multiple(),
+            Select::make('size')->options(['Small' => [1 => 'One'], 'Large' => [SelectOption::make(10, 'Ten')]])
+                ->rule(static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail): void {
+                    if (! is_string($value)) {
+                        $fail('Rules read text.');
+                    }
+                })
+                ->submitUsing(static fn (int $state): int => $state * 2),
+            Select::make('replaced')->boolean()->options(['1' => 'One', 'yes' => 'Yes']),
+            Select::make('restored')->options(['yes' => 'Yes'])->boolean(),
+            Select::make('plain')->options([7 => 'Seven', 'Grouped' => [8 => 'Eight'], SelectOption::group('Made', [9 => 'Nine'])])->multiple(),
+            Select::make('duplicate')->options([SelectOption::make(1, 'One')->disabled(), SelectOption::make('1', 'Text one')]),
+            Select::make('conditional')->options([SelectOption::make(1, 'One'), SelectOption::make('1', 'Text one')])->disableOptionWhen(static fn (string $label): bool => $label === 'One'),
+            Select::make('owner')
+                ->getSearchResultsUsing(static fn (): array => [])
+                ->getOptionLabelsUsing(function (array $values) use (&$resolved): array {
+                    $resolved++;
+
+                    return [SelectOption::make(7, 'Ada')];
+                }),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state.priority', 'Low')
+        ->assertJsonPath('props.page.schema.0.props.state.replaced', 'true')
+        ->assertJsonPath('props.page.schema.0.schema.2.props.options', [['value' => '1.5', 'label' => 'Reduced'], ['value' => 'true', 'label' => 'Yes']]);
+
+    $resolved = 0;
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'priority' => 'High', 'subset' => 'draft', 'rate' => ['true', '1.5'], 'size' => '10', 'replaced' => '1', 'restored' => '0', 'plain' => ['7', '8', '9'], 'duplicate' => '1', 'conditional' => '1', 'owner' => '7',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+
+    expect($submitted)->toBe([
+        'priority' => SelectTestPriority::High, 'subset' => SelectTestStatus::Draft, 'rate' => [true, 1.5], 'size' => 20,
+        'replaced' => '1', 'restored' => false, 'plain' => ['7', '8', '9'], 'duplicate' => '1', 'conditional' => '1', 'owner' => 7,
+    ])->and($resolved)->toBe(1);
+});
+
+it('renders a server-searched select when the form state holds a value that cannot be serialized', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->fillUsing(static fn (): array => ['owner' => 7, 'callback' => static fn (): int => 1])->schema([
+            Hidden::make('callback'),
+            Select::make('owner')
+                ->getSearchResultsUsing(static fn (): array => [])
+                ->getOptionLabelsUsing(static fn (): array => [SelectOption::make(7, 'Ada')]),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.props.optionLabels', ['7' => 'Ada']);
+});
+
+it('looks up a bounded number of unique labels for a repeater item snapshot, which skips validation', function (): void {
+    $lookups = [];
+    $snapshot = null;
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->fillUsing(static fn (): array => ['members' => ['ada' => ['owners' => []]]])->schema([
+            Repeater::make('members')
+                ->extraItemActions([
+                    Action::make('snapshot')->action(function (Context $context) use (&$snapshot): void {
+                        $snapshot = $context->getParentRepeaterItemStateSnapshot();
+                    }),
+                ])
+                ->schema([
+                    Select::make('owners')->multiple()
+                        ->getSearchResultsUsing(static fn (): array => [])
+                        ->getOptionLabelsUsing(function (array $values) use (&$lookups): array {
+                            $lookups[] = $values;
+
+                            return [SelectOption::make(7, 'Ada')];
+                        }),
+                ]),
+        ]),
+    ])])->register();
+
+    $lookups = [];
+    $this->postJson('/admin/settings', ['component' => 'form.members.ada.@extraItemActions.snapshot', 'method' => 'action', 'state' => [
+        'members' => ['ada'], 'members.ada.owners' => ['7', '7', ...array_map(strval(...), range(8, 200))],
+    ]])->assertOk();
+
+    expect($lookups)->not->toBeEmpty()->each->toBe(['7', ...array_map(strval(...), range(8, 106))])
+        ->and($snapshot['owners'][0])->toBe(7);
 });
 
 it('removes an option chosen in one repeater item from the same select in the others with `fixIndistinctState()`', function (): void {

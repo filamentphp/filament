@@ -83,7 +83,7 @@ func FileUploads(documents *filament.Upload) *filament.Page {
 							ImageEditor(true).CircleCropper(true).
 							AutomaticallyResizeImagesToWidth(256).AutomaticallyResizeImagesToHeight(256),
 						forms.NewFileUpload("gallery").Upload(photos).WithFileNames(true).Multiple(true).MaxFiles(4).Reorderable(true).Openable(true).
-							ImageEditor(true).EditableSVGs(true).ImageEditorAspectRatioOptions([]string{"1:1", "4:3", "16:9"}).
+							Image().ImageEditor(true).EditableSVGs(true).ImageEditorAspectRatioOptions([]string{"1:1", "4:3", "16:9"}).
 							AutomaticallyResizeImagesToWidth(480),
 					}),
 			}),

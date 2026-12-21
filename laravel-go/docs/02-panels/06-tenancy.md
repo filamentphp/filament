@@ -218,7 +218,7 @@ Filament doesn't add global scopes to `model.Query()`, `model.Find()` or the `Un
 
 ## Eager loading relationships
 
-Laravel loads `tasks` in a separate query. If your panel scopes both `Project` and `Task` to the tenant, pass the callback from `TenantScope()` to `WithQuery()`:
+Laravel loads `tasks` in a separate query. If your panel scopes both `Project` and `Task` to the tenant, pass the callback from `TenantScope()` to `WithWhere()`:
 
 ```go
 import (
@@ -237,14 +237,14 @@ func projectsWithTasks(ctx *filament.Context) ([]models.Project, error) {
 		return nil, err
 	}
 
-	return projects.WithQuery("tasks", tasks).
+	return projects.WithWhere("tasks", tasks).
 		Get(ctx)
 }
 ```
 
 Use `TenantScope()` for each tenant-scoped relationship you load. It leaves the query unchanged for shared models and requests without a verified tenant.
 
-Apply any additional filters or sorting in the same callback. A second `WithQuery()` for the same relationship can replace the tenant filter.
+Apply any additional filters or sorting in the same callback. A second `WithWhere()` for the same relationship can replace the tenant filter.
 
 ## Scoping resource reads
 

@@ -1,6 +1,6 @@
-use laravel::db::AnyConnection;
+use laravel::db::Connection;
 
-pub async fn migrate(connection: &AnyConnection) -> laravel::Result<()> {
+pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
     connection
         .schema()
         .create("projects", |table| {

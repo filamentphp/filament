@@ -381,7 +381,7 @@ func TestAPanelReplacesOnlyItsBaseGroupAndRetainsAdditionsAndNativeProtections(t
 		AssertProp("page.schema.0.props.state.name", "Initial")
 
 	body := map[string]any{"component": "settings", "method": "submit", "state": map[string]any{"name": "North Studio"}}
-	allowed.WithHeader("Sec-Fetch-Site", "cross-site").PostJSON("/staff/settings", body).AssertStatus(419)
+	allowed.WithHeader("Sec-Fetch-Site", "cross-site").PostJSON("/staff/settings", body).AssertStatus(403)
 	allowed.PostJSON("/staff/settings", body).AssertOK().AssertJSONPath("submitted.state.name", "North Studio").
 		AssertHeader("X-Middleware-Trace", "global,base,first,second")
 	allowed.Get("/staff/settings").AssertOK().AssertProp("page.schema.0.props.state.name", "North Studio")

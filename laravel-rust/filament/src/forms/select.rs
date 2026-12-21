@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
+use std::ptr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,7 +19,7 @@ use super::{Affixes, BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField,
 use crate::expression::Expression;
 use crate::props::{Prop, Props, non_empty};
 use crate::schemas::Method;
-use crate::{Context, HtmlString};
+use crate::{Context, HasLabel, HtmlString};
 use actions::OptionActions;
 
 pub use actions::SelectActionCustomizer;
@@ -63,6 +64,9 @@ fn deserialize_html<'de, D: serde::Deserializer<'de>>(
 /// One option of a [`Select`] or [`Radio`](super::Radio): the value the form submits and the
 /// label the user sees. Selects also accept a [group](SelectOption::group) under a label.
 ///
+/// The browser holds the value as text, and a select submits the option's own value, such as a
+/// number or an enum's variant.
+///
 /// An option serializes as `{ "value", "label", "disabled"? }` and a group as
 /// `{ "label", "options" }`, and both deserialize from those shapes, such as from an
 /// [`Expression`](crate::expression::Expression) that returns options.
@@ -70,17 +74,31 @@ fn deserialize_html<'de, D: serde::Deserializer<'de>>(
 #[serde(try_from = "SelectOptionData")]
 pub struct SelectOption {
     pub(super) value: String,
+    pub(super) key: Value,
     pub(super) label: SelectOptionLabel,
     pub(super) disabled: bool,
     pub(super) options: Option<Vec<SelectOption>>,
 }
 
 impl SelectOption {
-    /// Creates an option with literal text or an [`HtmlString`].
+    /// Creates an option with literal text or an [`HtmlString`]. The value is text, a number,
+    /// a bool, or anything that serializes as one, such as an enum's variant. A select submits
+    /// it as it serializes, and the browser holds it as text.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the value doesn't serialize as text, a number or a bool.
     #[must_use]
-    pub fn new(value: impl Into<String>, label: impl Into<SelectOptionLabel>) -> Self {
+    pub fn new(value: impl Serialize, label: impl Into<SelectOptionLabel>) -> Self {
+        let Ok(key @ (Value::String(_) | Value::Number(_) | Value::Bool(_))) =
+            serde_json::to_value(value)
+        else {
+            panic!("a select option value must serialize as text, a number or a bool");
+        };
+
         Self {
-            value: value.into(),
+            value: to_text(key.clone()).as_str().unwrap_or_default().to_owned(),
+            key,
             label: label.into(),
             disabled: false,
             options: None,
@@ -97,6 +115,7 @@ impl SelectOption {
     ) -> Self {
         Self {
             value: String::new(),
+            key: Value::Null,
             label: SelectOptionLabel::Text(label.into()),
             disabled: false,
             options: Some(options.into_iter().map(Into::into).collect()),
@@ -111,10 +130,17 @@ impl SelectOption {
         self
     }
 
-    /// The value the form submits for the option, empty for a group.
+    /// The option's value as the browser holds it, empty for a group.
     #[must_use]
     pub fn value(&self) -> &str {
         &self.value
+    }
+
+    /// The value a [`Select`] submits for the option, as [`SelectOption::new`] received it,
+    /// `null` for a group.
+    #[must_use]
+    pub fn key(&self) -> &Value {
+        &self.key
     }
 
     /// The option's plain text, also passed to [`Select::disable_option_when`].
@@ -173,9 +199,17 @@ impl TryFrom<SelectOptionData> for SelectOption {
     }
 }
 
-impl<V: Into<String>, L: Into<SelectOptionLabel>> From<(V, L)> for SelectOption {
+impl<V: Serialize, L: Into<SelectOptionLabel>> From<(V, L)> for SelectOption {
     fn from((value, label): (V, L)) -> Self {
         Self::new(value, label)
+    }
+}
+
+/// An enum's variant, labelled by [`HasLabel`], such as in
+/// `Select::new("status").options([OrderStatus::Pending])`.
+impl<T: laravel::Enum + HasLabel + Serialize> From<T> for SelectOption {
+    fn from(variant: T) -> Self {
+        Self::new(&variant, variant.label())
     }
 }
 
@@ -198,6 +232,13 @@ impl<O: Into<SelectOption>> From<Vec<O>> for Prop<Vec<SelectOption>> {
 impl<O: Into<SelectOption>, const N: usize> From<[O; N]> for Prop<Vec<SelectOption>> {
     fn from(options: [O; N]) -> Self {
         Self::fixed(options.into_iter().map(Into::into).collect())
+    }
+}
+
+/// An enum's variants, such as `OrderStatus::VARIANTS` or `&OrderStatus::VARIANTS[..1]`.
+impl<T: laravel::Enum + HasLabel + Serialize + Clone> From<&[T]> for Prop<Vec<SelectOption>> {
+    fn from(variants: &[T]) -> Self {
+        Self::fixed(variants.iter().cloned().map(Into::into).collect())
     }
 }
 
@@ -241,6 +282,7 @@ pub struct Select {
     pub(super) selectable_placeholder: Prop<bool>,
     item_count: ItemCount,
     pub(super) messages: Messages,
+    boolean_labels: Option<(String, String)>,
 }
 
 /// The select's own text, each Classic's English until it's set, and again when it's blank.
@@ -302,6 +344,7 @@ impl Select {
             selectable_placeholder: Prop::fixed(true),
             item_count: ItemCount::default(),
             messages: Messages::default(),
+            boolean_labels: None,
         }
     }
 
@@ -391,9 +434,41 @@ impl Select {
     /// field it reads live. It reads the values from [`Context::state`]; after the page loads,
     /// they come from the browser unvalidated, so authorize with [`Context::request`] before
     /// querying with them.
+    ///
+    /// Each option may hold a typed value, such as a number or an enum's variant, which the form
+    /// submits. Pass an enum's variants, such as `OrderStatus::VARIANTS`, when it derives
+    /// [`laravel::Enum`] and implements [`HasLabel`]. Replaces [`boolean()`](Self::boolean).
     #[must_use]
     pub fn options(mut self, options: impl Into<Prop<Vec<SelectOption>>>) -> Self {
         self.options = options.into();
+        self.boolean_labels = None;
+        self
+    }
+
+    /// Replaces the options with Yes and No, submitting `true`, `false` or `null`. The browser
+    /// holds `"1"` and `"0"`.
+    #[must_use]
+    pub fn boolean(mut self) -> Self {
+        self.options = Prop::fixed(Vec::new());
+        self.boolean_labels = Some(("Yes".to_owned(), "No".to_owned()));
+        self
+    }
+
+    /// Replaces the Yes label of [`boolean()`](Self::boolean).
+    #[must_use]
+    pub fn boolean_true_label(mut self, label: impl Into<String>) -> Self {
+        if let Some((yes, _)) = &mut self.boolean_labels {
+            *yes = label.into();
+        }
+        self
+    }
+
+    /// Replaces the No label of [`boolean()`](Self::boolean).
+    #[must_use]
+    pub fn boolean_false_label(mut self, label: impl Into<String>) -> Self {
+        if let Some((_, no)) = &mut self.boolean_labels {
+            *no = label.into();
+        }
         self
     }
 
@@ -580,7 +655,20 @@ impl Select {
     }
 
     async fn loaded_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
-        let options = checked_groups(self.options.resolve(context).await?)?;
+        let options = if let Some((yes, no)) = &self.boolean_labels {
+            vec![
+                SelectOption {
+                    key: Value::Bool(true),
+                    ..SelectOption::new("1", yes)
+                },
+                SelectOption {
+                    key: Value::Bool(false),
+                    ..SelectOption::new("0", no)
+                },
+            ]
+        } else {
+            checked_groups(self.options.resolve(context).await?)?
+        };
 
         self.disabling
             .apply(context, &self.field.name, options)
@@ -636,6 +724,39 @@ impl Select {
             .await
     }
 
+    /// [`Self::selected_options`] for validating `values` and then submitting them, which runs
+    /// the select's callbacks once while the form values stay the same.
+    async fn valid_options(
+        &self,
+        context: &Context,
+        values: &[&str],
+    ) -> laravel::Result<Vec<SelectOption>> {
+        if self.get_option_labels.is_none()
+            && self.disabling.is_local()
+            && !self.disabling.siblings
+            && self.options.value().is_some()
+        {
+            return self.selected_options(context, values).await;
+        }
+
+        let key = (
+            ptr::from_ref(self) as usize,
+            [
+                context.container().as_str(),
+                &self.field.name,
+                &values.join("\0"),
+            ]
+            .join("\0"),
+        );
+
+        context
+            .memo()
+            .remember(key, context.state(), || {
+                self.selected_options(context, values)
+            })
+            .await
+    }
+
     async fn option_labels(
         &self,
         context: &Context,
@@ -644,13 +765,8 @@ impl Select {
     ) -> laravel::Result<Map<String, Value>> {
         let mut option_labels = Map::new();
 
-        // The browser decides which values the state holds, and each label may query the
-        // database, so each value is looked up once, and only the first ones.
         let state = context.state().get(field.state_path());
-        let mut values = Self::values(&state);
-        let mut seen = BTreeSet::new();
-        values.retain(|value| seen.insert(*value));
-        values.truncate(MAX_LABELS);
+        let values = first_unique_values(Self::values(&state));
         let selected_options = if self.search.is_some() {
             self.selected_options(context, &values).await?
         } else {
@@ -870,13 +986,18 @@ impl Field for Select {
         })
     }
 
-    /// A filled number or boolean becomes the text the select submits for it, so a record's
-    /// integer ID submits unchanged and finds its option's label, and a value of the other
+    /// A filled number or boolean becomes its option's text, `"1"` or `"0"` for a bool in a
+    /// [`Select::boolean`], so a record's integer ID finds its option, and a value of the other
     /// shape becomes this one's: a list keeps its first value, and a value becomes a list of
     /// it. Other shapes are left for validation to reject.
     fn browser_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             let multiple = self.multiple.resolve(context).await?;
+            let value = if self.boolean_labels.is_some() {
+                boolean_text(value)
+            } else {
+                value
+            };
 
             Ok(match value {
                 Value::Null if multiple => Value::Array(Vec::new()),
@@ -984,7 +1105,7 @@ impl Field for Select {
                 return Ok(Some(error));
             }
 
-            let options = self.selected_options(context, &values).await?;
+            let options = self.valid_options(context, &values).await?;
             let labels = enabled_labels(&options);
 
             for value in values {
@@ -994,6 +1115,42 @@ impl Field for Select {
             }
 
             Ok(None)
+        })
+    }
+
+    /// Each chosen value becomes its enabled option's [`SelectOption::key`], or a bool for
+    /// [`Select::boolean`]. It converts after validation, so rules compare the text the browser
+    /// holds. A value that isn't an option's stays as it is.
+    fn submit_value<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            let mut values = Self::values(&value);
+            if values.is_empty() {
+                return Ok(value);
+            }
+
+            // Validation bounds the values, but a repeater item's snapshot submits without it.
+            if self.search.is_some() {
+                values = first_unique_values(values);
+            }
+
+            // An enabled option wins a shared value, but a field submitted while disabled or
+            // hidden can hold a disabled option's value without validation.
+            let mut options = self.valid_options(context, &values).await?;
+            options.sort_by_key(|option| option.disabled);
+            let mut keys = HashMap::new();
+            for option in options {
+                keys.entry(option.value).or_insert(option.key);
+            }
+
+            let key = |item: Value| match item.as_str().and_then(|text| keys.get(text)) {
+                Some(key) => key.clone(),
+                None => item,
+            };
+
+            Ok(match value {
+                Value::Array(items) => Value::Array(items.into_iter().map(key).collect()),
+                value => key(value),
+            })
         })
     }
 
@@ -1204,6 +1361,25 @@ fn enabled_labels(options: &[SelectOption]) -> HashMap<&str, &SelectOptionLabel>
     }
 
     labels
+}
+
+/// The first [`MAX_LABELS`] distinct values, in order. The browser decides which values the
+/// state holds, and each label lookup may query the database.
+fn first_unique_values(mut values: Vec<&str>) -> Vec<&str> {
+    let mut seen = BTreeSet::new();
+    values.retain(|value| seen.insert(*value));
+    values.truncate(MAX_LABELS);
+
+    values
+}
+
+/// A bool, or each bool in a list, as `"1"` or `"0"`.
+fn boolean_text(value: Value) -> Value {
+    match value {
+        Value::Bool(boolean) => Value::String(u8::from(boolean).to_string()),
+        Value::Array(values) => Value::Array(values.into_iter().map(boolean_text).collect()),
+        value => value,
+    }
 }
 
 /// `options`, unless a group contains a group.

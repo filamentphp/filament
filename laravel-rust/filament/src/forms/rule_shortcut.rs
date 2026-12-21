@@ -24,8 +24,6 @@ use laravel::validation::{
 };
 use laravel_http::http::identity::Identify;
 #[cfg(feature = "database")]
-use laravel_http::validation::typed;
-#[cfg(feature = "database")]
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
@@ -655,12 +653,13 @@ impl ValidationRule for Choice {
                 Rule::one_of(self.values.clone())
             }
         };
-        let values = match field.value {
-            Some(InputValue::Array(values)) => values.iter().map(json).collect(),
-            value => vec![value.map_or(Value::Null, json)],
+        let list = field.value.and_then(InputValue::as_array);
+        let values = match list {
+            Some(values) => values.iter().map(json).collect(),
+            None => vec![field.value.map_or(Value::Null, json)],
         };
 
-        let is_list = matches!(field.value, Some(InputValue::Array(_)));
+        let is_list = list.is_some();
 
         for value in values {
             // laravel-rust skips a blank value, but a blank list item is a value that `in` must
@@ -826,10 +825,14 @@ pub(crate) fn sibling_repeater_item_states(context: &Context, name: &str) -> Vec
 /// they become `null`.
 fn json(value: &InputValue) -> Value {
     match value {
-        InputValue::Bool(boolean) => Value::Bool(*boolean),
-        InputValue::Number(number) => serde_json::to_value(number).unwrap_or(Value::Null),
-        InputValue::String(text) => Value::String(text.clone()),
-        InputValue::Array(values) => Value::Array(values.iter().map(json).collect()),
+        value if let Some(boolean) = value.as_bool() => Value::Bool(boolean),
+        value if let Some(number) = value.as_number() => {
+            serde_json::to_value(number).unwrap_or(Value::Null)
+        }
+        value if let Some(text) = value.as_str() => Value::String(text.to_owned()),
+        value if let Some(values) = value.as_array() => {
+            Value::Array(values.iter().map(json).collect())
+        }
         _ => Value::Null,
     }
 }
@@ -955,13 +958,13 @@ where
     C: DeserializeOwned + Into<laravel::db::Value<'static>> + Send + Sync + 'static,
 {
     async fn validate(&self, field: &RuleField<'_>) -> Result<(), RuleError> {
-        let value: laravel::db::Value<'static> =
-            match field.value.map(typed::deserialize_value::<C>) {
-                Some(Ok(value)) => value.into(),
-                Some(Err(message)) => return Err(field.reject(message)),
-                None if self.unique => return Ok(()),
-                None => return Err(field.reject("The selected :attribute is invalid.")),
-            };
+        let value: laravel::db::Value<'static> = match field.value.map(InputValue::deserialize::<C>)
+        {
+            Some(Ok(value)) => value.into(),
+            Some(Err(message)) => return Err(field.reject(message)),
+            None if self.unique => return Ok(()),
+            None => return Err(field.reject("The selected :attribute is invalid.")),
+        };
         let mut query = self
             .context
             .new_query::<M>()?

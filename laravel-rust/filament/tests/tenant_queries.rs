@@ -75,6 +75,7 @@ fn check_paths(tokens: TokenStream, report: &mut impl FnMut(&str, usize)) {
                     name,
                     "fresh"
                         | "refresh"
+                        | "load_where"
                         | "load_missing"
                         | "load_count"
                         | "load_exists"

@@ -51,6 +51,7 @@ fn session_upload(name: &'static str) -> Upload {
                 context.request().session()?.id()
             )))
         })
+        .disk("local")
         .directory(name)
         .preview_url_using(signed_url)
 }
@@ -96,6 +97,7 @@ pub fn page(upload_documents_to_s3: bool) -> Page {
                 .max_files(4)
                 .reorderable(true)
                 .openable(true)
+                .image()
                 .image_editor(true)
                 .editable_svgs(true)
                 .image_editor_aspect_ratio_options(["1:1", "4:3", "16:9"])

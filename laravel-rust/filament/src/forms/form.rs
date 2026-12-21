@@ -1080,8 +1080,9 @@ impl Form {
                         .await?;
             }
             let value = field
-                .apply_submit(&at, state, field.submit_value(value))
+                .submit_value(&at.with_state(state.snapshot()), value)
                 .await?;
+            let value = field.apply_submit(&at, state, value).await?;
             set_path(&mut values, path, value);
         }
 
@@ -2248,11 +2249,8 @@ impl Form {
             let mut writing = context.clone();
             writing.edit = Some(Arc::new(EditSnapshot::locking(context)));
             let mut written = false;
-            let mut outer_sqlite = false;
             let result = connection
-                .transaction(async |transaction| {
-                    outer_sqlite =
-                        transaction.level() == 1 && transaction.driver() == db::Driver::Sqlite;
+                .transaction(async |_| {
                     (persistence.lock)(writing.with_state(after.snapshot())).await?;
                     let result = self
                         .submit_edit(&writing, key, after, input, resolutions, submit)
@@ -2267,10 +2265,6 @@ impl Form {
                 }
                 Err(error) if written && error.is::<db::AfterCommitError>() => {
                     Ok(Submission::AfterCommitFailed(error))
-                }
-                // Ask for a fresh comparison without replaying the application's saver.
-                Err(error) if outer_sqlite && !written && sqlite_snapshot_changed(&error) => {
-                    Ok(Submission::Conflict(json!({"fields":[]})))
                 }
                 result => result,
             };
@@ -2586,16 +2580,6 @@ enum Submission {
     Invalid(SubmissionErrors),
     AfterCommitFailed(laravel::Error),
     Accepted(MethodResponse),
-}
-
-#[cfg(feature = "database")]
-fn sqlite_snapshot_changed(error: &laravel::Error) -> bool {
-    // Only SQLITE_BUSY_SNAPSHOT identifies another write after the transaction read the record.
-    error
-        .downcast_ref::<db::sqlx::Error>()
-        .and_then(db::sqlx::Error::as_database_error)
-        .and_then(db::sqlx::error::DatabaseError::code)
-        .is_some_and(|code| code == "517")
 }
 
 #[derive(Default)]

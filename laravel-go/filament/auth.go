@@ -3,12 +3,9 @@ package filament
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"errors"
 	"net/http"
-	"reflect"
 	"strings"
-	"time"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
@@ -28,7 +25,7 @@ type panelAuthentication interface {
 }
 
 // PanelLogin binds the panel's access decision to the application's session user type.
-type PanelLogin[U any] struct {
+type PanelLogin[U auth.Authenticatable] struct {
 	*Panel
 	allows                  func(*U) bool
 	verificationCondition   func(*U) bool
@@ -38,7 +35,7 @@ type PanelLogin[U any] struct {
 // Login adds a login page and POST logout to this panel. Use the user type
 // from auth.Session and call [PanelLogin.CanAccessPanel] before returning
 // to ordinary panel setters, which return *Panel.
-func (p *Panel) Login[U any]() *PanelLogin[U] {
+func (p *Panel) Login[U auth.Authenticatable]() *PanelLogin[U] {
 	p.login = true
 
 	return p.sessionUser[U]()
@@ -46,11 +43,11 @@ func (p *Panel) Login[U any]() *PanelLogin[U] {
 
 // CanAccessPanel protects a panel using the application's session without
 // registering login or logout routes. Use the user type from auth.Session.
-func (p *Panel) CanAccessPanel[U any, V bool | func(*U) bool](condition V) *Panel {
+func (p *Panel) CanAccessPanel[U auth.Authenticatable, V bool | func(*U) bool](condition V) *Panel {
 	return p.sessionUser[U]().CanAccessPanel(condition)
 }
 
-func (p *Panel) sessionUser[U any]() *PanelLogin[U] {
+func (p *Panel) sessionUser[U auth.Authenticatable]() *PanelLogin[U] {
 	if current, ok := p.auth.(*PanelLogin[U]); ok {
 		return current
 	}
@@ -73,10 +70,11 @@ func (a *PanelLogin[U]) CanAccessPanel[V bool | func(*U) bool](condition V) *Pan
 	return a.Panel
 }
 
-// EmailVerification enables [Panel.EmailVerification] and keeps the user
-// type for [PanelLogin.RequiresEmailVerification] and [PanelLogin.CanAccessPanel].
-func (a *PanelLogin[U]) EmailVerification() *PanelLogin[U] {
-	a.Panel.EmailVerification()
+// EmailVerification enables [Panel.EmailVerification] for the panel's user
+// type U and keeps the user type for [PanelLogin.RequiresEmailVerification]
+// and [PanelLogin.CanAccessPanel].
+func (a *PanelLogin[U]) EmailVerification[V auth.MustVerifyEmail]() *PanelLogin[U] {
+	a.Panel.EmailVerification[V]()
 
 	return a
 }
@@ -146,9 +144,11 @@ func (p *Panel) ResetPasswordPage(configure func(*ResetPasswordPage)) *Panel {
 }
 
 // EmailVerification sends verification links and, by default, requires a
-// verified address to use this panel.
-func (p *Panel) EmailVerification() *Panel {
+// verified address to use this panel. U is the panel's user type, the one
+// passed to [Panel.Login] or [Panel.CanAccessPanel].
+func (p *Panel) EmailVerification[U auth.MustVerifyEmail]() *Panel {
 	p.verification = true
+	p.emailVerifier = emailVerifier[U]{send: auth.SendVerificationLinkWith[U], verify: auth.VerifyEmail[U]}
 
 	return p.RequiresEmailVerification(true)
 }
@@ -195,8 +195,8 @@ func (a *PanelLogin[U]) checkAuth() []error {
 		}
 	}
 	if a.verification {
-		if _, supported := emailVerified(new(U)); !supported {
-			problems = append(problems, at.problem("EmailVerification requires EmailVerifiedAt on the user model, or EmailVerified bool with a custom auth.EmailVerifier"))
+		if _, ok := a.emailVerifier.(emailVerifier[U]); !ok {
+			problems = append(problems, at.problem("EmailVerification[U] must name the panel's user type"))
 		}
 		if a.requiresVerification == nil && a.verificationCondition == nil {
 			problems = append(problems, at.problem("RequiresEmailVerification needs a non-nil condition"))
@@ -214,28 +214,24 @@ func (a *PanelLogin[U]) verificationRequired(user *U) bool {
 	return a.verificationCondition(user)
 }
 
-// Laravel reads these fields by name but its RequireVerifiedEmail middleware
-// only redirects to one application-wide notice and intended URL.
+// emailVerifier holds Laravel's verification functions for a user type that
+// implements auth.MustVerifyEmail, which PanelLogin's own type parameter
+// doesn't require.
+type emailVerifier[U any] struct {
+	send   func(*web.Request, *U, func(context.Context, *U, string) error) error
+	verify func(*web.Request) (*U, error)
+}
+
+// Laravel's RequireVerifiedEmail middleware only redirects to one
+// application-wide notice and intended URL, so panels check verification
+// themselves.
 func emailVerified[U any](user *U) (verified, supported bool) {
-	value := reflect.ValueOf(user).Elem()
-	if value.Kind() != reflect.Struct {
+	verifier, ok := any(*user).(auth.MustVerifyEmail)
+	if !ok {
 		return false, false
 	}
-	if field := value.FieldByName("EmailVerified"); field.Kind() == reflect.Bool {
-		return field.Bool(), true
-	}
-	if field := value.FieldByName("EmailVerifiedAt"); field.IsValid() {
-		switch timestamp := field.Interface().(type) {
-		case *time.Time:
-			return timestamp != nil && !timestamp.IsZero(), true
-		case time.Time:
-			return !timestamp.IsZero(), true
-		case sql.NullTime:
-			return timestamp.Valid, true
-		}
-	}
 
-	return false, false
+	return verifier.HasVerifiedEmail(), true
 }
 
 const (

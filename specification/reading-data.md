@@ -22,7 +22,7 @@ Lists must support restricting access at the data source so the application need
 
 Access to a record does not imply access to every value on it. For example, a warehouse employee might need a shipping address but have no access to the customer's billing details. Every read and interface must enforce applicable field restrictions. A representation can omit additional values, but hiding a UI component does not protect data already sent to the caller.
 
-Implementations can reuse existing policies and access rules. They need not introduce a separate field-permission system or require developers to declare every model field. When a field's restrictions belong with its other shared facts, you can declare them on its [attribute](README.md#attributes).
+Implementations can reuse existing policies and access rules. They need not introduce a separate field-permission system or require developers to declare every model field. When a field's restrictions belong with its other shared facts, you can declare them on its [attribute](README.md#attributes). Those restrictions apply only where the attribute is used, so a restriction every interface must enforce also belongs in the record's access rules.
 
 ## List selection capabilities
 

@@ -10,9 +10,10 @@ use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{Form, Select, SelectOption, TextInput};
 use filament::schemas::{CustomComponent, Modal, Section};
-use filament::{Color, Context, HtmlString, Schema};
+use filament::{Color, Context, HasLabel, HtmlString, Schema};
+use laravel::Enum as _;
 use laravel::testing::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use common::{METHODS, PAGE, Submission, Submitted};
 
@@ -1074,4 +1075,131 @@ async fn each_callback_gets_its_own_copy_of_the_state() {
         !seen.is_empty() && seen.iter().all(|country| country == "fr"),
         "{seen:?}"
     );
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, laravel::Enum)]
+#[serde(rename_all = "snake_case")]
+enum OrderStatus {
+    Pending,
+    Shipped,
+}
+
+impl HasLabel for OrderStatus {
+    fn label(&self) -> String {
+        format!("{self:?}")
+    }
+}
+
+#[laravel::test]
+async fn typed_choices_deserialize_into_a_typed_submit_handler() {
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Order {
+        status: OrderStatus,
+        priority: u8,
+        public: Option<bool>,
+        statuses: Vec<OrderStatus>,
+    }
+
+    let submitted = Arc::new(Mutex::new(None));
+    let received = Arc::clone(&submitted);
+    let app = common::form_app(
+        Form::new("settings")
+            .schema((
+                Select::new("status").options(OrderStatus::VARIANTS),
+                Select::new("priority").options([(1, "Low"), (2, "High")]),
+                Select::new("public").boolean(),
+                Select::new("statuses")
+                    .multiple(true)
+                    .options(&OrderStatus::VARIANTS[..1]),
+            ))
+            .submit_using(move |_, order: Order| {
+                *received.lock().expect("lock") = Some(order);
+                async { Ok(()) }
+            }),
+    );
+
+    for (public, expected) in [("0", Some(false)), ("", None)] {
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "status": "shipped",
+                "priority": "2",
+                "public": public,
+                "statuses": ["pending"],
+            })))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            submitted.lock().expect("lock").take(),
+            Some(Order {
+                status: OrderStatus::Shipped,
+                priority: 2,
+                public: expected,
+                statuses: vec![OrderStatus::Pending],
+            })
+        );
+    }
+
+    // Only the variants passed are options.
+    app.post(METHODS)
+        .json(common::submit(json!({
+            "status": "shipped",
+            "priority": "2",
+            "public": "1",
+            "statuses": ["shipped"],
+        })))
+        .await
+        .assert_errors(&["statuses"]);
+}
+
+#[laravel::test]
+async fn later_options_replace_a_boolean_select() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema([Select::new("level").boolean().options([(1, "High")])]),
+    );
+
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.schema.0.props.options",
+        json!([{ "value": "1", "label": "High" }]),
+    );
+    app.post(METHODS)
+        .json(common::submit(json!({ "level": "1" })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "level": 1 })));
+    app.post(METHODS)
+        .json(common::submit(json!({ "level": "0" })))
+        .await
+        .assert_errors(&["level"]);
+}
+
+#[laravel::test]
+async fn a_remote_select_submits_typed_values_from_one_label_lookup() {
+    let lookups = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&lookups);
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted.form().schema([Select::new("owners")
+            .multiple(true)
+            .get_search_results_using(|_, _: String| async { Ok(Vec::new()) })
+            .get_option_labels_using(move |_, values: Vec<String>| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    Ok(values
+                        .into_iter()
+                        .filter_map(|value| value.parse::<u32>().ok())
+                        .map(|id| SelectOption::new(id, format!("Person {id}")))
+                        .collect())
+                }
+            })]),
+    );
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "owners": ["3", "1"] })))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({ "owners": [3, 1] })));
+    assert_eq!(lookups.load(Ordering::SeqCst), 1);
 }

@@ -112,10 +112,7 @@ trait HasOptions
         }
 
         if (is_string($options) && enum_exists($options)) {
-            return array_map(static fn (UnitEnum $case): array => [
-                'value' => static::getEnumCaseValue($case),
-                'label' => ($case instanceof HasLabel ? $case->getLabel() : null) ?? $case->name,
-            ], $options::cases());
+            return $options::cases();
         }
 
         if ($options instanceof Arrayable) {
@@ -138,6 +135,11 @@ trait HasOptions
             $option = (array) $option;
         } elseif (is_string($option) || $option instanceof Htmlable) {
             $option = ['value' => (string) $value, 'label' => $option];
+        } elseif ($option instanceof UnitEnum) {
+            $option = [
+                'value' => static::getEnumCaseValue($option),
+                'label' => ($option instanceof HasLabel ? $option->getLabel() : null) ?? $option->name,
+            ];
         }
 
         if (is_array($option) && array_key_exists('options', $option)) {

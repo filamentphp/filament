@@ -28,19 +28,19 @@
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "typescript": "^7.0.2",
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000"
     },
     "devDependencies": {
         "@filament-hq/ui-vite-plugin": "file:../../ui/vite-plugin",
         "@tailwindcss/node": "^4.3.5",
-        "@types/node": "^26.6.11",
+        "@types/node": "^26.6.12",
         "concurrently": "^10.1.0",
         "laravel-vite-plugin": "^3.2.1",
         "tailwindcss": "^4.3.5",
-        "vite-plus": "1.9.0"
+        "vite-plus": "1.10.0"
     },
     "overrides": {
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000"
     },
     "engines": {
         "node": "^22.18.0 || ^24.11.0 || >=26.0.0"

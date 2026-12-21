@@ -444,6 +444,62 @@ func TestAnEmptySingleSelectSubmitsNull(t *testing.T) {
 	}
 }
 
+func TestTypedChoicesDecodeIntoATypedSubmitHandler(t *testing.T) {
+	type order struct {
+		Status   orderStatus   `json:"status"`
+		Priority int           `json:"priority"`
+		Public   *bool         `json:"public"`
+		Statuses []orderStatus `json:"statuses"`
+	}
+
+	var submitted order
+
+	client := newRawInputPage(t, forms.NewForm("form").
+		Schema([]filament.Component{
+			forms.NewSelect("status").Options(forms.SelectOptions(orderStatuses...)),
+			forms.NewSelect("priority").Options([]forms.SelectOption{forms.NewSelectOption(1, "Low"), forms.NewSelectOption(2, "High")}),
+			forms.NewSelect("public").Boolean(),
+			forms.NewSelect("statuses").Multiple(true).Options(forms.SelectOptions(orderStatuses...)),
+		}).
+		SubmitUsing(func(_ *filament.Context, values order) error {
+			submitted = values
+
+			return nil
+		}))
+
+	private := false
+	for _, test := range []struct {
+		public string
+		want   *bool
+	}{{"0", &private}, {"", nil}} {
+		assertSubmitted(t, submit(client, map[string]any{"status": "shipped", "priority": "2", "public": test.public, "statuses": []string{"pending"}}))
+
+		want := order{Status: orderStatusShipped, Priority: 2, Public: test.want, Statuses: []orderStatus{orderStatusPending}}
+		if diff := gocmp.Diff(want, submitted); diff != "" {
+			t.Fatalf("submitted (-want +got):\n%s", diff)
+		}
+	}
+}
+
+func TestLaterOptionsReplaceABooleanSelect(t *testing.T) {
+	var submitted map[string]any
+
+	client := newRawInputPage(t, forms.NewForm("form").
+		Schema([]filament.Component{
+			forms.NewSelect("level").Boolean().Options([]forms.SelectOption{forms.NewSelectOption(1, "High")}),
+		}).
+		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
+			submitted = values
+
+			return nil
+		}))
+
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.options", []any{map[string]any{"value": "1", "label": "High"}})
+	assertSubmitted(t, submit(client, map[string]any{"level": "1"}))
+	assertJSONEqual(t, submitted, map[string]any{"level": 1})
+	assertErrors(t, submit(client, map[string]any{"level": "0"}), "level")
+}
+
 func TestAMultipleSelectFilledWithRepeatedValuesHoldsEachOnce(t *testing.T) {
 	var submitted map[string]any
 

@@ -1,7 +1,7 @@
-use laravel::db::AnyConnection;
+use laravel::db::Connection;
 
 // MySQL and MariaDB commit DDL, so this migration runs before the test transaction.
-pub async fn migrate(connection: &AnyConnection) -> laravel::Result<()> {
+pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
     connection
         .schema()
         .create("persisted_articles", |table| {

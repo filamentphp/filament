@@ -60,7 +60,7 @@ struct Tokens;
 impl RequestGuard for Tokens {
     type User = Caller;
 
-    fn user(&self, request: &Request) -> impl Future<Output = laravel::Result<Option<Caller>>> {
+    fn user(&self, request: &mut Request) -> impl Future<Output = laravel::Result<Option<Caller>>> {
         let Some(role @ ("manager" | "member" | "staff" | "blocked" | "outsider" | "unverified")) =
             request.bearer_token()
         else {

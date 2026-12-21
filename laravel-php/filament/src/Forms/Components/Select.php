@@ -14,10 +14,12 @@ use Filament\Forms\SelectOption;
 use Filament\Schemas\Method;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use stdClass;
 use UnitEnum;
+use WeakMap;
 
 /**
  * @phpstan-import-type SelectOptionData from SelectOption
@@ -90,6 +92,15 @@ class Select extends Field
 
     protected bool $hasDefault = false;
 
+    protected bool $isBoolean = false;
+
+    /**
+     * The typed values of options the label callback returned, per request, so submission reuses what validation resolved.
+     *
+     * @var WeakMap<Request, array<string, array{state: array<array-key, mixed>, values: array<string, mixed>}>> | null
+     */
+    private static ?WeakMap $resolvedOptionValues = null;
+
     public function getType(): string
     {
         return 'select';
@@ -136,10 +147,19 @@ class Select extends Field
             || (is_array($this->default) && array_is_list($this->default) && array_all($this->default, static fn (mixed $value): bool => is_scalar($value)));
     }
 
-    /** @param array<array-key, string | Htmlable | array<array-key, string | Htmlable | SelectOption> | SelectOption> | Arrayable<*, *> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
+    /** @param array<array-key, string | Htmlable | UnitEnum | array<array-key, string | Htmlable | UnitEnum | SelectOption> | SelectOption> | Arrayable<*, *> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
     public function options(array | Arrayable | string | Expression | Closure | null $options): static
     {
+        $this->isBoolean = false;
+
         return $this->setOptions($options);
+    }
+
+    public function boolean(?string $trueLabel = null, ?string $falseLabel = null): static
+    {
+        $this->isBoolean = true;
+
+        return $this->setOptions([1 => $trueLabel ?? 'Yes', 0 => $falseLabel ?? 'No']);
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
@@ -350,7 +370,10 @@ class Select extends Field
 
         $isolated = clone $context;
         $isolated->state = clone $context->state;
-        $options = static::flattenOptions($this->normalizeOptions($this->evaluate($this->getOptionLabelsUsing, $isolated, ['values' => $values])));
+        $resolved = $this->evaluate($this->getOptionLabelsUsing, $isolated, ['values' => $values]);
+        $options = static::flattenOptions($this->normalizeOptions($resolved));
+        $cache = self::$resolvedOptionValues ??= new WeakMap;
+        $cache[$context->request] = [...($cache[$context->request] ?? []), $this->getResolvedOptionValuesKey($context, $values) => ['state' => $context->state->all(), 'values' => $this->getOptionValues($context, $resolved)]];
         $requested = array_fill_keys($values, true);
         $matched = [];
 
@@ -448,6 +471,7 @@ class Select extends Field
     protected function toText(mixed $value): mixed
     {
         return match (true) {
+            is_bool($value) && $this->isBoolean => $value ? '1' : '0',
             is_bool($value) => $value ? 'true' : 'false',
             is_scalar($value) => (string) $value,
             $value instanceof UnitEnum => static::getEnumCaseValue($value),
@@ -462,6 +486,99 @@ class Select extends Field
             $value === '' && ! $this->isMultiple($context) => null,
             default => $value,
         };
+    }
+
+    /** Validation checks the text the browser holds, so each chosen value becomes its option's own value only afterwards. */
+    public function submitValue(Context $context, mixed $value): mixed
+    {
+        if ($value !== null && $value !== []) {
+            $values = match (true) {
+                $this->isBoolean => ['1' => true, '0' => false],
+                $this->searchesServer() => $this->getResolvedOptionValues($context, is_array($value) ? $value : [$value]),
+                default => $this->getOptionValues($context, $this->evaluateOptions($context)),
+            };
+            $convert = static fn (mixed $item): mixed => is_string($item) && array_key_exists($item, $values) ? $values[$item] : $item;
+            $value = is_array($value) ? array_map($convert, $value) : $convert($value);
+        }
+
+        return parent::submitValue($context, $value);
+    }
+
+    /**
+     * The typed values of the chosen options that the label callback returned, reusing what validation resolved while the state is unchanged.
+     *
+     * @param  array<mixed>  $values
+     * @return array<string, mixed>
+     */
+    protected function getResolvedOptionValues(Context $context, array $values): array
+    {
+        // Validation bounds the values, but a repeater item's snapshot submits without it.
+        $values = array_slice(array_values(array_unique(array_filter($values, is_string(...)))), 0, static::MAX_LABELS);
+        $key = $this->getResolvedOptionValuesKey($context, $values);
+        $resolved = self::$resolvedOptionValues[$context->request][$key] ?? null;
+
+        if (($resolved['state'] ?? null) !== $context->state->all()) {
+            $this->resolveOptions($context, $values);
+            $resolved = self::$resolvedOptionValues[$context->request][$key] ?? null;
+        }
+
+        return $resolved['values'] ?? [];
+    }
+
+    /** @param list<string> $values */
+    private function getResolvedOptionValuesKey(Context $context, array $values): string
+    {
+        return implode("\0", [spl_object_id($this), $context->getContainer(), $this->getName(), ...$values]);
+    }
+
+    /**
+     * Each option's own value keyed by the text the browser holds. Only `SelectOption` values and enum cases are typed; array keys stay text.
+     *
+     * @return array<string, mixed>
+     */
+    protected function getOptionValues(Context $context, mixed $options): array
+    {
+        $values = [];
+        $options = $this->mapOptions($options, function (int | string $key, mixed $option): array {
+            $normalized = $this->normalizeOption($key, $option);
+
+            return [$normalized, match (true) {
+                $option instanceof SelectOption => $option->getValue(),
+                $option instanceof UnitEnum => $option,
+                default => $normalized['value'],
+            }];
+        });
+        // Label callback results are disabled after filtering to the requested values, and conflicting duplicates are rejected there.
+        $siblingValues = $this->searchesServer() ? null : $this->getSiblingRepeaterItemValues($context);
+        $disabledValues = [];
+
+        foreach ($options as $option) {
+            $items = array_key_exists('options', $option) ? $option['options'] : [$option];
+            $normalizedItems = array_column($items, 0);
+
+            foreach ($siblingValues === null ? $normalizedItems : $this->disableOptions($context, $normalizedItems, $siblingValues) as $index => $normalized) {
+                if ($normalized['disabled'] ?? false) {
+                    $disabledValues += [$normalized['value'] => $items[$index][1]];
+                } elseif (! array_key_exists($normalized['value'], $values)) {
+                    $values[$normalized['value']] = $items[$index][1];
+                }
+            }
+        }
+
+        // An enabled option wins a shared value, but a field submitted while disabled or hidden can hold a disabled option's value without validation.
+        $values += $disabledValues;
+
+        $enum = $this->getEnum($context);
+
+        foreach ($enum === null ? [] : $enum::cases() as $case) {
+            $text = static::getEnumCaseValue($case);
+
+            if (array_key_exists($text, $values)) {
+                $values[$text] = $case;
+            }
+        }
+
+        return $values;
     }
 
     protected function getTypeRules(Context $context): array
@@ -564,16 +681,27 @@ class Select extends Field
 
     /**
      * Options as the wire sends them: value-to-label arrays, `SelectOption` instances, option records,
-     * an enum class, or groups of any of these under a label.
+     * an enum class or its cases, or groups of any of these under a label.
      *
      * @return list<SelectOptionData | SelectOptionGroupData>
      */
     protected function normalizeOptions(mixed $options): array
     {
+        return $this->mapOptions($options, $this->normalizeOption(...));
+    }
+
+    /**
+     * @template TOption
+     *
+     * @param  Closure(int | string, mixed): TOption  $map
+     * @return list<TOption | array{label: string, options: list<TOption>}>
+     */
+    protected function mapOptions(mixed $options, Closure $map): array
+    {
         $result = [];
 
         foreach ($this->getOptionItems($options) as $value => $option) {
-            if ($option instanceof SelectOption) {
+            if ($option instanceof SelectOption && $option->getOptions() !== null) {
                 $option = $option->jsonSerialize();
             } elseif ($option instanceof stdClass) {
                 $option = (array) $option;
@@ -587,7 +715,7 @@ class Select extends Field
             }
 
             if (! (is_array($option) && array_key_exists('options', $option))) {
-                $result[] = $this->normalizeOption($value, $option);
+                $result[] = $map($value, $option);
 
                 continue;
             }
@@ -599,7 +727,7 @@ class Select extends Field
             $groupOptions = [];
 
             foreach ($option['options'] as $groupValue => $groupOption) {
-                $groupOptions[] = $this->normalizeOption($groupValue, $groupOption);
+                $groupOptions[] = $map($groupValue, $groupOption);
             }
 
             $result[] = ['label' => $option['label'], 'options' => $groupOptions];

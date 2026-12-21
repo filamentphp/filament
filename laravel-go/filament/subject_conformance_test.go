@@ -22,6 +22,18 @@ type subjectUser struct {
 	ID string
 }
 
+func (s subjectUser) AuthIdentifier() string {
+	return s.ID
+}
+
+func (subjectUser) AuthPassword() string {
+	return ""
+}
+
+func (subjectUser) AuthRememberToken() string {
+	return ""
+}
+
 type subjectProbe struct {
 	filament.ComponentBase[*subjectProbe]
 }
