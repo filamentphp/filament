@@ -19,7 +19,7 @@ Select::make('status')
 
 <DynamicSetting language="php" methods="options()" expressions="browser" />
 
-The form submits the chosen value as a string, or `null` when nothing is chosen.
+The form submits the chosen value as a string, or `null` when nothing is chosen. To submit an integer, an enum case or a boolean instead, see [using typed values](#using-typed-values).
 
 ## Enabling the JavaScript select
 
@@ -188,7 +188,63 @@ Select::make('technologies')
 
 <DynamicSetting language="php" methods="multiple()" expressions="browser" />
 
-The form submits the chosen values as a list of strings, or an empty list when nothing is chosen.
+The form submits a list of the chosen options' values, or an empty list when nothing is chosen.
+
+## Using typed values
+
+Array keys submit strings, unless you [set an enum](#using-an-enum-for-the-options) with `enum()`. To submit an integer, float, boolean or enum case, pass `SelectOption` instances with typed values, an enum, or use [`boolean()`](#setting-boolean-options). The form converts the chosen value after validation, so validation rules, and callbacks and expressions that read the field before submission, see text such as `'2'`.
+
+This select submits the integer `2` when **High** is chosen:
+
+```php
+use Filament\Forms\Components\Select;
+use Filament\Forms\SelectOption;
+
+Select::make('priority')
+    ->options([
+        SelectOption::make(1, 'Low'),
+        SelectOption::make(2, 'High'),
+    ]);
+```
+
+`SelectOption::make()` accepts a string, integer, float, boolean or backed enum value. A value that isn't one of the options fails validation.
+
+Pass an [enum](#using-an-enum-for-the-options) class, or a list of its cases, to submit the chosen case:
+
+```php
+use App\Enums\Status;
+use Filament\Forms\Components\Select;
+
+Select::make('status')
+    ->options([
+        Status::Draft,
+        Status::Reviewing,
+    ]);
+```
+
+A select that [searches the server](#returning-custom-search-results) submits the typed values of the `SelectOption` instances that `getOptionLabelsUsing()` returns.
+
+### Setting boolean options
+
+Use `boolean()` for **Yes** and **No** options. The form submits `true`, `false`, or `null` when nothing is chosen. When reading the field in a callback or expression before submission, use `'1'` for **Yes** and `'0'` for **No**.
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('is_public')
+    ->boolean();
+```
+
+You may customize either label with `trueLabel` or `falseLabel`:
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('is_public')
+    ->boolean(trueLabel: 'Public', falseLabel: 'Private');
+```
+
+Calling `options()` afterwards replaces the boolean options.
 
 ## Grouping options
 
@@ -238,7 +294,7 @@ Select::make('status')
     ->options(Status::class);
 ```
 
-The form submits the case's value as a string. To offer only some cases while rejecting any value that isn't a case, pass the enum to `enum()` and the cases you want to `options()`:
+The form submits the chosen case. To offer only some cases, pass a list of them to `options()`, as in [using typed values](#using-typed-values). You may also pass the enum to `enum()` and an array of case values and labels to `options()`. The form then rejects any value that isn't a case and submits the chosen case:
 
 ```php
 use App\Enums\Status;

@@ -6,6 +6,7 @@ use Filament\Alignment;
 use Filament\Auth\Pages\Login;
 use Filament\Color;
 use Filament\Context;
+use Filament\Contracts\HasLabel;
 use Filament\Expression;
 use Filament\Facades\FilamentRealtime;
 use Filament\FontFamily;
@@ -437,7 +438,7 @@ class ConformanceFixture
                     ->cards()->required(),
                 Radio::make('notify')->boolean()->inline(),
             ])]),
-            static::checkboxesPage(), static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
+            static::checkboxesPage(), static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::typedChoicesPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
                 FileUpload::make('photos')->upload($documents)->multiple()->withFileNames()->reorderable()->panelLayout('grid')
@@ -1668,6 +1669,20 @@ class ConformanceFixture
         ])]);
     }
 
+    protected static function typedChoicesPage(): Page
+    {
+        return Page::make('typed-choices')->content([static::recordingForm('choices', [
+            Select::make('status')->options(OrderStatus::class),
+            Select::make('priority')->options([SelectOption::make(1, 'Low'), SelectOption::make(2, 'High')]),
+            Select::make('public')->boolean('Public', 'Private'),
+            Select::make('statuses')->multiple()->options([OrderStatus::Pending, OrderStatus::Shipped]),
+            Select::make('stage')->options([SelectOption::make(1, 'Archived')->disabled(), SelectOption::make(2, 'Active')])->disabled()->submittedWhenDisabled(),
+            Select::make('owner')
+                ->getSearchResultsUsing(static fn (): array => [])
+                ->getOptionLabelsUsing(static fn (): array => [SelectOption::make(7, 'Ada')]),
+        ], ['status' => OrderStatus::Shipped, 'priority' => 2, 'public' => false, 'statuses' => [OrderStatus::Pending], 'stage' => 1, 'owner' => 7])]);
+    }
+
     protected static function optionPredicatesPage(): Page
     {
         $options = [SelectOption::make('a', 'Alpha'), SelectOption::make('b', 'Beta'), SelectOption::make('x', 'Explicit')->disabled()];
@@ -2816,5 +2831,19 @@ class ConformanceChecklist extends Field
     public function getItemProps(Context $context): array
     {
         return ['done' => $context->getString('entry') === 'done'];
+    }
+}
+
+enum OrderStatus: string implements HasLabel
+{
+    case Pending = 'pending';
+    case Shipped = 'shipped';
+
+    public function getLabel(): string
+    {
+        return match ($this) {
+            self::Pending => 'Pending',
+            self::Shipped => 'Shipped',
+        };
     }
 }

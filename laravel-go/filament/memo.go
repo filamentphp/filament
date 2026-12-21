@@ -3,6 +3,7 @@ package filament
 import (
 	"context"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"go.laravel.com/web"
 )
 
@@ -24,6 +25,9 @@ type memo struct {
 	method   *methodRequest
 	panel    *Panel
 	page     *Page
+	// remembered holds what fields.Remember loaded, with the form values it
+	// loaded them for.
+	remembered map[any]rememberedValue
 }
 
 type memoKey struct{}
@@ -41,7 +45,8 @@ func withMemo(ctx context.Context) context.Context {
 
 	return context.WithValue(ctx, memoKey{}, &memo{
 		fills: map[string]*FormState{}, filling: map[string]func() (*FormState, error){}, trees: map[string]*tree{}, subjects: map[string]resolvedSubject{},
-		request: request,
+		remembered: map[any]rememberedValue{},
+		request:    request,
 	})
 }
 
@@ -103,5 +108,32 @@ func (m *memo) forget() {
 	if m != nil {
 		m.fills = map[string]*FormState{}
 		m.trees = map[string]*tree{}
+		m.remembered = map[any]rememberedValue{}
+	}
+}
+
+type rememberedValue struct {
+	values *FormState
+	value  any
+}
+
+func init() {
+	fields.Remember = func(ctx context.Context, key any, load func() (any, error)) (any, error) {
+		memo := memoOf(ctx)
+		here, inForm := ctx.(*Context)
+		if memo == nil || !inForm {
+			return load()
+		}
+
+		if kept, ok := memo.remembered[key]; ok && here.State.sameValues(kept.values) {
+			return kept.value, nil
+		}
+
+		value, err := load()
+		if err == nil {
+			memo.remembered[key] = rememberedValue{values: copyState(here.State), value: value}
+		}
+
+		return value, err
 	}
 }

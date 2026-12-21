@@ -147,7 +147,7 @@ The `Field` trait's other methods have defaults that suit a field holding one va
 - `default_state()` returns the value the field starts with when the form fills none, in its browser representation. `null` by default.
 - `browser_state()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds.
 - `submitted_state()` converts the cleaned value after `validate_state()` and before additional validation rules, such as empty text to `null`.
-- `submit_value(&self, value: Value) -> Value` converts a scalar field's value after validation and before `submit_using()`. For example, a [boolean radio group](radio#setting-boolean-options) validates `"0"` and `"1"` and submits `false` and `true`.
+- `submit_value(&self, context: &Context, value: Value) -> BoxFuture<Value>` converts a scalar field's value after validation and before `submit_using()`. For example, a [boolean radio group](radio#setting-boolean-options) validates `"0"` and `"1"` and submits `false` and `true`, and a [select](select#using-typed-values) submits its chosen option's typed value.
 
 When validating one repeater item, [`distinct()`](repeater#distinct-state-validation) also calls `submitted_state()` on the matching fields in other items without running their `validate_state()` or `submit_using()`.
 

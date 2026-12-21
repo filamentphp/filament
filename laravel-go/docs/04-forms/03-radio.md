@@ -21,7 +21,7 @@ forms.NewRadio("status").
 
 The form submits the chosen value as a string, or `nil` when nothing is selected. Use `Required(true)` to require a choice.
 
-You may also pass `[]forms.SelectOption` to use [typed constants](select#using-typed-constants-for-the-options), [HTML labels](select#using-html-in-option-labels) or [expressions](select#changing-the-options-in-the-browser). Radio options cannot be grouped. Option values must be nonempty strings once converted to text.
+You may also pass `[]forms.SelectOption` to use [typed constants](select#using-typed-values), [HTML labels](select#using-html-in-option-labels) or [expressions](select#changing-the-options-in-the-browser). Radio options cannot be grouped. Option values must be nonempty strings once converted to text.
 
 ## Setting option descriptions
 

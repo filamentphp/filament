@@ -1,0 +1,182 @@
+{
+    "description": "Options created with an enum, a number or a boolean reach the browser as text, with the filled value as its option's text, and submit the chosen option's own value: an enum's backing value, a number and a boolean. A boolean select uses `\"1\"` and `\"0\"` like a boolean radio, and keeps `false` distinct from nothing chosen, which submits `null`. A disabled field that keeps a disabled option's value still submits that option's own value, and a select that searches the server submits the value its label callback returns. A value that isn't an option fails validation.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/typed-choices",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "choices",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "status": "shipped",
+                                            "priority": "2",
+                                            "public": "0",
+                                            "statuses": ["pending"],
+                                            "stage": "1",
+                                            "owner": "7"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "choices.status",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    { "value": "pending", "label": "Pending" },
+                                                    { "value": "shipped", "label": "Shipped" }
+                                                ],
+                                                "optionLabels": { "shipped": "Shipped" }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "choices.priority",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    { "value": "1", "label": "Low" },
+                                                    { "value": "2", "label": "High" }
+                                                ],
+                                                "optionLabels": { "2": "High" }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "choices.public",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    { "value": "1", "label": "Public" },
+                                                    { "value": "0", "label": "Private" }
+                                                ],
+                                                "optionLabels": { "0": "Private" }
+                                            }
+                                        },
+                                        "$any",
+                                        "$any",
+                                        "$any",
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/typed-choices",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": { "status": "shipped", "priority": "2", "public": "0", "statuses": ["pending", "shipped"], "stage": "1", "owner": "7" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "choices.received",
+                                "props": {
+                                    "content": "owner: 7, priority: 2, public: false, stage: 1, status: \"shipped\", statuses.0: \"pending\", statuses.1: \"shipped\"",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/typed-choices",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": { "status": "pending", "priority": "1", "public": "", "statuses": [], "stage": "1", "owner": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "choices.received",
+                                "props": {
+                                    "content": "owner: null, priority: 1, public: null, stage: 1, status: \"pending\", statuses: []",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/typed-choices",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": { "status": "lost", "priority": "1", "public": "1", "statuses": [] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "status": "The selected status is invalid." }
+                }
+            }
+        }
+    ]
+}

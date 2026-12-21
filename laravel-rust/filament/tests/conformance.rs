@@ -46,9 +46,10 @@ use filament::schemas::{
     Section, Span, TableColumn, Text, UnorderedList,
 };
 use filament::{
-    Alignment, Color, Context, FontFamily, FontWeight, Heroicon, HtmlString, IconPosition,
+    Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString, IconPosition,
     IconSize, Page, Panel, Realtime, Schema, Subject, TextSize, Upload, Width,
 };
+use laravel::Enum as _;
 use laravel::http::client::Attachment;
 use laravel::model::model;
 use laravel::storage;
@@ -395,6 +396,7 @@ fn fixture() -> Panel {
         select_groups(),
         select_siblings(),
         select_counts(),
+        typed_choices(),
         repeater_counts(),
         option_predicates(),
         text_inputs(),
@@ -956,6 +958,69 @@ fn schema_layout() -> Page {
         .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
         .dense(true),
     )
+}
+
+/// Selects whose options hold an enum, a number and a boolean, filled with typed values.
+fn typed_choices() -> Page {
+    Page::new("typed-choices").content([recording(
+        "choices",
+        vec![
+            Select::new("status").options(OrderStatus::VARIANTS).into(),
+            Select::new("priority")
+                .options([(1, "Low"), (2, "High")])
+                .into(),
+            Select::new("public")
+                .boolean()
+                .boolean_true_label("Public")
+                .boolean_false_label("Private")
+                .into(),
+            Select::new("statuses")
+                .multiple(true)
+                .options(OrderStatus::VARIANTS)
+                .into(),
+            Select::new("stage")
+                .options([
+                    SelectOption::new(1, "Archived").disabled(true),
+                    SelectOption::new(2, "Active"),
+                ])
+                .disabled(true)
+                .submitted_when_disabled(true)
+                .into(),
+            Select::new("owner")
+                .get_search_results_using(|_, _: String| async { Ok(Vec::new()) })
+                .get_option_labels_using(|_, _: Vec<String>| async {
+                    Ok(vec![SelectOption::new(7, "Ada")])
+                })
+                .into(),
+        ],
+    )
+    .fill_using(|_| async {
+        Ok(json!({
+            "status": OrderStatus::Shipped,
+            "priority": 2,
+            "public": false,
+            "statuses": [OrderStatus::Pending],
+            "stage": 1,
+            "owner": 7,
+        }))
+    })])
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, laravel::Enum)]
+#[serde(rename_all = "snake_case")]
+enum OrderStatus {
+    Pending,
+    Shipped,
+}
+
+impl HasLabel for OrderStatus {
+    fn label(&self) -> String {
+        match self {
+            Self::Pending => "Pending",
+            Self::Shipped => "Shipped",
+        }
+        .to_owned()
+    }
 }
 
 /// Multiple selects whose chosen values count within fixed, callback and expression limits, a

@@ -19,7 +19,7 @@ Select::new("status")
 
 <DynamicSetting language="rust" methods="options()" expressions="browser" />
 
-The form submits the chosen value as a string, or `null` when nothing is chosen.
+The form submits the chosen option's value, or `null` when nothing is chosen. Numbers submit numbers, and text submits text. See [using typed values](#using-typed-values).
 
 ## Enabling the JavaScript select
 
@@ -215,7 +215,61 @@ Select::new("technologies")
 
 <DynamicSetting language="rust" methods="multiple()" expressions="browser" />
 
-The form submits the chosen values as a list of strings, or an empty list when nothing is chosen.
+The form submits a list of the chosen options' values, or an empty list when nothing is chosen.
+
+## Using typed values
+
+The browser holds each option's value as text. After validation, the form submits the chosen option's own value, such as a number, an enum's variant or a bool. Validation rules, and callbacks and expressions that read the field before submission, see the text, such as `"2"`.
+
+This select submits the number `2` when **High** is chosen:
+
+```rust
+use filament::forms::Select;
+
+Select::new("priority")
+    .options([
+        (1, "Low"),
+        (2, "High"),
+    ])
+```
+
+Pass an [enum's variants](#using-an-enum-for-the-options) to submit the chosen variant. `SelectOption::new()` accepts any value that serializes as text, a number or a bool, and the form submits it as it serializes:
+
+```rust
+use filament::forms::{Select, SelectOption};
+
+Select::new("discount")
+    .options([
+        SelectOption::new(0.1, "10%"),
+        SelectOption::new(0.25, "25%"),
+    ])
+```
+
+A value that isn't one of the options fails validation. Options returned by [`get_option_labels_using()`](#returning-custom-search-results) submit their values the same way.
+
+### Setting boolean options
+
+Use `boolean()` for **Yes** and **No** options. The form submits `true`, `false`, or `null` when nothing is chosen. Use an `Option<bool>` in a [typed submit handler](overview#submitting-a-form) to distinguish `false` from `null`. When reading the field in a callback or expression before submission, use `"1"` for **Yes** and `"0"` for **No**.
+
+```rust
+use filament::forms::Select;
+
+Select::new("is_public")
+    .boolean()
+```
+
+You may customize either label with `boolean_true_label()` or `boolean_false_label()`:
+
+```rust
+use filament::forms::Select;
+
+Select::new("is_public")
+    .boolean()
+    .boolean_true_label("Public")
+    .boolean_false_label("Private")
+```
+
+Calling `options()` afterwards replaces the boolean options.
 
 ## Grouping options
 
@@ -252,36 +306,37 @@ Select::new("status")
 
 ## Using an enum for the options
 
-You may pass a list of enum variants to `options()` once the enum converts into a `SelectOption`. Each variant becomes an option with the value and label it converts to:
+To use an enum's variants as options, derive `laravel::Enum`, implement `filament::HasLabel`, and pass its `VARIANTS` to `options()`:
 
 ```rust
-use filament::forms::{Select, SelectOption};
+use filament::HasLabel;
+use filament::forms::Select;
+use laravel::Enum;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize, Deserialize, laravel::Enum)]
+#[serde(rename_all = "snake_case")]
 enum Status {
     Draft,
     Reviewing,
     Published,
 }
 
-impl Status {
-    const ALL: [Self; 3] = [Self::Draft, Self::Reviewing, Self::Published];
-}
-
-impl From<Status> for SelectOption {
-    fn from(status: Status) -> Self {
-        match status {
-            Status::Draft => SelectOption::new("draft", "Draft"),
-            Status::Reviewing => SelectOption::new("reviewing", "Reviewing"),
-            Status::Published => SelectOption::new("published", "Published"),
+impl HasLabel for Status {
+    fn label(&self) -> String {
+        match self {
+            Self::Draft => "Draft",
+            Self::Reviewing => "Reviewing",
+            Self::Published => "Published",
         }
+        .to_owned()
     }
 }
 
-Select::new("status").options(Status::ALL)
+Select::new("status").options(Status::VARIANTS)
 ```
 
-The form submits the variant's value as a string, and rejects any value that isn't one of the options. To offer only some variants, pass just those, such as `.options([Status::Draft, Status::Reviewing])`.
+Each option's value is the variant as it serializes, such as `"reviewing"`, and the form submits the chosen variant, which deserializes into a `Status` field of a [typed submit handler](overview#submitting-a-form). To offer only some variants, pass just those, such as `.options([Status::Draft, Status::Reviewing])` or `.options(&Status::VARIANTS[..2])`.
 
 ## Changing the options based on other fields
 

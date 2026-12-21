@@ -213,8 +213,9 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
 
     /// Converts a validated scalar field's value before `submit_using()`. Unchanged by
     /// default. Use this when validation needs the option value rather than its stored type.
-    fn submit_value(&self, value: Value) -> Value {
-        value
+    fn submit_value<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        let _ = context;
+        Box::pin(async { Ok(value) })
     }
 
     /// The validation message for `value`, after `strip_characters()` and `trim()`, or `None` when it's
