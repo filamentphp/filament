@@ -94,7 +94,7 @@ export default (text, number, variables, locale = 'en') => {
 // https://github.com/laravel/framework/blob/f0d2a18ff7f856fc4b7a3a902af1829aa1b5c29f/src/Illuminate/Translation/MessageSelector.php#L111
 // The rules of each language there are the same for all of its regions.
 const getPluralIndex = (locale, number) => {
-    const n = Math.abs(number)
+    number = Math.abs(number)
 
     switch (locale.split(/[-_]/)[0]) {
         case 'az':
@@ -163,7 +163,7 @@ const getPluralIndex = (locale, number) => {
         case 'tk':
         case 'ur':
         case 'zu':
-            return n == 1 ? 0 : 1
+            return number == 1 ? 0 : 1
         case 'am':
         case 'bh':
         case 'fil':
@@ -177,69 +177,87 @@ const getPluralIndex = (locale, number) => {
         case 'ti':
         case 'wa':
         case 'xbr':
-            return n == 0 || n == 1 ? 0 : 1
+            return number == 0 || number == 1 ? 0 : 1
         case 'be':
         case 'bs':
         case 'hr':
         case 'ru':
         case 'sr':
         case 'uk':
-            return n % 10 == 1 && n % 100 != 11
+            return number % 10 == 1 && number % 100 != 11
                 ? 0
-                : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)
+                : number % 10 >= 2 &&
+                    number % 10 <= 4 &&
+                    (number % 100 < 10 || number % 100 >= 20)
                   ? 1
                   : 2
         case 'cs':
         case 'sk':
-            return n == 1 ? 0 : n >= 2 && n <= 4 ? 1 : 2
+            return number == 1 ? 0 : number >= 2 && number <= 4 ? 1 : 2
         case 'ga':
-            return n == 1 ? 0 : n == 2 ? 1 : 2
+            return number == 1 ? 0 : number == 2 ? 1 : 2
         case 'lt':
-            return n % 10 == 1 && n % 100 != 11
+            return number % 10 == 1 && number % 100 != 11
                 ? 0
-                : n % 10 >= 2 && (n % 100 < 10 || n % 100 >= 20)
+                : number % 10 >= 2 && (number % 100 < 10 || number % 100 >= 20)
                   ? 1
                   : 2
         case 'sl':
-            return n % 100 == 1
+            return number % 100 == 1
                 ? 0
-                : n % 100 == 2
+                : number % 100 == 2
                   ? 1
-                  : n % 100 == 3 || n % 100 == 4
+                  : number % 100 == 3 || number % 100 == 4
                     ? 2
                     : 3
         case 'mk':
-            return n % 10 == 1 ? 0 : 1
+            return number % 10 == 1 ? 0 : 1
         case 'mt':
-            return n == 1
+            return number == 1
                 ? 0
-                : n == 0 || (n % 100 > 1 && n % 100 < 11)
+                : number == 0 || (number % 100 > 1 && number % 100 < 11)
                   ? 1
-                  : n % 100 > 10 && n % 100 < 20
+                  : number % 100 > 10 && number % 100 < 20
                     ? 2
                     : 3
         case 'lv':
-            return n == 0 ? 0 : n % 10 == 1 && n % 100 != 11 ? 1 : 2
-        case 'pl':
-            return n == 1
+            return number == 0
                 ? 0
-                : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)
+                : number % 10 == 1 && number % 100 != 11
+                  ? 1
+                  : 2
+        case 'pl':
+            return number == 1
+                ? 0
+                : number % 10 >= 2 &&
+                    number % 10 <= 4 &&
+                    (number % 100 < 12 || number % 100 > 14)
                   ? 1
                   : 2
         case 'cy':
-            return n == 1 ? 0 : n == 2 ? 1 : n == 8 || n == 11 ? 2 : 3
-        case 'ro':
-            return n == 1 ? 0 : n == 0 || (n % 100 > 0 && n % 100 < 20) ? 1 : 2
-        case 'ar':
-            return n == 0
+            return number == 1
                 ? 0
-                : n == 1
+                : number == 2
                   ? 1
-                  : n == 2
+                  : number == 8 || number == 11
                     ? 2
-                    : n % 100 >= 3 && n % 100 <= 10
+                    : 3
+        case 'ro':
+            return number == 1
+                ? 0
+                : number == 0 || (number % 100 > 0 && number % 100 < 20)
+                  ? 1
+                  : 2
+        case 'ar':
+            return number == 0
+                ? 0
+                : number == 1
+                  ? 1
+                  : number == 2
+                    ? 2
+                    : number % 100 >= 3 && number % 100 <= 10
                       ? 3
-                      : n % 100 >= 11 && n % 100 <= 99
+                      : number % 100 >= 11 && number % 100 <= 99
                         ? 4
                         : 5
         default:

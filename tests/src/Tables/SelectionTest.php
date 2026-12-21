@@ -126,23 +126,31 @@ it('preserves disabled row checkboxes at the selection limit', function (): void
         ->assertNoSmoke();
 });
 
-it('uses the plural form of the locale for the count of selected records', function (): void {
+it('uses the plural form of the locale for the count of selected records', function (string $locale, int $recordsCount, array $expectedLabels): void {
     Artisan::call('filament:assets');
-    app()->setLocale('ru');
+    app()->setLocale($locale);
     $this->actingAs(User::factory()->create());
-    $posts = Post::factory()->count(5)->create(['is_published' => true]);
-    $page = visit('/table-query-selection-browser-test?pageSize=5');
+    $posts = Post::factory()->count($recordsCount)->create(['is_published' => true]);
+    $page = visit('/table-query-selection-browser-test?pageSize=' . $recordsCount);
 
     $page->click('thead input[type="checkbox"]')
-        ->assertSee('Выбрано 5 записей');
+        ->assertSee($expectedLabels[0]);
 
-    $page->click('tbody input[type="checkbox"][value="' . $posts[0]->id . '"]')
-        ->assertSee('Выбраны 4 записи');
-
-    foreach ($posts->slice(1, 3) as $post) {
+    foreach ($posts->take($recordsCount - 4) as $post) {
         $page->click('tbody input[type="checkbox"][value="' . $post->id . '"]');
     }
 
-    $page->assertSee('Выбрана 1 запись')
+    $page->assertSee($expectedLabels[1]);
+
+    foreach ($posts->slice($recordsCount - 4, 3) as $post) {
+        $page->click('tbody input[type="checkbox"][value="' . $post->id . '"]');
+    }
+
+    $page->assertSee($expectedLabels[2])
         ->assertNoSmoke();
-});
+})->with([
+    'Russian plural' => ['ru', 5, ['Выбрано 5 записей', 'Выбраны 4 записи', 'Выбрана 1 запись']],
+    'Russian singular ending' => ['ru', 21, ['Выбрана 21 запись', 'Выбраны 4 записи', 'Выбрана 1 запись']],
+    'Japanese' => ['ja', 5, ['5件選択済み', '4件選択済み', '1件選択済み']],
+    'Macedonian singular ending' => ['mk', 21, ['21 запис избран', '4 записи избрани', '1 запис избран']],
+]);
