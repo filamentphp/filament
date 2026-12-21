@@ -943,7 +943,7 @@ class FileUpload extends BaseFileUpload implements HasEmbeddedView
                         automaticallyResizeImagesHeight: <?= Js::from($automaticallyResizeImagesHeight) ?>,
                         automaticallyResizeImagesWidth: <?= Js::from($automaticallyResizeImagesWidth) ?>,
                         canEditSvgs: <?= Js::from($this->canEditSvgs()) ?>,
-                        confirmSvgEditingMessage: <?= Js::from(str_replace('\n', "\n", __('filament-forms::components.file_upload.editor.svg.messages.confirmation'))) ?>,
+                        confirmSvgEditingMessage: <?= Js::from(__('filament-forms::components.file_upload.editor.svg.messages.confirmation')) ?>,
                         disabledSvgEditingMessage: <?= Js::from(__('filament-forms::components.file_upload.editor.svg.messages.disabled')) ?>,
                         hasCircleCropper: <?= Js::from($hasCircleCropper) ?>,
                         hasImageEditor: <?= Js::from($hasImageEditor) ?>,
