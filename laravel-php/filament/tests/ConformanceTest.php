@@ -444,6 +444,7 @@ class ConformanceFixture
                     ->cards()->required(),
                 Radio::make('notify')->boolean()->inline(),
             ])]),
+            static::typedRadiosPage(),
             static::checkboxesPage(), static::togglesPage(), static::selectsPage(), static::selectActionsPage(), static::selectLabelsPage(), static::selectGroupsPage(), static::selectSiblingsPage(), static::selectCountsPage(), static::repeaterCountsPage(), static::selectDefaultsPage(), static::typedChoicesPage(), static::optionPredicatesPage(), static::fillCallbacksPage(),
             Page::make('file-upload')->content([Form::make('files')->schema([
                 FileUpload::make('cover')->upload($documents)->required(),
@@ -1715,6 +1716,17 @@ class ConformanceFixture
             ]),
             Repeater::make('capped')->defaultItems(0)->maxItems(1)->maxItemsForProcessing(2)->schema($item()),
         ])]);
+    }
+
+    protected static function typedRadiosPage(): Page
+    {
+        return Page::make('typed-radios')->content([static::recordingForm('choices', [
+            Radio::make('status')->options(OrderStatus::class),
+            Radio::make('priority')->options(static fn (): array => [SelectOption::make(0, 'Normal'), SelectOption::make(1, 'High')->disabled()]),
+            Radio::make('public')->options([SelectOption::make(false, 'Private'), SelectOption::make(true, 'Public')]),
+            Radio::make('notify')->boolean(),
+            Radio::make('stage')->options([SelectOption::make(2, 'Archived')->disabled()])->disabled()->submittedWhenDisabled(),
+        ], ['status' => OrderStatus::Shipped, 'priority' => 0, 'public' => false, 'notify' => false, 'stage' => 2])]);
     }
 
     protected static function typedChoicesPage(): Page

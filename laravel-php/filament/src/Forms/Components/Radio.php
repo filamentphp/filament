@@ -55,7 +55,7 @@ class Radio extends Field
         return static::class === self::class && $this->hasFixedItemSettings() && $this->hasFixedOptions();
     }
 
-    /** @param array<array-key, string | Htmlable | SelectOption> | Arrayable<*, covariant string | Htmlable | SelectOption> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
+    /** @param array<array-key, string | Htmlable | SelectOption | UnitEnum> | Arrayable<*, covariant string | Htmlable | SelectOption | UnitEnum> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
     public function options(array | Arrayable | string | Expression | Closure | null $options): static
     {
         $this->isBoolean = false;
@@ -81,19 +81,15 @@ class Radio extends Field
     /** @return list<SelectOptionData> */
     protected function normalizeOptions(mixed $options): array
     {
-        $result = [];
-
-        foreach ($this->getOptionItems($options) as $value => $option) {
+        return $this->mapOptions($options, function (int | string $value, mixed $option): array {
             $option = $this->normalizeOption($value, $option);
 
             if ($option['value'] === '') {
                 throw new LogicException('Radio option values cannot be empty.');
             }
 
-            $result[] = $option;
-        }
-
-        return $result;
+            return $option;
+        });
     }
 
     public function disableOptionWhen(bool | Closure | null $callback, bool $merge = false): static
@@ -251,7 +247,8 @@ class Radio extends Field
     public function toBrowser(Context $context, mixed $value): ?string
     {
         return match (true) {
-            is_bool($value) => $value ? '1' : '0',
+            is_bool($value) && $this->isBoolean => $value ? '1' : '0',
+            is_bool($value) => $value ? 'true' : 'false',
             $value instanceof UnitEnum => static::getEnumCaseValue($value),
             is_scalar($value) && $value !== '' => (string) $value,
             default => null,
@@ -265,8 +262,9 @@ class Radio extends Field
 
     public function submitValue(Context $context, mixed $value): mixed
     {
-        if ($this->isBoolean && $value !== null) {
-            $value = $value === '1';
+        if (is_string($value)) {
+            $values = $this->isBoolean ? ['1' => true, '0' => false] : $this->getOptionValues($context, $this->evaluateOptions($context));
+            $value = $values[$value] ?? $value;
         }
 
         return parent::submitValue($context, $value);

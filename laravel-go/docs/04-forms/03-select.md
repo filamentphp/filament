@@ -21,7 +21,7 @@ forms.NewSelect("status").
 
 Each pair is an option's value and label. For [option groups](#grouping-options) or [disabled options](#disabling-specific-options), pass a `[]forms.SelectOption` instead, made with `forms.NewSelectOption("draft", "Draft")`.
 
-`forms.NewSelectOption()` accepts string and integer keys, including named types. The form submits the chosen option's [typed value](#using-typed-values), or `nil` when nothing is chosen. You can reuse the same options in a [resource filter](../resources/overview#filtering-and-sorting-a-list).
+`forms.NewSelectOption()` accepts string, integer and boolean keys, including named types. The form submits the chosen option's [typed value](#using-typed-values), or `nil` when nothing is chosen. You can reuse the same options in a [resource filter](../resources/overview#filtering-and-sorting-a-list).
 
 ## Enabling the JavaScript select
 

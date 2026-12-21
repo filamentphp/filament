@@ -613,6 +613,7 @@ func conformanceFixture() *filament.Panel {
 				Cards(true).Required(true),
 			forms.NewRadio("notify").Boolean().Inline(true),
 		})}),
+		conformanceTypedRadios(),
 		conformanceSelects(),
 		conformanceSelectActions(),
 		conformanceSelectLabels(),
@@ -2078,6 +2079,24 @@ func conformanceSelectGroups() *filament.Page {
 			GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) {
 				return []forms.SelectOption{forms.NewSelectOptionGroup("People", forms.NewSelectOption("1", "Ada"))}, nil
 			}),
+	)})
+}
+
+func conformanceTypedRadios() *filament.Page {
+	high := forms.NewSelectOption(1, "High")
+	high.Disabled = true
+	archived := forms.NewSelectOption(2, "Archived")
+	archived.Disabled = true
+
+	return filament.NewPage("typed-radios").Content([]filament.Component{recordingConformanceFormWithFill("choices",
+		map[string]any{"status": orderStatusShipped, "priority": 0, "public": false, "notify": false, "stage": 2},
+		forms.NewRadio("status").Options(forms.SelectOptions(orderStatuses...)),
+		forms.NewRadio("priority").Options(func(*filament.Context) ([]forms.SelectOption, error) {
+			return []forms.SelectOption{forms.NewSelectOption(0, "Normal"), high}, nil
+		}),
+		forms.NewRadio("public").Options([]forms.SelectOption{forms.NewSelectOption(false, "Private"), forms.NewSelectOption(true, "Public")}),
+		forms.NewRadio("notify").Boolean(),
+		forms.NewRadio("stage").Options([]forms.SelectOption{archived}).Disabled(true).SubmittedWhenDisabled(true),
 	)})
 }
 

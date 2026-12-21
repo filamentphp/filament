@@ -190,7 +190,7 @@ fn fixture() -> Panel {
         .accepted_file_types(["image/png"])
         .scope_using(|_| async { Ok(None) });
 
-    Panel::new("admin").pages([
+    Panel::new("admin").pages(vec![
         Page::new("conformance").title("Conformance").content(
             [
                 Component::from(Text::new("Fill in the form.")),
@@ -392,6 +392,7 @@ fn fixture() -> Panel {
                 .required(true),
             Radio::new("notify").boolean().inline(true),
         ])]),
+        typed_radios(),
         checkboxes(),
         toggles(),
         selects(),
@@ -1026,6 +1027,41 @@ fn flex_layout() -> Page {
             .into(),
         ],
     )])
+}
+
+fn typed_radios() -> Page {
+    Page::new("typed-radios").content([recording(
+        "choices",
+        vec![
+            Radio::new("status").options(OrderStatus::VARIANTS).into(),
+            Radio::new("priority")
+                .options(|_: Context| async {
+                    Ok(vec![
+                        SelectOption::new(0, "Normal"),
+                        SelectOption::new(1, "High").disabled(true),
+                    ])
+                })
+                .into(),
+            Radio::new("public")
+                .options([(false, "Private"), (true, "Public")])
+                .into(),
+            Radio::new("notify").boolean().into(),
+            Radio::new("stage")
+                .options([SelectOption::new(2, "Archived").disabled(true)])
+                .disabled(true)
+                .submitted_when_disabled(true)
+                .into(),
+        ],
+    )
+    .fill_using(|_| async {
+        Ok(json!({
+            "status": OrderStatus::Shipped,
+            "priority": 0,
+            "public": false,
+            "notify": false,
+            "stage": 2,
+        }))
+    })])
 }
 
 /// Selects whose options hold an enum, a number and a boolean, filled with typed values.

@@ -6,6 +6,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // Radio lets the user choose one option from a flat list.
@@ -258,16 +259,12 @@ func (r *Radio) DefaultState(ctx *filament.Context) (any, error) {
 	return r.value(ctx)
 }
 
-// BrowserState represents booleans as "1" and "0" and other choices as text.
+// BrowserState represents choices as text, using "1" and "0" for [Radio.Boolean].
 func (r *Radio) BrowserState(_ *filament.Context, value any) (any, error) {
-	if flag, ok := value.(bool); ok {
-		if flag {
-			return "1", nil
-		}
-
-		return "0", nil
+	if r.boolean {
+		value = booleanText(value)
 	}
-	if text := stateText(value); text != "" {
+	if text := stateText(wire.TextOf(value)); text != "" {
 		return text, nil
 	}
 
@@ -283,14 +280,23 @@ func (r *Radio) SubmittedState(_ *filament.Context, value any) (any, error) {
 	return value, nil
 }
 
-// SubmitValue converts a boolean choice only after validation, so Distinct
-// compares both option values instead of treating the field as a checkbox.
-func (r *Radio) SubmitValue(_ *filament.Context, value any) (any, error) {
-	if r.boolean && value != nil {
-		return value == "1", nil
+// SubmitValue restores the option's key after validation so Distinct compares
+// the browser text instead of treating boolean choices as checkboxes.
+func (r *Radio) SubmitValue(ctx *filament.Context, value any) (any, error) {
+	if _, ok := value.(string); !ok {
+		return value, nil
 	}
 
-	return value, nil
+	var options []SelectOption
+	if !r.boolean {
+		var err error
+		options, err = r.loadedOptions(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return submittedChoice(value, options, r.boolean), nil
 }
 
 // Validate rejects groups and empty values in fixed options and every expression branch.

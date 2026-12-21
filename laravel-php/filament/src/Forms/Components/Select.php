@@ -373,7 +373,7 @@ class Select extends Field
         $resolved = $this->evaluate($this->getOptionLabelsUsing, $isolated, ['values' => $values]);
         $options = static::flattenOptions($this->normalizeOptions($resolved));
         $cache = self::$resolvedOptionValues ??= new WeakMap;
-        $cache[$context->request] = [...($cache[$context->request] ?? []), $this->getResolvedOptionValuesKey($context, $values) => ['state' => $context->state->all(), 'values' => $this->getOptionValues($context, $resolved)]];
+        $cache[$context->request] = [...($cache[$context->request] ?? []), $this->getResolvedOptionValuesKey($context, $values) => ['state' => $context->state->all(), 'values' => $this->getOptionValues($context, $resolved, fromLabels: true)]];
         $requested = array_fill_keys($values, true);
         $matched = [];
 
@@ -529,56 +529,6 @@ class Select extends Field
     private function getResolvedOptionValuesKey(Context $context, array $values): string
     {
         return implode("\0", [spl_object_id($this), $context->getContainer(), $this->getName(), ...$values]);
-    }
-
-    /**
-     * Each option's own value keyed by the text the browser holds. Only `SelectOption` values and enum cases are typed; array keys stay text.
-     *
-     * @return array<string, mixed>
-     */
-    protected function getOptionValues(Context $context, mixed $options): array
-    {
-        $values = [];
-        $options = $this->mapOptions($options, function (int | string $key, mixed $option): array {
-            $normalized = $this->normalizeOption($key, $option);
-
-            return [$normalized, match (true) {
-                $option instanceof SelectOption => $option->getValue(),
-                $option instanceof UnitEnum => $option,
-                default => $normalized['value'],
-            }];
-        });
-        // Label callback results are disabled after filtering to the requested values, and conflicting duplicates are rejected there.
-        $siblingValues = $this->searchesServer() ? null : $this->getSiblingRepeaterItemValues($context);
-        $disabledValues = [];
-
-        foreach ($options as $option) {
-            $items = array_key_exists('options', $option) ? $option['options'] : [$option];
-            $normalizedItems = array_column($items, 0);
-
-            foreach ($siblingValues === null ? $normalizedItems : $this->disableOptions($context, $normalizedItems, $siblingValues) as $index => $normalized) {
-                if ($normalized['disabled'] ?? false) {
-                    $disabledValues += [$normalized['value'] => $items[$index][1]];
-                } elseif (! array_key_exists($normalized['value'], $values)) {
-                    $values[$normalized['value']] = $items[$index][1];
-                }
-            }
-        }
-
-        // An enabled option wins a shared value, but a field submitted while disabled or hidden can hold a disabled option's value without validation.
-        $values += $disabledValues;
-
-        $enum = $this->getEnum($context);
-
-        foreach ($enum === null ? [] : $enum::cases() as $case) {
-            $text = static::getEnumCaseValue($case);
-
-            if (array_key_exists($text, $values)) {
-                $values[$text] = $case;
-            }
-        }
-
-        return $values;
     }
 
     protected function getTypeRules(Context $context): array

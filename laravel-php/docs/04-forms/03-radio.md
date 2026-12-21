@@ -19,9 +19,30 @@ Radio::make('status')
 
 <DynamicSetting language="php" methods="options()" expressions="browser" />
 
-The form submits the chosen value as a string, or `null` when nothing is selected. Use `required()` to require a choice.
+The form submits `null` when nothing is selected. Use `required()` to require a choice.
 
 You may also use [HTML labels](select#using-html-in-option-labels) or an [expression with `SelectOption` instances](select#changing-the-options-in-the-browser). Radio options cannot be grouped. Option values must be nonempty strings once converted to text.
+
+## Using typed values
+
+As with [select fields](select#using-typed-values), use `SelectOption` instances in a fixed list or callback to submit numbers, booleans or backed enum cases. Before submission, validation rules, callbacks and expressions read the value as text.
+
+Array keys and options from expressions submit strings unless you set an enum with `enum()`.
+
+Choosing **Normal** submits the integer `0`:
+
+```php
+use Filament\Forms\Components\Radio;
+use Filament\Forms\SelectOption;
+
+Radio::make('priority')
+    ->options([
+        SelectOption::make(0, 'Normal'),
+        SelectOption::make(1, 'High'),
+    ]);
+```
+
+To select **Normal** by default, use `default(0)`. A default of `false` selects the option with value `'false'`, or `'0'` when using the [`boolean()` shortcut](#setting-boolean-options).
 
 ## Setting option descriptions
 
@@ -49,7 +70,7 @@ Strings display as plain text. For formatted descriptions, pass an `HtmlString` 
 
 ## Using an enum for the options
 
-You may pass an [enum](select#using-an-enum-for-the-options) to `options()`. Implement `Filament\Contracts\HasLabel` to set the labels and `Filament\Contracts\HasDescription` to supply descriptions with `getDescription(): string | Htmlable | null`:
+Pass an [enum](select#using-an-enum-for-the-options) to `options()` to submit the chosen case. Implement `Filament\Contracts\HasLabel` to set the labels and `Filament\Contracts\HasDescription` to supply descriptions with `getDescription(): string | Htmlable | null`:
 
 ```php
 use App\Enums\Status;
@@ -58,6 +79,8 @@ use Filament\Forms\Components\Radio;
 Radio::make('status')
     ->options(Status::class);
 ```
+
+To offer only some cases, pass a list of them to `options()`. Add `enum(Status::class)` to use the enum's descriptions with that list.
 
 ## Displaying options as cards
 

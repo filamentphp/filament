@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::option_disabling::{DisableOptionWhen, OptionDisabling};
+use super::select::{boolean_text, submitted_choice};
 use super::{
     BoxFuture, Field, FieldBase, FieldName, ResolvedField, SelectOption, SelectOptionLabel, to_text,
 };
@@ -66,7 +67,7 @@ impl Radio {
     }
 
     /// Sets the choices as `(value, label)` pairs or individual [`SelectOption`]s. Replaces
-    /// [`boolean()`](Self::boolean) and submits the selected value as a string.
+    /// [`boolean()`](Self::boolean) and submits the option's own value after validating its text.
     #[must_use]
     pub fn options(mut self, options: impl Into<Prop<Vec<SelectOption>>>) -> Self {
         self.options = options.into();
@@ -292,9 +293,9 @@ impl Field for Radio {
     fn browser_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             Ok(match value {
-                Value::Bool(selected) => Value::String(u8::from(selected).to_string()),
+                Value::Bool(_) if self.boolean_labels.is_some() => boolean_text(value),
                 Value::String(text) if !text.is_empty() => Value::String(text),
-                Value::Number(_) => to_text(value),
+                Value::Number(_) | Value::Bool(_) => to_text(value),
                 _ => Value::Null,
             })
         })
@@ -304,12 +305,13 @@ impl Field for Radio {
         Box::pin(async move { Ok(if value == "" { Value::Null } else { value }) })
     }
 
-    fn submit_value<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+    fn submit_value<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            Ok(if self.boolean_labels.is_some() && !value.is_null() {
-                Value::Bool(value == "1")
-            } else {
-                value
+            Ok(match (self.boolean_labels.is_some(), value.as_str()) {
+                (true, Some("1")) => Value::Bool(true),
+                (true, Some("0")) => Value::Bool(false),
+                (false, Some(_)) => submitted_choice(value, self.loaded_options(context).await?),
+                _ => value,
             })
         })
     }

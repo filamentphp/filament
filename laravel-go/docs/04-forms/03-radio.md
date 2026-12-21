@@ -19,9 +19,29 @@ forms.NewRadio("status").
 
 <DynamicSetting language="go" methods="Options()" expressions="browser" />
 
-The form submits the chosen value as a string, or `nil` when nothing is selected. Use `Required(true)` to require a choice.
+The form submits `nil` when nothing is selected. Use `Required(true)` to require a choice.
 
-You may also pass `[]forms.SelectOption` to use [typed constants](select#using-typed-values), [HTML labels](select#using-html-in-option-labels) or [expressions](select#changing-the-options-in-the-browser). Radio options cannot be grouped. Option values must be nonempty strings once converted to text.
+You may also pass `[]forms.SelectOption` to use [HTML labels](select#using-html-in-option-labels) or [expressions](select#changing-the-options-in-the-browser). Radio options cannot be grouped. Option values must be nonempty strings once converted to text.
+
+## Using typed values
+
+As with [select fields](select#using-typed-values), use `forms.NewSelectOption()` in a fixed list or callback to submit integers, booleans or values of named types. Before submission, validation rules, callbacks and expressions read the value as text.
+
+String pairs and options from expressions submit strings.
+
+Choosing **Normal** submits the integer `0`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewRadio("priority").
+	Options([]forms.SelectOption{
+		forms.NewSelectOption(0, "Normal"),
+		forms.NewSelectOption(1, "High"),
+	})
+```
+
+To select **Normal** by default, use `Default("0")`. A default of `false` selects the option with value `"false"`, or `"0"` when using the [`Boolean()` shortcut](#setting-boolean-options).
 
 ## Setting option descriptions
 

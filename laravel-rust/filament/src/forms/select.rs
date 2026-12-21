@@ -64,7 +64,7 @@ fn deserialize_html<'de, D: serde::Deserializer<'de>>(
 /// One option of a [`Select`] or [`Radio`](super::Radio): the value the form submits and the
 /// label the user sees. Selects also accept a [group](SelectOption::group) under a label.
 ///
-/// The browser holds the value as text, and a select submits the option's own value, such as a
+/// The browser holds the value as text, and the form submits the option's own value, such as a
 /// number or an enum's variant.
 ///
 /// An option serializes as `{ "value", "label", "disabled"? }` and a group as
@@ -82,7 +82,7 @@ pub struct SelectOption {
 
 impl SelectOption {
     /// Creates an option with literal text or an [`HtmlString`]. The value is text, a number,
-    /// a bool, or anything that serializes as one, such as an enum's variant. A select submits
+    /// a bool, or anything that serializes as one, such as an enum's variant. The form submits
     /// it as it serializes, and the browser holds it as text.
     ///
     /// # Panics
@@ -1133,9 +1133,11 @@ impl Field for Select {
                 values = first_unique_values(values);
             }
 
-            // An enabled option wins a shared value, but a field submitted while disabled or
-            // hidden can hold a disabled option's value without validation.
             let mut options = self.valid_options(context, &values).await?;
+            let Value::Array(items) = value else {
+                return Ok(submitted_choice(value, options));
+            };
+
             options.sort_by_key(|option| option.disabled);
             let mut keys = HashMap::new();
             for option in options {
@@ -1146,11 +1148,7 @@ impl Field for Select {
                 Some(key) => key.clone(),
                 None => item,
             };
-
-            Ok(match value {
-                Value::Array(items) => Value::Array(items.into_iter().map(key).collect()),
-                value => key(value),
-            })
+            Ok(Value::Array(items.into_iter().map(key).collect()))
         })
     }
 
@@ -1373,8 +1371,18 @@ fn first_unique_values(mut values: Vec<&str>) -> Vec<&str> {
     values
 }
 
+pub(super) fn submitted_choice(value: Value, options: Vec<SelectOption>) -> Value {
+    // An enabled option wins a shared value, but a field submitted while disabled or
+    // hidden can hold a disabled option's value without validation.
+    options
+        .into_iter()
+        .filter(|option| value == option.value)
+        .min_by_key(|option| option.disabled)
+        .map_or(value, |option| option.key)
+}
+
 /// A bool, or each bool in a list, as `"1"` or `"0"`.
-fn boolean_text(value: Value) -> Value {
+pub(super) fn boolean_text(value: Value) -> Value {
     match value {
         Value::Bool(boolean) => Value::String(u8::from(boolean).to_string()),
         Value::Array(values) => Value::Array(values.into_iter().map(boolean_text).collect()),

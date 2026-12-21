@@ -36,14 +36,14 @@ enum RadioTestStatus: string implements HasDescription, HasLabel
     }
 }
 
-it('fills `Radio` with string keys and submits nullable booleans only for `boolean()`', function (): void {
+it('fills `Radio` with text and submits booleans, array keys and enum cases with their expected types', function (): void {
     $submitted = null;
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->fillUsing(static fn (): array => ['notify' => false, 'status' => RadioTestStatus::Draft])->schema([
             Radio::make('notify')->boolean(trueLabel: 'Send', falseLabel: 'Skip')->required(),
             Radio::make('archive')->boolean()->default(true)->submitUsing(static fn (bool $state): bool => $state),
             Radio::make('optional')->boolean(),
-            Radio::make('priority')->boolean()->options([0 => 'Normal', 1 => 'High'])->default(false),
+            Radio::make('priority')->boolean()->options([0 => 'Normal', 1 => 'High'])->default(0),
             Radio::make('status')->options(RadioTestStatus::class),
         ])->submitUsing(function (array $data) use (&$submitted): void {
             $submitted = $data;
@@ -59,7 +59,29 @@ it('fills `Radio` with string keys and submits nullable booleans only for `boole
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
         'notify' => '0', 'archive' => '1', 'optional' => null, 'priority' => '0', 'status' => 'published',
     ]])->assertOk()->assertJsonMissingPath('errors');
-    expect($submitted)->toBe(['notify' => false, 'archive' => true, 'optional' => null, 'priority' => '0', 'status' => 'published']);
+    expect($submitted)->toBe(['notify' => false, 'archive' => true, 'optional' => null, 'priority' => '0', 'status' => RadioTestStatus::Published]);
+});
+
+it('passes the first enabled option’s typed value to `submitUsing()` when choices share text', function (): void {
+    $submitted = null;
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            Radio::make('priority')->options([
+                SelectOption::make('0', 'Legacy'),
+                SelectOption::make(0, 'Normal'),
+                SelectOption::make('0', 'Other'),
+            ])->disableOptionWhen(static fn (string $label): bool => $label === 'Legacy')
+                ->submitUsing(static fn (mixed $state): string => get_debug_type($state)),
+            Radio::make('status')->enum(RadioTestStatus::class)->options(['draft' => 'Draft']),
+        ])->submitUsing(function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        }),
+    ])])->register();
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => [
+        'priority' => '0', 'status' => 'draft',
+    ]])->assertOk()->assertJsonMissingPath('errors');
+    expect($submitted)->toBe(['priority' => 'int', 'status' => RadioTestStatus::Draft]);
 });
 
 it('drops inferred enum constraints and descriptions when replacing `options()` but retains explicit `enum()`', function (): void {

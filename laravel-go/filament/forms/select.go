@@ -33,8 +33,8 @@ type optionLabel struct {
 	Plain string `json:"plain"`
 }
 
-// NewSelectOption keeps the original key, which a [Select] submits and
-// database comparisons use. The browser and DisableOptionWhen see its string
+// NewSelectOption keeps the original key, which a [Select] or [Radio] submits
+// and database comparisons use. The browser and DisableOptionWhen see its string
 // representation and plain text.
 func NewSelectOption[K optionKey, V string | filament.HTMLString](value K, label V) SelectOption {
 	option := SelectOption{Label: string(label)}
@@ -53,7 +53,7 @@ func NewSelectOption[K optionKey, V string | filament.HTMLString](value K, label
 }
 
 type optionKey interface {
-	~string | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64
+	~string | ~bool | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64
 }
 
 // SelectOptions returns an option for each value, in order, labelled by its
@@ -668,7 +668,7 @@ func (s *Select) SubmitValue(ctx *filament.Context, value any) (any, error) {
 		return value, nil
 	}
 
-	keys := map[string]any{"1": true, "0": false}
+	var options []SelectOption
 	if !s.boolean {
 		// Validation bounds the values, but a repeater item's snapshot submits
 		// without it.
@@ -676,11 +676,19 @@ func (s *Select) SubmitValue(ctx *filament.Context, value any) (any, error) {
 			values = firstUniqueValues(values)
 		}
 
-		options, err := s.validOptions(ctx, values)
+		var err error
+		options, err = s.validOptions(ctx, values)
 		if err != nil {
 			return nil, err
 		}
+	}
 
+	return submittedChoice(value, options, s.boolean), nil
+}
+
+func submittedChoice(value any, options []SelectOption, boolean bool) any {
+	keys := map[string]any{"1": true, "0": false}
+	if !boolean {
 		// An enabled option wins a shared value, but a field submitted while
 		// disabled or hidden can hold a disabled option's value without
 		// validation.
@@ -710,10 +718,10 @@ func (s *Select) SubmitValue(ctx *filament.Context, value any) (any, error) {
 			converted[index] = key(item)
 		}
 
-		return converted, nil
+		return converted
 	}
 
-	return key(value), nil
+	return key(value)
 }
 
 // LocalItemSupport excludes server searches and option callbacks. The mode

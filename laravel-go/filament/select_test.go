@@ -487,6 +487,7 @@ func TestLaterOptionsReplaceABooleanSelect(t *testing.T) {
 	client := newRawInputPage(t, forms.NewForm("form").
 		Schema([]filament.Component{
 			forms.NewSelect("level").Boolean().Options([]forms.SelectOption{forms.NewSelectOption(1, "High")}),
+			forms.NewSelect("public").Boolean().Options([]forms.SelectOption{forms.NewSelectOption(false, "Private")}),
 		}).
 		SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 			submitted = values
@@ -495,8 +496,8 @@ func TestLaterOptionsReplaceABooleanSelect(t *testing.T) {
 		}))
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.options", []any{map[string]any{"value": "1", "label": "High"}})
-	assertSubmitted(t, submit(client, map[string]any{"level": "1"}))
-	assertJSONEqual(t, submitted, map[string]any{"level": 1})
+	assertSubmitted(t, submit(client, map[string]any{"level": "1", "public": "false"}))
+	assertJSONEqual(t, submitted, map[string]any{"level": 1, "public": false})
 	assertErrors(t, submit(client, map[string]any{"level": "0"}), "level")
 }
 
