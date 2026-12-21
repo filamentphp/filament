@@ -27,12 +27,7 @@ import type {
 import { sameValue } from '../core/expression'
 import { navigate, navigationUrl, NotificationsContext } from './action-effects'
 import { useActionGroup } from './action-group'
-import {
-    actionAttributes,
-    actionTrigger,
-    withBadge,
-    withTooltip,
-} from './action-trigger'
+import { actionAttributes, actionTrigger, withBadge } from './action-trigger'
 import { Button, type ButtonProps } from './button'
 import { useComponentMethod } from './component-methods'
 import { FormContext, useFieldState } from './form'
@@ -52,6 +47,7 @@ import {
 } from './operation-scope'
 import { type ModalActions, SurfaceActivityContext } from './surface-context'
 import { useSurface } from './use-surface'
+import { withTooltip } from './tooltip'
 
 interface ButtonScope {
     inertia?: boolean
@@ -78,6 +74,8 @@ interface ButtonScope {
     componentKey?: string
     /** Replaces the button's label and styling, such as with an entry's value that runs the action. */
     content?: ReactNode
+    /** Replaces the button's tooltip, such as with the tooltip of an entry's value that runs the action. */
+    tooltip?: string
     /** Draws buttons inside an input's frame in their color alone, without a fill. */
     attached?: boolean
 }
@@ -828,12 +826,10 @@ export function Action({
 
     const wrap = (control: ReactElement, link: boolean) => {
         if (group)
-            return withTooltip(
-                group.wrap(control, link),
-                tooltip,
-                group.tooltips,
-            )
-        return withTooltip(control, tooltip)
+            return withTooltip(group.wrap(control, link), tooltip, {
+                container: group.tooltips,
+            })
+        return withTooltip(control, scope.tooltip ?? tooltip)
     }
     const Control = scope.content === undefined ? Button : UnstyledButton
     if (safeUrl && !surface && !postToUrl) {

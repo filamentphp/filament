@@ -12,7 +12,6 @@ import {
     NumberInputGroup,
     NumberInputIncrement,
 } from '@ui-sdk/react/number-input'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import {
     type HTMLAttributes,
     type InputEventHandler,
@@ -41,6 +40,7 @@ import {
 import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
 import { InputWrapper, inputClassName } from './input-wrapper'
+import { withTooltip } from './tooltip'
 
 /** The input types the server validates; an expression may work out another, which shows as text, as the server treats it. */
 const knownTypes: string[] = ['email', 'password', 'tel', 'text', 'url']
@@ -107,45 +107,38 @@ function useInputClipboard({
         inputRef,
         copyButton: copyable && (
             <span className="fi-input-wrp-copy-ctn">
-                {/* The result shows in a tooltip like an action button's, which stays open on press. */}
-                <Tooltip
-                    type="description"
-                    closeOnPress={false}
-                    open={!!feedback && open}
-                    onOpenChange={setOpen}
-                >
-                    <TooltipTrigger
-                        render={
-                            <button
-                                type="button"
-                                className="fi-input-wrp-copy-btn"
-                                aria-label={`Copy ${lcfirstPreservingAcronyms(label)}`}
-                                disabled={disabled}
-                                aria-disabled={pending || undefined}
-                                onPointerDown={(event) => {
-                                    // Blurring before the click can round a number or send a live update.
-                                    if (
-                                        event.button === 0 &&
-                                        inputRef.current?.matches(':focus')
-                                    ) {
-                                        event.preventDefault()
-                                    }
-                                }}
-                                onClick={() =>
-                                    copy(inputRef.current?.value ?? '')
-                                }
-                            >
-                                <Icon
-                                    alias="forms::components.text-input.actions.copy"
-                                    size="sm"
-                                />
-                            </button>
-                        }
-                    />
-                    <TooltipContent className="fi-btn-tooltip">
-                        {feedback}
-                    </TooltipContent>
-                </Tooltip>
+                {/* The result shows in a tooltip, which stays open on press. */}
+                {withTooltip(
+                    <button
+                        type="button"
+                        className="fi-input-wrp-copy-btn"
+                        aria-label={`Copy ${lcfirstPreservingAcronyms(label)}`}
+                        disabled={disabled}
+                        aria-disabled={pending || undefined}
+                        onPointerDown={(event) => {
+                            // Blurring before the click can round a number or send a live update.
+                            if (
+                                event.button === 0 &&
+                                inputRef.current?.matches(':focus')
+                            ) {
+                                event.preventDefault()
+                            }
+                        }}
+                        onClick={() => copy(inputRef.current?.value ?? '')}
+                    >
+                        <Icon
+                            alias="forms::components.text-input.actions.copy"
+                            size="sm"
+                        />
+                    </button>,
+                    feedback,
+                    {
+                        type: 'description',
+                        closeOnPress: false,
+                        open: !!feedback && open,
+                        onOpenChange: setOpen,
+                    },
+                )}
                 <span
                     role="status"
                     aria-atomic="true"

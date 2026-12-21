@@ -534,19 +534,18 @@
     }
 }
 
-/* A wide table's errors float under their cell while it's hovered or focused, so a narrow column doesn't wrap them. */
+/* A wide table's errors float under their cell while it's hovered or focused, in the tooltip card, so a narrow column doesn't wrap them. */
 .fi-repeatable-table-errors {
-    @apply rounded-fi-overlay bg-fi-surface text-fi-caption m-0 max-w-80 px-2.5 py-1.5;
+    @apply m-0;
 
     position: fixed;
     inset: auto;
     border: 0;
-    box-shadow: var(--fi-overlay-shadow);
-    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
 
     & .fi-fo-field-wrp-error-message,
     & .fi-fo-field-wrp-error-list {
-        @apply text-fi-caption;
+        font-size: inherit;
+        line-height: inherit;
     }
 
     /* Each message is its own line of text, without bullets. */

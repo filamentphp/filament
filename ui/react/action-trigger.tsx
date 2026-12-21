@@ -1,5 +1,4 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import type { ReactElement, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 
 import type { ActionTriggerProps } from '../core/contract'
 import type { IconAlias } from '../core/icon-aliases'
@@ -113,25 +112,4 @@ export function actionTrigger(
 /** Includes a visible badge in the accessible name, so it matches the trigger's text. */
 export function withBadge(name: string, badge?: string | number | null) {
     return badge == null || badge === '' ? name : `${name} ${badge}`
-}
-
-/** Adds a trigger's tooltip, when it has one. */
-export function withTooltip(
-    control: ReactElement,
-    tooltip?: string | null,
-    /** Where to render the tooltip, such as outside a menu, whose items can't contain one. */
-    container?: HTMLElement | null,
-) {
-    if (!tooltip) return control
-    return (
-        <Tooltip>
-            <TooltipTrigger render={control} />
-            <TooltipContent
-                className="fi-btn-tooltip"
-                container={container ?? undefined}
-            >
-                {tooltip}
-            </TooltipContent>
-        </Tooltip>
-    )
 }

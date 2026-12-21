@@ -4,7 +4,6 @@ import {
     FieldError,
     FieldLabel,
 } from '@ui-sdk/react/field'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import DOMPurify from 'dompurify'
 import {
     type HTMLAttributes,
@@ -22,6 +21,7 @@ import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
 import { TableCellErrors } from './repeatable-table'
 import { textColors } from './text'
+import { withTooltip } from './tooltip'
 
 /** The field settings a standalone control, such as `TextInput`, passes on to its wrapper. */
 export type FieldWrapperSettings = Partial<
@@ -370,21 +370,16 @@ export function Hint({
                     {hint && <span>{hint}</span>}
                     {graphic &&
                         (tooltip?.trim() ? (
-                            <Tooltip type="description">
-                                <TooltipTrigger
-                                    render={
-                                        <span
-                                            className={`${classPrefix}-hint-icon`}
-                                            tabIndex={0}
-                                        >
-                                            {graphic}
-                                        </span>
-                                    }
-                                />
-                                <TooltipContent className="fi-tooltip">
-                                    {tooltip}
-                                </TooltipContent>
-                            </Tooltip>
+                            withTooltip(
+                                <span
+                                    className={`${classPrefix}-hint-icon`}
+                                    tabIndex={0}
+                                >
+                                    {graphic}
+                                </span>,
+                                tooltip,
+                                { type: 'description' },
+                            )
                         ) : (
                             <span className={`${classPrefix}-hint-icon`}>
                                 {graphic}

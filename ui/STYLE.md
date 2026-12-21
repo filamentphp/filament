@@ -6,6 +6,7 @@ How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `r
 
 - Spell names out in full: `methodArguments`, not `args` (`arguments` is reserved); no `e`, `el` or `cb`.
 - Filament's own fields bind to their form with `useField()`, exactly as custom fields do.
+- Every tooltip goes through `withTooltip()` in `react/tooltip.tsx`, which renders the one `.fi-tooltip` card; lint rejects importing UI SDK's tooltip anywhere else. A hand-positioned hover card, such as a table cell's errors, takes the `.fi-tooltip` class too.
 - Built-in icons render `<Icon alias=…>`, and the UI's alias table holds each alias's default icon. Backends send only icons the developer set. When only the server knows which built-in default applies, it sends the alias, never an icon name.
 - Text a developer can set, such as a modal's button labels or a field's messages, gets its English default on the backend, as in Classic, and the component renders what it's sent. Text with no setting, such as screen reader labels and the required mark, is hard-coded English in the component.
 - Declare types before their first use. Use `type` for unions, mapped and derived types (`Pick<…>`), and `interface` otherwise. Use named exports, except where a tool needs a default export.
@@ -37,6 +38,7 @@ How code in `core/`, `react/`, `vite-plugin/` and `tests/`, and in the demos' `r
 - Attached parts read as one control: they share the frame's outline and elevation, with square inner corners, one shared edge and a full-height divider before each separate action. The frame's own outline draws the shared edge, so its hover, focus and error colors show there. Key the joined treatment to the parts actually rendered, so a frame without visible attachments keeps its own corners.
 - Buttons embedded in a control or an item header draw only their icon until hovered, fill with `--fi-hover-fill` on hover, keep their focus ring inside themselves and don't move on press. Square icon buttons take `--fi-inset-button-size` and `--fi-inset-button-radius`.
 - Loading states stand in for the loaded component's parts at the same size, and spinners fade in only when loading takes a while, so a fast load neither flashes nor shifts the layout.
+- A link or button never wraps block content, such as a table, a heading or a list, since a button hides its content's structure from screen readers. It covers the content as a sibling sized to it, named by the entry's label, like a clickable table row's button; `EntryValue`'s `cover` does this for built-in entries. Inline text stays inside its link or button.
 - Show transient feedback and details revealed on hover, such as a copy result or a compact cell's errors, in a tooltip or popover anchored to its trigger. It opens on hover and keyboard focus and closes on Escape, blur and leaving, so no message stays pinned over content. Announce results through a visually hidden live region that is mounted from the start.
 
 ### Porting a Classic component

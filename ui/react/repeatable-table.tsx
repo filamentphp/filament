@@ -273,7 +273,7 @@ export function TableCellErrors({ children }: { children: ReactNode }) {
         <div
             ref={popover}
             popover="manual"
-            className="fi-repeatable-table-errors"
+            className="fi-tooltip fi-repeatable-table-errors"
         >
             {children}
         </div>

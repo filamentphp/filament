@@ -50,6 +50,30 @@
     }
 }
 
+/* A link or button covers block content instead of wrapping it, like a clickable table row's button. It's sized to the content, so a failed action's message below stays outside it. */
+.fi-in-entry-value-ctn {
+    @apply relative min-w-0;
+
+    anchor-scope: --fi-in-entry-value;
+
+    & > .fi-in-entry-value {
+        anchor-name: --fi-in-entry-value;
+    }
+
+    & > a,
+    & > .fi-copyable,
+    & .fi-in-entry-action {
+        @apply rounded-fi absolute inset-0;
+
+        position-anchor: --fi-in-entry-value;
+        inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+    }
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
+}
+
 .fi-in-entry-label {
     @apply text-fi-label grow;
 
@@ -154,9 +178,19 @@
         @apply static inline;
     }
 
+    /* Covered content clips itself, so the link or button covering it keeps its focus ring. */
     &:not(.fi-wrapped) > div:first-child,
-    &:not(.fi-wrapped) > .fi-in-text-item > :first-child,
-    &:not(.fi-wrapped) li > .fi-in-text-item > :first-child {
+    &:not(.fi-wrapped)
+        > .fi-in-text-item
+        > :first-child:not(.fi-in-entry-value-ctn),
+    &:not(.fi-wrapped)
+        li
+        > .fi-in-text-item
+        > :first-child:not(.fi-in-entry-value-ctn),
+    &:not(.fi-wrapped)
+        .fi-in-text-item
+        > .fi-in-entry-value-ctn
+        > .fi-in-entry-value {
         @apply block truncate;
     }
 
@@ -245,8 +279,17 @@
     }
 
     &.fi-in-text-line-clamped > div:first-child,
-    &.fi-in-text-line-clamped > .fi-in-text-item > :first-child,
-    &.fi-in-text-line-clamped li > .fi-in-text-item > :first-child {
+    &.fi-in-text-line-clamped
+        > .fi-in-text-item
+        > :first-child:not(.fi-in-entry-value-ctn),
+    &.fi-in-text-line-clamped
+        li
+        > .fi-in-text-item
+        > :first-child:not(.fi-in-entry-value-ctn),
+    &.fi-in-text-line-clamped
+        .fi-in-text-item
+        > .fi-in-entry-value-ctn
+        > .fi-in-entry-value {
         @apply overflow-hidden;
 
         display: -webkit-box;
@@ -337,6 +380,32 @@
         color: inherit;
     }
 
+    /* Covered rich content looks like the link or button covering it. */
+    & > .fi-in-entry-value-ctn {
+        &:has(> a) > .fi-in-entry-value {
+            @apply underline underline-offset-4;
+        }
+
+        &:has(> a:hover) > .fi-in-entry-value {
+            @apply decoration-2;
+        }
+
+        &:has(
+                .fi-in-entry-action:not(
+                        :disabled,
+                        [data-disabled],
+                        [aria-disabled='true']
+                    ):hover
+            )
+            > .fi-in-entry-value {
+            @apply underline underline-offset-4;
+        }
+    }
+
+    &:not(.fi-color) > .fi-in-entry-value-ctn:has(> a) > .fi-in-entry-value {
+        color: var(--fi-selected-indicator-color);
+    }
+
     .fi-prose & {
         @apply block;
     }
@@ -392,13 +461,4 @@
 
     font: inherit;
     color: inherit;
-}
-
-.fi-tooltip {
-    @apply rounded-fi-overlay text-fi-caption px-2 py-1 wrap-anywhere;
-
-    max-inline-size: min(20rem, var(--available-width));
-    background: var(--fi-text-color);
-    color: var(--fi-surface-bg);
-    box-shadow: var(--fi-overlay-shadow);
 }

@@ -13,7 +13,11 @@ An entry has no field `name` and never calls `useField()`, so it adds nothing to
 Register a renderer for the entry's `type` that renders the shared `Entry` wrapper. Pass `renderState` to present the value. `Entry` renders the label, placeholder, link, tooltip and slots. For example, a `score` entry adds a `maximum` prop:
 
 ```tsx
-import { Entry, type EntryProps, registerComponents } from '@filament-hq/ui/react'
+import {
+    Entry,
+    type EntryProps,
+    registerComponents,
+} from '@filament-hq/ui/react'
 
 interface ScoreProps extends EntryProps {
     maximum: number
@@ -36,14 +40,18 @@ registerComponents({
 
 For panel pages, pass the same renderer in the `components` option of [`createPageResolver()`](custom-components#introduction).
 
-`Entry` shows the placeholder when `state` is `null`, so `renderState` never receives `null`. Keep its output non-interactive, since the entry may wrap it in a link, and give it a readable text equivalent.
+`Entry` shows the placeholder when `state` is `null`, so `renderState` never receives `null`. Keep its output inline and non-interactive, since the entry may wrap it in a link or button, and give it a readable text equivalent.
 
 ## Reusing text formatting
 
 If your backend builds a custom text entry, pass its `TextEntryProps` to `TextEntry`. It displays formatted items even when `state` is `null`, sanitizes HTML and Markdown, and uses the displayed plain text for copying unless you override it:
 
 ```tsx
-import { registerComponents, TextEntry, type TextEntryProps } from '@filament-hq/ui/react'
+import {
+    registerComponents,
+    TextEntry,
+    type TextEntryProps,
+} from '@filament-hq/ui/react'
 
 registerComponents({
     subtotal: (props: TextEntryProps, { children, slots }) => (

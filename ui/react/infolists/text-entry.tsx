@@ -74,7 +74,11 @@ export function TextEntry({
         .map((value) => {
             const { text, numberLocale, currency, prefix, suffix } = value
             const links = !copyable && !action && !(value.url ?? url)
-            let displayed: { html: string | null; plain: string }
+            let displayed: {
+                html: string | null
+                plain: string
+                blocks?: boolean
+            }
 
             if (typeof text !== 'string') {
                 displayed = sanitizeRichContent(text.html, { links })
@@ -274,7 +278,7 @@ function TextEntryValue({
     copyMessage,
     action,
 }: Omit<TextEntryItem, 'text'> & {
-    text: { html: string | null; plain: string }
+    text: { html: string | null; plain: string; blocks?: boolean }
     plain: string
     /** The entry's `action` slot, which makes the value its button. */
     action?: ReactNode
@@ -336,6 +340,7 @@ function TextEntryValue({
         >
             <EntryValue
                 content={content}
+                cover={text.blocks ? plain : undefined}
                 url={url}
                 openUrlInNewTab={openUrlInNewTab}
                 tooltip={tooltip}

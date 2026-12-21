@@ -6,12 +6,14 @@ import {
     button,
     component,
     entryItem,
+    methodButton,
     SchemaStory,
     section,
     slot,
     textEntry,
     textEntryProps,
 } from './support/schema'
+import type { Server } from './support/server'
 
 const meta = {
     title: 'Infolists/Text entry',
@@ -196,6 +198,54 @@ export const LabelsAndHints: Story = {
                         { hiddenLabel: true },
                     ),
                 ]),
+            ]}
+        />
+    ),
+}
+
+const notes =
+    '**Faster search.** Results now load as you type.\n\n- New keyboard shortcuts\n- Fixed the export timeout'
+
+const server: Server = ({ component, method }) =>
+    component === 'notes.@action.edit' && method === 'action'
+        ? { result: null }
+        : { result: null, outcome: 'failure', message: 'Unknown action.' }
+
+/** Rich content keeps its paragraphs and lists when it links, copies or runs an action: the link or button covers it. */
+export const RichContentActions: Story = {
+    parameters: { server },
+    render: () => (
+        <SchemaStory
+            schema={[
+                textEntry('Release notes', notes, {
+                    markdown: true,
+                    url: '#release-notes',
+                    tooltip: 'Open the full release notes',
+                }),
+                textEntry('Changelog', notes, {
+                    markdown: true,
+                    copyable: true,
+                }),
+                textEntry(
+                    'Draft notes',
+                    notes,
+                    { markdown: true, tooltip: 'Edit the draft' },
+                    {
+                        key: 'notes',
+                        schema: [
+                            slot('action', [
+                                methodButton(
+                                    'Edit notes',
+                                    'edit',
+                                    {},
+                                    {
+                                        key: 'notes.@action.edit',
+                                    },
+                                ),
+                            ]),
+                        ],
+                    },
+                ),
             ]}
         />
     ),

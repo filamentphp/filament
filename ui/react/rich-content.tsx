@@ -29,7 +29,7 @@ export function sanitizeRichContent(
     { markdown = false, inline = false, links = true } = {},
 ) {
     if (!DOMPurify.isSupported) {
-        return { html: '', plain: '' }
+        return { html: '', plain: '', blocks: false }
     }
 
     const parse = inline ? marked.parseInline : marked.parse
@@ -43,7 +43,7 @@ export function sanitizeRichContent(
     })
 
     if (!body) {
-        return { html: '', plain: '' }
+        return { html: '', plain: '', blocks: false }
     }
 
     for (const element of body.querySelectorAll('*')) {
@@ -70,13 +70,24 @@ export function sanitizeRichContent(
     }
 
     const html = body.innerHTML
+    // A link or button must cover blocks, such as paragraphs and lists, instead of wrapping them.
+    const blocks = !!body.querySelector(
+        breaks
+            .split(', ')
+            .filter((tag) => tag !== 'br')
+            .join(', '),
+    )
     // Detached DOM trees don't insert line breaks between paragraphs in `innerText`.
     for (const block of body.querySelectorAll(breaks)) {
         block.before(' ')
         block.after(' ')
     }
 
-    return { html, plain: body.textContent.replace(/\s+/g, ' ').trim() }
+    return {
+        html,
+        plain: body.textContent.replace(/\s+/g, ' ').trim(),
+        blocks,
+    }
 }
 
 const subscribe = () => () => {}

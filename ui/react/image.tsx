@@ -1,10 +1,10 @@
 import { mergeProps } from '@ui-sdk/react/primitive'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { cloneElement } from 'react'
 
 import type { ImageProps } from '../core/contract'
 import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
+import { withTooltip } from './tooltip'
 
 // Image identity and semantics belong to its settings, not arbitrary attributes.
 const controlledAttributes = new Set([
@@ -73,23 +73,16 @@ export function Image({
 
     if (!hasTooltip) return image
 
-    return (
-        <Tooltip type="description">
-            <TooltipTrigger
-                render={(props) =>
-                    cloneElement(
-                        image,
-                        withAttributes(
-                            {
-                                'aria-describedby':
-                                    image.props['aria-describedby'],
-                            },
-                            mergeProps(image.props, props),
-                        ),
-                    )
-                }
-            />
-            <TooltipContent className="fi-tooltip">{tooltip}</TooltipContent>
-        </Tooltip>
+    return withTooltip(
+        (props) =>
+            cloneElement(
+                image,
+                withAttributes(
+                    { 'aria-describedby': image.props['aria-describedby'] },
+                    mergeProps(image.props, props),
+                ),
+            ),
+        tooltip,
+        { type: 'description' },
     )
 }

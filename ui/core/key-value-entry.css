@@ -3,27 +3,11 @@
     @apply rounded-fi-surface block no-underline;
 }
 
-/* A link or action covers the table instead of wrapping it, like a clickable table row's button, so the table keeps its rows and headers for screen readers. */
-.fi-in-key-value-ctn {
-    @apply relative;
-
-    anchor-scope: --fi-in-key-value;
-
-    & > .fi-in-key-value {
-        anchor-name: --fi-in-key-value;
-    }
-
-    /* The control matches the table, so a failed action's message below it stays outside the control. */
+/* A link or button covering the table follows its corners. */
+.fi-in-entry-value-ctn:has(> .fi-in-entry-value > .fi-in-key-value) {
     & > a,
     & .fi-in-entry-action {
-        @apply rounded-fi-surface absolute inset-0;
-
-        position-anchor: --fi-in-key-value;
-        inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
-    }
-
-    & .fi-sr-only {
-        @apply sr-only;
+        @apply rounded-fi-surface;
     }
 
     /* Like a clickable card, a linked table's rows take half the usual hover fill, so the header still stands out. */
@@ -35,6 +19,7 @@
                     [aria-disabled='true']
                 ):hover
         )
+        > .fi-in-entry-value
         > .fi-in-key-value
         tbody
         :is(th, td) {

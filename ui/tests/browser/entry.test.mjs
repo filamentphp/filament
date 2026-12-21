@@ -1040,6 +1040,29 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
                 },
             ],
         },
+        {
+            ...entry('Summary', '## Launch\n\n- Ship\n- Review', {
+                markdown: true,
+                tooltip: 'Edit the summary',
+            }),
+            schema: [
+                {
+                    type: 'slot',
+                    key: 'summary.@action',
+                    props: { slot: 'action' },
+                    schema: [button('summary.@action.edit', 'Edit')],
+                },
+            ],
+        },
+        entry('Agenda', '## Kickoff\n\n- Plan', {
+            markdown: true,
+            copyable: true,
+        }),
+        entry('Brief', '## Brief\n\n- One', {
+            markdown: true,
+            url: '/brief',
+            wrap: false,
+        }),
         entry('Nickname', null, {
             placeholder: 'None',
             tooltip: 'Not shown',
@@ -1088,6 +1111,45 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
     const edit = page.waitForRequest((request) => request.method() === 'POST')
     await editors.getByRole('button', { name: 'Sam' }).click()
     assert.equal((await edit).postDataJSON().component, 'editors.@action.edit')
+
+    // A button covers rich content instead of wrapping it, so its heading and list stay readable.
+    const summary = page.getByRole('group', { name: 'Summary' })
+    const summaryButton = summary.getByRole('button', {
+        name: 'Launch Ship Review',
+    })
+    await expect(summaryButton.locator('h2, ul')).toHaveCount(0)
+    await expect(summary.getByRole('heading', { name: 'Launch' })).toBeVisible()
+    await expect(summary.getByRole('listitem')).toHaveText(['Ship', 'Review'])
+    await summaryButton.focus()
+    await expect(summaryButton).toHaveAccessibleDescription('Edit the summary')
+    const summaryRun = page.waitForRequest(
+        (request) => request.method() === 'POST',
+    )
+    await summaryButton.click()
+    assert.equal(
+        (await summaryRun).postDataJSON().component,
+        'summary.@action.edit',
+    )
+    const agenda = page.getByRole('group', { name: 'Agenda' })
+    await expect(
+        agenda.getByRole('button', { name: 'Copy Kickoff Plan' }).locator('h2'),
+    ).toHaveCount(0)
+    await expect(agenda.getByRole('heading', { name: 'Kickoff' })).toBeVisible()
+    // Truncated content clips itself, so the covering link's focus ring stays visible.
+    const brief = page.getByRole('group', { name: 'Brief' })
+    await expect(brief.getByRole('link', { name: 'Brief One' })).toBeVisible()
+    assert.equal(
+        await brief
+            .locator('.fi-in-entry-value-ctn')
+            .evaluate((element) => getComputedStyle(element).overflow),
+        'visible',
+    )
+    assert.equal(
+        await brief
+            .locator('.fi-in-entry-value')
+            .evaluate((element) => getComputedStyle(element).overflow),
+        'hidden',
+    )
 
     const nickname = page
         .getByRole('group', { name: 'Nickname' })
@@ -1195,7 +1257,9 @@ test('`KeyValueEntry` pairs each value with its key as plain text, keeping zero 
     await expect(
         page.getByRole('table', { name: 'Options' }).getByRole('rowheader'),
     ).toHaveText(['size'])
-    // The entry's tooltip describes the whole table, not the action's empty wrapper.
+    // The entry's tooltip describes the action's own button, which covers the whole table.
+    await options.focus()
+    await expect(options).toHaveAccessibleDescription('Edit options')
     await options.hover()
     const optionsBox = await page
         .getByRole('table', { name: 'Options' })

@@ -19,16 +19,12 @@ import {
 } from 'react'
 
 import type { ActionGroupProps } from '../core/contract'
-import {
-    actionAttributes,
-    actionTrigger,
-    withBadge,
-    withTooltip,
-} from './action-trigger'
+import { actionAttributes, actionTrigger, withBadge } from './action-trigger'
 import { Button, type ButtonProps } from './button'
 import { Icon } from './icon'
 import { OperationScopeContext } from './operation-scope'
 import { type SurfaceActivity, SurfaceActivityContext } from './surface-context'
+import { withTooltip } from './tooltip'
 
 interface ActionMenu {
     activity: SurfaceActivity | null
@@ -203,7 +199,7 @@ export function ActionGroup({
                         {item.content}
                     </MenuSubTrigger>,
                     tooltip,
-                    parent.tooltips,
+                    { container: parent.tooltips },
                 )}
                 <MenuSubContent {...menuProps}>{content}</MenuSubContent>
             </MenuSub>

@@ -194,7 +194,6 @@
     }
 }
 
-.fi-btn-tooltip,
 .fi-action-notification {
     @apply bg-fi-surface rounded-fi text-fi-tight max-w-xs px-3 py-2 wrap-anywhere;
 

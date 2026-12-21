@@ -12,6 +12,18 @@ export default {
             'error',
             { path: 'always' as const },
         ] satisfies ['error', object],
+        'no-restricted-imports': [
+            'error',
+            {
+                paths: [
+                    {
+                        name: '@ui-sdk/react/tooltip',
+                        message:
+                            'Use `withTooltip()` from `react/tooltip.tsx`, so every tooltip shares one look.',
+                    },
+                ],
+            },
+        ] satisfies ['error', object],
         'typescript/no-floating-promises': [
             'error',
             {
@@ -23,6 +35,12 @@ export default {
         ] satisfies ['error', object],
     },
     overrides: [
+        {
+            files: ['react/tooltip.tsx'],
+            rules: {
+                'no-restricted-imports': 'off' as const,
+            },
+        },
         {
             files: ['**/*.js', '**/*.mjs'],
             rules: {
