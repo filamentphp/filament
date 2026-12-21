@@ -4,11 +4,9 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::mem;
 use std::sync::Arc;
-#[cfg(feature = "database")]
-use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(feature = "database")]
-use laravel::db;
+use laravel::db::{self, TransactionOutcome};
 #[cfg(feature = "database")]
 use laravel::model::Model;
 use laravel::rate_limit::{self, Limit};
@@ -126,18 +124,20 @@ impl Lifecycle {
                         return Ok(response);
                     };
                     #[cfg(feature = "database")]
-                    if feedback.is_terminal() {
-                        // Laravel runs this immediately unless an enclosing transaction is open.
-                        let committed = Arc::new(AtomicBool::new(false));
-                        let flag = Arc::clone(&committed);
-                        db::after_commit(move || async move {
-                            flag.store(true, Ordering::Relaxed);
-                            Ok(())
-                        })
-                        .await?;
-                        if !committed.load(Ordering::Relaxed) {
-                            let message = "The transaction has not committed yet. Check the result before continuing.";
-                            return Err(ActionStop::Unknown(message.to_owned()).into());
+                    if feedback.is_terminal()
+                        && let Some(transaction) = db::observe_transaction()
+                    {
+                        match transaction.outcome() {
+                            Some(TransactionOutcome::Committed) => {}
+                            None => {
+                                let message = "The transaction has not committed yet. Check the result before continuing.";
+                                return Err(ActionStop::Unknown(message.to_owned()).into());
+                            }
+                            Some(outcome) => {
+                                return Err(laravel::Error::msg(format!(
+                                    "cannot report action feedback after transaction outcome {outcome:?}"
+                                )));
+                            }
                         }
                     }
                     Err(feedback.into())
