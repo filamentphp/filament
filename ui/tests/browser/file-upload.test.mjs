@@ -214,6 +214,9 @@ test('browser expressions switch the picker and transfer messages', async (conte
             'Upload failed. Your session expired. Refresh the page and try again.',
         )
     }
+    await item.getByRole('button', { name: 'Retry' }).click()
+    await (await next()).fulfill({ status: 403, json: {} })
+    await expect(item.getByRole('alert')).toHaveText('Upload failed.')
 })
 
 test('disabling the picker preserves a committed file’s pending live update', async (context) => {
