@@ -85,11 +85,40 @@
     }
 }
 
+/* The header's buttons eat into its padding, so their icons sit close to the content's edge rather than the header's. */
 .fi-fo-repeater-item-header {
-    @apply gap-fi-action px-fi-group flex min-w-0 items-center py-3;
+    @apply flex min-w-0 items-center p-2;
 
     & > .fi-fo-repeater-item-header-end-actions {
         @apply ms-auto;
+    }
+
+    & > .fi-fo-repeater-item-header-start-actions,
+    & > .fi-fo-repeater-item-header-end-actions {
+        @apply gap-0.5;
+
+        /* Buttons kept only for screen readers take no room. */
+        & > .fi-sc:not(:has(.fi-btn:not(.fi-fo-repeater-item-hidden-action))) {
+            @apply contents;
+
+            & > .fi-sc-item {
+                @apply contents;
+            }
+        }
+    }
+
+    /* Small square ghost buttons, like an input's attached actions. Actions with a label keep their own size. */
+    & .fi-fo-repeater-item-handle,
+    & .fi-fo-repeater-item-action.fi-btn-icon-only {
+        @apply min-h-0 min-w-0 p-0;
+
+        width: var(--fi-inset-button-size);
+        height: var(--fi-inset-button-size);
+        border-radius: var(--fi-inset-button-radius);
+
+        & .fi-icon {
+            @apply size-4;
+        }
     }
 }
 
@@ -98,7 +127,13 @@
 }
 
 .fi-fo-repeater-item-header-label {
-    @apply text-fi-label text-fi-body m-0 min-w-0;
+    @apply text-fi-label text-fi-body m-0 min-w-0 px-1;
+
+    /* Without buttons before it, the label lines up with the content. */
+    &:first-child,
+    .fi-fo-repeater-item-header-start-actions:empty + & {
+        @apply ps-2;
+    }
 
     font-weight: var(--font-weight-medium, 500);
 
@@ -125,6 +160,8 @@
     @apply gap-fi-action flex flex-wrap items-start p-0;
 
     outline: none;
+    /* The field and its actions draw their own surfaces. */
+    background: transparent;
 
     & > .fi-fo-repeater-item-content {
         @apply min-w-0 flex-1 basis-64 p-0;
@@ -147,8 +184,128 @@
     }
 }
 
+/* A simple item whose field has an input frame reads as one input with attached actions: the actions share the frame's outline, with square inner corners, a divider before each button and buttons inset like an input's own. */
+.fi-fo-repeater-item[data-simple]:has(
+        > .fi-fo-repeater-item-content .fi-input-wrp
+    ):has(> .fi-fo-repeater-item-actions) {
+    @apply flex-nowrap gap-0;
+
+    /* The field's outline draws over the shared edge, so its hover, focus and error colors show there. */
+    & > .fi-fo-repeater-item-content {
+        @apply relative z-1;
+
+        & .fi-input-wrp {
+            @apply rounded-e-none;
+        }
+    }
+
+    & > .fi-fo-repeater-item-actions {
+        @apply rounded-e-fi flex-nowrap px-1;
+
+        gap: calc(var(--spacing, 0.25rem) * 2 + var(--fi-border-width));
+        height: var(--fi-control-min-height);
+        background-color: var(--fi-control-bg);
+        /* An outline like the field's, so both frames blend with the page the same way. Its start side is clipped off, so the field's outline alone draws the shared edge. */
+        outline: var(--fi-border-width) solid var(--fi-control-ring-color);
+        box-shadow: var(--fi-control-shadow);
+        clip-path: inset(-0.5rem -0.5rem -0.5rem 0);
+
+        &:dir(rtl) {
+            clip-path: inset(-0.5rem 0 -0.5rem -0.5rem);
+        }
+
+        & > .fi-fo-repeater-item-header-start-actions,
+        & > .fi-fo-repeater-item-header-end-actions {
+            gap: calc(var(--spacing, 0.25rem) * 2 + var(--fi-border-width));
+
+            /* Buttons kept only for screen readers take no room. */
+            &
+                > .fi-sc:not(
+                    :has(.fi-btn:not(.fi-fo-repeater-item-hidden-action))
+                ) {
+                @apply contents;
+
+                & > .fi-sc-item {
+                    @apply contents;
+                }
+            }
+        }
+
+        & .fi-fo-repeater-item-handle,
+        & .fi-fo-repeater-item-action.fi-btn-icon-only {
+            @apply min-h-0 min-w-0 p-0;
+
+            width: var(--fi-inset-button-size);
+            height: var(--fi-inset-button-size);
+            border-radius: var(--fi-inset-button-radius);
+
+            & .fi-icon {
+                @apply size-4;
+            }
+        }
+
+        & .fi-fo-repeater-item-action {
+            box-shadow: none;
+
+            &:focus-visible {
+                outline-offset: calc(var(--fi-focus-width) * -1);
+            }
+
+            &:active:not(:disabled, [aria-disabled='true']) {
+                transform: none;
+            }
+        }
+    }
+
+    /* Each visible button after the first gets a divider the frame's full height. */
+    &
+        > .fi-fo-repeater-item-actions
+        > .fi-fo-repeater-item-header-start-actions
+        > *
+        + .fi-sc:has(.fi-btn:not(.fi-fo-repeater-item-hidden-action)),
+    &
+        > .fi-fo-repeater-item-actions
+        > .fi-fo-repeater-item-header-start-actions:has(
+            .fi-fo-repeater-item-handle,
+            .fi-btn:not(.fi-fo-repeater-item-hidden-action)
+        )
+        + .fi-fo-repeater-item-header-end-actions,
+    &
+        > .fi-fo-repeater-item-actions
+        > .fi-fo-repeater-item-header-end-actions
+        > .fi-sc
+        + .fi-sc {
+        @apply relative;
+
+        &::before {
+            content: '';
+            position: absolute;
+            inset-inline-start: calc(
+                (var(--spacing, 0.25rem) + var(--fi-border-width)) * -1
+            );
+            top: 50%;
+            height: var(--fi-control-min-height);
+            translate: 0 -50%;
+            border-inline-start: var(--fi-border-width) solid
+                var(--fi-divider-color);
+        }
+    }
+
+    /* Hovering either part darkens the whole frame, except an error's ring. */
+    &:has(.fi-input-wrp:hover, > .fi-fo-repeater-item-actions:hover) {
+        & > .fi-fo-repeater-item-actions,
+        & .fi-fo-field:not([data-invalid]) .fi-input-wrp:not(:focus-within) {
+            outline-color: var(--fi-control-hover-ring-color);
+        }
+    }
+}
+
 .fi-fo-repeater-item-actions {
     @apply gap-fi-action flex flex-wrap items-center;
+
+    &.fi-fo-repeater-item-header {
+        @apply gap-1;
+    }
 
     & > .fi-fo-repeater-item-header-end-actions {
         @apply ms-auto;
@@ -215,6 +372,191 @@
 
     @container fi-repeatable (width >= 36rem) {
         @apply w-max flex-nowrap whitespace-nowrap;
+    }
+}
+
+/* In a wide table, a framed field fills its cell like a spreadsheet: it drops its own frame, cells share grid lines, and focus or an error rings the cell from inside. */
+.fi-fo-table-repeater .fi-repeatable-table > table {
+    @container fi-repeatable (width >= 36rem) {
+        & > thead > tr > th + th,
+        & > tbody > tr > td + td {
+            border-inline-start: var(--fi-border-width) solid
+                var(--fi-divider-color);
+        }
+
+        & > tbody > tr > td:has(> .fi-sc > .fi-sc-item .fi-input-wrp) {
+            @apply relative p-0;
+
+            & .fi-input-wrp {
+                @apply relative rounded-none;
+
+                /* A narrow column, such as a quantity, leaves the value less room before buttons overflow the cell. */
+                & > :is(.fi-input, .fi-input-wrp-content-ctn):not(:only-child) {
+                    min-width: calc(var(--spacing, 0.25rem) * 8);
+                }
+
+                background-color: transparent;
+                outline: 0;
+                box-shadow: none;
+
+                /* The focus or error ring covers the cell's grid lines and the table's frame instead of doubling them. The frame sits on the cell's own outer pixel, so the ring stops there at the table's edge. */
+                &::after {
+                    content: '';
+                    position: absolute;
+                    inset: calc(var(--fi-border-width) * -1);
+                    z-index: 1;
+                    border: var(--fi-focus-width) solid transparent;
+                    border-radius: inherit;
+                    pointer-events: none;
+                }
+
+                :is(tr:last-child > td) &::after {
+                    inset-block-end: 0;
+                }
+
+                :is(td:first-child) &::after {
+                    inset-inline-start: 0;
+                }
+
+                :is(td:last-child) &::after {
+                    inset-inline-end: 0;
+                }
+
+                &:focus-within:not(:has(.fi-input-wrp-actions :focus))::after {
+                    border-color: var(--fi-focus-ring-color);
+                }
+
+                /* An error stays red while the field is focused. */
+                .fi-fo-field[data-invalid] &::after,
+                .fi-fo-field[data-invalid] &:focus-within::after {
+                    border-color: var(--fi-danger-ring-color);
+                }
+
+                .fi-fo-field[data-disabled] & {
+                    background-color: var(--fi-control-disabled-bg);
+                }
+            }
+
+            & .fi-fo-field-wrp-helper-text {
+                @apply px-fi-control-inline pb-2;
+            }
+        }
+
+        /* Focus and error rings in a bottom corner cell follow the table's corner. */
+        &
+            > tbody
+            > tr:last-child
+            > td:not(:has(.fi-fo-field-wrp-helper-text))
+            .fi-input-wrp {
+            :is(td:first-child) & {
+                border-end-start-radius: var(--fi-surface-radius);
+            }
+
+            :is(td:last-child) & {
+                border-end-end-radius: var(--fi-surface-radius);
+            }
+        }
+
+        /* Row actions match an input's attached actions: inset evenly from the cell, as tall as an input's own buttons, with concentric corners and a divider the row's full height before each button. */
+        & > tbody > tr > .fi-repeatable-table-actions {
+            @apply relative px-1 py-0;
+
+            & > .fi-fo-repeater-item-actions,
+            &
+                > .fi-fo-repeater-item-actions
+                > :is(
+                    .fi-fo-repeater-item-header-start-actions,
+                    .fi-fo-repeater-item-header-end-actions
+                ) {
+                gap: calc(var(--spacing, 0.25rem) * 2 + var(--fi-border-width));
+            }
+
+            /* Buttons kept only for screen readers take no room. */
+            & .fi-sc:not(:has(.fi-btn:not(.fi-fo-repeater-item-hidden-action))),
+            &
+                .fi-sc:not(
+                    :has(.fi-btn:not(.fi-fo-repeater-item-hidden-action))
+                )
+                > .fi-sc-item {
+                @apply contents;
+            }
+
+            /* Each divider is positioned against the cell, so it spans the row however tall it grows. */
+            &
+                > .fi-fo-repeater-item-actions
+                > .fi-fo-repeater-item-header-start-actions
+                > *
+                + .fi-sc:has(.fi-btn:not(.fi-fo-repeater-item-hidden-action)),
+            &
+                > .fi-fo-repeater-item-actions
+                > .fi-fo-repeater-item-header-start-actions:has(
+                    .fi-fo-repeater-item-handle,
+                    .fi-btn:not(.fi-fo-repeater-item-hidden-action)
+                )
+                + .fi-fo-repeater-item-header-end-actions,
+            &
+                > .fi-fo-repeater-item-actions
+                > .fi-fo-repeater-item-header-end-actions
+                > .fi-sc
+                + .fi-sc {
+                &::before {
+                    content: '';
+                    position: absolute;
+                    inset-block: 0;
+                    margin-inline-start: calc(
+                        (var(--spacing, 0.25rem) + var(--fi-border-width)) * -1
+                    );
+                    border-inline-start: var(--fi-border-width) solid
+                        var(--fi-divider-color);
+                }
+            }
+
+            & .fi-fo-repeater-item-handle,
+            & .fi-fo-repeater-item-action.fi-btn-icon-only {
+                @apply min-h-0 min-w-0 p-0;
+
+                width: var(--fi-inset-button-size);
+                height: var(--fi-inset-button-size);
+                border-radius: var(--fi-inset-button-radius);
+
+                & .fi-icon {
+                    @apply size-4;
+                }
+            }
+
+            & .fi-fo-repeater-item-action {
+                box-shadow: none;
+
+                &:focus-visible {
+                    outline-offset: calc(var(--fi-focus-width) * -1);
+                }
+
+                &:active:not(:disabled, [aria-disabled='true']) {
+                    transform: none;
+                }
+            }
+        }
+    }
+}
+
+/* A wide table's errors float under their cell while it's hovered or focused, so a narrow column doesn't wrap them. */
+.fi-repeatable-table-errors {
+    @apply rounded-fi-overlay bg-fi-surface text-fi-caption m-0 max-w-80 px-2.5 py-1.5;
+
+    position: fixed;
+    inset: auto;
+    border: 0;
+    box-shadow: var(--fi-overlay-shadow);
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+
+    & .fi-fo-field-wrp-error-message,
+    & .fi-fo-field-wrp-error-list {
+        @apply text-fi-caption;
+    }
+
+    /* Each message is its own line of text, without bullets. */
+    & .fi-fo-field-wrp-error-list {
+        @apply list-none;
     }
 }
 

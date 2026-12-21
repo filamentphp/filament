@@ -2328,6 +2328,33 @@ test('a table repeater keeps its fields, validation and action focus when its co
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(names.nth(1)).toBeFocused()
     await expect(names.nth(1)).toHaveAccessibleDescription('Enter a member.')
+    // A wide table floats the message under its cell while the field is focused or hovered.
+    const message = page.locator('[popover]', { hasText: 'Enter a member.' })
+    await expect(message).toHaveCount(0)
+    await page.evaluate(() => {
+        document.querySelector('main').style.width = '576px'
+    })
+    await expect(message).toBeVisible()
+    await expect(names.nth(1)).toHaveAccessibleDescription('Enter a member.')
+    await names.nth(1).press('Escape')
+    await expect(message).toBeHidden()
+    await expect(names.nth(1)).toHaveAccessibleDescription('Enter a member.')
+    await names.first().focus()
+    await names.nth(1).focus()
+    await expect(message).toBeVisible()
+    await names.first().focus()
+    await expect(message).toBeHidden()
+    await expect(names.nth(1)).toHaveAccessibleDescription('Enter a member.')
+    // Hovering opens it too, and Escape still dismisses it while focus stays in another cell.
+    await names.nth(1).hover()
+    await expect(message).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(message).toBeHidden()
+    await expect(names.first()).toBeFocused()
+    await page.evaluate(() => {
+        document.querySelector('main').style.width = '575px'
+    })
+    await names.nth(1).focus()
     await grid.getByRole('button', { name: 'Delete item 2 of members' }).click()
     await expect(names).toHaveCount(2)
     await expect(

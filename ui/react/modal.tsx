@@ -31,6 +31,38 @@ import { Icon, hasIcon } from './icon'
 export const modalFieldSelector =
     ':is(input:not([type="hidden"]), textarea, select, [role="combobox"], [role="radio"][tabindex="0"]):not(:disabled, [aria-disabled="true"], [aria-hidden="true"])'
 
+/** Marks whether content sits above or below a slide-over's visible area, so its header and footer show a divider only while content scrolls beneath them. */
+function trackScrolledContent(element: HTMLElement | null) {
+    if (!element) return
+    const update = () => {
+        element.toggleAttribute('data-fi-content-above', element.scrollTop > 0)
+        element.toggleAttribute(
+            'data-fi-content-below',
+            Math.ceil(element.scrollTop + element.clientHeight) <
+                element.scrollHeight,
+        )
+    }
+    // Content growing or shrinking changes the scroll height without a scroll.
+    const resizes = new ResizeObserver(update)
+    const observe = () => {
+        resizes.disconnect()
+        resizes.observe(element)
+        for (const child of element.children) resizes.observe(child)
+    }
+    const children = new MutationObserver(observe)
+    observe()
+    children.observe(element, { childList: true })
+    element.addEventListener('scroll', update, { passive: true })
+    return () => {
+        resizes.disconnect()
+        children.disconnect()
+        element.removeEventListener('scroll', update)
+        // A slide-over that becomes a regular modal keeps this element, so drop its dividers.
+        element.removeAttribute('data-fi-content-above')
+        element.removeAttribute('data-fi-content-below')
+    }
+}
+
 function AlertRoot({
     closeOnOutsidePress,
     ...props
@@ -149,6 +181,8 @@ export function Modal({
                             data-fi-alignment={alignment}
                             data-fi-sticky-header={stickyHeader || undefined}
                             data-fi-sticky-footer={stickyFooter || undefined}
+                            // Regular modals have no dividers.
+                            ref={slideOver ? trackScrolledContent : undefined}
                             finalFocus={finalFocus}
                             initialFocus={initialFocus}
                             aria-label={heading.trim() ? undefined : 'Details'}

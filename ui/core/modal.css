@@ -76,16 +76,26 @@
         @apply bg-fi-surface p-fi-section -mx-fi-section sticky z-10;
     }
 
+    /* No dividers, except in a slide-over while content scrolls beneath its edge. */
     &[data-fi-sticky-header] > .fi-modal-header {
         @apply top-0;
 
-        border-bottom: var(--fi-border-width) solid var(--fi-divider-color);
+        border-bottom: var(--fi-border-width) solid transparent;
+        transition: border-color var(--fi-motion-duration)
+            var(--fi-motion-easing);
     }
 
     &[data-fi-sticky-footer] > .fi-modal-footer {
         @apply bottom-0;
 
-        border-top: var(--fi-border-width) solid var(--fi-divider-color);
+        border-top: var(--fi-border-width) solid transparent;
+        transition: border-color var(--fi-motion-duration)
+            var(--fi-motion-easing);
+    }
+
+    &[data-fi-sticky-header][data-fi-content-above] > .fi-modal-header,
+    &[data-fi-sticky-footer][data-fi-content-below] > .fi-modal-footer {
+        border-color: var(--fi-divider-color);
     }
 }
 
@@ -98,17 +108,20 @@
     max-height: 100dvh;
     border-radius: 0;
     align-content: start;
+    /* Scrolling past either end doesn't bounce the panel or scroll the page. */
+    overscroll-behavior: none;
 
     &[data-fi-position='start'] {
         inset-inline-start: 0;
         inset-inline-end: auto;
     }
 
-    &[data-fi-sticky-footer]:has(> .fi-modal-footer) {
-        grid-template-rows: auto 1fr auto;
+    /* A column, so the footer sits at the bottom however short the content is. */
+    &:has(> .fi-modal-footer) {
+        @apply flex flex-col;
 
         & > .fi-modal-footer {
-            grid-row: 3;
+            @apply mt-auto;
         }
     }
 }

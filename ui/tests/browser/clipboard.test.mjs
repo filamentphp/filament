@@ -222,6 +222,34 @@ test('clipboard denial, missing APIs and insecure contexts show persistent manua
     }
 })
 
+test('a text input shows copy feedback in a tooltip above its copy button that closes like any other', async (context) => {
+    // The insecure page can't copy, so the failure message never clears by itself.
+    const page = await renderClipboard(context, { secure: false })
+    const copy = page.getByRole('button', {
+        name: 'Copy reference',
+        exact: true,
+    })
+    const tooltip = page.getByRole('tooltip')
+    const status = page.getByRole('status').first()
+
+    await copy.click()
+    await expect(tooltip).toContainText('copy it manually')
+    const box = await tooltip.boundingBox()
+    expect(box.y + box.height).toBeLessThanOrEqual((await copy.boundingBox()).y)
+    // The live region only announces, so the message shows once.
+    expect((await status.boundingBox()).width).toBeLessThanOrEqual(1)
+    await copy.press('Escape')
+    await expect(tooltip).toBeHidden()
+    await expect(status).toContainText('copy it manually')
+
+    await copy.click()
+    await expect(tooltip).toContainText('copy it manually')
+    await copy.blur()
+    await page.mouse.move(0, 0)
+    await expect(tooltip).toBeHidden()
+    await expect(status).toContainText('copy it manually')
+})
+
 test('transition and form action consumers publish repeated clipboard feedback', async (context) => {
     for (const mode of ['insecure', 'missing', 'denied', 'success']) {
         const page = await renderClipboard(context, {

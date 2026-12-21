@@ -12,7 +12,7 @@ import { Button, Icon } from '@filament-hq/ui/react'
 export function DownloadReport() {
     return (
         <Button render={<a href="/reports/download" />}>
-            <Icon name="heroicon-arrow-down-tray" />
+            <Icon name="heroicon-arrow-down-tray" size="sm" className="fi-icon-before" />
             Download report
         </Button>
     )
@@ -23,7 +23,7 @@ Icons are decorative and hidden from screen readers. Give every control a meanin
 
 ## Choosing a Heroicon
 
-The icon's `size` selects both its display size and the matching solid artwork. `md` is the default. Schema buttons pass their size to the icon. When using `Button` and `Icon` directly, set the size on each component.
+The icon's `size` selects both its display size and the matching solid artwork. `md` is the default. Schema buttons use `sm` icons beside a label, or `md` in `lg` and `xl` buttons, and an icon-only button passes its own size to the icon. When using `Button` and `Icon` directly, set the size on each component.
 
 | Size | Default display size | Solid artwork |
 | --- | --- | --- |
@@ -32,6 +32,10 @@ The icon's `size` selects both its display size and the matching solid artwork. 
 | `lg` | 24px | Solid (24px) |
 
 Use `heroicon-o-trash` for the 24px outline. To choose specific solid artwork regardless of display size, use `heroicon-c-trash` (micro), `heroicon-m-trash` (mini) or `heroicon-s-trash` (24px). If there's no micro version, Filament uses the mini version instead.
+
+## Placing icons beside text
+
+An icon at the edge of a `Button` or `Badge` reaches slightly into its padding, so it looks as far from the edge as the text on the other side. Add `fi-icon-before` to an icon before the text, or `fi-icon-after` to one after it, as in the [first example](#introduction). Schema components add these classes themselves.
 
 ## Using dynamic names
 
@@ -199,9 +203,11 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.select.actions.clear` | `heroicon-c-x-mark` | Button to clear a select |
 | `forms::components.select.actions.create-option` | `heroicon-m-plus` | Button to create an option |
 | `forms::components.select.actions.edit-option` | `heroicon-m-pencil-square` | Button to edit the selected option |
-| `forms::components.text-input.actions.copy` | `heroicon-m-clipboard-document-list` | Button to copy the value of a text input |
-| `forms::components.text-input.actions.hide-password` | `heroicon-m-eye-slash` | Button to hide the password in a text input |
-| `forms::components.text-input.actions.show-password` | `heroicon-m-eye` | Button to show the password in a text input |
+| `forms::components.text-input.actions.copy` | `heroicon-c-clipboard-document-list` | Button to copy the value of a text input |
+| `forms::components.text-input.actions.decrement` | `heroicon-c-minus` | Button to decrease the value of a numeric text input |
+| `forms::components.text-input.actions.hide-password` | `heroicon-c-eye-slash` | Button to hide the password in a text input |
+| `forms::components.text-input.actions.increment` | `heroicon-c-plus` | Button to increase the value of a numeric text input |
+| `forms::components.text-input.actions.show-password` | `heroicon-c-eye` | Button to show the password in a text input |
 | `forms::review` | `heroicon-o-arrows-right-left` | Heading when reviewing changes to a form |
 | `modal.close-button` | `heroicon-m-x-mark` | Button to close a modal |
 | `pagination.next-button` | `heroicon-m-chevron-right` | Button to go to the next page |

@@ -109,8 +109,7 @@ export const Triggers: Story = {
                 actionGroup('Manage', projectActions('manage'), {
                     trigger: 'button',
                     color: 'gray',
-                    icon: 'heroicon-chevron-down',
-                    iconPosition: 'after',
+                    icon: 'heroicon-adjustments-horizontal',
                 }),
                 actionGroup('Options', projectActions('options'), {
                     trigger: 'link',
@@ -134,14 +133,17 @@ export const ButtonGroup: Story = {
                     'Alignment',
                     [
                         button('Align left', {
+                            color: 'gray',
                             icon: 'heroicon-bars-3-bottom-left',
                             hiddenLabel: true,
                         }),
                         button('Center', {
+                            color: 'gray',
                             icon: 'heroicon-bars-3',
                             hiddenLabel: true,
                         }),
                         button('Align right', {
+                            color: 'gray',
                             icon: 'heroicon-bars-3-bottom-right',
                             hiddenLabel: true,
                         }),
@@ -154,6 +156,27 @@ export const ButtonGroup: Story = {
                         button('Day', { color: 'gray' }),
                         button('Week', { color: 'gray' }),
                         button('Month', { color: 'gray' }),
+                    ],
+                    { buttonGroup: true },
+                ),
+                actionGroup(
+                    'View',
+                    [
+                        button('List', {
+                            outlined: true,
+                            icon: 'heroicon-list-bullet',
+                        }),
+                        button('Board', { outlined: true }),
+                        button('Calendar', { outlined: true }),
+                    ],
+                    { buttonGroup: true },
+                ),
+                actionGroup(
+                    'Export',
+                    [
+                        button('CSV', { icon: 'heroicon-arrow-down-tray' }),
+                        button('Excel'),
+                        button('PDF'),
                     ],
                     { buttonGroup: true },
                 ),

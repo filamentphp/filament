@@ -96,7 +96,8 @@
 
 /* Repeaters hide the label column. Move the control visually so it stays visible and keeps focus when the layout changes. */
 .fi-fo-checkbox-inline {
-    @apply gap-x-fi-control-gap;
+    /* As far from its label as a radio is from its own. */
+    @apply gap-x-fi-control-inline;
 
     grid-template-columns: auto minmax(0, 1fr);
 

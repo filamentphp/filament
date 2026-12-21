@@ -39,7 +39,7 @@ forms.NewSelect("status").
 
 ### Customizing the loading placeholder
 
-Use `LoadingPlaceholder()` to show plain text instead of a skeleton while the JavaScript select loads. Call `WithoutLoadingPlaceholder()` to restore the skeleton. To change the message while searching for options, use [`SearchingMessage()`](#setting-a-custom-searching-message).
+Use `LoadingPlaceholder()` to show plain text in place of the chosen option or placeholder while the JavaScript select loads. Call `WithoutLoadingPlaceholder()` to show the chosen option again. To change the message while searching for options, use [`SearchingMessage()`](#setting-a-custom-searching-message).
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"

@@ -222,15 +222,19 @@ test('`TextEntry` clamps long values without clipping the copy confirmation or n
                     parseFloat(getComputedStyle(element).lineHeight),
             )
     expect(await lines('Description')).toBe(2)
-    await expect(page.getByRole('status').first()).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('tooltip')).toBeInViewport({ ratio: 1 })
     expect(await lines('Notes')).toBe(1)
     expect(await lines('Details')).toBe(3)
     expect(await lines('Orders')).toBe(1)
     expect(await lines('Returns')).toBe(1)
     await page.keyboard.press('Tab')
-    await expect(page.getByRole('tooltip')).toHaveText(description)
+    await expect(
+        page.getByRole('tooltip').filter({ hasText: description }),
+    ).toBeVisible()
     await page.getByRole('button', { name: 'Copy Product 11' }).press('Enter')
-    await expect(page.getByRole('status').last()).toBeInViewport({ ratio: 1 })
+    await expect(
+        page.getByRole('tooltip').filter({ hasText: 'Copied' }).last(),
+    ).toBeInViewport({ ratio: 1 })
 })
 
 test('`TextEntry` anchors copy feedback above the value', async (context) => {
@@ -241,7 +245,7 @@ test('`TextEntry` anchors copy feedback above the value', async (context) => {
     const button = page.getByRole('button', { name: 'Copy INV-123' })
     await button.click()
     // The HTTP fixture has no clipboard access.
-    const feedback = page.getByRole('status')
+    const feedback = page.getByRole('tooltip')
     await expect(feedback).toContainText('Could not copy')
     for (const direction of ['ltr', 'rtl']) {
         await page.evaluate(
@@ -254,6 +258,14 @@ test('`TextEntry` anchors copy feedback above the value', async (context) => {
             (await button.boundingBox()).y,
         )
     }
+    // The failure message never clears by itself, so it must still close like any tooltip.
+    await button.press('Escape')
+    await expect(feedback).toBeHidden()
+    await button.click()
+    await expect(feedback).toContainText('Could not copy')
+    await button.blur()
+    await page.mouse.move(0, 0)
+    await expect(feedback).toBeHidden()
 })
 
 test('`TextEntry` keeps physical alignment in RTL for text and badge lists', async (context) => {

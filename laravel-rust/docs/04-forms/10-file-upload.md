@@ -473,7 +473,7 @@ FileUpload::new("attachment")
     .upload_failed_message("The attachment could not be uploaded.")
 ```
 
-The placeholder defaults to "Choose file", or "Choose files" with `multiple(true)`, and the messages to "Uploading file..." and "Upload failed.". An empty value from the server uses the default, so a browser expression should return the text itself. Image editing errors and size limits keep their own messages.
+The placeholder defaults to "Choose file", or "Choose files" with `multiple(true)`, and the messages to "Uploading file..." and "Upload failed.". An empty value from the server uses the default, so a browser expression should return the text itself. Image editing errors and size limits keep their own messages. When a transfer fails because the connection dropped, the session expired, the server rejected the file or too many uploads ran at once, a short reason follows the failure message.
 
 <DynamicSetting language="rust" methods="placeholder() uploading_message() upload_failed_message()" expressions="browser" />
 

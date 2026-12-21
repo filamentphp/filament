@@ -1,7 +1,8 @@
 .fi-btn {
-    @apply gap-fi-control-gap rounded-fi px-fi-control-inline py-fi-control-block inline-flex items-center justify-center justify-self-start;
+    @apply rounded-fi px-fi-control-inline py-fi-control-block inline-flex items-center justify-center justify-self-start;
 
     min-height: var(--fi-control-min-height);
+    gap: calc(var(--fi-control-gap) * 3 / 4);
     border: 0;
     background-color: var(--fi-button-bg);
     box-shadow: var(--fi-button-edge-shadow), var(--fi-control-shadow);
@@ -87,12 +88,14 @@
 }
 
 .fi-btn.fi-size-xs {
+    gap: calc(var(--fi-control-gap) / 2);
     padding-inline: calc(var(--fi-control-padding-inline) / 2);
     padding-block: calc(var(--fi-control-padding-block) * 2 / 3);
     font-size: var(--fi-font-size-caption);
 }
 
 .fi-btn.fi-size-sm {
+    gap: calc(var(--fi-control-gap) / 2);
     padding-inline: calc(var(--fi-control-padding-inline) * 2 / 3);
     font-size: var(--fi-font-size-caption);
 }
@@ -111,18 +114,39 @@
     line-height: var(--fi-line-height-lg);
 }
 
+/* An icon's box is wider than its glyph, so an icon or count at the edge reaches into the padding to look as far in as the label. A label hidden at some widths leaves the icon alone, which stays centered. Menu items keep their icons in line with items without one. */
+.fi-btn:not(
+    .fi-btn-icon-only,
+    .fi-btn-link,
+    .fi-action-group-item,
+    :has(> .fi-btn-label)
+) {
+    & > .fi-icon-before:first-child {
+        margin-inline-start: -0.25em;
+    }
+
+    & > :last-child:is(.fi-icon, .fi-badge):not(.fi-icon-before) {
+        margin-inline-end: -0.25em;
+    }
+}
+
 .fi-btn svg:not(.fi-icon, .fi-icon *) {
     @apply size-4 shrink-0;
 }
 
-.fi-btn-link {
-    @apply p-0;
+/* A link is only its text, so it lines up with the text beside it. It outranks the sizes, which only set its font size. */
+.fi-btn.fi-btn-link {
+    @apply rounded-fi-small min-h-0 p-0;
 
     box-shadow: none;
 
     &:hover:not(:disabled, [aria-disabled='true']) {
         background-color: transparent;
         text-decoration: underline;
+    }
+
+    &:active:not(:disabled, [aria-disabled='true']) {
+        transform: none;
     }
 }
 

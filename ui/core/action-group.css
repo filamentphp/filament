@@ -2,6 +2,97 @@
     @apply flex flex-wrap items-center gap-3;
 }
 
+/* Joined buttons have square inner corners and a single edge between neighbors. Solid buttons share the group's outline and elevation, while outlined buttons keep their own borders. */
+.fi-btn-group {
+    @apply flex;
+
+    & > .fi-sc {
+        @apply rounded-fi isolate flex-nowrap gap-0;
+
+        &:has(.fi-btn-solid) {
+            box-shadow: var(--fi-control-shadow);
+        }
+
+        /* Secondary buttons share one outline. Solid fills have none, like a single solid button. */
+        &:has(.fi-btn-secondary) {
+            outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+        }
+
+        /* Solid fills share one inner edge, drawn over the group rather than around each button. */
+        &:has(.fi-btn-solid):not(:has(.fi-btn-secondary)) {
+            @apply relative;
+
+            &::after {
+                @apply pointer-events-none absolute inset-0 z-2;
+
+                content: '';
+                border-radius: inherit;
+                box-shadow: var(--fi-button-edge-shadow);
+            }
+        }
+    }
+
+    & .fi-sc-item {
+        @apply flex;
+
+        & > .fi-btn {
+            @apply flex-1 rounded-none;
+        }
+
+        & > .fi-btn-solid {
+            box-shadow: none;
+            outline-color: transparent;
+        }
+
+        &:first-child > .fi-btn {
+            @apply rounded-s-fi;
+        }
+
+        &:last-child > .fi-btn {
+            @apply rounded-e-fi;
+        }
+
+        &:not(:first-child) {
+            & > .fi-btn-solid {
+                border-inline-start: var(--fi-border-width) solid
+                    var(--fi-surface-ring-color);
+            }
+
+            /* A solid fill takes a divider in its own label color. */
+            & > .fi-btn-solid:not(.fi-btn-secondary) {
+                border-inline-start-color: color-mix(
+                    in oklab,
+                    var(--fi-button-color) 25%,
+                    transparent
+                );
+            }
+
+            /* Neighboring borders overlap into one. */
+            &:has(> .fi-btn-outlined) {
+                margin-inline-start: calc(var(--fi-border-width) * -1);
+            }
+        }
+    }
+
+    /* The group moves and lifts as one, and a focused button's ring shows above its neighbors. */
+    & .fi-btn {
+        &.fi-btn-solid:hover:not(:disabled, [aria-disabled='true']) {
+            box-shadow: none;
+            outline-color: transparent;
+        }
+
+        &:active:not(:disabled, [aria-disabled='true']) {
+            transform: none;
+        }
+
+        &:focus-visible {
+            @apply relative z-1;
+
+            outline-color: var(--fi-focus-ring-color);
+        }
+    }
+}
+
 .fi-action-group-menu {
     @apply rounded-fi-overlay bg-fi-surface text-fi-text p-fi-option-list m-0 min-w-44 overflow-y-auto;
 

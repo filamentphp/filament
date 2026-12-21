@@ -34,8 +34,4 @@
     & .fi-simple-page-action {
         @apply w-full;
     }
-
-    & .fi-fo-field-wrp-hint .fi-btn-link {
-        @apply min-h-0;
-    }
 }

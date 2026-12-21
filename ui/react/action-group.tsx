@@ -126,7 +126,15 @@ export function ActionGroup({
 
     if (!parent && (buttonGroup || !dropdown)) {
         return (
-            <div className="fi-action-group" role="group" aria-label={label}>
+            <div
+                className={
+                    buttonGroup
+                        ? 'fi-action-group fi-btn-group'
+                        : 'fi-action-group'
+                }
+                role="group"
+                aria-label={label}
+            >
                 {content}
             </div>
         )

@@ -469,9 +469,14 @@ test('`Text` shows badge icons, font families, tooltips and copy controls', asyn
     await expect(code).not.toHaveClass(/fi-font-mono|fi-injected-family/)
 
     const copy = page.getByRole('button', { name: 'Copy Recovery code' })
+    const tooltip = page.getByRole('tooltip')
     await copy.hover()
-    await expect(page.getByRole('tooltip')).toHaveText(
-        'Your secret recovery code',
-    )
-    await expect(code.getByRole('status')).toBeAttached()
+    await expect(tooltip).toHaveText('Your secret recovery code')
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await copy.click()
+    await expect(tooltip).toHaveText('Code copied')
+    // Screen readers still hear the result, which shows only in the tooltip.
+    const status = code.getByRole('status')
+    await expect(status).toHaveText('Code copied')
+    expect((await status.boundingBox()).width).toBeLessThanOrEqual(1)
 })

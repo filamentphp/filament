@@ -128,6 +128,14 @@
     --fi-control-gap: calc(
         var(--spacing, 0.25rem) * 2 * clamp(0.5, var(--fi-control-density), 1.5)
     );
+    /* Square icon buttons embedded in a control or a repeater item's header, sized and rounded to sit inside a control's frame. */
+    --fi-inset-button-size: calc(
+        var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
+    );
+    --fi-inset-button-radius: max(
+        0px,
+        calc(var(--fi-corner-radius) - var(--spacing, 0.25rem))
+    );
     --fi-item-padding: calc(
         var(--spacing, 0.25rem) * 2 * clamp(0.5, var(--fi-control-density), 1.5)
     );

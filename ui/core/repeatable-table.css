@@ -3,6 +3,8 @@
 
     container: fi-repeatable / inline-size;
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    /* The frame sits on the table's outermost pixel, inside the scroll container's clip, so a cell's focus or error ring can cover it. */
+    outline-offset: calc(var(--fi-border-width) * -1);
 
     & > table {
         @apply w-full border-collapse text-start;

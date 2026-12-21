@@ -37,7 +37,7 @@ export interface SelectProps extends Partial<AffixProps> {
     wrapper?: FieldWrapperSettings
     /** Use a native single select unless the control needs search or multiple selection. */
     native?: boolean
-    /** Text to show instead of a skeleton as the enhanced control loads. */
+    /** Text to show instead of the chosen option or placeholder as the enhanced control loads. */
     loadingPlaceholder?: string | null
     /** Keep search text while creating and editing options. */
     managesOptions?: boolean
@@ -111,7 +111,6 @@ export function Select(props: SelectProps) {
         searchable,
         search,
         multiple,
-        loadingPlaceholder,
         value,
         defaultValue,
         onValueChange,
@@ -149,16 +148,10 @@ export function Select(props: SelectProps) {
     return (
         <Suspense
             fallback={
-                <div
-                    className="fi-async-component-loading"
-                    role="status"
-                    aria-busy="true"
-                >
-                    <span className="fi-sr-only">{props.label}: </span>
-                    {loadingPlaceholder || (
-                        <span className="fi-sr-only">Loading…</span>
-                    )}
-                </div>
+                <LoadingSelect
+                    {...props}
+                    value={multiple ? toList(value) : (single ?? null)}
+                />
             }
         >
             <EnhancedSelect
@@ -167,6 +160,136 @@ export function Select(props: SelectProps) {
                 onValueChange={change}
             />
         </Suspense>
+    )
+}
+
+/** The field as it looks closed, with a spinner for a chevron, while the enhanced control loads. */
+function LoadingSelect(props: SelectProps) {
+    const {
+        name,
+        label,
+        id,
+        descriptionId,
+        errorId,
+        error,
+        required,
+        disabled,
+        helperText,
+        wrapper,
+        multiple,
+        placeholder,
+        loadingPlaceholder,
+        optionLabels,
+        value,
+        defaultValue,
+    } = props
+    const { prefixActions, suffixActions } = wrapper?.slots ?? {}
+    const options = flattenOptions(props.options ?? [])
+    const chosen = (toList(value === undefined ? defaultValue : value) ?? [])
+        .map((choice) => ({
+            value: choice,
+            label: plainLabel(
+                optionLabels?.[choice] ??
+                    options.find((option) => option.value === choice)?.label ??
+                    choice,
+            ),
+        }))
+        .filter((choice) => choice.label)
+    const loading = (
+        <span role="status" className="fi-sr-only">
+            Loading…
+        </span>
+    )
+
+    return (
+        <FieldWrapper
+            {...wrapper}
+            name={name}
+            label={label}
+            helperText={helperText}
+            required={required}
+            disabled={disabled}
+            field={{ id, descriptionId, errorId, error }}
+            className="fi-fo-select"
+        >
+            <InputWrapper
+                {...props}
+                prefixActions={prefixActions}
+                suffixActions={suffixActions}
+            >
+                {multiple && !loadingPlaceholder ? (
+                    // The loaded control's badges, remove buttons and input, so the field keeps its height when it arrives.
+                    <div
+                        className={[
+                            'fi-select-input fi-select-input-ctn fi-select-input-ctn-multiple fi-select-input-value-badges-ctn fi-select-input-loading',
+                            props.wrapOptionLabels === false &&
+                                'fi-select-input-ctn-option-labels-not-wrapped',
+                        ]
+                            .filter(Boolean)
+                            .join(' ')}
+                        aria-busy="true"
+                    >
+                        {chosen.map((choice) => (
+                            <span key={choice.value} className="fi-badge">
+                                {choice.label}
+                                {!disabled && (
+                                    <span
+                                        className="fi-badge-delete-btn"
+                                        aria-hidden="true"
+                                    />
+                                )}
+                            </span>
+                        ))}
+                        <span className="fi-input">
+                            {chosen.length === 0 && (
+                                <span className="fi-select-input-placeholder">
+                                    {placeholder}
+                                </span>
+                            )}
+                        </span>
+                        {loading}
+                    </div>
+                ) : (
+                    <div className="fi-select-input fi-select-input-ctn">
+                        <div
+                            className={[
+                                inputClassName(
+                                    props,
+                                    !!prefixActions,
+                                    !!suffixActions,
+                                ),
+                                'fi-select-input-btn fi-select-input-loading',
+                            ].join(' ')}
+                            aria-busy="true"
+                        >
+                            <span className="fi-select-input-value-ctn">
+                                {loadingPlaceholder ? (
+                                    <span
+                                        role="status"
+                                        className="fi-select-input-placeholder"
+                                    >
+                                        {loadingPlaceholder}
+                                    </span>
+                                ) : (
+                                    <>
+                                        {chosen.length === 0 ? (
+                                            <span className="fi-select-input-placeholder">
+                                                {placeholder}
+                                            </span>
+                                        ) : (
+                                            <span className="fi-select-input-value-label">
+                                                {chosen[0].label}
+                                            </span>
+                                        )}
+                                        {loading}
+                                    </>
+                                )}
+                            </span>
+                        </div>
+                    </div>
+                )}
+            </InputWrapper>
+        </FieldWrapper>
     )
 }
 

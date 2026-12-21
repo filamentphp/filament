@@ -1,24 +1,6 @@
-.fi-async-component-loading .fi-sr-only,
 .fi-fo-select .fi-sr-only,
 .fi-select-input-option .fi-sr-only {
     @apply sr-only;
-}
-
-.fi-async-component-loading {
-    @apply rounded-fi px-fi-control-inline py-fi-control-block;
-
-    min-height: var(--fi-control-min-height);
-    background: var(--fi-surface-bg);
-    color: var(--fi-muted-color);
-    box-shadow: var(--fi-control-shadow);
-
-    &:not(:has(> :only-child))::after {
-        @apply block h-3 w-1/3 rounded;
-
-        content: '';
-        background: currentColor;
-        opacity: 0.2;
-    }
 }
 
 select.fi-input.fi-select-input {
@@ -73,6 +55,47 @@ select.fi-input.fi-select-input {
     }
 }
 
+/* While the enhanced control loads, the closed field shows its value, with a spinner for a chevron that fades in only if loading takes a while. */
+:is(
+    .fi-select-input-btn,
+    .fi-select-input-value-badges-ctn
+).fi-select-input-loading {
+    cursor: progress;
+
+    &::after {
+        @apply size-3.5 rounded-full;
+
+        margin-inline-end: 0;
+        border: 1.5px solid var(--fi-muted-color);
+        border-inline-end-color: transparent;
+        transform: none;
+        animation:
+            fi-select-loading-in var(--fi-motion-duration) 300ms both,
+            fi-select-loading-spin 0.8s linear infinite;
+
+        @media (prefers-reduced-motion: reduce) {
+            animation: fi-select-loading-in var(--fi-motion-duration) 300ms both;
+        }
+    }
+
+    /* Stands in for the search input, which is a line tall even when empty. */
+    & > .fi-input {
+        min-height: 1lh;
+    }
+}
+
+@keyframes fi-select-loading-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@keyframes fi-select-loading-spin {
+    to {
+        rotate: 1turn;
+    }
+}
+
 /* Focus leaves the button for the open panel, so the wrapper keeps its ring. */
 .fi-input-wrp:has(.fi-select-input-btn[data-open]) {
     outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
@@ -108,6 +131,14 @@ select.fi-input.fi-select-input {
     background: transparent;
     color: var(--fi-muted-color);
     cursor: pointer;
+    transition:
+        background-color var(--fi-motion-duration) var(--fi-motion-easing),
+        color var(--fi-motion-duration) var(--fi-motion-easing);
+
+    /* Fills on hover like an input's copy, reveal and step buttons. */
+    &:hover {
+        background-color: var(--fi-hover-fill);
+    }
 
     &:hover,
     &:focus-visible {
@@ -132,11 +163,12 @@ select.fi-input.fi-select-input {
     color: var(--fi-placeholder-color);
 }
 
+/* A group's label is a small caption above its options, lined up with their text. */
 .fi-select-input-option-group {
     @apply grid;
 
     & .fi-dropdown-header {
-        @apply p-fi-item text-fi-tight text-fi-muted;
+        @apply px-fi-item text-fi-caption text-fi-muted pt-1.5 pb-1;
 
         font-weight: var(--font-weight-medium, 500);
     }
@@ -196,6 +228,8 @@ select.fi-input.fi-select-input {
 
     width: var(--anchor-width);
     max-height: min(var(--fi-select-max-height), var(--available-height));
+    /* Scrolling past the end of the list neither bounces the options nor scrolls the page behind them. */
+    overscroll-behavior: none;
     border: 0;
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
     box-shadow: var(--fi-overlay-shadow);
@@ -213,15 +247,22 @@ select.fi-input.fi-select-input {
     &[data-ending-style] {
         transition-duration: var(--fi-motion-exit-duration);
     }
+
+    /* Options scrolled into view by the keyboard stop below the search box. */
+    &:has(> .fi-select-input-search-ctn) {
+        scroll-padding-top: calc(
+            var(--fi-control-min-height) + var(--fi-option-list-padding)
+        );
+    }
 }
 
+/* The search box stays at the top while the options scroll beneath it. */
 .fi-select-input-search-ctn {
-    @apply px-fi-control-inline py-fi-control-block;
+    @apply bg-fi-surface px-fi-control-inline py-fi-control-block sticky top-0 z-10;
 
     min-height: var(--fi-control-min-height);
     border: 0;
     border-bottom: var(--fi-border-width) solid var(--fi-divider-subtle-color);
-    background: transparent;
     color: var(--fi-text-color);
     font: inherit;
     font-size: var(--fi-font-size-body);
