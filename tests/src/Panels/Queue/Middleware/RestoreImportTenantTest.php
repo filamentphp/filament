@@ -396,7 +396,9 @@ class MiddlewareTenantUserImporter extends TenantUserImporter
 
 class ObserveImportMiddleware
 {
-    public function __construct(public string $name) {}
+    public function __construct(
+        public string $name,
+    ) {}
 
     public function handle(ImportCsv $job, Closure $next): mixed
     {

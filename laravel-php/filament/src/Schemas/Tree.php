@@ -98,8 +98,20 @@ class Tree
      * @param  list<Component | string | Htmlable> | Schema  $components
      * @param  array<string, bool> | null  $templateFields  Scalar paths a preview may reference, including fields omitted from the example.
      */
-    public function __construct(array | Schema $components, Context $context, FormState $state, protected string $root = '', protected bool $isDisabled = false, protected int $maxItemsForProcessing = 500, protected bool $isBrowserInput = false, protected ?SubjectScope $persistenceOwner = null, protected ?self $entryFields = null, protected ?array $templateFields = null, ?string $primaryForm = null, protected bool $requiresReadOnly = false)
-    {
+    public function __construct(
+        array | Schema $components,
+        Context $context,
+        FormState $state,
+        protected string $root = '',
+        protected bool $isDisabled = false,
+        protected int $maxItemsForProcessing = 500,
+        protected bool $isBrowserInput = false,
+        protected ?SubjectScope $persistenceOwner = null,
+        protected ?self $entryFields = null,
+        protected ?array $templateFields = null,
+        ?string $primaryForm = null,
+        protected bool $requiresReadOnly = false,
+    ) {
         $schema = Schema::from($components);
         $container = $entryFields === null ? '' : $context->getContainer();
         $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state, $container), $root, $container), $state, $root, $container, [], '');
@@ -650,6 +662,8 @@ class Tree
         if (($span = $component->getColumnSpan()) !== []) {
             $node['columnSpan'] = $span;
         }
+
+        $node += $component->getGrowthProps($here);
 
         if ($component instanceof Form) {
             return [...$node, ...$component->render($context, $entry->key, $this->isDisabled || $entry->isDisabled($context, $state), $formFill[$entry->key] ?? [])];

@@ -25,6 +25,54 @@ function details(columns) {
     }
 }
 
+for (const failure of ['csrf', 'expired', 'forbidden']) {
+    test(`a protected form distinguishes ${failure} from lost record access`, async (context) => {
+        const page = await schemaPage(context, [
+            {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: { name: 'Original' },
+                    submitActionLabel: 'Save',
+                    editBaseline: 'baseline',
+                },
+                schema: [field('name', 'Name')],
+            },
+        ])
+        await page.route('http://filament.test/', (route) =>
+            route.fulfill({
+                status: failure === 'expired' ? 419 : 403,
+                headers:
+                    failure === 'csrf'
+                        ? { 'X-CSRF-Error': 'token-mismatch' }
+                        : {},
+                json: {},
+            }),
+        )
+        await page.getByLabel('Name', { exact: true }).fill('My draft')
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
+
+        if (failure === 'forbidden') {
+            await expect(
+                page.getByText('Record unavailable', { exact: true }),
+            ).toBeVisible()
+            await expect(page.getByLabel('Name', { exact: true })).toHaveCount(
+                0,
+            )
+        } else {
+            await expect(page.getByRole('alert')).toContainText(
+                'This page has expired. Reload it to continue.',
+            )
+            await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
+                'My draft',
+            )
+            await expect(
+                page.getByText('Record unavailable', { exact: true }),
+            ).toHaveCount(0)
+        }
+    })
+}
+
 for (const live of [null, { onBlur: false, debounce: 1 }, { onBlur: true }]) {
     test(`a hidden input binds input events to nested state with live=${JSON.stringify(live)}`, async (context) => {
         const calls = []

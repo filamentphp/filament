@@ -60,6 +60,24 @@ const select: ComponentRenderer<SelectFieldProps> = (props, context) => (
 registerComponents({ select: Object.assign(select, builtInRenderers.select) })
 ```
 
+### Reusing standalone images
+
+Use the exported `Image` and `ImageProps` in a custom renderer, or register `builtInRenderers.image` under your component's type:
+
+```tsx
+import { Image, type ImageProps, registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    'office-image': (props: ImageProps) => <Image {...props} />,
+})
+```
+
+Send `url`, `alt`, `imageWidth`, `imageHeight`, `alignment`, `tooltip` and `circular`, with optional `extraAttributes`. Dimensions accept numbers in pixels or CSS lengths; the defaults are automatic width, `8rem` height, `start` alignment, no tooltip and `false` for `circular`.
+
+Provide meaningful `alt` for informative images or an empty string for decoration. Decorative images are hidden from assistive technology and ignore tooltips; informative tooltips describe the image on hover and focus, and an identical tooltip is omitted to avoid repeating the alt text. Relative, HTTP(S), `blob:` and `data:image/` URLs are accepted, and image-serving endpoints must authorize private-file access regardless of visibility.
+
+Expressions and hidden state use the same schema rendering APIs as other components. Extra attributes cannot replace the image's source, dimensions or accessible name, or add event handlers. They may add `srcset` and `sizes` for responsive images.
+
 ## Rendering a component
 
 A renderer receives the node's `props` and a `ComponentRendererContext` object. Destructure the properties you need:
@@ -118,6 +136,25 @@ summary.layoutOnly = true
 ```
 
 Set `layoutOnly` on a layout that shares the surrounding state. This keeps actions without triggers registered outside the layout so they don't count as visible children.
+
+### Arranging children with flex
+
+Use the built-in `flex` renderer, or pass the child schema and layout to `Flex` from your own renderer:
+
+```tsx
+import { type ComponentRenderer, Flex, type FlexProps } from '@filament-hq/ui/react'
+
+export const split: ComponentRenderer<FlexProps> = (props, { schema, layout }) => (
+    <Flex {...props} schema={schema} layout={layout} />
+)
+split.layoutOnly = true
+```
+
+`FlexProps` supplies `from` (`default`, `sm`, `md`, `lg`, `xl`, `2xl`), `alignment` and `verticalAlignment`. `default` keeps a row at every width; the other breakpoints stack children below the same widths as the schema grid. Horizontal alignment defaults to `start`, and vertical alignment defaults to `start`.
+
+Each child node may set top-level `grow: false` to keep its natural width. Omission enables equal growth; `growWhen` supplies a boolean expression against the surrounding form state. `Schema` applies growth to custom components, fields and entries without passing these settings to their renderers.
+
+Flex uses the child schema's gap, ignores its grid columns and immediate child spans, and preserves the schema's reading and keyboard order in left-to-right and right-to-left pages. It does not add a form or state scope.
 
 ### Rendering formatted content
 

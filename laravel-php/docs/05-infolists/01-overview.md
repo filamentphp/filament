@@ -4,7 +4,7 @@ title: Infolists
 
 ## Introduction
 
-Entries display read-only values in a [schema](../schemas/overview), on their own or alongside fields and layout components. To display a collection or Eloquent relationship, or to preview a repeater, use a [repeatable entry](repeatable-entry).
+Entries display read-only values in a [schema](../schemas/overview), on their own or alongside fields and layout components. To display a collection or Eloquent relationship, or to preview a repeater, use a [repeatable entry](repeatable-entry). To display named values, such as metadata, use a [key-value entry](key-value-entry).
 
 `TextEntry` displays a labelled value as plain text. Its name is a dot-separated path into the schema's subject, with zero-based list indices:
 

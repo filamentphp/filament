@@ -190,7 +190,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'SVG failu rediģēšana nav ieteicama, jo mērogošanas laikā var tikt zaudēta kvalitāte.\n Vai tiešām vēlaties turpināt?',
+                    'confirmation' => "SVG failu rediģēšana nav ieteicama, jo mērogošanas laikā var tikt zaudēta kvalitāte.\n Vai tiešām vēlaties turpināt?",
                     'disabled' => 'SVG failu rediģēšana ir atspējota, jo mērogošanas laikā var tikt zaudēta kvalitāte.',
                 ],
 

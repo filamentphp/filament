@@ -4,6 +4,7 @@ export type {
     AffixProps,
     Alignment,
     CenterProps,
+    FlexProps,
     CollectionItemProps,
     Color,
     ActionGroupProps,
@@ -30,6 +31,8 @@ export type {
     FormValue,
     HeadingLevel,
     HiddenSchemaComponent,
+    KeyValueEntryProps,
+    KeyValueRow,
     LocalItems,
     MethodResponse,
     NavigationItem,
@@ -57,13 +60,16 @@ export type {
     CheckboxFieldProps,
     ToggleFieldProps,
     TextProps,
+    ImageProps,
     TextSize,
     FontWeight,
     UnorderedListProps,
     UploadFile,
 } from '../core/contract'
 export { UploadError } from '../core/upload'
+export { Image } from './image'
 export { FileUpload } from './file-upload'
+export { Flex } from './flex'
 export { useUpload } from './upload'
 export { canCloneFiles } from './upload-queue'
 export { Select, SelectField, type SelectProps } from './select'
@@ -101,6 +107,7 @@ export { sanitizeRichContent } from './rich-content'
 export { TextColumn } from './table'
 export { Text } from './text'
 export { Entry, EntryLayout } from './infolists/entry'
+export { KeyValueEntry } from './infolists/key-value-entry'
 export { RepeatableEntry } from './infolists/repeatable-entry'
 export { RepeatableTable, RepeatableTableCells } from './repeatable-table'
 export { TextEntry } from './infolists/text-entry'

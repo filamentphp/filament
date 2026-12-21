@@ -4,6 +4,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Alignment;
 use Filament\Auth\Pages\Login;
+use Filament\Breakpoint;
 use Filament\Color;
 use Filament\Context;
 use Filament\Contracts\HasLabel;
@@ -29,6 +30,7 @@ use Filament\Heroicon;
 use Filament\IconPosition;
 use Filament\IconSize;
 use Filament\Infolists\Components\Entry;
+use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Navigation\NavigationGroup;
@@ -43,6 +45,8 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Fieldset;
+use Filament\Schemas\Components\Image;
+use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -466,6 +470,7 @@ class ConformanceFixture
             ])]),
             static::subjectPage(), static::persistencePage(), static::manualEditPage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(), static::textPresentationPage(),
             static::emptyStatesPage(),
+            static::schemaImagesPage(),
             Page::make('lock-resolution')->content([$lockResolution]),
             Page::make('protected-defaults')->content([static::recordingForm('form', [
                 Repeater::make('items')->defaultItems(0)->schema([
@@ -703,6 +708,7 @@ class ConformanceFixture
             ]),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
+            static::flexLayoutPage(),
             Page::make('repeater-simple-invalid')->content([
                 Form::make('form')->schema([
                     Section::make('Dynamic')->schema(static fn (): array => [
@@ -773,6 +779,7 @@ class ConformanceFixture
             static::entriesPage(),
             static::textEntriesPage(),
             static::repeatableEntriesPage(),
+            static::keyValueEntriesPage(),
             Page::make('form-settings')->content([
                 Form::make('draft')->key('shown')->extraAttributes(['class' => 'compact', 'data-step' => 'one'])->schema([TextInput::make('name')]),
                 Form::make('concealed')->hidden()->submitUsing(static fn (): null => null)->schema([TextInput::make('name')]),
@@ -942,6 +949,24 @@ class ConformanceFixture
                     Repeater::make('teams')->defaultItems(0)->schema([TextInput::make('title')]),
                     RepeatableEntry::make('teams')->schema([TextEntry::make('/contacts.0.name')]),
                 ])),
+        ]));
+    }
+
+    protected static function keyValueEntriesPage(): Page
+    {
+        $schema = Schema::make()->subject([
+            'meta' => [1 => 'one', 'archived' => false, 'nested' => ['mode' => 'dark/light', 'sizes' => [1.0, 2.5]], 'notes' => null, 'zero' => 0],
+            'settings' => [['key' => '2', 'value' => 'two'], ['key' => 1, 'value' => 'one']],
+            'empty' => [],
+        ]);
+
+        return Page::make('key-value-entries')->content($schema->components([
+            KeyValueEntry::make('meta'),
+            KeyValueEntry::make('settings')->keyLabel('Property')->valueLabel(static fn (array $state): string => count($state) . ' settings')
+                ->inlineLabel()->url('/settings')->tooltip('All settings'),
+            KeyValueEntry::make('missing')->default(['fallback' => 'yes']),
+            KeyValueEntry::make('empty')->placeholder('Nothing')->emptyTooltip('None yet'),
+            KeyValueEntry::make('meta')->key('override')->state(static fn (): array => ['a' => 'A', 'b' => 'B'])->alignEnd(),
         ]));
     }
 
@@ -1820,6 +1845,23 @@ class ConformanceFixture
         ]);
     }
 
+    protected static function schemaImagesPage(): Page
+    {
+        return Page::make('schema-images')->content([
+            Image::make('/images/banner.png', 'Team at the launch')->key('banner'),
+            Image::make('/images/texture.png', '')->key('decoration')->imageSize(48)->circular()->alignCenter(),
+            Form::make('images')->schema([
+                TextInput::make('title')->default('North')->live(),
+                Image::make(
+                    static fn (Context $context): string => '/images/' . $context->getString('title') . '.png',
+                    static fn (Context $context): string => $context->getString('title') . ' office',
+                )->key('dynamic')->imageWidth(240)->imageHeight('auto')->alignEnd()
+                    ->tooltip(static fn (Context $context): string => $context->getString('title') . ' details')
+                    ->extraAttributes(['data-image' => 'office']),
+            ]),
+        ]);
+    }
+
     protected static function textPresentationPage(): Page
     {
         return Page::make('text-presentation')->content([
@@ -2455,6 +2497,27 @@ class ConformanceFixture
         ]));
     }
 
+    protected static function flexLayoutPage(): Page
+    {
+        return Page::make('flex-layout')->content([
+            static::recordingForm('profile', [
+                TextInput::make('mode')->default('wide')->live()->partiallyRenderComponentsAfterStateUpdated(['row']),
+                Flex::make(Schema::make()->dense()->components([
+                    TextInput::make('name')->default('Ada')->required()->grow(Expression::state('/mode')->is('wide')),
+                    app(ConformanceNode::class, ['type' => 'custom'])->key('custom')->grow(static fn (Context $context): bool => $context->getString('/mode') !== 'wide')->schema([
+                        TextInput::make('city')->default('York')->required()->grow(false),
+                        TextInput::make('secret')->default('Hidden')->hidden(),
+                    ]),
+                ]))->key('row')->statePath('details')
+                    ->from(Expression::when(Expression::state('/mode')->is('wide'), then: Breakpoint::Md, otherwise: 'xl'))
+                    ->alignment(static fn (Context $context): Alignment => $context->getString('/mode') === 'wide' ? Alignment::Between : Alignment::End)
+                    ->verticallyAlignEnd(),
+                Flex::make([Text::make('Intrinsic')->grow(false)->grow(null), Action::make('save'), ActionGroup::make('more')->grow()])->key('defaults')
+                    ->from('xl')->from(null)->alignCenter()->alignment(null)->verticallyAlignEnd()->verticalAlignment(null),
+            ]),
+        ]);
+    }
+
     protected static function actionsPage(): Page
     {
         $rename = static function (Context $context, Action $action, array $data): bool {
@@ -2739,7 +2802,10 @@ class ConformanceFixture
 
 class ConformancePost
 {
-    public function __construct(public string $id, public string $title) {}
+    public function __construct(
+        public string $id,
+        public string $title,
+    ) {}
 }
 
 class ConformanceEloquentPost extends Model
@@ -2749,7 +2815,10 @@ class ConformanceEloquentPost extends Model
 
 class ConformanceStrictData
 {
-    public function __construct(public ?string $name, public string $secret) {}
+    public function __construct(
+        public ?string $name,
+        public string $secret,
+    ) {}
 }
 
 class ConformanceScore extends Entry
@@ -2776,7 +2845,9 @@ class ConformanceScore extends Entry
 
 class ConformanceNode extends Component
 {
-    public function __construct(protected string $type) {}
+    public function __construct(
+        protected string $type,
+    ) {}
 
     public function getType(): string
     {

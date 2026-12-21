@@ -7,8 +7,10 @@ use Illuminate\Contracts\Auth\CanResetPassword;
 
 class ResetPassword extends LaravelResetPassword
 {
-    public function __construct(string $token, protected string $panel)
-    {
+    public function __construct(
+        string $token,
+        protected string $panel,
+    ) {
         parent::__construct($token);
     }
 

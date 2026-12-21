@@ -15,8 +15,10 @@ class QueryBuilderScope
      * @param  array<string, mixed>  $rules
      * @param  array<Constraint>  $constraints
      */
-    public function __construct(protected array $rules, protected array $constraints)
-    {
+    public function __construct(
+        protected array $rules,
+        protected array $constraints,
+    ) {
         $this->constraints = Arr::mapWithKeys(
             $this->constraints,
             fn (Constraint $constraint): array => [$constraint->getName() => $constraint],

@@ -781,7 +781,9 @@ class PanelMiddlewareTrace
 
 class RoutedRecord
 {
-    public function __construct(public string $id) {}
+    public function __construct(
+        public string $id,
+    ) {}
 }
 
 class Settings extends Page

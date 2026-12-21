@@ -90,7 +90,11 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Fix Neo UI lint and CSS issues
         working-directory: ui
-        run: npm ci --ignore-scripts && npm run lint:fix
+        # Type-aware lint resolves the stories' `@filament-hq/ui` imports through the Storybook's install.
+        run: |
+          npm ci --ignore-scripts
+          (cd storybook && npm ci --ignore-scripts && npm run postinstall)
+          npm run lint:fix
       - name: Run code style fixes
         # Prettier formats `ui/` and `conformance/` here too; Neo demos format separately below.
         run: composer cs

@@ -58,6 +58,7 @@
                                                 {
                                                     "type": "button",
                                                     "key": "contact.submitAction.submit",
+                                                    "grow": false,
                                                     "props": {
                                                         "label": "Send",
                                                         "submit": true,

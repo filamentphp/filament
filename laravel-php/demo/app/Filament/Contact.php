@@ -6,6 +6,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Schema;
+use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Section;
 use Illuminate\Http\Request;
 
@@ -29,11 +30,12 @@ class Contact extends Page
                 ->schema([
                     Section::make('Contact details')
                         ->description('Who should receive updates about this workspace?')
-                        ->columns(['md' => 2])
                         ->schema([
-                            TextInput::make('first_name')->required(),
-                            TextInput::make('last_name')->required(),
-                            TextInput::make('email')->email()->required()->columnSpanFull(),
+                            Flex::make([
+                                TextInput::make('first_name')->required(),
+                                TextInput::make('last_name')->required()->grow(false),
+                            ])->from('md'),
+                            TextInput::make('email')->email()->required(),
                         ]),
                 ])
                 ->submitUsing(static fn (Request $request, array $data) => $request->session()->put('contact', $data)),

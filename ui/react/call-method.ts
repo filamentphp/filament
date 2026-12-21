@@ -65,6 +65,9 @@ export async function callMethod<Result>(
             `Filament couldn't run the method \`${body.method}\`: ${response.status}`,
             response.status,
             {
+                csrfTokenMismatch:
+                    response.status === 403 &&
+                    response.headers.get('X-CSRF-Error') === 'token-mismatch',
                 operationRefused:
                     response.headers
                         .get('X-Filament-Edit-Refusal')

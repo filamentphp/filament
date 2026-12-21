@@ -124,6 +124,7 @@ export interface Page {
  */
 export interface SchemaComponentProps {
     center: CenterProps
+    flex: FlexProps
     fieldset: FieldsetProps
     section: SectionProps
     'simple-header': SimpleHeaderProps
@@ -134,6 +135,7 @@ export interface SchemaComponentProps {
         slot: string
     }
     text: TextProps
+    image: ImageProps
     button: ActionProps
     /** A footer position for an action or group rendered against a local form. */
     'footer-action': { form: string; action: string }
@@ -141,6 +143,7 @@ export interface SchemaComponentProps {
     'text-entry': TextEntryProps
     'repeatable-entry': RepeatableEntryProps
     'repeatable-item': Record<string, never>
+    'key-value-entry': KeyValueEntryProps
     table: TableProps
     'text-column': TextColumnProps
     'unordered-list': UnorderedListProps
@@ -212,6 +215,10 @@ export type BuiltInSchemaComponent = {
         surfaces?: Record<string, ModalSurfaceDefinition>
         schemaLayout?: SchemaLayout
         columnSpan?: ColumnSpan
+        /** Whether this child grows in a flex layout. Defaults to true. */
+        grow?: boolean
+        /** A boolean expression controlling growth in the surrounding flex layout. */
+        growWhen?: Expression
     }
 }[keyof SchemaComponentProps]
 
@@ -234,6 +241,8 @@ export interface CustomSchemaComponent {
     surfaces?: Record<string, ModalSurfaceDefinition>
     schemaLayout?: SchemaLayout
     columnSpan?: ColumnSpan
+    grow?: boolean
+    growWhen?: Expression
 }
 
 /**
@@ -362,6 +371,14 @@ export interface CenterProps {
     extraAttributes?: ExtraAttributes
 }
 
+/** Ordinary schema children stacked below a breakpoint and side by side above it. */
+export interface FlexProps {
+    from: 'default' | 'sm' | 'md' | 'lg' | 'xl' | '2xl'
+    alignment: Alignment
+    verticalAlignment: VerticalAlignment
+    extraAttributes?: ExtraAttributes
+}
+
 /** A semantic group of related schema components, named by its legend. */
 export interface FieldsetProps {
     label: TextContent | null
@@ -446,7 +463,7 @@ export type Color = string
 export type Alignment =
     'start' | 'left' | 'center' | 'end' | 'right' | 'justify' | 'between'
 
-/** Where a table column's cells sit vertically. */
+/** Where items sit vertically, such as a table column's cells or a flex row's children. */
 export type VerticalAlignment = 'start' | 'center' | 'end'
 
 /** A text's font size. */
@@ -656,6 +673,19 @@ export interface TextProps {
     copyMessage?: string | null
 }
 
+/** A standalone image, independent of record or form state. */
+export interface ImageProps {
+    extraAttributes?: ExtraAttributes
+    url: string
+    /** Meaningful alternative text, or empty text for a decorative image. */
+    alt: string
+    imageWidth: number | string | null
+    imageHeight: number | string | null
+    alignment: Alignment
+    tooltip: string | null
+    circular: boolean
+}
+
 /** The label and empty state shared by scalar and collection entries. */
 export interface EntryLabelProps extends HintProps {
     label: string
@@ -751,6 +781,23 @@ export interface RepeatableEntryProps extends EntryLabelProps {
     contained: boolean
     /** One heading per immediate component in the item schema, including hidden cells. */
     table: TableColumn[] | null
+}
+
+/**
+ * A labelled table of named values, sent with a `null` state. An empty `rows`
+ * displays the placeholder.
+ */
+export interface KeyValueEntryProps extends EntryProps {
+    keyLabel: string
+    valueLabel: string
+    /** In the server's order. Nested values arrive as JSON text. */
+    rows: KeyValueRow[]
+}
+
+/** One named value, in the order the server sends it. */
+export interface KeyValueRow {
+    key: string
+    value: string | number | boolean | null
 }
 
 export interface TableColumn {

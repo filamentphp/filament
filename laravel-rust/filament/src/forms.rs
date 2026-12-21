@@ -674,6 +674,20 @@ macro_rules! field_builders {
                 self
             }
 
+            /// Sets whether this child grows inside a flex layout.
+            #[must_use]
+            pub fn grow(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).grow = Some(condition.into());
+                self
+            }
+
+            /// Restores the parent layout's default growth.
+            #[must_use]
+            pub fn without_grow(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).grow = None;
+                self
+            }
+
             /// Sets whether the field shows, the opposite of [`hidden()`](Self::hidden).
             #[must_use]
             pub fn visible(mut self, visible: impl Into<$crate::props::Prop<bool>>) -> Self {

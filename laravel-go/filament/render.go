@@ -27,6 +27,8 @@ type wireNode struct {
 	Key             string                     `json:"key,omitempty"`
 	Hidden          bool                       `json:"hidden,omitzero"`
 	HiddenWhen      *expressionNode            `json:"hiddenWhen,omitempty"`
+	Grow            *bool                      `json:"grow,omitempty"`
+	GrowWhen        *expressionNode            `json:"growWhen,omitempty"`
 	ItemsFrom       string                     `json:"itemsFrom,omitempty"`
 	Props           any                        `json:"props"`
 	Expressions     map[string]*expressionNode `json:"expressions,omitempty"`
@@ -158,6 +160,9 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 
 		node, err := form.render(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, t.fillTargets[entry.key])
 		node.HiddenWhen = flags.hiddenWhen
+		if err == nil {
+			err = node.resolveGrowth(here, form.grow)
+		}
 
 		return node, err
 	}
@@ -273,6 +278,22 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 		return node, nil
 	}
 
+	var growth *Prop[bool]
+	if entry.field != nil {
+		growth = entry.field.grow
+	} else if settings := settingsOf(entry.component); settings != nil {
+		growth = settings.grow
+	}
+	if err := node.resolveGrowth(here, growth); err != nil {
+		return wireNode{}, err
+	}
+	// Actions keep their natural width in a flex layout unless they opt in to growth.
+	_, action := entry.component.(actionComponent)
+	_, group := entry.component.(interface{ actionGroup() })
+	if growth == nil && (action || group) {
+		node.Grow = new(bool)
+	}
+
 	node.Realtime = updates
 	node.PollingInterval = pollingInterval
 	node.SchemaLayout = layout
@@ -292,6 +313,20 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 	node.Schema = append(children, rows...)
 
 	return node, nil
+}
+
+func (n *wireNode) resolveGrowth(ctx *Context, setting *Prop[bool]) error {
+	if setting == nil {
+		return nil
+	}
+	value, err := setting.Resolve(ctx)
+	if err != nil {
+		return err
+	}
+	n.Grow = &value
+	n.GrowWhen = setting.exprAt(ctx.where.container)
+
+	return nil
 }
 
 // renderNode returns component as the frontend receives it, for ctx: its

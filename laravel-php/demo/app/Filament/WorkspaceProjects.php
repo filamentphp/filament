@@ -19,8 +19,9 @@ use Illuminate\Container\Attributes\RouteParameter;
 
 class WorkspaceProjects extends Page
 {
-    public function __construct(private readonly Resource $templates)
-    {
+    public function __construct(
+        private readonly Resource $templates,
+    ) {
         parent::__construct('projects');
     }
 

@@ -12,7 +12,9 @@ class SimpleHeader extends Component
     protected string | Expression | Closure | null $logo = null;
 
     /** @param string | Expression<string> | Closure $heading */
-    public function __construct(protected string | Expression | Closure $heading) {}
+    public function __construct(
+        protected string | Expression | Closure $heading,
+    ) {}
 
     /** @param string | Expression<string> | Closure $heading */
     public static function make(string | Expression | Closure $heading): static

@@ -59,12 +59,12 @@ return [
 
         'max_rows' => [
             'title' => 'Seçilən fayl çox böyükdür',
-            'body' => 'Bir dəfədə 1-dən çox sətiri olan faylı idxal edə bilməzsiniz.|Bir dəfədə :count dən çox sətiri olan faylı idxal edə bilməzsiniz.',
+            'body' => 'Bir dəfədə :count dən çox sətiri olan faylı idxal edə bilməzsiniz.',
         ],
 
         'started' => [
             'title' => 'İdxal başladı',
-            'body' => 'İdxal başladı və 1 sətir arxa planda işlənəcək.|İdxal başladı və :count sətir arxa planda işlənəcək',
+            'body' => 'İdxal başladı və :count sətir arxa planda işlənəcək',
         ],
 
     ],

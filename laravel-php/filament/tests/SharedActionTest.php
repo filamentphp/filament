@@ -47,8 +47,10 @@ class ProjectResource extends Resource
 
 class User extends GenericUser
 {
-    public function __construct(public int $organization, public bool $editor)
-    {
+    public function __construct(
+        public int $organization,
+        public bool $editor,
+    ) {
         parent::__construct(['id' => 10, 'memberships' => [$organization]]);
     }
 }

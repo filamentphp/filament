@@ -40,11 +40,14 @@ import {
 import { EmptyState } from './empty-state'
 import { FileUpload } from './file-upload'
 import { Fieldset } from './fieldset'
+import { Image } from './image'
+import { Flex } from './flex'
 import { Form, FormContext, LocalFieldContext, useFieldState } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
 import { HiddenField } from './hidden'
 import { withAttributes } from './input-attributes'
+import { KeyValueEntry } from './infolists/key-value-entry'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
@@ -92,6 +95,13 @@ export const builtInRenderers: {
         ) => <Center {...props}>{children}</Center>,
         { layoutOnly: true },
     ),
+    flex: Object.assign(
+        (
+            props: SchemaComponentProps['flex'],
+            { schema, layout }: ComponentRendererContext,
+        ) => <Flex {...props} schema={schema} layout={layout} />,
+        { layoutOnly: true },
+    ),
     fieldset: Object.assign(
         (
             props: SchemaComponentProps['fieldset'],
@@ -121,6 +131,7 @@ export const builtInRenderers: {
         { layoutOnly: true },
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
+    image: (props: SchemaComponentProps['image']) => <Image {...props} />,
     'footer-action': (props: SchemaComponentProps['footer-action']) => (
         <FooterAction {...props} />
     ),
@@ -149,6 +160,14 @@ export const builtInRenderers: {
             { children, schema }: ComponentRendererContext,
         ) => <RepeatableItem schema={schema}>{children}</RepeatableItem>,
         { hideWhenEmpty: true, scopesIds: true },
+    ),
+    'key-value-entry': (
+        props: SchemaComponentProps['key-value-entry'],
+        { children, slots },
+    ) => (
+        <KeyValueEntry {...props} slots={slots}>
+            {children}
+        </KeyValueEntry>
     ),
     table: Object.assign(
         ((props, { key, schema }) => (
@@ -482,6 +501,8 @@ interface SchemaProps {
     attributes?: ExtraAttributes
     /** Render directly into a parent that owns the layout, such as a table body. */
     unwrapped?: boolean
+    /** Mark each child that grows in a flex layout with `fi-growable`. */
+    growable?: boolean
 }
 
 /** Renders a schema, evaluating expressions against the surrounding form's shown values. */
@@ -676,6 +697,7 @@ function SchemaContent({
     className,
     attributes,
     unwrapped,
+    growable,
 }: SchemaProps) {
     const form = useFieldState()
     const values = form?.shownValues ?? noValues
@@ -732,7 +754,17 @@ function SchemaContent({
                 return (
                     <Item
                         key={key}
-                        className="fi-sc-item"
+                        className={[
+                            'fi-sc-item',
+                            growable &&
+                                (component.growWhen
+                                    ? evaluate(component.growWhen, values) ===
+                                      true
+                                    : component.grow !== false) &&
+                                'fi-growable',
+                        ]
+                            .filter(Boolean)
+                            .join(' ')}
                         data-span={component.columnSpan && ''}
                         style={
                             component.columnSpan &&

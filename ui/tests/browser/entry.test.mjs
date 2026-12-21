@@ -1102,3 +1102,69 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
     await middleName.hover()
     await expect(page.getByRole('tooltip')).toHaveCount(0)
 })
+
+test('`KeyValueEntry` pairs each value with its key as plain text, keeping zero and false', async (context) => {
+    const keyValue = (label, rows, settings = {}) => ({
+        type: 'key-value-entry',
+        props: {
+            ...entry(label, null).props,
+            keyLabel: 'Key',
+            valueLabel: 'Value',
+            placeholder: 'No entries',
+            rows,
+            ...settings,
+        },
+    })
+    const page = await renderEntries(context, [
+        keyValue('Metadata', [
+            { key: '2', value: '<b>bold</b>' },
+            { key: '<i>1</i>', value: 0 },
+            { key: 'archived', value: false },
+            { key: 'notes', value: null },
+        ]),
+        keyValue('Settings', [{ key: 'theme', value: 'dark' }], {
+            keyLabel: 'Setting',
+            url: '/settings',
+        }),
+        keyValue('Empty', []),
+    ])
+    const metadata = page.getByRole('table', { name: 'Metadata' })
+    await expect(metadata.getByRole('columnheader')).toHaveText([
+        'Key',
+        'Value',
+    ])
+    await expect(metadata.getByRole('rowheader')).toHaveText([
+        '2',
+        '<i>1</i>',
+        'archived',
+        'notes',
+    ])
+    await expect(metadata.getByRole('cell')).toHaveText([
+        '<b>bold</b>',
+        '0',
+        'false',
+        '',
+    ])
+    await expect(metadata.locator('b, i')).toHaveCount(0)
+    const settings = page.getByRole('link', { name: 'Settings' })
+    await expect(settings).toHaveAttribute('href', '/settings')
+    await expect(
+        settings.getByRole('columnheader', { name: 'Setting' }),
+    ).toBeVisible()
+    await expect(
+        page.getByRole('group', { name: 'Empty' }).getByText('No entries'),
+    ).toBeVisible()
+    await page.addScriptTag({ content: axe.source })
+    for (const dark of [false, true]) {
+        await page.evaluate(
+            (dark) => document.documentElement.classList.toggle('dark', dark),
+            dark,
+        )
+        assert.deepEqual(
+            await page.evaluate(async () =>
+                (await window.axe.run()).violations.map(({ id }) => id),
+            ),
+            [],
+        )
+    }
+})

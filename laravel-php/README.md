@@ -14,12 +14,12 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Panels](docs/02-panels/01-overview.md), [pages](docs/02-panels/02-pages.md), [navigation](docs/02-panels/04-navigation.md) and [themes](docs/02-panels/03-themes.md)
 - [Authentication](docs/02-panels/05-authentication.md) with customizable login, registration, profile, password reset and email verification pages
 - [Tenancy](docs/02-panels/06-tenancy.md) with membership checks and tenant-scoped model queries
-- [Schemas](docs/03-schemas/01-overview.md) with [sections](docs/03-schemas/03-sections.md), [empty states](docs/03-schemas/07-empty-states.md), [text and lists](docs/03-schemas/04-primes.md), [custom components](docs/03-schemas/05-custom-components.md) and [expressions](docs/03-schemas/06-expressions.md)
+- [Schemas](docs/03-schemas/01-overview.md) with [sections](docs/03-schemas/03-sections.md), [empty states](docs/03-schemas/07-empty-states.md), [text, images and lists](docs/03-schemas/04-primes.md), [custom components](docs/03-schemas/05-custom-components.md) and [expressions](docs/03-schemas/06-expressions.md)
 - [Forms](docs/04-forms/01-overview.md) with [text inputs](docs/04-forms/02-text-input.md), [checkboxes](docs/04-forms/01-overview.md#adding-a-checkbox), [toggles](docs/04-forms/03-toggle.md), [radio groups](docs/04-forms/03-radio.md), [selects](docs/04-forms/03-select.md), [repeaters](docs/04-forms/04-repeater.md), [file uploads](docs/04-forms/10-file-upload.md), [custom fields](docs/04-forms/06-custom-fields.md) and [live updates](docs/04-forms/05-live-updates.md)
 - [Subjects](docs/04-forms/07-subjects.md) and [Eloquent persistence](docs/04-forms/08-persistence.md) for records and their has-one and has-many relationships
 - [Real-time updates](docs/03-schemas/07-realtime.md) for read-only components and protected edit forms bound to models or explicitly keyed subjects
 - [Polling](docs/03-schemas/08-polling.md) for timed read-only component refreshes
-- [Infolists](docs/05-infolists/01-overview.md) with text entries and [repeatable entries](docs/05-infolists/03-repeatable-entry.md)
+- [Infolists](docs/05-infolists/01-overview.md) with text entries, [key-value entries](docs/05-infolists/05-key-value-entry.md) and [repeatable entries](docs/05-infolists/03-repeatable-entry.md)
 - [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md) and [action groups](docs/06-actions/03-grouping-actions.md)
 - [Shared actions](docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page
 - [Resources](docs/08-resources/01-overview.md) with scoped lookups, readable attributes, named lists, filtering, sorting and pagination

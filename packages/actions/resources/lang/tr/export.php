@@ -76,7 +76,7 @@ return [
 
         'max_rows' => [
             'title' => 'Maksimum satır sayısı aşıldı',
-            'body' => 'Tek seferde birden fazla satırı dışa aktaramazsınız.|Tek seferde :count satırdan fazlasını dışa aktaramazsınız.',
+            'body' => 'Tek seferde :count satırdan fazlasını dışa aktaramazsınız.',
         ],
 
         'no_columns' => [
@@ -86,7 +86,7 @@ return [
 
         'started' => [
             'title' => 'Dışa aktarım başladı',
-            'body' => 'Dışa aktarım başladı ve 1 satır arka planda işlenecek.|Dışa aktarım başladı ve :count satır arka planda işlenecek.',
+            'body' => 'Dışa aktarım başladı ve :count satır arka planda işlenecek.',
         ],
 
     ],

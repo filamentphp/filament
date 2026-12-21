@@ -14,12 +14,39 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
+use Filament\Schemas\Components\Image;
+use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\Slot;
 use Filament\Schemas\TableColumn;
 use Illuminate\Http\Request;
+
+it('keeps fixed `Flex` alignment shortcuts locally editable and callback conditions server-rendered', function (string $method, string $prop, string $alignment): void {
+    foreach ([true, false, static fn (): bool => true, static fn (): bool => false] as $condition) {
+        $flex = Flex::make([TextInput::make('name')])->alignEnd()->verticallyAlignEnd()->{$method}($condition);
+        $node = Form::make('edit')->schema([
+            Repeater::make('members')->schema([$flex]),
+        ])->render(new Context(Request::create('/')), 'edit');
+
+        $enabled = $condition instanceof Closure ? $condition() : $condition;
+
+        expect($node['schema'][0]['schema'][0]['schema'][0]['props']->{$prop})->toBe($enabled ? $alignment : 'start')
+            ->and($node['props']['localItems']['fields']->members['mode'])->toBe($condition instanceof Closure ? 'existing' : 'create');
+    }
+})->with([
+    ['alignStart', 'alignment', 'start'],
+    ['alignCenter', 'alignment', 'center'],
+    ['alignEnd', 'alignment', 'end'],
+    ['alignBetween', 'alignment', 'between'],
+    ['alignJustify', 'alignment', 'justify'],
+    ['alignLeft', 'alignment', 'left'],
+    ['alignRight', 'alignment', 'right'],
+    ['verticallyAlignStart', 'verticalAlignment', 'start'],
+    ['verticallyAlignCenter', 'verticalAlignment', 'center'],
+    ['verticallyAlignEnd', 'verticalAlignment', 'end'],
+]);
 
 it('renders one example of each empty nested item and its `fromState()` preview with scoped expressions', function (): void {
     $role = Expression::switch(Expression::state('role'), otherwise: null, cases: [['member', 'Member']]);
@@ -61,6 +88,28 @@ it('renders one example of each empty nested item and its `fromState()` preview 
         ->and($team[1]['itemsFrom'])->toBe('teams.__fi__.members')
         ->and($entry['props']['state'])->toBe('Member')
         ->and($entry['expressions']['state']['entryState'][0])->toBe($role->toArray('teams.__fi__.members.__fi__'));
+});
+
+it('allows fixed and expression images in local repeater creation but leaves image callbacks on the server', function (): void {
+    Panel::make('admin')->pages([Page::make('images')->content([
+        Form::make('edit')->schema([
+            Repeater::make('fixed')->defaultItems(0)->schema([Image::make('/office.png', 'Office')]),
+            Repeater::make('offices')->defaultItems(0)->schema([
+                TextInput::make('title'),
+                Image::make('/office.png', 'Office')->imageSize(Expression::when(Expression::state('title')->isFilled(), then: 120, otherwise: 48)),
+            ]),
+            Repeater::make('server')->defaultItems(0)->schema([
+                Image::make(static fn (): never => throw new RuntimeException('Template URL callback ran'), 'Office'),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/images', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.localItems.fields.fixed.mode', 'create')
+        ->assertJsonPath('props.page.schema.0.props.localItems.fields.offices.mode', 'create')
+        ->assertJsonPath('props.page.schema.0.props.localItems.fields.server.mode', 'existing')
+        ->assertJsonPath('props.page.schema.0.props.localItems.schema.1.schema.0.schema.1.props.imageHeight', 48)
+        ->assertJsonPath('props.page.schema.0.props.localItems.schema.1.schema.0.schema.1.expressions.imageWidth.if.0.filled.state', 'offices.__fi__.title');
 });
 
 it('fills checkbox values from database flags and uses unchecked defaults for new local items', function (): void {

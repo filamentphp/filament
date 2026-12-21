@@ -15,7 +15,10 @@ class SelectOption implements JsonSerializable
     /** @var list<SelectOption> | null */
     protected ?array $options = null;
 
-    public function __construct(protected string | int | float | bool | BackedEnum $value, protected string | Htmlable $label) {}
+    public function __construct(
+        protected string | int | float | bool | BackedEnum $value,
+        protected string | Htmlable $label,
+    ) {}
 
     public static function make(string | int | float | bool | BackedEnum $value, string | Htmlable $label): static
     {

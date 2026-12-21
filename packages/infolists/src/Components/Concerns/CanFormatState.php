@@ -395,6 +395,10 @@ trait CanFormatState
             $state = json_encode($state);
         }
 
+        if (($state instanceof BackedEnum) && (! $state instanceof LabelInterface) && (! $state instanceof Htmlable)) {
+            $state = $state->value;
+        }
+
         // Preserve existing `Stringable` rendering and plain-mode label handling.
         if (
             $isHtml &&

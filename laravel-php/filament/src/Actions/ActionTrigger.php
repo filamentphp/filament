@@ -57,6 +57,15 @@ abstract class ActionTrigger extends Component
         throw new LogicException('Actions and action groups cannot register state update hooks.');
     }
 
+    /** @internal
+     * @return array{grow?: bool, growWhen?: array<string, mixed>}
+     */
+    public function getGrowthProps(Context $context): array
+    {
+        // Actions keep their natural width in a flex layout unless they opt in to growth.
+        return $this->canGrow === null ? ['grow' => false] : parent::getGrowthProps($context);
+    }
+
     public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null): static
     {
         throw new LogicException('Actions and action groups cannot configure a relationship.');

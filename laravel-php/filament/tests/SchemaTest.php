@@ -2,6 +2,8 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Alignment;
+use Filament\Breakpoint;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
@@ -9,6 +11,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Infolists\Components\TextEntry;
@@ -18,6 +21,8 @@ use Filament\Schema;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
+use Filament\Schemas\Components\Image;
+use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -65,6 +70,73 @@ it('renders nested components through the public extension API with absolute key
             ['type' => 'text', 'props' => ['content' => 'Outside', 'color' => 'gray', 'size' => null, 'weight' => null, 'badge' => false]],
         ]);
 });
+
+it('replaces image settings and sends browser expressions through the public component API', function (): void {
+    $avatar = Expression::state('mode')->is('avatar');
+
+    Panel::make('admin')->pages([
+        Page::make('images')->content([
+            Image::make('/old.png', 'Old')->url('/banner.png')->alt('Banner')
+                ->imageSize(72)->imageWidth(null)->imageHeight(null)
+                ->circular()->circular(false)->tooltip('Old')->tooltip(null),
+            Form::make('settings')->schema([
+                TextInput::make('mode')->default('banner'),
+                Image::make('/preview.png', Expression::when($avatar, then: '', otherwise: 'Preview'))
+                    ->imageWidth(Expression::when($avatar, then: 72, otherwise: '50%'))
+                    ->imageHeight(Expression::when($avatar, then: 72, otherwise: null))
+                    ->circular($avatar),
+            ]),
+        ]),
+    ])->register();
+
+    $this->get('/admin/images', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props', [
+            'url' => '/banner.png', 'alt' => 'Banner', 'imageWidth' => null,
+            'imageHeight' => '8rem', 'alignment' => 'start', 'tooltip' => null, 'circular' => false,
+        ])
+        ->assertJsonPath('props.page.schema.1.schema.1.props.alt', 'Preview')
+        ->assertJsonPath('props.page.schema.1.schema.1.props.imageWidth', '50%')
+        ->assertJsonPath('props.page.schema.1.schema.1.props.imageHeight', '8rem')
+        ->assertJsonPath('props.page.schema.1.schema.1.expressions.alt', [
+            'if' => [['eq' => [['state' => 'mode'], ['value' => 'avatar']]], ['value' => ''], ['value' => 'Preview']],
+        ]);
+});
+
+it('honors conditions on image alignment shortcuts and replaces them with `alignment()`', function (string $shortcut, string $alignment): void {
+    Panel::make('admin')->pages([
+        Page::make('images')->content([
+            Image::make('/office.png', 'Office')->alignRight()->{$shortcut}(false),
+            Image::make('/office.png', 'Office')->{$shortcut}(static fn (Request $request): bool => $request->header('X-Align') === 'yes'),
+            Image::make('/office.png', 'Office')->{$shortcut}(static fn (): never => throw new RuntimeException('Replaced condition ran'))->alignment(Alignment::End),
+        ]),
+    ])->register();
+
+    $this->get('/admin/images', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.alignment', 'start')
+        ->assertJsonPath('props.page.schema.1.props.alignment', 'start')
+        ->assertJsonPath('props.page.schema.2.props.alignment', 'end');
+
+    $this->get('/admin/images', ['X-Inertia' => 'true', 'X-Align' => 'yes'])->assertOk()
+        ->assertJsonPath('props.page.schema.1.props.alignment', $alignment);
+})->with([
+    ['alignStart', 'start'], ['alignCenter', 'center'], ['alignEnd', 'end'],
+    ['alignLeft', 'left'], ['alignRight', 'right'],
+]);
+
+it('rejects invalid image text from callbacks and inactive expression branches', function (string $setting, bool $expression): void {
+    $this->withoutExceptionHandling();
+
+    $value = $expression
+        ? Expression::when(Expression::value(true)->is(true), then: 'Valid text', otherwise: false)
+        : static fn (): array => ['not text'];
+
+    Panel::make('admin')->pages([
+        Page::make('images')->content([Image::make('/office.png', 'Office')->{$setting}($value)]),
+    ])->register();
+
+    expect(fn () => $this->get('/admin/images', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, "The image {$setting} must be a string");
+})->with(['url', 'alt', 'tooltip'])->with([false, true]);
 
 it('resolves callbacks per request and sends no hidden content or children', function (): void {
     Panel::make('admin')->pages([
@@ -137,7 +209,9 @@ it('scopes a custom display schema to each subject without exposing source keys 
 it('refreshes custom display rows from the visible collection after a structural change', function (string $path): void {
     $directory = new class($path) extends StatusCard implements HasDisplayItems
     {
-        public function __construct(protected string $path) {}
+        public function __construct(
+            protected string $path,
+        ) {}
 
         public function getItemType(): string
         {
@@ -493,6 +567,75 @@ it('rejects invalid column counts and spans at configuration time', function (ar
 it('allows `full` only on spans', function (): void {
     expect(fn () => Schema::make()->columns(['md' => 'full']))->toThrow(LogicException::class);
 });
+
+it('isolates `grow()` callback writes from other presentation settings', function (): void {
+    Panel::make('admin')->pages([Page::make('profile')->content([
+        Form::make('edit')->schema([
+            Section::make('Details')->statePath('details')->schema([
+                TextInput::make('name')->default('Ada'),
+                TextInput::make('city')->default('York'),
+                TextInput::make('role')->default('member'),
+                Text::make(static fn (Get $get): string => $get('name') . ' / ' . $get('city') . ' / ' . $get('role'))
+                    ->grow(static function (Context $context, Set $set, FormState $formState): bool {
+                        $context->set('name', 'Grace');
+                        $set('city', 'London');
+                        $formState->set('details.role', 'owner');
+
+                        return true;
+                    }),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/profile', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.3.grow', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.3.props.content', 'Ada / York / member')
+        ->assertJsonPath('props.page.schema.0.props.state', ['details.name' => 'Ada', 'details.city' => 'York', 'details.role' => 'member']);
+});
+
+it('accepts breakpoint enums and strings in `Flex::from()` and its callbacks', function (Breakpoint $breakpoint, string $expected): void {
+    $nodes = Schema::render([
+        Flex::make()->from($breakpoint),
+        Flex::make()->from($expected),
+        Flex::make()->from(static fn (): Breakpoint => $breakpoint),
+        Flex::make()->from(static fn (): string => $expected),
+    ], new Context(Request::create('/')));
+
+    foreach ($nodes as $node) {
+        expect(((array) $node['props'])['from'])->toBe($expected);
+    }
+})->with([
+    [Breakpoint::Default, 'default'],
+    [Breakpoint::Sm, 'sm'],
+    [Breakpoint::Md, 'md'],
+    [Breakpoint::Lg, 'lg'],
+    [Breakpoint::Xl, 'xl'],
+    [Breakpoint::TwoXl, '2xl'],
+]);
+
+it('replaces dynamic `Flex` settings and restores their defaults with `null`', function (): void {
+    $unused = static fn (): never => throw new RuntimeException('Replaced callback ran');
+    $node = Schema::render([
+        Flex::make(static fn (): array => [Text::make('Profile')->grow($unused)->grow(null)])
+            ->from(Breakpoint::Xl)->from($unused)->from(null)
+            ->alignment($unused)->alignEnd(false)
+            ->verticalAlignment($unused)->verticallyAlignCenter(false),
+    ], new Context(Request::create('/')))[0];
+
+    expect((array) $node['props'])->toBe(['from' => 'default', 'alignment' => 'start', 'verticalAlignment' => 'start'])
+        ->and($node['schema'][0])->not->toHaveKey('grow');
+});
+
+it('rejects unsupported `Flex` expression results even in dormant branches', function (string $method, string $invalid, string $valid): void {
+    $component = Flex::make()->{$method}(Expression::when(Expression::state('mode')->is('never'), then: $invalid, otherwise: $valid));
+
+    expect(fn () => Schema::render([$component], new Context(Request::create('/'))))
+        ->toThrow(LogicException::class, 'Unsupported flex');
+})->with([
+    ['from', 'xs', 'md'],
+    ['alignment', 'middle', 'start'],
+    ['verticalAlignment', 'between', 'end'],
+]);
 
 it('checks fixed slot keys without evaluating callbacks and injects the owning component', function (): void {
     $section = Section::make('Billing')->key('billing')

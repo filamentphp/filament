@@ -29,6 +29,7 @@ type componentSettings struct {
 	afterUpdated          func(ctx *Context) error
 	afterUpdatedSet       bool
 	hidden                Prop[bool]
+	grow                  *Prop[bool]
 	disabled              Prop[bool]
 	realtime              Prop[bool]
 	pollingInterval       Prop[*time.Duration]
@@ -491,6 +492,20 @@ func (c *ComponentBase[Self]) ClearAfterStateUpdatedHooks() Self {
 // they show there again.
 func (c *ComponentBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) | Expression[bool]](hidden V) Self {
 	c.hidden = NewProp[bool](hidden)
+
+	return c.self
+}
+
+// Grow controls whether this child fills the available space in a Flex layout.
+func (c *ComponentBase[Self]) Grow[V bool | func(ctx *Context) (bool, error) | Expression[bool]](condition V) Self {
+	c.grow = new(NewProp[bool](condition))
+
+	return c.self
+}
+
+// WithoutGrow restores the parent layout's default growth.
+func (c *ComponentBase[Self]) WithoutGrow() Self {
+	c.grow = nil
 
 	return c.self
 }

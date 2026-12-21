@@ -11,7 +11,9 @@ class VerifyEmailChange extends Notification implements ShouldQueue
 {
     use Queueable;
 
-    public function __construct(public string $url) {}
+    public function __construct(
+        public string $url,
+    ) {}
 
     /** @return list<string> */
     public function via(object $notifiable): array

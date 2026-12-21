@@ -22,8 +22,11 @@ class Slot extends Component
     /** @var list<list<Component> | Closure(Context): list<Component> | Closure(mixed ...): (list<Component> | Component | Schema | null)> */
     protected array $additionalActions = [];
 
-    public function __construct(protected string $name, protected Component $owner, public bool $allowsFields = true)
-    {
+    public function __construct(
+        protected string $name,
+        protected Component $owner,
+        public bool $allowsFields = true,
+    ) {
         if (! preg_match('/\A[a-zA-Z][a-zA-Z0-9_-]*\z/', $name)) {
             throw new LogicException('A slot name must start with a letter and contain only letters, digits, underscores or hyphens.');
         }
