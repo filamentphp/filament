@@ -137,6 +137,25 @@ summary.layoutOnly = true
 
 Set `layoutOnly` on a layout that shares the surrounding state. This keeps actions without triggers registered outside the layout so they don't count as visible children.
 
+### Arranging children with flex
+
+Use the built-in `flex` renderer, or pass the child schema and layout to `Flex` from your own renderer:
+
+```tsx
+import { type ComponentRenderer, Flex, type FlexProps } from '@filament-hq/ui/react'
+
+export const split: ComponentRenderer<FlexProps> = (props, { schema, layout }) => (
+    <Flex {...props} schema={schema} layout={layout} />
+)
+split.layoutOnly = true
+```
+
+`FlexProps` supplies `from` (`default`, `sm`, `md`, `lg`, `xl`, `2xl`), `alignment` and `verticalAlignment`. `default` keeps a row at every width; the other breakpoints stack children below the same widths as the schema grid. Horizontal alignment defaults to `start`, and vertical alignment defaults to `start`.
+
+Each child node may set top-level `grow: false` to keep its natural width. Omission enables equal growth; `growWhen` supplies a boolean expression against the surrounding form state. `Schema` applies growth to custom components, fields and entries without passing these settings to their renderers.
+
+Flex uses the child schema's gap, ignores its grid columns and immediate child spans, and preserves the schema's reading and keyboard order in left-to-right and right-to-left pages. It does not add a form or state scope.
+
 ### Rendering formatted content
 
 For a prop that accepts ordinary strings and explicit HTML, use `TextContent`. In [Laravel PHP](../../laravel-php/docs/03-schemas/04-primes.md#rendering-html), send the result of `Filament\Html::content()`. In Laravel Rust and Laravel Go, pass `HtmlString` or `HTMLString` directly.

@@ -41,6 +41,7 @@ import { EmptyState } from './empty-state'
 import { FileUpload } from './file-upload'
 import { Fieldset } from './fieldset'
 import { Image } from './image'
+import { Flex } from './flex'
 import { Form, FormContext, LocalFieldContext, useFieldState } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
@@ -91,6 +92,13 @@ export const builtInRenderers: {
             props: SchemaComponentProps['center'],
             { children }: ComponentRendererContext,
         ) => <Center {...props}>{children}</Center>,
+        { layoutOnly: true },
+    ),
+    flex: Object.assign(
+        (
+            props: SchemaComponentProps['flex'],
+            { schema, layout }: ComponentRendererContext,
+        ) => <Flex {...props} schema={schema} layout={layout} />,
         { layoutOnly: true },
     ),
     fieldset: Object.assign(
@@ -489,6 +497,8 @@ interface SchemaProps {
     attributes?: ExtraAttributes
     /** Render directly into a parent that owns the layout, such as a table body. */
     unwrapped?: boolean
+    /** Mark each child that grows in a flex layout with `fi-growable`. */
+    growable?: boolean
 }
 
 /** Renders a schema, evaluating expressions against the surrounding form's shown values. */
@@ -683,6 +693,7 @@ function SchemaContent({
     className,
     attributes,
     unwrapped,
+    growable,
 }: SchemaProps) {
     const form = useFieldState()
     const values = form?.shownValues ?? noValues
@@ -739,7 +750,17 @@ function SchemaContent({
                 return (
                     <Item
                         key={key}
-                        className="fi-sc-item"
+                        className={[
+                            'fi-sc-item',
+                            growable &&
+                                (component.growWhen
+                                    ? evaluate(component.growWhen, values) ===
+                                      true
+                                    : component.grow !== false) &&
+                                'fi-growable',
+                        ]
+                            .filter(Boolean)
+                            .join(' ')}
                         data-span={component.columnSpan && ''}
                         style={
                             component.columnSpan &&

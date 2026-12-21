@@ -586,6 +586,21 @@ impl Action {
         self
     }
 
+    /// Sets whether the action grows inside a flex layout. Actions keep their natural width by
+    /// default.
+    #[must_use]
+    pub fn grow(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.component = self.component.grow(condition);
+        self
+    }
+
+    /// Restores the default, so the action keeps its natural width inside a flex layout.
+    #[must_use]
+    pub fn without_grow(mut self) -> Self {
+        self.component = self.component.without_grow();
+        self
+    }
+
     /// Disables the action and prevents writes when true.
     #[must_use]
     pub fn disabled(mut self, disabled: impl Into<Prop<bool>>) -> Self {

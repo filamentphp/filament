@@ -266,6 +266,7 @@ impl LocalItems {
                     || !node.surfaces.is_empty()
                     || node.disabled.value() != Some(&false);
                 branch.existing_only |= !node.supports_local_items
+                    || node.grow.as_ref().is_some_and(|grow| !grow.is_local())
                     || node.subject_binding().is_some()
                     || !node.slots.is_empty()
                     // A template can't evaluate an attribute callback for each new item.
@@ -289,6 +290,7 @@ impl LocalItems {
                 branch.server |=
                     !editable(&base.hidden, &base.disabled) || !base.surfaces.is_empty();
                 branch.existing_only |= !field.supports_local_items()
+                    || base.grow.as_ref().is_some_and(|grow| !grow.is_local())
                     || base.subject.is_some()
                     || base.has_relationship()
                     || field.item_identity().is_some()

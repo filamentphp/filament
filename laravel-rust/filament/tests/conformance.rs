@@ -42,8 +42,8 @@ use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Center, Component, CustomComponent, EmptyState, HeadingLevel, Image, Method, Modal,
-    Section, Span, TableColumn, Text, UnorderedList,
+    Breakpoint, Center, Component, CustomComponent, EmptyState, Flex, HeadingLevel, Image, Method,
+    Modal, Section, Span, TableColumn, Text, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
@@ -205,6 +205,7 @@ fn fixture() -> Panel {
         combinations(),
         schema_layout(),
         schema_images(),
+        flex_layout(),
         dynamic_items(),
         section_slots::page(),
         section_slots::labels(),
@@ -960,6 +961,69 @@ fn schema_layout() -> Page {
         .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
         .dense(true),
     )
+}
+
+fn flex_layout() -> Page {
+    Page::new("flex-layout").content([recording(
+        "profile",
+        vec![
+            TextInput::new("mode")
+                .default("wide")
+                .live(true)
+                .partially_render_components_after_state_updated(["row"])
+                .into(),
+            Flex::new(
+                Schema::new((
+                    TextInput::new("name")
+                        .default("Ada")
+                        .required(true)
+                        .grow(state("/mode").is("wide")),
+                    CustomComponent::new("custom", ())
+                        .key("custom")
+                        .grow(|context: Context| async move {
+                            Ok(context.get_string("/mode").as_deref() != Some("wide"))
+                        })
+                        .schema([
+                            TextInput::new("city")
+                                .default("York")
+                                .required(true)
+                                .grow(false),
+                            TextInput::new("secret").default("Hidden").hidden(true),
+                        ]),
+                ))
+                .dense(true),
+            )
+            .key("row")
+            .state_path("details")
+            .from(when(
+                state("/mode").is("wide"),
+                Breakpoint::Md,
+                Breakpoint::Xl,
+            ))
+            .alignment(|context: Context| async move {
+                Ok(if context.get_string("/mode").as_deref() == Some("wide") {
+                    Alignment::Between
+                } else {
+                    Alignment::End
+                })
+            })
+            .vertically_align_end()
+            .into(),
+            Flex::new(Schema::new((
+                Text::new("Intrinsic").grow(false).without_grow(),
+                Action::new("save"),
+                ActionGroup::new("more").grow(true),
+            )))
+            .key("defaults")
+            .from(Breakpoint::Xl)
+            .without_from()
+            .align_center()
+            .align_start()
+            .vertically_align_end()
+            .vertically_align_start()
+            .into(),
+        ],
+    )])
 }
 
 /// Selects whose options hold an enum, a number and a boolean, filled with typed values.
@@ -2354,7 +2418,7 @@ fn lifecycle() -> Form {
     Form::new("lifecycle")
         .fill_using(|_| async { Ok(json!({ "name": "  Harbor  " })) })
         .schema(
-            [
+            vec![
                 (TextInput::new("name").default("unused"), true),
                 (TextInput::new("fallback").default("  Default  "), true),
                 (
@@ -2375,6 +2439,7 @@ fn lifecycle() -> Form {
                 ),
                 (TextInput::new("trace").default("  Trace  "), false),
             ]
+            .into_iter()
             .map(|(field, protected)| {
                 field
                     .disabled(protected)
@@ -2391,7 +2456,8 @@ fn lifecycle() -> Form {
                             value.as_str().unwrap_or_default()
                         )))
                     })
-            }),
+            })
+            .collect::<Vec<_>>(),
         )
         .submit_using(|_, values: Value| async move {
             Err::<(), _>(

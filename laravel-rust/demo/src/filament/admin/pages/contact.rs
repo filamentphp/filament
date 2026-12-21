@@ -1,6 +1,6 @@
 use filament::Page;
 use filament::forms::{Form, TextInput};
-use filament::schemas::{Breakpoint, Section};
+use filament::schemas::{Breakpoint, Flex, Section};
 use serde_json::{Value, json};
 
 pub fn page() -> Page {
@@ -16,12 +16,14 @@ pub fn page() -> Page {
         })
         .schema([Section::new("Contact details")
             .description("Who should receive updates about this workspace?")
-            .columns([(Breakpoint::Md, 2)])
-            .schema([
-                TextInput::new("first_name").required(true),
-                TextInput::new("last_name").required(true),
-                TextInput::new("email").email().required(true).column_span_full(),
-            ])])
+            .schema((
+                Flex::new([
+                    TextInput::new("first_name").required(true),
+                    TextInput::new("last_name").required(true).grow(false),
+                ])
+                .from(Breakpoint::Md),
+                TextInput::new("email").email().required(true),
+            ))])
         .submit_using(|context, data: Value| async move {
             context.request().session()?.put("contact", data);
             Ok(())

@@ -4,6 +4,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Alignment;
 use Filament\Auth\Pages\Login;
+use Filament\Breakpoint;
 use Filament\Color;
 use Filament\Context;
 use Filament\Contracts\HasLabel;
@@ -44,6 +45,7 @@ use Filament\Schemas\Components\Dropdown;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Image;
+use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -705,6 +707,7 @@ class ConformanceFixture
             ]),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
+            static::flexLayoutPage(),
             Page::make('repeater-simple-invalid')->content([
                 Form::make('form')->schema([
                     Section::make('Dynamic')->schema(static fn (): array => [
@@ -2471,6 +2474,27 @@ class ConformanceFixture
                 ]),
             Form::make('other')->schema([TextInput::make('first')->default('Separate')]),
         ]));
+    }
+
+    protected static function flexLayoutPage(): Page
+    {
+        return Page::make('flex-layout')->content([
+            static::recordingForm('profile', [
+                TextInput::make('mode')->default('wide')->live()->partiallyRenderComponentsAfterStateUpdated(['row']),
+                Flex::make(Schema::make()->dense()->components([
+                    TextInput::make('name')->default('Ada')->required()->grow(Expression::state('/mode')->is('wide')),
+                    app(ConformanceNode::class, ['type' => 'custom'])->key('custom')->grow(static fn (Context $context): bool => $context->getString('/mode') !== 'wide')->schema([
+                        TextInput::make('city')->default('York')->required()->grow(false),
+                        TextInput::make('secret')->default('Hidden')->hidden(),
+                    ]),
+                ]))->key('row')->statePath('details')
+                    ->from(Expression::when(Expression::state('/mode')->is('wide'), then: Breakpoint::Md, otherwise: 'xl'))
+                    ->alignment(static fn (Context $context): Alignment => $context->getString('/mode') === 'wide' ? Alignment::Between : Alignment::End)
+                    ->verticallyAlignEnd(),
+                Flex::make([Text::make('Intrinsic')->grow(false)->grow(null), Action::make('save'), ActionGroup::make('more')->grow()])->key('defaults')
+                    ->from('xl')->from(null)->alignCenter()->alignment(null)->verticallyAlignEnd()->verticalAlignment(null),
+            ]),
+        ]);
     }
 
     protected static function actionsPage(): Page
