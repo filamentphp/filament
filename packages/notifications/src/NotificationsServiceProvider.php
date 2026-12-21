@@ -49,12 +49,34 @@ class NotificationsServiceProvider extends PackageServiceProvider
             $kernel->addToMiddlewarePriorityAfter(StartSession::class, InitializeNotificationMailbox::class);
         });
 
-        // Include standalone Livewire apps, panel routes, and custom `web` routes.
+        // Include standalone Livewire apps, panel routes, and custom `web` routes, but
+        // skip routes without a session, such as `api` routes. Sanctum starts the
+        // session for first-party API requests in its own middleware pipeline.
         $this->app['events']->listen(RouteMatched::class, static function (RouteMatched $event): void {
-            if (! in_array(InitializeNotificationMailbox::class, $event->route->middleware(), strict: true)) {
-                $event->route->middleware(InitializeNotificationMailbox::class);
-                $event->route->computedMiddleware = null;
+            $route = $event->route;
+
+            if (in_array(InitializeNotificationMailbox::class, $route->middleware(), strict: true)) {
+                return;
             }
+
+            // Gathering fills the route's middleware cache. Restore it so that
+            // middleware added by later listeners still runs.
+            $computedMiddleware = $route->computedMiddleware;
+
+            $startsSession = $event->request->hasSession() || collect(app('router')->gatherRouteMiddleware($route))
+                ->contains(static fn (mixed $middleware): bool => is_string($middleware) && (
+                    is_a($middleware, StartSession::class, allow_string: true) ||
+                    is_a($middleware, 'Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful', allow_string: true)
+                ));
+
+            if (! $startsSession) {
+                $route->computedMiddleware = $computedMiddleware;
+
+                return;
+            }
+
+            $route->middleware(InitializeNotificationMailbox::class);
+            $route->computedMiddleware = null;
         });
 
         $this->app['events']->listen(Login::class, static function (): void {

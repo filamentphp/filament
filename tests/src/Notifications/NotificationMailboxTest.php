@@ -1,20 +1,29 @@
 <?php
 
+use Filament\Facades\Filament;
+use Filament\Notifications\Http\Middleware\InitializeNotificationMailbox;
 use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification;
 use Filament\Notifications\NotificationMailbox;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Notifications\CustomStartSession;
+use Filament\Tests\Fixtures\Notifications\SessionMiddlewareController;
+use Filament\Tests\Fixtures\Notifications\StartSessionInPipeline;
 use Filament\Tests\Fixtures\Pages\NotificationBrowserTest;
 use Filament\Tests\TestCase;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Illuminate\Contracts\Cache\Store as CacheStore;
+use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Routing\Redirector;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Session\Store;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
 
@@ -394,6 +403,115 @@ describe('session and authentication changes', function (): void {
             ->assertSee('Private login notification');
 
         livewire(Notifications::class)->dispatch('notificationsSent')->assertCount('notifications', 0);
+    });
+});
+
+describe('route middleware', function (): void {
+    it('initializes the mailbox on routes that start a session', function (string $middleware): void {
+        $route = Route::middleware($middleware)->get('/notification-session-route', static function (): string {
+            Notification::make('session-route')->title('Sent on a session route')->send();
+
+            return 'OK';
+        });
+
+        $this->get('/notification-session-route')->assertOk();
+
+        expect($route->middleware())->toContain(InitializeNotificationMailbox::class);
+
+        livewire(Notifications::class)->dispatch('notificationsSent')
+            ->assertCount('notifications', 1)
+            ->assertSee('Sent on a session route');
+    })->with([
+        '`web` group' => fn (): string => 'web',
+        '`StartSession`' => fn (): string => StartSession::class,
+        '`StartSession` subclass' => fn (): string => CustomStartSession::class,
+        'custom group' => function (): string {
+            Route::middlewareGroup('notification-session', [StartSession::class]);
+
+            return 'notification-session';
+        },
+        'global `StartSession`' => function (): string {
+            app(Kernel::class)->pushMiddleware(StartSession::class);
+
+            return 'api';
+        },
+        'Sanctum stateful API' => function (): string {
+            // Sanctum starts the session in its own pipeline, not in the route's middleware.
+            if (! class_exists('Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful')) {
+                class_alias((new class extends StartSessionInPipeline {})::class, 'Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful');
+            }
+
+            return 'Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful';
+        },
+    ]);
+
+    it('initializes the mailbox on routes whose controller starts a session', function (): void {
+        $route = Route::get('/notification-session-controller', SessionMiddlewareController::class);
+
+        $this->get('/notification-session-controller')->assertOk();
+
+        expect($route->middleware())->toContain(InitializeNotificationMailbox::class);
+
+        livewire(Notifications::class)->dispatch('notificationsSent')
+            ->assertCount('notifications', 1)
+            ->assertSee('Sent on a session route');
+    });
+
+    it('initializes the mailbox on panel and Livewire update routes', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $this->get(Filament::getUrl())->assertSuccessful();
+
+        expect(Route::current()->middleware())->toContain(InitializeNotificationMailbox::class);
+
+        $this->postJson(Livewire::getUpdateUri(), [
+            'components' => [[
+                'snapshot' => json_encode(livewire(NotificationBrowserTest::class)->snapshot),
+                'updates' => [],
+                'calls' => [],
+            ]],
+        ], ['X-Livewire' => 'true'])->assertOk();
+
+        expect(Route::current()->middleware())->toContain(InitializeNotificationMailbox::class);
+    });
+
+    it('does not add the mailbox middleware to routes without a session', function (): void {
+        $route = Route::middleware('api')->get('/notification-api-route', static fn (): array => [
+            'hasSession' => request()->hasSession(),
+        ]);
+
+        $this->getJson('/notification-api-route')
+            ->assertOk()
+            ->assertJsonPath('hasSession', false);
+
+        expect($route->middleware())->not->toContain(InitializeNotificationMailbox::class);
+    });
+
+    it('runs middleware added by a later `RouteMatched` listener on routes without a session', function (): void {
+        Event::listen(RouteMatched::class, static function (RouteMatched $event): void {
+            $event->route->middleware('cache.headers:no_store');
+        });
+
+        Route::middleware('api')->get('/notification-api-route', static fn (): string => 'OK');
+
+        expect($this->get('/notification-api-route')->headers->get('Cache-Control'))
+            ->toContain('no-store');
+    });
+
+    it('delivers notifications on routes whose session starts inside another middleware without adding the middleware', function (): void {
+        $route = Route::middleware(StartSessionInPipeline::class)->get('/notification-pipeline-session', static function (): string {
+            Notification::make('pipeline-session')->title('Sent in a nested session')->send();
+
+            return 'OK';
+        });
+
+        $this->get('/notification-pipeline-session')->assertOk();
+
+        expect($route->middleware())->not->toContain(InitializeNotificationMailbox::class);
+
+        livewire(Notifications::class)->dispatch('notificationsSent')
+            ->assertCount('notifications', 1)
+            ->assertSee('Sent in a nested session');
     });
 });
 
