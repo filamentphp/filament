@@ -3,6 +3,34 @@
     @apply block;
 }
 
+/* The whole table is the link, action or tooltip trigger, so its text stays plain and its focus ring follows its corners. */
+.fi-in-entry-content :is(a, button, span[tabindex]):has(> .fi-in-key-value) {
+    @apply rounded-fi-surface block no-underline;
+
+    color: inherit;
+
+    /* Like a clickable card, a linked table's rows take half the usual hover fill, so the header still stands out. */
+    &:is(a, button):not(
+            :disabled,
+            [data-disabled],
+            [aria-disabled='true']
+        ):hover
+        > .fi-in-key-value
+        tbody
+        :is(th, td) {
+        background-color: color-mix(
+            in oklab,
+            var(--fi-hover-fill) 50%,
+            transparent
+        );
+    }
+
+    & > .fi-in-key-value tbody :is(th, td) {
+        transition: background-color var(--fi-motion-duration)
+            var(--fi-motion-easing);
+    }
+}
+
 .fi-in-key-value {
     @apply rounded-fi-surface bg-fi-surface w-full table-fixed border-separate border-spacing-0 overflow-hidden text-start;
 
