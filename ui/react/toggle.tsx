@@ -62,8 +62,8 @@ export function ToggleField(
     const invalid = validationMessages(field.error).length > 0
     const isInline = inline && !props.inlineLabel && !props.hiddenLabel
     const isOn = field.value === true
-    // Off without a color, the track takes the light `--fi-toggle-off-bg` instead.
-    const color = isOn ? onColor : offColor
+    // Off without a color, the track takes the light `--fi-toggle-off-bg` instead. An expression may give `''` for none.
+    const color = isOn ? onColor : offColor || null
     const colorReference = useComponentColor(color, trackColors)
     const icon = isOn ? onIcon : offIcon
 

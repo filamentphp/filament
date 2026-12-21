@@ -15,7 +15,7 @@ function toggle(name, label, props = {}) {
             onIcon: null,
             offIcon: null,
             onColor: 'primary',
-            offColor: 'gray',
+            offColor: null,
             ...props,
         },
     }
@@ -245,4 +245,44 @@ test('`Toggle` keeps its thumb distinguishable from semantic and authored tracks
             )
             .toBeGreaterThanOrEqual(3)
     }
+})
+
+test('`Toggle` draws an unset off color as a light neutral, apart from an explicit `gray`', async (context) => {
+    const page = await schemaPage(context, [
+        form({ unset: false, gray: false, empty: false, flag: false }, [
+            toggle('unset', 'Unset'),
+            toggle('gray', 'Gray', { offColor: 'gray' }),
+            {
+                ...toggle('empty', 'Empty'),
+                expressions: {
+                    offColor: {
+                        if: [
+                            { eq: [{ state: 'flag' }, { value: true }] },
+                            { value: 'danger' },
+                            { value: '' },
+                        ],
+                    },
+                },
+            },
+            toggle('flag', 'Flag'),
+        ]),
+    ])
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const unset = page.getByRole('switch', { name: 'Unset', exact: true })
+    const gray = page.getByRole('switch', { name: 'Gray', exact: true })
+    const empty = page.getByRole('switch', { name: 'Empty', exact: true })
+    const light = await unset.evaluate(
+        (element) => getComputedStyle(element).backgroundColor,
+    )
+    await expect(gray).toContainClass('fi-color')
+    await expect(gray).not.toHaveCSS('background-color', light)
+    await expect(unset).not.toContainClass('fi-color')
+    await expect(empty).not.toContainClass('fi-color')
+    await expect(empty).toHaveCSS('background-color', light)
+
+    await unset.press('Space')
+    await expect(unset).toContainClass('fi-color')
+    await unset.press('Space')
+    await expect(unset).not.toContainClass('fi-color')
+    await expect(unset).toHaveCSS('background-color', light)
 })
