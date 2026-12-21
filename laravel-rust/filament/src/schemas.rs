@@ -11,6 +11,7 @@ mod fieldset;
 mod hint;
 mod icon;
 mod icon_button;
+mod image;
 mod layout;
 mod link;
 mod modal;
@@ -56,6 +57,7 @@ pub use hint::IntoHintAction;
 pub(crate) use hint::actions_slot;
 pub use icon::Icon;
 pub use icon_button::IconButton;
+pub use image::{Image, ImageDimension};
 pub(crate) use layout::SchemaLayout;
 pub(crate) use layout::Spacing;
 pub use layout::{Breakpoint, Responsive, Span};
@@ -1505,7 +1507,10 @@ impl CustomComponent {
                         || character == b'-'),
             "invalid slot name"
         );
-        if matches!(self.kind.as_str(), "text-entry" | "repeatable-entry") {
+        if matches!(
+            self.kind.as_str(),
+            "text-entry" | "repeatable-entry" | "key-value-entry"
+        ) {
             assert!(
                 matches!(
                     name,

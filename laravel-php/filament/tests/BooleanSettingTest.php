@@ -65,7 +65,7 @@ function acceptsBooleanExpression(ReflectionParameter $parameter): bool
 
 function makeBooleanSettingOwner(string $class): Component | Surface
 {
-    $owner = new ReflectionMethod($class, 'make')->getNumberOfRequiredParameters() ? $class::make('probe') : $class::make();
+    $owner = $class::make(...array_fill(0, new ReflectionMethod($class, 'make')->getNumberOfRequiredParameters(), 'probe'));
 
     if ($owner instanceof Section) {
         $owner->key('section');

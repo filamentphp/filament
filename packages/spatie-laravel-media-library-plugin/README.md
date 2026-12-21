@@ -51,7 +51,7 @@ SpatieMediaLibraryFileUpload::make('avatar')
 
 ### Configuring the storage disk and directory
 
-By default, files will be uploaded to the storage disk defined in the [Filament configuration file](https://filamentphp.com/docs/forms/installation#publishing-configuration), which is `local` by default. You can also set the `FILESYSTEM_DISK` environment variable to change this. This is to ensure consistency between all Filament packages. Spatie's disk configuration will not be used, unless you [define a disk for a registered collection](https://spatie.be/docs/laravel-medialibrary/working-with-media-collections/defining-media-collections#content-using-a-specific-disk).
+By default, files will be uploaded to the storage disk defined in the [Filament configuration file](https://filamentphp.com/docs/introduction/installation#publishing-configuration), which is `local` by default. You can also set the `FILESYSTEM_DISK` environment variable to change this. This is to ensure consistency between all Filament packages. Spatie's disk configuration will not be used, unless you [define a disk for a registered collection](https://spatie.be/docs/laravel-medialibrary/working-with-media-collections/defining-media-collections#content-using-a-specific-disk).
 
 Alternatively, you can manually set the disk with the `disk()` method:
 
@@ -364,7 +364,7 @@ use Filament\Infolists\Components\SpatieMediaLibraryImageEntry;
 SpatieMediaLibraryImageEntry::make('avatar')
 ```
 
-The media library image entry supports all the customization options of the [original image entry](https://filamentphp.com/docs/infolists/entries/image).
+The media library image entry supports all the customization options of the [original image entry](https://filamentphp.com/docs/infolists/image-entry).
 
 ### Passing a collection
 

@@ -16,6 +16,104 @@ You may change the text's content using `content()`, or clear it with `content(n
 
 <DynamicSetting language="php" methods="content()" expressions="browser" />
 
+## Showing an image
+
+Use `Image` to display a URL without binding it to a record value. Provide meaningful alt text for an informative image:
+
+```php
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/office.jpg', 'The reception desk at our London office');
+```
+
+Only provide URLs the current user may access; hiding an image or knowing its URL never grants permission to read a private file, so its serving endpoint must enforce authorization. The browser accepts relative, HTTP(S), `blob:` and `data:image/` URLs, and does not render other URL schemes.
+
+Pass an empty alt string for a purely decorative image. Decorative images have no accessible name or tooltip and do not enter the keyboard tab order:
+
+```php
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/pattern.png', '');
+```
+
+You may replace the URL and alt text using `url()` and `alt()`.
+
+<DynamicSetting language="php" methods="url() alt()" expressions="browser" />
+
+### Sizing an image
+
+Images default to a height of `8rem` and automatic width. Set dimensions in integer pixels or CSS lengths; `imageSize()` sets both dimensions, and `imageWidth(null)` or `imageHeight(null)` restores the respective default:
+
+```php
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/office.jpg', 'Our London office')
+    ->imageWidth(320)
+    ->imageHeight('auto');
+```
+
+The image keeps its natural proportions inside its box. Set the height to `auto` when the width should determine its proportional height.
+
+<DynamicSetting language="php" methods="imageWidth() imageHeight() imageSize()" expressions="browser" />
+
+### Aligning an image
+
+Images align to the start by default. Use `alignCenter()`, `alignEnd()`, `alignStart()`, `alignLeft()` or `alignRight()`, or pass an `Alignment` to `alignment()`:
+
+```php
+use Filament\Alignment;
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/office.jpg', 'Our London office')
+    ->alignment(Alignment::Center);
+```
+
+Images follow the text direction: left aligns like start, and right like end.
+
+Each alignment shortcut accepts a boolean or callback condition; a false condition restores start alignment.
+
+<DynamicSetting language="php" methods="alignment()" expressions="browser" />
+
+### Adding a tooltip to an image
+
+Use `tooltip()` for additional information on hover and keyboard focus. The tooltip describes the image without replacing its alt text; an identical tooltip is omitted to avoid repeating its name. `tooltip(null)` clears it:
+
+```php
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/office.jpg', 'Our London office')
+    ->tooltip('Open Monday to Friday');
+```
+
+<DynamicSetting language="php" methods="tooltip()" expressions="browser" />
+
+### Displaying an avatar
+
+Use `circular()` with equal dimensions for a circular avatar. Circular images crop to fill their box; `circular(false)` restores the ordinary image:
+
+```php
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/ada.jpg', 'Ada Lovelace')
+    ->imageSize(64)
+    ->circular();
+```
+
+<DynamicSetting language="php" methods="circular()" expressions="browser" />
+
+### Adding image attributes
+
+Use `extraAttributes()` for classes and safe HTML attributes, including `srcset` and `sizes` for responsive images. Image settings control the source, dimensions and accessible name; event handlers and attributes that override those settings are ignored:
+
+```php
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/office.jpg', 'Our London office')
+    ->extraAttributes(['loading' => 'lazy', 'data-office' => 'london']);
+```
+
+Custom components may send the same [`ImageProps`](../../../ui/docs/03-custom-components.md) and use the exported React `Image` component.
+
 ## Rendering HTML
 
 Pass an `HtmlString` to `make()` or `content()` to include links and emphasis:

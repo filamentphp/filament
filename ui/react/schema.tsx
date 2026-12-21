@@ -40,11 +40,13 @@ import {
 import { EmptyState } from './empty-state'
 import { FileUpload } from './file-upload'
 import { Fieldset } from './fieldset'
+import { Image } from './image'
 import { Form, FormContext, LocalFieldContext, useFieldState } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
 import { HiddenField } from './hidden'
 import { withAttributes } from './input-attributes'
+import { KeyValueEntry } from './infolists/key-value-entry'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
@@ -122,6 +124,7 @@ export const builtInRenderers: {
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
     icon: (props: SchemaComponentProps['icon']) => <SchemaIcon {...props} />,
+    image: (props: SchemaComponentProps['image']) => <Image {...props} />,
     'footer-action': (props: SchemaComponentProps['footer-action']) => (
         <FooterAction {...props} />
     ),
@@ -150,6 +153,14 @@ export const builtInRenderers: {
             { children, schema }: ComponentRendererContext,
         ) => <RepeatableItem schema={schema}>{children}</RepeatableItem>,
         { hideWhenEmpty: true, scopesIds: true },
+    ),
+    'key-value-entry': (
+        props: SchemaComponentProps['key-value-entry'],
+        { children, slots },
+    ) => (
+        <KeyValueEntry {...props} slots={slots}>
+            {children}
+        </KeyValueEntry>
     ),
     table: Object.assign(
         ((props, { key, schema }) => (

@@ -31,6 +31,8 @@ export type {
     HeadingLevel,
     HiddenSchemaComponent,
     IconSize,
+    KeyValueEntryProps,
+    KeyValueRow,
     LocalItems,
     MethodResponse,
     NavigationItem,
@@ -58,12 +60,14 @@ export type {
     TextInputFieldProps,
     CheckboxFieldProps,
     TextProps,
+    ImageProps,
     TextSize,
     FontWeight,
     UnorderedListProps,
     UploadFile,
 } from '../core/contract'
 export { UploadError } from '../core/upload'
+export { Image } from './image'
 export { FileUpload } from './file-upload'
 export { useUpload } from './upload'
 export { canCloneFiles } from './upload-queue'
@@ -103,6 +107,7 @@ export { TextColumn } from './table'
 export { Text } from './text'
 export { SchemaIcon } from './schema-icon'
 export { Entry, EntryLayout } from './infolists/entry'
+export { KeyValueEntry } from './infolists/key-value-entry'
 export { RepeatableEntry } from './infolists/repeatable-entry'
 export { RepeatableTable, RepeatableTableCells } from './repeatable-table'
 export { TextEntry } from './infolists/text-entry'

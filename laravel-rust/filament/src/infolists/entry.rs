@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use super::key_value_entry::KeyValueSettings;
 use super::text_entry::{DateFormat, TextSettings};
 use super::{Presentation, subject_value};
 use crate::actions::Action;
@@ -45,6 +46,7 @@ impl Entry {
                 open_url_in_new_tab: false.into(),
                 tooltip_date: None,
                 text: None,
+                key_value: None,
             },
         }
     }
@@ -223,6 +225,10 @@ impl Entry {
     pub fn open_url_in_new_tab(mut self, open: impl Into<Prop<bool>>) -> Self {
         self.settings.open_url_in_new_tab = open.into();
         self
+    }
+
+    pub(super) fn key_value_mut(&mut self) -> &mut KeyValueSettings {
+        Arc::make_mut(self.settings.key_value.get_or_insert_default())
     }
 
     pub(super) fn text_mut(&mut self) -> &mut TextSettings {
@@ -564,6 +570,7 @@ pub(super) struct Settings {
     pub(super) url: Prop<String>,
     pub(super) open_url_in_new_tab: Prop<bool>,
     text: Option<Arc<TextSettings>>,
+    key_value: Option<Arc<KeyValueSettings>>,
 }
 
 impl Settings {
@@ -607,7 +614,7 @@ impl Settings {
                 state = Value::Null;
             }
         }
-        if self.text.is_none() {
+        if self.text.is_none() && self.key_value.is_none() {
             ensure_scalar(&state)?;
         }
 
@@ -619,9 +626,10 @@ impl Settings {
     }
 
     async fn normalize(&self, state: Value, context: &Context) -> laravel::Result<Value> {
-        match &self.text {
-            Some(text) => text.normalize(state, context).await,
-            None => Ok(state),
+        match (&self.text, &self.key_value) {
+            (Some(text), _) => text.normalize(state, context).await,
+            (None, Some(_)) => KeyValueSettings::normalize(state),
+            (None, None) => Ok(state),
         }
     }
 
@@ -664,10 +672,11 @@ impl Settings {
         context.entry_state = Some(Arc::clone(&state));
 
         // Text formatted on the server can't follow the state in the browser.
-        let displays_state = self
-            .text
-            .as_ref()
-            .is_none_or(|text| text.can_display_state_in_browser());
+        let displays_state = self.key_value.is_none()
+            && self
+                .text
+                .as_ref()
+                .is_none_or(|text| text.can_display_state_in_browser());
         if displays_state
             && let Some((mut source, mut fallback)) =
                 self.state_expression(context.container_levels(), state_path, used_default)
@@ -694,13 +703,17 @@ impl Settings {
         if let Some(text) = &self.text {
             return text.props(props, context, &state, self).await;
         }
-        props
+        let props = props
             .prop_map("tooltip", &self.tooltip, context, non_empty)
             .await?
             .prop_map("url", &self.url, context, non_empty)
             .await?
             .prop("openUrlInNewTab", &self.open_url_in_new_tab, context)
-            .await
+            .await?;
+        match &self.key_value {
+            Some(key_value) => key_value.props(props, context, &state).await,
+            None => Ok(props),
+        }
     }
 }
 

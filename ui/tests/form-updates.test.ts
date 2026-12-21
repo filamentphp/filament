@@ -1749,6 +1749,34 @@ test('an operation refusal leaves pending hooks and their original values for th
     await retry
 })
 
+test('a CSRF token mismatch keeps a conflict-protected draft available to retry', async () => {
+    for (const error of [
+        new MethodError('Expired', 419),
+        new MethodError('Expired', 403, { csrfTokenMismatch: true }),
+    ]) {
+        const form = harness({ title: 'Before' }, [], undefined, 'baseline')
+        form.set('title', 'Draft')
+        const submit = form.updates.submit()
+        await tick()
+        form.requests[0].reject(error)
+        await assert.rejects(submit, error)
+
+        assert.equal(form.review(), undefined)
+        assert.deepEqual(form.values(), { title: 'Draft' })
+        assert.deepEqual(form.reports, [error])
+        assert.match(failureMessage(error), /expired\. Reload/)
+
+        const retry = form.updates.submit()
+        await tick()
+        assert.equal(form.requests[1].request.editBaseline, 'baseline')
+        form.requests[1].resolve({
+            result: null,
+            submitted: { state: { title: 'Draft' }, schema: [] },
+        })
+        await retry
+    }
+})
+
 for (const denial of [401, 403, 404, 'unavailable']) {
     test(`a ${denial} save refusal removes the form and stops queued and later writes`, async () => {
         const form = harness({ title: 'Private' }, [], undefined, 'baseline')

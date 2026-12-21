@@ -31,7 +31,9 @@
 @import './empty-state.css' layer(filament.components);
 @import './text.css' layer(filament.components);
 @import './schema-icon.css' layer(filament.components);
+@import './image.css' layer(filament.components);
 @import './entry.css' layer(filament.components);
 @import './repeatable-table.css' layer(filament.components);
+@import './key-value-entry.css' layer(filament.components);
 @import './table.css' layer(filament.components);
 @import './unordered-list.css' layer(filament.components);

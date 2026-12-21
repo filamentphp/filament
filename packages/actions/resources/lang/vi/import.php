@@ -63,12 +63,12 @@ return [
 
         'max_rows' => [
             'title' => 'Tệp CSV đã tải lên quá lớn',
-            'body' => 'Bạn không thể nhập nhiều hơn 1 hàng cùng một lúc.|Bạn không thể nhập nhiều hơn :count hàng cùng một lúc.',
+            'body' => 'Bạn không thể nhập nhiều hơn :count hàng cùng một lúc.',
         ],
 
         'started' => [
             'title' => 'Quá trình nhập đã bắt đầu',
-            'body' => 'Quá trình nhập của bạn đã bắt đầu và sẽ xử lý 1 hàng trong nền.|Quá trình nhập của bạn đã bắt đầu và sẽ xử lý :count hàng trong nền.',
+            'body' => 'Quá trình nhập của bạn đã bắt đầu và sẽ xử lý :count hàng trong nền.',
         ],
 
     ],

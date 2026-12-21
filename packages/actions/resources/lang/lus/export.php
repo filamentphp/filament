@@ -76,7 +76,7 @@ return [
 
         'max_rows' => [
             'title' => 'Dah chhuah tum hi a lian lutuk',
-            'body' => 'Vawikhatah row 1 ai a tam a dah chhuah theiloh.|Vawikhatah rows :count ai a tam a dah chhuah theiloh',
+            'body' => 'Vawikhatah rows :count ai a tam a dah chhuah theiloh',
         ],
 
         'no_columns' => [
@@ -86,7 +86,7 @@ return [
 
         'started' => [
             'title' => 'Dah chhuah a intan e',
-            'body' => 'I dah chhuah a intan a, row 1 background ah a insiam ang. A zawh hunah download link awmna nen hriattîrna i dawng ang.|I dahchhuah a intan a, rows :count background ah a insiam ang. A zawh hunah download link awmna nen hriattîrna i dawng ang.',
+            'body' => 'I dahchhuah a intan a, rows :count background ah a insiam ang. A zawh hunah download link awmna nen hriattîrna i dawng ang.',
         ],
 
     ],

@@ -135,6 +135,7 @@ export interface SchemaComponentProps {
     }
     text: TextProps
     icon: SchemaIconProps
+    image: ImageProps
     button: ActionProps
     /** A footer position for an action or group rendered against a local form. */
     'footer-action': { form: string; action: string }
@@ -142,6 +143,7 @@ export interface SchemaComponentProps {
     'text-entry': TextEntryProps
     'repeatable-entry': RepeatableEntryProps
     'repeatable-item': Record<string, never>
+    'key-value-entry': KeyValueEntryProps
     table: TableProps
     'text-column': TextColumnProps
     'unordered-list': UnorderedListProps
@@ -667,6 +669,19 @@ export interface TextProps {
     copyMessage?: string | null
 }
 
+/** A standalone image, independent of record or form state. */
+export interface ImageProps {
+    extraAttributes?: ExtraAttributes
+    url: string
+    /** Meaningful alternative text, or empty text for a decorative image. */
+    alt: string
+    imageWidth: number | string | null
+    imageHeight: number | string | null
+    alignment: Alignment
+    tooltip: string | null
+    circular: boolean
+}
+
 /** The label and empty state shared by scalar and collection entries. */
 export interface EntryLabelProps extends HintProps {
     label: string
@@ -762,6 +777,23 @@ export interface RepeatableEntryProps extends EntryLabelProps {
     contained: boolean
     /** One heading per immediate component in the item schema, including hidden cells. */
     table: TableColumn[] | null
+}
+
+/**
+ * A labelled table of named values, sent with a `null` state. An empty `rows`
+ * displays the placeholder.
+ */
+export interface KeyValueEntryProps extends EntryProps {
+    keyLabel: string
+    valueLabel: string
+    /** In the server's order. Nested values arrive as JSON text. */
+    rows: KeyValueRow[]
+}
+
+/** One named value, in the order the server sends it. */
+export interface KeyValueRow {
+    key: string
+    value: string | number | boolean | null
 }
 
 export interface TableColumn {

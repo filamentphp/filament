@@ -19,7 +19,7 @@ trait HasEntrySlots
     {
         $type = $this->getType();
 
-        if (in_array($type, ['text-entry', 'repeatable-entry'], true)
+        if (in_array($type, ['text-entry', 'repeatable-entry', 'key-value-entry'], true)
             && ! in_array($name, ['aboveLabel', 'belowLabel', 'beforeLabel', 'afterLabel', 'aboveContent', 'belowContent', 'beforeContent', 'afterContent'], true)
             && ! ($type === 'text-entry' && in_array($name, ['prefixActions', 'suffixActions'], true))) {
             throw new LogicException("Unsupported slot [{$name}] on [{$type}].");

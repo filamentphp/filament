@@ -1,0 +1,22 @@
+.fi-sc-image {
+    @apply rounded-fi block max-w-full object-contain;
+
+    &.fi-align-start,
+    &.fi-align-left {
+        @apply me-auto;
+    }
+    &.fi-align-center {
+        @apply mx-auto;
+    }
+    &.fi-align-end,
+    &.fi-align-right {
+        @apply ms-auto;
+    }
+    &.fi-circular {
+        @apply rounded-full object-cover;
+    }
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+}

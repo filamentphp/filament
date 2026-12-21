@@ -3,6 +3,7 @@ import type { MethodResponse } from '../core/contract'
 /** A method call the server refused or failed, with its HTTP `status`. */
 export class MethodError extends Error {
     readonly status: number
+    readonly csrfTokenMismatch: boolean
     /** The operation was refused, but the edited record is still available. */
     readonly operationRefused: boolean
     readonly redirected: boolean
@@ -10,10 +11,16 @@ export class MethodError extends Error {
     constructor(
         message: string,
         status: number,
-        options: { operationRefused?: boolean; redirected?: boolean } = {},
+        options: {
+            csrfTokenMismatch?: boolean
+            operationRefused?: boolean
+            redirected?: boolean
+        } = {},
     ) {
         super(message)
         this.status = status
+        this.csrfTokenMismatch =
+            status === 419 || (options.csrfTokenMismatch ?? false)
         this.operationRefused = options.operationRefused ?? false
         this.redirected = options.redirected ?? false
     }

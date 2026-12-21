@@ -278,7 +278,7 @@ func (e *EntryLabelBase[Self]) Slot[V SlotContent](name string, components V) Se
 	case "aboveLabel", "belowLabel", "beforeLabel", "afterLabel", "aboveContent", "belowContent", "beforeContent", "afterContent":
 	default:
 		kind := any(e.self).(Component).Node().Type
-		if kind == "repeatable-entry" || (kind == "text-entry" && name != "prefixActions" && name != "suffixActions") {
+		if kind == "repeatable-entry" || kind == "key-value-entry" || (kind == "text-entry" && name != "prefixActions" && name != "suffixActions") {
 			panic(fmt.Sprintf("filament: unsupported slot [%s] on [%s]", name, kind))
 		}
 	}

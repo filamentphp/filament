@@ -304,7 +304,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'Editing SVG files is not recommended as it can result in quality loss when scaling.\n Are you sure you want to continue?',
+                    'confirmation' => "Editing SVG files is not recommended as it can result in quality loss when scaling.\n Are you sure you want to continue?",
                     'disabled' => 'Editing SVG files is disabled as it can result in quality loss when scaling.',
                 ],
 

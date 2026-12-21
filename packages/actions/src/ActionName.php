@@ -10,7 +10,9 @@ use Stringable;
 #[Attribute]
 class ActionName implements Stringable
 {
-    public function __construct(protected string $name) {}
+    public function __construct(
+        protected string $name,
+    ) {}
 
     public function __toString(): string
     {

@@ -315,6 +315,124 @@ Icon::new(Heroicon::Clock)
 
 <DynamicSetting language="rust" methods="tooltip()" expressions="browser" />
 
+## Showing an image
+
+You may display an image using `Image::new()`, passing its URL and alternative text. Pass `""` as the alternative text for a decorative image:
+
+```rust
+use filament::schemas::Image;
+
+Image::new("/images/team.png", "The team outside the office")
+```
+
+Only provide URLs the current user may access; hiding an image or knowing its URL never grants permission to read a private file, so its serving endpoint must enforce authorization. The browser accepts relative, HTTP(S), `blob:` and `data:image/` URLs, and does not render other URL schemes.
+
+You may replace these values using `url()` and `alt()`. Validate URLs derived from untrusted input before passing them to the component.
+
+<DynamicSetting language="rust" methods="url() alt()" expressions="browser" />
+
+### Sizing an image
+
+You may set the image's width and height using `image_width()` and `image_height()`. Pass a `u32` for pixels or a CSS string:
+
+```rust
+use filament::schemas::Image;
+
+Image::new("/images/team.png", "The team outside the office")
+    .image_width(240)
+    .image_height("auto")
+```
+
+The default width is automatic and the default height is `8rem`. Use `without_image_width()` and `without_image_height()` to restore these defaults. A callback restores them by returning `"auto"` for the width or `"8rem"` for the height.
+
+You may set both dimensions using `image_size()`. A later width or height replaces only that dimension:
+
+```rust
+use filament::schemas::Image;
+
+Image::new("/images/avatar.png", "Alex Morgan")
+    .image_size(48)
+    .image_width(64)
+```
+
+<DynamicSetting language="rust" methods="image_width() image_height() image_size()" expressions="browser" />
+
+Dimension callbacks return `ImageDimension`, which converts from a `u32` or a string:
+
+```rust
+use filament::Context;
+use filament::schemas::Image;
+
+Image::new("/images/team.png", "The team outside the office")
+    .image_width(|context: Context| async move {
+        Ok(if context.get("compact") == true {
+            120_u32.into()
+        } else {
+            "100%".into()
+        })
+    })
+```
+
+### Aligning an image
+
+You may align an image using `alignment()`, or the `align_start()`, `align_center()`, `align_end()`, `align_left()` and `align_right()` shortcuts. The default alignment is `Alignment::Start`:
+
+```rust
+use filament::schemas::Image;
+
+Image::new("/images/team.png", "The team outside the office")
+    .align_center()
+```
+
+Images follow the text direction: left aligns like start, and right like end.
+
+<DynamicSetting language="rust" methods="alignment()" expressions="browser" />
+
+### Making an image circular
+
+You may display a circular image using `circular(true)`. Pass `false` to undo it:
+
+```rust
+use filament::schemas::Image;
+
+Image::new("/images/avatar.png", "Alex Morgan")
+    .image_size(48)
+    .circular(true)
+```
+
+<DynamicSetting language="rust" methods="circular()" expressions="browser" />
+
+### Adding a tooltip to an image
+
+You may add a tooltip using `tooltip()`, and remove it using `without_tooltip()`. Decorative images and tooltips matching the alternative text don't show a tooltip. Don't put information the user needs only in a tooltip:
+
+```rust
+use filament::schemas::Image;
+
+Image::new("/images/team.png", "The team outside the office")
+    .tooltip("Taken at the launch")
+```
+
+<DynamicSetting language="rust" methods="tooltip()" expressions="browser" />
+
+### Adding image attributes
+
+Use `extra_attributes()` for classes and safe HTML attributes, including `srcset` and `sizes` for responsive images. Image settings control the source, dimensions and accessible name; event handlers and attributes that override those settings are ignored:
+
+```rust
+use std::collections::BTreeMap;
+use filament::schemas::Image;
+use serde_json::json;
+
+Image::new("/images/office.jpg", "Our London office")
+    .extra_attributes(BTreeMap::from([
+        ("loading".into(), json!("lazy")),
+        ("data-office".into(), json!("london")),
+    ]))
+```
+
+Custom components may send the same [`ImageProps`](../../../ui/docs/03-custom-components.md#reusing-standalone-images) and use the exported React `Image` component.
+
 ## Showing an unordered list
 
 You may show a bulleted list using `UnorderedList::new()`. Each string becomes a [`Text`](#introduction) component:

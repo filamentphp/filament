@@ -29,6 +29,7 @@ Filament provides these components:
 - [Infolist entries](../infolists/overview) display labelled, read-only values.
 - [Text](primes) shows a paragraph.
 - [Icons](primes#showing-an-icon) display a single icon with an optional tooltip.
+- [Images](primes#showing-an-image) display a URL with informative or decorative alt text.
 - [Unordered lists](primes#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 

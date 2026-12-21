@@ -242,7 +242,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'Redigering av SVG filer er ikke anbefalt da det kan resultere i tap av kvalitet ved skalering.\n Er du sikker på at du vil fortsette?',
+                    'confirmation' => "Redigering av SVG filer er ikke anbefalt da det kan resultere i tap av kvalitet ved skalering.\n Er du sikker på at du vil fortsette?",
                     'disabled' => 'Redigering av SVG filer er deaktivert da det kan føre til tap av kvalitet ved skalering.',
                 ],
 

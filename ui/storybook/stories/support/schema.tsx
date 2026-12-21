@@ -3,6 +3,7 @@ import {
     type ActionProps,
     type AffixProps,
     type CustomSchemaComponent,
+    type EntryProps,
     type FieldProps,
     type FormValue,
     type LocalItems,
@@ -399,6 +400,30 @@ export const text = (
         ...props,
     })
 
+export function imageProps(
+    url: string,
+    alt: string,
+    props: Partial<Props<'image'>> = {},
+): Props<'image'> {
+    return {
+        url,
+        alt,
+        imageWidth: null,
+        imageHeight: '8rem',
+        alignment: 'start',
+        tooltip: null,
+        circular: false,
+        ...props,
+    }
+}
+
+export const image = (
+    url: string,
+    alt: string,
+    props: Partial<Props<'image'>> = {},
+    extra: Extra = {},
+) => component('image', imageProps(url, alt, props), extra)
+
 export function repeaterProps(
     name: string,
     label: string,
@@ -509,21 +534,25 @@ export const schemaIcon = (
     extra: Extra = {},
 ) => component('icon', { icon, color: 'primary', ...props }, extra)
 
+const entryDefaults = {
+    hiddenLabel: false,
+    inlineLabel: false,
+    alignment: 'start',
+    tooltip: null,
+    url: null,
+    openUrlInNewTab: false,
+} satisfies Partial<EntryProps>
+
 export function textEntryProps(
     label: string,
     state: Props<'text-entry'>['state'],
     props: Partial<Props<'text-entry'>> = {},
 ): Props<'text-entry'> {
     return {
+        ...entryDefaults,
         label,
         state,
         placeholder: null,
-        hiddenLabel: false,
-        inlineLabel: false,
-        alignment: 'start',
-        tooltip: null,
-        url: null,
-        openUrlInNewTab: false,
         ...props,
     }
 }
@@ -534,6 +563,30 @@ export const textEntry = (
     props: Partial<Props<'text-entry'>> = {},
     extra: Extra = {},
 ) => component('text-entry', textEntryProps(label, state, props), extra)
+
+export function keyValueEntryProps(
+    label: string,
+    rows: Props<'key-value-entry'>['rows'],
+    props: Partial<Props<'key-value-entry'>> = {},
+): Props<'key-value-entry'> {
+    return {
+        ...entryDefaults,
+        label,
+        state: null,
+        placeholder: 'No entries',
+        keyLabel: 'Key',
+        valueLabel: 'Value',
+        rows,
+        ...props,
+    }
+}
+
+export const keyValueEntry = (
+    label: string,
+    rows: Props<'key-value-entry'>['rows'],
+    props: Partial<Props<'key-value-entry'>> = {},
+    extra: Extra = {},
+) => component('key-value-entry', keyValueEntryProps(label, rows, props), extra)
 
 /** A formatted value of a `text-entry`'s `items`, with no decorations unless given. */
 export function entryItem(

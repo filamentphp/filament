@@ -541,6 +541,65 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "image"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ImageProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "button"
                         },
                         "key": {
@@ -879,6 +938,65 @@
                             "additionalProperties": {
                                 "not": {}
                             }
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "key-value-entry"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/KeyValueEntryProps"
                         },
                         "expressions": {
                             "type": "object",
@@ -2770,6 +2888,58 @@
                 "2xl"
             ]
         },
+        "ImageProps": {
+            "type": "object",
+            "properties": {
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "alt": {
+                    "type": "string",
+                    "description": "Meaningful alternative text, or empty text for a decorative image."
+                },
+                "imageWidth": {
+                    "type": [
+                        "number",
+                        "string",
+                        "null"
+                    ]
+                },
+                "imageHeight": {
+                    "type": [
+                        "number",
+                        "string",
+                        "null"
+                    ]
+                },
+                "alignment": {
+                    "$ref": "#/definitions/Alignment"
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "circular": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "url",
+                "alt",
+                "imageWidth",
+                "imageHeight",
+                "alignment",
+                "tooltip",
+                "circular"
+            ],
+            "additionalProperties": false,
+            "description": "A standalone image, independent of record or form state."
+        },
         "ActionProps": {
             "type": "object",
             "properties": {
@@ -3648,6 +3818,148 @@
                 "end"
             ],
             "description": "Where a table column's cells sit vertically."
+        },
+        "KeyValueEntryProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "inlineLabel": {
+                    "type": "boolean"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry's displayed value."
+                },
+                "extraEntryWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the entry wrapper around the label and content."
+                },
+                "state": {
+                    "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                    ],
+                    "description": "Includes any default. Only null displays the placeholder."
+                },
+                "alignment": {
+                    "$ref": "#/definitions/Alignment"
+                },
+                "tooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "emptyTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Replaces `tooltip` while the entry displays its placeholder."
+                },
+                "url": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
+                },
+                "keyLabel": {
+                    "type": "string"
+                },
+                "valueLabel": {
+                    "type": "string"
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/KeyValueRow"
+                    },
+                    "description": "In the server's order. Nested values arrive as JSON text."
+                }
+            },
+            "required": [
+                "alignment",
+                "hiddenLabel",
+                "inlineLabel",
+                "keyLabel",
+                "label",
+                "openUrlInNewTab",
+                "placeholder",
+                "rows",
+                "state",
+                "tooltip",
+                "url",
+                "valueLabel"
+            ],
+            "additionalProperties": false,
+            "description": "A labelled table of named values, sent with a `null` state. An empty `rows` displays the placeholder."
+        },
+        "KeyValueRow": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "key",
+                "value"
+            ],
+            "additionalProperties": false,
+            "description": "One named value, in the order the server sends it."
         },
         "TableProps": {
             "type": "object",
@@ -5672,12 +5984,14 @@
                             "slot",
                             "text",
                             "icon",
+                            "image",
                             "button",
                             "footer-action",
                             "action-group",
                             "text-entry",
                             "repeatable-entry",
                             "repeatable-item",
+                            "key-value-entry",
                             "table",
                             "text-column",
                             "unordered-list",
@@ -5997,6 +6311,9 @@
                 "icon": {
                     "$ref": "#/definitions/SchemaIconProps"
                 },
+                "image": {
+                    "$ref": "#/definitions/ImageProps"
+                },
                 "button": {
                     "$ref": "#/definitions/ActionProps"
                 },
@@ -6031,6 +6348,9 @@
                     "additionalProperties": {
                         "not": {}
                     }
+                },
+                "key-value-entry": {
+                    "$ref": "#/definitions/KeyValueEntryProps"
                 },
                 "table": {
                     "$ref": "#/definitions/TableProps"
@@ -6081,12 +6401,14 @@
                 "slot",
                 "text",
                 "icon",
+                "image",
                 "button",
                 "footer-action",
                 "action-group",
                 "text-entry",
                 "repeatable-entry",
                 "repeatable-item",
+                "key-value-entry",
                 "table",
                 "text-column",
                 "unordered-list",

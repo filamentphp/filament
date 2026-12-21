@@ -626,6 +626,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceSectionCollapse(),
 		conformanceUnorderedList(),
 		conformanceTextPresentation(),
+		conformanceImages(),
 		conformanceEmptyStates(),
 		conformanceIcons(),
 		optionPredicatesConformancePage(),
@@ -642,6 +643,7 @@ func conformanceFixture() *filament.Panel {
 		entriesConformancePage(),
 		textEntriesConformancePage(),
 		repeatableEntriesConformancePage(),
+		keyValueEntriesConformancePage(),
 		tablesConformancePage(),
 		formSettingsConformancePage(),
 		filament.NewPage("protected-defaults").Content([]filament.Component{
@@ -3101,6 +3103,25 @@ func formSettingsConformancePage() *filament.Page {
 		form("concealed").Hidden(true),
 		form("absent").Visible(false),
 		form("locked").Disabled(true),
+	})
+}
+
+func conformanceImages() *filament.Page {
+	return filament.NewPage("schema-images").Content([]filament.Component{
+		schemas.NewImage("/images/banner.png", "Team at the launch").Key("banner"),
+		schemas.NewImage("/images/texture.png", "").Key("decoration").
+			ImageSize(48).Circular(true).AlignCenter(),
+		forms.NewForm("images").Schema([]filament.Component{
+			forms.NewTextInput("title").Default("North").Live(true),
+			schemas.NewImage(func(ctx *filament.Context) (string, error) {
+				return "/images/" + ctx.String("title") + ".png", nil
+			}, func(ctx *filament.Context) (string, error) {
+				return ctx.String("title") + " office", nil
+			}).Key("dynamic").ImageWidth(240).ImageHeight("auto").AlignEnd().
+				Tooltip(func(ctx *filament.Context) (string, error) {
+					return ctx.String("title") + " details", nil
+				}).ExtraAttributes(map[string]string{"data-image": "office"}),
+		}),
 	})
 }
 
