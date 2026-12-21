@@ -39,6 +39,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page) *filament.Pa
 				Subheading("Your workspace at a glance."),
 			pages.Sections(),
 			pages.EmptyStates(),
+			pages.Icons(),
 			pages.Contact(),
 			pages.Publishing(),
 			pages.Teams(),
