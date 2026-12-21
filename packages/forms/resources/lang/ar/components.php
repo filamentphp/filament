@@ -5,6 +5,12 @@ declare(strict_types=1);
 return [
 
     'builder' => [
+        'reordering' => [
+            'item' => 'وحدة',
+            'position' => ':label، الموضع :position من :count',
+            'moved' => 'تم نقل :label إلى الموضع :position من :count',
+        ],
+
         'actions' => [
             'clone' => [
                 'label' => 'نسخ',
@@ -106,6 +112,8 @@ return [
     ],
 
     'file_upload' => [
+        'placeholder' => 'لم يتم رفع أي ملفات',
+
         'editor' => [
             'actions' => [
                 'cancel' => [
@@ -249,6 +257,14 @@ return [
                 'label' => 'حذف صف',
             ],
 
+            'move_down' => [
+                'label' => 'تحريك لأسفل',
+            ],
+
+            'move_up' => [
+                'label' => 'تحريك لأعلى',
+            ],
+
             'reorder' => [
                 'label' => 'إعادة ترتيب الصف',
             ],
@@ -272,6 +288,12 @@ return [
             'reorder' => [
                 'label' => 'إعادة الترتيب',
             ],
+        ],
+
+        'reordering' => [
+            'row' => 'صف',
+            'position' => ':label، الموضع :position من :count',
+            'moved' => 'تم نقل :label إلى الموضع :position من :count',
         ],
     ],
 
@@ -332,6 +354,12 @@ return [
     ],
 
     'repeater' => [
+        'reordering' => [
+            'item' => 'عنصر',
+            'position' => ':label، الموضع :position من :count',
+            'moved' => 'تم نقل :label إلى الموضع :position من :count',
+        ],
+
         'actions' => [
             'add' => [
                 'label' => 'إضافة إلى :label',
@@ -784,6 +812,8 @@ return [
             'false' => 'لا',
         ],
 
+        'error_message' => 'تعذر تحميل الخيارات. يرجى المحاولة مرة أخرى.',
+
         'loading_message' => 'تحميل...',
 
         'max_items_message' => '{1} يمكنك اختيار عنصر واحد فقط.|{2} يمكنك اختيار عنصرين فقط.|[3,10] يمكنك اختيار :count عناصر فقط.|[11,*] يمكنك اختيار :count عنصراً فقط.',
@@ -793,6 +823,8 @@ return [
         'no_search_results_message' => 'لا توجد خيارات تطابق بحثك.',
 
         'placeholder' => 'اختر',
+
+        'required_description' => 'اختر خياراً.',
 
         'searching_message' => 'جارٍ البحث...',
 

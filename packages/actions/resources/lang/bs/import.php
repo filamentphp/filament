@@ -54,7 +54,7 @@ return [
             'actions' => [
 
                 'download_failed_rows_csv' => [
-                    'label' => 'Preuzmite informacije o neuspješnom redu|Preuzmite informacije o neuspješnim redovima',
+                    'label' => 'Preuzmite informacije o neuspješnom redu|Preuzmite informacije o neuspješnim redovima|Preuzmite informacije o neuspješnim redovima',
                 ],
 
             ],
@@ -63,12 +63,12 @@ return [
 
         'max_rows' => [
             'title' => 'Učitani CSV fajl je prevelik',
-            'body' => 'Ne možete importovati više od 1 reda odjednom.|Ne možete uvesti više od :count redova odjednom.',
+            'body' => 'Ne možete importovati više od :count reda odjednom.|Ne možete uvesti više od :count reda odjednom.|Ne možete uvesti više od :count redova odjednom.',
         ],
 
         'started' => [
             'title' => 'Import započet',
-            'body' => 'Vaš uvoz je započeo i 1 red će se obrađivati u pozadini.|Vaš uvoz je započeo i :count redova će se obrađivati u pozadini.',
+            'body' => 'Vaš uvoz je započeo i :count red će se obrađivati u pozadini.|Vaš uvoz je započeo i :count reda će se obrađivati u pozadini.|Vaš uvoz je započeo i :count redova će se obrađivati u pozadini.',
         ],
 
     ],

@@ -24,7 +24,9 @@ class IconButtonComponentColorMap
     /**
      * @param  array<int, string>  $palette
      */
-    final public function __construct(protected array $palette) {}
+    final public function __construct(
+        protected array $palette,
+    ) {}
 
     /**
      * @param  array<int, string>  $palette

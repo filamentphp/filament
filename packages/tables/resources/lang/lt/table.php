@@ -25,7 +25,7 @@ return [
     'columns' => [
 
         'actions' => [
-            'label' => 'Veiksmas|Veiksmai',
+            'label' => 'Veiksmas|Veiksmai|Veiksmai',
         ],
 
         'select' => [
