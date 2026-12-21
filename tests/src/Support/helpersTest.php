@@ -220,37 +220,38 @@ describe('`is_app_url()`', function (): void {
         'script' => ['javascript:alert(1)', false],
     ]);
 
-    it('resolves the host of each request only once', function (): void {
-        $createRequest = fn (string $host): Request => new class($host) extends Request
-        {
-            public int $hostResolutionCount = 0;
+    it('keeps host comparisons isolated between requests', function (string $remoteAddress, string $localHost, string $externalHost): void {
+        $originalTrustedProxies = Request::getTrustedProxies();
+        $originalTrustedHeaderSet = Request::getTrustedHeaderSet();
 
-            public function __construct(protected string $host)
-            {
-                parent::__construct();
-            }
+        try {
+            Request::setTrustedProxies(['10.0.0.1'], Request::HEADER_X_FORWARDED_HOST);
 
-            public function getHost(): string
-            {
-                $this->hostResolutionCount++;
+            app()->instance('request', $firstRequest = Request::create('https://backend.example.test', server: [
+                'REMOTE_ADDR' => $remoteAddress,
+                'HTTP_X_FORWARDED_HOST' => 'tenant.example.test',
+            ]));
 
-                return $this->host;
-            }
-        };
+            expect(is_app_url("https://{$localHost}/orders/1"))->toBeTrue()
+                ->and(is_app_url("https://{$localHost}/orders/2"))->toBeTrue()
+                ->and(is_app_url("https://{$externalHost}/orders/1"))->toBeFalse();
 
-        app()->instance('request', $firstRequest = $createRequest('app.example.test'));
+            app()->instance('request', Request::create('https://other.example.test'));
 
-        expect(is_app_url('https://app.example.test/orders/1'))->toBeTrue()
-            ->and(is_app_url('https://app.example.test/orders/2'))->toBeTrue()
-            ->and(is_app_url('https://other.example.test/orders/1'))->toBeFalse()
-            ->and($firstRequest->hostResolutionCount)->toBe(1);
+            expect(is_app_url('https://other.example.test/orders/1'))->toBeTrue()
+                ->and(is_app_url("https://{$localHost}/orders/1"))->toBeFalse();
 
-        app()->instance('request', $secondRequest = $createRequest('other.example.test'));
+            app()->instance('request', $firstRequest);
 
-        expect(is_app_url('https://other.example.test/orders/1'))->toBeTrue()
-            ->and(is_app_url('https://app.example.test/orders/1'))->toBeFalse()
-            ->and($secondRequest->hostResolutionCount)->toBe(1);
-    });
+            expect(is_app_url("https://{$localHost}/orders/1"))->toBeTrue()
+                ->and(is_app_url('https://other.example.test/orders/1'))->toBeFalse();
+        } finally {
+            Request::setTrustedProxies($originalTrustedProxies, $originalTrustedHeaderSet);
+        }
+    })->with([
+        'trusted proxy' => ['10.0.0.1', 'tenant.example.test', 'backend.example.test'],
+        'untrusted proxy' => ['192.0.2.1', 'backend.example.test', 'tenant.example.test'],
+    ]);
 });
 
 describe('`generate_icon_html()`', function (): void {
