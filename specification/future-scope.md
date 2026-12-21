@@ -16,6 +16,7 @@ These questions mark where the [initial scope](README.md#reading-guide) ends. Ea
 - Who gives an agent authority to start work when no user has [delegated a task](agent-interfaces.md#delegated-agent-work)?
 - How should relationships work between resources whose records come from different [data sources](panels-and-resources.md#resources)?
 - How should [attributes](README.md#attributes) describe formatting, values calculated rather than stored, and fields reached through a relationship? Should a panel be able to change an attribute's label or rules without a separate definition?
+- When must one field change another before the server responds? None of the examples so far needs a separate browser hook. A [label can follow the chosen contact method](schemas-and-components.md#state-driven-behavior), and a [custom field](schemas-and-components.md#custom-renderable-components) can treat a grid preset and its column widths as one value. A [server reaction](schemas-and-components.md#reactions) can suggest a work email from a name. The user waits for the suggestion, but submission runs pending reactions first. Revisit this if two fields must agree immediately and one custom field can't reasonably handle both.
 
 ---
 
