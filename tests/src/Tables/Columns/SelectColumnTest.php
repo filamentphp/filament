@@ -2,6 +2,7 @@
 
 namespace Filament\Tests\Tables\Columns;
 
+use BackedEnum;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
@@ -770,6 +771,65 @@ describe('rendering', function (): void {
 });
 
 describe('relationship options, labels, and updates', function (): void {
+    it('uses backing values for automatic enum-cast relationship labels', function (string $enum, string | int $label, bool $isNative): void {
+        $author = User::factory()->create(['name' => $label]);
+        $post = Post::factory()->create(['author_id' => $author->getKey()]);
+        $column = SelectColumn::make('author_id')
+            ->table(livewire(TestTableWithSelectColumn::class)->instance()->getTable())
+            ->record($post)
+            ->optionsRelationship('author', 'name', modifyQueryUsing: static fn (Builder $query): Builder => $query->withCasts(['name' => $enum]))
+            ->native($isNative)
+            ->searchableOptions()
+            ->preloadOptions();
+
+        expect($column->getOptionLabel())->toBe((string) $label)
+            ->and($column->getOptions())->toBe([$author->getKey() => $label])
+            ->and($column->getOptionsSearchResults((string) $label))->toBe([$author->getKey() => $label])
+            ->and($column->getOptionsForJs()[0]['label'])->toBe($label)
+            ->and($column->toHtml())->toContain((string) $label);
+    })->with([
+        'string' => [StringBackedEnum::class, 'two'],
+        'integer zero' => [IntegerBackedEnum::class, 0],
+    ])->with([false, true]);
+
+    it('uses the backing value for an eager-loaded enum-cast relationship label without querying', function (): void {
+        $author = User::factory()->create(['name' => 'two']);
+        $author->mergeCasts(['name' => StringBackedEnum::class]);
+        $post = Post::factory()->create(['author_id' => $author->getKey()])->setRelation('author', $author);
+        $column = SelectColumn::make('author_id')
+            ->table(livewire(TestTableWithSelectColumn::class)->instance()->getTable())
+            ->record($post)
+            ->optionsRelationship('author', 'name');
+
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+
+        try {
+            expect($column->getOptionLabel())->toBe('two')
+                ->and(DB::getQueryLog())->toBe([]);
+        } finally {
+            DB::disableQueryLog();
+        }
+    });
+
+    it('uses the backing value only for an enum default after a null label callback', function (BackedEnum $state, string $value, bool $injectsValue, ?string $label): void {
+        $column = SelectColumn::make('title')
+            ->table(livewire(TestTableWithSelectColumn::class)->instance()->getTable())
+            ->record(new Post)
+            ->state($state)
+            ->getOptionLabelUsing($injectsValue ? static function ($value) use ($state, $label): ?string {
+                expect($value)->toBe($state);
+
+                return $label;
+            } : static fn (): ?string => $label);
+
+        expect($column->getOptionLabel())->toBe($label ?? $value)
+            ->and($column->getOptionLabel(withDefault: false))->toBe($label);
+    })->with([
+        [StringBackedEnum::Two, 'two'],
+        [IntegerBackedEnum::Zero, '0'],
+    ])->with([false, true])->with([null, '']);
+
     it('applies `modifyQueryUsing` inside `getOptionsFromRelationship()`', function (): void {
         User::factory()->create(['name' => 'Alpha']);
         User::factory()->create(['name' => 'Hidden']);

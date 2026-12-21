@@ -38,6 +38,7 @@ use function Filament\Support\apply_search_constraint;
 use function Filament\Support\generate_search_pattern;
 use function Filament\Support\get_query_orders;
 use function Filament\Support\is_database_driver_supported;
+use function Illuminate\Support\enum_value;
 
 class SelectColumn extends Column implements Editable, HasEmbeddedView
 {
@@ -456,8 +457,12 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
             },
         ]);
 
-        if ($withDefault) {
-            $label ??= ($state ?? $this->getState());
+        if ($withDefault && ($label === null)) {
+            $label = $state ?? $this->getState();
+
+            if ($label instanceof BackedEnum) {
+                $label = enum_value($label);
+            }
         }
 
         return $label;
@@ -682,6 +687,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
 
         return $relationshipQuery
             ->pluck($relationshipTitleAttribute, $qualifiedRelatedKeyName)
+            ->map(static fn ($label) => enum_value($label))
             ->toArray();
     }
 
@@ -746,6 +752,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
 
         return $relationshipQuery
             ->pluck($relationshipTitleAttribute, $qualifiedRelatedKeyName)
+            ->map(static fn ($label) => enum_value($label))
             ->toArray();
     }
 
@@ -794,7 +801,7 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
             $relationshipTitleAttribute = str_replace('->', '.', $relationshipTitleAttribute);
         }
 
-        return data_get($relatedRecord, $relationshipTitleAttribute);
+        return enum_value(data_get($relatedRecord, $relationshipTitleAttribute));
     }
 
     /**

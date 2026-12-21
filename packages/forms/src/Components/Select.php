@@ -49,6 +49,7 @@ use function Filament\Support\apply_search_constraint;
 use function Filament\Support\generate_search_pattern;
 use function Filament\Support\get_query_orders;
 use function Filament\Support\is_database_driver_supported;
+use function Illuminate\Support\enum_value;
 use function Livewire\store;
 
 class Select extends Field implements Contracts\CanDisableOptions, Contracts\HasAffixes, Contracts\HasNestedRecursiveValidationRules, HasEmbeddedView
@@ -633,8 +634,12 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             },
         ]);
 
-        if ($withDefault) {
-            $label ??= ($state ?? $this->getState());
+        if ($withDefault && ($label === null)) {
+            $label = $state ?? $this->getState();
+
+            if ($label instanceof BackedEnum) {
+                $label = enum_value($label);
+            }
         }
 
         return $label;
@@ -846,7 +851,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                 $relationshipTitleAttribute = str_replace('->', '.', $relationshipTitleAttribute);
             }
 
-            return data_get($record, $relationshipTitleAttribute);
+            return enum_value(data_get($record, $relationshipTitleAttribute));
         });
 
         $this->getSelectedRecordUsing(static function (Select $component, $state) use ($modifyQueryUsing): ?Model {
@@ -950,6 +955,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
                         return $filteredRecords
                             ->pluck($relationshipTitleAttribute, $relatedKeyName)
+                            ->map(static fn ($label) => enum_value($label))
                             ->toArray();
                     }
                 }
@@ -991,6 +997,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
             return $relationshipQuery
                 ->pluck($relationshipTitleAttribute, $qualifiedRelatedKeyName)
+                ->map(static fn ($label) => enum_value($label))
                 ->toArray();
         });
 
@@ -1087,6 +1094,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
         return $relationshipQuery
             ->pluck($relationshipTitleAttribute, $qualifiedRelatedKeyName)
+            ->map(static fn ($label) => enum_value($label))
             ->toArray();
     }
 
@@ -1184,6 +1192,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             columns: [$relationshipTitleAttribute, $qualifiedRelatedKeyName],
             getResults: fn (): array => $relationshipQuery
                 ->pluck($relationshipTitleAttribute, $qualifiedRelatedKeyName)
+                ->map(static fn ($label) => enum_value($label))
                 ->toArray(),
         );
     }

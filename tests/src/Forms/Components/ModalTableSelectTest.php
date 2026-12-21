@@ -7,11 +7,15 @@ use Filament\Forms\Components\ModalTableSelect;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\StateCasts\EnumStateCast;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\Enums\HtmlableEnum;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
+use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
@@ -23,8 +27,10 @@ use Filament\Tests\Fixtures\Tables\PostsTable;
 use Filament\Tests\Fixtures\Tables\TeamsTable;
 use Filament\Tests\Fixtures\Tables\UsersTable;
 use Filament\Tests\TestCase;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
@@ -718,6 +724,92 @@ describe('scope enforcement', function (): void {
 });
 
 describe('option labels', function (): void {
+    it('uses backing values for enum defaults while preserving Htmlable enums and callback inputs', function (BackedEnum $state, bool $injectsValue, ?string $label): void {
+        $form = Schema::make(Livewire::make()->data(['selection' => $state->value]))
+            ->statePath('data')
+            ->components([
+                $select = ModalTableSelect::make('selection')
+                    ->disabled()
+                    ->stateCast(app(EnumStateCast::class, ['enum' => $state::class]))
+                    ->getOptionLabelUsing($injectsValue ? static function ($value) use ($state, $label): ?string {
+                        expect($value)->toBe($state);
+
+                        return $label;
+                    } : static fn (): ?string => $label),
+            ]);
+        $form->getComponents();
+
+        $defaultLabel = ($state instanceof Htmlable) ? $state : (string) $state->value;
+
+        expect($select->getOptionLabel())->toBe($label ?? $defaultLabel)
+            ->and($select->getOptionLabel(withDefault: false))->toBe($label);
+
+        if ($label === null) {
+            expect($form->toHtml())->toContain($state instanceof Htmlable ? $state->toHtml() : (string) $state->value);
+        }
+    })->with([StringBackedEnum::Two, IntegerBackedEnum::Zero, HtmlableEnum::Draft])->with([false, true])->with([null, '']);
+
+    it('uses backing values for single enum-cast relationship labels while preserving Htmlable enums', function (BackedEnum $state): void {
+        $team = Team::factory()->create(['name' => $state->value]);
+        $select = ModalTableSelect::make('team_id')
+            ->disabled()
+            ->relationship('team', 'name', modifyQueryUsing: static fn (Builder $query): Builder => $query->withCasts(['name' => $state::class]));
+        $form = Schema::make(Livewire::make())->model(User::class)->statePath('data')->components([$select]);
+        $form->fill(['team_id' => $team->getKey()]);
+
+        expect($select->getOptionLabel())->toBe($state instanceof Htmlable ? $state : (string) $state->value)
+            ->and($form->toHtml())->toContain($state instanceof Htmlable ? $state->toHtml() : (string) $state->value);
+
+        $select->getOptionLabelFromRecordUsing(static function (Team $record) use ($state): Htmlable {
+            expect($record->name)->toBe($state);
+
+            return HtmlableEnum::Draft;
+        });
+
+        expect($select->getOptionLabel())->toBe(HtmlableEnum::Draft)
+            ->and($form->toHtml())->toContain(HtmlableEnum::Draft->toHtml());
+    })->with([StringBackedEnum::Two, IntegerBackedEnum::Zero, HtmlableEnum::Draft]);
+
+    it('uses backing values for loaded and queried multiple enum-cast labels while preserving Htmlable enums', function (BackedEnum $state, bool $isLoaded): void {
+        $team = Team::factory()->create(['name' => $state->value]);
+        $user = User::factory()->create();
+        $user->teams()->attach($team);
+
+        if ($isLoaded) {
+            $user->load(['teams' => static fn (BelongsToMany $relationship): BelongsToMany => $relationship->withCasts(['name' => $state::class])]);
+        }
+
+        $select = ModalTableSelect::make('teams')->multiple()->disabled()
+            ->relationship('teams', 'name', modifyQueryUsing: $isLoaded ? null : static fn (Builder $query): Builder => $query->withCasts(['name' => $state::class]));
+        $form = Schema::make(Livewire::make())->model($user)->statePath('data')->components([$select]);
+        $form->fill(['teams' => [$team->getKey()]]);
+
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+
+        try {
+            $html = $form->toHtml();
+
+            expect($select->getOptionLabels())->toBe([$team->getKey() => $state instanceof Htmlable ? $state : $state->value])
+                ->and($html)->toContain($state instanceof Htmlable ? $state->toHtml() : (string) $state->value);
+
+            if ($isLoaded) {
+                expect(DB::getQueryLog())->toBe([]);
+            }
+        } finally {
+            DB::disableQueryLog();
+        }
+
+        $select->getOptionLabelFromRecordUsing(static function (Team $record) use ($state): Htmlable {
+            expect($record->name)->toBe($state);
+
+            return HtmlableEnum::Draft;
+        });
+
+        expect($select->getOptionLabels())->toBe([$team->getKey() => HtmlableEnum::Draft])
+            ->and($form->toHtml())->toContain(HtmlableEnum::Draft->toHtml());
+    })->with([StringBackedEnum::Two, IntegerBackedEnum::Zero, HtmlableEnum::Draft])->with([false, true]);
+
     it('can get `getOptionLabel()` from `BelongsTo` relationship', function (): void {
         $team = Team::factory()->create(['name' => 'Test Team']);
         $user = User::factory()->create(['team_id' => $team->id]);

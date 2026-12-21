@@ -2,6 +2,7 @@
 
 namespace Filament\Tests\Infolists\Components;
 
+use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
@@ -16,7 +17,11 @@ use Filament\Schemas\Schema;
 use Filament\Support\Contracts\HasLabel;
 use Filament\Support\Enums\TextSize;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tests\Fixtures\Enums\HtmlableEnum;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
+use Filament\Tests\Fixtures\Enums\NullableLabelEnum;
+use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
@@ -375,6 +380,46 @@ it('defaults `isLimitedListExpandable()` to `false`', function (): void {
 });
 
 describe('formatting trust boundaries', function (): void {
+    it('preserves `Htmlable` enums instead of using their backing value', function (bool $isHtml): void {
+        $entry = TextEntry::make('status')->container(Schema::make())->html($isHtml);
+
+        expect(e($entry->formatState(HtmlableEnum::Draft)))->toBe('<strong>Draft</strong>');
+    })->with([false, true]);
+
+    it('formats `BackedEnum` values after evaluating the formatter', function (BackedEnum $originalState, BackedEnum $formattedState, string $value, string $mode): void {
+        $entry = TextEntry::make('status')
+            ->container(Schema::make())
+            ->formatStateUsing(static function (BackedEnum $state) use ($originalState, $formattedState): BackedEnum {
+                expect($state)->toBe($originalState);
+
+                return $formattedState;
+            });
+
+        match ($mode) {
+            'affixes' => $entry->prefix('Status: ')->suffix('!'),
+            'limits' => $entry->limit(2)->words(1),
+            'html' => $entry->html(),
+            'markdown' => $entry->markdown(),
+            default => null,
+        };
+
+        expect(e($entry->formatState($originalState)))->toBe(match ($mode) {
+            'affixes' => "Status: {$value}!",
+            'limits' => ($value === 'two') ? 'tw...' : '0',
+            'markdown' => "<p>{$value}</p>\n",
+            default => $value,
+        });
+    })->with([
+        [StringBackedEnum::One, StringBackedEnum::Two, 'two'],
+        [IntegerBackedEnum::One, IntegerBackedEnum::Zero, '0'],
+    ])->with(['plain', 'affixes', 'limits', 'html', 'markdown']);
+
+    it('does not replace `null` or empty enum labels with backing values', function (NullableLabelEnum $state, bool $isHtml): void {
+        $entry = TextEntry::make('status')->container(Schema::make())->html($isHtml);
+
+        expect(e($entry->formatState($state)))->toBe('');
+    })->with([NullableLabelEnum::One, NullableLabelEnum::Empty])->with([false, true]);
+
     it('keeps plain formatter output and string affixes untrusted', function (): void {
         $entry = TextEntry::make('content')
             ->container(Schema::make())
@@ -663,9 +708,15 @@ it('renders labels and wrapper URLs', function (): void {
 
     $this->actingAs(User::factory()->create());
 
-    visit('/infolist-entries-browser-test')
+    visit('/infolist-entries-browser-test', [
+        'permissions' => ['clipboard-read', 'clipboard-write'],
+    ])
         ->assertNoSmoke()
         ->assertSeeIn('[data-testid="enum-label"]', 'User Management')
+        ->assertSeeIn('[data-testid="enum-value-entry"]', 'Value: tw...')
+        ->assertSeeIn('[data-testid="enum-zero-entry"]', '0')
+        ->click('[data-testid="enum-zero-entry"] [role="button"]')
+        ->assertScript('navigator.clipboard.readText()', '0')
         ->assertSeeIn('[data-testid="trusted-label"]', 'Label: <strong>Alpha beta</strong> (label)')
         ->assertNotPresent('[data-testid="trusted-label"] strong')
         ->assertCount('[data-testid="linked-entry"] a', 1);

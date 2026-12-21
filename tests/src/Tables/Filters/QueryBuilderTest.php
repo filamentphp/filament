@@ -33,6 +33,8 @@ use Filament\Schemas\Schema;
 use Filament\Support\Facades\FilamentTimezone;
 use Filament\Tables\Filters\QueryBuilder;
 use Filament\Tables\Filters\QueryBuilder\Constraints\TextConstraint;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
+use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire as TestLivewire;
 use Filament\Tests\Fixtures\Livewire\PostsQueryBuilderTable;
 use Filament\Tests\Fixtures\Livewire\PostsQueryBuilderTableWithScopedAuthor;
@@ -1121,6 +1123,22 @@ describe('`SelectConstraint` operators', function () use ($applyQueryBuilderFilt
 });
 
 describe('`RelationshipConstraint` operators', function () use ($applyQueryBuilderFilter): void {
+    it('uses backing values in enum-cast relationship summaries', function (string $enum, array $titles, string $expected): void {
+        $posts = collect($titles)->map(static fn (string | int $title): Post => Post::factory()->create(['title' => $title]));
+        $constraint = RelationshipConstraint::make('posts')->model(User::class)->multiple()->attributeLabel('Posts');
+        $operator = IsRelatedToOperator::make()
+            ->constraint($constraint)
+            ->titleAttribute('title')
+            ->settings(['values' => $posts->pluck('id')->all()])
+            ->modifyRelationshipQueryUsing(static fn (Builder $query): Builder => $query->withCasts(['title' => $enum]));
+
+        expect($operator->getSummary())->toBe("Posts contains {$expected}");
+    })->with([
+        'single string' => [StringBackedEnum::class, ['two'], 'two'],
+        'multiple strings' => [StringBackedEnum::class, ['two', 'one'], 'one or two'],
+        'integer zero' => [IntegerBackedEnum::class, [1, 0], '0 or 1'],
+    ]);
+
     it('can filter records using relationship constraint with text operator', function () use ($applyQueryBuilderFilter): void {
         $author = User::factory()->create(['name' => 'John Doe']);
         Post::factory()->count(5)->create(['author_id' => $author->id]);

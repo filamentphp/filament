@@ -12,6 +12,8 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Znck\Eloquent\Relations\BelongsToThrough;
 
+use function Illuminate\Support\enum_value;
+
 class SelectFilter extends BaseFilter
 {
     use Concerns\HasOptions;
@@ -103,6 +105,7 @@ class SelectFilter extends BaseFilter
                                 fn (Builder $query) => $query->whereKey($state['values']),
                             )
                             ->pluck($relationshipQuery->qualifyColumn($filter->getRelationshipTitleAttribute()))
+                            ->map(static fn ($label) => enum_value($label))
                             ->all(),
                     ];
                 } else {
@@ -144,6 +147,8 @@ class SelectFilter extends BaseFilter
                         )
                         ->first()
                         ?->getAttributeValue($filter->getRelationshipTitleAttribute());
+
+                    $label = enum_value($label);
                 }
             } else {
                 $label = collect($filter->getOptions())
@@ -465,7 +470,7 @@ class SelectFilter extends BaseFilter
             $relationshipTitleAttribute = str_replace('->', '.', $relationshipTitleAttribute);
         }
 
-        return data_get($record, $relationshipTitleAttribute);
+        return enum_value(data_get($record, $relationshipTitleAttribute));
     }
 
     /**
@@ -519,6 +524,7 @@ class SelectFilter extends BaseFilter
 
         return $labels + $relationshipQuery
             ->pluck($relationshipTitleAttribute, $qualifiedRelatedKeyName)
+            ->map(static fn ($label) => enum_value($label))
             ->toArray();
     }
 

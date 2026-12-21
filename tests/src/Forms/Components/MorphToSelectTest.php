@@ -48,6 +48,23 @@ it('can set `types()`', function (): void {
     expect(array_keys($types))->toBe([Post::class, User::class]);
 });
 
+it('uses backing values for automatic enum-cast morph labels', function (): void {
+    $post = Post::factory()->create(['title' => 'two']);
+    $type = MorphToSelect\Type::make(Post::class)
+        ->titleAttribute('title')
+        ->modifyOptionsQueryUsing(static fn (Builder $query): Builder => $query->withCasts(['title' => StringBackedEnum::class]));
+    $select = Select::make('imageable_id')->preload()->searchable()
+        ->options($type->getOptionsUsing)
+        ->getSearchResultsUsing($type->getSearchResultsUsing)
+        ->getOptionLabelUsing($type->getOptionLabelUsing);
+    Schema::make(Livewire::make())->model(Image::class)->statePath('data')->components([$select])
+        ->fill(['imageable_id' => $post->getKey()]);
+
+    expect($select->getOptionLabel())->toBe('two')
+        ->and($select->getOptions())->toBe([$post->getKey() => 'two'])
+        ->and($select->getSearchResults('two'))->toBe([$post->getKey() => 'two']);
+});
+
 it('can set `typeSelectToggleButtons()`', function (): void {
     $component = MorphToSelect::make('commentable');
     expect($component->hasTypeSelectToggleButtons())->toBeFalse();

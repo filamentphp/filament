@@ -12,7 +12,10 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
+use Filament\Tests\Fixtures\Enums\NullableLabelEnum;
+use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
@@ -232,6 +235,20 @@ class ColumnsBrowserTest extends Page implements HasTable
                     ->state(NavigationGroupEnum::Users)
                     ->html()
                     ->extraAttributes(['data-testid' => 'enum-label-column']),
+                Tables\Columns\TextColumn::make('enum_value')
+                    ->state(StringBackedEnum::Two)
+                    ->limit(2)
+                    ->prefix('Value: ')
+                    ->extraAttributes(['data-testid' => 'enum-value-column']),
+                Tables\Columns\TextColumn::make('enum_zero')
+                    ->state(IntegerBackedEnum::Zero)
+                    ->copyable()
+                    ->extraAttributes(['data-testid' => 'enum-zero-column']),
+                Tables\Columns\IconColumn::make('enum_icon')
+                    ->state(NullableLabelEnum::One)
+                    ->icon(Heroicon::OutlinedCheck)
+                    ->url('/posts')
+                    ->extraAttributes(['data-testid' => 'enum-icon-column']),
                 Tables\Columns\IconColumn::make('is_published')
                     ->label('Published')
                     ->boolean(),
