@@ -59,11 +59,6 @@ it('has every plural form of its locale in a translation that is chosen by a cou
                 continue;
             }
 
-            // The selection indicator is pluralized in JavaScript, which only uses one form for 1 and another for more
-            if ($key === 'selection_indicator.selected_count') {
-                continue;
-            }
-
             // Arabic writes 2 as a word, so start at 3
             if (str_contains($englishTranslations[$key], ':count')) {
                 foreach (range(3, 199) as $number) {
