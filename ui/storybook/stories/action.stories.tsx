@@ -32,7 +32,7 @@ const meta = {
         tooltip: null,
         badge: null,
         badgeColor: null,
-        action: { method: 'publish', writing: true },
+        action: { method: 'action', writing: true },
     },
     argTypes: {
         ...textControls('icon', 'tooltip', 'badge'),

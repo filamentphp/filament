@@ -20,13 +20,13 @@
     },
     "devDependencies": {
         "@filament-hq/ui-vite-plugin": "file:../vite-plugin",
-        "@storybook/react-vite": "^11.0.7",
+        "@storybook/react-vite": "^11.0.5",
         "@tailwindcss/node": "^4.3.5",
-        "@types/react": "^19.3.3",
-        "@types/react-dom": "^19.3.0",
-        "storybook": "^11.0.7",
+        "@types/react": "19.3.3",
+        "@types/react-dom": "19.3.0",
+        "storybook": "^11.0.5",
         "tailwindcss": "^4.3.5",
-        "typescript": "^7.0.2",
-        "vite": "^8.4.4"
+        "typescript": "7.0.2",
+        "vite": "^8.4.3"
     }
 }

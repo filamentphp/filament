@@ -180,7 +180,8 @@ export function selectProps(
         ...affixDefaults,
         name,
         label,
-        placeholder: null,
+        // The backends' English default, which a disabled select doesn't get.
+        placeholder: props.disabled ? null : 'Select an option',
         native: false,
         loadingPlaceholder: null,
         multiple: false,
@@ -188,19 +189,19 @@ export function selectProps(
         searchesServer: false,
         options: [],
         optionLabels: {},
-        searchDebounce: 500,
+        searchDebounce: 1000,
         optionsLimit: 50,
         searchLabels: true,
         searchValues: false,
         wrapOptionLabels: true,
         minItems: null,
         maxItems: null,
-        maxItemsMessage: null,
+        maxItemsMessage: 'Only :count can be selected.',
         selectablePlaceholder: true,
-        noOptionsMessage: null,
-        noSearchResultsMessage: null,
-        searchPrompt: null,
-        searchingMessage: null,
+        noOptionsMessage: 'No options available.',
+        noSearchResultsMessage: 'No options match your search.',
+        searchPrompt: 'Start typing to search',
+        searchingMessage: 'Searching...',
         ...props,
     }
 }
@@ -269,8 +270,8 @@ export function fileUploadProps(
         fetchFileInformation: false,
         multiple: false,
         minFiles: 0,
-        maxFiles: 1,
-        maxParallelUploads: 3,
+        maxFiles: props.multiple ? 30 : 1,
+        maxParallelUploads: 2,
         withFileNames: false,
         reorderable: false,
         deletable: true,
@@ -308,36 +309,40 @@ export const button = (
     extra: Extra = {},
 ) => component('button', { label, ...props }, extra)
 
-/** A button that runs `method` on the story's server, showing its pending state meanwhile. */
+/**
+ * A button whose action runs on the story's server, showing its pending state
+ * meanwhile. Like a backend's, it calls the `action` method of the component
+ * keyed `actions.<name>`.
+ */
 export const methodButton = (
     label: string,
-    method: string,
+    name: string,
     props: Partial<ActionProps> = {},
     extra: Extra = {},
 ) =>
     button(
         label,
-        { action: { method, writing: false }, ...props },
-        { key: `actions.${method}`, ...extra },
+        { action: { method: 'action', writing: false }, ...props },
+        { key: `actions.${name}`, ...extra },
     )
 
-/** A button that asks for confirmation in a modal, then runs `method`. */
+/** A button that asks for confirmation in a modal, then runs its action. */
 export function confirmedButton(
     label: string,
-    method: string,
+    name: string,
     modal: Partial<ModalProps> & Pick<ModalProps, 'heading'>,
     props: Partial<ActionProps> = {},
 ): SchemaComponent {
     return button(
         label,
         {
-            actionName: method,
-            action: { method, writing: true },
+            actionName: name,
+            action: { method: 'action', writing: true },
             surface: 'modal',
             ...props,
         },
         {
-            key: `actions.${method}`,
+            key: `actions.${name}`,
             surfaces: {
                 modal: {
                     key: 'modal',
@@ -347,7 +352,8 @@ export function confirmedButton(
                     defaultFooter: true,
                     closeAfterSubmit: true,
                     props: {
-                        description: null,
+                        // The backends' English default for a modal that runs an action.
+                        description: 'Are you sure you would like to do this?',
                         submitActionLabel: 'Confirm',
                         cancelActionLabel: 'Cancel',
                         ...modal,
@@ -445,10 +451,15 @@ export function repeater(
         itemLabel?: (item: string) => string
     } = {},
 ): SchemaComponent {
+    // The template row has no label, as a backend sends `null` for a blank one.
     const row = (item: string) =>
         component(
             'repeater-item',
-            { item, ...(itemLabel && { label: itemLabel(item) }) },
+            {
+                item,
+                ...(itemLabel &&
+                    item !== '__fi__' && { label: itemLabel(item) }),
+            },
             { key: `form.${name}.${item}`, schema: fields(`${name}.${item}`) },
         )
     const build = (keys: string[]) =>

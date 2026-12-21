@@ -169,15 +169,19 @@ export const WithAttachedActions: Story = {
                             {
                                 schema: [
                                     slot('suffixActions', [
-                                        button('Regenerate', {
-                                            trigger: 'iconButton',
-                                            icon: 'heroicon-arrow-path',
-                                            tooltip: 'Regenerate token',
-                                            action: {
-                                                method: 'regenerate',
-                                                writing: true,
+                                        button(
+                                            'Regenerate',
+                                            {
+                                                trigger: 'iconButton',
+                                                icon: 'heroicon-arrow-path',
+                                                tooltip: 'Regenerate token',
+                                                action: {
+                                                    method: 'action',
+                                                    writing: true,
+                                                },
                                             },
-                                        }),
+                                            { key: 'form.token.regenerate' },
+                                        ),
                                     ]),
                                 ],
                             },
@@ -228,13 +232,17 @@ export const WithAttachedActions: Story = {
                             {
                                 schema: [
                                     slot('suffixActions', [
-                                        button('Apply', {
-                                            trigger: 'link',
-                                            action: {
-                                                method: 'applyCoupon',
-                                                writing: false,
+                                        button(
+                                            'Apply',
+                                            {
+                                                trigger: 'link',
+                                                action: {
+                                                    method: 'action',
+                                                    writing: false,
+                                                },
                                             },
-                                        }),
+                                            { key: 'form.coupon.apply' },
+                                        ),
                                     ]),
                                 ],
                             },
