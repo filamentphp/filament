@@ -36,7 +36,7 @@ class SelectFilter extends Filter
      *
      * @internal
      */
-    public function shareOptionsWith(SelectFilter $filter): array
+    public function shareOptionsWith(self $filter): array
     {
         $loader = $this->options;
 

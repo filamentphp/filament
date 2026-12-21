@@ -6,7 +6,9 @@ class Filter
 {
     protected ?string $attribute = null;
 
-    public function __construct(protected string $name) {}
+    public function __construct(
+        protected string $name,
+    ) {}
 
     public static function make(string $name): static
     {

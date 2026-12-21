@@ -9,7 +9,9 @@ use Illuminate\Support\Facades\URL;
 
 class VerifyEmail extends LaravelVerifyEmail
 {
-    public function __construct(protected string $panel) {}
+    public function __construct(
+        protected string $panel,
+    ) {}
 
     /** @param Model&MustVerifyEmail $notifiable */
     protected function verificationUrl($notifiable): string

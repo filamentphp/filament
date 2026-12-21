@@ -191,8 +191,9 @@ abstract class Field extends Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $shouldAllowHtmlValidationMessages = false;
 
-    public function __construct(protected string $name)
-    {
+    public function __construct(
+        protected string $name,
+    ) {
         $this->key = $name;
     }
 

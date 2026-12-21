@@ -206,7 +206,9 @@ it('scopes a custom display schema to each subject without exposing source keys 
 it('refreshes custom display rows from the visible collection after a structural change', function (string $path): void {
     $directory = new class($path) extends StatusCard implements HasDisplayItems
     {
-        public function __construct(protected string $path) {}
+        public function __construct(
+            protected string $path,
+        ) {}
 
         public function getItemType(): string
         {

@@ -252,7 +252,7 @@ class RecordList
     }
 
     /** @internal */
-    public function withDefaults(RecordList $defaults, bool $inferred = false): static
+    public function withDefaults(self $defaults, bool $inferred = false): static
     {
         $list = clone $this;
         $list->defaults = $defaults;
@@ -292,7 +292,7 @@ class RecordList
     }
 
     /** @internal */
-    public function forApi(Closure $modify): RecordList
+    public function forApi(Closure $modify): self
     {
         $list = self::make()->withDefaults($this);
         $result = $this->evaluate($modify, ['list' => $list]);

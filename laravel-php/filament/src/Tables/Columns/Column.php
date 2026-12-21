@@ -25,8 +25,9 @@ abstract class Column
 
     protected ?Closure $formatStateUsing = null;
 
-    public function __construct(protected string $name)
-    {
+    public function __construct(
+        protected string $name,
+    ) {
         $this->attribute = Attribute::make($name);
     }
 

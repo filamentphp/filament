@@ -8,7 +8,11 @@ use Filament\Schemas\Components\Component;
 
 class Method
 {
-    public function __construct(protected Closure $callback, protected bool $writes = false, protected bool $isolated = false) {}
+    public function __construct(
+        protected Closure $callback,
+        protected bool $writes = false,
+        protected bool $isolated = false,
+    ) {}
 
     public static function make(Closure $callback): static
     {

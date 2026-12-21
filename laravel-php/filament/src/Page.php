@@ -36,7 +36,9 @@ class Page
     /** @var list<Component | string | Htmlable> | Schema */
     protected array | Schema $content = [];
 
-    public function __construct(protected ?string $slug = null) {}
+    public function __construct(
+        protected ?string $slug = null,
+    ) {}
 
     public static function make(?string $slug = null): static
     {

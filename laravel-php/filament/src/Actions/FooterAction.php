@@ -8,8 +8,10 @@ use Filament\Schemas\Components\Component;
 /** @internal A position in the footer for an action owned by a local form. */
 class FooterAction extends Component
 {
-    public function __construct(protected string $form, ActionTrigger $action)
-    {
+    public function __construct(
+        protected string $form,
+        ActionTrigger $action,
+    ) {
         $this->key($action->getKey());
         $this->columnSpan = $action->getColumnSpan();
     }

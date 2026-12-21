@@ -83,7 +83,9 @@ class PersistedPost extends Model
 
 class FailingPostObserver implements ShouldHandleEventsAfterCommit
 {
-    public function __construct(private readonly Throwable $exception) {}
+    public function __construct(
+        private readonly Throwable $exception,
+    ) {}
 
     public function created(PersistedPost $post): never
     {

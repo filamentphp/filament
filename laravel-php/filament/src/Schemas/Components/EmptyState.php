@@ -41,7 +41,9 @@ class EmptyState extends Component
     protected bool | Expression | Closure $isContained = true;
 
     /** @param string | Htmlable | Expression<string> | Closure $heading */
-    public function __construct(protected string | Htmlable | Expression | Closure $heading) {}
+    public function __construct(
+        protected string | Htmlable | Expression | Closure $heading,
+    ) {}
 
     /** @param string | Htmlable | Expression<string> | Closure $heading */
     public static function make(string | Htmlable | Expression | Closure $heading): static

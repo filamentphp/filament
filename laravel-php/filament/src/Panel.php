@@ -52,8 +52,9 @@ class Panel
     /** @var array<string | int, NavigationGroup | string> */
     protected array $navigationGroups = [];
 
-    public function __construct(protected string $id)
-    {
+    public function __construct(
+        protected string $id,
+    ) {
         $this->path = '/' . trim($id, '/');
         $this->pages([Page::make('dashboard')]);
     }

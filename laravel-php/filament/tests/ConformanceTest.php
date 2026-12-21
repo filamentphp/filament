@@ -2757,7 +2757,10 @@ class ConformanceFixture
 
 class ConformancePost
 {
-    public function __construct(public string $id, public string $title) {}
+    public function __construct(
+        public string $id,
+        public string $title,
+    ) {}
 }
 
 class ConformanceEloquentPost extends Model
@@ -2767,7 +2770,10 @@ class ConformanceEloquentPost extends Model
 
 class ConformanceStrictData
 {
-    public function __construct(public ?string $name, public string $secret) {}
+    public function __construct(
+        public ?string $name,
+        public string $secret,
+    ) {}
 }
 
 class ConformanceScore extends Entry
@@ -2794,7 +2800,9 @@ class ConformanceScore extends Entry
 
 class ConformanceNode extends Component
 {
-    public function __construct(protected string $type) {}
+    public function __construct(
+        protected string $type,
+    ) {}
 
     public function getType(): string
     {

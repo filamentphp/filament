@@ -13,8 +13,11 @@ class Subject
     protected object $identity;
 
     /** @param class-string | object | array<array-key, mixed> | null $value */
-    public function __construct(protected string | object | array | null $value, protected ?string $type = null, protected bool $allowsMissingSubject = false)
-    {
+    public function __construct(
+        protected string | object | array | null $value,
+        protected ?string $type = null,
+        protected bool $allowsMissingSubject = false,
+    ) {
         $this->identity = is_object($value) ? $value : new stdClass;
     }
 

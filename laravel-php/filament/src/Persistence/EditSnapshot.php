@@ -123,8 +123,11 @@ class EditSnapshot
         return $this->conditions[$location] ?? null;
     }
 
-    public function __construct(Context $context, string $key, public bool $locking = false)
-    {
+    public function __construct(
+        Context $context,
+        string $key,
+        public bool $locking = false,
+    ) {
         $user = $context->request->user();
         $this->scope = [
             'actor' => self::hash($user instanceof Authenticatable ? [$user::class, $user->getAuthIdentifier(), $context->getTenantIdentity()] : null),

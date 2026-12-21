@@ -11,7 +11,9 @@ class NavigationGroup
 {
     protected string | BackedEnum | null $icon = null;
 
-    public function __construct(protected ?string $label = null) {}
+    public function __construct(
+        protected ?string $label = null,
+    ) {}
 
     public static function make(?string $label = null): static
     {

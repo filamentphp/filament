@@ -10,7 +10,9 @@ class Attribute
 
     protected bool | Closure $isSortable = false;
 
-    public function __construct(protected string $name) {}
+    public function __construct(
+        protected string $name,
+    ) {}
 
     public static function make(string $name): static
     {
