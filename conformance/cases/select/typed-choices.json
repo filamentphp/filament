@@ -40,10 +40,18 @@
                                             "props": {
                                                 "$etc": true,
                                                 "options": [
-                                                    { "value": "pending", "label": "Pending" },
-                                                    { "value": "shipped", "label": "Shipped" }
+                                                    {
+                                                        "value": "pending",
+                                                        "label": "Pending"
+                                                    },
+                                                    {
+                                                        "value": "shipped",
+                                                        "label": "Shipped"
+                                                    }
                                                 ],
-                                                "optionLabels": { "shipped": "Shipped" }
+                                                "optionLabels": {
+                                                    "shipped": "Shipped"
+                                                }
                                             }
                                         },
                                         {
@@ -52,8 +60,14 @@
                                             "props": {
                                                 "$etc": true,
                                                 "options": [
-                                                    { "value": "1", "label": "Low" },
-                                                    { "value": "2", "label": "High" }
+                                                    {
+                                                        "value": "1",
+                                                        "label": "Low"
+                                                    },
+                                                    {
+                                                        "value": "2",
+                                                        "label": "High"
+                                                    }
                                                 ],
                                                 "optionLabels": { "2": "High" }
                                             }
@@ -64,10 +78,18 @@
                                             "props": {
                                                 "$etc": true,
                                                 "options": [
-                                                    { "value": "1", "label": "Public" },
-                                                    { "value": "0", "label": "Private" }
+                                                    {
+                                                        "value": "1",
+                                                        "label": "Public"
+                                                    },
+                                                    {
+                                                        "value": "0",
+                                                        "label": "Private"
+                                                    }
                                                 ],
-                                                "optionLabels": { "0": "Private" }
+                                                "optionLabels": {
+                                                    "0": "Private"
+                                                }
                                             }
                                         },
                                         "$any",
@@ -89,7 +111,14 @@
                 "json": {
                     "component": "choices",
                     "method": "submit",
-                    "state": { "status": "shipped", "priority": "2", "public": "0", "statuses": ["pending", "shipped"], "stage": "1", "owner": "7" }
+                    "state": {
+                        "status": "shipped",
+                        "priority": "2",
+                        "public": "0",
+                        "statuses": ["pending", "shipped"],
+                        "stage": "1",
+                        "owner": "7"
+                    }
                 }
             },
             "response": {
@@ -128,7 +157,14 @@
                 "json": {
                     "component": "choices",
                     "method": "submit",
-                    "state": { "status": "pending", "priority": "1", "public": "", "statuses": [], "stage": "1", "owner": "" }
+                    "state": {
+                        "status": "pending",
+                        "priority": "1",
+                        "public": "",
+                        "statuses": [],
+                        "stage": "1",
+                        "owner": ""
+                    }
                 }
             },
             "response": {
@@ -167,7 +203,12 @@
                 "json": {
                     "component": "choices",
                     "method": "submit",
-                    "state": { "status": "lost", "priority": "1", "public": "1", "statuses": [] }
+                    "state": {
+                        "status": "lost",
+                        "priority": "1",
+                        "public": "1",
+                        "statuses": []
+                    }
                 }
             },
             "response": {

@@ -46,8 +46,8 @@ use filament::schemas::{
     Section, Span, TableColumn, Text, UnorderedList,
 };
 use filament::{
-    Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString, IconPosition,
-    IconSize, Page, Panel, Realtime, Schema, Subject, TextSize, Upload, Width,
+    Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
+    IconPosition, IconSize, Page, Panel, Realtime, Schema, Subject, TextSize, Upload, Width,
 };
 use laravel::Enum as _;
 use laravel::http::client::Attachment;

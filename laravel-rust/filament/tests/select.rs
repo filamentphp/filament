@@ -1155,9 +1155,9 @@ async fn typed_choices_deserialize_into_a_typed_submit_handler() {
 async fn later_options_replace_a_boolean_select() {
     let submitted = Submitted::default();
     let app = common::form_app(
-        submitted.form().schema([Select::new("level")
-            .boolean()
-            .options([(1, "High")])]),
+        submitted
+            .form()
+            .schema([Select::new("level").boolean().options([(1, "High")])]),
     );
 
     app.get(PAGE).await.assert_inertia().equals(
