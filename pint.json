@@ -26,6 +26,9 @@
         },
         "global_namespace_import": true,
         "method_argument_space": true,
+        "multiline_promoted_properties": {
+            "minimum_number_of_parameters": 1
+        },
         "no_superfluous_elseif": true,
         "no_useless_else": true,
         "ordered_types": {
