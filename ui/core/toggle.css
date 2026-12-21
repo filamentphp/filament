@@ -9,8 +9,10 @@
     background-color: var(--fi-toggle-bg);
     box-shadow: inset 0 0 0 var(--fi-border-width) var(--fi-control-ring-color);
     color: var(--fi-toggle-bg);
-    transition: background-color var(--fi-motion-duration)
-        var(--fi-motion-easing);
+    transition:
+        background-color var(--fi-motion-duration) var(--fi-motion-easing),
+        outline-color var(--fi-motion-duration) var(--fi-motion-easing),
+        box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
 
     &::before {
         @apply absolute inset-x-0;
@@ -23,20 +25,33 @@
 
     &:focus-visible {
         outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
-        outline-offset: var(--fi-focus-offset);
+        box-shadow:
+            inset 0 0 0 var(--fi-border-width) var(--fi-control-ring-color),
+            0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
     }
 
+    /* The track's fill can be any color, so the error edge sits outside it, as a checkbox's does. */
     &.fi-invalid {
-        box-shadow: inset 0 0 0 var(--fi-border-width)
-            var(--fi-danger-ring-color);
+        outline: var(--fi-border-width) solid var(--fi-danger-ring-color);
 
         &:focus-visible {
-            outline-color: var(--fi-danger-ring-color);
+            outline-width: var(--fi-focus-width);
+            box-shadow:
+                inset 0 0 0 var(--fi-border-width) var(--fi-control-ring-color),
+                0 0 0 var(--fi-focus-halo-width) var(--fi-danger-halo-color);
         }
     }
 
+    /* Disabled, the track recedes into the surface whether on or off, so a disabled on toggle can't read as an enabled off one; the thumb's side still shows the value. */
     &[data-disabled] {
-        @apply cursor-not-allowed opacity-70;
+        @apply cursor-not-allowed;
+
+        background-color: var(--fi-control-disabled-bg);
+        color: var(--fi-surface-bg);
+
+        & .fi-toggle-thumb {
+            background-color: var(--fi-muted-color);
+        }
     }
 
     & .fi-toggle-thumb {
@@ -73,6 +88,22 @@
         & .fi-toggle-thumb {
             forced-color-adjust: none;
             background-color: ButtonText;
+        }
+
+        &[data-disabled] {
+            outline-color: GrayText;
+
+            & .fi-toggle-thumb {
+                background-color: GrayText;
+            }
+
+            &[data-checked] {
+                background-color: GrayText;
+
+                & .fi-toggle-thumb {
+                    background-color: Canvas;
+                }
+            }
         }
     }
 }
