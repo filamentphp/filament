@@ -55,10 +55,13 @@ use Filament\Schemas\Components\InboxItem;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Timeline;
 use Filament\Schemas\Components\UnorderedList;
+use Filament\Schemas\Contracts\TimelineSource;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
 use Filament\Schemas\TableColumn;
+use Filament\Schemas\TimelinePage;
 use Filament\SimplePage;
 use Filament\Size;
 use Filament\SlideOverPosition;
@@ -77,6 +80,43 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 use Opis\JsonSchema\Validator;
+
+class ConformanceTimelineSource implements TimelineSource
+{
+    public function __construct(
+        private string $key,
+    ) {}
+
+    public function getKey(): string
+    {
+        return $this->key;
+    }
+
+    public function getType(): string
+    {
+        return 'text';
+    }
+
+    public function getMethods(): array
+    {
+        return ['post' => Method::write(fn (): string => $this->key)];
+    }
+
+    public function getPage(Context $context, ?string $cursor, ?string $focus): ?TimelinePage
+    {
+        if ($this->key === 'private') {
+            return null;
+        }
+
+        $older = $cursor === 'older' || $focus === '1';
+
+        return new TimelinePage([[
+            'id' => $older ? '1' : '2',
+            'occurredAt' => $older ? '2026-01-01T00:00:00.000000Z' : '2026-01-02T00:00:00.000000Z',
+            'data' => ['text' => $this->key],
+        ]], $older ? null : 'older', ['label' => $this->key]);
+    }
+}
 
 class ConformanceStatusColumn extends Column
 {
@@ -463,6 +503,9 @@ class ConformanceFixture
                     ->records(static fn (int $page): \Illuminate\Pagination\LengthAwarePaginator => new \Illuminate\Pagination\LengthAwarePaginator(
                         $page === 1 ? ['a' => ['name' => 'Review']] : [], 1, 1, $page,
                     )),
+            ]),
+            Page::make('timeline')->content([
+                Timeline::make()->sources([new ConformanceTimelineSource('updates'), new ConformanceTimelineSource('private'), new ConformanceTimelineSource('notes')]),
             ]),
             Page::make('tables')->content([
                 Table::make()->key('recent')

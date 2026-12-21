@@ -1,0 +1,46 @@
+.fi-sc-timeline {
+    @apply gap-fi-group text-fi-body text-fi-text grid min-w-0 grid-cols-1;
+
+    & > p {
+        @apply text-fi-muted m-0;
+    }
+
+    & > button {
+        @apply justify-self-start;
+    }
+
+    & > [data-slot='timeline'] > [data-slot='timeline-item'] {
+        @apply relative grid min-w-0 grid-cols-1 gap-1 ps-6 wrap-anywhere;
+
+        &:not(:last-child) {
+            @apply mb-fi-section;
+
+            &::before {
+                @apply absolute start-1 top-3;
+
+                content: '';
+                height: calc(100% + var(--fi-section-padding));
+                border-inline-start: var(--fi-border-width) solid
+                    var(--fi-surface-ring-color);
+            }
+        }
+
+        &::after {
+            @apply bg-fi-muted absolute start-0 top-1.5 size-2 rounded-full;
+
+            content: '';
+            outline: var(--fi-border-width) solid var(--fi-surface-bg);
+        }
+
+        &:focus {
+            @apply rounded-fi-surface;
+
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: calc(var(--fi-focus-offset) * 2);
+        }
+
+        & > [data-slot='timeline-time'] {
+            @apply text-fi-caption text-fi-muted tabular-nums;
+        }
+    }
+}

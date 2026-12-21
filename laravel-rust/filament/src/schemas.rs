@@ -23,6 +23,7 @@ mod simple_header;
 mod surface;
 mod table_column;
 mod text;
+mod timeline;
 mod trigger;
 mod unordered_list;
 
@@ -77,6 +78,7 @@ pub use simple_header::SimpleHeader;
 pub(crate) use surface::{Dispatch, Surface, Surfaces};
 pub use table_column::{TableColumn, TableColumnWidth};
 pub use text::{Text, TextContent};
+pub use timeline::{Timeline, TimelineEntry, TimelinePage, TimelineSource};
 #[doc(hidden)]
 pub use trigger::TriggerChange;
 pub(crate) use trigger::Triggers;
@@ -821,6 +823,10 @@ pub(crate) enum Inner {
 /// on the request or the form's state. Give it methods that its React component calls on the
 /// server with [`CustomComponent::method`].
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "components opt into independent rendering capabilities"
+)]
 pub struct CustomComponent {
     #[cfg(feature = "database")]
     pub(crate) database_notification: Option<crate::database_notifications::Resolver>,
@@ -862,6 +868,7 @@ pub struct CustomComponent {
     pub(crate) surfaces: Surfaces,
     pub(crate) uses_item_context: bool,
     pub(crate) is_action: bool,
+    pub(crate) renders_disabled_state: bool,
     /// What only actions and action groups hold, behind one pointer so other components stay small.
     pub(crate) action: Option<Box<ActionNode>>,
     /// The triggers a slot gives the actions and action groups directly inside it.
@@ -999,6 +1006,7 @@ impl CustomComponent {
             surfaces: Surfaces::default(),
             uses_item_context: false,
             is_action: false,
+            renders_disabled_state: false,
             action: None,
             default_triggers: None,
             upload: None,
@@ -1182,6 +1190,7 @@ impl CustomComponent {
 
     pub(crate) fn with_action_behavior(mut self) -> Self {
         self.is_action = true;
+        self.renders_disabled_state = true;
         self.with_item_context()
     }
 

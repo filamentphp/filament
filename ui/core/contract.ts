@@ -203,6 +203,7 @@ export interface SchemaComponentProps {
         slot: string
     }
     text: TextProps
+    timeline: TimelineProps
     icon: SchemaIconProps
     image: ImageProps
     button: ActionProps
@@ -1013,6 +1014,26 @@ export type FormValue =
     | null
     | FormValue[]
     | { [key: string]: FormValue }
+
+export interface TimelineEntry {
+    id: string
+    /** UTC ISO 8601 timestamp with six fractional digits. */
+    occurredAt: string
+    data: Record<string, FormValue>
+}
+
+export interface TimelineSourcePage {
+    key: string
+    type: string
+    props: Record<string, FormValue>
+    entries: TimelineEntry[]
+    nextCursor: string | null
+}
+
+export interface TimelineProps {
+    sources: TimelineSourcePage[]
+    disabled?: boolean
+}
 
 /** The `props` that every field sends, whatever its type. */
 /** A hint beside a field's or entry's label, sent only when set. Its actions render in the `hintActions` slot. */

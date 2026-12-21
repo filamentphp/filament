@@ -1,0 +1,156 @@
+{
+    "description": "A timeline uses its default key, omits denied sources, scopes cursors and linked entries to each source, and routes methods by source key.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/timeline",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "timeline",
+                                    "key": "timeline",
+                                    "props": {
+                                        "disabled": false,
+                                        "sources": [
+                                            {
+                                                "type": "text",
+                                                "key": "updates",
+                                                "props": { "label": "updates" },
+                                                "entries": [
+                                                    {
+                                                        "id": "2",
+                                                        "occurredAt": "2026-01-02T00:00:00.000000Z",
+                                                        "data": {
+                                                            "text": "updates"
+                                                        }
+                                                    }
+                                                ],
+                                                "nextCursor": "older"
+                                            },
+                                            {
+                                                "type": "text",
+                                                "key": "notes",
+                                                "props": { "label": "notes" },
+                                                "entries": [
+                                                    {
+                                                        "id": "2",
+                                                        "occurredAt": "2026-01-02T00:00:00.000000Z",
+                                                        "data": {
+                                                            "text": "notes"
+                                                        }
+                                                    }
+                                                ],
+                                                "nextCursor": "older"
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/timeline",
+                "json": {
+                    "component": "timeline",
+                    "method": "getTimeline",
+                    "arguments": { "cursors": { "updates": "older" } }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "sources": [
+                            {
+                                "$etc": true,
+                                "key": "updates",
+                                "entries": [{ "$etc": true, "id": "1" }],
+                                "nextCursor": null
+                            },
+                            {
+                                "$etc": true,
+                                "key": "notes",
+                                "entries": [{ "$etc": true, "id": "2" }]
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/timeline",
+                "json": {
+                    "component": "timeline",
+                    "method": "getTimeline",
+                    "arguments": { "focus": { "source": "notes", "id": "1" } }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "sources": [
+                            {
+                                "$etc": true,
+                                "key": "updates",
+                                "entries": [{ "$etc": true, "id": "2" }]
+                            },
+                            {
+                                "$etc": true,
+                                "key": "notes",
+                                "entries": [{ "$etc": true, "id": "1" }]
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/timeline",
+                "json": {
+                    "component": "timeline",
+                    "method": "notes:post",
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "result": "notes" }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/timeline",
+                "json": {
+                    "component": "timeline",
+                    "method": "getTimeline",
+                    "arguments": { "cursors": { "notes": 42 } }
+                }
+            },
+            "response": { "status": 422 }
+        }
+    ]
+}

@@ -282,7 +282,8 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 		if node.Props, err = withProp(node.Props, "extraAttributes", attributes); err != nil {
 			return wireNode{}, err
 		}
-		if _, action := component.(ActionGroupItem); action {
+		switch component.(type) {
+		case ActionGroupItem, interface{ InheritsDisabledState() }:
 			if props, ok := node.Props.(map[string]any); ok && props["disabled"] != nil {
 				// A custom Node can return the same props on every request.
 				props = maps.Clone(props)

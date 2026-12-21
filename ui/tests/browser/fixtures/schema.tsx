@@ -18,7 +18,9 @@ import {
     type RatingFieldProps,
 } from '../../../../laravel-php/demo/resources/js/filament/rating'
 import { MethodsUrlContext } from '../../../react/call-method'
+import { useComponentMethod } from '../../../react/component-methods'
 import { configureRealtime, type Realtime } from '../../../react/realtime'
+import { timelineRenderers } from '../../../react/timeline-source'
 
 declare global {
     interface Window {
@@ -28,6 +30,31 @@ declare global {
 }
 
 configureRealtime(window.realtime)
+
+timelineRenderers.set('messages', {
+    Controls({ component, sourceKey, refresh, disabled }) {
+        const method = useComponentMethod(component)
+        return (
+            <button
+                type="button"
+                disabled={disabled}
+                onClick={async () => {
+                    await method.write(`${sourceKey}:post`, {})
+                    await refresh()
+                }}
+            >
+                Post update
+            </button>
+        )
+    },
+    Entry({ entry, entryUrl }) {
+        return (
+            <a href={entryUrl(entry.id)}>
+                {typeof entry.data.text === 'string' && entry.data.text}
+            </a>
+        )
+    },
+})
 
 function Card({ header = 'Overview' }: { header?: ReactNode }) {
     return <article>{header}</article>

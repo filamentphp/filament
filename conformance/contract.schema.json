@@ -974,6 +974,76 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "timeline"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/TimelineProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "icon"
                         },
                         "key": {
@@ -3730,6 +3800,85 @@
                 "black"
             ],
             "description": "A text's font weight."
+        },
+        "TimelineProps": {
+            "type": "object",
+            "properties": {
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TimelineSourcePage"
+                    }
+                },
+                "disabled": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "sources"
+            ],
+            "additionalProperties": false
+        },
+        "TimelineSourcePage": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "props": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    }
+                },
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TimelineEntry"
+                    }
+                },
+                "nextCursor": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "key",
+                "type",
+                "props",
+                "entries",
+                "nextCursor"
+            ],
+            "additionalProperties": false
+        },
+        "TimelineEntry": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "occurredAt": {
+                    "type": "string",
+                    "description": "UTC ISO 8601 timestamp with six fractional digits."
+                },
+                "data": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    }
+                }
+            },
+            "required": [
+                "id",
+                "occurredAt",
+                "data"
+            ],
+            "additionalProperties": false
         },
         "SchemaIconProps": {
             "type": "object",
@@ -7067,6 +7216,7 @@
                             "empty-state",
                             "slot",
                             "text",
+                            "timeline",
                             "icon",
                             "image",
                             "button",
@@ -7615,6 +7765,9 @@
                 "text": {
                     "$ref": "#/definitions/TextProps"
                 },
+                "timeline": {
+                    "$ref": "#/definitions/TimelineProps"
+                },
                 "icon": {
                     "$ref": "#/definitions/SchemaIconProps"
                 },
@@ -7713,6 +7866,7 @@
                 "empty-state",
                 "slot",
                 "text",
+                "timeline",
                 "icon",
                 "image",
                 "button",

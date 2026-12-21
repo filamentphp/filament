@@ -19,6 +19,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Subject\DisplaySubject;
+use Filament\Schemas\Contracts\RendersDisabledState;
 use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Support\Htmlable;
@@ -807,7 +808,7 @@ class Tree
             }
         }
 
-        if ($component instanceof Field || $component instanceof ActionTrigger) {
+        if ($component instanceof RendersDisabledState) {
             $props['disabled'] = $this->isDisabled || $entry->isDisabled($context, $state);
 
             if ($this->isDisabled || $entry->isServerDisabled($context, $state)) {

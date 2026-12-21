@@ -20,6 +20,8 @@ mod select_defaults;
 mod subjects;
 #[path = "conformance/tables.rs"]
 mod tables;
+#[path = "conformance/timeline.rs"]
+mod timeline;
 #[path = "common/user.rs"]
 mod user;
 
@@ -438,6 +440,7 @@ fn fixture() -> Panel {
         .realtime(true)]),
         tables::live_tasks(),
         tables::page(),
+        timeline::page(),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
         persistence::manual_edit(),

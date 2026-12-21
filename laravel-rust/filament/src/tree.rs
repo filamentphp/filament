@@ -1648,7 +1648,7 @@ impl Tree {
                     props = props.insert("extraAttributes", attributes);
                 }
 
-                if node.is_action {
+                if node.renders_disabled_state {
                     props = props.insert("disabled", own.disabled || inherited.disabled);
                     if let Some(expression) = inherited.disabled_expression(&own) {
                         props.expressions.insert("disabled".to_owned(), expression);

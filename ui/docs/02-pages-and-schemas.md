@@ -192,6 +192,12 @@ Polling pauses while offline, in a hidden tab or inside hidden content. It refre
 
 Components due together share a request within their page, form or mounted modal. Each target keeps its own result and access checks.
 
+## Rendering a timeline
+
+`TimelineProps.sources` contains one `TimelineSourcePage` per visible source. Each page supplies a `key`, renderer `type`, source `props`, `entries` and a `nextCursor` or `null`. An entry's `id` is unique within its source. The `text` renderer displays `entry.data.text` as plain text.
+
+The timeline sorts entries by `occurredAt` (newest first), then source key and entry ID. To link to an entry on a page, use a URL fragment such as `#timeline=timeline&source=projects&entry=opened` with the absolute component key, source key and entry ID. The mounted timeline requests the entry from its source and focuses it only if the server returns it.
+
 ## Rendering schemas
 
 A page's `schema` is a list of component nodes. Each node has:

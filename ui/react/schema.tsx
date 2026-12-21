@@ -71,6 +71,7 @@ import { MethodTransportContext, RefreshScopeContext } from './surface-context'
 import { Table, TextColumn } from './table'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
+import { Timeline } from './timeline'
 import { ToggleField } from './toggle'
 import { UnorderedList } from './unordered-list'
 import { canCloneFiles } from './upload-queue'
@@ -137,6 +138,9 @@ export const builtInRenderers: {
         { layoutOnly: true },
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
+    timeline: (props: SchemaComponentProps['timeline'], { key }) => (
+        <Timeline {...props} component={key} />
+    ),
     icon: (props: SchemaComponentProps['icon']) => <SchemaIcon {...props} />,
     image: (props: SchemaComponentProps['image']) => <Image {...props} />,
     'footer-action': (props: SchemaComponentProps['footer-action']) => (

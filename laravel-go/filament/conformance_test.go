@@ -43,6 +43,41 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
+type conformanceTimelineSource string
+
+var _ filament.TimelineSource = conformanceTimelineSource("")
+
+func (s conformanceTimelineSource) Key() string { return string(s) }
+
+func (conformanceTimelineSource) Type() string { return "text" }
+
+func (s conformanceTimelineSource) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"post": filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) {
+			return s.Key(), nil
+		}),
+	}
+}
+
+func (s conformanceTimelineSource) Page(_ *filament.Context, cursor, focus *string) (*filament.TimelinePage, error) {
+	if s == "private" {
+		return nil, nil
+	}
+
+	id, next := "2", new("older")
+	if cursor != nil && *cursor == "older" || focus != nil && *focus == "1" {
+		id, next = "1", nil
+	}
+
+	return &filament.TimelinePage{
+		Entries: []filament.TimelineEntry{{
+			ID: id, OccurredAt: "2026-01-0" + id + "T00:00:00.000000Z", Data: map[string]any{"text": s.Key()},
+		}},
+		NextCursor: next,
+		Props:      map[string]any{"label": s.Key()},
+	}, nil
+}
+
 // conformanceFixture returns the fixture panel, which
 // laravel-rust/filament/tests/conformance.rs builds the same way. Its form fills with
 // the values of its last submission.
@@ -551,6 +586,11 @@ func conformanceFixture() *filament.Panel {
 		ScopeUsing(func(*filament.Context) (string, error) { return "", nil })
 
 	return filament.NewPanel("admin").Pages(
+		filament.NewPage("timeline").Content([]filament.Component{
+			schemas.NewTimeline().Sources([]filament.TimelineSource{
+				conformanceTimelineSource("updates"), conformanceTimelineSource("private"), conformanceTimelineSource("notes"),
+			}),
+		}),
 		filament.NewPage("conformance").Title("Conformance").Content([]filament.Component{
 			schemas.NewText("Fill in the form."), form, edges, expressions,
 			partial, dynamic, nested, submission, limits, custom, rejecting, converted, strict, quiet,

@@ -13,6 +13,7 @@ use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
 use Filament\Schemas\Concerns\HasContentSlots;
 use Filament\Schemas\Concerns\HasHint;
 use Filament\Schemas\Concerns\HasName;
+use Filament\Schemas\Contracts\RendersDisabledState;
 use Filament\Schemas\Slot;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Arr;
@@ -20,7 +21,7 @@ use Illuminate\Support\Str;
 use LogicException;
 use stdClass;
 
-abstract class Field extends Component
+abstract class Field extends Component implements RendersDisabledState
 {
     use CanBeValidated;
     use CanLimitItemsForProcessing;
