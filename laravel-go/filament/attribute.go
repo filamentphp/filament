@@ -2,7 +2,11 @@ package filament
 
 import (
 	"context"
+	"reflect"
 	"slices"
+
+	"go.laravel.com/db"
+	"go.laravel.com/validation"
 )
 
 // ResourceAttribute is an [Attribute] or [AttributeGroup] on a resource.
@@ -11,11 +15,25 @@ type ResourceAttribute interface {
 	members(context.Context) ([]*Attribute, bool, error)
 }
 
-// Attribute makes a model column available to a resource.
+// Attribute describes a field independently of the record that holds it.
+// Resources use only its name, readability and sortability.
 type Attribute struct {
-	name     string
-	readable func(context.Context) (bool, error)
-	sortable func(context.Context) (bool, error)
+	name         string
+	readable     func(context.Context) (bool, error)
+	sortable     func(context.Context) (bool, error)
+	searchable   func(context.Context) (bool, error)
+	label        *Prop[string]
+	description  *Prop[string]
+	rules        []attributeRules
+	options      *Prop[[]SelectOption]
+	dependencies []string
+	view         func(*Context) error
+	update       func(*Context) error
+}
+
+type attributeRules struct {
+	rules     Prop[[]validation.Rule]
+	condition Prop[bool]
 }
 
 // NewAttribute returns a readable column that callers can't sort by yet.
@@ -23,8 +41,166 @@ func NewAttribute(name string) *Attribute {
 	return &Attribute{name: name}
 }
 
-// Name returns the model column name.
+// Name returns the field's name.
 func (a *Attribute) Name() string { return a.name }
+
+// Label replaces the field's display name.
+func (a *Attribute) Label[V string | func(*Context) (string, error) | Expression[string]](label V) *Attribute {
+	a.label = new(NewProp[string](label))
+
+	return a
+}
+
+// GetLabel returns nil when no label was set.
+func (a *Attribute) GetLabel(ctx *Context) (*string, error) {
+	return attributeText(ctx, a.label)
+}
+
+// Description sets additional information about the field.
+func (a *Attribute) Description[V string | func(*Context) (string, error)](description V) *Attribute {
+	a.description = new(NewProp[string](description))
+
+	return a
+}
+
+// GetDescription returns nil when no description was set.
+func (a *Attribute) GetDescription(ctx *Context) (*string, error) {
+	return attributeText(ctx, a.description)
+}
+
+// Rules adds Laravel validation rules without running them.
+func (a *Attribute) Rules[V []validation.Rule | func(*Context) ([]validation.Rule, error)](rules V) *Attribute {
+	return a.RulesWhen(rules, true)
+}
+
+// RulesWhen adds rules only when the condition holds.
+func (a *Attribute) RulesWhen[V []validation.Rule | func(*Context) ([]validation.Rule, error), C bool | func(*Context) (bool, error) | Expression[bool]](rules V, condition C) *Attribute {
+	setting := NewProp[[]validation.Rule](rules)
+	setting.value = slices.Clone(setting.value)
+	a.rules = append(a.rules, attributeRules{setting, NewProp[bool](condition)})
+
+	return a
+}
+
+// GetRules resolves the rules in declaration order.
+func (a *Attribute) GetRules(ctx *Context) ([]validation.Rule, error) {
+	var rules []validation.Rule
+	for _, setting := range a.rules {
+		enabled, err := setting.condition.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !enabled {
+			continue
+		}
+		resolved, err := setting.rules.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		rules = append(rules, resolved...)
+	}
+
+	return rules, nil
+}
+
+// DependsOn replaces the names of the fields this attribute depends on.
+func (a *Attribute) DependsOn[V ~string](fields ...V) *Attribute {
+	a.dependencies = make([]string, len(fields))
+	for index, field := range fields {
+		a.dependencies[index] = string(field)
+	}
+
+	return a
+}
+
+// Dependencies returns the names supplied to [Attribute.DependsOn].
+func (a *Attribute) Dependencies() []string { return slices.Clone(a.dependencies) }
+
+// Type returns the field's non-pointer type, or nil for an unknown field.
+func (a *Attribute) Type(record any) reflect.Type {
+	field := a.fieldType(record)
+	for field != nil && field.Kind() == reflect.Pointer {
+		field = field.Elem()
+	}
+
+	return field
+}
+
+// IsNullable reports whether the field can hold nil and whether it was found.
+func (a *Attribute) IsNullable(record any) (nullable, found bool) {
+	field := a.fieldType(record)
+	if field == nil {
+		return false, false
+	}
+	switch field.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Interface, reflect.Func, reflect.Chan, reflect.UnsafePointer:
+		return true, true
+	}
+
+	return false, true
+}
+
+// Options overrides the field type's options with the same choices a select accepts.
+func (a *Attribute) Options[V SelectOptionSetting](options V) *Attribute {
+	a.options = new(NewSelectOptionsProp(options))
+
+	return a
+}
+
+// WithoutOptions restores inference from the field type.
+func (a *Attribute) WithoutOptions() *Attribute {
+	a.options = nil
+
+	return a
+}
+
+// GetOptions uses the field type's Options method on its zero value unless overridden.
+func (a *Attribute) GetOptions(ctx *Context, record any) ([]SelectOption, error) {
+	if a.options != nil {
+		options, err := a.options.Resolve(ctx)
+
+		return cloneSelectOptions(options), err
+	}
+	if field := a.Type(record); field != nil {
+		if provider, ok := reflect.Zero(field).Interface().(interface{ Options() []SelectOption }); ok {
+			return cloneSelectOptions(provider.Options()), nil
+		}
+	}
+
+	return nil, nil
+}
+
+// AuthorizeView sets the check for reading this field on the current subject.
+func (a *Attribute) AuthorizeView(authorize func(*Context) error) *Attribute {
+	a.view = authorize
+
+	return a
+}
+
+// AuthorizeUpdate sets the update decision independently of [Attribute.AuthorizeView].
+func (a *Attribute) AuthorizeUpdate(authorize func(*Context) error) *Attribute {
+	a.update = authorize
+
+	return a
+}
+
+// ViewAuthorization returns the view decision, allowing access by default.
+func (a *Attribute) ViewAuthorization(ctx *Context) error {
+	if a.view == nil {
+		return nil
+	}
+
+	return a.view(ctx.Clone())
+}
+
+// UpdateAuthorization returns the update decision, allowing access by default.
+func (a *Attribute) UpdateAuthorization(ctx *Context) error {
+	if a.update == nil {
+		return nil
+	}
+
+	return a.update(ctx.Clone())
+}
 
 // Readable controls whether this caller may read, filter or sort by the column.
 func (a *Attribute) Readable[V bool | func(context.Context) (bool, error)](condition V) *Attribute {
@@ -40,8 +216,58 @@ func (a *Attribute) Sortable[V bool | func(context.Context) (bool, error)](condi
 	return a
 }
 
+// IsSortable reports whether the caller may sort by the field.
+func (a *Attribute) IsSortable(ctx context.Context) (bool, error) {
+	if a.sortable == nil {
+		return false, nil
+	}
+
+	return a.sortable(ctx)
+}
+
+// Searchable describes whether the field can be searched. It doesn't add a query.
+func (a *Attribute) Searchable[V bool | func(context.Context) (bool, error)](condition V) *Attribute {
+	a.searchable = resourceSetting[bool](condition)
+
+	return a
+}
+
+// IsSearchable reports whether the field is marked searchable for the caller.
+func (a *Attribute) IsSearchable(ctx context.Context) (bool, error) {
+	if a.searchable == nil {
+		return false, nil
+	}
+
+	return a.searchable(ctx)
+}
+
+func (a *Attribute) fieldType(record any) reflect.Type {
+	recordType := reflect.TypeOf(record)
+	for recordType != nil && recordType.Kind() == reflect.Pointer {
+		recordType = recordType.Elem()
+	}
+	if recordType != nil && recordType.Kind() == reflect.Struct {
+		for _, field := range db.Fields(recordType) {
+			if field.Column == a.name {
+				return recordType.FieldByIndex(field.Index).Type
+			}
+		}
+	}
+
+	return nil
+}
+
 func (a *Attribute) members(context.Context) ([]*Attribute, bool, error) {
 	return []*Attribute{a}, true, nil
+}
+
+func attributeText(ctx *Context, setting *Prop[string]) (*string, error) {
+	if setting == nil {
+		return nil, nil
+	}
+	text, err := setting.Resolve(ctx)
+
+	return &text, err
 }
 
 // AttributeGroup adds a shared readability check without nesting the values.

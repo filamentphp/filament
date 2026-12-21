@@ -5,62 +5,32 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
-	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // SelectOption is one option of a [Select] or [Radio]: the value the form
 // submits and the label the user sees. For selects, [NewSelectOptionGroup]
 // makes a group of options shown under Label, with no value of its own.
-type SelectOption struct {
-	Value    string
-	Label    string
-	Disabled bool
-	Options  []SelectOption
-	key      any
-	rich     *optionLabel
-}
-
-type optionLabel struct {
-	HTML  string `json:"html"`
-	Plain string `json:"plain"`
-}
+type SelectOption = filament.SelectOption
 
 // NewSelectOption keeps the original key, which a [Select] or [Radio] submits
 // and database comparisons use. The browser and DisableOptionWhen see its string
 // representation and plain text.
-func NewSelectOption[K optionKey, V string | filament.HTMLString](value K, label V) SelectOption {
-	option := SelectOption{Label: string(label)}
-	if text, ok := any(value).(string); ok {
-		option.Value = text
-	} else {
-		option.Value = keys.String(reflect.ValueOf(value))
-		option.key = value
-	}
-	if markup, ok := any(label).(filament.HTMLString); ok {
-		option.Label = markup.Plain()
-		option.rich = &optionLabel{HTML: string(markup), Plain: option.Label}
-	}
-
-	return option
-}
-
-type optionKey interface {
-	~string | ~bool | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64
+func NewSelectOption[K filament.SelectOptionKey, V string | filament.HTMLString](value K, label V) SelectOption {
+	return filament.NewSelectOption(value, label)
 }
 
 // SelectOptions returns an option for each value, in order, labelled by its
 // Label method and keeping the value as its key, such as for each constant
 // of a named string or integer type.
 func SelectOptions[T interface {
-	optionKey
+	filament.SelectOptionKey
 	filament.HasLabel
 }](values ...T,
 ) []SelectOption {
@@ -78,75 +48,6 @@ func SelectOptions[T interface {
 func NewSelectOptionGroup(label string, options ...SelectOption) SelectOption {
 	return SelectOption{Label: label, Options: append([]SelectOption{}, options...)}
 }
-
-// Key returns the original typed key unless Value has been replaced.
-func (o SelectOption) Key() any {
-	if o.key != nil && keys.String(reflect.ValueOf(o.key)) == o.Value {
-		return o.key
-	}
-
-	return o.Value
-}
-
-// MarshalJSON sends an option as `{"value", "label"}`, with `"disabled":
-// true` when it is, and a group as `{"label", "options"}`.
-func (o SelectOption) MarshalJSON() ([]byte, error) {
-	if o.isGroup() {
-		return json.Marshal(selectOptionGroupJSON{Label: o.Label, Options: o.Options})
-	}
-
-	return json.Marshal(selectOptionJSON{Value: o.Value, Label: o.wireLabel(), Disabled: o.Disabled})
-}
-
-// UnmarshalJSON restores labels when an options expression returns a group
-// or a list of options. Never take the plain text from the encoded label.
-func (o *SelectOption) UnmarshalJSON(data []byte) error {
-	var option struct {
-		Value    string          `json:"value"`
-		Label    json.RawMessage `json:"label"`
-		Disabled bool            `json:"disabled"`
-		Options  []SelectOption  `json:"options"`
-	}
-	if err := json.Unmarshal(data, &option); err != nil {
-		return err
-	}
-	if len(option.Label) > 0 && option.Label[0] == '{' {
-		var label optionLabel
-		if err := json.Unmarshal(option.Label, &label); err != nil {
-			return err
-		}
-		*o = NewSelectOption(option.Value, filament.HTMLString(label.HTML))
-	} else {
-		*o = SelectOption{Value: option.Value}
-		if err := json.Unmarshal(option.Label, &o.Label); err != nil {
-			return err
-		}
-	}
-	o.Disabled, o.Options = option.Disabled, option.Options
-
-	return nil
-}
-
-func (o SelectOption) wireLabel() any {
-	if o.rich != nil && o.Label == o.rich.Plain {
-		return *o.rich
-	}
-
-	return o.Label
-}
-
-type selectOptionJSON struct {
-	Value    string `json:"value"`
-	Label    any    `json:"label"`
-	Disabled bool   `json:"disabled,omitzero"`
-}
-
-type selectOptionGroupJSON struct {
-	Label   string         `json:"label"`
-	Options []SelectOption `json:"options"`
-}
-
-func (o SelectOption) isGroup() bool { return o.Options != nil }
 
 // Select is a field for choosing one option, or several with
 // [Select.Multiple]. Options can be fixed, depend on other fields' values, or
@@ -255,8 +156,8 @@ func NewSelect(name string) *Select {
 // authorize the user with ctx before querying with them.
 //
 // Options replaces [Select.Boolean].
-func (s *Select) Options[V optionSetting](options V) *Select {
-	s.options = optionsProp(options)
+func (s *Select) Options[V filament.SelectOptionSetting](options V) *Select {
+	s.options = filament.NewSelectOptionsProp(options)
 	s.boolean = false
 
 	return s
@@ -283,31 +184,6 @@ func (s *Select) BooleanFalseLabel(label string) *Select {
 	s.falseLabel = label
 
 	return s
-}
-
-type optionSetting interface {
-	[]SelectOption | [][2]string | func(ctx *filament.Context) ([]SelectOption, error) | filament.Expression[[]SelectOption]
-}
-
-func optionsProp[V optionSetting](options V) filament.Prop[[]SelectOption] {
-	switch options := any(options).(type) {
-	case []SelectOption:
-		fixed := slices.Clone(options)
-		for index := range fixed {
-			fixed[index].Options = slices.Clone(fixed[index].Options)
-		}
-
-		return filament.NewProp[[]SelectOption](fixed)
-	case [][2]string:
-		fixed := make([]SelectOption, len(options))
-		for index, pair := range options {
-			fixed[index] = NewSelectOption(pair[0], pair[1])
-		}
-
-		return filament.NewProp[[]SelectOption](fixed)
-	default:
-		return filament.NewProp[[]SelectOption](options)
-	}
 }
 
 // Native uses the browser's own select by default. Searchable and multiple
@@ -898,7 +774,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	available := enabledLabels(selectedOptions)
 	for _, option := range selectedOptions {
 		if _, exists := available[option.Value]; !exists {
-			available[option.Value] = option.wireLabel()
+			available[option.Value] = option.WireLabel()
 		}
 	}
 
@@ -1062,7 +938,7 @@ func (d *optionDisabling) apply(ctx *filament.Context, options []SelectOption, s
 	options = slices.Clone(options)
 	for index := range options {
 		option := &options[index]
-		if option.isGroup() {
+		if isOptionGroup(*option) {
 			grouped, err := d.apply(ctx, option.Options, siblingChoices)
 			if err != nil {
 				return nil, err
@@ -1122,7 +998,7 @@ func (s *Select) selectedOptions(ctx *filament.Context, values []string) ([]Sele
 	matched := make(map[string]SelectOption, len(options))
 	for _, option := range options {
 		if requested[option.Value] {
-			if previous, exists := matched[option.Value]; exists && (previous.wireLabel() != option.wireLabel() || previous.Disabled != option.Disabled) {
+			if previous, exists := matched[option.Value]; exists && (previous.WireLabel() != option.WireLabel() || previous.Disabled != option.Disabled) {
 				return nil, errors.New("the select label callback returned conflicting options for the same value")
 			}
 			matched[option.Value] = option
@@ -1163,9 +1039,11 @@ type validOptionsKey struct {
 
 var errNestedGroup = errors.New("filament: select option groups cannot contain groups")
 
+func isOptionGroup(option SelectOption) bool { return option.Options != nil }
+
 func hasNestedGroup(options []SelectOption) bool {
 	return slices.ContainsFunc(options, func(option SelectOption) bool {
-		return slices.ContainsFunc(option.Options, SelectOption.isGroup)
+		return slices.ContainsFunc(option.Options, isOptionGroup)
 	})
 }
 
@@ -1174,7 +1052,7 @@ func hasNestedGroup(options []SelectOption) bool {
 func flattenOptions(options []SelectOption) []SelectOption {
 	flat := make([]SelectOption, 0, len(options))
 	for _, option := range options {
-		if option.isGroup() {
+		if isOptionGroup(option) {
 			flat = append(flat, option.Options...)
 		} else {
 			flat = append(flat, option)
@@ -1311,7 +1189,7 @@ func enabledLabels(options []SelectOption) map[string]any {
 
 	for _, option := range options {
 		if _, seen := labels[option.Value]; !seen && !option.Disabled {
-			labels[option.Value] = option.wireLabel()
+			labels[option.Value] = option.WireLabel()
 		}
 	}
 

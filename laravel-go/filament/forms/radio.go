@@ -42,7 +42,7 @@ func NewRadio(name string) *Radio {
 // Options replaces any earlier options, including [Radio.Boolean]. It accepts
 // value and label pairs or the same options as [Select.Options], without
 // groups or empty values.
-func (r *Radio) Options[V optionSetting](options V) *Radio {
+func (r *Radio) Options[V filament.SelectOptionSetting](options V) *Radio {
 	r.boolean = false
 	r.optionsError = nil
 	if expression, ok := any(options).(filament.Expression[[]SelectOption]); ok {
@@ -54,9 +54,9 @@ func (r *Radio) Options[V optionSetting](options V) *Radio {
 
 			return options, validateRadioOptions(options)
 		})
-		r.options = optionsProp(expression)
+		r.options = filament.NewSelectOptionsProp(expression)
 	} else {
-		r.options = optionsProp(options)
+		r.options = filament.NewSelectOptionsProp(options)
 	}
 
 	return r
@@ -386,7 +386,7 @@ func (r *Radio) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
 
 func validateRadioOptions(options []SelectOption) error {
 	for _, option := range options {
-		if option.isGroup() {
+		if isOptionGroup(option) {
 			return errors.New("filament: radio options cannot contain groups")
 		}
 		if option.Value == "" {

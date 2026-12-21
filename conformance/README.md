@@ -1,5 +1,7 @@
 # Filament conformance cases
 
+The [record attributes](attributes.json) describe an order independently of any resource. Each host lists the fields in declaration order and checks their settings, accumulated rule count, inferred nullability and enum choices.
+
 The [tenancy cases](tenancy.json) use a member of North and South visiting a tenant panel by slug. Three resources for the same project model show owned projects, sponsored projects and a shared catalogue. Each host checks membership, list keys, totals and individual lookups over HTTP. A query from the page context returns the owned projects regardless of the other resources' settings.
 
 `eagerLoads` groups projects by their owning organization in ID order, but scopes projects by sponsor. The same parent organizations appear on every request. Only the shared panel loads all three projects.

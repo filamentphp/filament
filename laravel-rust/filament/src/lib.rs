@@ -4,6 +4,7 @@
 
 pub mod actions;
 mod alignment;
+mod attribute;
 mod color;
 mod context;
 pub mod expression;
@@ -43,6 +44,7 @@ mod vite;
 mod width;
 
 pub use alignment::Alignment;
+pub use attribute::{Attribute, AttributeType, Attributes};
 pub use color::Color;
 pub use context::Context;
 pub use font_family::FontFamily;

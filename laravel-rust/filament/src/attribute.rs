@@ -1,0 +1,368 @@
+use std::any::TypeId;
+use std::sync::LazyLock;
+
+use laravel::Enum;
+use laravel::auth::Access;
+use laravel::numeric::Decimal;
+use laravel::str::{Ulid, Uuid};
+use laravel::time::civil::{Date, DateTime, Time};
+use laravel::time::{Timestamp, ZonedDateTime};
+use laravel::validation::Rule;
+#[cfg(feature = "database")]
+use laravel::{
+    db::IntoExpr,
+    model::{Column, Model},
+};
+use serde::Serialize;
+#[cfg(feature = "database")]
+use serde::de::DeserializeOwned;
+
+use crate::forms::{FieldName, SelectOption};
+use crate::props::Prop;
+#[cfg(feature = "database")]
+use crate::resources::AttributeName;
+use crate::resources::IntoAttributeNames;
+use crate::{Context, HasLabel};
+
+/// An enumeration of independently defined record attributes, listed by `Self::VARIANTS`.
+pub trait Attributes: Enum {
+    /// Describes this variant's field without loading a record.
+    fn attribute(self) -> Attribute;
+}
+
+/// Metadata inferred from a record field. Implement this for custom value types.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` has no attribute type",
+    note = "implement `filament::HasLabel` for a Laravel enum, or add `impl filament::AttributeType for {Self} {{}}` for a custom type"
+)]
+pub trait AttributeType: 'static {
+    /// The field's type without any surrounding `Option`.
+    #[must_use]
+    fn value_type() -> TypeId {
+        TypeId::of::<Self>()
+    }
+
+    /// Whether the field can be null.
+    const NULLABLE: bool = false;
+
+    /// The field's default choices, if any.
+    #[must_use]
+    fn options() -> Option<Vec<SelectOption>> {
+        None
+    }
+}
+
+macro_rules! attribute_types {
+    ($($value:ty),+) => { $(impl AttributeType for $value {})+ };
+}
+
+attribute_types!(
+    bool,
+    char,
+    String,
+    u8,
+    u16,
+    u32,
+    u64,
+    u128,
+    usize,
+    i8,
+    i16,
+    i32,
+    i64,
+    i128,
+    isize,
+    f32,
+    f64,
+    Decimal,
+    Ulid,
+    Uuid,
+    Date,
+    Time,
+    DateTime,
+    Timestamp,
+    ZonedDateTime,
+    serde_json::Value
+);
+
+#[cfg(feature = "database")]
+impl<T: 'static> AttributeType for laravel::db::Json<T> {}
+
+impl<T: 'static> AttributeType for Vec<T> {}
+
+impl<T: AttributeType> AttributeType for Option<T> {
+    const NULLABLE: bool = true;
+
+    fn value_type() -> TypeId {
+        T::value_type()
+    }
+
+    fn options() -> Option<Vec<SelectOption>> {
+        T::options()
+    }
+}
+
+impl<T: Enum + HasLabel + Serialize + Clone> AttributeType for T {
+    fn options() -> Option<Vec<SelectOption>> {
+        Some(T::VARIANTS.iter().cloned().map(Into::into).collect())
+    }
+}
+
+/// A record field's metadata. Defining it neither exposes the field nor enforces its rules.
+#[derive(Debug)]
+pub struct Attribute {
+    field: FieldName,
+    value_type: Option<TypeId>,
+    nullable: Option<bool>,
+    /// The optional display label.
+    pub label: Option<Prop<String>>,
+    /// Rule lists and their conditions in declaration order.
+    pub rules: Vec<(Prop<Vec<Rule>>, Prop<bool>)>,
+    view: Prop<Access>,
+    update: Prop<Access>,
+    inferred_options: LazyLock<Option<Prop<Vec<SelectOption>>>>,
+    options: Option<Prop<Vec<SelectOption>>>,
+    /// Names of fields on which this field depends.
+    pub dependencies: Vec<String>,
+    /// Whether the field supports sorting.
+    pub sortable: Prop<bool>,
+    /// Whether the field supports searching.
+    pub searchable: Prop<bool>,
+    /// Optional explanatory text.
+    pub description: Option<Prop<String>>,
+}
+
+impl Attribute {
+    /// Accepts a field name or a typed model column.
+    ///
+    /// # Panics
+    /// Panics for an empty name or an ambiguous column.
+    #[must_use]
+    pub fn new(field: impl Into<Self>) -> Self {
+        field.into()
+    }
+
+    /// Infers metadata from a settings or data object's field without reading a record.
+    #[must_use]
+    pub fn field<R, T: AttributeType>(name: &str, _field: fn(&R) -> &T) -> Self {
+        Self::new(name).typed::<T>()
+    }
+
+    fn typed<T: AttributeType>(mut self) -> Self {
+        self.value_type = Some(T::value_type());
+        self.nullable = Some(T::NULLABLE);
+        self.inferred_options = LazyLock::new(|| T::options().map(Prop::fixed));
+        self
+    }
+
+    /// The Rust field name, not the database column name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.field.name
+    }
+
+    /// The field name together with any typed persistence binding.
+    #[must_use]
+    pub fn field_name(&self) -> FieldName {
+        self.field.clone()
+    }
+
+    /// The non-null field type, unknown for a name alone.
+    #[must_use]
+    pub fn value_type(&self) -> Option<TypeId> {
+        self.value_type
+    }
+
+    /// Whether the field accepts null, unknown for a name alone.
+    #[must_use]
+    pub fn is_nullable(&self) -> Option<bool> {
+        self.nullable
+    }
+
+    /// Replaces the label.
+    #[must_use]
+    pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Adds validation rule declarations.
+    #[must_use]
+    pub fn rules(self, rules: impl Into<Prop<Vec<Rule>>>) -> Self {
+        self.rules_when(rules, true)
+    }
+
+    /// Adds validation rules that apply only when the condition holds.
+    #[must_use]
+    pub fn rules_when(
+        mut self,
+        rules: impl Into<Prop<Vec<Rule>>>,
+        condition: impl Into<Prop<bool>>,
+    ) -> Self {
+        self.rules.push((rules.into(), condition.into()));
+        self
+    }
+
+    /// Resolves the active validation rules in declaration order.
+    ///
+    /// # Errors
+    /// Returns the first condition or rule callback error.
+    pub async fn resolve_rules(&self, context: &Context) -> laravel::Result<Vec<Rule>> {
+        let mut active = Vec::new();
+        for (rules, condition) in &self.rules {
+            if condition.resolve(context).await? {
+                active.extend(rules.resolve(context).await?);
+            }
+        }
+        Ok(active)
+    }
+
+    /// Sets the view decision, allowed by default.
+    #[must_use]
+    pub fn authorize_view(mut self, decision: impl Into<Prop<Access>>) -> Self {
+        self.view = decision.into();
+        self
+    }
+
+    /// Sets the update decision independently of viewing, allowed by default.
+    #[must_use]
+    pub fn authorize_update(mut self, decision: impl Into<Prop<Access>>) -> Self {
+        self.update = decision.into();
+        self
+    }
+
+    /// Resolves the view decision without enforcing it.
+    ///
+    /// # Errors
+    /// Returns the callback's error if it cannot decide.
+    pub async fn view_authorization_response(&self, context: &Context) -> laravel::Result<Access> {
+        self.view.resolve(context).await
+    }
+
+    /// Resolves the update decision without enforcing it.
+    ///
+    /// # Errors
+    /// Returns the callback's error if it cannot decide.
+    pub async fn update_authorization_response(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<Access> {
+        self.update.resolve(context).await
+    }
+
+    /// Replaces inferred choices, even with an empty list.
+    #[must_use]
+    pub fn options(mut self, options: impl Into<Prop<Vec<SelectOption>>>) -> Self {
+        self.options = Some(options.into());
+        self
+    }
+
+    /// Returns to the field type's choices.
+    #[must_use]
+    pub fn without_options(mut self) -> Self {
+        self.options = None;
+        self
+    }
+
+    /// The explicit or inferred choices, still unevaluated.
+    #[must_use]
+    pub fn option_list(&self) -> Option<&Prop<Vec<SelectOption>>> {
+        self.options
+            .as_ref()
+            .or_else(|| self.inferred_options.as_ref())
+    }
+
+    /// Replaces the dependencies with field names or model columns.
+    #[must_use]
+    pub fn depends_on<'a, Kind>(mut self, fields: impl IntoAttributeNames<'a, Kind>) -> Self {
+        self.dependencies = fields
+            .into_attribute_names()
+            .into_iter()
+            .map(|field| field.name.to_owned())
+            .collect();
+        self
+    }
+
+    /// Sets whether the field supports sorting.
+    ///
+    /// # Panics
+    /// Panics for an expression.
+    #[must_use]
+    pub fn sortable(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.sortable = condition.into();
+        assert!(
+            !self.sortable.is_expression(),
+            "sortable() doesn't take an expression"
+        );
+        self
+    }
+
+    /// Sets whether the field supports searching.
+    ///
+    /// # Panics
+    /// Panics for an expression.
+    #[must_use]
+    pub fn searchable(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.searchable = condition.into();
+        assert!(
+            !self.searchable.is_expression(),
+            "searchable() doesn't take an expression"
+        );
+        self
+    }
+
+    /// Replaces the description.
+    ///
+    /// # Panics
+    /// Panics for an expression.
+    #[must_use]
+    pub fn description(mut self, description: impl Into<Prop<String>>) -> Self {
+        let description = description.into();
+        assert!(
+            !description.is_expression(),
+            "description() doesn't take an expression"
+        );
+        self.description = Some(description);
+        self
+    }
+}
+
+impl From<&str> for Attribute {
+    fn from(name: &str) -> Self {
+        assert!(!name.is_empty(), "an attribute needs a non-empty name");
+        Self {
+            field: name.into(),
+            value_type: None,
+            nullable: None,
+            label: None,
+            rules: Vec::new(),
+            view: Access::allow().into(),
+            update: Access::allow().into(),
+            options: None,
+            inferred_options: LazyLock::new(|| None),
+            dependencies: Vec::new(),
+            sortable: false.into(),
+            searchable: false.into(),
+            description: None,
+        }
+    }
+}
+
+#[cfg(feature = "database")]
+impl<M: Model, T> From<Column<M, T>> for Attribute
+where
+    T: AttributeType + Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync,
+{
+    fn from(column: Column<M, T>) -> Self {
+        let name: AttributeName = column.into();
+        let mut attribute = Self::new(name.name).typed::<T>();
+        attribute.field.attribute = FieldName::from(column).attribute;
+        attribute
+    }
+}
+
+impl From<Access> for Prop<Access> {
+    fn from(decision: Access) -> Self {
+        Self::fixed(decision)
+    }
+}
