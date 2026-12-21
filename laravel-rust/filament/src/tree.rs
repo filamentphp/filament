@@ -1469,12 +1469,15 @@ impl Tree {
                     }
                 }
 
-                Ok(Node {
+                Node {
                     kind: node.kind.clone(),
                     surfaces: node.surfaces.render(&at.sharing(state)).await?,
                     key: entry.key.clone(),
                     hidden: false,
                     hidden_when: own.hidden_when,
+                    // Actions keep their natural width in a flex layout unless they opt in to growth.
+                    grow: node.is_action.then_some(false),
+                    grow_when: None,
                     realtime,
                     polling_interval,
                     items_from,
@@ -1483,7 +1486,9 @@ impl Tree {
                     schema,
                     schema_layout,
                     column_span: node.column_span.clone(),
-                })
+                }
+                .with_growth(node.grow.as_ref(), &at, state)
+                .await
             }),
             Inner::Form(form) => Box::pin(async move {
                 let own = self.own(index, context, state).await?;
@@ -1498,7 +1503,8 @@ impl Tree {
                     )
                     .await?;
                 node.hidden_when = own.hidden_when;
-                Ok(node)
+                node.with_growth(form.grow.as_ref(), &self.at(context, index), state)
+                    .await
             }),
             Inner::Field(field) => Box::pin(async move {
                 let at = self.at(context, index);

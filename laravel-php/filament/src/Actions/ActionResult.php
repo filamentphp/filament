@@ -6,7 +6,10 @@ namespace Filament\Actions;
 class ActionResult
 {
     /** @param array{action: string, arguments?: object} $replacement */
-    public function __construct(public mixed $result, public array $replacement) {}
+    public function __construct(
+        public mixed $result,
+        public array $replacement,
+    ) {}
 
     /** @return array{result: mixed, replacement?: array{action: string, arguments?: object}} */
     public static function response(mixed $result): array

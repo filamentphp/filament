@@ -1,0 +1,73 @@
+{
+    "description": "With `fixIndistinctState()`, turning a toggle on in a repeater item turns it off in the other items, and two items that are both on fail distinct validation.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/toggles",
+                "json": {
+                    "component": "toggles",
+                    "method": "afterStateUpdated",
+                    "updated": ["members.b.lead"],
+                    "state": {
+                        "admin": true,
+                        "alerts": false,
+                        "beta": false,
+                        "terms": true,
+                        "minor": false,
+                        "owner": false,
+                        "consent": true,
+                        "confirmed": false,
+                        "locked": true,
+                        "members": ["a", "b"],
+                        "members.a.lead": true,
+                        "members.b.lead": true
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "members.a.lead": false
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/toggles",
+                "json": {
+                    "component": "toggles",
+                    "method": "submit",
+                    "state": {
+                        "admin": true,
+                        "alerts": false,
+                        "beta": false,
+                        "terms": true,
+                        "minor": false,
+                        "owner": false,
+                        "consent": true,
+                        "confirmed": false,
+                        "locked": true,
+                        "members": ["a", "b"],
+                        "members.a.lead": true,
+                        "members.b.lead": true
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "members.a.lead": "Only one lead field must be selected.",
+                        "members.b.lead": "Only one lead field must be selected."
+                    }
+                }
+            }
+        }
+    ]
+}

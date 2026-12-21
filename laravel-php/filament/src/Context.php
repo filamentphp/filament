@@ -372,7 +372,7 @@ class Context
     }
 
     /** @internal */
-    public function forComponent(Component $component): Context
+    public function forComponent(Component $component): self
     {
         $entries = $this->resolvedComponent === null ? [] : [...$this->resolvedComponent->ancestors, $this->resolvedComponent];
         $entry = array_find(array_reverse($entries), static fn (ResolvedComponent $entry): bool => $entry->component === $component);

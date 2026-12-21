@@ -36,14 +36,14 @@ use filament::actions::{Action, ActionGroup};
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
     BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
-    InputType, Radio, Repeater, ResolvedField, Select, SelectOption, TextInput,
+    InputType, Radio, Repeater, ResolvedField, Select, SelectOption, TextInput, Toggle,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Center, Component, CustomComponent, EmptyState, HeadingLevel, Icon, Image, Method,
-    Modal, Section, Span, TableColumn, Text, UnorderedList,
+    Breakpoint, Center, Component, CustomComponent, EmptyState, Flex, HeadingLevel, Icon, Image,
+    Method, Modal, Section, Span, TableColumn, Text, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
@@ -205,6 +205,7 @@ fn fixture() -> Panel {
         combinations(),
         schema_layout(),
         schema_images(),
+        flex_layout(),
         dynamic_items(),
         section_slots::page(),
         section_slots::labels(),
@@ -392,6 +393,7 @@ fn fixture() -> Panel {
             Radio::new("notify").boolean().inline(true),
         ])]),
         checkboxes(),
+        toggles(),
         selects(),
         select_actions(),
         select_labels(),
@@ -963,6 +965,69 @@ fn schema_layout() -> Page {
     )
 }
 
+fn flex_layout() -> Page {
+    Page::new("flex-layout").content([recording(
+        "profile",
+        vec![
+            TextInput::new("mode")
+                .default("wide")
+                .live(true)
+                .partially_render_components_after_state_updated(["row"])
+                .into(),
+            Flex::new(
+                Schema::new((
+                    TextInput::new("name")
+                        .default("Ada")
+                        .required(true)
+                        .grow(state("/mode").is("wide")),
+                    CustomComponent::new("custom", ())
+                        .key("custom")
+                        .grow(|context: Context| async move {
+                            Ok(context.get_string("/mode").as_deref() != Some("wide"))
+                        })
+                        .schema([
+                            TextInput::new("city")
+                                .default("York")
+                                .required(true)
+                                .grow(false),
+                            TextInput::new("secret").default("Hidden").hidden(true),
+                        ]),
+                ))
+                .dense(true),
+            )
+            .key("row")
+            .state_path("details")
+            .from(when(
+                state("/mode").is("wide"),
+                Breakpoint::Md,
+                Breakpoint::Xl,
+            ))
+            .alignment(|context: Context| async move {
+                Ok(if context.get_string("/mode").as_deref() == Some("wide") {
+                    Alignment::Between
+                } else {
+                    Alignment::End
+                })
+            })
+            .vertically_align_end()
+            .into(),
+            Flex::new(Schema::new((
+                Text::new("Intrinsic").grow(false).without_grow(),
+                Action::new("save"),
+                ActionGroup::new("more").grow(true),
+            )))
+            .key("defaults")
+            .from(Breakpoint::Xl)
+            .without_from()
+            .align_center()
+            .align_start()
+            .vertically_align_end()
+            .vertically_align_start()
+            .into(),
+        ],
+    )])
+}
+
 /// Selects whose options hold an enum, a number and a boolean, filled with typed values.
 fn typed_choices() -> Page {
     Page::new("typed-choices").content([recording(
@@ -1190,6 +1255,53 @@ fn checkboxes() -> Page {
                 || json!({ "terms": "true", "newsletter": 1, "minor": "0", "confirmed": null, "stacked": "1" }),
             ))
         }
+    })])
+}
+
+/// Toggles with default and custom icons, colors and label positions, that validate as
+/// accepted or declined and fix a repeater's items, refilling with their last submission.
+fn toggles() -> Page {
+    let received: Arc<Mutex<Option<Value>>> = Arc::default();
+    let filled = Arc::clone(&received);
+
+    Page::new("toggles").content([recording_into(
+        "toggles",
+        vec![
+            Toggle::new("admin").into(),
+            Toggle::new("alerts")
+                .on_icon("heroicon-m-bell")
+                .off_icon("heroicon-m-bell-slash")
+                .on_color(Color::Success)
+                .off_color(Color::Danger)
+                .inline(false)
+                .into(),
+            Toggle::new("beta")
+                .on_icon(|_: Context| async { Ok("heroicon-m-beaker".to_owned()) })
+                .on_color(when(
+                    state("admin").is_true(),
+                    Color::Warning,
+                    Color::Primary,
+                ))
+                .off_color(Color::Gray)
+                .into(),
+            Toggle::new("terms").accepted(true).into(),
+            Toggle::new("minor").declined(true).into(),
+            Toggle::new("owner").inline_label(true).into(),
+            Toggle::new("consent")
+                .accepted(state("admin").is_true())
+                .into(),
+            Toggle::new("confirmed").required(true).into(),
+            Toggle::new("locked").default(true).disabled(true).into(),
+            Repeater::new("members")
+                .default_items(0)
+                .schema([Toggle::new("lead").fix_indistinct_state(true)])
+                .into(),
+        ],
+        received,
+    )
+    .fill_using(move |_| {
+        let values = filled.lock().expect("lock").clone();
+        async move { Ok(values.unwrap_or_else(|| json!({ "admin": "1", "beta": 0 }))) }
     })])
 }
 
@@ -2355,7 +2467,7 @@ fn lifecycle() -> Form {
     Form::new("lifecycle")
         .fill_using(|_| async { Ok(json!({ "name": "  Harbor  " })) })
         .schema(
-            [
+            vec![
                 (TextInput::new("name").default("unused"), true),
                 (TextInput::new("fallback").default("  Default  "), true),
                 (
@@ -2376,6 +2488,7 @@ fn lifecycle() -> Form {
                 ),
                 (TextInput::new("trace").default("  Trace  "), false),
             ]
+            .into_iter()
             .map(|(field, protected)| {
                 field
                     .disabled(protected)
@@ -2392,7 +2505,8 @@ fn lifecycle() -> Form {
                             value.as_str().unwrap_or_default()
                         )))
                     })
-            }),
+            })
+            .collect::<Vec<_>>(),
         )
         .submit_using(|_, values: Value| async move {
             Err::<(), _>(

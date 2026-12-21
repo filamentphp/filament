@@ -148,6 +148,70 @@ Use `contained()` or `contained(true)` to restore the border.
 
 Like other containers, fieldsets support [state paths](overview#nesting-state), visibility, disabling, [schema callbacks](overview#working-out-components-from-the-forms-state) and [relationships](../forms/persistence#saving-owned-relationships).
 
+## Arranging content with flex
+
+Use `Flex` to place ordinary schema components side by side with flexible widths. Set `from()` to stack them below a breakpoint:
+
+```php
+use Filament\Breakpoint;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Flex;
+use Filament\Schemas\Components\Section;
+
+Flex::make([
+    Section::make('Details')
+        ->schema([
+            TextInput::make('name'),
+            TextInput::make('email'),
+        ]),
+    Section::make('Publishing')
+        ->grow(false)
+        ->schema([
+            TextInput::make('status'),
+        ]),
+])
+    ->from(Breakpoint::Md);
+```
+
+The breakpoints are `Breakpoint::Sm` (40rem), `Md` (48rem), `Lg` (64rem), `Xl` (80rem) and `TwoXl` (96rem). You may also pass their string values: `sm`, `md`, `lg`, `xl` and `2xl`. Callbacks and expression results accept both enums and strings.
+
+By default, or with `from(null)`, `from(Breakpoint::Default)` or `from('default')`, the layout is horizontal at every width.
+
+Children grow equally by default, except actions and action groups, which keep their natural width. Use `grow(false)` to keep a child's natural width; `grow()` or `grow(true)` enables growth, and `grow(null)` restores the default. Growth works on fields, entries, actions and custom components too, and only affects immediate children of a flex layout.
+
+<DynamicSetting language="php" methods="from() grow()" expressions="browser" />
+
+Flex accepts a `Schema` or a schema callback, and reuses `gap(false)` and `dense()` for spacing. Its immediate children do not use grid columns or spans; each child's own schema may still use a grid.
+
+The layout keeps schema order in both directions, including right-to-left pages, and never creates a form. Child state paths, visibility, validation and server methods work as they do in other layouts.
+
+### Aligning flex children
+
+Use `alignment()` to position children along the row and `verticalAlignment()` to position them vertically. Alignments apply while the layout is horizontal; stacked children use the available width:
+
+```php
+use Filament\Alignment;
+use Filament\Schemas\Components\Flex;
+use Filament\Schemas\Components\Text;
+use Filament\VerticalAlignment;
+
+Flex::make([
+    Text::make('Draft')
+        ->grow(false),
+    Text::make('Last saved today')
+        ->grow(false),
+])
+    ->from('sm')
+    ->alignment(Alignment::Between)
+    ->verticalAlignment(VerticalAlignment::Center);
+```
+
+Both default to `Start`. Horizontal alignment supports `Start`, `Center`, `End` and `Between`; `Left` aliases `Start`, `Right` aliases `End`, and `Justify` aliases `Between`. Vertical alignment supports `Start`, `Center` and `End`. Passing `null` restores the corresponding default.
+
+You may also use `alignStart()`, `alignCenter()`, `alignEnd()`, `alignBetween()`, `alignLeft()`, `alignRight()`, `alignJustify()`, `verticallyAlignStart()`, `verticallyAlignCenter()` and `verticallyAlignEnd()`. Each shortcut accepts a boolean or callback condition; `false` restores the default. The last setter or shortcut replaces the previous setting.
+
+<DynamicSetting language="php" methods="alignment() verticalAlignment()" expressions="browser" />
+
 ## Grid system
 
 Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `columns()`. With `columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:

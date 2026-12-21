@@ -21,8 +21,9 @@ class Fieldset extends Component
     protected bool | Expression | Closure | null $isMarkedAsRequired = null;
 
     /** @param string | Htmlable | Expression<string | null> | Closure(mixed ...): (string | Htmlable | null) | null $label */
-    public function __construct(protected string | Htmlable | Expression | Closure | null $label = null)
-    {
+    public function __construct(
+        protected string | Htmlable | Expression | Closure | null $label = null,
+    ) {
         $this->columns(2);
     }
 

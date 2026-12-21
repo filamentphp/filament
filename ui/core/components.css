@@ -10,6 +10,7 @@
 @import './input-wrapper.css' layer(filament.components);
 @import './text-input.css' layer(filament.components);
 @import './checkbox.css' layer(filament.components);
+@import './toggle.css' layer(filament.components);
 @import './file-upload.css' layer(filament.components);
 @import './upload-image.css' layer(filament.components);
 @import './select.css' layer(filament.components);
@@ -24,6 +25,7 @@
 @import './simple-layout.css' layer(filament.components);
 @import './center.css' layer(filament.components);
 @import './schema.css' layer(filament.components);
+@import './flex.css' layer(filament.components);
 @import './radio.css' layer(filament.components);
 @import './simple-header.css' layer(filament.components);
 @import './fieldset.css' layer(filament.components);

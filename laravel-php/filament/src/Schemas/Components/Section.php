@@ -62,7 +62,9 @@ class Section extends Component
     protected bool | Expression | Closure $isContained = true;
 
     /** @param string | Expression<string | null> | Closure | null $heading */
-    public function __construct(protected string | Expression | Closure | null $heading = null) {}
+    public function __construct(
+        protected string | Expression | Closure | null $heading = null,
+    ) {}
 
     /** @param string | Expression<string | null> | Closure | null $heading */
     public static function make(string | Expression | Closure | null $heading = null): static

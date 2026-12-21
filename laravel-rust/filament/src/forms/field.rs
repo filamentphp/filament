@@ -411,6 +411,8 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub hidden: Prop<bool>,
     #[doc(hidden)]
+    pub grow: Option<Prop<bool>>,
+    #[doc(hidden)]
     pub submitted: Prop<bool>,
     #[doc(hidden)]
     pub submitted_when_hidden: Prop<bool>,
@@ -737,6 +739,7 @@ impl FieldBase {
             required: Prop::fixed(false),
             disabled: Prop::fixed(false),
             hidden: Prop::fixed(false),
+            grow: None,
             submitted: Prop::fixed(true),
             submitted_when_hidden: Prop::fixed(false),
             submitted_when_disabled: Prop::fixed(false),
@@ -1356,6 +1359,8 @@ impl dyn Field {
             key,
             hidden: true,
             hidden_when: None,
+            grow: None,
+            grow_when: None,
             realtime: None,
             polling_interval: None,
             items_from: None,
@@ -1446,7 +1451,7 @@ impl dyn Field {
         node.props = props.values;
         node.expressions = props.expressions;
 
-        Ok(node)
+        node.with_growth(base.grow.as_ref(), context, state).await
     }
 }
 

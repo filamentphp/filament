@@ -8,6 +8,7 @@ mod dropdown;
 mod dropdown_item;
 mod empty_state;
 mod fieldset;
+mod flex;
 mod hint;
 mod icon;
 mod icon_button;
@@ -37,7 +38,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::actions::ParentForm;
-use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
+use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, FormState};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 use crate::tree::lock;
@@ -51,6 +52,7 @@ pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};
 pub use dropdown_item::DropdownItem;
 pub use empty_state::EmptyState;
 pub use fieldset::Fieldset;
+pub use flex::Flex;
 #[doc(hidden)]
 pub use hint::Hint;
 pub use hint::IntoHintAction;
@@ -667,6 +669,20 @@ macro_rules! component_builders {
                 self
             }
 
+            /// Sets whether this child grows inside a flex layout.
+            #[must_use]
+            pub fn grow(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.component = self.component.grow(condition);
+                self
+            }
+
+            /// Restores the parent layout's default growth.
+            #[must_use]
+            pub fn without_grow(mut self) -> Self {
+                self.component = self.component.without_grow();
+                self
+            }
+
             /// Sets whether the component shows, the opposite of `hidden()`.
             #[must_use]
             pub fn visible(mut self, visible: impl Into<$crate::props::Prop<bool>>) -> Self {
@@ -770,6 +786,7 @@ pub struct CustomComponent {
     pub(crate) authorized: Option<Arc<Prop<bool>>>,
     /// Whether it's hidden, with everything inside it.
     pub(crate) hidden: Prop<bool>,
+    pub(crate) grow: Option<Prop<bool>>,
     /// Whether it's disabled, with every field inside it.
     pub(crate) disabled: Prop<bool>,
     /// The checks that `validate_using()` added.
@@ -896,6 +913,7 @@ impl CustomComponent {
             after_state_updated: None,
             authorized: None,
             hidden: Prop::fixed(false),
+            grow: None,
             disabled: Prop::fixed(false),
             validators: Validators::default(),
             item_schema_validator: ItemSchemaValidator::default(),
@@ -1193,6 +1211,20 @@ impl CustomComponent {
     #[must_use]
     pub fn hidden(mut self, hidden: impl Into<Prop<bool>>) -> Self {
         self.hidden = hidden.into();
+        self
+    }
+
+    /// Sets whether this child grows inside a flex layout: a boolean, callback or expression.
+    #[must_use]
+    pub fn grow(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.grow = Some(condition.into());
+        self
+    }
+
+    /// Restores the parent layout's default growth.
+    #[must_use]
+    pub fn without_grow(mut self) -> Self {
+        self.grow = None;
         self
     }
 
@@ -1866,6 +1898,10 @@ pub(crate) struct Node {
     #[serde(rename = "hiddenWhen", skip_serializing_if = "Option::is_none")]
     pub(crate) hidden_when: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) grow: Option<bool>,
+    #[serde(rename = "growWhen", skip_serializing_if = "Option::is_none")]
+    pub(crate) grow_when: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) realtime: Option<crate::realtime::Subscription>,
     #[serde(rename = "pollingInterval", skip_serializing_if = "Option::is_none")]
     pub(crate) polling_interval: Option<u32>,
@@ -1886,6 +1922,21 @@ pub(crate) struct Node {
     pub(crate) schema_layout: SchemaLayout,
     #[serde(rename = "columnSpan", skip_serializing_if = "Responsive::is_default")]
     pub(crate) column_span: Responsive<Span>,
+}
+
+impl Node {
+    pub(crate) async fn with_growth(
+        mut self,
+        grow: Option<&Prop<bool>>,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Self> {
+        if let Some(grow) = grow {
+            self.grow = Some(grow.resolve_in(context, state).await?);
+            self.grow_when = grow.expression_at(context.container_levels());
+        }
+        Ok(self)
+    }
 }
 
 pub(crate) fn polling_milliseconds(interval: Duration) -> Result<u32, &'static str> {

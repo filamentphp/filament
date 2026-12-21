@@ -35,9 +35,7 @@ class Checkbox extends Field
     public function getProps(Context $context): array
     {
         $props = parent::getProps($context);
-        $props['inline'] = ($props['inlineLabel'] ?? false) && ! ($this->isLabelInline instanceof Expression)
-            ? false
-            : $this->isInline($context);
+        $props['inline'] = $this->getInlineProp($props, $context);
 
         return $props;
     }

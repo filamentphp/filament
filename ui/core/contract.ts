@@ -124,6 +124,7 @@ export interface Page {
  */
 export interface SchemaComponentProps {
     center: CenterProps
+    flex: FlexProps
     fieldset: FieldsetProps
     section: SectionProps
     'simple-header': SimpleHeaderProps
@@ -151,6 +152,7 @@ export interface SchemaComponentProps {
     'text-input': TextInputFieldProps
     hidden: FieldProps
     checkbox: CheckboxFieldProps
+    toggle: ToggleFieldProps
     radio: RadioFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
@@ -214,6 +216,10 @@ export type BuiltInSchemaComponent = {
         surfaces?: Record<string, ModalSurfaceDefinition>
         schemaLayout?: SchemaLayout
         columnSpan?: ColumnSpan
+        /** Whether this child grows in a flex layout. Defaults to true. */
+        grow?: boolean
+        /** A boolean expression controlling growth in the surrounding flex layout. */
+        growWhen?: Expression
     }
 }[keyof SchemaComponentProps]
 
@@ -236,6 +242,8 @@ export interface CustomSchemaComponent {
     surfaces?: Record<string, ModalSurfaceDefinition>
     schemaLayout?: SchemaLayout
     columnSpan?: ColumnSpan
+    grow?: boolean
+    growWhen?: Expression
 }
 
 /**
@@ -364,6 +372,14 @@ export interface CenterProps {
     extraAttributes?: ExtraAttributes
 }
 
+/** Ordinary schema children stacked below a breakpoint and side by side above it. */
+export interface FlexProps {
+    from: 'default' | 'sm' | 'md' | 'lg' | 'xl' | '2xl'
+    alignment: Alignment
+    verticalAlignment: VerticalAlignment
+    extraAttributes?: ExtraAttributes
+}
+
 /** A semantic group of related schema components, named by its legend. */
 export interface FieldsetProps {
     label: TextContent | null
@@ -448,7 +464,7 @@ export type Color = string
 export type Alignment =
     'start' | 'left' | 'center' | 'end' | 'right' | 'justify' | 'between'
 
-/** Where a table column's cells sit vertically. */
+/** Where items sit vertically, such as a table column's cells or a flex row's children. */
 export type VerticalAlignment = 'start' | 'center' | 'end'
 
 /** A text's font size. */
@@ -1108,6 +1124,20 @@ export interface TextInputFieldProps extends FieldProps, AffixProps {
 export interface CheckboxFieldProps extends FieldProps {
     /** Shows the label beside the box instead of above it. `inlineLabel` takes precedence. */
     inline: boolean
+}
+
+/** The `props` of a `toggle` component, an on/off switch. Its state is `true` or `false`. */
+export interface ToggleFieldProps extends FieldProps {
+    /** Shows the label beside the switch instead of above it. `inlineLabel` takes precedence. */
+    inline: boolean
+    /** An icon name shown in the switch while it's on. */
+    onIcon: string | null
+    /** An icon name shown in the switch while it's off. */
+    offIcon: string | null
+    /** The switch's color while it's on, `primary` by default. */
+    onColor: Color
+    /** The switch's color while it's off. `null`, the default, draws a light neutral track. */
+    offColor: Color | null
 }
 
 /** The `props` of a `radio` component. Its state is one option value or `null`. */

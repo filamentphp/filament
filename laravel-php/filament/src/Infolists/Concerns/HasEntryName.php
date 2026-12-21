@@ -37,8 +37,9 @@ trait HasEntryName
     /** @var bool | Expression<bool> | Closure(mixed ...): bool | null */
     protected bool | Expression | Closure | null $isLabelInline = null;
 
-    public function __construct(protected string $name)
-    {
+    public function __construct(
+        protected string $name,
+    ) {
         if (preg_match('/(?:\A|\.)[\p{Z}\x{0009}-\x{000D}\x{0085}]*(?:\.|\z)/u', $name) !== 0) {
             throw new LogicException('Entry names must not contain blank segments.');
         }

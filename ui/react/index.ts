@@ -4,6 +4,7 @@ export type {
     AffixProps,
     Alignment,
     CenterProps,
+    FlexProps,
     CollectionItemProps,
     Color,
     ActionGroupProps,
@@ -59,6 +60,7 @@ export type {
     TextEntryProps,
     TextInputFieldProps,
     CheckboxFieldProps,
+    ToggleFieldProps,
     TextProps,
     ImageProps,
     TextSize,
@@ -69,6 +71,7 @@ export type {
 export { UploadError } from '../core/upload'
 export { Image } from './image'
 export { FileUpload } from './file-upload'
+export { Flex } from './flex'
 export { useUpload } from './upload'
 export { canCloneFiles } from './upload-queue'
 export { Select, SelectField, type SelectProps } from './select'
@@ -123,5 +126,6 @@ export {
 } from './input-wrapper'
 export { TextInput, type TextInputProps } from './text-input'
 export { CheckboxField } from './checkbox'
+export { ToggleField } from './toggle'
 export { RadioField } from './radio'
 export { FieldWrapper, type FieldWrapperProps } from './field-wrapper'

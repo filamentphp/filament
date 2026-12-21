@@ -618,6 +618,7 @@ func conformanceFixture() *filament.Panel {
 		conformanceSelectLabels(),
 		conformanceSelectGroups(),
 		conformanceCheckboxes(),
+		conformanceToggles(),
 		conformanceSelectSiblings(),
 		conformanceSelectCounts(),
 		conformanceTypedChoices(),
@@ -634,6 +635,7 @@ func conformanceFixture() *filament.Panel {
 		fillCallbackErrorsConformancePage(),
 		schemaLayoutConformancePage(),
 		fieldsetsConformancePage(),
+		flexLayoutConformancePage(),
 		dynamicItemsConformancePage(),
 		sectionSlotsConformancePage(),
 		fieldSlotsConformancePage(),
@@ -2011,6 +2013,30 @@ func conformanceCheckboxes() *filament.Page {
 					return nil
 				}),
 			forms.NewCheckbox("active").FixIndistinctState(true).FixIndistinctState(false),
+		}),
+	)})
+}
+
+// conformanceToggles returns toggles with default and custom settings that
+// validate as accepted or declined and fix a repeater's items.
+func conformanceToggles() *filament.Page {
+	return filament.NewPage("toggles").Content([]filament.Component{recordingConformanceFormWithFill("toggles",
+		map[string]any{"admin": "1", "beta": 0},
+		forms.NewToggle("admin"),
+		forms.NewToggle("alerts").OnIcon("heroicon-m-bell").OffIcon("heroicon-m-bell-slash").
+			OnColor(filament.ColorSuccess).OffColor(filament.ColorDanger).Inline(false),
+		forms.NewToggle("beta").
+			OnIcon(func(*filament.Context) (string, error) { return "heroicon-m-beaker", nil }).
+			OnColor(filament.When(filament.State("admin").IsTrue(), filament.ColorWarning, filament.ColorPrimary)).
+			OffColor(filament.ColorGray),
+		forms.NewToggle("terms").Accepted(true),
+		forms.NewToggle("minor").Declined(true),
+		forms.NewToggle("owner").InlineLabel(true),
+		forms.NewToggle("consent").Accepted(filament.State("admin").IsTrue()),
+		forms.NewToggle("confirmed").Required(true),
+		forms.NewToggle("locked").Default(true).Disabled(true),
+		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
+			forms.NewToggle("lead").FixIndistinctState(true),
 		}),
 	)})
 }

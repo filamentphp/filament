@@ -18,7 +18,10 @@ class FormTargets
     /** @var array<string, true> */
     private array $required = [];
 
-    public function __construct(public ?string $primary = null, public ?string $footerKey = null) {}
+    public function __construct(
+        public ?string $primary = null,
+        public ?string $footerKey = null,
+    ) {}
 
     public function register(string $key, Form $form): void
     {

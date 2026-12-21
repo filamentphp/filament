@@ -75,6 +75,7 @@ type formSettings struct {
 	protectAgainstConflicts bool
 	realtime                Prop[bool]
 	hidden                  Prop[bool]
+	grow                    *Prop[bool]
 	disabled                Prop[bool]
 	extraAttributes         []Prop[map[string]string]
 	afterUpdated            func(ctx *Context) error
@@ -94,6 +95,20 @@ func (f *FormBase[Self]) Key(key string) Self {
 // methods respond with a 404.
 func (f *FormBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) | Expression[bool]](hidden V) Self {
 	f.hidden = NewProp[bool](hidden)
+
+	return f.self
+}
+
+// Grow controls whether this child fills the available space in a Flex layout.
+func (f *FormBase[Self]) Grow[V bool | func(ctx *Context) (bool, error) | Expression[bool]](condition V) Self {
+	f.grow = new(NewProp[bool](condition))
+
+	return f.self
+}
+
+// WithoutGrow restores the parent layout's default growth.
+func (f *FormBase[Self]) WithoutGrow() Self {
+	f.grow = nil
 
 	return f.self
 }

@@ -11,8 +11,11 @@ use RuntimeException;
 class ActionInterrupted extends RuntimeException
 {
     /** @param 'halt' | 'cancel' | 'failure' | 'partialSuccess' | 'unknown' $outcome */
-    public function __construct(public string $outcome, public bool $rollBack, string $message = '')
-    {
+    public function __construct(
+        public string $outcome,
+        public bool $rollBack,
+        string $message = '',
+    ) {
         parent::__construct($message);
     }
 

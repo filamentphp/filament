@@ -6,8 +6,9 @@ use InvalidArgumentException;
 
 class InvalidSelection extends InvalidArgumentException
 {
-    public function __construct(public readonly string $field)
-    {
+    public function __construct(
+        public readonly string $field,
+    ) {
         parent::__construct(match ($field) {
             'sort', 'direction' => 'Invalid sort.',
             'page' => 'Invalid page.',

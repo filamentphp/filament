@@ -451,6 +451,17 @@ func (f *fieldSettings) setRules(index *int, rules func(ctx *Context) ([]validat
 	*index = len(f.rules)
 }
 
+// setRuleWhen sets the rule at index to fieldRule while condition holds.
+func (f *fieldSettings) setRuleWhen(index *int, fieldRule validation.Rule, condition Prop[bool]) {
+	f.setRules(index, func(ctx *Context) ([]validation.Rule, error) {
+		if applies, err := condition.Resolve(ctx); err != nil || !applies {
+			return nil, err
+		}
+
+		return []validation.Rule{fieldRule}, nil
+	})
+}
+
 // Unique requires a value that no row of T's table holds in the column
 // UniqueColumn sets, or in the column of the field's [FieldBase.Attribute],
 // or one named after the field, as model.Unique[T] does. While the form's

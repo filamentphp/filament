@@ -15,8 +15,11 @@ class HookState extends FormState
      * @param  array<string, list<ResolvedComponent>>  $fields
      * @param  array<string, mixed>  $browser
      */
-    public function __construct(array $values, private array $fields, private array $browser)
-    {
+    public function __construct(
+        array $values,
+        private array $fields,
+        private array $browser,
+    ) {
         parent::__construct($values);
     }
 

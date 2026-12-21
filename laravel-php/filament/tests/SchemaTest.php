@@ -3,6 +3,7 @@
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Alignment;
+use Filament\Breakpoint;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
@@ -10,6 +11,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\IconSize;
@@ -22,6 +24,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Icon;
 use Filament\Schemas\Components\Image;
+use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -208,7 +211,9 @@ it('scopes a custom display schema to each subject without exposing source keys 
 it('refreshes custom display rows from the visible collection after a structural change', function (string $path): void {
     $directory = new class($path) extends StatusCard implements HasDisplayItems
     {
-        public function __construct(protected string $path) {}
+        public function __construct(
+            protected string $path,
+        ) {}
 
         public function getItemType(): string
         {
@@ -587,6 +592,75 @@ it('rejects invalid column counts and spans at configuration time', function (ar
 it('allows `full` only on spans', function (): void {
     expect(fn () => Schema::make()->columns(['md' => 'full']))->toThrow(LogicException::class);
 });
+
+it('isolates `grow()` callback writes from other presentation settings', function (): void {
+    Panel::make('admin')->pages([Page::make('profile')->content([
+        Form::make('edit')->schema([
+            Section::make('Details')->statePath('details')->schema([
+                TextInput::make('name')->default('Ada'),
+                TextInput::make('city')->default('York'),
+                TextInput::make('role')->default('member'),
+                Text::make(static fn (Get $get): string => $get('name') . ' / ' . $get('city') . ' / ' . $get('role'))
+                    ->grow(static function (Context $context, Set $set, FormState $formState): bool {
+                        $context->set('name', 'Grace');
+                        $set('city', 'London');
+                        $formState->set('details.role', 'owner');
+
+                        return true;
+                    }),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/profile', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.3.grow', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.3.props.content', 'Ada / York / member')
+        ->assertJsonPath('props.page.schema.0.props.state', ['details.name' => 'Ada', 'details.city' => 'York', 'details.role' => 'member']);
+});
+
+it('accepts breakpoint enums and strings in `Flex::from()` and its callbacks', function (Breakpoint $breakpoint, string $expected): void {
+    $nodes = Schema::render([
+        Flex::make()->from($breakpoint),
+        Flex::make()->from($expected),
+        Flex::make()->from(static fn (): Breakpoint => $breakpoint),
+        Flex::make()->from(static fn (): string => $expected),
+    ], new Context(Request::create('/')));
+
+    foreach ($nodes as $node) {
+        expect(((array) $node['props'])['from'])->toBe($expected);
+    }
+})->with([
+    [Breakpoint::Default, 'default'],
+    [Breakpoint::Sm, 'sm'],
+    [Breakpoint::Md, 'md'],
+    [Breakpoint::Lg, 'lg'],
+    [Breakpoint::Xl, 'xl'],
+    [Breakpoint::TwoXl, '2xl'],
+]);
+
+it('replaces dynamic `Flex` settings and restores their defaults with `null`', function (): void {
+    $unused = static fn (): never => throw new RuntimeException('Replaced callback ran');
+    $node = Schema::render([
+        Flex::make(static fn (): array => [Text::make('Profile')->grow($unused)->grow(null)])
+            ->from(Breakpoint::Xl)->from($unused)->from(null)
+            ->alignment($unused)->alignEnd(false)
+            ->verticalAlignment($unused)->verticallyAlignCenter(false),
+    ], new Context(Request::create('/')))[0];
+
+    expect((array) $node['props'])->toBe(['from' => 'default', 'alignment' => 'start', 'verticalAlignment' => 'start'])
+        ->and($node['schema'][0])->not->toHaveKey('grow');
+});
+
+it('rejects unsupported `Flex` expression results even in dormant branches', function (string $method, string $invalid, string $valid): void {
+    $component = Flex::make()->{$method}(Expression::when(Expression::state('mode')->is('never'), then: $invalid, otherwise: $valid));
+
+    expect(fn () => Schema::render([$component], new Context(Request::create('/'))))
+        ->toThrow(LogicException::class, 'Unsupported flex');
+})->with([
+    ['from', 'xs', 'md'],
+    ['alignment', 'middle', 'start'],
+    ['verticalAlignment', 'between', 'end'],
+]);
 
 it('checks fixed slot keys without evaluating callbacks and injects the owning component', function (): void {
     $section = Section::make('Billing')->key('billing')
