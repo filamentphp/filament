@@ -273,22 +273,33 @@ Icon::new(Heroicon::CheckCircle)
     .extra_attributes([("aria-label", "Verified")])
 ```
 
-### Setting the icon color and size
+### Setting the icon color
 
-Icons use `Color::Primary` and `IconSize::Medium` by default. You may use the same [colors as text](#coloring-text), including [custom colors](#using-custom-colors):
+Icons use `Color::Primary` by default. You may set any of the same [colors as text](#coloring-text), including [custom colors](#using-custom-colors):
 
 ```rust
-use filament::{Color, Heroicon, IconSize};
+use filament::{Color, Heroicon};
+use filament::schemas::Icon;
+
+Icon::new(Heroicon::ExclamationCircle)
+    .color(Color::Danger)
+```
+
+<DynamicSetting language="rust" methods="color()" expressions="browser" />
+
+### Setting the icon size
+
+Icons use `IconSize::Medium` by default. You may set the size to `IconSize::ExtraSmall`, `Small`, `Large`, `ExtraLarge` or `TwoExtraLarge`:
+
+```rust
+use filament::{Heroicon, IconSize};
 use filament::schemas::Icon;
 
 Icon::new(Heroicon::Star)
-    .color(Color::Success)
     .size(IconSize::Large)
 ```
 
-Choose `IconSize::ExtraSmall`, `Small`, `Medium`, `Large`, `ExtraLarge` or `TwoExtraLarge`.
-
-<DynamicSetting language="rust" methods="color() size()" expressions="browser" />
+<DynamicSetting language="rust" methods="size()" expressions="browser" />
 
 ### Adding a tooltip to the icon
 

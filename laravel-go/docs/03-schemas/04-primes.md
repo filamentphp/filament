@@ -254,9 +254,25 @@ schemas.NewIcon(filament.HeroiconCheckCircle).
 	ExtraAttributes(map[string]string{"aria-label": "Verified"})
 ```
 
-### Setting the icon color and size
+### Setting the icon color
 
-Icons use `filament.ColorPrimary` and `filament.IconSizeMedium` by default. You may use the same [colors as text](#coloring-text), including [custom colors](#using-custom-colors):
+Icons use `filament.ColorPrimary` by default. You may set any of the same [colors as text](#coloring-text), including [custom colors](#using-custom-colors):
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewIcon(filament.HeroiconExclamationCircle).
+	Color(filament.ColorDanger)
+```
+
+<DynamicSetting language="go" methods="Color()" expressions="browser" />
+
+### Setting the icon size
+
+Icons use `filament.IconSizeMedium` by default. You may set the size to `filament.IconSizeExtraSmall`, `filament.IconSizeSmall`, `filament.IconSizeLarge`, `filament.IconSizeExtraLarge` or `filament.IconSizeTwoExtraLarge`:
 
 ```go
 import (
@@ -265,13 +281,10 @@ import (
 )
 
 schemas.NewIcon(filament.HeroiconStar).
-	Color(filament.ColorSuccess).
 	Size(filament.IconSizeLarge)
 ```
 
-Choose `filament.IconSizeExtraSmall`, `filament.IconSizeSmall`, `filament.IconSizeMedium`, `filament.IconSizeLarge`, `filament.IconSizeExtraLarge` or `filament.IconSizeTwoExtraLarge`.
-
-<DynamicSetting language="go" methods="Color() Size()" expressions="browser" />
+<DynamicSetting language="go" methods="Size()" expressions="browser" />
 
 ### Adding a tooltip to the icon
 

@@ -11,6 +11,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
+use Filament\IconSize;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -354,9 +355,9 @@ it('includes rejected `Text` styling values in errors', function (string $settin
 
 it('restores standalone icon defaults for callbacks and browser expressions', function (): void {
     Panel::make('admin')->pages([Page::make('dashboard')->content([
-        Icon::make('brand-mark')->color('danger')->color(static fn () => null)->size('base')->tooltip('Old')->tooltip(null),
+        Icon::make('brand-mark')->color('danger')->color(static fn () => null)->size(IconSize::Large)->size('')->tooltip('Old')->tooltip(null),
         Icon::make('brand-mark')->color(Expression::when(Expression::all(), then: 'success', otherwise: null))
-            ->size(Expression::when(Expression::all(), then: 'xl', otherwise: ' ')),
+            ->size(Expression::when(Expression::all(), then: 'xl', otherwise: '')),
     ])])->register();
 
     $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()

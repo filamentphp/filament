@@ -76,7 +76,7 @@ class Icon extends Component
 
         if ($this->size !== null) {
             $normalize = static function (mixed $size): ?string {
-                if (blank($size) || ($size === 'base')) {
+                if (($size === null) || ($size === '')) {
                     return null;
                 }
 

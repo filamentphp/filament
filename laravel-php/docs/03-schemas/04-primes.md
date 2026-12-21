@@ -243,9 +243,23 @@ Icon::make(Heroicon::CheckCircle)
     ->extraAttributes(['aria-label' => 'Verified']);
 ```
 
-### Setting the icon color and size
+### Setting the icon color
 
-Icons use `primary` and `IconSize::Medium` by default. You may use the same [colors as text](#coloring-text), including [custom colors](#using-custom-colors):
+Icons use `primary` by default. You may set any of the same [colors as text](#coloring-text), including [custom colors](#using-custom-colors):
+
+```php
+use Filament\Heroicon;
+use Filament\Schemas\Components\Icon;
+
+Icon::make(Heroicon::ExclamationCircle)
+    ->color('danger');
+```
+
+<DynamicSetting language="php" methods="color()" expressions="browser" />
+
+### Setting the icon size
+
+Icons use `IconSize::Medium` by default. You may set the size to `IconSize::ExtraSmall`, `Small`, `Large`, `ExtraLarge` or `TwoExtraLarge`:
 
 ```php
 use Filament\Heroicon;
@@ -253,13 +267,10 @@ use Filament\IconSize;
 use Filament\Schemas\Components\Icon;
 
 Icon::make(Heroicon::Star)
-    ->color('success')
     ->size(IconSize::Large);
 ```
 
-Choose `IconSize::ExtraSmall`, `Small`, `Medium`, `Large`, `ExtraLarge` or `TwoExtraLarge`.
-
-<DynamicSetting language="php" methods="color() size()" expressions="browser" />
+<DynamicSetting language="php" methods="size()" expressions="browser" />
 
 ### Adding a tooltip to the icon
 
