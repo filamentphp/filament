@@ -274,53 +274,57 @@
     --fi-button-hover-bg: var(--fi-button-bg);
 }
 
-/* Schema text selects from the existing semantic palettes. */
-:where(.fi-sc-text.fi-color-primary) {
+/* Schema text, and icons colored like it, select from the existing semantic palettes. */
+:where(:is(.fi-sc-text, .fi-sc-icon).fi-color-primary) {
     --fi-sc-text-color: var(
         --primary-light,
         var(--primary, var(--primary-700))
     );
 }
 
-:where(.fi-sc-text.fi-color-success) {
+:where(:is(.fi-sc-text, .fi-sc-icon).fi-color-success) {
     --fi-sc-text-color: var(
         --success-light,
         var(--success, var(--success-700))
     );
 }
 
-:where(.fi-sc-text.fi-color-info) {
+:where(:is(.fi-sc-text, .fi-sc-icon).fi-color-info) {
     --fi-sc-text-color: var(--info-light, var(--info, var(--info-700)));
 }
 
-:where(.fi-sc-text.fi-color-warning) {
+:where(:is(.fi-sc-text, .fi-sc-icon).fi-color-warning) {
     --fi-sc-text-color: var(
         --warning-light,
         var(--warning, var(--warning-700))
     );
 }
 
-:where(.fi-sc-text.fi-color-danger) {
+:where(:is(.fi-sc-text, .fi-sc-icon).fi-color-danger) {
     --fi-sc-text-color: var(--danger-light, var(--danger, var(--danger-700)));
 }
 
-:where(.dark .fi-sc-text.fi-color-primary) {
+:where(.fi-sc-icon.fi-color-gray) {
+    --fi-sc-text-color: var(--fi-muted-color);
+}
+
+:where(.dark :is(.fi-sc-text, .fi-sc-icon).fi-color-primary) {
     --fi-sc-text-color: var(--primary-dark, var(--primary, var(--primary-400)));
 }
 
-:where(.dark .fi-sc-text.fi-color-success) {
+:where(.dark :is(.fi-sc-text, .fi-sc-icon).fi-color-success) {
     --fi-sc-text-color: var(--success-dark, var(--success, var(--success-400)));
 }
 
-:where(.dark .fi-sc-text.fi-color-info) {
+:where(.dark :is(.fi-sc-text, .fi-sc-icon).fi-color-info) {
     --fi-sc-text-color: var(--info-dark, var(--info, var(--info-400)));
 }
 
-:where(.dark .fi-sc-text.fi-color-warning) {
+:where(.dark :is(.fi-sc-text, .fi-sc-icon).fi-color-warning) {
     --fi-sc-text-color: var(--warning-dark, var(--warning, var(--warning-400)));
 }
 
-:where(.dark .fi-sc-text.fi-color-danger) {
+:where(.dark :is(.fi-sc-text, .fi-sc-icon).fi-color-danger) {
     --fi-sc-text-color: var(--danger-dark, var(--danger, var(--danger-400)));
 }
 

@@ -11,6 +11,7 @@ import {
     component,
     form,
     inline,
+    row,
     SchemaStory,
     schemaIcon,
     text,
@@ -86,6 +87,31 @@ export const Tooltips: Story = {
                     size: 'lg',
                     tooltip: 'Deployment blocked',
                 }),
+            ]}
+        />
+    ),
+}
+
+/** Beside text of the same color, the icon takes the text's shade. An `aria-label` names an icon without a tooltip. */
+export const BesideText: Story = {
+    render: () => (
+        <SchemaStory
+            schema={[
+                row('Passed', [
+                    schemaIcon('heroicon-check-circle', { color: 'success' }),
+                    text('All 24 tests passed', { color: 'success' }),
+                ]),
+                row('Blocked', [
+                    schemaIcon('heroicon-x-circle', { color: 'danger' }),
+                    text('Deployment blocked', { color: 'danger' }),
+                ]),
+                row('Labelled', [
+                    schemaIcon('heroicon-shield-check', {
+                        color: 'info',
+                        extraAttributes: { 'aria-label': 'Verified' },
+                    }),
+                    text('ops@example.com'),
+                ]),
             ]}
         />
     ),
