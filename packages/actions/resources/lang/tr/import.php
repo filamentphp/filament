@@ -59,7 +59,7 @@ return [
 
         'max_rows' => [
             'title' => 'Yüklenen dosya çok büyük',
-            'body' => "Aynı anda :count satırdan fazlasını içeren dosyaları içe aktaramazsınız.",
+            'body' => 'Aynı anda :count satırdan fazlasını içeren dosyaları içe aktaramazsınız.',
         ],
 
         'started' => [
