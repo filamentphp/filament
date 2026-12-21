@@ -364,7 +364,7 @@ class IconColumn extends Column implements HasEmbeddedView
             $stateItemTextAlternative = match (true) {
                 filled($tooltip) => $tooltip instanceof Htmlable ? $tooltip->toHtml() : $tooltip,
                 $this->isBoolean($stateItem, $relatedRecord) => __('filament-tables::table.columns.icon.boolean.' . ($stateItem ? 'true' : 'false')),
-                $stateItem instanceof LabelInterface => $stateItem->getLabel() ?? (($stateItem instanceof BackedEnum) ? $stateItem->value : null),
+                $stateItem instanceof LabelInterface => $stateItem->getLabel(),
                 $stateItem instanceof BackedEnum => $stateItem->value,
                 $stateItem instanceof Htmlable => strip_tags($stateItem->toHtml()),
                 is_scalar($stateItem) || $stateItem instanceof Stringable => $stateItem,

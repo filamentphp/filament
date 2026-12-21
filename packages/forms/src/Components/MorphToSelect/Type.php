@@ -15,7 +15,6 @@ use function Filament\Support\apply_search_constraint;
 use function Filament\Support\generate_search_pattern;
 use function Filament\Support\get_model_label;
 use function Filament\Support\get_query_orders;
-use function Illuminate\Support\enum_value;
 
 class Type
 {
@@ -139,7 +138,6 @@ class Type
 
             return $query
                 ->pluck($qualifiedTitleAttribute, $qualifiedKeyName)
-                ->map(static fn ($label) => enum_value($label))
                 ->toArray();
         });
 
@@ -190,7 +188,6 @@ class Type
 
             return $query
                 ->pluck($qualifiedTitleAttribute, $qualifiedKeyName)
-                ->map(static fn ($label) => enum_value($label))
                 ->toArray();
         });
 
@@ -224,7 +221,7 @@ class Type
                 $titleAttribute = str_replace('->', '.', $titleAttribute);
             }
 
-            return enum_value(data_get($record, $titleAttribute));
+            return data_get($record, $titleAttribute);
         });
     }
 

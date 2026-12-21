@@ -2,7 +2,6 @@
 
 namespace Filament\Tests\Tables\Columns;
 
-use DOMDocument;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
@@ -11,7 +10,6 @@ use Filament\Support\Enums\IconSize;
 use Filament\Tables;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Table;
-use Filament\Tests\Fixtures\Enums\NullableLabelEnum;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\Fixtures\PostsTableWithIconColumnStaticUrl;
@@ -127,25 +125,6 @@ describe('rendering boolean states', function (): void {
             ->assertSuccessful();
     });
 });
-
-it('uses a backing value as accessible text only when the enum label is `null`', function (NullableLabelEnum $state, ?string $tooltip, string $expected): void {
-    $column = IconColumn::make('status')
-        ->table(livewire(TestTableWithIconColumn::class)->instance()->getTable())
-        ->record(new Post)
-        ->state($state)
-        ->icon('heroicon-o-check')
-        ->tooltip($tooltip);
-
-    $document = new DOMDocument;
-    @$document->loadHTML($column->toHtml());
-
-    expect(trim($document->textContent))->toBe($expected);
-})->with([
-    [NullableLabelEnum::One, null, 'one'],
-    [NullableLabelEnum::Zero, null, '0'],
-    [NullableLabelEnum::Empty, null, ''],
-    [NullableLabelEnum::One, 'Custom label', 'Custom label'],
-]);
 
 describe('state and related record injection', function (): void {
     it('injects `$state` and `$relatedRecord` into boolean configuration', function (): void {

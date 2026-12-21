@@ -17,7 +17,6 @@ use LogicException;
 use Znck\Eloquent\Relations\BelongsToThrough;
 
 use function Filament\Support\get_query_orders;
-use function Illuminate\Support\enum_value;
 
 class IsRelatedToOperator extends Operator
 {
@@ -84,7 +83,6 @@ class IsRelatedToOperator extends Operator
             )
             ->whereKey($values)
             ->pluck($relationshipQuery->qualifyColumn($this->getTitleAttribute()))
-            ->map(static fn ($label) => enum_value($label))
             ->join(glue: __('filament-query-builder::query-builder.operators.relationship.is_related_to.summary.values_glue.0'), finalGlue: __('filament-query-builder::query-builder.operators.relationship.is_related_to.summary.values_glue.final'));
 
         return __(

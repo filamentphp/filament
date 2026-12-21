@@ -4,7 +4,6 @@ namespace Filament\Tests\Tables\Filters;
 
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
-use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -163,31 +162,6 @@ describe('filtering records', function (): void {
 });
 
 describe('indicators', function (): void {
-    it('uses backing values for enum-cast relationship indicators with standard and custom forms', function (bool $isMultiple, bool $usesCustomForm): void {
-        $author = User::factory()->create(['name' => 'two']);
-
-        SelectFilter::configureUsing(
-            static function (SelectFilter $filter) use ($isMultiple, $usesCustomForm): void {
-                if ($filter->getName() !== 'author') {
-                    return;
-                }
-
-                $filter->multiple($isMultiple)
-                    ->relationship('author', 'name', modifyQueryUsing: static fn (Builder $query): Builder => $query->withCasts(['name' => StringBackedEnum::class]));
-
-                if ($usesCustomForm) {
-                    $filter->form([Hidden::make($isMultiple ? 'values' : 'value')]);
-                }
-            },
-            during: static function () use ($author, $isMultiple): void {
-                livewire(TestTableWithSelectFilter::class)
-                    ->filterTable('author', $isMultiple ? [$author->getKey()] : $author->getKey())
-                    ->assertSee('Author: two');
-            },
-            isImportant: true,
-        );
-    })->with([false, true])->with([false, true]);
-
     it('shows custom relationship labels in applied indicators with injected `Select` utilities', function (): void {
         $author = User::factory()->create(['name' => 'Jane Author', 'email' => 'jane@example.com']);
         $otherAuthor = User::factory()->create(['name' => 'Alex Author', 'email' => 'alex@example.com']);
@@ -1014,23 +988,6 @@ describe('relationship options and labels', function (): void {
             Schema::make(TestLivewireFixture::make())->model($modelClass),
         );
     };
-
-    it('uses backing values for automatic enum-cast filter relationship labels', function (bool $isMultiple) use ($wireField): void {
-        $author = User::factory()->create(['name' => 'two']);
-        $filter = SelectFilter::make('author')->multiple($isMultiple)
-            ->relationship('author', 'name', modifyQueryUsing: static fn (Builder $query): Builder => $query->withCasts(['name' => StringBackedEnum::class]))
-            ->preload();
-        $select = $wireField($filter);
-        $select->state($isMultiple ? [$author->getKey()] : $author->getKey());
-
-        expect($select->getOptions())->toBe([$author->getKey() => 'two']);
-
-        if ($isMultiple) {
-            expect($select->getOptionLabels())->toBe([$author->getKey() => 'two']);
-        } else {
-            expect($select->getOptionLabel())->toBe('two');
-        }
-    })->with([false, true]);
 
     it('returns relationship options via `getOptionsFromRelationship()` when preloaded', function () use ($wireField): void {
         $author1 = User::factory()->create(['name' => 'Alpha']);

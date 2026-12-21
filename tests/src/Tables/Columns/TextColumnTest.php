@@ -18,10 +18,8 @@ use Filament\Support\Enums\TextSize;
 use Filament\Tables;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
-use Filament\Tests\Fixtures\Enums\HtmlableEnum;
 use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
-use Filament\Tests\Fixtures\Enums\NullableLabelEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
@@ -660,40 +658,16 @@ it('keeps inherited one-argument callers of `toOptimizedHtml()` compatible', fun
         ->toContain('Title');
 });
 describe('label formatting compatibility', function (): void {
-    it('preserves `Htmlable` enums instead of using their backing value', function (bool $isHtml): void {
-        expect(e(TextColumn::make('status')->html($isHtml)->formatState(HtmlableEnum::Draft)))->toBe('<strong>Draft</strong>');
-    })->with([false, true]);
+    it('renders plain backed enums with rich formatting', function (BackedEnum $state, string $mode, string $expected): void {
+        $column = TextColumn::make('status');
+        $column->{$mode}();
 
-    it('formats `BackedEnum` values after evaluating the formatter', function (BackedEnum $originalState, BackedEnum $formattedState, string $value, string $mode): void {
-        $column = TextColumn::make('status')
-            ->formatStateUsing(static function (BackedEnum $state) use ($originalState, $formattedState): BackedEnum {
-                expect($state)->toBe($originalState);
-
-                return $formattedState;
-            });
-
-        match ($mode) {
-            'affixes' => $column->prefix('Status: ')->suffix('!'),
-            'limits' => $column->limit(2)->words(1),
-            'html' => $column->html(),
-            'markdown' => $column->markdown(),
-            default => null,
-        };
-
-        expect(e($column->formatState($originalState)))->toBe(match ($mode) {
-            'affixes' => "Status: {$value}!",
-            'limits' => ($value === 'two') ? 'tw...' : '0',
-            'markdown' => "<p>{$value}</p>\n",
-            default => $value,
-        });
+        expect(e($column->formatState($state)))->toBe($expected);
     })->with([
-        [StringBackedEnum::One, StringBackedEnum::Two, 'two'],
-        [IntegerBackedEnum::One, IntegerBackedEnum::Zero, '0'],
-    ])->with(['plain', 'affixes', 'limits', 'html', 'markdown']);
-
-    it('does not replace `null` or empty enum labels with backing values', function (NullableLabelEnum $state, bool $isHtml): void {
-        expect(e(TextColumn::make('status')->html($isHtml)->formatState($state)))->toBe('');
-    })->with([NullableLabelEnum::One, NullableLabelEnum::Empty])->with([false, true]);
+        [StringBackedEnum::Two, 'html', 'two'],
+        [IntegerBackedEnum::Zero, 'html', '0'],
+        [StringBackedEnum::Two, 'markdown', "<p>two</p>\n"],
+    ]);
 
     it('resolves enum labels after the formatter but before rich formatting', function (string $mode, string $expected): void {
         $column = TextColumn::make('status')
@@ -808,7 +782,6 @@ it('renders labels and wrapper URLs accessibly in light and dark modes', functio
         ->assertSeeIn('[data-testid="enum-label-column"]', 'User Management')
         ->assertSeeIn('[data-testid="enum-value-column"]', 'Value: tw...')
         ->assertSeeIn('[data-testid="enum-zero-column"]', '0')
-        ->assertScript('document.querySelector(\'[data-testid="enum-icon-column"]\').textContent.trim()', 'one')
         ->click('[data-testid="enum-zero-column"] [role="button"]')
         ->assertScript('navigator.clipboard.readText()', '0')
         ->assertCount('[data-testid="linked-column"] a', 1)

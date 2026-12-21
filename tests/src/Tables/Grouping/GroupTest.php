@@ -1,10 +1,8 @@
 <?php
 
 use Filament\Tables\Grouping\Group;
-use Filament\Tests\Fixtures\Enums\HtmlableEnum;
 use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
-use Filament\Tests\Fixtures\Enums\NullableLabelEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\TestCase;
@@ -224,20 +222,6 @@ describe('title from record', function (): void {
 
         expect($group->getTitle(['group' => NavigationGroupEnum::Users]))->toBe('User Management');
     });
-
-    it('preserves `Htmlable` enum titles returned by `getTitleFromRecordUsing()`', function (): void {
-        $group = Group::make('status')
-            ->getTitleFromRecordUsing(static fn (): HtmlableEnum => HtmlableEnum::Draft);
-
-        expect(e($group->getTitle(['status' => 'draft'])))->toBe('<strong>Draft</strong>');
-    });
-
-    it('does not replace `null` or empty enum labels with backing values', function (NullableLabelEnum $state, ?string $expected): void {
-        expect(Group::make('status')->getTitle(['status' => $state]))->toBe($expected);
-    })->with([
-        [NullableLabelEnum::One, null],
-        [NullableLabelEnum::Empty, ''],
-    ]);
 
     it('gets title from a `BackedEnum` returned by `getTitleFromRecordUsing()`', function (): void {
         $group = Group::make('status')

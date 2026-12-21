@@ -30,7 +30,6 @@ use function Filament\Support\generate_icon_html;
 use function Filament\Support\get_query_orders;
 use function Filament\Support\htmlable_to_text;
 use function Filament\Support\is_database_driver_supported;
-use function Illuminate\Support\enum_value;
 use function Livewire\store;
 
 class CheckboxList extends Field implements Contracts\CanDisableOptions, Contracts\HasNestedRecursiveValidationRules, HasEmbeddedView
@@ -270,7 +269,6 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
                 columns: [$relationshipTitleAttribute, $relationship->getQualifiedRelatedKeyName()],
                 getResults: fn (): array => $relationshipQuery
                     ->pluck($relationshipTitleAttribute, $relationship->getQualifiedRelatedKeyName())
-                    ->map(static fn ($label) => enum_value($label))
                     ->toArray(),
             );
         });

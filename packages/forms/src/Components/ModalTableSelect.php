@@ -33,8 +33,6 @@ use Illuminate\Support\Str;
 use LogicException;
 use Znck\Eloquent\Relations\BelongsToThrough;
 
-use function Illuminate\Support\enum_value;
-
 class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveValidationRules, HasEmbeddedView
 {
     use Concerns\CanLimitItemsCount;
@@ -214,12 +212,8 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             },
         ]);
 
-        if ($withDefault && ($label === null)) {
-            $label = $state ?? $this->getState();
-
-            if (($label instanceof BackedEnum) && (! $label instanceof Htmlable)) {
-                $label = enum_value($label);
-            }
+        if ($withDefault) {
+            $label ??= ($state ?? $this->getState());
         }
 
         return $label;
@@ -287,9 +281,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
                 $relationshipTitleAttribute = str_replace('->', '.', $relationshipTitleAttribute);
             }
 
-            $label = data_get($record, $relationshipTitleAttribute);
-
-            return (($label instanceof BackedEnum) && (! $label instanceof Htmlable)) ? enum_value($label) : $label;
+            return data_get($record, $relationshipTitleAttribute);
         });
 
         $this->getSelectedRecordUsing(static function (ModalTableSelect $component, $state): ?Model {
@@ -416,7 +408,6 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
 
                     return $filteredRecords
                         ->pluck($relationshipTitleAttribute, $relatedKeyName)
-                        ->map(static fn ($label) => (($label instanceof BackedEnum) && (! $label instanceof Htmlable)) ? enum_value($label) : $label)
                         ->toArray();
                 }
             }
@@ -458,7 +449,6 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
 
         return $relationshipQuery
             ->pluck($relationshipTitleAttribute, $qualifiedRelatedKeyName)
-            ->map(static fn ($label) => (($label instanceof BackedEnum) && (! $label instanceof Htmlable)) ? enum_value($label) : $label)
             ->toArray();
     }
 

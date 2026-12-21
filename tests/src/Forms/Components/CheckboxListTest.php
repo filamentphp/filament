@@ -817,18 +817,6 @@ describe('eager loading', function (): void {
 });
 
 describe('relationship options', function (): void {
-    it('uses backing values for automatic enum-cast relationship labels', function (): void {
-        $team = Team::factory()->create(['name' => 'two']);
-        $checkboxList = CheckboxList::make('teams')
-            ->relationship('teams', 'name', modifyQueryUsing: static fn (Builder $query): Builder => $query->withCasts(['name' => StringBackedEnum::class]));
-        $form = Schema::make(Livewire::make())->model(User::class)->statePath('data')->components([$checkboxList]);
-        $form->fill();
-
-        expect($checkboxList->getOptions())->toBe([$team->getKey() => 'two'])
-            ->and($checkboxList->getOptions())->toBe([$team->getKey() => 'two'])
-            ->and($form->toHtml())->toContain('two');
-    });
-
     it('can get `getOptions()` from `BelongsToMany` relationship', function (): void {
         $user = User::factory()->create();
         $teams = Team::factory()->count(3)->create();

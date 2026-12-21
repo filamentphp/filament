@@ -14,7 +14,6 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
-use Filament\Tests\Fixtures\Enums\NullableLabelEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
@@ -244,11 +243,6 @@ class ColumnsBrowserTest extends Page implements HasTable
                     ->state(IntegerBackedEnum::Zero)
                     ->copyable()
                     ->extraAttributes(['data-testid' => 'enum-zero-column']),
-                Tables\Columns\IconColumn::make('enum_icon')
-                    ->state(NullableLabelEnum::One)
-                    ->icon(Heroicon::OutlinedCheck)
-                    ->url('/posts')
-                    ->extraAttributes(['data-testid' => 'enum-icon-column']),
                 Tables\Columns\IconColumn::make('is_published')
                     ->label('Published')
                     ->boolean(),

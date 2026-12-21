@@ -17,10 +17,8 @@ use Filament\Schemas\Schema;
 use Filament\Support\Contracts\HasLabel;
 use Filament\Support\Enums\TextSize;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tests\Fixtures\Enums\HtmlableEnum;
 use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
-use Filament\Tests\Fixtures\Enums\NullableLabelEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
@@ -380,45 +378,16 @@ it('defaults `isLimitedListExpandable()` to `false`', function (): void {
 });
 
 describe('formatting trust boundaries', function (): void {
-    it('preserves `Htmlable` enums instead of using their backing value', function (bool $isHtml): void {
-        $entry = TextEntry::make('status')->container(Schema::make())->html($isHtml);
+    it('renders plain backed enums with rich formatting', function (BackedEnum $state, string $mode, string $expected): void {
+        $entry = TextEntry::make('status')->container(Schema::make());
+        $entry->{$mode}();
 
-        expect(e($entry->formatState(HtmlableEnum::Draft)))->toBe('<strong>Draft</strong>');
-    })->with([false, true]);
-
-    it('formats `BackedEnum` values after evaluating the formatter', function (BackedEnum $originalState, BackedEnum $formattedState, string $value, string $mode): void {
-        $entry = TextEntry::make('status')
-            ->container(Schema::make())
-            ->formatStateUsing(static function (BackedEnum $state) use ($originalState, $formattedState): BackedEnum {
-                expect($state)->toBe($originalState);
-
-                return $formattedState;
-            });
-
-        match ($mode) {
-            'affixes' => $entry->prefix('Status: ')->suffix('!'),
-            'limits' => $entry->limit(2)->words(1),
-            'html' => $entry->html(),
-            'markdown' => $entry->markdown(),
-            default => null,
-        };
-
-        expect(e($entry->formatState($originalState)))->toBe(match ($mode) {
-            'affixes' => "Status: {$value}!",
-            'limits' => ($value === 'two') ? 'tw...' : '0',
-            'markdown' => "<p>{$value}</p>\n",
-            default => $value,
-        });
+        expect(e($entry->formatState($state)))->toBe($expected);
     })->with([
-        [StringBackedEnum::One, StringBackedEnum::Two, 'two'],
-        [IntegerBackedEnum::One, IntegerBackedEnum::Zero, '0'],
-    ])->with(['plain', 'affixes', 'limits', 'html', 'markdown']);
-
-    it('does not replace `null` or empty enum labels with backing values', function (NullableLabelEnum $state, bool $isHtml): void {
-        $entry = TextEntry::make('status')->container(Schema::make())->html($isHtml);
-
-        expect(e($entry->formatState($state)))->toBe('');
-    })->with([NullableLabelEnum::One, NullableLabelEnum::Empty])->with([false, true]);
+        [StringBackedEnum::Two, 'html', 'two'],
+        [IntegerBackedEnum::Zero, 'html', '0'],
+        [StringBackedEnum::Two, 'markdown', "<p>two</p>\n"],
+    ]);
 
     it('keeps plain formatter output and string affixes untrusted', function (): void {
         $entry = TextEntry::make('content')

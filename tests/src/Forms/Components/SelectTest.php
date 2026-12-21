@@ -11,8 +11,6 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
-use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
-use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
@@ -735,23 +733,6 @@ describe('JS transform and properties', function (): void {
 });
 
 describe('option labels', function (): void {
-    it('uses the backing value only for an enum default after a null label callback', function (bool $injectsValue, ?string $label, StringBackedEnum | NavigationGroupEnum $state): void {
-        Schema::make(Livewire::make()->data(['selection' => $state->value]))
-            ->statePath('data')
-            ->components([
-                $select = Select::make('selection')
-                    ->enum($state::class)
-                    ->getOptionLabelUsing($injectsValue ? static function ($value) use ($label, $state): ?string {
-                        expect($value)->toBe($state);
-
-                        return $label;
-                    } : static fn (): ?string => $label),
-            ])->getComponents();
-
-        expect($select->getOptionLabel())->toBe($label ?? $state->value)
-            ->and($select->getOptionLabel(withDefault: false))->toBe($label);
-    })->with([false, true])->with([null, ''])->with([StringBackedEnum::Two, NavigationGroupEnum::Users]);
-
     it('can get `getOptionLabel()` from flat options', function (): void {
         livewire(TestSelectWithFlatOptions::class)
             ->fillForm(['category' => 'electronics'])
@@ -1357,56 +1338,6 @@ describe('validation', function (): void {
 });
 
 describe('relationship options and search', function (): void {
-    it('uses backing values for automatic enum-cast relationship labels', function (string $enum, string | int $label, bool $isNative): void {
-        $team = Team::factory()->create(['name' => $label]);
-        $select = Select::make('team_id')
-            ->relationship('team', 'name', modifyQueryUsing: static fn (Builder $query): Builder => $query->withCasts(['name' => $enum]))
-            ->native($isNative)
-            ->searchable(! $isNative)
-            ->preload();
-        $form = Schema::make(Livewire::make())->model(User::class)->statePath('data')->components([$select]);
-        $form->fill(['team_id' => $team->getKey()]);
-
-        expect($select->getOptionLabel())->toBe((string) $label)
-            ->and($select->getOptions())->toBe([$team->getKey() => $label])
-            ->and($select->getSearchResults((string) $label))->toBe([$team->getKey() => $label])
-            ->and($select->getOptionsForJs()[0]['label'])->toBe($label)
-            ->and($form->toHtml())->toContain((string) $label);
-    })->with([
-        'string' => [StringBackedEnum::class, 'two'],
-        'integer zero' => [IntegerBackedEnum::class, 0],
-        'custom enum label' => [NavigationGroupEnum::class, 'users'],
-    ])->with([false, true]);
-
-    it('uses backing values for loaded and queried multiple enum-cast relationship labels', function (bool $isLoaded): void {
-        $team = Team::factory()->create(['name' => 'two']);
-        $user = User::factory()->create();
-        $user->teams()->attach($team);
-        $modifyQueryUsing = static fn (Builder $query): Builder => $query->withCasts(['name' => StringBackedEnum::class]);
-
-        if ($isLoaded) {
-            $user->load(['teams' => static fn (BelongsToMany $relationship): BelongsToMany => $relationship->withCasts(['name' => StringBackedEnum::class])]);
-        }
-
-        $select = Select::make('teams')->multiple()
-            ->relationship('teams', 'name', modifyQueryUsing: $isLoaded ? null : $modifyQueryUsing);
-        Schema::make(Livewire::make())->model($user)->statePath('data')->components([$select])->fill();
-        $select->state([$team->getKey()]);
-
-        DB::enableQueryLog();
-        DB::flushQueryLog();
-
-        try {
-            expect($select->getOptionLabels())->toBe([$team->getKey() => 'two']);
-
-            if ($isLoaded) {
-                expect(DB::getQueryLog())->toBe([]);
-            }
-        } finally {
-            DB::disableQueryLog();
-        }
-    })->with([false, true]);
-
     it('caches relationship options on the component to avoid duplicate queries for repeated `getOptions()` calls', function (): void {
         Team::factory()->count(3)->create();
 
