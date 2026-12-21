@@ -1277,6 +1277,7 @@ export function refused(error: unknown): boolean {
 function refusedMethod(error: unknown): error is MethodError {
     return (
         error instanceof MethodError &&
+        !error.csrfTokenMismatch &&
         (error.status === 403 || error.status === 404)
     )
 }
@@ -1288,8 +1289,7 @@ export function failureMessage(error: unknown): string {
     }
 
     if (error instanceof MethodError) {
-        // Laravel's status for a CSRF token that expired with the session.
-        if (error.status === 419) {
+        if (error.csrfTokenMismatch) {
             return 'This page has expired. Reload it to continue.'
         }
 

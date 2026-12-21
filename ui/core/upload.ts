@@ -22,13 +22,19 @@ export function mediaKind(type: string): MediaKind | undefined {
 /** An upload request failed. `status` is zero when no response arrived. */
 export class UploadError extends Error {
     readonly status: number
+    readonly csrfTokenMismatch: boolean
     /** Seconds until the panel allows another request after throttling. */
     readonly retryAfter?: number
 
-    constructor(status: number, retryAfter?: number) {
+    constructor(
+        status: number,
+        options: { retryAfter?: number; csrfTokenMismatch?: boolean } = {},
+    ) {
         super(`Filament couldn't complete the upload request: ${status}`)
         this.status = status
-        this.retryAfter = retryAfter
+        this.csrfTokenMismatch =
+            status === 419 || (options.csrfTokenMismatch ?? false)
+        this.retryAfter = options.retryAfter
     }
 }
 
@@ -429,15 +435,23 @@ function send(
             } else if (method === 'POST' && request.status === 429) {
                 const delay = request.getResponseHeader('Retry-After')
                 reject(
-                    new UploadError(
-                        429,
-                        delay && /^\d+$/.test(delay)
-                            ? Number(delay)
-                            : undefined,
-                    ),
+                    new UploadError(429, {
+                        retryAfter:
+                            delay && /^\d+$/.test(delay)
+                                ? Number(delay)
+                                : undefined,
+                    }),
                 )
             } else if (request.status < 200 || request.status >= 300) {
-                reject(new UploadError(request.status))
+                reject(
+                    new UploadError(request.status, {
+                        csrfTokenMismatch:
+                            method === 'POST' &&
+                            request.status === 403 &&
+                            request.getResponseHeader('X-CSRF-Error') ===
+                                'token-mismatch',
+                    }),
+                )
             } else {
                 resolve(request)
             }
