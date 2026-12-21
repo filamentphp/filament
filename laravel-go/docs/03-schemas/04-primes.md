@@ -291,7 +291,7 @@ schemas.NewImage("/images/team.png", "Team at the launch")
 
 You may replace the source using `URL()` and the alternative text using `Alt()`. Only use image URLs from sources you trust.
 
-Only provide URLs the current user may access; hiding an image or knowing its URL never grants permission to read a private file, so its serving endpoint must enforce authorization. The browser accepts relative and HTTP(S) URLs, and does not render other URL schemes.
+Only provide URLs the current user may access; hiding an image or knowing its URL never grants permission to read a private file, so its serving endpoint must enforce authorization. The browser accepts relative, HTTP(S), `blob:` and `data:image/` URLs, and does not render other URL schemes.
 
 Decorative images have no accessible name or tooltip and do not enter the keyboard tab order.
 
@@ -309,7 +309,7 @@ schemas.NewImage("/images/team.png", "Team at the launch").
 	ImageHeight("auto")
 ```
 
-Use `ImageSize()` to set both dimensions. `WithoutImageWidth()` restores the automatic width, and `WithoutImageHeight()` restores the default height of `8rem`.
+Use `ImageSize()` to set both dimensions. `WithoutImageWidth()` restores the automatic width, and `WithoutImageHeight()` restores the default height of `8rem`. A callback restores them by returning `"auto"` for the width or `"8rem"` for the height. A callback that needs both pixels and CSS lengths returns strings, such as `"64px"`.
 
 The image keeps its natural proportions inside its box. Set the height to `"auto"` when the width should determine its proportional height.
 
@@ -361,7 +361,7 @@ schemas.NewImage("/images/ada.jpg", "Ada Lovelace").
 
 ### Adding image attributes
 
-Use `ExtraAttributes()` for classes and safe HTML attributes. Image settings control the source, dimensions and accessible name; event handlers and attributes that override those settings are ignored:
+Use `ExtraAttributes()` for classes and safe HTML attributes, including `srcset` and `sizes` for responsive images. Image settings control the source, dimensions and accessible name; event handlers and attributes that override those settings are ignored:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/schemas"

@@ -74,9 +74,9 @@ registerComponents({
 
 Send `url`, `alt`, `imageWidth`, `imageHeight`, `alignment`, `tooltip` and `circular`, with optional `extraAttributes`. Dimensions accept numbers in pixels or CSS lengths; the defaults are automatic width, `8rem` height, `start` alignment, no tooltip and `false` for `circular`.
 
-Provide meaningful `alt` for informative images or an empty string for decoration. Decorative images are hidden from assistive technology and ignore tooltips; informative tooltips describe the image on hover and focus, and an identical tooltip is omitted to avoid repeating the alt text. Relative and HTTP(S) URLs are accepted, and image-serving endpoints must authorize private-file access regardless of visibility.
+Provide meaningful `alt` for informative images or an empty string for decoration. Decorative images are hidden from assistive technology and ignore tooltips; informative tooltips describe the image on hover and focus, and an identical tooltip is omitted to avoid repeating the alt text. Relative, HTTP(S), `blob:` and `data:image/` URLs are accepted, and image-serving endpoints must authorize private-file access regardless of visibility.
 
-Expressions and hidden state use the same schema rendering APIs as other components. Extra attributes cannot replace the image's source, dimensions or accessible name, or add event handlers.
+Expressions and hidden state use the same schema rendering APIs as other components. Extra attributes cannot replace the image's source, dimensions or accessible name, or add event handlers. They may add `srcset` and `sizes` for responsive images.
 
 ## Rendering a component
 

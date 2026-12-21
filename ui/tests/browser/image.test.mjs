@@ -47,7 +47,8 @@ test('standalone images and custom aliases preserve proportions and protect thei
                 class: 'office',
                 onerror: 'alert(1)',
                 src: 'javascript:alert(1)',
-                srcSet: '/private.png',
+                srcset: '/images/office.svg 1x, /images/office-2x.svg 2x',
+                sizes: '256px',
                 alt: 'Wrong name',
                 'aria-label': 'Duplicate name',
                 title: 'Duplicate name',
@@ -91,6 +92,18 @@ test('standalone images and custom aliases preserve proportions and protect thei
         }),
         image('duplicate', { alt: 'Same text', tooltip: 'Same text' }),
         image('unsafe', { url: 'javascript:alert(1)', alt: 'Unavailable' }),
+        image('markup', {
+            url: 'data:text/html,<script>alert(1)</script>',
+            alt: 'Markup',
+        }),
+        image('generated', {
+            url: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
+            alt: 'Generated code',
+        }),
+        image('preview', {
+            url: 'blob:http://filament.test/preview',
+            alt: 'Local preview',
+        }),
     ])
     const ordinary = page.getByRole('img', {
         name: 'London office',
@@ -99,9 +112,14 @@ test('standalone images and custom aliases preserve proportions and protect thei
     await expect(ordinary).toHaveAttribute('src', '/images/office.svg')
     await expect(ordinary).toHaveAttribute('data-office', 'london')
     assert.match(await ordinary.getAttribute('class'), /office/)
-    for (const attribute of ['onerror', 'srcset', 'aria-label', 'title']) {
+    for (const attribute of ['onerror', 'aria-label', 'title']) {
         assert.equal(await ordinary.getAttribute(attribute), null)
     }
+    await expect(ordinary).toHaveAttribute(
+        'srcset',
+        '/images/office.svg 1x, /images/office-2x.svg 2x',
+    )
+    await expect(ordinary).toHaveAttribute('sizes', '256px')
     await expect
         .poll(async () => ordinary.evaluate((image) => image.naturalWidth))
         .toBe(400)
@@ -150,6 +168,22 @@ test('standalone images and custom aliases preserve proportions and protect thei
     await expect(
         page.getByRole('img', { name: 'Unavailable' }),
     ).not.toHaveAttribute('src')
+    await expect(page.getByRole('img', { name: 'Markup' })).not.toHaveAttribute(
+        'src',
+    )
+    await expect(
+        page.getByRole('img', { name: 'Generated code' }),
+    ).toHaveAttribute('src', /^data:image\/svg\+xml,/)
+    await expect
+        .poll(() =>
+            page
+                .getByRole('img', { name: 'Generated code' })
+                .evaluate((image) => image.naturalWidth),
+        )
+        .toBe(10)
+    await expect(
+        page.getByRole('img', { name: 'Local preview' }),
+    ).toHaveAttribute('src', 'blob:http://filament.test/preview')
     const offset = (name) =>
         page
             .getByRole('img', { name })

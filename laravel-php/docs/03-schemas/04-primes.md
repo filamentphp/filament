@@ -26,7 +26,7 @@ use Filament\Schemas\Components\Image;
 Image::make('/images/office.jpg', 'The reception desk at our London office');
 ```
 
-Only provide URLs the current user may access; hiding an image or knowing its URL never grants permission to read a private file, so its serving endpoint must enforce authorization. The browser accepts relative and HTTP(S) URLs, and does not render other URL schemes.
+Only provide URLs the current user may access; hiding an image or knowing its URL never grants permission to read a private file, so its serving endpoint must enforce authorization. The browser accepts relative, HTTP(S), `blob:` and `data:image/` URLs, and does not render other URL schemes.
 
 Pass an empty alt string for a purely decorative image. Decorative images have no accessible name or tooltip and do not enter the keyboard tab order:
 
@@ -103,7 +103,7 @@ Image::make('/images/ada.jpg', 'Ada Lovelace')
 
 ### Adding image attributes
 
-Use `extraAttributes()` for classes and safe HTML attributes. Image settings control the source, dimensions and accessible name; event handlers and attributes that override those settings are ignored:
+Use `extraAttributes()` for classes and safe HTML attributes, including `srcset` and `sizes` for responsive images. Image settings control the source, dimensions and accessible name; event handlers and attributes that override those settings are ignored:
 
 ```php
 use Filament\Schemas\Components\Image;

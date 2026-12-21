@@ -256,7 +256,7 @@ use filament::schemas::Image;
 Image::new("/images/team.png", "The team outside the office")
 ```
 
-Only provide URLs the current user may access; hiding an image or knowing its URL never grants permission to read a private file, so its serving endpoint must enforce authorization. The browser accepts relative and HTTP(S) URLs, and does not render other URL schemes.
+Only provide URLs the current user may access; hiding an image or knowing its URL never grants permission to read a private file, so its serving endpoint must enforce authorization. The browser accepts relative, HTTP(S), `blob:` and `data:image/` URLs, and does not render other URL schemes.
 
 You may replace these values using `url()` and `alt()`. Validate URLs derived from untrusted input before passing them to the component.
 
@@ -274,7 +274,7 @@ Image::new("/images/team.png", "The team outside the office")
     .image_height("auto")
 ```
 
-The default width is automatic and the default height is `8rem`. Use `without_image_width()` and `without_image_height()` to restore these defaults.
+The default width is automatic and the default height is `8rem`. Use `without_image_width()` and `without_image_height()` to restore these defaults. A callback restores them by returning `"auto"` for the width or `"8rem"` for the height.
 
 You may set both dimensions using `image_size()`. A later width or height replaces only that dimension:
 
@@ -348,7 +348,7 @@ Image::new("/images/team.png", "The team outside the office")
 
 ### Adding image attributes
 
-Use `extra_attributes()` for classes and safe HTML attributes. Image settings control the source, dimensions and accessible name; event handlers and attributes that override those settings are ignored:
+Use `extra_attributes()` for classes and safe HTML attributes, including `srcset` and `sizes` for responsive images. Image settings control the source, dimensions and accessible name; event handlers and attributes that override those settings are ignored:
 
 ```rust
 use std::collections::BTreeMap;

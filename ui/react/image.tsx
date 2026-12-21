@@ -9,8 +9,6 @@ import { withAttributes } from './input-attributes'
 // Image identity and semantics belong to its settings, not arbitrary attributes.
 const controlledAttributes = new Set([
     'src',
-    'srcset',
-    'sizes',
     'alt',
     'role',
     'aria-label',
@@ -22,6 +20,11 @@ const controlledAttributes = new Set([
     'width',
     'height',
 ])
+
+/** Relative, HTTP(S), `blob:` and `data:image/` sources, which an image can't run scripts from. */
+function isImageSource(url: string): boolean {
+    return /^\s*(?:blob:|data:image\/)/i.test(url) || isSafeUrl(url)
+}
 
 export function Image({
     url,
@@ -50,7 +53,7 @@ export function Image({
                     ]
                         .filter(Boolean)
                         .join(' '),
-                    src: isSafeUrl(url) ? url : undefined,
+                    src: isImageSource(url) ? url : undefined,
                     alt: decorative ? '' : alt,
                     'aria-hidden': decorative ? true : undefined,
                     'aria-describedby':
