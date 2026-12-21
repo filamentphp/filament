@@ -305,14 +305,14 @@ class RuleBuilder extends Builder
         return $this->nestingDepth;
     }
 
-    public function rootRuleBuilder(RuleBuilder $ruleBuilder): static
+    public function rootRuleBuilder(self $ruleBuilder): static
     {
         $this->rootRuleBuilder = $ruleBuilder;
 
         return $this;
     }
 
-    public function getRootRuleBuilder(): RuleBuilder
+    public function getRootRuleBuilder(): self
     {
         return $this->rootRuleBuilder ?? $this;
     }

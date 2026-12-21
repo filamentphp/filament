@@ -35,6 +35,7 @@
             "null_adjustment": "always_last",
             "sort_algorithm": "none"
         },
+        "self_accessor": true,
         "single_trait_insert_per_statement": true,
         "trailing_comma_in_multiline": {
             "after_heredoc": true,
