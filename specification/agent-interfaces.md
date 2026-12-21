@@ -20,7 +20,7 @@ Users can return to earlier conversations through the [collaboration center](col
 
 An agent can use only the context, reads, and actions you explicitly make available. You might let it see the current table filters and selected records without sharing the rest of the page. Access to a page gives it neither control of the browser nor wider application permissions.
 
-By default, the agent acts on behalf of the person who asked it to do the work. It can't borrow or combine other participants' permissions. Filament checks authorization when the action runs. Record and field access, input validation, application rules, confirmations, and approvals apply through MCP just as they do in the panel.
+By default, the agent acts on behalf of the person who asked it to do the work. It can't borrow or combine other participants' permissions. Filament checks authorization when the action runs. Tenant, record and field restrictions, input validation, application rules, confirmations, and approvals apply through MCP just as they do in the panel.
 
 For a shared answer, limit what the agent receives to information the intended audience may see, then check access again before sharing the result. Moving a private answer into a team discussion doesn't make it safe to share.
 
@@ -52,7 +52,9 @@ On a table, users can review and apply suggested searches, filters, and sorting 
 
 You decide which actions need [human confirmation](actions.md#confirmation) when an agent invokes them, except where Filament already requires it. For example, [reversing a saved change](collaboration.md#record-history-and-recovery) always needs a person to confirm it.
 
-If the action, targets, or inputs change materially, the agent must ask again. Confirming a $20 refund on one order doesn't confirm a $200 refund or a refund on another order.
+When confirmation is required, the person must see what will change before they confirm it. Filament must reject a claim of confirmation from the agent itself. If the action, targets, or inputs change materially, the agent must ask again. Confirming a $20 refund on one order doesn't confirm a $200 refund or a refund on another order.
+
+If Filament rejects an action because the [read is stale](reading-data.md#read-identifiers), the confirmation no longer counts. Suppose the user confirmed renaming “Atlas” to “Atlas UK”, but a colleague renamed it “Orion”. If the agent still recommends a rename after reading the project again, it must show the change from “Orion” and ask again.
 
 ## Participation in discussions
 
