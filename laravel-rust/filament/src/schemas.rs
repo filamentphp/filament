@@ -37,7 +37,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::actions::ParentForm;
-use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
+use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, FormState};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 use crate::tree::lock;
@@ -1920,6 +1920,21 @@ pub(crate) struct Node {
     pub(crate) schema_layout: SchemaLayout,
     #[serde(rename = "columnSpan", skip_serializing_if = "Responsive::is_default")]
     pub(crate) column_span: Responsive<Span>,
+}
+
+impl Node {
+    pub(crate) async fn with_growth(
+        mut self,
+        grow: Option<&Prop<bool>>,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Self> {
+        if let Some(grow) = grow {
+            self.grow = Some(grow.resolve_in(context, state).await?);
+            self.grow_when = grow.expression_at(context.container_levels());
+        }
+        Ok(self)
+    }
 }
 
 pub(crate) fn polling_milliseconds(interval: Duration) -> Result<u32, &'static str> {

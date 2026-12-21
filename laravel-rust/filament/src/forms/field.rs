@@ -1447,15 +1447,11 @@ impl dyn Field {
         props.extend(shared);
         node.hidden = false;
         node.hidden_when.clone_from(&own.hidden_when);
-        if let Some(grow) = &base.grow {
-            node.grow = Some(grow.resolve_in(context, state).await?);
-            node.grow_when = grow.expression_at(context.container_levels());
-        }
         node.column_span.clone_from(&base.column_span);
         node.props = props.values;
         node.expressions = props.expressions;
 
-        Ok(node)
+        node.with_growth(base.grow.as_ref(), context, state).await
     }
 }
 

@@ -2418,7 +2418,7 @@ fn lifecycle() -> Form {
     Form::new("lifecycle")
         .fill_using(|_| async { Ok(json!({ "name": "  Harbor  " })) })
         .schema(
-            [
+            vec![
                 (TextInput::new("name").default("unused"), true),
                 (TextInput::new("fallback").default("  Default  "), true),
                 (
@@ -2439,6 +2439,7 @@ fn lifecycle() -> Form {
                 ),
                 (TextInput::new("trace").default("  Trace  "), false),
             ]
+            .into_iter()
             .map(|(field, protected)| {
                 field
                     .disabled(protected)
@@ -2455,7 +2456,8 @@ fn lifecycle() -> Form {
                             value.as_str().unwrap_or_default()
                         )))
                     })
-            }),
+            })
+            .collect::<Vec<_>>(),
         )
         .submit_using(|_, values: Value| async move {
             Err::<(), _>(

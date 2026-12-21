@@ -488,7 +488,7 @@ async fn a_replacement_form_without_a_handler_validates_but_does_not_register_a_
                     .registration((User::name, User::email, User::password))
                     .registration_page(|page| {
                         page.form_content_component(|_| {
-                            Form::new("replacement").submit_directly(true).schema([
+                            Form::new("replacement").submit_directly(true).schema(vec![
                                 TextInput::new("name").required(true),
                                 TextInput::new("email"),
                                 TextInput::new("password").password(),
