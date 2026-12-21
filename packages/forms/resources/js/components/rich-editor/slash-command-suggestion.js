@@ -1,4 +1,3 @@
-import updatePosition from './suggestion-position.js'
 import normalizeSearchString from '../../../../../support/resources/js/utilities/normalize-search-string.js'
 
 export default ({ commands, noSlashCommandSearchResultsMessage }) => ({
@@ -27,6 +26,7 @@ export default ({ commands, noSlashCommandSearchResultsMessage }) => ({
         let selectedIndex = 0
         let currentProps = null
         let isDismissed = false
+        let unmount = null
 
         const createDropdown = () => {
             const dropdown = document.createElement('div')
@@ -137,9 +137,8 @@ export default ({ commands, noSlashCommandSearchResultsMessage }) => ({
         }
 
         const removeDropdown = () => {
-            if (element && element.parentNode) {
-                element.parentNode.removeChild(element)
-            }
+            unmount?.()
+            unmount = null
         }
 
         return {
@@ -149,18 +148,13 @@ export default ({ commands, noSlashCommandSearchResultsMessage }) => ({
                 isDismissed = false
 
                 element = createDropdown()
-                element.style.position = 'absolute'
                 element.style.zIndex = '50'
 
                 renderItems()
 
-                document.body.appendChild(element)
-
-                if (!props.clientRect) {
-                    return
-                }
-
-                updatePosition(props.editor, element)
+                // `mount()` positions the menu at the cursor, keeps it there as the page scrolls
+                // or resizes, and dismisses it when the user clicks outside the editor.
+                unmount = props.mount(element)
             },
 
             onUpdate: (props) => {
@@ -172,12 +166,6 @@ export default ({ commands, noSlashCommandSearchResultsMessage }) => ({
 
                 renderItems()
                 scrollToSelected()
-
-                if (!props.clientRect) {
-                    return
-                }
-
-                updatePosition(props.editor, element)
             },
 
             onKeyDown: (props) => {
