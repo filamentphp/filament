@@ -213,6 +213,7 @@
         var(--primary, var(--primary-700))
     );
     --fi-toggle-bg: var(--fi-button-bg);
+    --fi-toggle-thumb-bg: oklch(1 0 0);
     --fi-selected-indicator-color: var(
         --primary-light,
         var(--primary, var(--primary-700))

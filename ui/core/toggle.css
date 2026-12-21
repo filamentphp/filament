@@ -12,6 +12,15 @@
     transition: background-color var(--fi-motion-duration)
         var(--fi-motion-easing);
 
+    &::before {
+        @apply absolute inset-x-0;
+
+        content: '';
+        top: 50%;
+        height: var(--fi-control-min-height);
+        translate: 0 -50%;
+    }
+
     &:focus-visible {
         outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
         outline-offset: var(--fi-focus-offset);
@@ -31,18 +40,16 @@
     }
 
     & .fi-toggle-thumb {
-        @apply pointer-events-none flex size-5 items-center justify-center rounded-full;
+        @apply pointer-events-none relative flex size-5 items-center justify-center rounded-full;
 
-        background-color: oklch(1 0 0);
+        inset-inline-start: 0;
+        background-color: var(--fi-toggle-thumb-bg);
         box-shadow: var(--fi-control-shadow);
-        transition: translate var(--fi-motion-duration) var(--fi-motion-easing);
+        transition: inset-inline-start var(--fi-motion-duration)
+            var(--fi-motion-easing);
 
         &[data-checked] {
-            translate: calc(var(--spacing, 0.25rem) * 5) 0;
-
-            &:dir(rtl) {
-                translate: calc(var(--spacing, 0.25rem) * -5) 0;
-            }
+            inset-inline-start: calc(var(--spacing, 0.25rem) * 5);
         }
 
         & .fi-icon {

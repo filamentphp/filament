@@ -10,7 +10,7 @@ import { FieldWrapper } from './field-wrapper'
 import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
 
-// The track is the only edge the switch has, so it needs a non-text contrast against the surface.
+// Both the track's edge and the thumb's position must remain distinguishable.
 const trackColors: ColorMap = {
     authored: '--fi-toggle-bg',
     light: [
@@ -21,6 +21,11 @@ const trackColors: ColorMap = {
                 minContrast: 3,
                 fallback: 'neutral',
             },
+            '--fi-toggle-thumb-bg': {
+                shades: ['white', 'black'],
+                against: '--fi-toggle-bg',
+                minContrast: 3,
+            },
         },
     ],
     dark: [
@@ -30,6 +35,11 @@ const trackColors: ColorMap = {
                 against: 'surface',
                 minContrast: 3,
                 fallback: 'neutral',
+            },
+            '--fi-toggle-thumb-bg': {
+                shades: ['white', 'black'],
+                against: '--fi-toggle-bg',
+                minContrast: 3,
             },
         },
     ],
