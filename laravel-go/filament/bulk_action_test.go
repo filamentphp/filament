@@ -177,8 +177,13 @@ func TestBulkActionsContinueAfterWebRejectionsButNotAfterAnUncertainCommit(t *te
 		t.Fatal(err)
 	}
 	want := []filament.BulkActionResult{
-		{Key: "1", Status: "rejected"}, {Key: "2", Status: "rejected"}, {Key: "3", Status: "rejected"}, {Key: "4", Status: "rejected"},
-		{Key: "5", Status: "completed"}, {Key: "6", Status: "unknown"}, {Key: "7", Status: "unattempted"},
+		{Key: "1", Status: "rejected"},
+		{Key: "2", Status: "rejected"},
+		{Key: "3", Status: "rejected"},
+		{Key: "4", Status: "rejected"},
+		{Key: "5", Status: "completed"},
+		{Key: "6", Status: "unknown"},
+		{Key: "7", Status: "unattempted"},
 	}
 	if diff := gocmp.Diff(want, results); diff != "" {
 		t.Errorf("results (-want +got): %s", diff)
@@ -230,8 +235,12 @@ func TestBulkActionsRecheckFreshnessPermissionAndListScopeWithoutAddingNewMatche
 		t.Fatal(err)
 	}
 	want := []filament.BulkActionResult{
-		{Key: "1", Status: "rejected"}, {Key: "10", Status: "completed"}, {Key: "2", Status: "rejected"},
-		{Key: "3", Status: "rejected"}, {Key: "5", Status: "rejected"}, {Key: "6", Status: "completed"},
+		{Key: "1", Status: "rejected"},
+		{Key: "10", Status: "completed"},
+		{Key: "2", Status: "rejected"},
+		{Key: "3", Status: "rejected"},
+		{Key: "5", Status: "rejected"},
+		{Key: "6", Status: "completed"},
 	}
 	if diff := gocmp.Diff(want, results); diff != "" {
 		t.Errorf("results (-want +got): %s", diff)

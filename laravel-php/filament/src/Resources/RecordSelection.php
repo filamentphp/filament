@@ -18,15 +18,15 @@ class RecordSelection
      * @param  array<int|string, string|null>  $targets
      */
     private function __construct(
-        private Resource $resource,
-        private ConnectionInterface $connection,
-        private array $owner,
+        private readonly Resource $resource,
+        private readonly ConnectionInterface $connection,
+        private readonly array $owner,
         public readonly bool $all,
         public readonly ?string $list,
-        private array $input,
+        private readonly array $input,
         public readonly array $filters,
-        private array $attributes,
-        private array $targets,
+        private readonly array $attributes,
+        private readonly array $targets,
     ) {}
 
     /** @return list<mixed> */
