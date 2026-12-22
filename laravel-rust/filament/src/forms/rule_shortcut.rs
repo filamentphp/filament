@@ -232,6 +232,21 @@ impl RuleShortcut {
         })
     }
 
+    /// A `required` shortcut for while `condition` holds, for which a value of only Unicode spaces
+    /// is blank too.
+    pub(super) fn required_when(condition: Prop<bool>) -> Self {
+        Self::new("required", Vec::new(), move |context, target| {
+            let condition = condition.clone();
+            async move {
+                Ok(if condition.resolve(&context).await? {
+                    vec![Rule::required(), Rule::custom(NotBlank(target))]
+                } else {
+                    Vec::new()
+                })
+            }
+        })
+    }
+
     /// A shortcut for a rule naming the field at `path`.
     #[must_use]
     pub fn field(name: &'static str, path: String, build: fn(String) -> Rule) -> Self {
@@ -717,6 +732,24 @@ async fn passes(rule: Rule, value: Value) -> laravel::Result<bool> {
 pub(super) enum SiblingValues {
     Checked(Arc<Map<String, Value>>),
     Unchecked(Arc<Tree>),
+}
+
+/// Refuses text of only Unicode spaces, which laravel-rust's `required` rule accepts.
+struct NotBlank(Target);
+
+impl ValidationRule for NotBlank {
+    fn validate(&self, field: &RuleField<'_>) -> impl Future<Output = Result<(), RuleError>> {
+        let is_blank = crate::expression::blank(&field.value.map_or(Value::Null, json));
+
+        std::future::ready(if is_blank {
+            Err(field.reject(
+                self.0
+                    .message("required", "The :attribute field is required."),
+            ))
+        } else {
+            Ok(())
+        })
+    }
 }
 
 /// Requires a value that the same field in the parent repeater's other items doesn't hold.

@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use laravel::validation::Rule;
 use serde_json::{Map, Value, json};
 
 use super::item_actions::{
@@ -209,13 +208,10 @@ impl Field for KeyValue {
             .label(self.key_label.clone().beside_items())
             .placeholder(self.key_placeholder.clone().beside_items())
             .read_only((!self.editable_keys.clone()).beside_items());
-        key.field.add_rule_shortcut(RuleShortcut::rule_when(
-            "required",
-            Rule::required,
-            Prop::from(
+        key.field
+            .add_rule_shortcut(RuleShortcut::required_when(Prop::from(
                 |context: Context| async move { Ok(!is_blank_value(&context.get("value"))) },
-            ),
-        ));
+            )));
         key.field.add_rule_shortcut(RuleShortcut::distinct_exact());
 
         let mut value = KeyValueInput {
