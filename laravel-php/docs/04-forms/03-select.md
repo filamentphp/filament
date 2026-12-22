@@ -108,7 +108,7 @@ Filament rejects a submitted value whose label `getOptionLabelsUsing()` doesn't 
 
 This example shows the newest users before the user types. To wait until the user searches before querying the database, return `[]` when `$search` is `null`.
 
-### Paginating search results
+### Paginating options
 
 Accept `int $page` or `int $perPage` in your `options()` callback to load the first page when the select opens and more options as users scroll or move through the list with the arrow keys. Pages start at `1`, and [`optionsLimit()`](#limiting-the-number-of-options) sets the page size (50 by default).
 
@@ -139,7 +139,7 @@ Select::make('author_id')
 
 <DynamicSetting language="php" methods="options() getOptionLabelsUsing()" expressions="none" />
 
-Use a stable order, such as `name` followed by `id` when names can repeat. Laravel's `simplePaginate()` fetches one extra row to determine `hasMore` without counting all matches.
+Use a stable order, such as `name` followed by `id` when names can repeat. Use `simplePaginate()` to avoid counting all matches.
 
 Instead of a paginator, you may return `Filament\Forms\SelectOptionPage::make($options, hasMore: $hasMore)`. Return at most `$perPage` options. [Group headings](#grouping-options) don't count towards the limit, and a group may span pages.
 
@@ -184,7 +184,7 @@ Select::make('author_id')
 
 ### Setting a custom searching message
 
-You may change the message shown while search results load, using the `searchingMessage()` method:
+You may change the message shown while options load during browsing or searching, using the `searchingMessage()` method:
 
 ```php
 use Filament\Forms\Components\Select;
@@ -644,7 +644,7 @@ Select::make('category_id')
 
 ## Limiting the number of options
 
-You can limit the number of options that are displayed in a searchable select or multi-select using the `optionsLimit()` method. The default is 50. For [paginated search results](#paginating-search-results), this limit applies to each page:
+You can limit the number of options that are displayed in a searchable select or multi-select using the `optionsLimit()` method. The default is 50. For [paginated options](#paginating-options), this limit applies to each page:
 
 ```php
 use Filament\Forms\Components\Select;

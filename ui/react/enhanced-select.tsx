@@ -210,7 +210,12 @@ export function EnhancedSelect({
     // Its list opens under the whole row of badges, not only its button.
     const [badges, setBadges] = useState<HTMLElement | null>(null)
     const options = distinctOptions(initialOptions)
-    const pages = results.items
+    // Cancel reads immediately, but keep the visible rows through the exit transition.
+    const [closing, setClosing] = useState<{
+        pages: typeof results.items
+        query: string
+    } | null>(null)
+    const pages = closing?.pages ?? results.items
     const matches = paging
         ? joinGroups(distinctOptions(pages.flat()))
         : search
@@ -258,7 +263,13 @@ export function EnhancedSelect({
         disabled: isOptionDisabled(option),
     })
     const root = {
-        onOpenChange: setOpen,
+        onOpenChange: (next: boolean) => {
+            if (paging) setClosing(next ? null : { pages, query })
+            setOpen(next)
+        },
+        onOpenChangeComplete: (next: boolean) => {
+            if (!next) setClosing(null)
+        },
         onHighlight: paging
             ? (
                   _value: unknown,
@@ -375,7 +386,7 @@ export function EnhancedSelect({
     ) =>
         paging && entries.length ? (
             <VirtualOptions
-                key={query}
+                key={closing?.query ?? query}
                 entries={entries}
                 item={item}
                 group={group}
@@ -478,19 +489,20 @@ export function EnhancedSelect({
                     >
                         <Status
                             className={
-                                results.status === 'loading' ||
-                                failed ||
-                                stalled
+                                results.status === 'loading' || failed
                                     ? 'fi-select-input-message'
                                     : 'fi-select-input-announcement'
                             }
                             dir="auto"
                         >
                             {({ loading, count }) => {
-                                if (loading && !remoteQuery)
-                                    return 'Loading options…'
                                 if (loading)
-                                    return searchingMessage || 'Searching...'
+                                    return (
+                                        searchingMessage ||
+                                        (remoteQuery
+                                            ? 'Searching...'
+                                            : 'Loading options...')
+                                    )
                                 if (failed && !paging)
                                     return 'The search failed. Try again.'
                                 if (needsAction)
@@ -509,8 +521,10 @@ export function EnhancedSelect({
                                         </>
                                     )
                                 if (!count) return null
+                                if (results.hasMore)
+                                    return `${countMessage(count)} loaded. More available.`
 
-                                return pages.length > 1 && !results.hasMore
+                                return pages.length > 1
                                     ? `${countMessage(count)}. End of results.`
                                     : countMessage(count)
                             }}
@@ -911,6 +925,7 @@ function VirtualOptions({
             estimate: () => 36,
             keep: () => [active.current],
             endThreshold: 1,
+            // SDK `onLoadMore` deduplicates by count across queries and misses short, unscrollable pages.
             onEnd: () => state.loadMore?.(),
         })
         return {

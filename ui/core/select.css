@@ -296,6 +296,11 @@ select.fi-input.fi-select-input {
         background-color: var(--fi-hover-fill);
     }
 
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: calc(-1 * var(--fi-focus-width));
+    }
+
     &[data-selected] {
         font-weight: var(--font-weight-medium, 500);
     }
@@ -369,11 +374,7 @@ select.fi-input.fi-select-input {
     font-weight: var(--font-weight-medium, 500);
 
     & kbd {
-        @apply text-fi-muted rounded-fi-option px-1;
-
-        border: var(--fi-border-width) solid var(--fi-divider-subtle-color);
-        font: inherit;
-        font-size: var(--text-xs, 0.75rem);
+        @apply text-fi-muted font-sans text-xs font-normal;
     }
 
     &:hover {

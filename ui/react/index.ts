@@ -75,7 +75,12 @@ export { FileUpload } from './file-upload'
 export { Flex } from './flex'
 export { useUpload } from './upload'
 export { canCloneFiles } from './upload-queue'
-export { Select, SelectField, type SelectProps } from './select'
+export {
+    Select,
+    SelectField,
+    type SelectOptionPage,
+    type SelectProps,
+} from './select'
 export { useComponentMethod, useField } from './component-methods'
 export { withInputAttributes } from './input-attributes'
 export type { ItemEdit } from './local-items'

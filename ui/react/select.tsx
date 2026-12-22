@@ -32,7 +32,7 @@ import { InputWrapper, inputClassName } from './input-wrapper'
 /** An option, or a group of options under a label. */
 export type SelectEntry = SelectOption | SelectOptionGroup
 
-interface SelectOptionPage {
+export interface SelectOptionPage {
     options: SelectEntry[]
     hasMore: boolean
 }
@@ -103,7 +103,7 @@ export interface SelectProps extends Partial<AffixProps> {
     noSearchResultsMessage?: string | null
     /** Shown before the user types when there are no initial options. */
     searchPrompt?: string | null
-    /** Shown while a search loads. */
+    /** Shown while browsing or searching for remote options. */
     searchingMessage?: string | null
 }
 

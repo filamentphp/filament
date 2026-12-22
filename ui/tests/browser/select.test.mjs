@@ -1441,6 +1441,9 @@ test('a non-searchable options callback keeps every choice in an ordinary list',
         '51',
     )
     await page.keyboard.press('End')
+    await expect(
+        page.getByRole('option', { name: 'Project 51' }),
+    ).toBeInViewport()
     await page.keyboard.press('Enter')
     await expect(owner).toHaveText('Project 51')
 })

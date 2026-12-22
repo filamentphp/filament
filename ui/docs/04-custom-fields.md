@@ -181,7 +181,7 @@ export const reviewer = builtInRenderers.select
 
 The renderer converts between a single key and a list of keys when `multiple` changes. Rendering `SelectField` directly handles the control and its actions, but doesn't register that conversion.
 
-For a standalone control, use `Select` with `value` and `onValueChange`, or `defaultValue`. A plain single select is native by default. Set `native={false}` to use the JavaScript control, or use `searchable`, `multiple`, HTML labels or an `options` callback. `loadingPlaceholder` replaces the chosen option or placeholder while the control loads. `searchingMessage` applies while a search runs.
+For a standalone control, use `Select` with `value` and `onValueChange`, or `defaultValue`. A plain single select is native by default. Set `native={false}` to use the JavaScript control, or use `searchable`, `multiple`, HTML labels or an `options` callback. `loadingPlaceholder` replaces the chosen option or placeholder while the control loads. `searchingMessage` applies while options load during browsing or searching.
 
 Pass the backend's option `label` and selected `optionLabels` through unchanged. Filament renders strings literally, sanitizes HTML without interactive links, and uses the accompanying plain text for filtering and accessible names. Keep both search results and selected labels restricted to records the user may see.
 
@@ -194,11 +194,11 @@ For a standalone `Select`, pass an `options` callback. Return `{ options, hasMor
 Add `searchable` to let users narrow the list. The callback receives `null` when browsing and the search text when filtering. To show a search prompt until the user types, return an empty list for `null`. This example accepts both browsing and searching:
 
 ```tsx
-import { Select } from '@filament-hq/ui/react'
+import { Select, type SelectOptionPage } from '@filament-hq/ui/react'
 import { useCallback } from 'react'
 
 export function ProjectPicker({ csrfToken }: { csrfToken: string }) {
-    const options = useCallback(async (search: string | null, page: number, signal: AbortSignal) => {
+    const options = useCallback(async (search: string | null, page: number, signal: AbortSignal): Promise<SelectOptionPage> => {
         const response = await fetch('/projects/search', {
             method: 'POST',
             headers: {

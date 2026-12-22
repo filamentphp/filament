@@ -131,13 +131,13 @@ Select::new("author_id")
     })
 ```
 
-<DynamicSetting language="rust" methods="get_option_labels_using()" expressions="none" />
+<DynamicSetting language="rust" methods="options() get_option_labels_using()" expressions="none" />
 
 Filament rejects a submitted value whose option `get_option_labels_using()` doesn't return, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). Apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
 
 This example shows the newest users before the user types. To wait until the user searches before querying the database, return `Ok(Vec::new())` when `search` is `None`.
 
-### Paginating search results
+### Paginating options
 
 Use `SelectOptions::paginated()` to load the first page when the list opens and more options as users scroll or move through the list with the arrow keys. The callback receives the context, the optional search text, the page number starting at `1`, and the [number of options per page](#limiting-the-number-of-options) (50 by default).
 
@@ -184,7 +184,9 @@ Select::new("author_id")
     })
 ```
 
-Use a stable order, such as `email` followed by `id` when email addresses can repeat. Laravel's `simple_paginate()` fetches one extra row to determine `has_more` without counting all matches.
+<DynamicSetting language="rust" methods="options() get_option_labels_using()" expressions="none" />
+
+Use a stable order, such as `email` followed by `id` when email addresses can repeat. Use `simple_paginate()` to avoid counting all matches.
 
 Return at most `per_page` options. [Group headings](#grouping-options) don't count towards the limit, and a group may span pages.
 
@@ -229,7 +231,7 @@ Select::new("author_id")
 
 ### Setting a custom searching message
 
-You may change the message shown while search results load, using the `searching_message()` method:
+You may change the message shown while options load during browsing or searching, using the `searching_message()` method:
 
 ```rust
 use filament::forms::Select;
@@ -744,7 +746,7 @@ Select::new("category_id")
 
 ## Limiting the number of options
 
-You can limit the number of options that are displayed in a searchable select or multi-select using the `options_limit()` method. The default is 50. For [paginated search results](#paginating-search-results), this limit applies to each page:
+You can limit the number of options that are displayed in a searchable select or multi-select using the `options_limit()` method. The default is 50. For [paginated options](#paginating-options), this limit applies to each page:
 
 ```rust
 use filament::forms::Select;
