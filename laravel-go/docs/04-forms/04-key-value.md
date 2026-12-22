@@ -14,7 +14,7 @@ forms.NewKeyValue("meta")
 
 You may fill it with a map, whose rows are in sorted key order, or with a slice of rows with `key` and `value`, which keep their order. It submits a list of rows in their current order, such as `[]map[string]any{{"key": "og:type", "value": "website"}}`, which the submit handler may receive as a slice of structs with those JSON names.
 
-A number, `bool` or `nil` that the user doesn't edit keeps its type. An edited value is submitted as text, and an emptied value as `nil`. Values can't be nested maps or slices.
+A number, `bool` or `nil` that the user doesn't edit keeps its type, except that an integer beyond 9,007,199,254,740,991 becomes text, since browsers can't hold it exactly. An edited value is submitted as text, and an emptied value as `nil`. Values can't be nested maps or slices.
 
 Use a [key-value entry](../infolists/key-value-entry) to display the same rows without editing them.
 
