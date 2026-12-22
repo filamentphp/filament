@@ -22,6 +22,7 @@ import (
 type Table struct {
 	ComponentBase[*Table]
 	keySet           bool
+	embeddable       Prop[bool]
 	columns          []Column
 	defaults         RecordList
 	query            func(*Context, listRead, ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
@@ -35,12 +36,19 @@ type Table struct {
 
 // NewTable starts a table without a data source.
 func NewTable() *Table {
-	table := &Table{}
+	table := &Table{embeddable: fixed(true)}
 	table.ComponentBase = NewLeafComponentBase(table, "a table", "emptyState")
 	table.ComponentBase.Key("table")
 	table.fieldRestriction = errors.New("filament: a table's empty state cannot contain fields bound to the surrounding form")
 
 	return table.WithoutEmptyState()
+}
+
+// Embeddable controls access to the resource's default table outside its pages.
+func (t *Table) Embeddable[V bool | func(*Context) (bool, error)](condition V) *Table {
+	t.embeddable = NewProp[bool](condition)
+
+	return t
 }
 
 // Key overrides the default key "table", or the resource slug on a resource's table.

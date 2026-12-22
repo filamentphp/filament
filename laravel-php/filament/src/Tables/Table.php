@@ -45,6 +45,8 @@ class Table extends Component
 
     protected bool $isPaginated = false;
 
+    protected bool | Closure $isEmbeddable = true;
+
     protected Component | Closure | null $emptyState = null;
 
     protected string | Closure | null $emptyStateHeading = null;
@@ -81,6 +83,18 @@ class Table extends Component
     public function getKey(): string
     {
         return parent::getKey() ?? 'table';
+    }
+
+    public function embeddable(bool | Closure $condition = true): static
+    {
+        $this->isEmbeddable = $condition;
+
+        return $this;
+    }
+
+    public function isEmbeddable(Context $context): bool
+    {
+        return (bool) $context->evaluate($this->isEmbeddable, $this);
     }
 
     /** @internal */

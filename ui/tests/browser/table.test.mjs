@@ -70,6 +70,42 @@ const table = {
     ],
 }
 
+test('two embedded tables with the same key and URL page independently', async (context) => {
+    const props = { nodes: [table], url: '/_schemas/resources/projects' }
+    const page = await schemaPage(context, [
+        { type: 'embedded', key: 'first', props },
+        { type: 'embedded', key: 'second', props },
+    ])
+    const requests = []
+    await page.route('**/_schemas/resources/projects', (route) => {
+        requests.push(route.request().postDataJSON())
+        return route.fulfill({
+            json: {
+                result: {
+                    ...table.props,
+                    page: 2,
+                    records: [record('2', 'Pine', 'closed')],
+                },
+            },
+        })
+    })
+    await page.getByRole('button', { name: 'Next' }).last().click()
+    await expect(page.getByRole('table').last()).toContainText('Pine')
+    await expect(page.getByRole('table').first()).toContainText('Oak')
+    expect(requests).toMatchObject([
+        { component: 'projects', method: 'getRecords', arguments: { page: 2 } },
+    ])
+
+    await page.route('**/_schemas/resources/projects', (route) =>
+        route.fulfill({ status: 403 }),
+    )
+    await page.getByRole('button', { name: 'Next' }).first().click()
+    await expect(page.locator('.fi-ta-error')).toHaveText(
+        'Could not load records. Try again.',
+    )
+    await expect(page.getByRole('table').last()).toContainText('Pine')
+})
+
 test('an initially empty table accepts a replacement component without adding another card', async (context) => {
     const empty = (key, component) => ({
         ...table,

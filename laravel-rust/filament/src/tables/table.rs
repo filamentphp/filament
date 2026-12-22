@@ -192,6 +192,7 @@ where
 /// A schema component or a resource's table definition for callers of type `A`.
 pub struct Table<A = Context> {
     pub(crate) component: CustomComponent,
+    is_embeddable: Prop<bool>,
     columns: Vec<Column<A>>,
     pub(crate) defaults: RecordList<A>,
     #[cfg(feature = "database")]
@@ -220,6 +221,7 @@ impl<A> Table<A> {
     pub(crate) fn blank() -> Self {
         Self {
             component: CustomComponent::new("table", ()),
+            is_embeddable: true.into(),
             columns: Vec::new(),
             defaults: RecordList::new(),
             #[cfg(feature = "database")]
@@ -234,6 +236,18 @@ impl<A> Table<A> {
             url: None,
             empty_state: EmptyStateSettings::default(),
         }
+    }
+
+    /// Controls whether the resource's default table may be read outside a page.
+    #[must_use]
+    pub fn embeddable(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.is_embeddable = condition.into();
+        self
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) async fn is_embeddable(&self, context: &Context) -> laravel::Result<bool> {
+        Ok(!self.columns.is_empty() && self.is_embeddable.resolve(context).await?)
     }
 
     /// Replaces the columns in display order.

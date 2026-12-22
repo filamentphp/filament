@@ -6,12 +6,15 @@ use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use filament::actions::Action;
 use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schemas::{Component, CustomComponent, Section};
-use filament::{Context, Page, Panel};
+use filament::schemas::{Component, CustomComponent, Method, Section, Text};
+use filament::{Context, Page, Panel, Realtime, Schema, Subject};
+use laravel::config::broadcasting::Reverb;
+use laravel::routing::Router;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel::validation::InvalidInput;
+use laravel::validation::{InvalidInput, Rule};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -54,6 +57,138 @@ fn app() -> Application {
             TextInput::new("name"),
         )),
     )
+}
+
+#[test]
+#[should_panic(expected = "more than one component has the key")]
+fn embedded_standalone_schemas_reject_duplicate_keys_during_registration() {
+    Schema::new([
+        Text::new("First").key("summary"),
+        Text::new("Second").key("summary"),
+    ])
+    .name("report")
+    .register(&mut Router::default());
+}
+
+#[laravel::test]
+async fn embedded_schemas_allow_advertised_realtime_reads() {
+    let status = Text::new("Published")
+        .key("status")
+        .subject(json!({"id":7}))
+        .subject_key("report.7")
+        .realtime(true);
+    let app = common::configure([])
+        .with_routing(|routing, _| {
+            routing.web(|route| Schema::new([status]).name("reports").register(route));
+        })
+        .with_providers(|providers| {
+            providers.add(Realtime::new().scope_using(|_| async { Ok("reader".to_owned()) }));
+        })
+        .with_config(|config, _| {
+            config.broadcasting.default = "reverb".to_owned();
+            config
+                .broadcasting
+                .add_connection("reverb", Reverb::new("app", "key", "secret"));
+        })
+        .create();
+    let url = "/_schemas/reports";
+    let schema = app.get(url).await.assert_ok().json();
+    let scope = schema["schema"][0]["realtime"]["scope"].as_str().unwrap();
+    for method in ["filament:authorizeRealtime", "filament:refreshSubject"] {
+        app.post(url)
+            .json(common::call(
+                "status",
+                method,
+                json!({"scope":scope, "socketId":"41.2"}),
+                json!({}),
+            ))
+            .await
+            .assert_ok();
+    }
+}
+
+#[laravel::test]
+async fn embedded_panel_schemas_revalidate_lazy_reads_and_reject_actions_and_uploads() {
+    #[laravel::query]
+    struct Directory {
+        team: String,
+    }
+
+    let team = Arc::new(Mutex::new("north"));
+    let allowed = Arc::clone(&team);
+    let schema = Schema::new((
+        Section::new("Summary")
+            .key("summary")
+            .schema(Schema::new([Text::new("Loaded")]).lazy_loaded(true)),
+        Form::new("filters")
+            .submit_action(false)
+            .schema([Select::new("owner")
+                .get_search_results_using(|_, search: String| async move {
+                    Ok(vec![SelectOption::new("1", search)])
+                })
+                .get_option_labels_using(|_, _: Vec<String>| async { Ok(Vec::new()) })]),
+        Action::new("preview").action(Method::new(|_, _: Value| async { Ok("unexpected action") })),
+    ))
+    .name("report")
+    .subject(
+        Subject::of::<Value>().resolve_using(move |context: Context| {
+            let allowed = *allowed.lock().unwrap();
+            async move {
+                let query = context.request().query::<Directory>().await?;
+                if query.team != allowed {
+                    return Err(laravel::abort(403));
+                }
+                Ok(json!({"name":query.team}))
+            }
+        }),
+    )
+    .columns(2)
+    .inputs([("team", [Rule::required(), Rule::one_of(["north", "south"])])]);
+    let app = common::app([Panel::new("admin").pages([]).embeddable_schemas([schema])]);
+    let url = "/admin/_schemas/report?team=north";
+    let response = app.get(url).await.assert_ok().json();
+    assert_eq!(response["methodsUrl"], url);
+    assert_eq!(response["schemaLayout"]["columns"]["lg"], 2);
+    assert_eq!(response["schema"][0]["lazyLoaded"]["target"], "schema");
+    let search = common::call(
+        "filters.owner",
+        "search",
+        json!({"search":"Ada"}),
+        json!({"team":"south"}),
+    );
+    app.post(url)
+        .json(&search)
+        .await
+        .assert_ok()
+        .assert_json_path("result.0.label", "Ada");
+    let load = json!({"component":"summary", "method":"filament:load"});
+    app.post(url)
+        .json(&load)
+        .await
+        .assert_ok()
+        .assert_json_path("result.schema.0.props.content", "Loaded");
+    app.post("/admin/_schemas/report")
+        .json(&load)
+        .await
+        .assert_status(422);
+    app.post(url)
+        .header("X-Filament-Upload", "store")
+        .json(&load)
+        .await
+        .assert_forbidden();
+    app.post(url)
+        .json(common::call("preview", "action", json!({}), json!({})))
+        .await
+        .assert_forbidden();
+    app.post(url)
+        .json(json!({"component":"unknown", "method":"preview", "schema":[]}))
+        .await
+        .assert_not_found();
+
+    *team.lock().unwrap() = "south";
+    app.post(url).json(&search).await.assert_forbidden();
+    app.post(url).json(&load).await.assert_forbidden();
+    app.get(url).await.assert_forbidden();
 }
 
 #[laravel::test]

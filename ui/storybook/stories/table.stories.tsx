@@ -1,3 +1,4 @@
+import { Schema } from '@filament-hq/ui/react'
 import type {
     FormValue,
     SchemaComponent,
@@ -18,7 +19,7 @@ import {
     text,
     textInput,
 } from './support/schema'
-import type { Server } from './support/server'
+import { methodsUrl, type Server } from './support/server'
 
 interface Project {
     key: string
@@ -199,6 +200,36 @@ type Story = StoryObj<typeof meta>
 
 /** Sorting, filters and pagination request pages from the story's in-memory server. */
 export const Default: Story = {}
+
+function embeddedPage(selection: Selection) {
+    const result = page(selection)
+    return {
+        ...result,
+        columns: result.columns.slice(0, -1),
+        records: result.records.map(({ key, cells }) => ({
+            key,
+            cells: cells.slice(0, -1),
+        })),
+    }
+}
+
+/** Each copy can sort, filter and paginate without changing the other. */
+export const Embedded: Story = {
+    parameters: {
+        server: (({ arguments: selection }) => ({
+            result: embeddedPage(selection as unknown as Selection),
+        })) satisfies Server,
+    },
+    render: () => {
+        const schema = [table(embeddedPage({ ...firstPage, perPage: 5 }))]
+        return (
+            <div className="story-stack story-wide">
+                <Schema schema={schema} methodsUrl={methodsUrl} />
+                <Schema schema={schema} methodsUrl={methodsUrl} />
+            </div>
+        )
+    },
+}
 
 export const InSection: Story = {
     render: () => (

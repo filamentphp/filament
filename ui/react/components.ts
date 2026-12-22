@@ -7,6 +7,8 @@ import type {
     SchemaLayout,
 } from '../core/contract'
 
+export const visibleWhenEmbedded = Symbol('visibleWhenEmbedded')
+
 export interface ComponentRendererContext {
     children: ReactNode
     schema: SchemaComponent[]
@@ -39,6 +41,8 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
     layoutOnly?: boolean
     /** Register a component without placing a control in its owner's layout. */
     isRegistration?: (props: Props) => boolean
+    /** Whether a control is usable in a read-only embedded schema. */
+    [visibleWhenEmbedded]?: (props: Props) => boolean
     /** Preserve empty slots as `null` when their presence suppresses a fallback. */
     preserveEmptySlots?: boolean
     /** Give repeated content its own HTML IDs and local references. */

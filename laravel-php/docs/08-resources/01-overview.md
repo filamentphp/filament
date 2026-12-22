@@ -55,6 +55,8 @@ Filament resolves resource classes through Laravel's container. Each call to `re
 
 To add a navigation item and display the resource's table, [register a list page](listing-records). You may omit pages entirely with `pages([])`. To expose records and shared actions over HTTP, [enable the resource API](api).
 
+Signed-in users with access to the panel and resource can [embed the default table](../schemas/embedding) even without a list page or API. To opt out, call `embeddable(false)` on the table.
+
 ## Authorizing resource access
 
 Direct calls to a resource don't run panel middleware or check [`canAccessPanel()`](../panels/authentication). Check the caller's access before reading records outside the panel.

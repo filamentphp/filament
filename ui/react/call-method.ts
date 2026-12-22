@@ -7,6 +7,7 @@ import { isMethodResponse, MethodError } from './method-error'
 
 /** The page's `methodsUrl`, which runs its components' methods. */
 export const MethodsUrlContext = createContext<string | null>(null)
+export const EmbeddedSchemaContext = createContext<string | null>(null)
 
 /**
  * Runs a component's method on the server. It posts the values of the form

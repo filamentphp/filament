@@ -1248,7 +1248,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 		if !found || err != nil {
 			return response, found, err
 		}
-		if surface != nil && surface.readOnly && (method.writes || method.isolated) {
+		if request.readOnly && (method.writes || method.isolated) {
 			return response, true, errForbiddenSurface()
 		}
 		if !method.writes {
@@ -1262,7 +1262,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 			write.identities = resolved.itemIdentities(resolved.indexOf(request.Component), state)
 			write.validatingAction = resolved.validatingAction(request.Component)
 		}
-	} else if surface != nil && surface.readOnly {
+	} else if request.readOnly {
 		return response, true, errForbiddenSurface()
 	}
 

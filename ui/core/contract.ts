@@ -121,6 +121,14 @@ export interface Page {
     methodsUrl: string
 }
 
+/** A server-defined schema with its own read-only component methods. */
+export interface EmbeddedSchema {
+    schema: SchemaComponent[]
+    schemaLayout?: SchemaLayout
+    /** POST component reads to this same-origin path, including its query string. */
+    methodsUrl: string
+}
+
 /**
  * Each built-in schema component `type` that Filament backends send,
  * and the `props` of the React component that renders it. Custom components

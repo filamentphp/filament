@@ -28,7 +28,11 @@ import { sameValue } from '../core/expression'
 import { validationMessages } from '../core/object'
 import { ButtonScopeContext } from './action'
 import { Button } from './button'
-import { callMethod, MethodsUrlContext } from './call-method'
+import {
+    callMethod,
+    EmbeddedSchemaContext,
+    MethodsUrlContext,
+} from './call-method'
 import {
     fieldErrors,
     revealInvalidControl,
@@ -466,7 +470,7 @@ function FormContent({
  */
 export function Form({
     componentKey,
-    submitDirectly,
+    submitDirectly: direct,
     extraAttributes,
     state,
     editBaseline,
@@ -482,6 +486,8 @@ export function Form({
     detached,
 }: SchemaFormProps & { detached?: boolean; initialLoadedSchemas?: string[] }) {
     const methodsUrl = useContext(MethodsUrlContext)
+    const embedded = useContext(EmbeddedSchemaContext) !== null
+    const submitDirectly = !embedded && direct
     const inheritedTransport = useContext(MethodTransportContext)
     const activity = useContext(SurfaceActivityContext)
     const {
@@ -557,8 +563,14 @@ export function Form({
             else return true
             return false
         })
-        return { body, header, footer, modalFooter, submitAction }
-    }, [schema, componentKey, submitActionLabel])
+        return {
+            body,
+            header,
+            footer,
+            modalFooter,
+            submitAction: embedded ? undefined : submitAction,
+        }
+    }, [schema, componentKey, submitActionLabel, embedded])
     const revealsInvalidFields = useRef<FocusRequest | null>(null)
     const pendingFocus = useRef<FocusRequest | null>(null)
     const [resetVersion, setResetVersion] = useState(0)
@@ -1205,6 +1217,7 @@ export function Form({
                         pendingFocus.current = null
                     }}
                     onSubmit={(event) => {
+                        if (embedded) return
                         const pending = updates.current
 
                         if (

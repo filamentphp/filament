@@ -311,7 +311,7 @@ func (p *Panel) identifyTenant(r *web.Request, next web.Next) *web.Response {
 	if tenant == nil {
 		return web.Abort(http.StatusNotFound)
 	}
-	if r.RouteIs("filament."+p.id+".pages.*", "filament."+p.id+".resources.*") {
+	if r.RouteIs("filament."+p.id+".pages.*", "filament."+p.id+".resources.*", "filament."+p.id+".schemas.*") {
 		// Keep each tab bound to the original caller, tenant and query, even
 		// if the slug changes hands or someone signs into another account.
 		submitted, ok := methodsSignature(r)

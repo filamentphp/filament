@@ -20,7 +20,7 @@ use crate::actions::Action;
 use crate::expression::state;
 use crate::forms::{Hidden, TextInput};
 use crate::panel::auth::{AccountPost, PROFILE, PROMPT, PanelAuth, Profile, email_change};
-use crate::panel::{continuation, dispatch, method_middleware, validation_redirect};
+use crate::panel::{Host, continuation, dispatch, method_middleware, validation_redirect};
 use crate::persistence::{ModelPersistence, Operation};
 use crate::props::Prop;
 use crate::{Context, Page, Schema, Subject};
@@ -527,7 +527,7 @@ async fn submit_profile<User: Authenticatable + Model>(
     });
     request.extensions_mut().insert(Arc::clone(&changes));
     let context = Context::new(request, Arc::clone(&handler.panel));
-    match dispatch(page, &context, Some("form")).await {
+    match dispatch(page, &context, Host::Page(Some("form"))).await {
         Ok(Some(response)) => return Ok(response),
         Ok(None) => (),
         Err(error) => {

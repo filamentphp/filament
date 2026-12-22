@@ -1113,6 +1113,35 @@ async fn scopes_resource_tables_to_the_current_tenant_unless_the_resource_opts_o
         read("projects", "openRecord", json!({"key": key("sponsored")}))
             .await
             .assert_not_found();
+
+        let (parent, _) = visit["path"].as_str().unwrap().rsplit_once('/').unwrap();
+        for slug in ["projects", "sponsored", "catalogue"] {
+            let path = format!("{parent}/_schemas/resources/{slug}");
+            let schema = app.get(&path).acting_as(&member()).await.assert_ok().json();
+            let read = common::call(slug, "getRecords", json!({}), json!({}));
+            let url = schema["methodsUrl"].as_str().unwrap();
+            let response = app
+                .post(url)
+                .acting_as(&member())
+                .json(&read)
+                .await
+                .assert_ok()
+                .json();
+            assert_eq!(
+                response["result"]["records"],
+                schema["schema"][0]["props"]["records"]
+            );
+            if slug == "catalogue" {
+                assert_eq!(response["result"]["total"], visit[slug]);
+            } else {
+                assert_eq!(keys(response), visit[slug]);
+            }
+            app.post(&path)
+                .acting_as(&member())
+                .json(&read)
+                .await
+                .assert_not_found();
+        }
     }
 }
 

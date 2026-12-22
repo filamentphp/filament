@@ -65,6 +65,8 @@ Filament infers the slug `projects` from `Project`. Use `slug("work")` to overri
 
 To display records in the panel, [register a list page](listing-records). To expose records and shared actions over HTTP, [enable the resource API](api).
 
+Signed-in users with access to the panel and resource can [embed the default table](../schemas/embedding) even without a list page or API. To opt out, call `embeddable(false)` on the table.
+
 If you use [panel authentication](../panels/authentication) with `login::<User>()` or `can_access_panel::<User>()` instead of `middleware(Authenticate)`, return `Panel<User>` from `staff_panel()` and pass `&Panel<User>` to functions that read from it.
 
 For a [tenant panel](../panels/tenancy#scoping-resource-reads), use `Panel<User, Organization>`. By default, its registered resources require a verified tenant request for lookups, lists and [record actions](../actions/overview#sharing-an-action-across-interfaces).

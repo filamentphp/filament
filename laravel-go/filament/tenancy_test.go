@@ -1314,6 +1314,27 @@ func TestTenantResourceTablesScopeRecordsUnlessTheResourceOptsOut(t *testing.T) 
 		}
 		client.PostJSON(methods, call("projects", "openRecord", map[string]any{"key": fmt.Sprint(visit.Projects[0])}, nil)).AssertOK()
 		client.PostJSON(methods, call("projects", "openRecord", map[string]any{"key": fmt.Sprint(visit.Sponsored[0])}, nil)).AssertNotFound()
+		for _, slug := range []string{"projects", "sponsored", "catalogue"} {
+			path := strings.TrimSuffix(visit.Path, "/projects") + "/_schemas/resources/" + slug
+			embed := client.GetJSON(path).AssertOK().JSON[struct {
+				MethodsURL string `json:"methodsUrl"`
+				Schema     []struct {
+					Props struct {
+						Records []map[string]any `json:"records"`
+					} `json:"props"`
+				} `json:"schema"`
+			}]()
+			request := call(slug, "getRecords", nil, nil)
+			client.PostJSON(path, request).AssertNotFound()
+			result := client.PostJSON(embed.MethodsURL, request).AssertOK().AssertJSONPath("result.records", embed.Schema[0].Props.Records).JSON[read]()
+			var got []string
+			for _, record := range result.Result.Records {
+				got = append(got, record.Key)
+			}
+			if diff := gocmp.Diff(keys(slug), got); diff != "" {
+				t.Errorf("%s embedded records (-want +got):\n%s", path, diff)
+			}
+		}
 	}
 }
 

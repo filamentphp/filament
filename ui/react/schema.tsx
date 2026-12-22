@@ -27,7 +27,7 @@ import { evaluate } from '../core/expression'
 import { ownValue, validationMessages } from '../core/object'
 import { Action } from './action'
 import { ActionGroup } from './action-group'
-import { MethodsUrlContext } from './call-method'
+import { EmbeddedSchemaContext, MethodsUrlContext } from './call-method'
 import { Center } from './center'
 import { CheckboxField } from './checkbox'
 import { useComponentTransport } from './component-methods'
@@ -36,6 +36,7 @@ import {
     type ComponentRendererContext,
     components,
     registerBuiltIns,
+    visibleWhenEmbedded,
 } from './components'
 import { EmptyState } from './empty-state'
 import { FileUpload } from './file-upload'
@@ -62,7 +63,7 @@ import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
 import { SimpleHeader } from './simple-header'
-import { RefreshScopeContext } from './surface-context'
+import { MethodTransportContext, RefreshScopeContext } from './surface-context'
 import { Table, TextColumn } from './table'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
@@ -198,6 +199,12 @@ export const builtInRenderers: {
         {
             isRegistration: (props: SchemaComponentProps['button']) =>
                 props.hiddenTrigger === true,
+            [visibleWhenEmbedded]: (props: SchemaComponentProps['button']) =>
+                !!props.url &&
+                !props.postToUrl &&
+                !props.surface &&
+                !props.action &&
+                !props.submit,
         },
     ),
     'action-group': Object.assign(
@@ -242,7 +249,7 @@ export const builtInRenderers: {
                 <FileUpload {...props} componentKey={key} slots={slots} />
             </SyncedField>
         )) satisfies ComponentRenderer<SchemaComponentProps['file-upload']>,
-        { canCloneValue: canCloneFiles },
+        { canCloneValue: canCloneFiles, [visibleWhenEmbedded]: () => false },
     ),
     select: Object.assign(
         ((props, { key, slots }) => (
@@ -479,6 +486,7 @@ export function gridStyle(
 /** Applies the same visibility rules to raw schema rows and ordinary components. */
 export function useSchemaVisibility() {
     const values = useFieldState()?.shownValues ?? noValues
+    const embedded = useContext(EmbeddedSchemaContext)
 
     return function isVisible(node: SchemaComponent): node is Node {
         if (
@@ -487,7 +495,15 @@ export function useSchemaVisibility() {
         )
             return false
         if (unavailableSubject in node || node.lazyLoaded) return true
-        if (!components.get(node.type)?.hideWhenEmpty) return true
+        const render = components.get(node.type) as
+            ComponentRenderer<unknown> | undefined
+        if (
+            embedded &&
+            render?.[visibleWhenEmbedded] &&
+            !render[visibleWhenEmbedded](componentProps(node, values))
+        )
+            return false
+        if (!render?.hideWhenEmpty) return true
         return (
             node.schema?.some(
                 (child) => child.type !== 'slot' && isVisible(child),
@@ -498,6 +514,8 @@ export function useSchemaVisibility() {
 
 interface SchemaProps {
     schema: SchemaComponent[]
+    /** The server-provided URL for reads outside a Filament page. */
+    methodsUrl?: string
     /** Controls the owner places after the components in the same layout. */
     children?: ReactNode
     layout?: SchemaLayout
@@ -516,6 +534,9 @@ export function Schema(props: SchemaProps) {
     const targets = useContext(FormTargetsContext)
     const scope = useContext(RefreshScopeContext)
     const form = useContext(FormContext)
+    if (props.methodsUrl !== undefined) {
+        return <EmbeddedSchema key={props.methodsUrl} {...props} />
+    }
     if (targets)
         return scope === (form?.componentKey ?? '') ? (
             <SchemaContent {...props} />
@@ -526,6 +547,33 @@ export function Schema(props: SchemaProps) {
         <FormTargets schema={props.schema}>
             <PageSchema {...props} />
         </FormTargets>
+    )
+}
+
+function EmbeddedSchema({ methodsUrl, ...props }: SchemaProps) {
+    const instance = useId()
+    if (
+        !methodsUrl ||
+        !/^\/(?![\\/])/.test(methodsUrl) ||
+        /[\r\n\t]/.test(methodsUrl)
+    ) {
+        throw new Error('An embedded schema needs a same-origin method path.')
+    }
+
+    return (
+        <EmbeddedSchemaContext.Provider value={instance}>
+            <MethodsUrlContext.Provider value={methodsUrl}>
+                <MethodTransportContext.Provider value={null}>
+                    <FormContext.Provider value={null}>
+                        <FormTargets schema={props.schema}>
+                            <ItemIds schema={props.schema}>
+                                <PageSchema {...props} />
+                            </ItemIds>
+                        </FormTargets>
+                    </FormContext.Provider>
+                </MethodTransportContext.Provider>
+            </MethodsUrlContext.Provider>
+        </EmbeddedSchemaContext.Provider>
     )
 }
 

@@ -56,6 +56,8 @@ Each call to `Resources()` adds to the panel. Slugs must be unique within it and
 
 To add a navigation item and display the resource's table, [register a list page](listing-records). To expose records and shared actions over HTTP, [enable the resource API](api).
 
+Signed-in users with access to the panel and resource can [embed the default table](../schemas/embedding) even without a list page or API. To opt out, call `Embeddable(false)` on the table.
+
 ## Authorizing resource access
 
 Direct calls to a resource don't run panel middleware or check [`CanAccessPanel()`](../panels/authentication). Check the caller's access before reading records outside the panel.

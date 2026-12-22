@@ -98,6 +98,18 @@ it('passes the shared HTTP contract', function (string $name): void {
     config(['auth.providers.users.model' => User::class]);
     ConformanceFixture::panel()->register();
     ConformanceFixture::navigationPanel()->register();
+    Schema::make('directory')->inputs(['team' => ['required', 'in:north,south']])->components([
+        Form::make('filters')->submitAction(false)->schema([
+            TextInput::make('country'),
+            Select::make('owner')
+                ->getSearchResultsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . $context->get('country')])
+                ->getOptionLabelsUsing(static fn (): array => []),
+        ]),
+        app(ConformanceNode::class, ['type' => 'directory'])->key('summary')->methods([
+            'team' => Method::make(static fn (Context $context): string => $context->request->query('team')),
+            'save' => Method::write(static fn (): never => throw new LogicException('Unexpected write.')),
+        ]),
+    ])->register();
     Panel::make('staff')->brandName('Staff')->login()->canAccessPanel(true)->register();
     Panel::make('projects')->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->profile()->revealablePasswords(false)->register();
     $contract = json_decode(file_get_contents(__DIR__ . '/../../../conformance/contract.schema.json'), flags: JSON_THROW_ON_ERROR);
@@ -194,8 +206,8 @@ it('passes the shared HTTP contract', function (string $name): void {
             ConformanceFixture::match($expected->json, json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR));
         }
 
-        if ($response->isSuccessful() && $request->method === 'POST') {
-            $type = isset($server['HTTP_X_FILAMENT_UPLOAD']) ? 'UploadFile' : 'MethodResponse';
+        if ($response->isSuccessful() && ($request->method === 'POST' || str_starts_with($request->path, '/_schemas/'))) {
+            $type = $request->method === 'GET' ? 'EmbeddedSchema' : (isset($server['HTTP_X_FILAMENT_UPLOAD']) ? 'UploadFile' : 'MethodResponse');
             $schema = clone $contract;
             $schema->{'$ref'} = '#/definitions/' . $type;
             expect($validator->validate(json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR), $schema)->isValid())->toBeTrue("Invalid {$type}");

@@ -7080,6 +7080,30 @@
             "additionalProperties": false,
             "description": "The panel page being shown, sent as the `page` prop."
         },
+        "EmbeddedSchema": {
+            "type": "object",
+            "properties": {
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "schemaLayout": {
+                    "$ref": "#/definitions/SchemaLayout"
+                },
+                "methodsUrl": {
+                    "type": "string",
+                    "description": "POST component reads to this same-origin path, including its query string."
+                }
+            },
+            "required": [
+                "schema",
+                "methodsUrl"
+            ],
+            "additionalProperties": false,
+            "description": "A server-defined schema with its own read-only component methods."
+        },
         "SchemaComponentProps": {
             "type": "object",
             "properties": {

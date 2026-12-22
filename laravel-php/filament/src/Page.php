@@ -267,8 +267,12 @@ class Page
      * @param  UploadRequest | array{component: string, form?: ?string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, updated: list<string>, old: array<string, mixed>}  $request
      * @return ($request is UploadRequest ? Upload : array<string, mixed>)
      */
-    public function call(Context $context, array | UploadRequest $request): array | Upload
+    public function call(Context $context, array | UploadRequest $request, bool $readOnly = false): array | Upload
     {
+        if ($readOnly) {
+            abort_if($request instanceof UploadRequest || in_array($request['method'], ['action', 'prepareSurface', 'readSurface', 'surface', 'applySurface'], true), 403);
+        }
+
         $state = new FormState;
         $tree = new Tree($this->getPageSchema(), $context, $state);
         $component = $request instanceof UploadRequest ? $request->component : $request['component'];
@@ -299,7 +303,7 @@ class Page
         if ($entry?->component instanceof Form) {
             abort_if($entry->component->shouldSubmitDirectly() || $entry->isHidden($context, $state), 404);
 
-            return $entry->component->call($context, $entry->key, $request, $entry->isDisabled($context, $state));
+            return $entry->component->call($context, $entry->key, $request, $entry->isDisabled($context, $state), $readOnly);
         }
 
         if (is_array($request) && $request['method'] === 'filament:load') {
@@ -314,7 +318,7 @@ class Page
             return $request->resolve($tree->find($component), $context, $state);
         }
 
-        return $tree->callComponent($context, $state, $request);
+        return $tree->callComponent($context, $state, $request, $readOnly);
     }
 
     public function isSimple(): bool

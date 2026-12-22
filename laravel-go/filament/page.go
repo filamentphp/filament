@@ -25,6 +25,7 @@ type Page struct {
 	heading       string
 	subheading    string
 	content       *Schema
+	embedded      bool
 }
 
 type pageNavigation struct {
@@ -358,6 +359,12 @@ func (t *tree) requestOwner(component, form string) int {
 // its Result. ok is false when the page has no such component or method, or
 // the component is hidden.
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
+	if p.embedded {
+		switch request.Method {
+		case "action", "prepareSurface", "readSurface", "surface", "applySurface":
+			return response, true, web.Errorf(http.StatusForbidden, "Forbidden")
+		}
+	}
 	resolved, err := p.tree(ctx, NewFormState(nil))
 	if err != nil {
 		return response, true, err
@@ -439,7 +446,7 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	if usable, _, err := t.usable(ctx, index, NewFormState(nil), method.writes || method.isolated); !usable {
 		return response, err != nil, err
 	}
-	if surface != nil && surface.readOnly && (method.writes || method.isolated) {
+	if request.readOnly && (method.writes || method.isolated) {
 		return response, true, errForbiddenSurface()
 	}
 

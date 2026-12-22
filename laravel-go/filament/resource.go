@@ -38,6 +38,7 @@ type ResourceReader interface {
 	resourceAPI() API
 	apiActions() actionRegistry
 	checkReadIdentifiers(location) []error
+	embeddedTable() *Table
 	hasList(name string) bool
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
 	paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
@@ -217,6 +218,14 @@ func (r *Resource[T]) Table(table *Table) *Resource[T] {
 // See [Resource.GetTableForList].
 func (r *Resource[T]) GetTable() *Table {
 	return r.GetTableForList("")
+}
+
+func (r *Resource[T]) embeddedTable() *Table {
+	if r.list == nil || r.table == nil || len(r.table.columns) == 0 {
+		return nil
+	}
+
+	return r.GetTable()
 }
 
 // GetTableForList returns a copy of [Resource.Table] that displays a named

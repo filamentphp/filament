@@ -9,6 +9,7 @@ use Filament\Http\AuthenticatePanel;
 use Filament\Http\IdentifyTenant;
 use Filament\Http\MethodController;
 use Filament\Http\PageController;
+use Filament\Http\SchemaController;
 use Filament\Navigation\NavigationGroup;
 use Filament\Panel\Concerns\HasAuth;
 use Filament\Panel\Concerns\HasProfile;
@@ -50,6 +51,9 @@ class Panel
 
     /** @var array<string, Resources\Resource> */
     protected array $resources = [];
+
+    /** @var list<Schema> */
+    protected array $embeddableSchemas = [];
 
     /** @var array<string | int, NavigationGroup | string> */
     protected array $navigationGroups = [];
@@ -114,6 +118,14 @@ class Panel
     public function middleware(array $middleware): static
     {
         $this->middleware = [...$this->middleware, ...$middleware];
+
+        return $this;
+    }
+
+    /** @param list<Schema> $schemas */
+    public function embeddableSchemas(array $schemas): static
+    {
+        $this->embeddableSchemas = $schemas;
 
         return $this;
     }
@@ -231,6 +243,18 @@ class Panel
 
         $this->validateResourceApiPaths($slugs);
 
+        if ($this->resources !== [] || $this->embeddableSchemas !== []) {
+            foreach (array_keys($slugs) as $slug) {
+                if (str_starts_with((string) $slug, '_schemas/')) {
+                    throw new LogicException('The `_schemas/` prefix is reserved for embedded schemas.');
+                }
+            }
+        }
+
+        foreach ($this->embeddableSchemas as $schema) {
+            SchemaController::bind($schema, $this);
+        }
+
         app()->instance('filament.panels.' . $this->id, $this);
 
         if ($this->hasTenancy()) {
@@ -257,13 +281,25 @@ class Panel
             Route::middleware($middleware)->prefix($this->path)->name('filament.' . $this->id . '.auth.')->group($this->registerProfileRoutes(...));
         }
 
-        if ($this->pages === []) {
+        if ($this->pages === [] && $this->resources === [] && $this->embeddableSchemas === []) {
             return;
         }
 
         $routes = $this->tenantRoutes($middleware)->name('filament.' . $this->id);
 
         $routes->prefix($this->tenantRoutePath($this->path))->group(function (): void {
+            foreach ($this->embeddableSchemas as $schema) {
+                SchemaController::routes($schema, $this);
+            }
+
+            foreach ($this->resources as $resource) {
+                SchemaController::routes($resource, $this);
+            }
+
+            if ($this->pages === []) {
+                return;
+            }
+
             Route::get('/', static fn (Request $request): HttpResponse => Panel::fromRequest($request)->redirectToFirstPage($request))
                 ->defaults('filamentPanel', $this->id)
                 ->name($this->hasTenancy() ? '.tenant' : '.home');
@@ -285,7 +321,7 @@ class Panel
             }
         });
 
-        if ($this->hasTenancy()) {
+        if ($this->hasTenancy() && $this->pages !== []) {
             Route::get($this->path, static fn (Request $request): HttpResponse => Panel::fromRequest($request)->redirectToFirstPage($request))
                 ->middleware([...$middleware, IdentifyTenant::class])
                 ->defaults('filamentPanel', $this->id)

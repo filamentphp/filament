@@ -20,11 +20,11 @@ use super::{
     AttributeName, IntoAttributeNames, InvalidSelection, Paginate, Record, RecordList, Resource,
     request_extension, request_user,
 };
-use crate::Context;
 use crate::actions::Endpoint as ActionEndpoint;
 use crate::forms::BoxFuture;
 use crate::panel::Settings;
 use crate::tables::ResolveAccess;
+use crate::{Context, Schema};
 
 pub(crate) const MEDIA_TYPE: &str = "application/vnd.api+json";
 
@@ -461,6 +461,7 @@ struct Meta {
 }
 
 pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
+    fn embedded_table<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Schema>;
     fn validate_api(&self, panel: &str);
     fn api_routes(self: Arc<Self>, route: &mut Router, prefix: &str, panel: &Arc<Settings>);
     fn open_api_paths<'a>(
@@ -472,6 +473,13 @@ pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
 }
 
 impl<M: Model, A: 'static> Definition for Resource<M, A> {
+    fn embedded_table<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Schema> {
+        match self.embedded_table {
+            Some(resolve) => resolve(self, context),
+            None => Box::pin(async { Err(laravel::abort(404)) }),
+        }
+    }
+
     fn validate_api(&self, panel: &str) {
         for (name, action) in self.actions.iter() {
             assert!(

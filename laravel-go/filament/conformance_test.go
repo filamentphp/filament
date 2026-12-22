@@ -25,8 +25,11 @@ import (
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	laravel "go.laravel.com"
 	"go.laravel.com/auth"
+	"go.laravel.com/config"
 	"go.laravel.com/model"
+	"go.laravel.com/routing"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -2650,6 +2653,33 @@ func (n *conformanceNode) Node() filament.Node {
 
 func (n *conformanceNode) Methods() map[string]filament.Method { return n.methods }
 
+type conformanceRoutes struct{}
+
+func (conformanceRoutes) Register(app *laravel.Registrar) error {
+	app.Web(func(route *routing.Router, _ *config.Config) {
+		conformanceDirectory().Register(route)
+	})
+
+	return nil
+}
+
+func conformanceDirectory() *filament.Schema {
+	return filament.NewSchema(
+		forms.NewForm("filters").SubmitAction(false).Schema([]filament.Component{
+			forms.NewTextInput("country"),
+			forms.NewSelect("owner").GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
+				return []forms.SelectOption{forms.NewSelectOption("1", search+" in "+ctx.String("country"))}, nil
+			}).GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),
+		}),
+		newConformanceNode("directory", "summary", map[string]filament.Method{
+			"team": filament.NewMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+				return ctx.Request().URL.Query().Get("team"), nil
+			}),
+			"save": filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) { panic("unexpected write") }),
+		}),
+	).Name("directory").Inputs(map[string][]validation.Rule{"team": {rule.Required, rule.In("north", "south")}})
+}
+
 // conformanceValues returns a form of values of every type filled into
 // fields of each type.
 func conformanceValues() *forms.Form {
@@ -3250,7 +3280,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				).Columns(2))
 			})
 			updates := realtime.New().Observe[persistedArticle]().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
-			client := newApp(t, true, conformanceFixture(), navigationConformancePanel(), staff, projects, updates).WithoutRedirects()
+			client := newApp(t, true, conformanceFixture(), navigationConformancePanel(), staff, projects, updates, conformanceRoutes{}).WithoutRedirects()
 			var uploaded, realtimeScope, editBaseline, detailsBaseline, comparison string
 			if strings.HasPrefix(filepath.ToSlash(name), "cases/persistence/") {
 				if err := model.Create(client.Context(), &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}); err != nil {

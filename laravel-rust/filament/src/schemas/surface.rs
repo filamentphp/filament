@@ -431,6 +431,7 @@ impl Default for Surface {
 #[derive(Clone, Copy)]
 pub(crate) enum Dispatch<'a> {
     Page,
+    Embedded,
     Mounted {
         mode: MethodMode,
         owner: &'a Context,
@@ -442,10 +443,11 @@ impl Dispatch<'_> {
     pub(crate) fn check(self, mode: MethodMode) -> laravel::Result<()> {
         if matches!(
             self,
-            Self::Mounted {
-                mode: MethodMode::Read,
-                ..
-            }
+            Self::Embedded
+                | Self::Mounted {
+                    mode: MethodMode::Read,
+                    ..
+                }
         ) && mode != MethodMode::Read
         {
             return Err(laravel::abort(403));
@@ -468,7 +470,7 @@ impl Dispatch<'_> {
 
     pub(crate) fn close(self) -> Option<bool> {
         match self {
-            Self::Page => None,
+            Self::Page | Self::Embedded => None,
             Self::Mounted { surface, .. } => {
                 Some(surface.close && (surface.apply.is_none() || self.applies()))
             }
@@ -499,7 +501,7 @@ impl Dispatch<'_> {
                 let (_, apply) = surface.apply.as_ref().ok_or_else(|| laravel::abort(403))?;
                 apply.call(owner.with_result(result), values).await
             }
-            Self::Page => Ok(Value::Null.into()),
+            Self::Page | Self::Embedded => Ok(Value::Null.into()),
             Self::Mounted { .. } => Ok(result.into()),
         }
     }

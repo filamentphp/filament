@@ -43,6 +43,11 @@ class Schema
 
     protected ?bool $isLabelInline = null;
 
+    protected ?string $name = null;
+
+    /** @var array<string, mixed> */
+    protected array $inputs = [];
+
     /** @var View | Htmlable | Closure(mixed ...): (View | Htmlable | null) | null */
     protected View | Htmlable | Closure | null $loadingPlaceholder = null;
 
@@ -59,9 +64,36 @@ class Schema
         return $context->evaluate($this->loadingPlaceholder, parameters: ['schema' => $this]);
     }
 
-    public static function make(): static
+    public static function make(?string $name = null): static
     {
-        return app(static::class);
+        $schema = app(static::class);
+        $schema->name = $name;
+
+        return $schema;
+    }
+
+    public function getName(): ?string
+    {
+        return $this->name;
+    }
+
+    /** @param array<string, mixed> $rules */
+    public function inputs(array $rules): static
+    {
+        $this->inputs = $rules;
+
+        return $this;
+    }
+
+    /** @return array<string, mixed> */
+    public function getInputs(): array
+    {
+        return $this->inputs;
+    }
+
+    public function register(): void
+    {
+        Http\SchemaController::register($this);
     }
 
     /** @param list<Component | string | Htmlable> | self | Component | string | Htmlable $components */

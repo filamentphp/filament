@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from 'playwright/test'
 
-import { repeater } from './fixtures/repeater.mjs'
+import { confirmedButton, repeater } from './fixtures/repeater.mjs'
 import { checkAccessibility, schemaPage } from './schema-page.mjs'
 
 function field(name, label, live = null) {
@@ -24,6 +24,151 @@ function details(columns) {
         schema: [field('first', 'First name'), field('last', 'Last name')],
     }
 }
+
+test('embedded copies ignore the host action URL and direct form submission', async (context) => {
+    const edit = {
+        type: 'button',
+        props: { label: 'Edit', action: { method: 'action', writing: true } },
+    }
+    const nodes = [
+        confirmedButton(
+            'review',
+            { label: 'Review', openFromUrl: true },
+            { props: { heading: 'Review?' } },
+        ),
+        { type: 'action-group', props: { label: 'Changes' }, schema: [edit] },
+        {
+            type: 'action-group',
+            props: { label: 'More' },
+            schema: [
+                edit,
+                {
+                    type: 'button',
+                    props: { label: 'Details', url: '/details' },
+                },
+            ],
+        },
+        {
+            type: 'form',
+            key: 'settings',
+            props: {
+                state: { country: 'UK' },
+                submitDirectly: true,
+                submitActionLabel: 'Save',
+            },
+            schema: [
+                field('country', 'Country'),
+                {
+                    type: 'file-upload',
+                    key: 'settings.file',
+                    props: { name: 'file', label: 'File' },
+                },
+            ],
+        },
+    ]
+    const props = { nodes, url: '/_schemas/directory' }
+    const requests = []
+    const page = await schemaPage(
+        context,
+        [
+            { type: 'embedded', key: 'one', props },
+            { type: 'embedded', key: 'two', props },
+        ],
+        undefined,
+        async (page) => {
+            await page.addInitScript(() =>
+                history.replaceState(null, '', '?action=review'),
+            )
+            await page.route('**/_schemas/directory', (route) => {
+                requests.push(route.request().method())
+                return route.fulfill({ status: 403 })
+            })
+        },
+    )
+    const countries = page.getByRole('textbox', { name: 'Country' })
+    await expect(countries).toHaveCount(2)
+    await countries.first().press('Enter')
+    await expect(page.getByRole('button', { name: /Review|Save/ })).toHaveCount(
+        0,
+    )
+    await expect(page.locator('form[action]')).toHaveCount(0)
+    await expect(page.locator('input[type=file]')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Changes' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'More' }).first().click()
+    await expect(page.getByRole('menuitem', { name: 'Details' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Edit' })).toHaveCount(0)
+    expect(requests).toEqual([])
+})
+
+test('a search uses only its embedded copy’s draft and cannot submit it', async (context) => {
+    const nodes = [
+        {
+            type: 'form',
+            key: 'settings',
+            props: {
+                state: { country: 'UK', owner: null },
+                submitActionLabel: 'Save',
+            },
+            schema: [
+                field('country', 'Country', { onBlur: false, debounce: 0 }),
+                {
+                    type: 'select',
+                    key: 'settings.owner',
+                    props: {
+                        name: 'owner',
+                        label: 'Owner',
+                        options: [],
+                        searchesServer: true,
+                        searchDebounce: 0,
+                    },
+                },
+            ],
+        },
+    ]
+    const props = { nodes, url: '/_schemas/directory?team=north' }
+    const page = await schemaPage(context, [
+        { type: 'embedded', key: 'one', props },
+        { type: 'embedded', key: 'two', props },
+    ])
+    const requests = []
+    await page.route('**/_schemas/directory?team=north', (route) => {
+        const request = route.request().postDataJSON()
+        requests.push(request)
+        return route.fulfill({
+            json: {
+                result: [
+                    { value: '1', label: `Ada in ${request.state.country}` },
+                ],
+            },
+        })
+    })
+    const countries = page.getByRole('textbox', { name: 'Country' })
+    await countries.last().fill('France')
+    await countries.last().press('Enter')
+    await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0)
+    const owners = page.getByRole('combobox', { name: 'Owner', exact: true })
+    for (const [owner, country] of [
+        [owners.last(), 'France'],
+        [owners.first(), 'UK'],
+    ]) {
+        await owner.click()
+        const search = page.getByRole('combobox', {
+            name: 'Search owner',
+            expanded: true,
+        })
+        await search.fill('Ada')
+        await expect(
+            page.getByRole('option', { name: `Ada in ${country}` }),
+        ).toBeVisible()
+        await search.press('Escape')
+        await expect(owner).toHaveAttribute('aria-expanded', 'false')
+        await expect(page.getByRole('listbox')).toHaveCount(0)
+    }
+    expect(requests.map((request) => request.method)).toEqual([
+        'search',
+        'search',
+    ])
+})
 
 for (const failure of ['csrf', 'expired', 'forbidden']) {
     test(`a protected form distinguishes ${failure} from lost record access`, async (context) => {

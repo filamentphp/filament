@@ -36,8 +36,9 @@ class MethodController
     }
 
     /** @internal */
-    public function handle(Request $request, Page $page, ?string $defaultForm = null): JsonResponse | Response | RedirectResponse | null
+    public function handle(Request $request, Page $page, ?string $defaultForm = null, bool $readOnly = false): JsonResponse | Response | RedirectResponse | null
     {
+        abort_if($readOnly && ($request->hasHeader('X-Filament-Upload') || $request->hasHeader('X-Filament-Form')), 403);
         $context = app(Context::class, ['request' => $request]);
 
         if (($operation = $request->headers->get('X-Filament-Upload')) !== null) {
@@ -160,7 +161,7 @@ class MethodController
 
         // A hook, rendering or JSON encoding can fail after a successful write. Never imply the caller should retry it.
         try {
-            return response()->json($page->call($context, $decoded));
+            return response()->json($page->call($context, $decoded, $readOnly));
         } catch (Throwable $exception) {
             $completed = $request->attributes->get('filament.savedForm') ?? $request->attributes->get('filament.appliedForm');
 

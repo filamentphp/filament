@@ -1129,6 +1129,14 @@ fn table_app(panel: Panel) -> Application {
 }
 
 #[middleware]
+async fn identify_user(mut request: Request, next: Next) -> laravel::Result<Response> {
+    if let Some(user) = request.user::<User>().await? {
+        request.extensions_mut().insert(user);
+    }
+    Ok(next.run(request).await)
+}
+
+#[middleware]
 async fn membership(mut request: Request, next: Next) -> laravel::Result<Response> {
     if let Some(user) = request.user::<User>().await? {
         request.extensions_mut().insert(Access {
@@ -1359,6 +1367,126 @@ async fn a_mounted_table_can_disable_or_replace_the_resources_record_url() {
         .await
         .assert_ok()
         .assert_json_path("result", "/overview");
+}
+
+#[laravel::test]
+async fn embedded_tables_require_login_and_recheck_the_resource_and_table_without_a_page() {
+    let projects = scoped_projects()
+        .authorize_resource_using(|user: &User| user.id != 3)
+        .lists([("active", RecordList::new().filter(Project::active.eq(true)))])
+        .table(|table| {
+            table
+                .columns([
+                    TextColumn::new(Project::name).sortable(true),
+                    TextColumn::new(Project::status),
+                ])
+                .filters([Filter::new(Project::status)])
+                .paginated([2, 5])
+                .embeddable(false)
+                .embeddable(|context: Context| async move {
+                    Ok(context.request().header("x-private").is_none())
+                })
+        });
+    let private = scoped_projects().slug("private").table(|table| {
+        table
+            .columns([TextColumn::new(Project::name)])
+            .embeddable(false)
+    });
+    let unconfigured = scoped_projects().slug("unconfigured");
+    let app = table_app(
+        Panel::new("admin")
+            .pages([])
+            .middleware(identify_user)
+            .resources([projects, private, unconfigured]),
+    );
+    app.scope(seed).await.unwrap();
+    let url = "/admin/_schemas/resources/projects";
+    let read = common::call(
+        "projects",
+        "getRecords",
+        json!({"sort":"name", "direction":"desc", "filters":{"status":"open"}}),
+        json!({}),
+    );
+    app.get(url).await.assert_unauthorized();
+    app.post(url).json(&read).await.assert_unauthorized();
+    let user = member(1, 7);
+    let schema = app
+        .get(url)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_json_path("methodsUrl", url)
+        .json();
+    assert_eq!(schema["schema"].as_array().unwrap().len(), 1);
+    assert_eq!(schema["schema"][0]["type"], "table");
+    app.post(url)
+        .acting_as(&user)
+        .json(&read)
+        .await
+        .assert_ok()
+        .assert_json_path("result.total", 5)
+        .assert_json_path("result.records.0.key", "8");
+    app.get(format!("{url}?list=active"))
+        .acting_as(&user)
+        .await
+        .assert_status(422);
+    for slug in ["private", "unconfigured"] {
+        app.get(format!("/admin/_schemas/resources/{slug}"))
+            .acting_as(&user)
+            .await
+            .assert_not_found();
+    }
+    app.get(url)
+        .acting_as(&user)
+        .header("x-private", "true")
+        .await
+        .assert_not_found();
+    app.post(url)
+        .acting_as(&user)
+        .header("x-private", "true")
+        .json(&read)
+        .await
+        .assert_not_found();
+    let denied = member(3, 7);
+    app.get(url).acting_as(&denied).await.assert_forbidden();
+    app.post(url)
+        .acting_as(&denied)
+        .json(&read)
+        .await
+        .assert_forbidden();
+}
+
+#[laravel::test]
+async fn embedded_tables_use_verified_request_extensions_and_preserve_policy_statuses() {
+    let projects = Resource::new(Project::query)
+        .authorize_resource_using(ProjectPolicy::view_any)
+        .modify_query_using(|access: &Access, query| {
+            query.filter(Project::organization_id.eq(access.tenant))
+        })
+        .table(|table| {
+            table
+                .columns([TextColumn::new(Project::name)])
+                .paginated([10])
+        });
+    let app = table_app(
+        Panel::new("admin")
+            .middleware(membership)
+            .resources([projects]),
+    );
+    app.scope(seed).await.unwrap();
+    let url = "/admin/_schemas/resources/projects";
+    let read = common::call("projects", "getRecords", json!({}), json!({}));
+    app.get(url).acting_as(&member(1, 7)).await.assert_ok();
+    app.post(url)
+        .acting_as(&member(1, 7))
+        .json(&read)
+        .await
+        .assert_ok();
+    app.post(url)
+        .acting_as(&member(3, 7))
+        .json(&read)
+        .await
+        .assert_not_found();
 }
 
 #[laravel::test]

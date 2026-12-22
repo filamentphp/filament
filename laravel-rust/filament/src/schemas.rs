@@ -24,7 +24,7 @@ mod text;
 mod trigger;
 mod unordered_list;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
 use std::future::Future;
@@ -32,7 +32,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Duration;
 
-use laravel::validation::InvalidInput;
+use laravel::validation::{InvalidInput, Rules};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -129,9 +129,17 @@ macro_rules! optional_settings {
 }
 pub(crate) use optional_settings;
 
+#[derive(Debug)]
+pub(crate) struct SchemaInputs {
+    pub(crate) names: BTreeSet<String>,
+    pub(crate) rules: Rules,
+}
+
 /// A reusable collection of components and its presentation, without a key or state scope.
 #[derive(Clone, Debug)]
 pub struct Schema {
+    pub(crate) name: Option<Arc<str>>,
+    pub(crate) inputs: Option<Arc<SchemaInputs>>,
     pub(crate) components: Arc<Vec<Component>>,
     pub(crate) layout: SchemaLayout,
     pub(crate) subject: Option<Subject>,
@@ -181,6 +189,8 @@ impl Schema {
 
     fn from_components(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
         Self {
+            name: None,
+            inputs: None,
             components: Arc::new(components.into_iter().map(Into::into).collect()),
             layout: SchemaLayout::default(),
             subject: None,

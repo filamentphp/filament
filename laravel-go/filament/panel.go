@@ -71,6 +71,7 @@ type Panel struct {
 	emailVerificationPage    func(*EmailVerificationPage)
 	panelPages               []*Page
 	pages                    []*Page
+	embeddableSchemas        []*Schema
 	orderedResources         []ResourceReader
 	resources                map[string]ResourceReader
 	apis                     []resourceAPI
@@ -289,6 +290,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	if err != nil {
 		return err
 	}
+	if err := p.checkSchemas(); err != nil {
+		return err
+	}
 
 	app.ViewFuncs(viteFuncs)
 	app.Middleware(func(stack *laravel.Middleware) {
@@ -306,11 +310,15 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			}
 		}
 		if len(p.pages) == 0 {
+			route, path := p.tenantGroup(route, p.path)
+			p.schemaRoutes(route, path)
+
 			return
 		}
 		name := "filament." + p.id
 		assets := p.assets()
 		route, path := p.tenantRoutes(route, p.redirectToFirstPage)
+		p.schemaRoutes(route, path)
 
 		for _, page := range p.pages {
 			url := pageURL(path, page)
@@ -697,6 +705,7 @@ type methodRequest struct {
 
 	loadedSchemas   map[string]bool
 	parentValidated bool
+	readOnly        bool
 
 	nested   *methodRequest
 	saved    bool
@@ -800,6 +809,9 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 	return func(r *web.Request) (result *web.Response) {
 		operations, upload := r.Header["X-Filament-Upload"]
 		keys, direct := r.Header["X-Filament-Form"]
+		if page.embedded && (upload || direct) {
+			return web.Abort(http.StatusForbidden)
+		}
 		size := r.ContentLength
 		if size < 0 && r.IsJSON() {
 			data, err := r.PeekBody(maxEditBody + 1)
@@ -887,6 +899,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		if err != nil {
 			return web.Fail(err)
 		}
+		body.readOnly = page.embedded
 		var ok bool
 		body.loadedSchemas, ok = parseLoadedSchemas(body.LoadedSchemas)
 		if !ok {

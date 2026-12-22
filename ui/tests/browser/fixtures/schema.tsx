@@ -75,6 +75,9 @@ registerComponents({
     'status-column': ({ state }: TextColumnProps) => (
         <Badge>{state === 'open' ? 'Open' : 'Closed'}</Badge>
     ),
+    embedded: ({ nodes, url }: { nodes: SchemaComponent[]; url: string }) => (
+        <Schema schema={nodes} methodsUrl={url} />
+    ),
     raw: (_props, { schema, layout }) => (
         <Schema schema={schema} layout={layout} />
     ),

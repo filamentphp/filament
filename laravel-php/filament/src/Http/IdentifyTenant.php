@@ -22,7 +22,7 @@ class IdentifyTenant
         $panel = Panel::fromRequest($request);
         $tenant = $panel->identifyTenant($request);
 
-        if ($request->route('filamentPage') !== null) {
+        if ($request->route('filamentPage') !== null || $request->route('filamentSchema') !== null) {
             $request->attributes->set('filament.pageUrl', PageContinuation::url($request, $tenant));
         }
 

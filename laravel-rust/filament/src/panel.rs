@@ -1,4 +1,5 @@
 pub mod auth;
+mod embedding;
 #[cfg(feature = "database")]
 mod json_api;
 #[cfg(feature = "database")]
@@ -45,7 +46,7 @@ use crate::navigation::NavigationGroup;
 use crate::page::{Page, PageProps, ResourcePage, filled};
 #[cfg(feature = "database")]
 use crate::resources::{RegisteredResource, Registration, Resource, open_api, valid_segment};
-use crate::schemas::Node;
+use crate::schemas::{Dispatch, Node};
 use crate::tree::{self, Mode};
 use crate::upload::{FORM_OVERHEAD, PendingUpload, UploadThrottle};
 use crate::{Context, Schema};
@@ -125,6 +126,7 @@ impl Panel {
                 #[cfg(feature = "database")]
                 modify_open_api: None,
                 pages: vec![Arc::new(Page::new("dashboard"))],
+                embeddable_schemas: Vec::new(),
                 #[cfg(feature = "database")]
                 resources: Vec::new(),
                 #[cfg(feature = "database")]
@@ -363,6 +365,7 @@ pub(crate) struct Settings {
     #[cfg(feature = "database")]
     modify_open_api: Option<ModifyOpenApi>,
     pub(crate) pages: Vec<Arc<Page>>,
+    embeddable_schemas: Vec<Schema>,
     #[cfg(feature = "database")]
     pub(crate) resources: Vec<Registration>,
     #[cfg(feature = "database")]
@@ -660,6 +663,12 @@ impl Settings {
         let account_pages = accounts
             .into_iter()
             .flat_map(|accounts| accounts.pages(self));
+        for schema in &self.embeddable_schemas {
+            let page = Page::new(schema.embedding_name()).content(schema.clone());
+            for problem in page.problems(filesystems).await? {
+                problems.push(format!("{panel}, schema \"{}\"{problem}", page.slug()));
+            }
+        }
         for page in account_pages.chain(&self.pages) {
             let location = format!("{panel}, page \"{}\"", page.slug());
 
@@ -955,6 +964,7 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
             }
 
             let register_pages = |route: &mut Router, path: &str| {
+                embedding::routes(route, path, &panel);
                 panel.home(route, path);
 
                 // Register only the first route for each slug. `problems()` reports collisions.
@@ -976,7 +986,7 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
                         .post(&url, move |request: Request| async move {
                             let context =
                                 Context::for_page(request, post_panel, &post_page).await?;
-                            let response = dispatch(&post_page, &context, None).await?;
+                            let response = dispatch(&post_page, &context, Host::Page(None)).await?;
                             Ok::<_, laravel::Error>(response.unwrap_or_else(|| {
                                 Redirect::to(
                                     context.panel.url_with_query(&post_page, context.request()),
@@ -1102,13 +1112,29 @@ fn normalize_path(path: &str) -> String {
     format!("/{}", path.trim_matches('/'))
 }
 
+enum Host<'a> {
+    Page(Option<&'a str>),
+    Embedded,
+}
+
 /// Returns `None` for a successful direct submission so the route can choose its redirect.
 async fn dispatch(
     page: &Page,
     context: &Context,
-    default_form: Option<&str>,
+    host: Host<'_>,
 ) -> laravel::Result<Option<Response>> {
     let request = context.request();
+    let (dispatch, default_form) = match host {
+        Host::Page(form) => (Dispatch::Page, form),
+        Host::Embedded => {
+            if request.headers().contains_key("x-filament-form")
+                || request.headers().contains_key("x-filament-upload")
+            {
+                return Err(laravel::abort(403));
+            }
+            (Dispatch::Embedded, None)
+        }
+    };
     if let Some(upload) = request.extension::<Arc<PendingUpload>>() {
         return upload.handle().await.map(Some);
     }
@@ -1196,7 +1222,7 @@ async fn dispatch(
     }
     let input: MethodRequest = request.parse()?;
     input.require()?;
-    let response = page.call(context, input).await?.or_abort(404)?;
+    let response = page.call(context, input, dispatch).await?.or_abort(404)?;
     Ok(Some(Json(response).into_response()))
 }
 

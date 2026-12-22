@@ -11,7 +11,7 @@ use laravel::url::RouteParam;
 use serde::Serialize;
 use url::form_urlencoded;
 
-use super::{Resource, valid_segment};
+use super::{Resource, request_extension_access, request_user_access, valid_segment};
 pub use crate::Page;
 use crate::page::{AuthorizePage, ResourcePage};
 use crate::panel::Settings;
@@ -84,11 +84,12 @@ impl<M: Model, A: 'static> Resource<M, A> {
     /// # Panics
     /// Panics for blank or duplicate names or invalid paths.
     #[must_use]
-    pub fn pages(self, pages: impl IntoIterator<Item = (impl Into<String>, Page)>) -> Self
+    pub fn pages(mut self, pages: impl IntoIterator<Item = (impl Into<String>, Page)>) -> Self
     where
         M: Serialize,
         A: Authenticatable,
     {
+        self.table_access = Some(request_user_access::<A>);
         self.with_pages(
             pages,
             |context, slug| {
@@ -113,13 +114,14 @@ impl<M: Model, A: 'static> Resource<M, A> {
     /// Panics for blank or duplicate names or invalid paths.
     #[must_use]
     pub fn pages_from_extension(
-        self,
+        mut self,
         pages: impl IntoIterator<Item = (impl Into<String>, Page)>,
     ) -> Self
     where
         M: Serialize,
         A: Send + Sync,
     {
+        self.table_access = Some(request_extension_access::<A>);
         self.with_pages(
             pages,
             |context, slug| {

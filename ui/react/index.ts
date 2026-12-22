@@ -20,6 +20,7 @@ export type {
     Expression,
     CustomSchemaComponent,
     DisclosureProps,
+    EmbeddedSchema,
     EmptyStateProps,
     EntryLabelProps,
     EntryProps,

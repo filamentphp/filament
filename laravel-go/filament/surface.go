@@ -287,9 +287,9 @@ func (t *tree) checkFill(ctx *Context, fields map[string]any) error {
 }
 
 type surfaceCall struct {
-	modal              *modalSettings
-	owner              *Context
-	readOnly, applying bool
+	modal    *modalSettings
+	owner    *Context
+	applying bool
 }
 
 type completion struct {
@@ -339,7 +339,8 @@ func (s surfaceSet) method(method string) (Method, bool) {
 		}
 		owner := *ctx
 		owner.mount = mount
-		surface := &surfaceCall{modal: modal, owner: &owner, readOnly: method == "readSurface", applying: method == "applySurface"}
+		request.readOnly = method == "readSurface"
+		surface := &surfaceCall{modal: modal, owner: &owner, applying: method == "applySurface"}
 		memoOf(ctx).method.nested = request
 		response, found, err := resolved.dispatch(local, request, surface)
 		if err != nil {

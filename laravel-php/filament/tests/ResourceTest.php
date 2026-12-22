@@ -396,6 +396,36 @@ it('filters, sorts and pages a standalone `query()` without mutating the builder
     $this->postJson('/admin/overview', $open)->assertNotFound();
 })->with([false, true]);
 
+it('embeds only the authenticated default table without requiring a page and rechecks access', function (): void {
+    $allowed = true;
+    $projects = Resource::make(Project::class)
+        ->authorizeResourceUsing(static function () use (&$allowed): bool {
+            return $allowed;
+        })
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->table(Table::make()->columns([TextColumn::make('name')->sortable(), TextColumn::make('status')])
+            ->filters([Filter::make('status')])->paginated([2, 5])->embeddable(false)->embeddable());
+    Panel::make('embed')->pages([])->resources([
+        $projects,
+        Resource::make(Project::class)->slug('private')->table(Table::make()->columns([TextColumn::make('name')])->embeddable(false)),
+        Resource::make(Project::class)->slug('unconfigured'),
+    ])->register();
+
+    $url = '/embed/_schemas/resources/projects';
+    $read = ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['sort' => 'name', 'direction' => 'desc', 'filters' => ['status' => 'open']]];
+    $this->getJson($url)->assertUnauthorized();
+    $this->postJson($url, $read)->assertUnauthorized();
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $this->getJson($url)->assertOk()->assertJsonPath('methodsUrl', $url)->assertJsonCount(1, 'schema')->assertJsonPath('schema.0.type', 'table');
+    $this->postJson($url, $read)->assertOk()->assertJsonPath('result.records.0.key', '8')->assertJsonPath('result.total', 5);
+    $this->getJson($url . '?list=active')->assertUnprocessable();
+    $this->getJson('/embed/_schemas/resources/private')->assertNotFound();
+    $this->getJson('/embed/_schemas/resources/unconfigured')->assertNotFound();
+    $allowed = false;
+    $this->postJson($url, $read)->assertForbidden();
+    $this->getJson($url)->assertForbidden();
+});
+
 it('mounts a named list, shares its controls and rechecks the selected key on every open', function (): void {
     $calls = 0;
     $projects = Resource::make(Project::class)

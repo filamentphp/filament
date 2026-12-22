@@ -31,7 +31,7 @@ pub use self::pages::{ProfileColumns, ProfileFields};
 use self::verification::Verification;
 pub(super) use self::verification::VerificationPanels;
 pub use self::verification::verify_email;
-use super::{Panel, Settings, dispatch, is_json, method_middleware, validation_redirect};
+use super::{Host, Panel, Settings, dispatch, is_json, method_middleware, validation_redirect};
 use crate::actions::Action;
 use crate::forms::Form;
 use crate::props::Prop;
@@ -354,7 +354,7 @@ impl<User: Authenticatable> PanelAuth<User> {
             parts,
         });
         let context = Context::new(request, Arc::clone(&self.panel));
-        if let Some(response) = dispatch(page, &context, Some("form")).await? {
+        if let Some(response) = dispatch(page, &context, Host::Page(Some("form"))).await? {
             return Ok(response);
         }
 
@@ -380,8 +380,11 @@ impl<User: Authenticatable> PanelAuth<User> {
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct PanelUser<User>(pub(crate) User);
+
 impl<User: Authenticatable> Middleware for PanelAuth<User> {
-    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+    async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
         let Some(user) = request.user::<User>().await? else {
             return Ok(self
                 .redirect_guest(&request, Some("intended"))?
@@ -395,6 +398,7 @@ impl<User: Authenticatable> Middleware for PanelAuth<User> {
             self.remember(&request, "intended")?;
             return Ok(Redirect::to(self.panel.route(PROMPT)).into_response());
         }
+        request.extensions_mut().insert(PanelUser(user));
         Ok(next.run(request).await)
     }
 }

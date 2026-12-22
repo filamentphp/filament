@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+
+	"go.laravel.com/validation"
 )
 
 // Columns sets positive column counts by minimum viewport width: default,
@@ -81,6 +83,8 @@ type wireColumnSpan map[string]any
 // snapshots its configuration, but does not clone the components themselves.
 // The zero Schema is an empty, one-column schema.
 type Schema struct {
+	name               string
+	inputs             map[string][]validation.Rule
 	components         []Component
 	layout             schemaLayout
 	subject            subjectSetting

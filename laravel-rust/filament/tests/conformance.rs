@@ -5358,6 +5358,38 @@ fn projects() -> Panel<User> {
         })
 }
 
+fn directory() -> Schema {
+    #[laravel::query]
+    struct Directory {
+        team: String,
+    }
+
+    Schema::new((
+        Form::new("filters").submit_action(false).schema((
+            TextInput::new("country"),
+            Select::new("owner")
+                .get_search_results_using(|context: Context, search: String| async move {
+                    let country = context.get_string("country").unwrap_or_default();
+                    Ok(vec![SelectOption::new(
+                        "1",
+                        format!("{search} in {country}"),
+                    )])
+                })
+                .get_option_labels_using(|_, _: Vec<String>| async { Ok(Vec::new()) }),
+        )),
+        CustomComponent::new("directory", json!({}))
+            .key("summary")
+            .method("team", |context: Context, _: IgnoredAny| async move {
+                Ok(context.request().query::<Directory>().await?.team)
+            })
+            .write_method::<_, (), _, _>("save", |_, _: IgnoredAny| async {
+                panic!("unexpected write")
+            }),
+    ))
+    .name("directory")
+    .inputs([("team", [Rule::required(), Rule::one_of(["north", "south"])])])
+}
+
 #[laravel::test]
 #[expect(
     clippy::too_many_lines,
@@ -5384,20 +5416,24 @@ async fn every_conformance_case_passes() {
             .to_string();
         let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
-        let builder = user::configure([fixture(), navigation()]).with_providers(|providers| {
-            providers.add(
-                Panel::new("staff")
-                    .brand_name("Staff")
-                    .login::<User>()
-                    .can_access_panel(true),
-            );
-            providers.add(projects());
-            providers.add(
-                Realtime::new()
-                    .observe::<Post>()
-                    .scope_using(|_| async { Ok("reader".to_owned()) }),
-            );
-        });
+        let builder = user::configure([fixture(), navigation()])
+            .with_routing(|routing, _| {
+                routing.web(|route| directory().register(route));
+            })
+            .with_providers(|providers| {
+                providers.add(
+                    Panel::new("staff")
+                        .brand_name("Staff")
+                        .login::<User>()
+                        .can_access_panel(true),
+                );
+                providers.add(projects());
+                providers.add(
+                    Realtime::new()
+                        .observe::<Post>()
+                        .scope_using(|_| async { Ok("reader".to_owned()) }),
+                );
+            });
         let app = if name.starts_with("cases/persistence/") {
             let app = builder.with_migrations(persistence::migrations()).create();
             app.scope(persistence::seed)

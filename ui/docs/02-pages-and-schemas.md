@@ -156,7 +156,7 @@ A node hidden on the server keeps its place with `hidden: true`, empty `props` a
 
 ### Laying out a schema
 
-Outside a Filament page, use `<Schema>` for display only. Polling, real-time updates, forms, uploads and actions that call server methods need the page's method URL. Pass the layout with the nodes:
+Outside a Filament page, pass the layout with the nodes for display only:
 
 ```tsx
 import { Schema, type Page } from '@filament-hq/ui/react'
@@ -171,6 +171,28 @@ export function Content({ page }: { page: Page }) {
 `alignment` positions components in a row using `start`, `center`, `end` or `between`. To center a child schema on both axes, use the `center` component.
 
 Each child node may set `columnSpan`, such as `{ default: 'full', xl: 2 }`. `Responsive` maps take the breakpoints `default`, `sm` (40rem), `md` (48rem), `lg` (64rem), `xl` (80rem) and `2xl` (96rem). Each value applies until the next breakpoint you set.
+
+### Embedding an interactive schema
+
+Fetch the schema from your application's embedding route ([Laravel PHP](../../laravel-php/docs/03-schemas/10-embedding.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/10-embedding.md) or [Laravel Go](../../laravel-go/docs/03-schemas/10-embedding.md)) and pass its `methodsUrl` to `<Schema>`. Use only the same-origin path returned by your server. Never accept a URL or schema from a user or model.
+
+```tsx
+import { Schema, type EmbeddedSchema } from '@filament-hq/ui/react'
+
+export function Directory({ directory }: { directory: EmbeddedSchema }) {
+    return (
+        <Schema
+            schema={directory.schema}
+            layout={directory.schemaLayout}
+            methodsUrl={directory.methodsUrl}
+        />
+    )
+}
+```
+
+Each copy keeps its own table state and field values. Edits stay local, even for `live` fields. Give each copy a stable React `key` when rendering a list. Fetch the schema again when reopening it.
+
+Use [`useComponentMethod().call()`](custom-components#calling-methods-on-the-server) in a custom renderer just as on a panel page. A searchable select sends its own form's current values with the search. Embedded schemas support reads only, so omit submit buttons, uploads and actions that change data.
 
 ### Addressing components and field values
 

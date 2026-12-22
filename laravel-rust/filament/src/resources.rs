@@ -48,6 +48,8 @@ use crate::models::{TenantOwnership, TenantScope};
 #[cfg(feature = "database")]
 use crate::panel::Public;
 #[cfg(feature = "database")]
+use crate::panel::auth::PanelUser;
+#[cfg(feature = "database")]
 use crate::panel::tenancy::Verified;
 #[cfg(feature = "database")]
 use crate::subject::Instance;
@@ -55,7 +57,7 @@ use crate::tables::Direction;
 #[cfg(feature = "database")]
 use crate::tables::{Caller, ResolveAccess, Table};
 #[cfg(feature = "database")]
-use crate::{Context, Page};
+use crate::{Context, Page, Schema};
 #[cfg(feature = "database")]
 pub use api::Api;
 #[cfg(feature = "database")]
@@ -119,6 +121,8 @@ type Scope<M, A> = Box<dyn Fn(&A, Builder<M>) -> Builder<M> + Send + Sync>;
 type Version<M, A> = Box<dyn Fn(&A, &M) -> laravel::Result<Value> + Send + Sync>;
 #[cfg(feature = "database")]
 type ConfigureTable<A> = Arc<dyn Fn(Table<A>) -> Table<A> + Send + Sync>;
+#[cfg(feature = "database")]
+type EmbeddedTable<M, A> = for<'a> fn(&'a Resource<M, A>, &'a Context) -> BoxFuture<'a, Schema>;
 #[cfg(feature = "database")]
 type AuthorizeResource<A> = Box<dyn Fn(&A) -> BoxFuture<'_, Access> + Send + Sync>;
 #[cfg(feature = "database")]
@@ -210,6 +214,8 @@ pub struct Resource<M: Model, A> {
     view: Option<AuthorizeRecord<M, A>>,
     attributes: Option<Attributes<A>>,
     table: Option<(Arc<Table<A>>, ConfigureTable<A>)>,
+    embedded_table: Option<EmbeddedTable<M, A>>,
+    table_access: Option<ResolveAccess<A>>,
     list: Option<Arc<RecordList<A>>>,
     lists: BTreeMap<&'static str, Arc<RecordList<A>>>,
     pub(crate) actions: Actions,
@@ -238,6 +244,8 @@ impl<M: Model, A> Resource<M, A> {
             view: None,
             attributes: None,
             table: None,
+            embedded_table: None,
+            table_access: None,
             list: Some(Arc::new(RecordList::new())),
             lists: BTreeMap::new(),
             actions: Actions::default(),
@@ -395,13 +403,34 @@ impl<M: Model, A> Resource<M, A> {
     /// # Panics
     /// Panics when the table supplies its own records.
     #[must_use]
-    pub fn table(
-        mut self,
-        configure: impl Fn(Table<A>) -> Table<A> + Send + Sync + 'static,
-    ) -> Self {
+    pub fn table(mut self, configure: impl Fn(Table<A>) -> Table<A> + Send + Sync + 'static) -> Self
+    where
+        M: Serialize,
+        A: Send + Sync + 'static,
+    {
         let table = configure(Table::default());
         table.validate_definition();
         self.table = Some((Arc::new(table), Arc::new(configure)));
+        self.embedded_table = Some(|resource, context| {
+            Box::pin(async move {
+                let access = resource.table_access.unwrap_or(|context| {
+                    if let Some(user) = context.request().extension::<PanelUser<A>>() {
+                        Box::pin(async move { Ok(Caller::Borrowed(&user.0)) })
+                    } else {
+                        request_extension_access(context)
+                    }
+                });
+                resource
+                    .authorize_view_any(&*access(context).await?)
+                    .await?;
+                resource.list.as_ref().or_abort(404)?;
+                let table = resource.table_for(None, access);
+                if !table.is_embeddable(context).await? {
+                    return Err(laravel::abort(404));
+                }
+                Ok(Schema::new([table]))
+            })
+        });
         self
     }
 
@@ -409,6 +438,7 @@ impl<M: Model, A> Resource<M, A> {
     #[must_use]
     pub fn without_table(mut self) -> Self {
         self.table = None;
+        self.embedded_table = None;
         self
     }
 

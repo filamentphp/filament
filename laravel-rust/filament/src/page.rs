@@ -555,6 +555,7 @@ impl Page {
         &self,
         context: &Context,
         request: MethodRequest,
+        dispatch: Dispatch<'_>,
     ) -> laravel::Result<Option<Value>> {
         let tree = self.tree(context).await?;
         if matches!(
@@ -588,7 +589,16 @@ impl Page {
             return Ok(Some(json!({ "result": result })));
         }
 
-        let error = match Self::dispatch(&tree, context, request, Dispatch::Page).await {
+        if matches!(dispatch, Dispatch::Embedded) {
+            if matches!(
+                request.method.as_str(),
+                "action" | "prepareSurface" | "readSurface" | "surface" | "applySurface"
+            ) {
+                return Err(laravel::abort(403));
+            }
+            return Self::dispatch(&tree, context, request, dispatch).await;
+        }
+        let error = match Self::dispatch(&tree, context, request, dispatch).await {
             Ok(response) => return Ok(response),
             Err(error) => error,
         };

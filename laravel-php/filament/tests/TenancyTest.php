@@ -907,6 +907,20 @@ it('scopes resource tables to the current tenant unless the resource opts out', 
             ->and($read('catalogue', 'getRecords')->assertOk()->json('result.total'))->toBe($visit['catalogue']);
         $read('projects', 'openRecord', ['key' => (string) $visit['projects'][0]])->assertOk();
         $read('projects', 'openRecord', ['key' => (string) $visit['sponsored'][0]])->assertNotFound();
+
+        $path = dirname($visit['path']) . '/_schemas/resources/';
+        foreach (['projects', 'sponsored', 'catalogue'] as $slug) {
+            $embed = $this->getJson($path . $slug)->assertOk();
+            $request = ['component' => $slug, 'method' => 'getRecords'];
+            $result = $this->postJson($embed->json('methodsUrl'), $request)->assertOk();
+            expect($result->json('result.records'))->toEqual($embed->json('schema.0.props.records'));
+            if ($slug === 'catalogue') {
+                $result->assertJsonPath('result.total', $visit['catalogue']);
+            } else {
+                expect(array_map(intval(...), $result->json('result.records.*.key')))->toBe($visit[$slug]);
+            }
+            $this->postJson($path . $slug, $request)->assertNotFound();
+        }
     }
 });
 
