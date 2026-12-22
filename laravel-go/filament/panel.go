@@ -955,6 +955,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 
 		// A late hook, render or encoding failure must not invite a retry
 		// after a save or an action that may already have written data.
+		var notifications []popup
 		if body.Method == submit || body.Method == "action" || body.Method == "surface" || body.Method == "readSurface" || body.Method == "applySurface" {
 			defer func() {
 				request, depth := body.innermost()
@@ -968,17 +969,21 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 					failure = result.Cause()
 				}
 				if failure != nil {
-					var response any
+					var response methodResponse
 					if request.saved || request.applied {
 						r.Report(web.Errorf(http.StatusInternalServerError, "filament: saved the form but could not reload it: %w", failure))
-						response = map[string]any{"result": nil, "savedWithoutReload": true}
+						response.SavedWithoutReload = true
 					} else {
 						r.Report(web.Errorf(http.StatusInternalServerError, "filament: could not render the action response: %w", failure))
 						response = methodResponse{Outcome: request.terminal.outcome, Message: request.terminal.message}
 					}
 					for range depth {
-						response = map[string]any{"result": response}
+						response = methodResponse{Result: response}
 					}
+					if notifications == nil {
+						notifications = pullNotifications(r)
+					}
+					response.Notifications = notifications
 					result = web.JSON(response)
 				}
 			}()
@@ -993,7 +998,8 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			return web.Abort(http.StatusNotFound)
 		}
 
-		response.Notifications = pullNotifications(r)
+		notifications = pullNotifications(r)
+		response.Notifications = notifications
 		return web.JSON(response)
 	}
 }

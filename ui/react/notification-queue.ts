@@ -76,8 +76,11 @@ export function restoreNotifications() {
         if (!value) return
         sessionStorage.removeItem(storageKey)
         const pending = JSON.parse(value)
+        const navigation = performance.getEntriesByType('navigation')[0] as
+            PerformanceNavigationTiming | undefined
         if (
-            pending.destination === location.href &&
+            (pending.destination === location.href ||
+                (navigation?.redirectCount ?? 0) > 0) &&
             pending.expires > Date.now()
         ) {
             const current = new Set(toaster.toasts().map(({ id }) => id))

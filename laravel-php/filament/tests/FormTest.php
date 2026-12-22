@@ -10,6 +10,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
+use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
@@ -1343,12 +1344,13 @@ it('only reports a save when a handler succeeded before rendering failed', funct
         Form::make('profile')->schema([Text::make($content)])
             ->submitUsing(static function () use (&$saved): void {
                 $saved++;
+                Notification::make('post')->title('Saved')->send();
             }),
         Form::make('preview')->schema([Text::make($content)]),
     ])])->register();
 
     $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit'])
-        ->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+        ->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true, 'notifications' => [['id' => 'post', 'title' => 'Saved']]]);
     expect($saved)->toBe(1);
     $this->postJson('/admin/settings', ['component' => 'preview', 'method' => 'submit'])->assertConflict();
 });

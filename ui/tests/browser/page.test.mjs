@@ -1,4 +1,6 @@
 import { build } from 'esbuild'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
@@ -46,11 +48,18 @@ async function renderPage(context, schema, notifications) {
         jsx: 'automatic',
     })
     let visit = 0
-    await page.route('http://filament.test/**', (route) => {
-        const request = route.request()
-        if (request.method() === 'POST')
-            return route.fulfill({ json: { result: null } })
-        const url = new URL(request.url()).search
+    const server = createServer((request, response) => {
+        if (request.method === 'POST')
+            return response
+                .writeHead(200, { 'Content-Type': 'application/json' })
+                .end('{"result":null}')
+        if (request.url === '/admin')
+            return response.writeHead(302, { Location: '/edit?id=2' }).end()
+        const { pathname, search: url } = new URL(
+            request.url,
+            'http://localhost',
+        )
+        if (pathname !== '/edit') return response.writeHead(404).end()
         const name = url === '?id=1' ? 'Ada' : 'Grace'
         const data = {
             component: url === '?app' ? 'App' : 'filament/Page',
@@ -59,7 +68,7 @@ async function renderPage(context, schema, notifications) {
             flash:
                 visit === 0 && notifications
                     ? { filamentNotifications: notifications }
-                    : url === '?staff' && request.headers()['x-inertia']
+                    : url === '?staff' && request.headers['x-inertia']
                       ? {
                             filamentNotifications: [
                                 { id: 'server', title: 'From controller' },
@@ -110,14 +119,26 @@ async function renderPage(context, schema, notifications) {
                 },
             },
         }
-        return request.headers()['x-inertia']
-            ? route.fulfill({ headers: { 'X-Inertia': 'true' }, json: data })
-            : route.fulfill({
-                  contentType: 'text/html',
-                  body: `<script data-page="app" type="application/json">${JSON.stringify(data)}</script><div id="app"></div>`,
-              })
+        if (request.headers['x-inertia'])
+            return response
+                .writeHead(200, {
+                    'X-Inertia': 'true',
+                    'Content-Type': 'application/json',
+                })
+                .end(JSON.stringify(data))
+        response
+            .writeHead(200, { 'Content-Type': 'text/html' })
+            .end(
+                `<script data-page="app" type="application/json">${JSON.stringify(data)}</script><div id="app"></div>`,
+            )
     })
-    await page.goto('http://filament.test/edit?id=1')
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    context.after(() => {
+        server.close()
+        server.closeAllConnections()
+    })
+    await page.goto(`http://127.0.0.1:${server.address().port}/edit?id=1`)
     await page.addScriptTag({ content: bundle.outputFiles[0].text })
     return { page, bundle }
 }
@@ -145,7 +166,7 @@ test('a theme change carries flash and open popups alongside early destination m
 
 test('sibling embedded schemas show one popup per send', async (context) => {
     const { page, bundle } = await renderPage(context)
-    await page.goto('http://filament.test/edit?app')
+    await page.goto(new URL('/edit?app', page.url()).href)
     await page.addScriptTag({ content: bundle.outputFiles[0].text })
     await page.evaluate(() => window.sendNotification({ title: 'One popup' }))
     await expect(page.getByRole('listitem', { name: 'One popup' })).toHaveCount(
@@ -153,7 +174,29 @@ test('sibling embedded schemas show one popup per send', async (context) => {
     )
 })
 
-test('success feedback survives an action redirect to a new document', async (context) => {
+test('Back does not replay the initial flash from a cached document', async (context) => {
+    const { page, bundle } = await renderPage(context, undefined, [
+        { id: 'cached', title: 'Saved', persistent: true },
+    ])
+    const dismiss = page.getByRole('button', { name: 'Dismiss notification' })
+    await dismiss.click()
+    const html = await page.locator('script[data-page]').textContent()
+    await page.goto(new URL('/edit?app', page.url()).href)
+    await page.route('**/edit?id=1', (route) =>
+        route.fulfill({
+            contentType: 'text/html',
+            body: `<script data-page="app" type="application/json">${html}</script><div id="app"></div>`,
+        }),
+    )
+    await page.goBack()
+    await page.addScriptTag({ content: bundle.outputFiles[0].text })
+    await expect(page.getByRole('heading')).toHaveText('Ada 1')
+    await page.evaluate(() => window.sendNotification({ title: 'Current' }))
+    await expect(page.getByRole('listitem', { name: 'Current' })).toBeVisible()
+    await expect(page.getByRole('listitem', { name: 'Saved' })).toHaveCount(0)
+})
+
+test('success feedback survives a chain of redirects to a new document', async (context) => {
     const { page, bundle } = await renderPage(context, [
         {
             type: 'button',
@@ -162,7 +205,7 @@ test('success feedback survives an action redirect to a new document', async (co
                 label: 'Publish',
                 action: { method: 'action', writing: true },
                 successNotificationTitle: 'Post published',
-                successRedirectUrl: '/edit?id=2',
+                successRedirectUrl: '/admin',
             },
         },
     ])

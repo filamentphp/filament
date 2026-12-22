@@ -186,6 +186,11 @@ class MethodController
                 $response = ['result' => $response];
             }
 
+            $notifications ??= Notification::pull($request);
+            if ($notifications) {
+                $response['notifications'] = $notifications;
+            }
+
             return response()->json($response);
         } finally {
             $request->attributes->remove('filament.actionFeedback');

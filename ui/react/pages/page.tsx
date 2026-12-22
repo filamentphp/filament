@@ -1,5 +1,5 @@
-import { usePage } from '@inertiajs/react'
-import { useEffect } from 'react'
+import { router } from '@inertiajs/react'
+import { useLayoutEffect } from 'react'
 
 import type { Notification, Page as PageData, Panel } from '../../core/contract'
 import { MethodsUrlContext } from '../call-method'
@@ -17,11 +17,16 @@ export interface PageProps {
 
 /** Every panel page: the panel's layout around the page's schema. */
 export default function Page({ panel, page }: PageProps) {
-    const messages = usePage().flash?.filamentNotifications as
-        Notification[] | undefined
-    useEffect(() => {
-        messages?.forEach(sendNotification)
-    }, [messages])
+    // Inertia skips the flash event when restoring a page from history.
+    useLayoutEffect(
+        () =>
+            router.on('flash', ({ detail }) => {
+                const messages = detail.flash.filamentNotifications as
+                    Notification[] | undefined
+                messages?.forEach(sendNotification)
+            }),
+        [],
+    )
     const Layout = page.simple ? SimpleLayout : PanelLayout
     const content = (
         <Schema
