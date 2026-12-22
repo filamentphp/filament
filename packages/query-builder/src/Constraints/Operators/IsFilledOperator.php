@@ -60,7 +60,7 @@ class IsFilledOperator extends Operator
             in_array($databaseConnection->getDriverName(), ['mysql', 'mariadb', 'sqlsrv'], true) &&
             $this->shouldCastToString()
         ) {
-            // Compare numeric and boolean columns as text, otherwise `''` is cast to `0` and `0` or `false` values are treated as blank.
+            // Compare the column as text, otherwise `''` is cast to the column's type, which treats `0` and `false` as blank and, on MySQL, matches no dates.
             $stringType = ($databaseConnection->getDriverName() === 'sqlsrv') ? 'nvarchar(max)' : 'char';
 
             $qualifiedStringColumn = new Expression('cast(' . $query->getQuery()->getGrammar()->wrap($qualifiedColumn) . " as {$stringType})");

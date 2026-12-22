@@ -1576,7 +1576,25 @@ describe('nullable constraint operators', function () use ($applyQueryBuilderFil
     })->with([
         'number' => [NumberConstraint::class, 'rating', 0, 3],
         'boolean' => [BooleanConstraint::class, 'is_published', false, true],
+        'select' => [SelectConstraint::class, 'rating', 0, 3],
     ]);
+
+    it('can filter date columns with the is filled operator', function (): void {
+        $publishedPost = Post::factory()->create(['published_at' => now()->subDay()]);
+        $unpublishedPost = Post::factory()->create(['published_at' => null]);
+        $constraint = DateConstraint::make('published_at')->nullable();
+
+        foreach ([false, true] as $isInverse) {
+            $query = $constraint->getOperator('isFilled')
+                ->constraint($constraint)
+                ->inverse($isInverse)
+                ->applyToBaseQuery(Post::query());
+
+            expect($query->pluck('id')->all())->toBe($isInverse
+                ? [$unpublishedPost->getKey()]
+                : [$publishedPost->getKey()]);
+        }
+    });
 
     it('can use `castToString()` with a custom constraint', function (): void {
         $zeroPost = Post::factory()->create(['sort' => 0]);

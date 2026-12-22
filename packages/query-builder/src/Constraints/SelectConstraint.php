@@ -46,6 +46,7 @@ class SelectConstraint extends Constraint
         $this->operators([
             IsOperator::class,
             IsFilledOperator::make()
+                ->castToString()
                 ->visible(fn (): bool => $this->isNullable()),
         ]);
     }
