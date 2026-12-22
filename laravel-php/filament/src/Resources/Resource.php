@@ -731,6 +731,15 @@ class Resource
     }
 
     /**
+     * @internal
+     * @return list<string>
+     */
+    public function getReadableAttributeNames(Model $record): array
+    {
+        return array_keys($this->getReadableAttributes($record, null));
+    }
+
+    /**
      * @param  array<string, mixed>  $filters
      * @return LengthAwarePaginator<int, Record>
      */

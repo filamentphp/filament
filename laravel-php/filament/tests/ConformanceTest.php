@@ -2,6 +2,7 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Actor;
 use Filament\Alignment;
 use Filament\Auth\Pages\Login;
 use Filament\Breakpoint;
@@ -9,6 +10,7 @@ use Filament\Color;
 use Filament\Context;
 use Filament\Contracts\HasLabel;
 use Filament\Expression;
+use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
 use Filament\FontFamily;
 use Filament\FontWeight;
@@ -28,6 +30,9 @@ use Filament\Forms\SelectOption;
 use Filament\Forms\SelectOptionPage;
 use Filament\Forms\Set;
 use Filament\Heroicon;
+use Filament\History;
+use Filament\History\Change;
+use Filament\History\Tracking;
 use Filament\IconPosition;
 use Filament\IconSize;
 use Filament\Infolists\Components\Entry;
@@ -39,7 +44,9 @@ use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
+use Filament\Resources\Attribute;
 use Filament\Resources\Record;
+use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Center;
@@ -172,9 +179,20 @@ it('passes the shared HTTP contract', function (string $name): void {
     $detailsBaseline = null;
     $comparison = null;
 
-    if (str_starts_with($name, 'persistence/')) {
+    if (str_starts_with($name, 'persistence/') || str_starts_with($name, 'history/')) {
         DB::statement('CREATE TABLE conformance_eloquent_posts (id INTEGER PRIMARY KEY, title TEXT, owner TEXT)');
         ConformanceEloquentPost::query()->insert(['id' => 7, 'title' => 'Original', 'owner' => 'not for the browser']);
+    }
+
+    if (str_starts_with($name, 'history/')) {
+        (require __DIR__ . '/../database/migrations/2026_01_01_000000_create_filament_history_table.php')->up();
+        FilamentHistory::observe(ConformanceEloquentPost::class, Tracking::make()->fields(['title'])->withoutValues(['owner']));
+        $post = ConformanceEloquentPost::findOrFail(7);
+        Change::make('import')->performedBy(Actor::process('catalog'))->reason('New brief')->group('batch-7')
+            ->run(static fn () => $post->forceFill(['title' => 'Revised', 'owner' => 'private'])->save());
+        DB::beginTransaction();
+        $post->forceFill(['title' => 'Rolled back'])->save();
+        DB::rollBack();
     }
 
     foreach ($case->steps as $step) {
@@ -360,7 +378,12 @@ class ConformanceFixture
             ->metadataRateLimit(2);
         $restricted = Upload::make('restricted')->scopeUsing(static fn (): null => null)->acceptedFileTypes(['image/png'])->maxSize(1);
 
-        return Panel::make('admin')->pages([static::primaryPage([
+        return Panel::make('admin')->resources([
+            Resource::make(ConformanceEloquentPost::class)->slug('posts')->attributes([
+                Attribute::make('title')->readable(static fn (): bool => ! request()->hasHeader('X-Hide-Title')),
+                Attribute::make('owner'),
+            ]),
+        ])->pages([static::primaryPage([
             Form::make('form')->schema([
                 Section::make('Profile')->description('Who you are')->schema([
                     TextInput::make('name')->required()->maxLength(10)->placeholder('Your name'),
@@ -509,6 +532,10 @@ class ConformanceFixture
             ]),
             Page::make('discussions')->content([
                 Timeline::make()->sources([\Filament\Collaboration\Discussion::forPage()->authorizeUsing(static fn (): bool => true)]),
+            ]),
+            Page::make('history')->content([
+                Timeline::make()->subject(static fn (): ConformanceEloquentPost => ConformanceEloquentPost::findOrFail(7))
+                    ->sources([History::record('posts')->authorizeUsing(static fn (): bool => ! request()->hasHeader('X-Hide-History'))]),
             ]),
             Page::make('tables')->content([
                 Table::make()->key('recent')

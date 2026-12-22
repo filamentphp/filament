@@ -9,15 +9,16 @@ use std::sync::{Arc, Mutex};
 
 use filament::actions::{Action, ActionFailed, DeleteAction, StaleRecord};
 use filament::forms::{FileUpload, Form, Repeater, Select, TextInput};
+use filament::history::Tracking;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::realtime;
 use filament::resources::filters::Filter;
 use filament::resources::pages::ListRecords;
-use filament::resources::{Record, RecordList, Resource};
-use filament::schemas::{Method, Section, Text};
+use filament::resources::{Attribute, Record, RecordList, Resource};
+use filament::schemas::{Method, Section, Text, Timeline};
 use filament::tables::{Table, TextColumn};
-use filament::{Context, HasTenants, Page, Panel, Realtime, Schema, Subject, Upload};
+use filament::{Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload};
 use laravel::auth::Access;
 use laravel::config::broadcasting::Reverb;
 use laravel::db::{self, Builder, values};
@@ -34,6 +35,7 @@ use serde_json::Value;
 use common::Submission;
 
 db::migrations!(fn migrations = "tests/fixtures/tenancy");
+db::migrations!(fn history_migrations = "tests/fixtures/history");
 
 #[model]
 struct Organization {
@@ -194,6 +196,69 @@ async fn seed_projects() -> laravel::Result<Value> {
             .await?;
     }
     Ok(cases)
+}
+
+#[laravel::test]
+async fn history_rechecks_the_resource_tenant_even_for_a_bound_subject() -> laravel::Result<()> {
+    let projects =
+        Resource::<_, User>::new(Project::query).attributes([Attribute::new(Project::name)]);
+    let shared = Resource::<_, User>::new(Project::query)
+        .slug("catalogue")
+        .scope_to_tenant(false)
+        .attributes([Attribute::new(Project::name)]);
+    let timeline = |slug| {
+        Timeline::new()
+            .key(slug)
+            .subject(
+                Subject::of::<Project>()
+                    .resolve_using(|_| async { Project::find_or_fail(11).await }),
+            )
+            .sources([History::record::<Project, User>(slug)])
+    };
+    let workspace = panel()
+        .resources([projects, shared])
+        .pages([Page::new("history").content([timeline("projects"), timeline("catalogue")])]);
+    let app = common::configure([])
+        .with_providers(|providers| {
+            providers.add(workspace);
+            providers
+                .add(History::new().observe::<Project>(Tracking::new().fields([Project::name])));
+        })
+        .with_migrations(migrations())
+        .with_migrations(history_migrations())
+        .create();
+    app.scope(async || {
+        seed_projects().await?;
+        Project::find_or_fail(11)
+            .await?
+            .update()
+            .name("North")
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+
+    let mut scopes = Vec::new();
+    for tenant in ["north", "south"] {
+        let response = app
+            .get(format!("/app/{tenant}/history"))
+            .acting_as(&member())
+            .header("X-Inertia", "true")
+            .await
+            .assert_ok()
+            .json();
+        let schema = &response["props"]["page"]["schema"];
+        let projects = &schema[0]["props"]["sources"];
+        assert_eq!(
+            projects.as_array().unwrap().len(),
+            usize::from(tenant == "north")
+        );
+        let shared = &schema[1]["props"]["sources"][0];
+        assert_eq!(shared["entries"][0]["data"]["fields"][0]["after"], "North");
+        scopes.push(shared["props"]["scope"].clone());
+    }
+    assert_ne!(scopes[0], scopes[1]);
+    Ok(())
 }
 
 async fn methods_url(app: &Application, path: &str) -> String {

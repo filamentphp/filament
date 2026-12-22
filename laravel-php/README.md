@@ -24,6 +24,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Timelines](docs/03-schemas/09-timeline.md) for activity from independently authorized sources
 - [Presence](docs/03-schemas/09-presence.md) for participants on a page or record and the fields they have in focus
 - [Discussions](docs/03-schemas/10-discussions.md) for conversations on pages and records
+- [Record history](docs/03-schemas/11-record-history.md) for committed changes to selected model attributes
 - [Infolists](docs/05-infolists/01-overview.md) with text entries, [key-value entries](docs/05-infolists/05-key-value-entry.md) and [repeatable entries](docs/05-infolists/03-repeatable-entry.md)
 - [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md), [action groups](docs/06-actions/03-grouping-actions.md), a [create action](docs/06-actions/04-create.md) and a [delete action](docs/06-actions/07-delete.md)
 - [Shared actions](docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page

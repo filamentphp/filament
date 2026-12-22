@@ -9,8 +9,6 @@ use Filament\Tables\Table;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Broadcasting\Broadcaster;
-use Illuminate\Database\DatabaseTransactionRecord;
-use Illuminate\Database\DatabaseTransactionsManager;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -102,29 +100,7 @@ class Realtime
             rescue(static fn () => app(Broadcaster::class)->broadcast(array_values(array_unique($channels)), 'filament.subject.changed'));
         };
 
-        // `afterCommit()` alone attaches to the latest transaction, even on a different connection.
-        /** @var DatabaseTransactionsManager $transactions */
-        $transactions = app('db.transactions');
-        $pending = $transactions->callbackApplicableTransactions();
-
-        if ($subject instanceof Model) {
-            $connection = $subject->getConnection()->getName();
-            $transaction = $pending->last(static fn (DatabaseTransactionRecord $transaction): bool => $transaction->connection === $connection);
-        } else {
-            if ($pending->unique('connection')->count() > 1) {
-                throw new LogicException('Multiple connections have open transactions. Broadcast the subject key after the transactions finish.');
-            }
-
-            $transaction = $pending->last();
-        }
-
-        if ($transaction) {
-            $transaction->addCallback($publish);
-
-            return;
-        }
-
-        $publish();
+        AfterCommit::run($subject, $publish);
     }
 
     protected function channel(Model | string $subject): string

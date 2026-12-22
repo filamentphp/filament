@@ -15,6 +15,7 @@ use Filament\Forms\Items;
 use Filament\Forms\LocalItems;
 use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Submission;
+use Filament\History\Change;
 use Filament\Http\UploadRequest;
 use Filament\Notifications\Notification;
 use Filament\Persistence\AfterSaveException;
@@ -2081,7 +2082,8 @@ class Form extends Component
                 $writing = $context->withFormUploads($tree, $state)->at($values)->writingSubjects();
 
                 if ($this->persistence !== null) {
-                    $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations);
+                    // The signed-in user submitted this form.
+                    $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations, Change::make('panel')->performedBy(Context::currentUser()));
                 } elseif ($this->submitActionUsing !== null) {
                     $this->formHook?->__invoke('afterFormValidated', $writing);
                     $submittedResult = ($this->submitActionUsing)($writing->withArguments($arguments, merge: true), $state, $tree, $submittedLocations);

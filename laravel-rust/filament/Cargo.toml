@@ -15,7 +15,7 @@ include = ["src/**", "Cargo.toml", "README.md", "LICENSE.md"]
 name = "filament"
 
 [features]
-database = ["laravel/database", "dep:laravel-core", "dep:laravel-database", "dep:tower", "tokio/rt"]
+database = ["laravel/database", "dep:laravel-core", "dep:laravel-database", "dep:tower", "tokio/rt", "dep:ulid"]
 s3 = ["laravel/s3", "dep:aws-config", "dep:aws-sdk-s3", "dep:aws-smithy-http-client", "dep:tokio"]
 
 [[test]]
@@ -65,6 +65,7 @@ sha2 = "0.11"
 tokio = { version = "1", features = ["sync"], optional = true }
 tower = { version = "0.5", features = ["util"], optional = true }
 tracing = "0.1"
+ulid = { version = "3", optional = true }
 url = "2"
 
 [dev-dependencies]

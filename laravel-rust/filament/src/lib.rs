@@ -22,6 +22,8 @@ mod has_label;
     reason = "the generated icon key lookup matches every Heroicon variant"
 )]
 mod heroicon;
+#[cfg(feature = "database")]
+pub mod history;
 mod html_string;
 mod icon_position;
 mod icon_size;
@@ -58,6 +60,8 @@ pub use font_weight::FontWeight;
 pub use grid_direction::GridDirection;
 pub use has_label::HasLabel;
 pub use heroicon::Heroicon;
+#[cfg(feature = "database")]
+pub use history::{Actor, History};
 pub use html_string::HtmlString;
 pub use icon_position::IconPosition;
 pub use icon_size::IconSize;

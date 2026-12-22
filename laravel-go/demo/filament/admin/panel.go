@@ -16,9 +16,7 @@ import (
 	"app/models"
 )
 
-func Panel(documents *filament.Upload, projectsPage *filament.Page) *filament.Panel {
-	projectResource := projects()
-
+func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResource *filament.Resource[models.Project]) *filament.Panel {
 	return filament.NewPanel("admin").
 		BrandName("Admin").
 		DatabaseNotifications(true).
@@ -65,7 +63,7 @@ func withProjectSelection(request *web.Request, next web.Next) *web.Response {
 	return next(request.WithContext(context.WithValue(request.Context(), projectSelectionKey{}, selection)))
 }
 
-func projects() *filament.Resource[models.Project] {
+func ProjectResource() *filament.Resource[models.Project] {
 	return filament.NewResource[models.Project]().
 		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[models.Project]) *model.Builder[models.Project] {
 			selection, _ := ctx.Value(projectSelectionKey{}).(projectSelection)

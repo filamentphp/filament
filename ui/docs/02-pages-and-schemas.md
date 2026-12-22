@@ -202,6 +202,10 @@ Components due together share a request within their page, form or mounted modal
 
 `TimelineProps.sources` contains one `TimelineSourcePage` per visible source. Each page supplies a `key`, renderer `type`, source `props`, `entries` and a `nextCursor` or `null`. An entry's `id` is unique within its source. The `text` renderer displays `entry.data.text` as plain text.
 
+The `history` renderer shows the source, requester, actor, group, reason and changed fields. When the server omits both `before` and `after`, the renderer shows only that the field changed. A single omitted side is unavailable, while `null` and an empty string are distinct values.
+
+For sources that can change records or permissions between pages, set `props.scope` to a stable string identifying the current scope. When the scope changes during pagination, the timeline drops previous results and requests the first page again.
+
 The timeline sorts entries by `occurredAt` (newest first), then source key and entry ID. To link to an entry on a page, use a URL fragment such as `#timeline=timeline&source=projects&entry=opened` with the absolute component key, source key and entry ID. The mounted timeline requests the entry from its source and focuses it only if the server returns it.
 
 ## Rendering schemas

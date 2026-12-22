@@ -10,6 +10,8 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\FormState;
+use Filament\History\Change;
+use Filament\History\CurrentChange;
 use Filament\Models\TenantOwnership;
 use Filament\Panel;
 use Filament\Schema;
@@ -493,18 +495,25 @@ class ModelPersistence
     }
 
     /** @param array<string, true> $submitted */
-    public function save(Context $context, FormState $source, Tree $tree, array $submitted): void
+    public function save(Context $context, FormState $source, Tree $tree, array $submitted, ?Change $change = null): void
     {
         $record = $context->getSubject($this->model);
         $scopes = $this->submittedScopes($tree, $submitted);
         $connection = app($this->model)->getConnection();
+        // An application's change takes precedence. Work after the commit, such as `afterSave()`, isn't part of this one.
+        $change = app(CurrentChange::class)->change ? null : $change;
 
-        $saved = $this->transaction($context, $connection, function () use ($context, $record, $connection, $source, $tree, $scopes): Model {
-            $saved = $this->write($context->withSubjectScope(null), $record === null ? null : $this->checkedRecord($record), $context->state->all(), $connection, $tree, source: $context->at(clone $source), submitted: $scopes);
+        $saved = $this->transaction($context, $connection, function () use ($context, $record, $connection, $source, $tree, $scopes, $change): Model {
+            $write = function () use ($context, $record, $connection, $source, $tree, $scopes): Model {
+                $saved = $this->write($context->withSubjectScope(null), $record === null ? null : $this->checkedRecord($record), $context->state->all(), $connection, $tree, source: $context->at(clone $source), submitted: $scopes);
 
-            if ($this->beforeCommit !== null) {
-                ($this->beforeCommit)($saved);
-            }
+                if ($this->beforeCommit !== null) {
+                    ($this->beforeCommit)($saved);
+                }
+
+                return $saved;
+            };
+            $saved = $change ? $change->run($write) : $write();
 
             if ($this->afterSave !== null) {
                 $after = $this->recordContext($context->withSubjectScope(null), $saved);

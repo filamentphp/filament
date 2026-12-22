@@ -400,6 +400,8 @@ impl<User: Authenticatable> Middleware for PanelAuth<User> {
         }
         #[cfg(feature = "database")]
         crate::database_notifications::identify(&mut request, &user, &self.panel)?;
+        #[cfg(feature = "database")]
+        crate::history::identify(&mut request, &user);
         request.extensions_mut().insert(PanelUser(user));
         request.extensions_mut().insert(Arc::clone(&self.accounts));
         Ok(next.run(request).await)

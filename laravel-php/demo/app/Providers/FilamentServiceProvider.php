@@ -30,9 +30,11 @@ use App\Models\ProjectTemplate;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
+use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
+use Filament\History\Tracking;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Pages\Tenancy\EditTenantProfile;
@@ -55,6 +57,10 @@ class FilamentServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        FilamentHistory::observe(Project::class, Tracking::make()
+            ->fields(['name'])
+            ->when(static fn (Project $record): bool => $record->organization_id === null));
+
         if (config('app.shared_project')) {
             FilamentRealtime::observe(Project::class);
         }

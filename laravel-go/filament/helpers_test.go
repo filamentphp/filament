@@ -23,6 +23,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/history"
 )
 
 // rootView is the app's resources/views/app.html.
@@ -52,6 +53,14 @@ func newApp(t testing.TB, rawInput bool, packages ...laravel.Package) *laravelte
 
 func newAppWithQueryListener(t testing.TB, rawInput bool, listener db.Listener, packages ...laravel.Package) *laraveltest.Client {
 	t.Helper()
+
+	// RefreshDatabase runs migrations only for the first app on a shared database.
+	if !slices.ContainsFunc(packages, func(app laravel.Package) bool {
+		_, registered := app.(*history.History)
+		return registered
+	}) {
+		packages = append(packages, history.New())
+	}
 
 	return laraveltest.New(t, laravel.Options{
 		Packages:      packages,

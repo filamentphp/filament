@@ -6,12 +6,15 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Context;
+use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\History;
+use Filament\History\Tracking;
 use Filament\Models\Contracts\HasDefaultTenant;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Page;
@@ -19,6 +22,7 @@ use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Filament\Resources\Api;
+use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\Page as ResourcePage;
@@ -27,6 +31,7 @@ use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Presence;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Timeline;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Filament\Upload;
@@ -220,6 +225,27 @@ it('binds presence to the current tenant even for a member of both tenants', fun
     $this->postJson($south['methodsUrl'], [
         'component' => 'presence', 'method' => 'filament:presence', 'arguments' => ['scope' => $north['scope']],
     ])->assertForbidden();
+});
+
+it('rechecks the tenant before showing history for a previously loaded subject', function (): void {
+    (require __DIR__ . '/../database/migrations/2026_01_01_000000_create_filament_history_table.php')->up();
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $project = Project::findOrFail(11);
+    FilamentHistory::observe(Project::class, Tracking::make()->fields(['sponsor_id']));
+    $project->sponsor_id = 3;
+    $project->save();
+    Panel::make('app')->tenant(Organization::class, 'slug')
+        ->resources([Resource::make(Project::class)->attributes([Attribute::make('sponsor_id')])])
+        ->pages([Page::make('activity')->content([
+            Timeline::make()->subject(static fn (): Project => $project)->sources([History::record('projects')]),
+        ])])->register();
+
+    $method = ['component' => 'timeline', 'method' => 'getTimeline'];
+    $north = $this->get('/app/north/activity', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($north, $method)->assertOk()->assertJsonCount(1, 'result.sources.0.entries');
+    $south = $this->get('/app/south/activity', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($south, $method)->assertOk()->assertJsonPath('result.sources', []);
 });
 
 it('serves the registered resource pages and rechecks access on every request', function (): void {

@@ -666,6 +666,18 @@ impl<M: Model, A> Resource<M, A> {
         )
     }
 
+    pub(crate) fn readable_names(&self, access: &A, model: &M) -> laravel::Result<Vec<String>>
+    where
+        M: Serialize,
+    {
+        let attributes = Attributes::selected(self.readable_attributes(), access, None, |_| false)?;
+        Ok(project(model, &attributes.fields)?
+            .attributes
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect())
+    }
+
     /// Configures the default list, whose settings named lists inherit.
     #[must_use]
     pub fn list(mut self, list: RecordList<A>) -> Self {

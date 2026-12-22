@@ -372,6 +372,7 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 	if err != nil || record == nil {
 		return nil, err
 	}
+
 	fields, err := r.fields(ctx, only)
 	if err != nil {
 		return nil, err

@@ -1,13 +1,41 @@
 use std::any::TypeId;
 
 use laravel::OrAbort;
-use laravel::db::{Builder, Condition, IntoExpr, col, exists};
+use laravel::db::{self, Builder, Condition, Connection, IntoExpr, col, exists};
 use laravel::model::{self, AnyRelation, Column, CreateBuilder, Draft, ForeignKey, Model, Parent};
+use laravel_http::db::callbacks;
 use serde_json::Value;
 
 use crate::Context;
 use crate::panel::tenancy::Verified;
 use crate::resources::attribute_value;
+
+pub(crate) fn connection<M: Model>(record: &M) -> laravel::Result<Connection> {
+    record
+        .__connection()
+        .name()
+        .or(M::META.connection)
+        .map_or_else(db::default_connection, db::connection)
+}
+
+pub(crate) async fn after_commit<F, Fut>(
+    connection: &Connection,
+    callback: F,
+) -> laravel::Result<()>
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+{
+    if callbacks::current().is_none() {
+        return callback().await;
+    }
+
+    // `db::after_commit()` follows the innermost transaction, even on another connection.
+    // A savepoint joins the same transaction as the model's write.
+    connection
+        .transaction(async move |transaction| transaction.after_commit(callback).await)
+        .await
+}
 
 impl Context {
     /// Starts a model query, scoped only when the panel scopes `M` and has verified a tenant.

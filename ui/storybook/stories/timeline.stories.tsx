@@ -71,3 +71,59 @@ type Story = StoryObj<typeof meta>
 
 export const Activity: Story = {}
 export const Empty: Story = { args: { sources: [{ ...notes, entries: [] }] } }
+
+export const RecordHistory: Story = {
+    args: {
+        sources: [
+            {
+                type: 'history',
+                key: 'history',
+                props: { scope: 'project-7' },
+                nextCursor: null,
+                entries: [
+                    {
+                        id: '2',
+                        occurredAt: '2026-05-07T14:20:00.000000Z',
+                        data: {
+                            source: 'import',
+                            group: 'batch-427',
+                            reason: 'Updated the brief after the site visit.',
+                            requestedBy: { kind: 'user', name: '28' },
+                            performedBy: {
+                                kind: 'process',
+                                name: 'project-import',
+                            },
+                            fields: [
+                                {
+                                    name: 'summary',
+                                    before: 'New entrance',
+                                    after: 'Accessible main entrance',
+                                },
+                                { name: 'budget' },
+                            ],
+                        },
+                    },
+                    {
+                        id: '1',
+                        occurredAt: '2026-05-04T09:00:00.000000Z',
+                        data: {
+                            source: 'model',
+                            performedBy: null,
+                            requestedBy: null,
+                            reason: null,
+                            group: null,
+                            fields: [
+                                {
+                                    name: 'summary',
+                                    before: '',
+                                    after: 'New entrance',
+                                },
+                                { name: 'review_date', after: null },
+                            ],
+                        },
+                    },
+                ],
+            },
+        ],
+    },
+}

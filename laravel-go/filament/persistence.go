@@ -12,8 +12,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/history"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
+	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 )
@@ -574,6 +576,9 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 			}
 			var started, completed bool
 			saved, err := db.TransactionValue(ctx, func(transaction context.Context) (*T, error) {
+				// Work after the commit, such as AfterSave, isn't part of the panel save.
+				transaction, end := panelSave(ctx, transaction)
+				defer end()
 				here := *rootPersistenceContext(ctx)
 				here.Context = transaction
 
@@ -619,6 +624,20 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 			return nil
 		},
 	}
+}
+
+// panelSave attributes the writes of a form save to the panel's signed-in user. An application's change takes precedence.
+func panelSave(ctx *Context, transaction context.Context) (context.Context, func()) {
+	memo := memoOf(ctx)
+	for memo != nil && memo.owner != nil {
+		memo = memoOf(memo.owner)
+	}
+	var user any
+	if memo != nil && memo.panel != nil && memo.panel.auth != nil && auth.ID(ctx) != "" {
+		user, _ = receiptRequester(ctx, memo.panel.auth)
+	}
+
+	return history.WithPanelUser(transaction, user)
 }
 
 func (p *ModelPersistence[T]) check() error {

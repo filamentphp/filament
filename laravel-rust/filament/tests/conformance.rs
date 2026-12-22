@@ -10,6 +10,8 @@ mod entries;
 mod fieldsets;
 #[path = "conformance/fill_callbacks.rs"]
 mod fill_callbacks;
+#[path = "conformance/history.rs"]
+mod history;
 #[path = "conformance/persistence.rs"]
 mod persistence;
 #[path = "conformance/section_slots.rs"]
@@ -5510,7 +5512,12 @@ async fn every_conformance_case_passes() {
             .to_string();
         let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
-        let builder = user::configure([fixture(), navigation()])
+        let panel = if name.starts_with("cases/history/") {
+            history::panel()
+        } else {
+            fixture()
+        };
+        let builder = user::configure([panel, navigation()])
             .with_routing(|routing, _| {
                 routing.web(|route| directory().register(route));
             })
@@ -5528,7 +5535,9 @@ async fn every_conformance_case_passes() {
                         .scope_using(|_| async { Ok("reader".to_owned()) }),
                 );
             });
-        let app = if name.starts_with("cases/persistence/") {
+        let app = if name.starts_with("cases/history/") {
+            history::app(builder).await.expect("history fixture")
+        } else if name.starts_with("cases/persistence/") {
             let app = builder.with_migrations(persistence::migrations()).create();
             app.scope(persistence::seed)
                 .await

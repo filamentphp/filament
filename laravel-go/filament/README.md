@@ -21,6 +21,7 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 - [Polling](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/03-schemas/08-polling.md) for timed read-only component refreshes
 - [Inbox](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/03-schemas/09-inbox.md) for outstanding work by person or group
 - [Timelines](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/03-schemas/09-timeline.md) for activity from independently authorized sources
+- [Record history](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/03-schemas/11-record-history.md) for committed changes to selected model attributes
 - [Lazy loading](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/03-schemas/01-overview.md#lazy-loading-a-child-schema) for child schemas and read-only components
 - [Presence](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/03-schemas/09-presence.md) for other participants on a page or record and the fields they have in focus
 - [Discussions](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/03-schemas/10-discussions.md) for conversations on pages and records
