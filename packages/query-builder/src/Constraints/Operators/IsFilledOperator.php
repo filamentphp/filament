@@ -61,9 +61,12 @@ class IsFilledOperator extends Operator
             $this->shouldCastToString()
         ) {
             // Compare the column as text, otherwise `''` is cast to the column's type, which treats `0` and `false` as blank and, on MySQL, matches no dates.
-            $stringType = ($databaseConnection->getDriverName() === 'sqlsrv') ? 'nvarchar(max)' : 'char';
+            $wrappedColumn = $query->getQuery()->getGrammar()->wrap($qualifiedColumn);
 
-            $qualifiedStringColumn = new Expression('cast(' . $query->getQuery()->getGrammar()->wrap($qualifiedColumn) . " as {$stringType})");
+            // `IFNULL(..., '')` converts non-text values to strings while preserving text column collations.
+            $qualifiedStringColumn = new Expression($databaseConnection->getDriverName() === 'sqlsrv'
+                ? "cast({$wrappedColumn} as nvarchar(max))"
+                : "ifnull({$wrappedColumn}, '')");
         }
 
         return $query->where(

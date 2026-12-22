@@ -1533,17 +1533,18 @@ describe('nullable constraint operators', function () use ($applyQueryBuilderFil
             ->assertCanNotSeeTableRecords($filledPosts);
     });
 
-    it('can filter JSON columns with the is filled operator', function (string $column, string $jsonKey = 'name'): void {
-        $firstPost = Post::factory()->create(['json' => [$jsonKey => 'Filament', 'nested' => ['name' => 'Filament'], 'tags' => ['Filament', '']]]);
+    it('can filter JSON columns with the is filled operator', function (string $column, string $jsonKey, string $constraintClass): void {
+        $firstPost = Post::factory()->create(['json' => [$jsonKey => 0, 'nested' => ['name' => 0], 'tags' => [0, '']]]);
         $secondPost = Post::factory()->create(['json' => [$jsonKey => 'Laravel', 'nested' => ['name' => 'Laravel'], 'tags' => ['Laravel', 'Filament']]]);
         $emptyPost = Post::factory()->create(['json' => [$jsonKey => '', 'nested' => ['name' => ''], 'tags' => ['', 'Filament']]]);
         $nullValuePost = Post::factory()->create(['json' => [$jsonKey => null, 'nested' => ['name' => null], 'tags' => [null, 'Filament']]]);
         $emptyJsonPost = Post::factory()->create(['json' => []]);
         $nullJsonPost = Post::factory()->create(['json' => null]);
+        $constraint = $constraintClass::make($column)->nullable();
 
         foreach ([false, true] as $isInverse) {
-            $query = IsFilledOperator::make()
-                ->constraint(TextConstraint::make($column))
+            $query = $constraint->getOperator('isFilled')
+                ->constraint($constraint)
                 ->inverse($isInverse)
                 ->applyToBaseQuery(Post::query());
 
@@ -1552,10 +1553,13 @@ describe('nullable constraint operators', function () use ($applyQueryBuilderFil
                 : [$firstPost->getKey(), $secondPost->getKey()]);
         }
     })->with([
-        'JSON key' => ['json->name'],
-        'nested JSON key' => ['json->nested->name'],
-        'JSON array index' => ['json->tags[0]'],
+        'JSON key' => ['json->name', 'name'],
+        'nested JSON key' => ['json->nested->name', 'name'],
+        'JSON array index' => ['json->tags[0]', 'name'],
         'JSON key beginning with a greater-than sign' => ['json->>0', '>0'],
+    ])->with([
+        'text' => TextConstraint::class,
+        'select' => SelectConstraint::class,
     ]);
 
     it('does not treat `0` or `false` as blank with the is filled operator', function (string $constraintClass, string $column, mixed $falsyValue, mixed $truthyValue): void {
@@ -1578,6 +1582,53 @@ describe('nullable constraint operators', function () use ($applyQueryBuilderFil
         'boolean' => [BooleanConstraint::class, 'is_published', false, true],
         'select' => [SelectConstraint::class, 'rating', 0, 3],
     ]);
+
+    it('distinguishes empty strings from `0` in string-backed `SelectConstraint` columns', function (): void {
+        $nullPost = Post::factory()->create(['title2' => null]);
+        $emptyPost = Post::factory()->create(['title2' => '']);
+        $zeroPost = Post::factory()->create(['title2' => '0']);
+        $filledPost = Post::factory()->create(['title2' => 'Published']);
+        $constraint = SelectConstraint::make('title2')->nullable();
+
+        foreach ([false, true] as $isInverse) {
+            $query = $constraint->getOperator('isFilled')
+                ->constraint($constraint)
+                ->inverse($isInverse)
+                ->applyToBaseQuery(Post::query());
+
+            expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
+                ? [$nullPost->getKey(), $emptyPost->getKey()]
+                : [$zeroPost->getKey(), $filledPost->getKey()]);
+        }
+    });
+
+    it('preserves the column collation for string-backed `SelectConstraint` columns', function (): void {
+        DatabaseSchema::create('query_builder_items', function (Blueprint $table): void {
+            $table->id();
+            $table->string('value')->nullable()->collation('utf8mb4_bin');
+        });
+
+        try {
+            $nullItem = QueryBuilderItem::create(['value' => null]);
+            $emptyItem = QueryBuilderItem::create(['value' => '']);
+            $zeroItem = QueryBuilderItem::create(['value' => '0']);
+            $zeroWidthSpaceItem = QueryBuilderItem::create(['value' => "\u{200B}"]);
+            $constraint = SelectConstraint::make('value')->nullable();
+
+            foreach ([false, true] as $isInverse) {
+                $query = $constraint->getOperator('isFilled')
+                    ->constraint($constraint)
+                    ->inverse($isInverse)
+                    ->applyToBaseQuery(QueryBuilderItem::query());
+
+                expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
+                    ? [$nullItem->getKey(), $emptyItem->getKey()]
+                    : [$zeroItem->getKey(), $zeroWidthSpaceItem->getKey()]);
+            }
+        } finally {
+            DatabaseSchema::drop('query_builder_items');
+        }
+    })->skip(fn (): bool => ! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true), 'Requires MySQL or MariaDB column collations.');
 
     it('can filter date columns with the is filled operator', function (): void {
         $publishedPost = Post::factory()->create(['published_at' => now()->subDay()]);

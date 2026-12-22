@@ -523,7 +523,7 @@ Constraint::make('subscribed')
     ]),
 ```
 
-If your custom constraint filters a numeric or boolean column, use `castToString()` on its `IsFilledOperator` to prevent MySQL, MariaDB, and SQL Server from treating `0` and `false` as blank:
+If your custom constraint filters a numeric, boolean, or date column, use `castToString()` on its `IsFilledOperator`. This prevents MySQL, MariaDB, and SQL Server from treating `0` and `false` as blank, and prevents MySQL from comparing dates to an invalid empty date:
 
 ```php
 use Filament\QueryBuilder\Constraints\Constraint;
