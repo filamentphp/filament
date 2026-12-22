@@ -44,7 +44,11 @@ const form = (
     {
         type: 'form',
         key: 'settings',
-        props: { state, submitActionLabel: 'Save settings' },
+        props: {
+            state,
+            submitActionLabel: 'Save settings',
+            successMessage: 'Saved.',
+        },
         schema,
     },
 ]
@@ -518,7 +522,7 @@ test('a failed resubmission clears the previous save confirmation', async (conte
     const save = page.getByRole('button', { name: 'Save settings' })
     const status = page.getByRole('status')
     await save.click()
-    await expect(status).not.toBeEmpty()
+    await expect(status).toHaveText('Saved.')
     await page.getByLabel('Billing email').clear()
     await save.click()
     await expect(page.getByLabel('Billing email')).toHaveAttribute(
@@ -597,7 +601,7 @@ test('form errors and messages without a visible field stay readable beside Save
     const status = page.locator('form').getByRole('status')
     await expect(status).toBeEmpty()
     await save.click()
-    await expect(status).not.toBeEmpty()
+    await expect(status).toHaveText('Saved.')
     await expect(summary).toBeEmpty()
 })
 
